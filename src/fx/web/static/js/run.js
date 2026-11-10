@@ -1,0 +1,636 @@
+/* 單次回測頁：複盤（K 線 + 成交表 + 明細）、統計、改參數重跑。 */
+(function () {
+  "use strict";
+  const FX = window.FX, h = FX.h;
+  const LWC = window.LightweightCharts;
+  const ROW = 28;                 // 成交表行高（像素），虛擬滾動用
+  const CHUNK = 1500;             // 拖動續載每次大約多少根
+  const TF_SEC = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 };
+  const PRICE = { bid: "買價", ask: "賣價", mid: "中間價" };
+  const C = { long: "#4ea1ff", short: "#f5a524", win: "#22c55e", loss: "#ef4444", stop: "#ef4444", target: "#22c55e", path: "#e5e7eb" };
+
+  function upperBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; }
+
+  function sma(v, n) {
+    const out = new Array(v.length).fill(null); let s = 0;
+    for (let i = 0; i < v.length; i++) { s += v[i]; if (i >= n) s -= v[i - n]; if (i >= n - 1) out[i] = s / n; }
+    return out;
+  }
+  function ema(v, n) {
+    const out = new Array(v.length).fill(null); const k = 2 / (n + 1); let e = null, s = 0;
+    for (let i = 0; i < v.length; i++) {
+      if (i < n) { s += v[i]; if (i === n - 1) { e = s / n; out[i] = e; } continue; }
+      e = v[i] * k + e * (1 - k); out[i] = e;
+    }
+    return out;
+  }
+
+  FX.views.run = function (main, runId, q) {
+    const st = {
+      detail: null, trades: [], rejects: [], meta: null, digits: 5, tf: null, price: "bid",
+      sel: null, view: [], byId: new Map(), tab: "review",
+    };
+    const cleanups = [];
+    const head = h("div.page-head", null, h("h2", null, "讀取中…"));
+    main.appendChild(head);
+    const body = h("div");
+    main.appendChild(body);
+
+    Promise.all([FX.get("/api/runs/" + encodeURIComponent(runId)), FX.get("/api/runs/" + encodeURIComponent(runId) + "/trades"),
+      FX.get("/api/runs/" + encodeURIComponent(runId) + "/rejects"), FX.meta()])
+      .then(([d, t, r, meta]) => {
+        st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta;
+        st.digits = (meta.symbols[d.params.symbol] || {}).digits || 5;
+        st.tf = meta.timeframes.includes(d.params.timeframe) ? d.params.timeframe : "M15";
+        for (const tr of st.trades) { tr._e = FX.toSec(tr.entry_time); tr._x = FX.toSec(tr.exit_time); st.byId.set(tr.trade_id, tr); }
+        build();
+      })
+      .catch((e) => { FX.clear(head).appendChild(h("h2", null, "回測")); body.appendChild(FX.errorBox(e.message)); });
+
+    // ── 頁面骨架 ──────────────────────────────────────
+    let review = null, statsBuilt = false, rerunBuilt = false;
+    const panes = {};
+    function build() {
+      const d = st.detail, p = d.params;
+      FX.clear(head).append(
+        h("div", null,
+          h("h2", null, `${d.strategy.title || p.strategy} · ${p.symbol} · ${p.timeframe}`),
+          h("div.sub", null, FX.rangeText(p.start, p.end), " ", FX.segBadge(d.segment, d.holdout), " ",
+            h("span.muted", null, FX.paramText(d.strategy.params, d.strategy.param_labels)))),
+        h("div.toolbar", null, h("a.btn", { href: "#/" }, "返回列表")));
+      if (d.holdout) body.appendChild(h("div.warn", null, "這是一次保留段回測。保留段只在最後驗收時使用一次；開發和調參期間請不要根據它的結果做任何調整。"));
+      const tabs = h("div.tabs");
+      for (const [k, label] of [["review", "K 線複盤"], ["stats", "統計"], ["rerun", "改參數重跑"]]) {
+        tabs.appendChild(h("button.tab", { "data-tab": k, onclick: () => showTab(k) }, label));
+        panes[k] = h("div.pane", { "data-pane": k });
+      }
+      body.append(tabs, panes.review, panes.stats, panes.rerun);
+      review = buildReview(panes.review);
+      showTab(q.get("tab") || "review");
+      const want = +q.get("trade");
+      const first = st.byId.get(want) || st.view[0];
+      if (first) select(first, true);
+      else review.showEmpty();
+    }
+    function showTab(k) {
+      if (!panes[k]) k = "review";
+      st.tab = k;
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === k));
+      for (const [n, el] of Object.entries(panes)) el.style.display = n === k ? "" : "none";
+      if (k === "stats" && !statsBuilt) { statsBuilt = true; buildStats(panes.stats); }
+      if (k === "rerun" && !rerunBuilt) { rerunBuilt = true; buildRerun(panes.rerun); }
+      updateHash();
+    }
+
+    function select(tr, scrollTable) {
+      st.sel = tr;
+      review.focusTrade(tr);
+      review.renderPanel(tr);
+      review.table.markSelected(tr, scrollTable);
+      updateHash();
+    }
+    function updateHash() {
+      const qs = new URLSearchParams();
+      if (st.sel) qs.set("trade", st.sel.trade_id);
+      if (st.tab !== "review") qs.set("tab", st.tab);
+      const hash = "#/run/" + encodeURIComponent(runId) + (qs.toString() ? "?" + qs.toString() : "");
+      try { history.replaceState(null, "", hash); } catch (e) { /* 忽略 */ }
+    }
+    function step(delta) {
+      if (!st.view.length) return;
+      let i = st.sel ? st.view.indexOf(st.sel) : -1;
+      if (i < 0) {                         // 當前這筆被篩掉了：按入場時間找最近的
+        const t = st.sel ? st.sel._e : -Infinity;
+        i = st.view.findIndex((x) => x._e >= t) - (delta > 0 ? 1 : 0);
+        if (i < -1) i = st.view.length - 1;
+      }
+      const j = Math.min(st.view.length - 1, Math.max(0, i + delta));
+      select(st.view[j], true);
+    }
+
+    // ── 複盤 ──────────────────────────────────────────
+    function buildReview(pane) {
+      const d = st.detail;
+      const tfSel = h("select", { title: "K 線週期" }, st.meta.timeframes.map((t) => h("option", { value: t, selected: t === st.tf }, t)));
+      const pxSel = h("select", { title: "K 線用哪一側報價" }, Object.entries(PRICE).map(([k, v]) => h("option", { value: k, selected: k === st.price }, v)));
+      const counter = h("span.counter", null, "");
+      const prevBtn = h("button.btn", { onclick: () => step(-1), title: "鍵盤左鍵" }, "← 上一筆");
+      const nextBtn = h("button.btn", { onclick: () => step(1), title: "鍵盤右鍵" }, "下一筆 →");
+      const indKind = h("select", null, h("option", { value: "sma" }, "SMA"), h("option", { value: "ema" }, "EMA"));
+      const indPeriod = h("input.short", { type: "number", min: 1, max: 1000, value: 20, title: "週期" });
+      const indList = h("span.chips");
+      const status = h("span.muted.chart-status", null, "");
+      const toolbar = h("div.chart-toolbar", null,
+        h("label", null, "週期 ", tfSel), h("label", null, "價格 ", pxSel),
+        h("span.sep"), h("label", null, "疊加 ", indKind, indPeriod), h("button.btn", { onclick: () => addInd(indKind.value, +indPeriod.value, "display") }, "加上"), indList,
+        h("span.grow"), status, prevBtn, counter, nextBtn);
+      const chartBox = h("div.chart");
+      const legend = h("div.legend");
+      const panel = h("div.trade-panel");
+      pane.append(toolbar, h("div.review", null, h("div.chart-wrap", null, chartBox, legend), panel));
+      const tableBox = h("div");
+      pane.appendChild(tableBox);
+      const rejBox = h("div.rejects");
+      pane.appendChild(rejBox);
+
+      const chart = LWC.createChart(chartBox, { ...FX.chartTheme(), height: 520 });
+      const candles = chart.addCandlestickSeries({
+        upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+        priceFormat: { type: "price", precision: st.digits, minMove: Math.pow(10, -st.digits) },
+      });
+      const lineOpt = (color, style, steps) => ({ color, lineWidth: 2, lineStyle: style, lineType: steps ? 1 : 0, priceLineVisible: false,
+        lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: st.digits, minMove: Math.pow(10, -st.digits) } });
+      const stopS = chart.addLineSeries({ ...lineOpt(C.stop, 2, true), title: "止損" });
+      const tgtS = chart.addLineSeries({ ...lineOpt(C.target, 2, true), title: "止盈" });
+      const pathS = chart.addLineSeries({ ...lineOpt(C.path, 1, false), lineWidth: 1, pointMarkersVisible: true });
+
+      // K 線數據：列式數組，按 open_time 升序
+      let B = null, loadedFrom = 0, loadedTo = 0, dataStart = null, limitEnd = Infinity, busy = false, exL = false, exR = false, gen = 0;
+      const tfSec = () => TF_SEC[st.tf];
+      function empty() { return { t: [], ct: [], bo: [], bh: [], bl: [], bc: [], ao: [], ah: [], al: [], ac: [] }; }
+      async function fetchBars(from, to, keep, limit) {
+        const qs = new URLSearchParams({ symbol: d.params.symbol, tf: st.tf, from: Math.floor(from), to: Math.ceil(to), keep, limit, run: runId });
+        const r = await FX.get("/api/bars?" + qs.toString());
+        dataStart = r.data_start; limitEnd = r.limit_end;
+        return r;
+      }
+      function priceOf(i, f) {
+        if (st.price === "bid") return B["b" + f][i];
+        if (st.price === "ask") return B["a" + f][i];
+        return (B["b" + f][i] + B["a" + f][i]) / 2;
+      }
+      function closes(src) {
+        const n = B.t.length, out = new Array(n);
+        for (let i = 0; i < n; i++) out[i] = src === "mid" ? (B.bc[i] + B.ac[i]) / 2 : priceOf(i, "c");
+        return out;
+      }
+      function pushData() {
+        const n = B.t.length, data = new Array(n);
+        for (let i = 0; i < n; i++) data[i] = { time: B.t[i], open: priceOf(i, "o"), high: priceOf(i, "h"), low: priceOf(i, "l"), close: priceOf(i, "c") };
+        candles.setData(data);
+        drawInds(); drawSelected(); scheduleMarkers();
+        status.textContent = n ? "" : "這段時間沒有行情";
+      }
+      async function resetWindow(from, to) {
+        const my = ++gen;
+        busy = true; status.textContent = "讀取行情…";
+        try {
+          const r = await fetchBars(Math.max(from, 0), to, "start", 20000);
+          if (my !== gen) return false;
+          B = { t: r.t, ct: r.ct, bo: r.bo, bh: r.bh, bl: r.bl, bc: r.bc, ao: r.ao, ah: r.ah, al: r.al, ac: r.ac };
+          loadedFrom = from; loadedTo = r.truncated && r.n ? r.t[r.n - 1] + 1 : Math.min(to, limitEnd);
+          exL = dataStart === null || from <= dataStart; exR = loadedTo >= limitEnd;
+          pushData();
+          if (r.clipped && !r.n) status.textContent = "保留段的行情不在平台上顯示";
+          return true;
+        } catch (e) { if (my === gen) { status.textContent = e.message; B = B || empty(); } return false; }
+        finally { if (my === gen) busy = false; }
+      }
+      async function loadOlder() {
+        if (busy || exL || !B || !B.t.length) return;
+        busy = true; const my = gen; status.textContent = "續載更早的行情…";
+        try {
+          let from = loadedFrom - CHUNK * tfSec() * 1.6;
+          if (dataStart !== null && from <= dataStart) { from = dataStart; exL = true; }
+          const r = await fetchBars(from, loadedFrom, "end", CHUNK * 2);
+          if (my !== gen) return;
+          const first = B.t[0], k = upperBound(r.t, first - 1);    // 只取早於現有首根的
+          const add = k;
+          if (add) {
+            for (const key of Object.keys(B)) B[key] = r[key].slice(0, k).concat(B[key]);
+          }
+          loadedFrom = r.truncated && r.n ? r.t[0] : from;
+          const lr = chart.timeScale().getVisibleLogicalRange();
+          pushData();
+          if (lr && add) chart.timeScale().setVisibleLogicalRange({ from: lr.from + add, to: lr.to + add });
+          status.textContent = "";
+        } catch (e) { status.textContent = e.message; exL = true; }
+        finally { if (my === gen) busy = false; }
+        if (!exL) maybeLoad();
+      }
+      async function loadNewer() {
+        if (busy || exR || !B || !B.t.length) return;
+        busy = true; const my = gen; status.textContent = "續載更晚的行情…";
+        try {
+          let to = loadedTo + CHUNK * tfSec() * 1.6;
+          if (to >= limitEnd) { to = limitEnd; exR = true; }
+          if (to <= loadedTo) { exR = true; return; }
+          const r = await fetchBars(loadedTo, to, "start", CHUNK * 2);
+          if (my !== gen) return;
+          const last = B.t[B.t.length - 1], k = upperBound(r.t, last);
+          if (k < r.t.length) for (const key of Object.keys(B)) B[key] = B[key].concat(r[key].slice(k));
+          loadedTo = r.truncated && r.n ? r.t[r.n - 1] + 1 : to;
+          const lr = chart.timeScale().getVisibleLogicalRange();
+          pushData();
+          if (lr) chart.timeScale().setVisibleLogicalRange(lr);
+          status.textContent = "";
+        } catch (e) { status.textContent = e.message; exR = true; }
+        finally { if (my === gen) busy = false; }
+        if (!exR) maybeLoad();
+      }
+      function maybeLoad() {
+        const lr = chart.timeScale().getVisibleLogicalRange();
+        if (!lr || !B) return;
+        if (lr.from < 60) loadOlder();
+        else if (lr.to > B.t.length - 60) loadNewer();
+      }
+      chart.timeScale().subscribeVisibleLogicalRangeChange(() => { maybeLoad(); scheduleMarkers(); });
+      FX.debug = { chart, bars: () => ({ n: B ? B.t.length : 0, first: B && B.t[0], last: B && B.t[B.t.length - 1], loadedFrom, loadedTo, exL, exR, dataStart, limitEnd, busy, gen }) };
+
+      function snapIdx(s) {
+        if (!B || !B.t.length || s === null) return -1;
+        if (s < B.t[0] || s > B.ct[B.ct.length - 1]) return -1;
+        return Math.max(0, upperBound(B.t, s) - 1);
+      }
+
+      // 疊加指標
+      const inds = [];
+      let colorI = 0;
+      function addInd(kind, period, price, label) {
+        if (!(period >= 1 && period <= 1000)) return;
+        period = Math.round(period);
+        if (inds.some((x) => x.kind === kind && x.period === period && x.price === price)) return;
+        const color = FX.PALETTE[colorI++ % FX.PALETTE.length];
+        const s = chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+          priceFormat: { type: "price", precision: st.digits, minMove: Math.pow(10, -st.digits) } });
+        const ind = { kind, period, price, color, series: s, label: label || `${kind.toUpperCase()}${period}${price === "mid" ? "（中間價）" : ""}` };
+        inds.push(ind); drawInd(ind); renderChips();
+      }
+      function drawInd(ind) {
+        if (!B) return;
+        const v = (ind.kind === "ema" ? ema : sma)(closes(ind.price), ind.period);
+        const data = [];
+        for (let i = 0; i < v.length; i++) if (v[i] !== null) data.push({ time: B.t[i], value: v[i] });
+        ind.series.setData(data);
+      }
+      function drawInds() { for (const ind of inds) drawInd(ind); }
+      function renderChips() {
+        FX.clear(indList);
+        for (const ind of inds) indList.appendChild(h("span.chip", { style: { borderColor: ind.color, color: ind.color } }, ind.label,
+          h("button.x", { title: "移除", onclick: () => { chart.removeSeries(ind.series); inds.splice(inds.indexOf(ind), 1); renderChips(); } }, "×")));
+      }
+      for (const o of d.strategy.overlays || []) {
+        if ((o.kind === "sma" || o.kind === "ema") && o.period) addInd(o.kind, +o.period, o.price === "mid" ? "mid" : "display", o.label);
+      }
+
+      // 交易標記：只算視野內（含少量邊距）的交易
+      let mkTimer = null;
+      function scheduleMarkers() { clearTimeout(mkTimer); mkTimer = setTimeout(drawMarkers, 120); }
+      function drawMarkers() {
+        if (!B || !B.t.length) { candles.setMarkers([]); return; }
+        const vr = chart.timeScale().getVisibleLogicalRange();
+        const span = vr ? vr.to - vr.from : 200;
+        const i0 = Math.max(0, Math.floor((vr ? vr.from : 0) - span * 0.5)), i1 = Math.min(B.t.length - 1, Math.ceil((vr ? vr.to : B.t.length) + span * 0.5));
+        const t0 = B.t[i0], t1 = B.ct[i1];
+        const ms = [];
+        let others = 0;
+        for (const tr of st.trades) {
+          if (tr._x < t0 || tr._e > t1) continue;
+          const isSel = tr === st.sel;
+          if (!isSel && ++others > 400) continue;
+          const long = tr.direction === "long", win = tr.pnl_usd > 0;
+          const ie = snapIdx(tr._e), ix = snapIdx(tr._x);
+          if (ie >= 0) ms.push({ time: B.t[ie], position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown",
+            color: long ? C.long : C.short, size: isSel ? 2 : 1, text: isSel ? `#${tr.trade_id} ${long ? "多" : "空"}` : "", id: "e" + tr.trade_id });
+          if (ix >= 0) ms.push({ time: B.t[ix], position: long ? "aboveBar" : "belowBar", shape: "circle",
+            color: win ? C.win : C.loss, size: isSel ? 2 : 1, text: isSel ? `出 ${FX.pips(tr.pnl_pips, true)} 點` : "", id: "x" + tr.trade_id });
+        }
+        ms.sort((a, b) => a.time - b.time);
+        candles.setMarkers(ms);
+      }
+
+      // 選中交易：止損止盈階梯線（只在持倉期間）、入場到出場連線
+      function levelAt(tr, field, tEnd) {
+        let v = tr["initial_" + field];
+        for (const m of tr.modifications || []) if (m.field === field && FX.toSec(m.time) < tEnd) v = m.new;
+        return v;
+      }
+      function drawSelected() {
+        const tr = st.sel;
+        if (!tr || !B || !B.t.length) { stopS.setData([]); tgtS.setData([]); pathS.setData([]); return; }
+        let ie = snapIdx(tr._e), ix = snapIdx(tr._x);
+        const lastI = B.t.length - 1;
+        if (ie < 0 && tr._e < B.t[0] && tr._x >= B.t[0]) ie = 0;
+        if (ix < 0 && tr._x > B.ct[lastI] && tr._e <= B.ct[lastI]) ix = lastI;
+        if (ie < 0 || ix < 0) { stopS.setData([]); tgtS.setData([]); pathS.setData([]); return; }
+        const sd = [], td = [];
+        for (let i = ie; i <= ix; i++) {
+          const tEnd = B.ct[i];
+          sd.push({ time: B.t[i], value: levelAt(tr, "stop", tEnd) });
+          const tv = levelAt(tr, "target", tEnd);
+          if (tv !== null && tv !== undefined) td.push({ time: B.t[i], value: tv });
+        }
+        stopS.setData(sd); tgtS.setData(td);
+        const pd = [{ time: B.t[ie], value: tr.entry_price }];
+        if (ix > ie) pd.push({ time: B.t[ix], value: tr.exit_price });
+        pathS.applyOptions({ color: tr.pnl_usd > 0 ? C.win : C.loss });
+        pathS.setData(pd);
+      }
+
+      async function focusTrade(tr) {
+        const vi = st.view.indexOf(tr);
+        counter.textContent = (vi < 0 ? "—" : vi + 1) + " / " + st.view.length + (vi < 0 ? "（這筆被篩選隱藏）" : "");
+        const s = tfSec();
+        const have = B && B.t.length && tr._e >= B.t[0] && tr._x <= B.ct[B.ct.length - 1];
+        if (!have) {
+          const pad = 200 * s * 1.6;
+          const ok = await resetWindow(tr._e - pad, Math.max(tr._x + pad, tr._e + pad));
+          if (!ok || st.sel !== tr) return;
+        } else { drawSelected(); scheduleMarkers(); }
+        const ie = Math.max(0, snapIdx(tr._e)), ix = Math.max(ie, snapIdx(tr._x) < 0 ? B.t.length - 1 : snapIdx(tr._x));
+        const span = ix - ie, margin = Math.max(40, span * 0.6);
+        chart.timeScale().setVisibleLogicalRange({ from: ie - margin, to: ix + margin });
+        scheduleMarkers();
+      }
+      async function changeTf() {
+        st.tf = tfSel.value;
+        exL = exR = false;
+        if (st.sel) { B = null; await focusTrade(st.sel); return; }
+        const vr = chart.timeScale().getVisibleRange();
+        if (vr) await resetWindow(vr.from - CHUNK * tfSec(), vr.to + CHUNK * tfSec());
+      }
+      tfSel.addEventListener("change", changeTf);
+      pxSel.addEventListener("change", () => {
+        st.price = pxSel.value;
+        if (!B) return;
+        const lr = chart.timeScale().getVisibleLogicalRange();
+        pushData();
+        if (lr) chart.timeScale().setVisibleLogicalRange(lr);
+      });
+
+      // 十字線圖例
+      chart.subscribeCrosshairMove((p) => {
+        if (!p || p.time === undefined || !B) { legend.textContent = ""; return; }
+        const i = upperBound(B.t, p.time) - 1;
+        if (i < 0 || B.t[i] !== p.time) { legend.textContent = ""; return; }
+        const f = (x) => FX.price(x, st.digits);
+        FX.clear(legend).append(
+          h("span", null, `${FX.fmtTime(p.time)}（${FX.tzLabel()}）`), h("span", null, `${PRICE[st.price]} 開 ${f(priceOf(i, "o"))} 高 ${f(priceOf(i, "h"))} 低 ${f(priceOf(i, "l"))} 收 ${f(priceOf(i, "c"))}`),
+          h("span.muted", null, `點差 ${FX.num((B.ac[i] - B.bc[i]) / (st.meta.symbols[d.params.symbol].pip_size || 0.0001), 1)} 點`));
+      });
+
+      // 明細面板
+      function renderPanel(tr) {
+        const f = (x) => FX.price(x, st.digits);
+        const il = st.detail.strategy.indicator_labels || {};
+        const rows = [
+          ["編號", "#" + tr.trade_id], ["方向", FX.dirText(tr.direction)],
+          ["信號時間", FX.fmtTime(tr.signal_time)], ["入場時間", FX.fmtTime(tr.entry_time)], ["入場成交價", f(tr.entry_price)],
+          ["手數", FX.num(tr.lots, 2)], ["初始止損", f(tr.initial_stop)], ["初始止盈", tr.initial_target === null ? "無" : f(tr.initial_target)],
+          ["出場時止損", f(tr.stop)], ["出場時止盈", tr.target === null ? "無" : f(tr.target)],
+          ["平倉信號時間", tr.exit_signal_time ? FX.fmtTime(tr.exit_signal_time) : "—"],
+          ["出場時間", FX.fmtTime(tr.exit_time)], ["出場成交價", f(tr.exit_price)],
+          ["出場原因", FX.reasonText(tr.exit_reason) + (tr.exit_note ? `（${tr.exit_note}）` : "")],
+          ["持倉時長", FX.durationText(tr._x - tr._e)],
+          ["盈虧（點）", h("span", { class: FX.signClass(tr.pnl_pips) }, FX.pips(tr.pnl_pips, true))],
+          ["盈虧（美元）", h("span", { class: FX.signClass(tr.pnl_usd) }, FX.usd(tr.pnl_usd, true))],
+          ["最大浮盈（點）", FX.pips(tr.mfe_pips)], ["最大浮虧（點）", FX.pips(tr.mae_pips)],
+          ["入場點差成本（點）", FX.pips(tr.entry_spread_pips)], ["出場點差成本（點）", FX.pips(tr.exit_spread_pips)],
+          ["滑點（點）", FX.pips(tr.slippage_pips)], ["總成本", `${FX.pips(tr.cost_pips)} 點 / ${FX.usd(tr.cost_usd)} 美元`],
+          ["平倉後餘額", FX.usd(tr.balance_after)],
+        ];
+        const mods = tr.modifications || [];
+        FX.clear(panel).append(
+          h("h3", null, `第 ${tr.trade_id} 筆 · `, h("span", { class: tr.direction === "long" ? "long" : "short" }, FX.dirText(tr.direction)),
+            " · ", h("span", { class: FX.signClass(tr.pnl_usd) }, tr.pnl_usd > 0 ? "盈利" : "虧損")),
+          h("dl.kv", null, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])),
+          h("h4", null, "入場時的指標"),
+          Object.keys(tr.indicators || {}).length ? h("dl.kv", null, Object.entries(tr.indicators).map(([k, v]) => [h("dt", null, il[k] || k),
+            h("dd", null, typeof v === "number" ? (Math.abs(v) < 1e4 ? v.toFixed(Math.max(st.digits, 2)) : FX.num(v, 2)) : String(v))])) : h("p.muted", null, "無"),
+          h("h4", null, "中途改單"),
+          mods.length ? h("table.grid.small", null, h("thead", null, h("tr", null, h("th", null, "生效時間"), h("th", null, "項目"), h("th.num", null, "原值"), h("th.num", null, "新值"))),
+            h("tbody", null, mods.map((m) => h("tr", null, h("td", null, FX.fmtTime(m.time)), h("td", null, FX.FIELD[m.field] || m.field),
+              h("td.num", null, m.old === null ? "無" : f(m.old)), h("td.num", null, f(m.new)))))) : h("p.muted", null, "無"),
+          h("p.muted.note", null, `時間按${FX.tzLabel()}顯示。點差成本是相對中間價的部分，即半個點差。觸及止損止盈的出場時間是觸及那一分鐘的開始。`));
+      }
+      function showEmpty() { FX.clear(panel).appendChild(h("p.muted", null, "這次回測沒有成交。")); }
+
+      // 成交表
+      const table = buildTradeTable(tableBox);
+      // 被拒指令
+      if (st.rejects.length) {
+        rejBox.append(h("h3", null, `被拒的指令（${st.rejects.length}）`), FX.sortableTable([
+          { key: "signal_time", label: "信號時間", get: (r) => FX.toSec(r.signal_time), fmt: (v) => FX.fmtTime(v) },
+          { key: "bar_time", label: "本應成交時間", get: (r) => FX.toSec(r.bar_time), fmt: (v) => FX.fmtTime(v) },
+          { key: "kind", label: "指令", fmt: (v) => FX.KIND[v] || v },
+          { key: "direction", label: "方向", fmt: (v) => v ? FX.dirText(v) : "—" },
+          { key: "reason", label: "原因" },
+        ], st.rejects, { onRow: (r) => { const s = FX.toSec(r.bar_time || r.signal_time); jumpTo(s); } }));
+      } else rejBox.append(h("p.muted", null, "沒有被拒的指令。"));
+      async function jumpTo(s) {
+        st.sel = null; drawSelected();
+        await resetWindow(s - 200 * tfSec(), s + 200 * tfSec());
+        const i = Math.max(0, snapIdx(s));
+        chart.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 60 });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      const onKey = (e) => {
+        if (st.tab !== "review") return;
+        const tag = (e.target && e.target.tagName) || "";
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag)) return;
+        if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+      };
+      document.addEventListener("keydown", onKey);
+      const onTz = () => {
+        chart.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } });
+        table.rerender(); if (st.sel) renderPanel(st.sel);
+      };
+      document.addEventListener("fx-tz", onTz);
+      cleanups.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("fx-tz", onTz); clearTimeout(mkTimer); chart.remove(); });
+
+      return { focusTrade, renderPanel, table, showEmpty, refreshMarkers: scheduleMarkers };
+    }
+
+    // 成交表：篩選、排序、虛擬滾動
+    function buildTradeTable(box) {
+      const reasons = [...new Set(st.trades.map((t) => t.exit_reason))];
+      const fDir = h("select", null, h("option", { value: "" }, "全部方向"), h("option", { value: "long" }, "做多"), h("option", { value: "short" }, "做空"));
+      const fReason = h("select", null, h("option", { value: "" }, "全部出場原因"), reasons.map((r) => h("option", { value: r }, FX.reasonText(r))));
+      const fPnl = h("select", null, h("option", { value: "" }, "盈虧不限"), h("option", { value: "win" }, "只看盈利"), h("option", { value: "loss" }, "只看虧損"));
+      const count = h("span.muted");
+      const cols = [
+        { key: "trade_id", label: "#", w: "56px", num: true, fmt: (v) => v },
+        { key: "direction", label: "方向", w: "56px", fmt: (v) => h("span", { class: v === "long" ? "long" : "short" }, FX.dirText(v)) },
+        { key: "_e", label: "入場時間", w: "150px", fmt: (v) => FX.fmtTime(v) },
+        { key: "entry_price", label: "入場價", w: "90px", num: true, fmt: (v) => FX.price(v, st.digits) },
+        { key: "_x", label: "出場時間", w: "150px", fmt: (v) => FX.fmtTime(v) },
+        { key: "exit_price", label: "出場價", w: "90px", num: true, fmt: (v) => FX.price(v, st.digits) },
+        { key: "exit_reason", label: "出場原因", w: "minmax(90px,1fr)", fmt: (v) => FX.reasonText(v) },
+        { key: "lots", label: "手數", w: "60px", num: true, fmt: (v) => FX.num(v, 2) },
+        { key: "pnl_pips", label: "點數", w: "76px", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },
+        { key: "pnl_usd", label: "美元", w: "90px", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
+        { key: "balance_after", label: "餘額", w: "96px", num: true, fmt: (v) => FX.usd(v) },
+      ];
+      const tmpl = cols.map((c) => c.w).join(" ");
+      let sortKey = "trade_id", asc = true;
+      const headRow = h("div.vt-row.vt-head", { style: { gridTemplateColumns: tmpl } });
+      const scroller = h("div.vt-body");
+      const spacer = h("div.vt-spacer");
+      const rowsBox = h("div.vt-rows");
+      spacer.appendChild(rowsBox); scroller.appendChild(spacer);
+      box.append(h("div.table-tools", null, h("h3", null, "成交明細"), fDir, fReason, fPnl, count, h("span.muted", null, "點擊一行在圖上查看")),
+        h("div.vt", null, h("div.vt-inner", null, headRow, scroller)));
+
+      function renderHead() {
+        FX.clear(headRow);
+        for (const c of cols) headRow.appendChild(h("div", { class: "sortable" + (c.num ? " num" : "") + (sortKey === c.key ? (asc ? " asc" : " desc") : ""),
+          onclick: () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = true; } apply(); } }, c.label));
+      }
+      function apply() {
+        const dir = fDir.value, rs = fReason.value, pnl = fPnl.value;
+        st.view = st.trades.filter((t) => (!dir || t.direction === dir) && (!rs || t.exit_reason === rs) &&
+          (!pnl || (pnl === "win" ? t.pnl_usd > 0 : t.pnl_usd <= 0)));
+        const k = sortKey;
+        st.view.sort((a, b) => { const x = a[k], y = b[k]; return (x < y ? -1 : x > y ? 1 : a.trade_id - b.trade_id) * (asc ? 1 : -1); });
+        count.textContent = `共 ${st.view.length} 筆` + (st.view.length !== st.trades.length ? `（全部 ${st.trades.length}）` : "");
+        spacer.style.height = st.view.length * ROW + "px";
+        renderHead(); draw();
+        if (st.sel) counterOnly();
+      }
+      function counterOnly() { /* 計數在 focusTrade 裡更新；篩選後只刷新文字 */
+        const el = document.querySelector(".counter");
+        if (el && st.sel) { const i = st.view.indexOf(st.sel); el.textContent = (i < 0 ? "—" : i + 1) + " / " + st.view.length + (i < 0 ? "（這筆被篩選隱藏）" : ""); }
+      }
+      function draw() {
+        const top = scroller.scrollTop, hgt = scroller.clientHeight || 400;
+        const i0 = Math.max(0, Math.floor(top / ROW) - 8), i1 = Math.min(st.view.length, Math.ceil((top + hgt) / ROW) + 8);
+        FX.clear(rowsBox);
+        rowsBox.style.transform = `translateY(${i0 * ROW}px)`;
+        for (let i = i0; i < i1; i++) {
+          const t = st.view[i];
+          const r = h("div.vt-row", { class: "vt-row" + (t === st.sel ? " selected" : ""), style: { gridTemplateColumns: tmpl } },
+            cols.map((c) => h("div", { class: (c.num ? "num " : "") + (c.cls ? c.cls(t[c.key]) : "") }, c.fmt(t[c.key]))));
+          r.addEventListener("click", () => select(t, false));
+          rowsBox.appendChild(r);
+        }
+      }
+      let raf = 0;
+      scroller.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); });
+      for (const s of [fDir, fReason, fPnl]) s.addEventListener("change", () => { scroller.scrollTop = 0; apply(); });
+      apply();
+      return {
+        rerender: draw,
+        markSelected(tr, scroll) {
+          if (scroll) {
+            const i = st.view.indexOf(tr);
+            if (i >= 0) {
+              const top = i * ROW, vis = scroller.clientHeight || 400;
+              if (top < scroller.scrollTop || top > scroller.scrollTop + vis - ROW) scroller.scrollTop = Math.max(0, top - vis / 2);
+            }
+          }
+          draw();
+        },
+      };
+    }
+
+    // ── 統計 ──────────────────────────────────────────
+    function buildStats(pane) {
+      const d = st.detail, s = d.summary || {}, p = d.params;
+      const card = (label, value, cls) => h("div.card", null, h("div.card-label", null, label), h("div", { class: "card-value " + (cls || "") }, value));
+      const cost = s.cost_usd || {};
+      pane.append(
+        h("div.cards", null,
+          card("成交筆數", FX.num(s.n_trades, 0)), card("勝率", FX.pct(s.win_rate)), card("盈虧比", s.payoff_ratio === null || s.payoff_ratio === undefined ? "—" : FX.num(s.payoff_ratio, 2)),
+          card("淨盈虧（美元）", FX.usd(s.net_pnl_usd, true), FX.signClass(s.net_pnl_usd)),
+          card("初始 → 最終資金", `${FX.num(s.initial_balance, 0)} → ${FX.num(s.final_balance, 0)}`),
+          card("最大回撤", `${FX.usd(s.max_drawdown_usd)}（${FX.pctRaw(s.max_drawdown_pct)}）`, "neg"),
+          card("每筆期望", `${FX.usd(s.expectancy_usd, true)} 美元 / ${(s.expectancy_pips > 0 ? "+" : "") + FX.num(s.expectancy_pips, 2)} 點`, FX.signClass(s.expectancy_usd)),
+          card("平均盈利 / 平均虧損", `${FX.usd(s.avg_win_usd)} / ${FX.usd(s.avg_loss_usd)}`),
+          card("成本合計（美元）", `${FX.usd(cost.total)}（點差 ${FX.usd(cost.spread)}，滑點 ${FX.usd(cost.slippage)}）`),
+          card("首筆入場 / 末筆出場", `${FX.fmtTime(s.first_entry)} / ${FX.fmtTime(s.last_exit)}`),
+          card("判定次數", FX.num(s.n_decisions, 0)), card("被拒指令", FX.num(s.n_rejects, 0))),
+        h("h3", null, "資金曲線"), h("p.muted", null, "橫軸為每筆的出場時間；下方為距前高的回撤（美元）。"));
+      const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
+      pane.append(eqBox, ddBox);
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      pane.append(h("div.groups", null,
+        FX.groupTable("按出場原因", d.groups.by_exit_reason, FX.reasonText),
+        FX.groupTable("按方向", d.groups.by_direction, FX.dirText),
+        FX.groupTable("按年（出場時間，UTC）", d.groups.by_year, null, order)));
+      const sp = d.strategy.params || {}, pl = d.strategy.param_labels || {};
+      const prow = [["策略", d.strategy.title || p.strategy], ["品種", p.symbol], ["判定週期", p.timeframe], ["區間（UTC，不含終點）", FX.rangeText(p.start, p.end)],
+        ...Object.entries(sp).map(([k, v]) => [pl[k] || k, v]), ["成本", FX.costText(p)], ["倉位", FX.sizingText(p)], ["初始資金", FX.num(p.initial_balance, 0)],
+        ["運行耗時", (p.run_seconds ? FX.num((p.load_seconds || 0) + p.run_seconds, 1) + " 秒" : "—")]];
+      pane.append(h("h3", null, "運行參數"), h("dl.kv.wide", null, prow.map(([k, v]) => [h("dt", null, k), h("dd", null, String(v))])));
+
+      const eq = FX.equityPoints(st.trades, s.initial_balance || p.initial_balance);
+      const c1 = LWC.createChart(eqBox, FX.wideChart(300));
+      const c2 = LWC.createChart(ddBox, FX.wideChart(140));
+      c1.addLineSeries({ color: "#4ea1ff", lineWidth: 2, priceLineVisible: false }).setData(eq);
+      c2.addAreaSeries({ lineColor: "#ef4444", topColor: "rgba(239,68,68,0.05)", bottomColor: "rgba(239,68,68,0.4)", lineWidth: 1, priceLineVisible: false, invertFilledArea: true }).setData(FX.drawdownPoints(eq));
+      const fit = () => { c1.timeScale().fitContent(); c2.timeScale().fitContent(); };
+      fit(); setTimeout(fit, 60);                // 等容器量好尺寸再鋪滿一次
+      let syncing = false;
+      const sync = (a, b) => a.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r) return; syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false; });
+      sync(c1, c2); sync(c2, c1);
+      const onTz = () => { for (const c of [c1, c2]) c.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } }); };
+      document.addEventListener("fx-tz", onTz);
+      cleanups.push(() => { document.removeEventListener("fx-tz", onTz); c1.remove(); c2.remove(); });
+    }
+
+    // ── 改參數重跑 ────────────────────────────────────
+    function buildRerun(pane) {
+      const d = st.detail, p = d.params, meta = st.meta;
+      const cutDate = meta.holdout_start.slice(0, 10);
+      const lastStart = new Date(Date.parse(cutDate + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+      if (!d.rerun_allowed) { pane.appendChild(FX.errorBox("找不到這次回測所用的策略，無法重跑。")); return; }
+      const dateOf = (x) => (x ? String(x).slice(0, 10) : "");
+      const inp = (attrs) => h("input", { type: "number", step: "any", ...attrs });
+      const sp = d.strategy.params || {}, pl = d.strategy.param_labels || {};
+      const pInputs = {};
+      const pFields = Object.entries(sp).map(([k, v]) => { pInputs[k] = inp({ value: v }); return h("label.field", null, h("span", null, pl[k] || k), pInputs[k]); });
+      const cost = h("select", null, Object.entries(FX.COST).map(([k, v]) => h("option", { value: k, selected: p.cost_model === k }, v)));
+      const spread = inp({ value: p.spread_pips === null || p.spread_pips === undefined ? "" : p.spread_pips, min: 0 });
+      const slip = inp({ value: p.slippage_pips || 0, min: 0 });
+      const sizing = h("select", null, Object.entries(FX.SIZING).map(([k, v]) => h("option", { value: k, selected: p.sizing === k }, v)));
+      const risk = inp({ value: p.risk_pct === null || p.risk_pct === undefined ? 1 : p.risk_pct, min: 0 });
+      const lots = inp({ value: p.lots === null || p.lots === undefined ? 0.1 : p.lots, min: 0 });
+      const balance = inp({ value: p.initial_balance, min: 0 });
+      let endDef = dateOf(p.end); if (endDef > cutDate) endDef = cutDate;
+      let startDef = dateOf(p.start); if (startDef > lastStart) startDef = lastStart;
+      const start = h("input", { type: "date", value: startDef, max: lastStart, min: "2000-01-01" });
+      const end = h("input", { type: "date", value: endDef, max: cutDate, min: "2000-01-02" });
+      const tf = h("select", null, meta.rerun_timeframes.map((t) => h("option", { value: t, selected: t === p.timeframe }, t)));
+      const spreadField = h("label.field", null, h("span", null, "點差（點）"), spread);
+      const riskField = h("label.field", null, h("span", null, "每筆風險（% 權益）"), risk);
+      const lotsField = h("label.field", null, h("span", null, "固定手數"), lots);
+      const msg = h("div");
+      const runBtn = h("button.btn.primary", { type: "submit" }, "運行");
+      const toggle = () => { spreadField.style.display = cost.value === "fixed" ? "" : "none"; riskField.style.display = sizing.value === "risk" ? "" : "none"; lotsField.style.display = sizing.value === "fixed" ? "" : "none"; };
+      cost.addEventListener("change", toggle); sizing.addEventListener("change", toggle);
+      const form = h("form.rerun", { onsubmit: async (e) => {
+        e.preventDefault();
+        FX.clear(msg);
+        if (end.value > cutDate || start.value >= cutDate) { msg.appendChild(FX.errorBox(`平台不跑保留段：結束日期最晚 ${cutDate}（不含當天）。`)); return; }
+        const params = {};
+        for (const [k, el] of Object.entries(pInputs)) params[k] = el.value;
+        const body = { base_run: runId, strategy: d.strategy.key, symbol: p.symbol, tf: tf.value, start: start.value, end: end.value,
+          cost: cost.value, spread: cost.value === "fixed" ? spread.value : null, slippage: slip.value || 0, sizing: sizing.value,
+          risk: sizing.value === "risk" ? risk.value : null, lots: sizing.value === "fixed" ? lots.value : null, balance: balance.value, params };
+        runBtn.disabled = true;
+        try { await FX.post("/api/jobs", body); msg.appendChild(h("div.ok", null, "已提交。同時最多運行 2 個，其餘排隊。")); jobs.refresh(); }
+        catch (err) { msg.appendChild(FX.errorBox(err.message)); }
+        finally { runBtn.disabled = false; }
+      } },
+        h("fieldset", null, h("legend", null, "策略參數"), pFields),
+        h("fieldset", null, h("legend", null, "成本"), h("label.field", null, h("span", null, "成本模式"), cost), spreadField, h("label.field", null, h("span", null, "滑點（點）"), slip)),
+        h("fieldset", null, h("legend", null, "倉位與資金"), h("label.field", null, h("span", null, "倉位方式"), sizing), riskField, lotsField, h("label.field", null, h("span", null, "初始資金（美元）"), balance)),
+        h("fieldset", null, h("legend", null, "區間與週期"), h("label.field", null, h("span", null, "品種"), h("input", { value: p.symbol, disabled: true })),
+          h("label.field", null, h("span", null, "起始日期（UTC，含）"), start), h("label.field", null, h("span", null, "結束日期（UTC，不含）"), end),
+          h("label.field", null, h("span", null, "判定週期"), tf),
+          h("p.muted", null, `平台只跑調參段與驗證段：結束日期最晚 ${cutDate}。保留段只能在命令行顯式運行。`)),
+        h("div.form-actions", null, runBtn, msg));
+      toggle();
+      if (d.holdout) {
+        pane.appendChild(h("div.warn", null, "這是一次保留段回測，平台不提供保留段重跑。下面的表單已把日期收回到保留段之前，可以用同樣的參數在調參段或驗證段上跑。"));
+      }
+      const jobs = FX.jobsPanel((j) => j.base_run === runId, { emptyText: "這次回測還沒有重跑任務。" });
+      cleanups.push(() => jobs.destroy());
+      pane.append(form, jobs);
+    }
+
+    return { destroy() { for (const f of cleanups) { try { f(); } catch (e) { /* 忽略 */ } } } };
+  };
+})();
