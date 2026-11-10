@@ -4,6 +4,7 @@ from __future__ import annotations
 import gzip
 import json
 import re
+import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -167,6 +168,11 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
 
 def serve(port: int = DEFAULT_PORT) -> None:
     srv = make_server(port)
+
+    def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _term)
     print(f"分析平台已啟動：http://{HOST}:{srv.server_address[1]}/  （Ctrl+C 停止）", flush=True)
     try:
         srv.serve_forever()

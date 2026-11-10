@@ -271,16 +271,20 @@ def run_rejects(app: App, run_id: str) -> tuple[int, dict]:
     return 200, {"rejects": app.load_json(f) if f.is_file() else []}
 
 
+_ARG_LABEL = {"from": "起點時間", "to": "終點時間", "limit": "根數"}
+
+
 def _int_arg(q: dict, name: str, default=None) -> int | None:
+    label = _ARG_LABEL.get(name, name)
     v = q.get(name)
     if v is None or v == "":
         if default is None:
-            raise ApiError(400, f"缺少參數 {name}")
+            raise ApiError(400, f"缺少{label}")
         return default
     try:
         return int(float(v))
     except ValueError:
-        raise ApiError(400, f"參數 {name} 應為數字") from None
+        raise ApiError(400, f"{label}應為數字") from None
 
 
 def bars(app: App, q: dict) -> tuple[int, dict]:
@@ -296,7 +300,7 @@ def bars(app: App, q: dict) -> tuple[int, dict]:
         raise ApiError(400, "起點須早於終點")
     keep = q.get("keep") or "end"
     if keep not in ("start", "end"):
-        raise ApiError(400, "keep 只能是 start 或 end")
+        raise ApiError(400, "取數方向不對")
     limit = _int_arg(q, "limit", 5000)
     cutoff = _sec(app.holdout_start)
     run_lo = run_hi = None
@@ -306,7 +310,7 @@ def bars(app: App, q: dict) -> tuple[int, dict]:
         if p.get("holdout"):
             run_lo, run_hi = _sec(p.get("start")), _sec(p.get("end"))
     if t_from >= cutoff and run_lo is None:
-        raise ApiError(403, "保留段（2024 年起）的行情不在平台上顯示")
+        raise ApiError(403, f"保留段（{app.holdout_start.date()} 起）的行情不在平台上顯示")
 
     def allow(ot, ct):
         ok = ct <= cutoff
