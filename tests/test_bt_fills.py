@@ -339,3 +339,14 @@ def test_warmup_data_visible_but_not_evaluated():
     s = S({})
     run_backtest(m1(), s, symbol="EURUSD", spec=SPEC, timeframe="M5", start=U("10:10"))
     assert s.seen == [U("10:15"), U("10:20")] and seen_len == [15, 20]
+
+
+def test_strategy_sees_exactly_what_closed_by_T():
+    seen = []
+
+    class S:
+        def on_bar(self, ctx):
+            seen.append((ctx.now, ctx.bars("M1", 1)["open_time"].iloc[-1], ctx.bars("M5", 1)["close_time"].iloc[-1]))
+
+    run_backtest(m1(n=10), S(), symbol="EURUSD", spec=SPEC, timeframe="M5")
+    assert seen == [(U("10:05"), U("10:04"), U("10:05")), (U("10:10"), U("10:09"), U("10:10"))]

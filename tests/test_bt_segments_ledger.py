@@ -42,18 +42,19 @@ def test_guard_refuses_without_flag_and_logs_with_flag(tmp_path):
     assert len(line) == 1 and "\ts\tEURUSD\tM15\t2023-12-01 00:00:00+00:00\t2024-02-01 00:00:00+00:00" in line[0]
 
 
-def test_cli_refuses_holdout_before_reading_data(monkeypatch):
+def test_cli_refuses_holdout_before_reading_data(monkeypatch, tmp_path):
     def boom(*a, **k):
         raise AssertionError("不應讀數據")
     monkeypatch.setattr("fx.data.store.read_m1", boom)
-    log = config.path("holdout_log")
-    before = log.read_bytes() if log.exists() else None
+    real = config.path
+    log = tmp_path / "h.log"                       # 不碰入庫的真日誌
+    monkeypatch.setattr(config, "path", lambda k: log if k == "holdout_log" else real(k))
     for argv in (["backtest", "--start", "2023-12-01", "--end", "2024-02-01"],
                  ["backtest", "--segment", "holdout", "--end", "2025-01-01"]):
         with pytest.raises(SystemExit) as e:
             cli.main(argv)
         assert "保留段" in str(e.value)
-    assert (log.read_bytes() if log.exists() else None) == before
+    assert not log.exists()
 
 
 def _t(pnl, reason="stop"):

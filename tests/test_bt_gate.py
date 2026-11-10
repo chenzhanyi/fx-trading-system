@@ -82,6 +82,11 @@ def test_mutating_returned_bars_does_not_affect_gate():
     b["bid_close"] = 99.0
     b.iloc[0, 0] = U("2000-01-01")
     b.iloc[:5] = np.nan
+    arr = g.bars("H1", 20)["bid_open"].to_numpy()
+    try:
+        arr[:] = 0.0
+    except ValueError:                                   # 只讀視圖
+        pass
     pd.testing.assert_frame_equal(g.bars("H1", 20), before)
 
 

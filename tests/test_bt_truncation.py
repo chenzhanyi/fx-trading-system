@@ -34,7 +34,22 @@ class TrailMA(MACross):
         return ins
 
 
+class M1Momentum:
+    """用判定時刻前最後幾根 M1 決策，讓「多看一根 M1」也會改變決策。"""
+    def on_bar(self, ctx):
+        if ctx.position is not None:
+            return None
+        b = ctx.bars("M1", 6)
+        if len(b) < 6:
+            return None
+        c = b["bid_close"].to_numpy()
+        up = c[-1] > c[0]
+        return Open("long" if up else "short", stop=c[-1] - 0.001 if up else c[-1] + 0.001,
+                    target=c[-1] + 0.001 if up else c[-1] - 0.001)
+
+
 CASES = [
+    ("M15", M1Momentum, {}),
     ("M15", lambda: MACross(fast=3, slow=8), {}),
     ("M5", lambda: MACross(fast=5, slow=20, atr_mult=1.0, rr=1.5),
      {"cost": CostModel("fixed", spread_pips=1.0, slippage_pips=0.3), "sizing": Sizing("risk", risk_pct=2)}),
