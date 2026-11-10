@@ -1,0 +1,33 @@
+# 品種規格。代碼不寫死任何品種；加品種只改這裡。
+# pip_size：一點的價格單位；contract_size：一標準手的數量；
+# pip_value_usd：一標準手每點的美元價值。
+# session：紐約時間；week_open/week_close 為每週開收市，daily_break 為日內休市（可空）。
+# archive：歷史包所在 zip（相對 settings.yaml 的 archive_root）與 zip 內目錄名。
+
+EURUSD:
+  digits: 5
+  pip_size: 0.0001
+  contract_size: 100000
+  pip_value_usd: 10.0
+  oanda_instrument: EUR_USD
+  archive:
+    zip: EURGBP.zip
+    dir: EURUSD
+  session:
+    week_open: "Sun 17:00"
+    week_close: "Fri 17:00"
+    daily_break: null
+
+XAUUSD:
+  digits: 3
+  pip_size: 0.01
+  contract_size: 100
+  pip_value_usd: 1.0
+  oanda_instrument: XAU_USD
+  archive:
+    zip: GBPUSD.zip
+    dir: XAUUSD
+  session:
+    week_open: "Sun 18:00"
+    week_close: "Fri 17:00"
+    daily_break: ["17:00", "18:00"]

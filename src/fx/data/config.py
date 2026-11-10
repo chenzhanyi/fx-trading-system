@@ -1,0 +1,57 @@
+"""讀取 config/ 下的品種規格與設定。"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
+CONFIG_DIR = ROOT / "config"
+
+
+def _load(name: str) -> dict:
+    with open(CONFIG_DIR / name, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def symbols() -> dict:
+    return _load("symbols.yaml")
+
+
+def symbol(name: str) -> dict:
+    s = symbols()
+    if name not in s:
+        raise KeyError(f"config/symbols.yaml 沒有品種 {name}")
+    return s[name]
+
+
+def settings() -> dict:
+    return _load("settings.yaml")
+
+
+def path(key: str) -> Path:
+    p = Path(settings()[key])
+    return p if p.is_absolute() else ROOT / p
+
+
+def data_dir() -> Path:
+    return path("data_dir")
+
+
+def reports_dir() -> Path:
+    return path("reports_dir")
+
+
+def oanda_key() -> str:
+    """環境變量優先，其次項目根 .env；找不到就報錯。"""
+    key = os.environ.get("OANDA_API_KEY")
+    env = ROOT / ".env"
+    if not key and env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == "OANDA_API_KEY":
+                key = v.strip().strip('"').strip("'")
+    if not key:
+        raise RuntimeError("找不到 OANDA_API_KEY（環境變量或項目根 .env）")
+    return key

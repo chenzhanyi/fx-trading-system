@@ -1,0 +1,14 @@
+# 路徑可為相對項目根的相對路徑。
+archive_root: /Users/mac/Documents/外汇量化交易   # 舊系統倉庫，只讀
+data_dir: data
+reports_dir: reports
+
+oanda:
+  base_url: https://api-fxpractice.oanda.com   # key 從環境變量 OANDA_API_KEY 或項目根 .env 讀
+  start: "2024-01-01T00:00:00Z"
+  page_size: 5000
+  timeout_s: 30
+  retries: 4
+
+quality:
+  gap_minutes: 30        # 交易時段內缺失超過此分鐘數算一個缺口
