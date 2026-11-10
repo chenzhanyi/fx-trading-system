@@ -31,7 +31,9 @@ def settings() -> dict:
 
 
 def path(key: str) -> Path:
-    p = Path(settings()[key])
+    """settings.yaml 裡的路徑；環境變量 FX_<KEY 大寫>（如 FX_DATA_DIR）可覆蓋，供測試與分析平台用。"""
+    env = os.environ.get(f"FX_{key.upper()}")
+    p = Path(env) if env else Path(settings()[key])
     return p if p.is_absolute() else ROOT / p
 
 

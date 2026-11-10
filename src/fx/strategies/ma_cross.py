@@ -15,6 +15,12 @@ DEFAULTS = {"fast": 10, "slow": 30, "atr_n": 14, "atr_mult": 2.0, "rr": 2.0}
 
 
 class MACross:
+    # 以下三項是給分析平台看的可選說明，不屬於策略協議，其他策略可以不寫。
+    title = "均線交叉"
+    param_labels = {"fast": "快線週期", "slow": "慢線週期", "atr_n": "ATR 週期",
+                    "atr_mult": "止損距離（ATR 倍數）", "rr": "止盈距離（止損距離的倍數）"}
+    indicator_labels = {"fast": "快線", "slow": "慢線", "atr": "ATR", "close": "信號收盤（中間價）"}
+
     def __init__(self, **params):
         unknown = set(params) - set(DEFAULTS)
         if unknown:
@@ -25,6 +31,12 @@ class MACross:
         if not 1 <= p["fast"] < p["slow"]:
             raise ValueError("須 1 ≤ fast < slow")
         self.params = p
+
+    def chart_overlays(self) -> list[dict]:
+        """可選聲明（不屬於策略協議）：分析平台打開回測時默認疊加的指標。"""
+        p = self.params
+        return [{"kind": "sma", "period": p["fast"], "price": "mid", "label": f"快線 SMA{p['fast']}"},
+                {"kind": "sma", "period": p["slow"], "price": "mid", "label": f"慢線 SMA{p['slow']}"}]
 
     def on_bar(self, ctx):
         p = self.params

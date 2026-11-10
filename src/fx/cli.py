@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 
 import yaml
@@ -86,6 +87,8 @@ def cmd_backtest(args):
         sys.exit("--start 須早於 --end")
     if args.strategy not in REGISTRY:
         sys.exit(f"未知策略 {args.strategy}，可選 {sorted(REGISTRY)}")
+    if args.tag and not re.fullmatch(r"[A-Za-z0-9-]{1,32}", args.tag):
+        sys.exit("--tag 只能是 1–32 個英文字母、數字或連字號")
     try:
         holdout = guard(segs, start, end, allow=args.holdout, log_path=config.path("holdout_log"),
                         strategy=args.strategy, symbol=args.symbol, timeframe=args.tf)
@@ -118,9 +121,11 @@ def cmd_backtest(args):
                        initial_balance=args.balance or bt["initial_balance"])
     t2 = datetime.now(timezone.utc)
     run_id = f"{t0:%Y%m%d-%H%M%S}_{args.strategy}_{args.symbol}_{args.tf}"
+    if args.tag:
+        run_id += f"_{args.tag}"
     run_dir = config.path("runs_dir") / run_id
     summary = write_run(run_dir, res, {
-        "run_id": run_id, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
+        "run_id": run_id, "strategy_key": args.strategy, "tag": args.tag, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
         "m1_rows": len(m1), "load_seconds": (t1 - t0).total_seconds(),
         "run_seconds": (t2 - t1).total_seconds()})
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
@@ -128,6 +133,14 @@ def cmd_backtest(args):
             "max_drawdown_usd", "max_drawdown_pct", "n_rejects"]
     for k in keys:
         print(f"  {k}: {summary.get(k)}")
+
+
+def cmd_serve(args):
+    from .web.server import serve
+
+    if args.port == 8770:
+        sys.exit("8770 端口留給別的服務，請換一個")
+    serve(args.port)
 
 
 def main(argv=None):
@@ -160,6 +173,10 @@ def main(argv=None):
     bp.add_argument("--balance", type=float, help="初始資金（美元）")
     bp.add_argument("--warmup-days", type=int)
     bp.add_argument("--param", type=_param, action="append", help="策略參數 名=值，可重複")
+    bp.add_argument("--tag", help="附加在 run_id 末尾的標記（字母、數字、連字號），避免同秒重名")
+    vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
+    vp.set_defaults(func=cmd_serve)
+    vp.add_argument("--port", type=int, default=8801)
     args = p.parse_args(argv)
     args.func(args)
 
