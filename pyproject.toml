@@ -19,3 +19,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: 讀真實數據、耗時；用 pytest -m slow 單獨跑"]

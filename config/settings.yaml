@@ -12,3 +12,21 @@ oanda:
 
 quality:
   gap_minutes: 30        # 交易時段內缺失超過此分鐘數算一個缺口
+
+# 數據分段（左閉右開，UTC）。保留段到最後才用；命令行回測碰到保留段須加 --holdout，並記入 holdout_log。
+segments:
+  tune: ["2015-01-01", "2021-01-01"]
+  validate: ["2021-01-01", "2024-01-01"]
+  holdout: ["2024-01-01", null]
+holdout_log: holdout_usage.log
+runs_dir: runs
+
+backtest:
+  initial_balance: 10000.0   # 美元
+  cost_model: data           # data = 用數據自帶買賣價；fixed = 中間價 ± 指定點差的一半
+  spread_pips: null          # fixed 模式必填
+  slippage_pips: 0.0
+  sizing: risk               # risk = 按風險比例；fixed = 固定手數
+  risk_pct: 1.0
+  lots: 0.1
+  warmup_days: 30            # 起始前多讀的天數，只供閘口暖機
