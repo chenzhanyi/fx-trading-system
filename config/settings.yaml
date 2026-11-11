@@ -30,3 +30,33 @@ backtest:
   risk_pct: 1.0
   lots: 0.1
   warmup_days: 30            # 起始前多讀的天數，只供閘口暖機
+
+# 批量篩選（python -m fx screen）。門檻在看任何策略的篩選結果之前定下（2026-11-10），之後不得按結果回頭調。
+# 五道門依次是：筆數、基準為正、成本壓力、參數鄰域、驗證段；之後在通過的策略之間按品種查相關性。
+# 「每筆期望（點）」= 每筆成交按手數加權的點數取平均：一筆的點數 × 實際開倉手數 ÷ screen.lots
+# （策略用 size_factor 縮小倉位時按比例少算；分批平倉的筆按整筆算）。
+screen:
+  lots: 1.0                  # 固定手數（成績以點數計，不複利）；size_factor 照常生效
+  min_trades_tune: 100       # 門 1：調參段（6 年）成交至少幾筆
+  # 門 3：調參段重跑更差的成本，每檔每筆期望仍須 > 0。
+  # slippage_pips 是每次按市價成交（入場、止損、策略平倉）另差的點數，與 backtest --slippage 同一口徑；
+  # fixed_spread_pips 是「統一點差」檔各品種的點差（取該品種實測較差的水平：OANDA 段中位數）。
+  cost_stress:
+    - {name: "數據點差＋滑點 0.5 點", mode: data, slippage_pips: 0.5}
+    - {name: "數據點差＋滑點 1.0 點", mode: data, slippage_pips: 1.0}
+    - {name: "統一較差點差", mode: fixed, slippage_pips: 0.0}
+  fixed_spread_pips:
+    EURUSD: 1.6              # OANDA 段中位點差 1.6 點（2015–2023 段 0.3 點）
+    XAUUSD: 53.0             # 0.53 美元 = 53 點（pip_size 0.01）；2015–2023 段 0.31 美元
+  # 門 4：每個非「固定」參數單獨上下各挪一步（整數 ±1；小數 ± 允許範圍寬度 × neighbor_float_frac），
+  # 越界夾到邊界、與預設相同則跳過。
+  neighbor_float_frac: 0.1
+  neighbor_min_positive_ratio: 0.7   # 鄰域裡每筆期望 > 0 的比例至少這麼多
+  # 另外：任何一個鄰居的每筆期望都不得低於「負的基準期望」。
+  # 門 5：驗證段（3 年）筆數門檻按年數折算 = ceil(min_trades_tune × 驗證段年數 ÷ 調參段年數)，每筆期望 > 0。
+  # 相關性：通過五道門的策略按品種分組，調參段每日盈虧（點，按出場日 UTC 計，無成交的工作日記 0）的
+  # 皮爾遜相關係數高於此值的一對只留一個：留鄰域穩健比例高的；並列留調參段筆數多的；再並列按代號字母序。
+  max_correlation: 0.7
+  workers: 6                 # 並行進程數
+  cache_dir: .cache/screen   # 回測結果緩存（不入庫）；同一策略指紋、參數、區間、成本不重算
+validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追加）
