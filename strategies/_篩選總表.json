@@ -1,0 +1,65 @@
+{
+ "generated_at": "2026-11-11T09:13:36+00:00",
+ "threshold": 0.7,
+ "config": {
+  "lots": 1.0,
+  "min_trades_tune": 100,
+  "cost_stress": [
+   {
+    "name": "數據點差＋滑點 0.5 點",
+    "mode": "data",
+    "slippage_pips": 0.5
+   },
+   {
+    "name": "數據點差＋滑點 1.0 點",
+    "mode": "data",
+    "slippage_pips": 1.0
+   },
+   {
+    "name": "統一較差點差",
+    "mode": "fixed",
+    "slippage_pips": 0.0
+   }
+  ],
+  "fixed_spread_pips": {
+   "EURUSD": 1.6,
+   "XAUUSD": 53.0
+  },
+  "neighbor_float_frac": 0.1,
+  "neighbor_min_positive_ratio": 0.7,
+  "max_correlation": 0.7,
+  "workers": 6,
+  "cache_dir": ".cache/screen"
+ },
+ "rule": "按品種分組，調參段每日盈虧（點）的皮爾遜相關係數高於門檻的一對只留一個：鄰域穩健比例高的留下，並列看調參段筆數多的，再並列按代號字母序",
+ "strategies": {
+  "cz1": {
+   "code": "cz1",
+   "name": "CZ1（用戶口述的交易系統 v1）",
+   "symbol": "EURUSD",
+   "timeframe": "M5",
+   "version": 1,
+   "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
+   "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+   "passed": false,
+   "stopped_at": 2,
+   "result": "淘汰於門 2「基準為正」",
+   "correlation": null
+  },
+  "ma_cross_demo": {
+   "code": "ma_cross_demo",
+   "name": "均線交叉（示例）",
+   "symbol": "EURUSD",
+   "timeframe": "M15",
+   "version": 3,
+   "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
+   "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
+   "passed": false,
+   "stopped_at": 2,
+   "result": "淘汰於門 2「基準為正」",
+   "correlation": null
+  }
+ },
+ "groups": {},
+ "survivors": []
+}
