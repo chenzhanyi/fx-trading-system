@@ -1,20 +1,20 @@
 {
  "code": "cz1",
  "version": 1,
- "time": "2026-11-11T04:18:03+00:00",
- "sheet_sha256": "3d493972191f83cdda7533be32c43fab7dacc4353cd0d310361600e4d097e938",
+ "time": "2026-11-11T05:04:34+00:00",
+ "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
  "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
  "symbol": "EURUSD",
  "timeframe": "M5",
  "data_range": {
-  "start": "2019-01-01T00:00:00+00:00",
-  "end": "2019-07-01T00:00:00+00:00",
-  "warmup_from": "2018-12-02T00:00:00+00:00",
-  "m1_rows": 213799
+  "start": "2017-01-01T00:00:00+00:00",
+  "end": "2020-01-01T00:00:00+00:00",
+  "warmup_from": "2016-12-02T00:00:00+00:00",
+  "m1_rows": 1149782
  },
- "n_trades": 3,
- "n_long": 1,
- "n_short": 2,
+ "n_trades": 56,
+ "n_long": 15,
+ "n_short": 41,
  "exit_reasons": [
   "signal_close",
   "stop"
@@ -23,43 +23,76 @@
  "zero_trades_need_review": false,
  "truncation_cuts": [
   {
-   "cut": "2019-01-28 05:20:00+00:00",
-   "closed": 0,
+   "cut": "2017-06-06 01:00:00+00:00",
+   "closed": 11,
    "open": false,
    "pending": false
   },
   {
-   "cut": "2019-02-21 12:32:00+00:00",
-   "closed": 1,
+   "cut": "2017-07-19 18:00:00+00:00",
+   "closed": 12,
+   "open": false,
+   "pending": true
+  },
+  {
+   "cut": "2017-07-19 18:05:00+00:00",
+   "closed": 12,
+   "open": true,
+   "pending": false
+  },
+  {
+   "cut": "2017-11-08 07:57:00+00:00",
+   "closed": 23,
    "open": false,
    "pending": false
   },
   {
-   "cut": "2019-03-19 18:49:00+00:00",
-   "closed": 2,
+   "cut": "2018-01-17 14:55:00+00:00",
+   "closed": 26,
+   "open": true,
+   "pending": false
+  },
+  {
+   "cut": "2018-04-16 00:19:00+00:00",
+   "closed": 39,
    "open": false,
    "pending": false
   },
   {
-   "cut": "2019-04-15 02:05:00+00:00",
-   "closed": 2,
+   "cut": "2018-09-18 04:25:00+00:00",
+   "closed": 49,
    "open": false,
    "pending": false
   },
   {
-   "cut": "2019-05-09 09:26:00+00:00",
-   "closed": 2,
+   "cut": "2018-12-02 22:40:00+00:00",
+   "closed": 52,
+   "open": true,
+   "pending": false
+  },
+  {
+   "cut": "2019-02-21 23:11:00+00:00",
+   "closed": 54,
    "open": false,
    "pending": false
   },
   {
-   "cut": "2019-06-04 16:42:00+00:00",
-   "closed": 2,
+   "cut": "2019-06-25 19:05:00+00:00",
+   "closed": 55,
+   "open": true,
+   "pending": false
+  },
+  {
+   "cut": "2019-07-29 01:04:00+00:00",
+   "closed": 56,
    "open": false,
    "pending": false
   }
  ],
- "trades_sha256": "c48979fcc4145f6364ff64706f1e941cf313be65b4cf169d1d06e60f11ec9644",
+ "truncation_open_cuts": 4,
+ "truncation_pending_cuts": 1,
+ "truncation_no_open_cut_warning": false,
+ "trades_sha256": "7e7e9a62613dbb20c31660f24735f2bfff2c3dd3b53301648f13f752af233860",
  "deps": {
   "files": {
    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
@@ -85,17 +118,17 @@
   {
    "name": "重跑兩次成交逐筆相同",
    "passed": true,
-   "detail": "兩次都是 3 筆成交、0 條被拒指令"
+   "detail": "兩次都是 56 筆成交、0 條被拒指令"
   },
   {
    "name": "截斷測試",
    "passed": true,
-   "detail": "6 個截斷點全部一致（其中 0 個切在持倉中）"
+   "detail": "11 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
   },
   {
    "name": "試跑有成交",
    "passed": true,
-   "detail": "3 筆成交"
+   "detail": "56 筆成交"
   }
  ],
  "passed": true
