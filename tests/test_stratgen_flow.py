@@ -115,6 +115,8 @@ def test_verify_passes_and_writes_record_without_scores(d, m1):
     names = [c["name"] for c in rec["checks"]]
     assert "截斷測試" in names and "重跑兩次成交逐筆相同" in names
     assert len(rec["truncation_cuts"]) >= 5
+    assert rec["truncation_open_cuts"] >= 4 and rec["truncation_pending_cuts"] >= 1
+    assert not rec["truncation_no_open_cut_warning"]
     saved = json.loads((d / "校驗記錄.json").read_text(encoding="utf-8"))
     assert saved["sheet_sha256"] == lint(d).sheet_sha256 and saved["code_sha256"] == lint(d).code_sha256
     text = json.dumps(saved, ensure_ascii=False)
@@ -201,7 +203,7 @@ def test_sample_writes_md_with_bars_before_exit_only(d, m1):
         else:                                                   # 觸及型出場：觸發所在的 M1 及其之前
             blk = sec.split("### 出場觸發的 M1")[1]
             m1rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| [\d.]+ \|", blk, re.M)
-            assert m1rows and max(m1rows) <= ex and len(m1rows) >= 2
+            assert m1rows and max(m1rows) <= ex             # 觸發在判定 K 線第一分鐘時只有一根
     for bad in ("pnl", "盈虧金額 |", "balance", "勝率"):
         assert bad not in text
 
@@ -375,3 +377,44 @@ def test_dependency_file_change_warns(d, m1):
 
 def warns_of(rep, check):
     return [i.msg for i in rep.warnings if i.check == check]
+
+
+# ── 截斷點切在持倉中 ─────────────────────────────────────
+def test_cut_points_hit_short_positions():
+    from fx.stratgen.verify import cut_points
+    U = lambda x: pd.Timestamp(x, tz="UTC")  # noqa: E731
+    m1 = random_walk_m1(start="2024-03-04", days=3, gap_frac=0)
+    trades = [{"signal_time": U("2024-03-05 10:00"), "entry_time": U("2024-03-05 10:00"),
+               "exit_time": U("2024-03-05 10:02"), "exit_reason": "stop"},        # 不到一根判定週期就出場
+              {"signal_time": U("2024-03-05 12:15"), "entry_time": U("2024-03-05 12:15"),
+               "exit_time": U("2024-03-05 13:05"), "exit_reason": "signal_close"}]
+    cuts = cut_points(m1, "M15", U("2024-03-04 12:00"), U("2024-03-07"), trades=trades)
+    assert U("2024-03-05 10:01") in cuts                     # 入場後下一分鐘（第一次判定時已出場）
+    assert U("2024-03-05 12:30") in cuts                     # 入場後第一次判定
+    assert any(T in cuts for T in (U("2024-03-05 10:00"), U("2024-03-05 12:15")))   # 待成交
+    base = cut_points(m1, "M15", U("2024-03-04 12:00"), U("2024-03-07"))
+    assert set(base) < set(cuts) and len(base) == 6
+
+
+def test_sample_trigger_m1_from_bar_open(d, m1):
+    path = sample(d, 5, START, END, m1=m1, segments=SYNTH_TUNE, spec=SPEC)
+    text = path.read_text(encoding="utf-8")
+    blocks = re.findall(r"### 出場觸發的 M1（從觸發所在那根 M15（(\S+ \S+) 開盤）.*?\n\n(.*?)\n\n", text, re.S)
+    assert blocks
+    for bar_open, table in blocks:
+        rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| [\d.]+ \|", table, re.M)
+        assert rows[0] >= bar_open and rows[0][:13] == bar_open[:13]
+        assert int(rows[-1][-2:]) // 15 == int(bar_open[-2:]) // 15          # 同一根 M15 之內
+
+
+def test_sample_long_trigger_bar_is_trimmed(d, m1):
+    edit(d, "| 判定週期 | M15 |", "| 判定週期 | H4 |")
+    edit(d, "| M15 | `max(slow, atr_n) + 1` |", "| H4 | `max(slow, atr_n) + 1` |")
+    edit(d, "| fast | 10 | 2–20 |", "| fast | 3 | 2–20 |")
+    edit(d, '"fast": 10,', '"fast": 3,', file="strategy.py")
+    edit(d, "| slow | 30 | 21–100 |", "| slow | 21 | 21–100 |")
+    edit(d, '"slow": 30,', '"slow": 21,', file="strategy.py")
+    path = sample(d, 3, "2024-03-08", "2024-03-30", m1=m1, segments=SYNTH_TUNE, spec=SPEC)
+    text = path.read_text(encoding="utf-8")
+    assert "只列最高價、最低價所在的根和最後 30 根" in text
+    assert "這段的最高價所在" in text and "這段的最低價所在" in text

@@ -4,7 +4,7 @@
   再輪流補到 n 筆；另外固定加抽「取整後兩線相等或只差一個最小單位」的邊界成交（有的話，最多 BOUNDARY_MAX 筆）。
 - 每筆：成交記錄（不含盈虧）、入場時是否空倉與上一筆的出場、入場和出場信號時的指標快照（策略提供多少給多少）、
   入場前「所需數據」各週期的回看 K 線、持倉期間的判定週期 K 線、入場成交那根 M1、
-  觸及型出場（止損、止盈、數據結束）所在的那根 M1 及其前 M1_BEFORE 根。
+  觸及型出場（止損、止盈、數據結束）：從觸發所在判定 K 線的第一根 M1 列到觸發那根。
 - 判定週期 K 線只列出場時刻之前已收盤的；M1 只列到成交發生的那一根為止，不構成偷看。
 """
 from __future__ import annotations
@@ -16,13 +16,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..data.resample import resample
 from .sheet import CODE_NAME, SHEET_NAME, eval_lookback, file_sha256, parse, sheet_sha256
 from .verify import VerifyRefused, prepare
 
 SEED = 20261110
 SAMPLE_DIR = "抽查"
 BOUNDARY_MAX = 2
-M1_BEFORE = 5
+M1_MAX_ROWS = 120         # 觸發所在判定 K 線內的 M1 超過這麼多根（H4/D1）就只列極值所在根和最後 M1_TAIL 根
+M1_TAIL = 30
+RESAMPLE_TAIL = 3000      # 找觸發所在判定 K 線開盤時只需最近這麼多根 M1（D1 一根最多 1440 根）
 PX = ["bid_open", "bid_high", "bid_low", "bid_close", "ask_open", "ask_high", "ask_low", "ask_close"]
 REASON_TEXT = {"stop": "止損", "both_stop": "同一根 M1 內止損止盈都碰到，按止損", "target": "止盈",
                "signal_close": "策略發出平倉指令", "end_of_data": "數據結束強平"}
@@ -192,7 +195,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           "- 信號時刻 = 判定週期某根 K 線收盤的時刻；策略在這一刻只看得到收盤時刻不晚於它的 K 線。",
           "- 成交在信號之後第一根 M1 的開盤：做多按賣價入場、買價出場，做空相反。",
           "- 止損止盈由引擎逐根 M1 檢查：多單看買價、空單看賣價；同一根 M1 內都碰到按止損。"
-          "觸及型出場列出了觸發所在的那根 M1 和它之前幾根，出場時刻就是那根 M1 的開盤時刻。",
+          "觸及型出場列出了從觸發所在那根判定 K 線開盤到觸發那根的全部 M1，出場時刻就是觸發那根 M1 的開盤時刻。",
           "- 判定週期的表只列出場時刻之前已收盤的 K 線；M1 表只列到成交發生的那一根。",
           "- 表裡的價格：買價、賣價是數據原值；中間價 =（買 + 賣）÷ 2，多保留一位小數。",
           "- 止損、止盈、出場價按策略或引擎給出的原值顯示（未取整，最多 8 位小數）。",
@@ -256,10 +259,22 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         if t["exit_reason"] in TOUCH_REASONS:
             trig = exit_t - pd.Timedelta(minutes=1) if t["exit_reason"] == "end_of_data" else exit_t
             j = int((m1_t <= trig).sum())
-            win = m1.iloc[max(0, j - 1 - M1_BEFORE):j]
+            bar_open = resample(m1.iloc[max(0, j - RESAMPLE_TAIL):j], rs.timeframe)["open_time"].iloc[-1]
+            win = m1.iloc[:j][m1_t.iloc[:j] >= bar_open]
             note = "數據結束：按這根收盤價強平" if t["exit_reason"] == "end_of_data" else "觸發所在的這根 M1"
-            L += [f"### 出場觸發的 M1（{_fmt_t(trig)} 那根，及之前 {len(win) - 1} 根）", ""] + \
-                 _m1_table(win, digits, {trig: note}) + [""]
+            marks = {trig: note}
+            head = (f"### 出場觸發的 M1（從觸發所在那根 {rs.timeframe}（{_fmt_t(bar_open)} 開盤）的第一根 M1 "
+                    f"列到觸發那根 {_fmt_t(trig)}，共 {len(win)} 根）")
+            if len(win) > M1_MAX_ROWS:
+                hi = (win[["bid_high", "ask_high"]].max(axis=1)).idxmax()
+                lo = (win[["bid_low", "ask_low"]].min(axis=1)).idxmin()
+                keep = sorted({hi, lo} | set(win.index[-M1_TAIL:]))
+                for ix, lab in ((hi, "這段的最高價所在"), (lo, "這段的最低價所在")):
+                    k = pd.Timestamp(win.loc[ix, "time"])
+                    marks[k] = (marks[k] + "；" if k in marks else "") + lab
+                head += f"；超過 {M1_MAX_ROWS} 根，只列最高價、最低價所在的根和最後 {M1_TAIL} 根"
+                win = win.loc[keep]
+            L += [head, ""] + _m1_table(win, digits, marks) + [""]
         else:
             L += [f"### 出場成交那根 M1（{_fmt_t(exit_t)} 開盤）", ""] + \
                  _m1_table(m1[m1_t == exit_t], digits, {exit_t: "出場成交（開盤價）"}) + [""]

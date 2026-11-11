@@ -19,6 +19,8 @@ from .sheet import SHEET_NAME, param_range, parse
 DEFAULT_START = "2019-01-01"
 DEFAULT_END = "2019-07-01"
 N_CUTS = 6
+N_OPEN_CUTS = 4
+CUT_SEED = 20261111
 REASONS = {"stop": "止損", "both_stop": "同根止損止盈都碰到（按止損）", "target": "止盈",
            "signal_close": "策略平倉", "end_of_data": "數據結束強平"}
 
@@ -95,8 +97,16 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
     return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs)
 
 
-def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp) -> list[pd.Timestamp]:
-    """N_CUTS 個截斷點，均勻分佈在區間內；交替取「判定 K 線收盤當刻」「其前一分鐘」「其後一分鐘」「任意一根 M1」。"""
+def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp,
+               trades: list[dict] | None = None, seed: int = CUT_SEED) -> list[pd.Timestamp]:
+    """截斷點：N_CUTS 個均勻點，加上按成交挑的持倉中與待成交的點（有成交時）。
+
+    均勻點交替取「判定 K 線收盤當刻」「其前一分鐘」「其後一分鐘」「任意一根 M1」。
+    有成交時另外（按固定種子挑至多 N_OPEN_CUTS 筆）：
+    - 持倉中：入場成交之後第一次判定的時刻；若那時已出場，改取入場成交的下一分鐘。
+      截斷於 T 時引擎已處理完 time < T 的 M1，故 T 落在 [入場 + 1 分鐘, 出場時刻] 內就是持倉中。
+    - 待成交：入場信號時刻本身（判定已發出開倉指令、成交要等下一根 M1）。
+    """
     from ..data.resample import resample
     inside = m1[(m1["time"] >= start)]
     ct = resample(inside, tf)["close_time"]
@@ -111,6 +121,22 @@ def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp
         else:
             c = _utc(ct.iloc[int(f * (len(ct) - 1))])
             out.append([c, c - one, c + one][(k // 2) % 3])
+    if trades:
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        pool = [t for t in trades if t["exit_reason"] != "end_of_data"] or list(trades)
+        idx = sorted(rng.choice(len(pool), min(N_OPEN_CUTS, len(pool)), replace=False))
+        ct_ns = ct.map(_utc)
+        for i in idx:
+            t = pool[int(i)]
+            ent, ex = _utc(t["entry_time"]), _utc(t["exit_time"])
+            later = ct_ns[ct_ns >= ent + one]
+            T = _utc(later.iloc[0]) if len(later) and _utc(later.iloc[0]) <= ex else ent + one
+            if T <= ex:
+                out.append(T)
+        sig = _utc(pool[int(idx[0])]["signal_time"])
+        if start < sig < end:
+            out.append(sig)
     return sorted(set(out))
 
 
@@ -185,12 +211,16 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         else f"第一次 {len(res_a.trades)} 筆、第二次 {len(res_b.trades)} 筆，或逐筆內容不同")
 
     # 截斷測試
-    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end)
+    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades)
+    n_open = n_pending = None
     try:
         tkw = {k: v for k, v in rs.kwargs.items() if k != "end"}     # m1 已截在區間終點
         trep = check_truncation(rs.cls, rs.m1, cuts, **tkw)
         n_open = sum(1 for r in trep.values() if r["open"])
-        add("截斷測試", True, f"{len(cuts)} 個截斷點全部一致（其中 {n_open} 個切在持倉中）")
+        n_pending = sum(1 for r in trep.values() if r["pending"])
+        warn = "！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。" if n_open == 0 and res_a.trades else ""
+        add("截斷測試", True, f"{warn}{len(cuts)} 個截斷點全部一致（其中 {n_open} 個切在持倉中、"
+                          f"{n_pending} 個切在入場信號已出而尚未成交時）")
         trunc_detail = [{"cut": str(T), **r} for T, r in trep.items()]
     except AssertionError as e:
         add("截斷測試", False, str(e))
@@ -225,7 +255,8 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
                        "warmup_from": rs.warm.isoformat(), "m1_rows": len(rs.m1)},
         "n_trades": n, "n_long": longs, "n_short": n - longs, "exit_reasons": reasons,
         "n_rejects": len(res_a.rejects), "zero_trades_need_review": zero,
-        "truncation_cuts": trunc_detail,
+        "truncation_cuts": trunc_detail, "truncation_open_cuts": n_open, "truncation_pending_cuts": n_pending,
+        "truncation_no_open_cut_warning": bool(n_open == 0 and n),
         "trades_sha256": trades_sha, "deps": deps_sha256(),
         "checks": checks, "passed": all(c["passed"] for c in checks),
     }
@@ -235,6 +266,8 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
 
 def render(record: dict) -> str:
     out = []
+    if record.get("truncation_no_open_cut_warning"):
+        out.append("！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。")
     if record["zero_trades_need_review"]:
         out.append("！！零成交：需查原因（規則是否寫得過嚴、實現是否漏了條件、數據區間是否合適）。")
     out.append(f"結論：{'全部通過' if record['passed'] else '不通過'}。共 {record['n_trades']} 筆成交"
