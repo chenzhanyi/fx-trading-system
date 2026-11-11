@@ -1,7 +1,7 @@
 {
  "code": "ma_cross_demo",
  "version": 3,
- "time": "2026-11-11T01:23:10+00:00",
+ "time": "2026-11-11T04:34:53+00:00",
  "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
  "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
  "symbol": "EURUSD",
@@ -31,6 +31,18 @@
    "pending": false
   },
   {
+   "cut": "2019-02-11 04:45:00+00:00",
+   "closed": 81,
+   "open": false,
+   "pending": true
+  },
+  {
+   "cut": "2019-02-11 05:00:00+00:00",
+   "closed": 81,
+   "open": true,
+   "pending": false
+  },
+  {
    "cut": "2019-02-21 12:32:00+00:00",
    "closed": 112,
    "open": true,
@@ -40,6 +52,12 @@
    "cut": "2019-03-19 18:44:00+00:00",
    "closed": 166,
    "open": false,
+   "pending": false
+  },
+  {
+   "cut": "2019-03-27 14:15:00+00:00",
+   "closed": 183,
+   "open": true,
    "pending": false
   },
   {
@@ -59,8 +77,23 @@
    "closed": 325,
    "open": false,
    "pending": false
+  },
+  {
+   "cut": "2019-06-26 07:30:00+00:00",
+   "closed": 365,
+   "open": true,
+   "pending": false
+  },
+  {
+   "cut": "2019-06-27 02:30:00+00:00",
+   "closed": 369,
+   "open": true,
+   "pending": false
   }
  ],
+ "truncation_open_cuts": 7,
+ "truncation_pending_cuts": 1,
+ "truncation_no_open_cut_warning": false,
  "trades_sha256": "bf28ba6104789908b616b7c5bdfc9b4270990e76e11ebcc94bf79c3b57605d3b",
  "deps": {
   "files": {
@@ -92,7 +125,7 @@
   {
    "name": "截斷測試",
    "passed": true,
-   "detail": "6 個截斷點全部一致（其中 3 個切在持倉中）"
+   "detail": "11 個截斷點全部一致（其中 7 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
   },
   {
    "name": "成交與凍結時相同",
