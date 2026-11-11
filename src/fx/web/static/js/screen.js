@@ -3,11 +3,11 @@
   "use strict";
   const FX = window.FX, h = FX.h;
   const GATES = [
-    { id: "1", name: "交易筆數", tip: "調參段（2015–2020）全段的成交筆數要夠多，太少的成績說明不了問題" },
+    { id: "1", name: "交易筆數", tip: "調參段全段的成交筆數要夠多，太少的成績說明不了問題" },
     { id: "2", name: "扣成本後賺錢", tip: "同一次回測，扣掉點差後平均每筆是正的" },
     { id: "3", name: "成本加重", tip: "把滑點、點差加大後重跑，每一檔平均每筆仍是正的" },
     { id: "4", name: "參數微調", tip: "可調的參數各往上、往下挪一步，大多數仍賺錢，且沒有一挪就大虧" },
-    { id: "5", name: "驗證段", tip: "前四道都過才看 2021–2023 這段沒用來調參的數據" },
+    { id: "5", name: "驗證段", tip: "前四道都過才看驗證段——一段沒用來調參、也不許反覆看的數據" },
   ];
   const ST = { pass: ["通過", "ok"], fail: ["不通過", "neg"], unchecked: ["未查", "muted"], not_run: ["未跑", "muted"] };
   const stText = (s) => (ST[s] || [s])[0];
@@ -19,8 +19,8 @@
     return h(cls, null, fz.label);
   }
   function corrText(r) {
-    if (!r.correlation) return r.passed ? "未比較" : "—";
-    return r.correlation.label;
+    if (!r.passed) return "—";
+    return r.correlation ? r.correlation.label : "還沒比較";
   }
   function stale(r) {
     return r.record_state === "stale" ? h("div.small.neg", null, `記錄是 v${r.record_version} 的，與現在的策略不符，需重新篩選`) : null;
@@ -120,12 +120,13 @@
       const verdict = rec.passed ? "五道門全部通過" : `停在門 ${rec.stopped_at}「${GATES[rec.stopped_at - 1].name}」`;
       box.appendChild(h("div.cards", null,
         h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: rec.passed ? "pos" : "neg" }, verdict)),
-        h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, d.correlation ? d.correlation.label : (rec.passed ? "還沒和其他策略比較" : "—"))),
+        h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, !rec.passed ? "沒有參加（五道門沒有全過）" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
         h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.fmtTime(rec.screened_at))),
         h("div.card", null, h("div.card-label", null, "耗時"), h("div.card-value", { title: "這個策略自己的回測計算時間；括號裡是同批一起篩選從開始到結束的時間" },
-          FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）"))));
+          (rec.gates["1"] && rec.gates["1"].cached && !rec.run_seconds ? "取自之前算好的結果"
+            : FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）")))));
       const cfg = rec.config || {};
-      box.appendChild(h("p.small.muted", null, `口徑：固定 ${cfg.lots} 手，成績以點計；${rec.weighting || ""}。` +
+      box.appendChild(h("p.small.muted", null, `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。` +
         (rec.ranges && rec.ranges.tune ? `調參段 ${FX.rangeText(rec.ranges.tune[0], rec.ranges.tune[1])}。` : "")));
       for (const id of ["1", "2", "3", "4", "5"]) box.appendChild(gateBlock(rec.gates[id], rec));
     }).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message)));
