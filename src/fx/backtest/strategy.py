@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Protocol, runtime_checkable
 
 import pandas as pd
@@ -70,10 +70,22 @@ class PositionView:
     unrealized_pips: float
 
 
+ROUND_GUARD = 4        # 先規整到 digits + 4 位，吸收浮點累積誤差
+
+
 def round_to_digits(x: float, digits: int) -> float:
-    """按十進制四捨五入到 digits 位小數（0.5 進位，不是銀行家捨入）；以 repr 的最短十進制表示為準。"""
-    q = Decimal(1).scaleb(-int(digits))
-    return float(Decimal(repr(float(x))).quantize(q, rounding=ROUND_HALF_UP))
+    """按十進制四捨五入到 digits 位小數；恰好一半時進位，負數遠離零（-0.000005 → -0.00001）。
+
+    浮點輸入的真值可能是 1.127905，存成浮點卻是 1.1279049999999984（均線由累加相減得到，誤差約 1e-15）。
+    做法：先按 digits + 4 位（歐元 9 位）就近規整，抹掉浮點噪聲，再用 Decimal 的 ROUND_HALF_UP 取到 digits 位。
+    - 能容忍：浮點誤差小於 0.5 × 10^-(digits+4)（歐元 5e-10）。實際的誤差在 1e-15 量級，差得遠。
+    - 仍會錯的情況：真值本身離「一半」不到 0.5 × 10^-(digits+4) 卻不等於一半，
+      例如 1.1279049999997 會被當成 1.127905 而進位。n 根 digits+1 位小數報價的平均，
+      真值要嘛恰好是一半、要嘛離一半至少 1 ÷ (n × 10^(digits+1))；n < 2000 時這個距離大於容忍度，不會錯。
+    """
+    d = int(digits)
+    v = Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-(d + ROUND_GUARD)), rounding=ROUND_HALF_EVEN)
+    return float(v.quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
 
 
 class Context:
