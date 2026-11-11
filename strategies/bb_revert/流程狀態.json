@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "（粘貼的文本）",
  "created": "2026-11-11T14:22:01+00:00",
- "state": "quota",
- "state_note": "額度用盡或被限流，可稍後重試：You've hit your limit · resets 11am (America/Los_Angeles)",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "8 筆抽查沒有不符合",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -141,6 +141,39 @@
    "num_turns": 15,
    "claude_seconds": 54.8,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-11T19:02:42+00:00",
+   "finished": "2026-11-11T19:11:44+00:00",
+   "seconds": 542.0,
+   "outcome": "ok",
+   "message": "8 筆抽查沒有不符合",
+   "log": "05-review-20261111-190242",
+   "usage": {
+    "input_tokens": 21,
+    "cache_creation_input_tokens": 100711,
+    "cache_read_input_tokens": 1150711,
+    "output_tokens": 30326,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 100711
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+   },
+   "cost_usd": 1.9630542499999997,
+   "num_turns": 42,
+   "claude_seconds": 485.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -194,11 +227,57 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
- "updated": "2026-11-11T15:07:38+00:00",
+ "review": {
+  "report": "抽查報告-20261111-190339.md",
+  "sample": "抽查-v1-20261111-190317.md",
+  "verdicts": [
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "E1/F1/S1/X1 均符合，止損觸發及成交價正確"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "E1/F1/S1/X1 均符合（邊界：close_r 與 bb_lower_r 差 1 最小單位），止損觸發及成交價正確"
+   },
+   {
+    "trade": "235",
+    "verdict": "符合",
+    "reason": "E1/F1/S1/X1 均符合，X2 日內平倉 ny_hour=23≥16 觸發正確"
+   },
+   {
+    "trade": "1027",
+    "verdict": "符合",
+    "reason": "E2/F1/S1/X1 均符合，X2 日內平倉 ny_hour=21≥16 觸發正確"
+   },
+   {
+    "trade": "1120",
+    "verdict": "符合",
+    "reason": "E2/F1/S1/X1 均符合，止損觸發及成交價正確"
+   },
+   {
+    "trade": "1498",
+    "verdict": "符合",
+    "reason": "E1/F1/S1/X1 均符合，止盈經多次更新後觸發及成交價正確"
+   },
+   {
+    "trade": "2008",
+    "verdict": "符合",
+    "reason": "E2/F1/S1/X1 均符合，止盈更新後觸發及成交價正確"
+   },
+   {
+    "trade": "2357",
+    "verdict": "符合",
+    "reason": "E1/F1/S1/X1 均符合，止損觸發及成交價正確"
+   }
+  ],
+  "overall": "8 筆全部符合，涵蓋 6 種方向×出場組合，規則執行無誤。"
+ },
+ "updated": "2026-11-11T19:11:44+00:00",
  "queued_step": null,
- "resume_state": "awaiting_ruling",
- "resume_note": "未決問題 4 個，其中必答 1 個",
+ "resume_state": "quota",
+ "resume_note": "額度用盡或被限流，可稍後重試：You've hit your limit · resets 11am (America/Los_Angeles)",
  "running_step": null,
  "pending_ruling": "裁定-20261111-143306.md",
  "pending_extra": null,
