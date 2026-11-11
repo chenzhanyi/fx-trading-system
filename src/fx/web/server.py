@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import re
 import signal
@@ -21,6 +22,23 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".json": "application/json"}
 RUN_RE = r"([A-Za-z0-9][A-Za-z0-9_.-]{0,127})"
+# index.html 裡引用的本地樣式和腳本（vendor 除外，文件名已帶版本）加上內容指紋 ?v=…：
+# 前端文件一改，普通刷新拿到的新 index.html 就指向新地址，不會用到舊腳本。
+ASSET_REF_RE = re.compile(r'((?:src|href)="/static/)((?!vendor/)[A-Za-z0-9_./-]+\.(?:js|css))"')
+
+
+def _fingerprint(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
+def render_index() -> bytes:
+    text = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    def sub(m):
+        f = STATIC_DIR / m.group(2)
+        v = _fingerprint(f.read_bytes()) if f.is_file() else "0"
+        return f'{m.group(1)}{m.group(2)}?v={v}"'
+    return ASSET_REF_RE.sub(sub, text).encode("utf-8")
 
 
 class Server(ThreadingHTTPServer):
@@ -41,7 +59,19 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
     # ── 輸出 ─────────────────────────────────────────────
-    def _send(self, status: int, body: bytes, ctype: str, *, cache: bool = False):
+    def _send(self, status: int, body: bytes, ctype: str, *, cache: bool = False, etag: bool = False):
+        """cache：vendor 文件（文件名帶版本），可緩存一小時。etag：頁面與前端文件，每次向服務器確認（no-cache），
+        內容沒變回 304；API 回應一律 no-store。"""
+        tag = None
+        if etag:
+            tag = '"' + _fingerprint(body) + '"'
+            if tag in [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]:
+                self.send_response(304)
+                self.send_header("ETag", tag)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if len(body) > 32_768 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             body = gzip.compress(body, compresslevel=5)
             enc = True
@@ -50,7 +80,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "max-age=3600" if cache else "no-store")
+        self.send_header("Cache-Control", "max-age=3600" if cache else ("no-cache" if etag else "no-store"))
+        if tag:
+            self.send_header("ETag", tag)
         self.send_header("X-Content-Type-Options", "nosniff")
         if enc:
             self.send_header("Content-Encoding", "gzip")
@@ -149,7 +181,9 @@ class Handler(BaseHTTPRequestHandler):
         f = (STATIC_DIR / rel).resolve()
         if STATIC_DIR not in f.parents or not f.is_file() or f.suffix not in MIME:
             raise ApiError(404, "找不到頁面")
-        self._send(200, f.read_bytes(), MIME[f.suffix], cache="/vendor/" in f.as_posix())
+        vendor = "/vendor/" in f.as_posix()
+        body = render_index() if rel == "index.html" else f.read_bytes()
+        self._send(200, body, MIME[f.suffix], cache=vendor, etag=not vendor)
 
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,

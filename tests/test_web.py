@@ -458,6 +458,35 @@ def test_http_routes(srv):
     assert st == 200 and "<html" in b.decode("utf-8").lower()
 
 
+def _req_h(srv, path, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    c.request("GET", path, headers={"Host": f"127.0.0.1:{srv.server_address[1]}", **(headers or {})})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, dict(r.getheaders()), data
+
+
+def test_static_fingerprints_and_revalidation(srv):
+    """index.html 引用的腳本帶內容指紋；頁面和前端文件 no-cache + ETag（沒變回 304），API 不緩存。"""
+    import hashlib
+    import re as _re
+    from fx.web.server import STATIC_DIR
+    st, h, b = _req_h(srv, "/")
+    html = b.decode("utf-8")
+    want = hashlib.sha256((STATIC_DIR / "js" / "run.js").read_bytes()).hexdigest()[:12]
+    assert f'src="/static/js/run.js?v={want}"' in html and h["Cache-Control"] == "no-cache"
+    assert _re.search(r'src="/static/vendor/[^"?]+\.js"', html)          # vendor 文件名已帶版本，不加指紋
+    st, h, b = _req_h(srv, f"/static/js/run.js?v={want}")
+    assert st == 200 and h["Cache-Control"] == "no-cache" and h["ETag"]
+    st, h2, b2 = _req_h(srv, "/static/js/run.js", {"If-None-Match": h["ETag"]})
+    assert st == 304 and b2 == b""
+    st, h3, _ = _req_h(srv, "/static/js/run.js", {"If-None-Match": '"stale"'})
+    assert st == 200
+    st, h4, _ = _req_h(srv, "/api/runs")
+    assert h4["Cache-Control"] == "no-store" and "ETag" not in h4
+
+
 @pytest.mark.parametrize("path", ["/api/runs/..%2F..%2Fsrc", "/api/runs/../../etc/passwd",
                                   "/static/../api.py", "/static/..%2Fapi.py", "/static/%2e%2e/server.py",
                                   "/../../.env", "/static//etc/passwd", "/api/runs/%2Fetc%2Fpasswd/trades",

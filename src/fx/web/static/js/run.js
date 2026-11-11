@@ -153,6 +153,11 @@
 
       // K 線數據：列式數組，按 open_time 升序
       let B = null, loadedFrom = 0, loadedTo = 0, dataStart = null, limitEnd = Infinity, busy = false, exL = false, exR = false, gen = 0;
+      // 導航令牌：每次跳轉（選成交、點掛單、點被拒指令、切週期）開始時加一，並作廢在途的取數（gen 加一）。
+      // 跳轉在 await 之後先核對令牌，被後來的跳轉取代就什麼都不做——否則舊跳轉會拿自己的時刻
+      // 去新窗口的數據裡找下標（找不到 → 0），把視野拉到別處，再觸發一串續載。
+      let nav = 0;
+      function beginNav() { nav++; gen++; busy = false; return nav; }
       const tfSec = () => TF_SEC[st.tf];
       function empty() { return { t: [], ct: [], bo: [], bh: [], bl: [], bc: [], ao: [], ah: [], al: [], ac: [] }; }
       async function fetchBars(from, to, keep, limit) {
@@ -368,11 +373,12 @@
         const vi = st.view.indexOf(tr);
         counter.textContent = (vi < 0 ? "—" : vi + 1) + " / " + st.view.length + (vi < 0 ? "（這筆被篩選隱藏）" : "");
         const s = tfSec();
+        const my = beginNav();
         const have = B && B.t.length && tr._e >= B.t[0] && tr._x <= B.ct[B.ct.length - 1];
         if (!have) {
           const pad = 200 * s * 1.6;
           const ok = await resetWindow(tr._e - pad, Math.max(tr._x + pad, tr._e + pad));
-          if (!ok || st.sel !== tr) return;
+          if (!ok || my !== nav || st.sel !== tr) return;
         } else { drawSelected(); scheduleMarkers(); }
         const ie = Math.max(0, snapIdx(tr._e)), ix = Math.max(ie, snapIdx(tr._x) < 0 ? B.t.length - 1 : snapIdx(tr._x));
         const span = ix - ie, margin = Math.max(40, span * 0.6);
@@ -384,6 +390,7 @@
         exL = exR = false;
         if (st.sel) { B = null; await focusTrade(st.sel); return; }
         const vr = chart.timeScale().getVisibleRange();
+        beginNav();
         if (vr) await resetWindow(vr.from - CHUNK * tfSec(), vr.to + CHUNK * tfSec());
       }
       tfSel.addEventListener("change", changeTf);
@@ -487,17 +494,21 @@
         ], st.orders, { onRow: (o) => { const tr = o.trade_id && st.byId.get(o.trade_id); if (tr) select(tr, true); else showOrder(o); } }));
       }
       async function showOrder(o) {
-        st.sel = null; st.selOrder = o;
+        st.sel = null; st.selOrder = o; updateHash();
         const s0 = FX.toSec(o.placed_time), s1 = FX.toSec(o.end_time);
-        await resetWindow(s0 - 150 * tfSec(), s1 + 150 * tfSec());
+        const my = beginNav();
+        const ok = await resetWindow(s0 - 150 * tfSec(), s1 + 150 * tfSec());
+        if (!ok || my !== nav) return;
         drawSelected(); scheduleMarkers();
         const i0 = Math.max(0, snapIdx(s0)), i1 = Math.max(i0, snapIdx(s1));
         chart.timeScale().setVisibleLogicalRange({ from: i0 - 50, to: i1 + 50 });
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
       async function jumpTo(s) {
-        st.sel = null; st.selOrder = null; drawSelected();
-        await resetWindow(s - 200 * tfSec(), s + 200 * tfSec());
+        st.sel = null; st.selOrder = null; drawSelected(); updateHash();
+        const my = beginNav();
+        const ok = await resetWindow(s - 200 * tfSec(), s + 200 * tfSec());
+        if (!ok || my !== nav) return;
         const i = Math.max(0, snapIdx(s));
         chart.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 60 });
         window.scrollTo({ top: 0, behavior: "smooth" });
