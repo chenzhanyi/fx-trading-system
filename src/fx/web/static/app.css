@@ -140,3 +140,20 @@ table.compare.only-diff tr.same { display: none; }
   .trade-panel { height: auto; max-height: 520px; }
   .groups { grid-template-columns: 1fr; }
 }
+
+/* 策略生成 */
+textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; box-sizing: border-box; }
+details.gen-import { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; }
+details.gen-import summary { cursor: pointer; font-weight: 600; }
+.gen-drop { border: 1px dashed var(--line); border-radius: 4px; padding: 18px; text-align: center; color: var(--muted); margin: 8px 0; }
+.gen-drop.over { border-color: var(--accent); color: var(--text); }
+.gen-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.gen-file { font-weight: 600; }
+.gen-log { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px; font-size: 12px; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+.gen-questions fieldset { margin: 8px 0; }
+label.gen-opt { display: block; margin: 3px 0; }
+.md { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 14px; overflow-x: auto; }
+.md pre.code { background: var(--panel2); padding: 8px; border-radius: 4px; white-space: pre-wrap; font-size: 12px; }
+.md code { background: var(--panel2); padding: 0 4px; border-radius: 3px; }
+.md blockquote { border-left: 3px solid var(--line); margin: 6px 0; padding: 2px 10px; color: var(--muted); white-space: pre-wrap; }
+.md ul { padding-left: 20px; }

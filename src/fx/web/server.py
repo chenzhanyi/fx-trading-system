@@ -4,7 +4,9 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import hmac
 import re
+import secrets
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,8 +33,13 @@ def _fingerprint(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:12]
 
 
-def render_index() -> bytes:
-    text = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+TOKEN_HEADER = "X-FX-Token"
+TOKEN_PLACEHOLDER = "__FX_TOKEN__"
+GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
+
+
+def render_index(token: str = "") -> bytes:
+    text = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, token)
 
     def sub(m):
         f = STATIC_DIR / m.group(2)
@@ -44,9 +51,12 @@ def render_index() -> bytes:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, app: App, jobs: JobManager):
+    def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None):
         self.app = app
         self.jobs = jobs
+        self.gen = gen
+        # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作必須帶上（防跨站請求觸發本機代理運行）
+        self.token = token or secrets.token_urlsafe(32)
         super().__init__((HOST, port), Handler)
 
 
@@ -133,8 +143,66 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _read_json(self, limit: int):
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if ctype != "application/json":           # 逼跨站請求走預檢，而我們不回應預檢
+            raise ApiError(415, "請求格式不對")
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > limit:
+            raise ApiError(413 if n > limit else 400, "請求內容為空或過大")
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise ApiError(400, "請求內容不是有效的 JSON") from None
+
+    def _gen(self, method: str, path: str):
+        from ..genflow.flow import FlowError
+        gen = self.server.gen
+        if gen is None:
+            raise ApiError(404, "策略生成沒有啟用")
+        try:
+            if method == "GET":
+                if path == "/api/gen":
+                    return 200, gen.list()
+                m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE, path)
+                if m:
+                    return 200, gen.detail(m.group(1))
+                raise ApiError(404, "沒有這個接口")
+            tok = self.headers.get(TOKEN_HEADER) or ""
+            if not hmac.compare_digest(tok.encode(), self.server.token.encode()):
+                raise ApiError(403, "頁面已過期或請求不是從本頁面發出的，請刷新頁面後再試")
+            cfg = gen.cfg
+            limit = int(cfg.upload_max_kb) * 1024 * int(cfg.upload_max_files) * 2 + 65_536 if path == "/api/gen/import" else 262_144
+            body = self._read_json(limit)
+            if not isinstance(body, dict):
+                raise ApiError(400, "請求格式不對")
+            if path == "/api/gen/import":
+                return 200, gen.import_items(body.get("items"), bool(body.get("auto_freeze")))
+            if path == "/api/gen/start":
+                return 200, gen.start(body.get("codes"))
+            if path == "/api/gen/cancel":
+                return 200, gen.cancel(body.get("codes"))
+            if path == "/api/gen/resume":
+                return 200, gen.resume_queue()
+            m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE + r"/(ruling|freeze|rerun)", path)
+            if m:
+                code, act = m.group(1), m.group(2)
+                if act == "ruling":
+                    return 200, gen.submit_ruling(code, body)
+                if act == "freeze":
+                    return 200, gen.request_freeze(code)
+                step = body.get("step")
+                if not isinstance(step, str):
+                    raise ApiError(400, "沒有指明重跑哪一步")
+                return 200, gen.rerun(code, step)
+            raise ApiError(404, "沒有這個接口")
+        except FlowError as e:
+            raise ApiError(e.status, e.message) from None
+
     def _api(self, method: str, path: str, q: dict):
         app, jobs = self.server.app, self.server.jobs
+        if path == "/api/gen" or path.startswith("/api/gen/"):
+            return self._gen(method, path)
         if method == "GET":
             if path == "/api/meta":
                 return api.meta(app)
@@ -189,12 +257,13 @@ class Handler(BaseHTTPRequestHandler):
         if STATIC_DIR not in f.parents or not f.is_file() or f.suffix not in MIME:
             raise ApiError(404, "找不到頁面")
         vendor = "/vendor/" in f.as_posix()
-        body = render_index() if rel == "index.html" else f.read_bytes()
+        body = render_index(self.server.token) if rel == "index.html" else f.read_bytes()
         self._send(200, body, MIME[f.suffix], cache=vendor, etag=not vendor)
 
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
-                symbols=None, registry=None, runner=None, env=None, strategies_dir=None) -> Server:
+                symbols=None, registry=None, runner=None, env=None, strategies_dir=None, gen=None,
+                token: str | None = None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -206,7 +275,11 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
               load_errors=LOAD_ERRORS if registry is None else {}, strategies_dir=strategies_dir)
     kw = {} if runner is None else {"runner": runner}
     jobs = JobManager(app, env=env, **kw)
-    return Server(port, app, jobs)
+    if gen is None:
+        from ..genflow.flow import Flow
+        from ..strategies import BUILTIN
+        gen = Flow(app.strategies_dir, symbols=app.symbols, data_dir=app.data_dir, reserved=set(BUILTIN))
+    return Server(port, app, jobs, gen=gen, token=token)
 
 
 def serve(port: int = DEFAULT_PORT) -> None:
@@ -223,4 +296,6 @@ def serve(port: int = DEFAULT_PORT) -> None:
         pass
     finally:
         srv.jobs.shutdown()
+        if srv.gen is not None:
+            srv.gen.shutdown()
         srv.server_close()

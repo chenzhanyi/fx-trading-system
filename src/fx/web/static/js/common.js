@@ -11,9 +11,13 @@
     if (!r.ok) throw new Error((body && body.error) || "讀取失敗（" + r.status + "）");
     return body;
   };
+  FX.token = function () {
+    const m = document.querySelector('meta[name="fx-token"]');
+    return m ? m.getAttribute("content") || "" : "";
+  };
   FX.post = async function (path, obj) {
     const r = await fetch(path, {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "X-FX-Token": FX.token() },
       body: JSON.stringify(obj),
     });
     let body = null;
@@ -280,6 +284,7 @@
     if (!seg.length) v = FX.views.list(main);
     else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
     else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main);
+    else if (seg[0] === "gen") v = seg[1] ? FX.views.gen(main, seg[1]) : FX.views.genList(main);
     else if (seg[0] === "compare") v = FX.views.compare(main, (seg[1] || "").split(",").filter(Boolean));
     else { main.appendChild(FX.errorBox("找不到這個頁面")); return; }
     current = v || null;

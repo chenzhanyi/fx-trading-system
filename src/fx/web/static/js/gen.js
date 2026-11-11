@@ -1,0 +1,343 @@
+/* 策略生成：導入思路說明，批量交給 AI 寫規則單、寫實現、抽查；看進度、答未決問題、凍結。
+   導入的內容是別人寫的，一律當文本顯示（規則單、報告用簡單的 Markdown 渲染，全部經文本節點，不插入任何 HTML）。 */
+(function () {
+  "use strict";
+  const FX = window.FX, h = FX.h;
+  const STEP = { sheet: "寫規則單", ruling: "併入裁定", impl: "寫實現", review: "抽查", freeze: "凍結" };
+  const OUTCOME = { ok: "完成", error: "出錯", timeout: "超時", too_big: "輸出過大", cancelled: "已取消", quota: "額度用盡", no_start: "沒有啟動" };
+  const BAD = new Set(["sheet_failed", "engine_gap", "impl_blocked", "impl_failed", "review_mismatch", "review_failed", "interrupted", "cancelled", "quota", "error"]);
+  const GOOD = new Set(["freezable", "frozen"]);
+  const TFS = ["", "M1", "M5", "M15", "H1", "H4", "D1"];
+
+  function stateCell(r) {
+    const cls = BAD.has(r.state) ? "span.badge.unfrozen-warn" : GOOD.has(r.state) ? "span.badge.frozen" : "span.badge";
+    const kids = [h(cls, { title: r.state_note || "" }, r.state_label)];
+    if (r.zero_trades) kids.push(" ", h("span.badge.unfrozen-warn", { title: "校驗區間裡一筆成交都沒有：規則可能寫得過嚴、實現可能漏了條件" }, "零成交，需查原因"));
+    return h("span", null, kids);
+  }
+  const secs = (s) => (s === null || s === undefined ? "—" : s < 90 ? FX.num(s, 0) + " 秒" : FX.durationText(s));
+
+  // ── 簡單的 Markdown 渲染（只產生 DOM 節點，不經 innerHTML）──────────
+  function inline(text) {
+    const out = [];
+    const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out.push(text.slice(last, m.index));
+      const t = m[0];
+      out.push(t.startsWith("**") ? h("strong", null, t.slice(2, -2)) : h("code", null, t.slice(1, -1)));
+      last = m.index + t.length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  }
+  FX.md = function (src) {
+    const root = h("div.md");
+    const lines = String(src || "").replace(/\r\n/g, "\n").split("\n");
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        root.appendChild(h("pre.code", null, buf.join("\n")));
+        continue;
+      }
+      const hm = line.match(/^(#{1,6})\s+(.*)$/);
+      if (hm) { root.appendChild(h("h" + Math.min(6, hm[1].length + 2), null, inline(hm[2]))); i++; continue; }
+      if (/^\s*\|/.test(line)) {
+        const rows = [];
+        while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+        const cells = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        const body = rows.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+        const head = body.shift();
+        root.appendChild(h("div.table-wrap", null, h("table.grid.small", null,
+          head ? h("thead", null, h("tr", null, cells(head).map((c) => h("th", null, inline(c))))) : null,
+          h("tbody", null, body.map((r) => h("tr", null, cells(r).map((c) => h("td", null, inline(c)))))))));
+        continue;
+      }
+      if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+        const ul = h("ul");
+        while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
+          const lm = lines[i].match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+          const depth = Math.min(4, Math.floor(lm[1].replace(/\t/g, "  ").length / 2));
+          ul.appendChild(h("li", { style: depth ? { marginLeft: depth * 18 + "px" } : null }, inline(lm[3])));
+          i++;
+        }
+        root.appendChild(ul);
+        continue;
+      }
+      if (/^\s*>/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+        root.appendChild(h("blockquote", null, buf.join("\n")));
+        continue;
+      }
+      if (!line.trim()) { i++; continue; }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*\||\s*([-*]|\d+\.)\s+|\s*>)/.test(lines[i])) buf.push(lines[i++]);
+      root.appendChild(h("p", null, inline(buf.join(" "))));
+    }
+    return root;
+  };
+
+  // ── 列表 ────────────────────────────────────────────
+  FX.views.genList = function (main) {
+    let timer = null, data = null, sel = new Set();
+    const msg = h("div");
+    const banner = h("div");
+    const listBox = h("div", null, h("p.muted", null, "讀取中…"));
+    const importBox = h("div");
+    main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略生成"),
+      h("div.sub", null, "導入別人寫的交易思路說明，勾選後批量交給 AI：先整理成規則單，有含糊之處停下來等你裁定；之後寫實現、校驗、抽查，全過了再由你決定凍結。"))),
+      banner, importBox, h("h3", null, "生成任務"), msg, listBox);
+
+    function refresh() {
+      return FX.get("/api/gen").then((d) => { data = d; render(); }).catch((e) => FX.clear(listBox).appendChild(FX.errorBox(e.message)));
+    }
+    function act(path, body, okText) {
+      FX.clear(msg);
+      return FX.post(path, body).then((r) => {
+        const errs = Object.entries(r.results || {}).filter(([, v]) => !v.ok).map(([k, v]) => `${k}：${v.error}`);
+        if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
+        else if (okText) msg.appendChild(h("div.ok", null, okText));
+        return refresh();
+      }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
+    }
+    function render() {
+      FX.clear(banner);
+      if (data.queue.paused) banner.appendChild(h("div.warn", null, "隊列已暫停：" + (data.queue.reason || "額度用盡") + "　",
+        h("button.btn", { onclick: () => act("/api/gen/resume", {}, "隊列已恢復") }, "恢復隊列")));
+      const st = data.settings;
+      if (!importBox.firstChild) importBox.appendChild(importForm(data, refresh));
+      FX.clear(listBox);
+      sel = new Set([...sel].filter((c) => data.tasks.some((t) => t.code === c)));
+      const bar = h("div.toolbar", null,
+        h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
+        h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"),
+        h("span.small.muted", null, `AI：${st.model}，力度 ${st.effort}；每步最多 ${st.timeout_minutes} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑，其餘排隊。`));
+      listBox.appendChild(bar);
+      if (!data.tasks.length) { listBox.appendChild(h("p.muted", null, "還沒有任務。先在上面導入思路說明。")); return; }
+      const cols = [
+        { key: "sel", label: "", sortable: false, fmt: (_, r) => h("input", { type: "checkbox", checked: sel.has(r.code), onclick: (e) => e.stopPropagation(),
+          onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); } }) },
+        { key: "code", label: "代號" },
+        { key: "name", label: "名稱", fmt: (v) => v || "—" },
+        { key: "symbol", label: "品種" },
+        { key: "state_label", label: "狀態", fmt: (_, r) => stateCell(r) },
+        { key: "last_step_seconds", label: "最近一步耗時", num: true, fmt: (v, r) => v === null || v === undefined ? "—" : `${r.last_step_label} ${secs(v)}` },
+        { key: "updated", label: "更新時間", get: (r) => FX.toSec(r.updated), fmt: (v) => FX.fmtTime(v) },
+      ];
+      listBox.appendChild(FX.sortableTable(cols, data.tasks, { sortKey: "updated", asc: false, onRow: (r) => FX.go("#/gen/" + encodeURIComponent(r.code)) }));
+      if (timer) clearTimeout(timer);
+      const busy = data.tasks.some((t) => t.state === "running" || t.state === "queued");
+      timer = setTimeout(refresh, busy ? 3000 : 15000);
+    }
+    refresh();
+    return { destroy() { if (timer) clearTimeout(timer); } };
+  };
+
+  function importForm(data, after) {
+    const st = data.settings, maxBytes = st.upload_max_kb * 1024;
+    const items = [];
+    const rows = h("div");
+    const out = h("div");
+    const auto = h("input", { type: "checkbox" });
+    const symSel = (v) => h("select", null, data.symbols.map((s) => h("option", { value: s, selected: s === v }, s)));
+    const tfSel = () => h("select", null, TFS.map((t) => h("option", { value: t }, t || "交給 AI 按原文定")));
+    function addItem(filename, text, err) {
+      const it = { filename, text, err, code: h("input", { placeholder: "留空自動生成", style: { width: "160px" } }), sym: symSel("EURUSD"), tf: tfSel() };
+      items.push(it);
+      draw();
+    }
+    function draw() {
+      FX.clear(rows);
+      items.forEach((it, i) => rows.appendChild(h("div.gen-item", null,
+        h("span.gen-file", null, it.filename || "（粘貼的文本）"), h("span.small.muted", null, FX.num(new Blob([it.text]).size / 1024, 1) + " KB"),
+        it.err ? h("span.neg", null, it.err) : [h("label", null, "代號 ", it.code), h("label", null, "品種 ", it.sym), h("label", null, "判定週期 ", it.tf)],
+        h("button.btn", { onclick: () => { items.splice(i, 1); draw(); } }, "移除"))));
+    }
+    function takeFiles(files) {
+      for (const f of files) {
+        if (!/\.(md|markdown|txt)$/i.test(f.name)) { addItem(f.name, "", "只收 .md / .markdown / .txt 文本文件"); continue; }
+        if (f.size > maxBytes) { addItem(f.name, "", `超過 ${st.upload_max_kb} KB 上限`); continue; }
+        const rd = new FileReader();
+        rd.onload = () => {
+          const t = String(rd.result || "");
+          addItem(f.name, t, /\u0000/.test(t) ? "不是文本文件" : (!t.trim() ? "內容是空的" : null));
+        };
+        rd.readAsText(f, "utf-8");
+      }
+    }
+    const fileInput = h("input", { type: "file", multiple: true, accept: ".md,.markdown,.txt,text/markdown,text/plain", onchange: (e) => { takeFiles(e.target.files); e.target.value = ""; } });
+    const drop = h("div.gen-drop", {
+      ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); },
+      ondragleave: () => drop.classList.remove("over"),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); takeFiles(e.dataTransfer.files); },
+    }, "把思路說明文件拖到這裡，或 ", fileInput);
+    const paste = h("textarea", { rows: 5, placeholder: "也可以直接粘貼文字，再點「加入粘貼的文字」", style: { width: "100%" } });
+    const addPaste = h("button.btn", { onclick: () => { const t = paste.value; if (!t.trim()) return; if (new Blob([t]).size > maxBytes) { out.replaceChildren(FX.errorBox(`超過 ${st.upload_max_kb} KB 上限`)); return; } addItem("", t, null); paste.value = ""; } }, "加入粘貼的文字");
+    const go = h("button.btn.primary", {
+      onclick: () => {
+        const ok = items.filter((x) => !x.err);
+        if (!ok.length) return;
+        go.disabled = true;
+        FX.post("/api/gen/import", { auto_freeze: auto.checked, items: ok.map((x) => ({ filename: x.filename, text: x.text, code: x.code.value.trim(), symbol: x.sym.value, tf_hint: x.tf.value || null })) })
+          .then((r) => {
+            const bad = r.results.filter((x) => !x.ok), good = r.results.filter((x) => x.ok);
+            out.replaceChildren(...(good.length ? [h("div.ok", null, "已導入：" + good.map((x) => x.code).join("、") + "。在下面的列表裡勾選後點「啟動／繼續所選」。")] : []),
+              ...(bad.length ? [FX.errorBox(bad.map((x) => `${x.filename || "粘貼的文本"}：${x.error}`).join("\n"))] : []));
+            items.splice(0, items.length);
+            draw();
+            after();
+          }).catch((e) => out.replaceChildren(FX.errorBox(e.message))).finally(() => { go.disabled = false; });
+      },
+    }, "導入");
+    return h("details.gen-import", { open: !data.tasks.length }, h("summary", null, "導入思路說明"),
+      h("p.small.muted", null, `每份一條任務。只收文本（.md / .markdown / .txt），每份不超過 ${st.upload_max_kb} KB，一次最多 ${st.upload_max_files} 份。代號用小寫英文、數字、底線，不能和已有的重名。`),
+      drop, paste, h("div.toolbar", null, addPaste), rows,
+      h("div.toolbar", null, h("label", null, auto, " 抽查全過後自動凍結（默認不自動，由你在詳情頁點「凍結」）"), go), out);
+  }
+
+  // ── 詳情 ────────────────────────────────────────────
+  FX.views.gen = function (main, code) {
+    let timer = null;
+    const box = h("div", null, h("p.muted", null, "讀取中…"));
+    const msg = h("div");
+    main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/gen" }, "返回列表"))), msg, box);
+    function post(path, body, okText) {
+      FX.clear(msg);
+      return FX.post(path, body).then((r) => {
+        const errs = Object.entries((r && r.results) || {}).filter(([, v]) => !v.ok).map(([k, v]) => v.error);
+        if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
+        else if (okText) msg.appendChild(h("div.ok", null, okText));
+        load();
+      }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
+    }
+    function load() {
+      FX.get("/api/gen/" + encodeURIComponent(code)).then(render).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message)));
+    }
+    function render(d) {
+      FX.clear(box);
+      const a = d.actions;
+      box.appendChild(h("div.cards", null,
+        h("div.card", null, h("div.card-label", null, "狀態"), h("div.card-value", null, stateCell(d))),
+        h("div.card", null, h("div.card-label", null, "名稱"), h("div.card-value", null, d.name || "—")),
+        h("div.card", null, h("div.card-label", null, "品種／判定週期提示"), h("div.card-value", null, `${d.symbol}／${d.tf_hint || "按原文"}`)),
+        h("div.card", null, h("div.card-label", null, "更新"), h("div.card-value", null, FX.fmtTime(d.updated)))));
+      if (d.state_note) box.appendChild(h("p", { class: BAD.has(d.state) ? "neg" : "muted" }, d.state_note));
+      if (d.zero_trades) box.appendChild(h("div.warn", null, "零成交，需查原因：校驗區間裡一筆成交都沒有。可能是規則寫得過嚴、實現漏了條件，或區間不合適。可以繼續，但抽查沒有成交可看。"));
+      const btns = [];
+      if (a.start) btns.push(h("button.btn.primary", { onclick: () => post("/api/gen/start", { codes: [code] }, "已加入隊列") }, "繼續：" + a.start_label));
+      if (a.cancel) btns.push(h("button.btn", { onclick: () => post("/api/gen/cancel", { codes: [code] }, "已取消") }, "取消"));
+      if (a.freeze) btns.push(h("button.btn.primary", { onclick: () => post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新") }, "凍結"));
+      for (const s of a.rerun || []) btns.push(h("button.btn", { onclick: () => { if (confirm(`重新「${STEP[s]}」？之前這一步的產出會被覆蓋。`)) post(`/api/gen/${code}/rerun`, { step: s }, "已加入隊列"); } }, "重新" + STEP[s]));
+      if (btns.length) box.appendChild(h("div.toolbar", { style: { margin: "10px 0" } }, btns));
+      if (a.screen_hint) box.appendChild(h("div.warn", null, "已凍結。要加入篩選，請在命令行運行：", h("code", null, a.screen_hint), "（篩選耗時長、會動用驗證段，只從命令行跑）"));
+
+      if (d.live) box.appendChild(h("div.group", null, h("h3", null, `正在${STEP[d.live.step] || ""}（開始於 ${FX.fmtTime(d.live.since)}）`),
+        h("pre.gen-log", null, d.live.progress_tail || "等待輸出…")));
+      if (d.questions && d.questions.length && a.rule) box.appendChild(rulingForm(d, post));
+      if (a.supplement) box.appendChild(supplementForm(d, post));
+      if (d.review && d.review.verdicts) box.appendChild(reviewBlock(d));
+      if (d.verify) box.appendChild(verifyBlock(d.verify));
+      if (d.lint) box.appendChild(lintBlock(d.lint));
+      box.appendChild(timeline(d.steps));
+      if (d.sheet) box.appendChild(h("details.group", { open: d.state === "awaiting_ruling" ? false : null }, h("summary", null, h("h3", { style: { display: "inline" } }, "規則單")), FX.md(d.sheet)));
+      if (timer) clearTimeout(timer);
+      if (d.state === "running" || d.state === "queued") timer = setTimeout(load, 3000);
+    }
+    load();
+    return { destroy() { if (timer) clearTimeout(timer); } };
+  };
+
+  function rulingForm(d, post) {
+    const qs = d.questions;
+    const req = qs.filter((q) => q.required).length;
+    const inputs = {};
+    const form = h("div.gen-questions");
+    for (const q of qs) {
+      const name = "q-" + q.id;
+      const radios = [];
+      const radio = (value, text) => {
+        const r = h("input", { type: "radio", name, value });
+        radios.push(r);
+        return h("label.gen-opt", null, r, " ", text);
+      };
+      const ta = h("textarea", { rows: 2, placeholder: "可以補充說明，或不選選項、直接寫你的答案（原話會逐字保存）", style: { width: "100%" } });
+      inputs[q.id] = { radios, ta, q };
+      form.appendChild(h("fieldset", null, h("legend", null, `${q.id}　`, q.required ? h("span.neg", null, "必答") : h("span.muted", null, "可照現狀"),
+        q.engine_gap ? h("span.badge.unfrozen-warn", { style: { marginLeft: "6px" } }, "引擎目前做不到") : null),
+        h("p", null, q.text),
+        q.quote ? h("p.small", null, h("span.muted", null, "原話："), q.quote) : null,
+        q.current ? h("p.small", null, h("span.muted", null, "規則單現在暫時這樣寫："), q.current) : null,
+        q.options.map((o) => radio(o.key, `(${o.key}) ${o.text}`)),
+        radio("keep", "照現狀"),
+        q.engine_gap ? radio("gap_keep", "保留這條要求，等引擎以後支持（這條任務會停在「引擎做不到」）") : null,
+        ta));
+    }
+    const keepAll = h("button.btn", { onclick: () => { for (const k in inputs) if (!inputs[k].q.required) { const r = inputs[k].radios.find((x) => x.value === "keep"); if (r) r.checked = true; } } }, "可照現狀的全部照現狀");
+    const submit = h("button.btn.primary", {
+      onclick: () => {
+        const answers = {};
+        for (const [id, x] of Object.entries(inputs)) {
+          const r = x.radios.find((y) => y.checked);
+          const text = x.ta.value;
+          if (!r && !text.trim()) continue;
+          answers[id] = { choice: r ? r.value : "free", text };
+        }
+        post(`/api/gen/${d.code}/ruling`, { answers }, "答案已保存，AI 會把它併入規則單");
+      },
+    }, "提交裁定");
+    return h("div.group", null, h("h3", null, `未決問題（${qs.length} 題，其中必答 ${req}）`),
+      h("p.small.muted", null, "每題選一個選項，或在下面的框裡寫你自己的答案。你寫的文字會逐字保存在策略的來源材料裡。必答題必須回答；可照現狀的不答等於暫不裁定。"),
+      form, h("div.toolbar", null, keepAll, submit));
+  }
+
+  function supplementForm(d, post) {
+    const ta = h("textarea", { rows: 4, style: { width: "100%" }, placeholder: "針對上面的問題寫你的裁定或補充說明（原話會逐字保存），AI 會據此修改規則單，再重新寫實現" });
+    const issues = d.blocked_issues || [];
+    return h("div.group", null, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : "補充裁定"),
+      issues.length ? h("ol", null, issues.map((x) => h("li", null, x))) : null,
+      d.state === "engine_gap" ? h("p.small.muted", null, "有要求引擎目前做不到：" + (d.gap_questions || []).join("、") + "。如果改主意（例如去掉這條要求），在這裡寫明。") : null,
+      ta, h("div.toolbar", null, h("button.btn.primary", { onclick: () => post(`/api/gen/${d.code}/ruling`, { supplement: ta.value }, "已保存，AI 會據此修改規則單") }, "提交補充裁定")));
+  }
+
+  function lintBlock(l) {
+    return h("div.group", null, h("h3", null, "規則單與實現的格式檢查：", l.ok ? h("span.pos", null, "通過") : h("span.neg", null, `${l.errors.length} 個錯誤`)),
+      l.errors.length ? h("ul.neg", null, l.errors.map((e) => h("li", null, e))) : null,
+      l.n_warnings ? h("details", null, h("summary.small.muted", null, `提醒 ${l.n_warnings} 條`), h("ul.small", null, (l.warnings || []).map((e) => h("li", null, e)))) : null);
+  }
+  function verifyBlock(v) {
+    return h("div.group", null, h("h3", null, "校驗（只查對錯，不看成績）：", v.passed ? h("span.pos", null, "通過") : h("span.neg", null, "不通過"),
+      v.n_trades !== null && v.n_trades !== undefined ? h("span.muted", null, `　${v.n_trades} 筆成交` + (v.range ? `，${v.range[0]} 至 ${v.range[1]}` : "")) : null),
+      (v.checks || []).length ? h("ul", null, v.checks.map((c) => h("li", { class: c.passed ? "" : "neg" }, (c.passed ? "通過：" : "不通過：") + c.name + "——" + c.detail))) : h("pre.gen-log", null, v.text || ""));
+  }
+  function reviewBlock(d) {
+    const r = d.review;
+    const V = { 符合: "pos", 不符合: "neg", 算不出來: "muted" };
+    return h("div.group", null, h("h3", null, "抽查"), r.overall ? h("p", null, r.overall) : null,
+      (r.verdicts || []).length ? FX.sortableTable([
+        { key: "trade", label: "成交" },
+        { key: "verdict", label: "結論", fmt: (v) => h("span." + (V[v] || "muted"), null, v) },
+        { key: "reason", label: "理由" },
+      ], r.verdicts) : null,
+      d.report ? h("details", null, h("summary", null, "抽查報告全文"), FX.md(d.report)) : null);
+  }
+  function timeline(steps) {
+    if (!steps || !steps.length) return h("div.group", null, h("h3", null, "流程"), h("p.muted", null, "還沒有開始。"));
+    return h("div.group", null, h("h3", null, "流程"), steps.slice().reverse().map((s) => {
+      const u = s.usage || {};
+      const tok = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+      return h("div.job", { class: "job " + (s.outcome === "ok" ? "st-done" : s.outcome ? "st-failed" : "st-running") },
+        h("div.job-head", null, h("span.job-status", null, `${s.n}. ${STEP[s.step] || s.step}`), h("span.muted", null, FX.fmtTime(s.started)),
+          h("span", null, secs(s.seconds)), s.outcome && s.outcome !== "ok" ? h("span.neg", null, OUTCOME[s.outcome] || s.outcome) : null),
+        h("div.job-desc", null, s.message || ""),
+        tok || s.cost_usd ? h("div.small.muted", null, `用量：約 ${FX.num(tok, 0)} 個詞元` + (s.cost_usd ? `，折合約 ${FX.num(s.cost_usd, 2)} 美元` : "") + (s.num_turns ? `，${s.num_turns} 輪` : "") + (s.denials ? `，${s.denials} 次操作被拒絕` : "")) : null,
+        s.progress_tail ? h("details", null, h("summary.small", null, "進度記錄"), h("pre.gen-log", null, s.progress_tail)) : null,
+        s.stderr_tail ? h("details", null, h("summary.small", null, "錯誤輸出的末尾"), h("pre.gen-log", null, s.stderr_tail)) : null);
+    }));
+  }
+})();
