@@ -1,4 +1,8 @@
-"""賬本輸出：runs/<run_id>/ 下的成交明細、被拒指令、運行參數與摘要。"""
+"""賬本輸出：runs/<run_id>/ 下的成交明細、被拒指令、掛單記錄、運行參數與摘要。
+
+一筆成交一行。分批平倉的成交，各次部分平倉記在該行的 partial_exits 裡，pnl_usd 是全部分批的合計；
+資金曲線與回撤按「每次落袋」（部分平倉、最後平倉）逐次累加，沒有分批時與逐筆累加相同。
+"""
 from __future__ import annotations
 
 import json
@@ -28,7 +32,16 @@ def summarize(trades: list[dict], initial_balance: float) -> dict:
     pnl = np.array([t["pnl_usd"] for t in trades])
     pips = np.array([t["pnl_pips"] for t in trades])
     wins, losses = pnl[pnl > 0], pnl[pnl <= 0]
-    equity = initial_balance + np.cumsum(pnl)
+    n_partial = sum(len(t.get("partial_exits") or ()) for t in trades)
+    if n_partial:                                    # 有分批：資金曲線按每次落袋展開
+        steps = []
+        for t in trades:
+            parts = t.get("partial_exits") or ()
+            steps += [x["pnl_usd"] for x in parts]
+            steps.append(t["pnl_usd"] - sum(x["pnl_usd"] for x in parts))
+        equity = initial_balance + np.cumsum(np.array(steps))
+    else:
+        equity = initial_balance + np.cumsum(pnl)
     peak = np.maximum.accumulate(np.concatenate([[initial_balance], equity]))[1:]
     dd = peak - equity
     k = int(np.argmax(dd))
@@ -58,6 +71,12 @@ def summarize(trades: list[dict], initial_balance: float) -> dict:
         },
         "first_entry": trades[0]["entry_time"], "last_exit": trades[-1]["exit_time"],
     })
+    if n_partial:
+        out["n_partial_exits"] = n_partial
+        out["n_trades_with_partials"] = sum(1 for t in trades if t.get("partial_exits"))
+    n_order = sum(1 for t in trades if t.get("entry_order"))
+    if n_order:
+        out["n_order_entries"] = n_order
     return out
 
 
@@ -70,6 +89,10 @@ def write_run(run_dir: Path, result, extra_params: dict | None = None) -> dict:
     params = {**result.params, **(extra_params or {})}
     files = {"trades.json": result.trades, "rejects.json": result.rejects,
              "params.json": params, "summary.json": summary}
+    orders = getattr(result, "orders", None) or []
+    if orders:
+        summary["n_orders"] = len(orders)
+        files["orders.json"] = orders
     for name, obj in files.items():
         (run_dir / name).write_text(json.dumps(_jsonable(obj), ensure_ascii=False, indent=1),
                                     encoding="utf-8")

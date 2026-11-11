@@ -3,7 +3,9 @@
 比對內容：
 - T 之前已平倉的交易（出場所在 M1 的收盤 ≤ T）逐筆逐欄相同；
 - 被拒指令（發生在 T 之前）相同；
-- T 時刻的狀態（餘額、持倉含中途改動與已走過的 MFE/MAE、待成交指令）相同。
+- T 之前已結束的掛單（成交、撤銷、被替換、被拒：所在 M1 收盤 ≤ T；過期：過期時刻 ≤ T）逐筆相同；
+- T 時刻的狀態（餘額、持倉含中途改動、部分平倉與已走過的 MFE/MAE、待成交指令、生效中的掛單、
+  已平倉筆數）相同。策略在 ctx.closed_trades 裡看到的就是 T 之前已平倉的成交，已在第一條裡比對。
 """
 from __future__ import annotations
 
@@ -25,6 +27,17 @@ def _closed_by(trades, T):
 def _rejects_by(rejects, T):
     return [r for r in rejects
             if ((r["bar_time"] + M1_STEP <= T) if r["bar_time"] is not None else (r["signal_time"] <= T))]
+
+
+def _orders_by(orders, T):
+    out = []
+    for o in orders:
+        if o["status"] == "end_of_data":
+            continue
+        done = o["end_time"] <= T if o["status"] == "expired" else o["end_time"] + M1_STEP <= T
+        if done:
+            out.append(o)
+    return out
 
 
 def _diff(a, b, path="") -> str | None:
@@ -61,9 +74,14 @@ def check_truncation(strategy_factory, m1: pd.DataFrame, cut_times, **run_kwargs
         trunc = run_backtest(part, strategy_factory(), end=T, **run_kwargs)
         a, b = _closed_by(trunc.trades, T), _closed_by(full.trades, T)
         d = (_diff(a, b, "trades") or _diff(_rejects_by(trunc.rejects, T), _rejects_by(full.rejects, T), "rejects")
+             or _diff(_orders_by(trunc.orders, T), _orders_by(full.orders, T), "orders")
              or _diff(trunc.final_state, full.snapshots[T], "state"))
         if d:
             raise AssertionError(f"截斷於 {T} 與完整數據不一致：{d}")
-        report[T] = {"closed": len(a), "open": full.snapshots[T]["position"] is not None,
-                     "pending": full.snapshots[T]["pending"] is not None}
+        snap = full.snapshots[T]
+        pos = snap["position"]
+        report[T] = {"closed": len(a), "open": pos is not None,
+                     "pending": snap["pending"] is not None,
+                     "partial": bool(pos and pos.get("partial_exits")),
+                     "order": snap.get("order") is not None}
     return report
