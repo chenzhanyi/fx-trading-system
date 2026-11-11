@@ -1,7 +1,7 @@
 {
  "code": "cz1",
  "version": 1,
- "time": "2026-11-11T05:55:40+00:00",
+ "time": "2026-11-11T06:18:55+00:00",
  "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
  "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
  "symbol": "EURUSD",
@@ -123,12 +123,12 @@
   "files": {
    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
-   "src/fx/backtest/engine.py": "89b6e11f6505dd487c06a89d295eb2f443b69b4a7047a9a72428528a42844e08",
+   "src/fx/backtest/engine.py": "1acda1f5e1bb32e84b09bac45ac8a0a7d04a30c929b5a0a9436a9b283c0c0eda",
    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
   },
-  "combined": "b369cf89f11825ba64bdc873820994a8dc9f6a8f04cc53c7f507c5bda76047b3"
+  "combined": "e3302dac95338e79f9c5249c4bf5e8afeeb6cbcc0190f5572cda399ebc7bea79"
  },
  "checks": [
   {
