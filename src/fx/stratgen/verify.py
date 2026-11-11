@@ -1,0 +1,226 @@
+"""python -m fx strategy verify：動態查實現（截斷、重跑、成交、參數兩端）。
+
+只查對錯，不看成績：不輸出盈虧、勝率之類的數字，只給筆數和通過與否；不往 runs/ 寫任何東西。
+默認區間在調參段內；保留段由 run_backtest 的守衛擋住（verify 從不傳 HoldoutPass）。
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from .freeze import VERIFY_NAME
+from .sheet import RANGE_RE, SHEET_NAME, parse, parse_number
+
+DEFAULT_START = "2019-01-01"
+DEFAULT_END = "2019-07-01"
+N_CUTS = 6
+REASONS = {"stop": "止損", "both_stop": "同根止損止盈都碰到（按止損）", "target": "止盈",
+           "signal_close": "策略平倉", "end_of_data": "數據結束強平"}
+
+
+class VerifyRefused(Exception):
+    pass
+
+
+def _utc(x) -> pd.Timestamp:
+    t = pd.Timestamp(x)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+@dataclass
+class RunSetup:
+    code: str
+    cls: type
+    symbol: str
+    timeframe: str
+    spec: dict
+    start: pd.Timestamp
+    end: pd.Timestamp
+    warm: pd.Timestamp
+    m1: pd.DataFrame
+    kwargs: dict
+
+
+def tune_range(start=None, end=None, segments: dict | None = None) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """校驗與抽查用的區間：必須整段落在調參段內（系統 prompt：verify 只在調參段的數據上跑）。"""
+    from ..backtest.segments import default_segments, overlaps_holdout, segment_range
+    segs = default_segments() if segments is None else segments
+    s, e = _utc(start or DEFAULT_START), _utc(end or DEFAULT_END)
+    if not s < e:
+        raise VerifyRefused("起始日期須早於結束日期")
+    if overlaps_holdout(segs, s, e):
+        raise VerifyRefused(f"區間 {s.date()} ~ {e.date()} 觸及保留段；校驗和抽查不能用保留段")
+    t0, t1 = segment_range(segs, "tune")
+    if s < t0 or (t1 is not None and e > t1):
+        raise VerifyRefused(f"區間須在調參段（{t0.date()} ~ {t1.date() if t1 else '…'}）之內")
+    return s, e
+
+
+def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = None,
+            segments: dict | None = None, spec: dict | None = None) -> RunSetup:
+    """讀規則單上的品種、判定週期，加載策略類，讀 M1（含暖機段）。m1/spec 只供測試注入。"""
+    from ..backtest import CostModel, Sizing
+    from ..data import config, store
+    from ..strategies.loader import StrategyLoadError, load_class
+
+    code_dir = Path(code_dir)
+    sh = parse(code_dir / SHEET_NAME)
+    symbol, tf = sh.info_value("品種"), sh.info_value("判定週期")
+    s, e = tune_range(start, end, segments)
+    try:
+        cls = load_class(code_dir)
+    except StrategyLoadError as ex:
+        raise VerifyRefused(str(ex)) from None
+    st = config.settings()
+    bt = st["backtest"]
+    warm = s - pd.Timedelta(days=bt["warmup_days"])
+    if m1 is None:
+        last = e - pd.Timedelta(minutes=1)
+        m1 = store.read_m1(config.data_dir(), symbol, years=range(warm.year, last.year + 1))
+        if m1.empty:
+            raise VerifyRefused(f"{symbol} 在 {warm.year}–{last.year} 年沒有 M1 數據")
+    m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= e)].reset_index(drop=True)
+    if m1.empty:
+        raise VerifyRefused("區間內沒有 M1 數據")
+    spec = config.symbol(symbol) if spec is None else spec
+    kwargs = dict(symbol=symbol, spec=spec, timeframe=tf, start=s, end=e,
+                  cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0.0)),
+                  sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
+                  initial_balance=bt["initial_balance"], segments=segments)
+    return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs)
+
+
+def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp) -> list[pd.Timestamp]:
+    """N_CUTS 個截斷點，均勻分佈在區間內；交替取「判定 K 線收盤當刻」「其前一分鐘」「其後一分鐘」「任意一根 M1」。"""
+    from ..data.resample import resample
+    inside = m1[(m1["time"] >= start)]
+    ct = resample(inside, tf)["close_time"]
+    ct = ct[(ct > start) & (ct < end)].reset_index(drop=True)
+    times = inside["time"].reset_index(drop=True)
+    one = pd.Timedelta(minutes=1)
+    out = []
+    for k in range(N_CUTS):
+        f = (k + 1) / (N_CUTS + 1)
+        if k % 2 == 1 or ct.empty:
+            out.append(_utc(times.iloc[int(f * (len(times) - 1))]) + pd.Timedelta(seconds=0))
+        else:
+            c = _utc(ct.iloc[int(f * (len(ct) - 1))])
+            out.append([c, c - one, c + one][(k // 2) % 3])
+    return sorted(set(out))
+
+
+def _jsonable_trades(res):
+    from ..backtest.ledger import _jsonable
+    return json.dumps(_jsonable({"trades": res.trades, "rejects": res.rejects}), sort_keys=True)
+
+
+def param_ranges(code_dir: Path) -> dict:
+    sh = parse(Path(code_dir) / SHEET_NAME)
+    out = {}
+    for p in sh.params:
+        m = RANGE_RE.match(p.range_raw.strip())
+        if m:
+            out[p.name] = (parse_number(m.group(1)), parse_number(m.group(2)))
+    return out
+
+
+def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec=None,
+           lint_report=None, progress=print) -> dict:
+    from ..backtest import run_backtest
+    from ..backtest.truncation import check_truncation
+    from .lint import lint
+
+    code_dir = Path(code_dir)
+    rep = lint_report or lint(code_dir)
+    if rep.errors:
+        raise VerifyRefused(f"lint 有 {len(rep.errors)} 個錯誤，先改掉再校驗（python -m fx strategy lint {code_dir.name}）")
+    if not rep.has_code:
+        raise VerifyRefused("還沒有 strategy.py")
+    rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec)
+    checks = []
+
+    def add(name, passed, detail):
+        checks.append({"name": name, "passed": bool(passed), "detail": detail})
+        progress(f"  {'通過' if passed else '不通過'}：{name}——{detail}")
+
+    progress(f"校驗 {rs.code}：{rs.symbol} {rs.timeframe}，{rs.start.date()} ~ {rs.end.date()}（不含）")
+
+    # 參數兩端
+    ranges = param_ranges(code_dir)
+    bad = []
+    for name, (lo, hi) in ranges.items():
+        for v in (lo, hi):
+            try:
+                rs.cls(**{name: v})
+            except Exception as e:
+                bad.append(f"{name}={v}：{type(e).__name__}: {e}")
+    add("參數表每個參數取允許範圍兩端都能構造策略", not bad,
+        "全部 {} 個參數、{} 種取值都正常".format(len(ranges), 2 * len(ranges)) if not bad else "；".join(bad))
+
+    # 越界被拒（系統 prompt 第二條：構造時檢查取值在允許範圍內）
+    slack = []
+    for name, (lo, hi) in ranges.items():
+        step = 1 if isinstance(lo, int) and isinstance(hi, int) else max(abs(hi - lo) * 0.01, 1e-9)
+        for v in (lo - step, hi + step):
+            try:
+                rs.cls(**{name: v})
+                slack.append(f"{name}={v}")
+            except Exception:
+                pass
+    add("超出允許範圍的參數在構造時被拒絕", not slack,
+        "全部被拒" if not slack else "沒有被拒：" + "、".join(slack))
+
+    # 重跑兩次
+    res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)
+    res_b = run_backtest(rs.m1, rs.cls(), **rs.kwargs)
+    same = _jsonable_trades(res_a) == _jsonable_trades(res_b) and res_a.final_state == res_b.final_state
+    add("重跑兩次成交逐筆相同", same,
+        f"兩次都是 {len(res_a.trades)} 筆成交、{len(res_a.rejects)} 條被拒指令" if same
+        else f"第一次 {len(res_a.trades)} 筆、第二次 {len(res_b.trades)} 筆，或逐筆內容不同")
+
+    # 截斷測試
+    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end)
+    try:
+        tkw = {k: v for k, v in rs.kwargs.items() if k != "end"}     # m1 已截在區間終點
+        trep = check_truncation(rs.cls, rs.m1, cuts, **tkw)
+        n_open = sum(1 for r in trep.values() if r["open"])
+        add("截斷測試", True, f"{len(cuts)} 個截斷點全部一致（其中 {n_open} 個切在持倉中）")
+        trunc_detail = [{"cut": str(T), **r} for T, r in trep.items()]
+    except AssertionError as e:
+        add("截斷測試", False, str(e))
+        trunc_detail = []
+
+    n = len(res_a.trades)
+    zero = n == 0
+    add("試跑有成交", True, f"{n} 筆成交" if not zero else "零成交——需查原因（不算失敗）")
+    longs = sum(1 for t in res_a.trades if t["direction"] == "long")
+    reasons = sorted({t["exit_reason"] for t in res_a.trades})
+    from .sheet import CODE_NAME, file_sha256, sheet_sha256
+    record = {
+        "code": rs.code, "version": rep.version,
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "sheet_sha256": sheet_sha256(code_dir / SHEET_NAME), "code_sha256": file_sha256(code_dir / CODE_NAME),
+        "symbol": rs.symbol, "timeframe": rs.timeframe,
+        "data_range": {"start": rs.start.isoformat(), "end": rs.end.isoformat(),
+                       "warmup_from": rs.warm.isoformat(), "m1_rows": len(rs.m1)},
+        "n_trades": n, "n_long": longs, "n_short": n - longs, "exit_reasons": reasons,
+        "n_rejects": len(res_a.rejects), "zero_trades_need_review": zero,
+        "truncation_cuts": trunc_detail,
+        "checks": checks, "passed": all(c["passed"] for c in checks),
+    }
+    (code_dir / VERIFY_NAME).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return record
+
+
+def render(record: dict) -> str:
+    out = []
+    if record["zero_trades_need_review"]:
+        out.append("！！零成交：需查原因（規則是否寫得過嚴、實現是否漏了條件、數據區間是否合適）。")
+    out.append(f"結論：{'全部通過' if record['passed'] else '不通過'}。共 {record['n_trades']} 筆成交"
+               f"（多 {record['n_long']}、空 {record['n_short']}），出場原因：{'、'.join(REASONS.get(r, r) for r in record['exit_reasons']) or '無'}。")
+    out.append("（verify 只查對錯，不顯示盈虧、勝率等成績。）")
+    return "\n".join(out)

@@ -71,7 +71,7 @@ def cmd_backtest(args):
     from .backtest.ledger import write_run
     from .backtest.segments import _ts, overlaps_holdout, segment_range
     from .data import store
-    from .strategies import REGISTRY
+    from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY
 
     st = config.settings()
     bt, segs = st["backtest"], st["segments"]
@@ -86,6 +86,8 @@ def cmd_backtest(args):
     if not start < end:
         sys.exit("--start 須早於 --end")
     if args.strategy not in REGISTRY:
+        if args.strategy in LOAD_ERRORS:
+            sys.exit(f"策略 {args.strategy} 加載失敗：{LOAD_ERRORS[args.strategy]}")
         sys.exit(f"未知策略 {args.strategy}，可選 {sorted(REGISTRY)}")
     if args.tag and not re.fullmatch(r"[A-Za-z0-9-]{1,32}", args.tag):
         sys.exit("--tag 只能是 1–32 個英文字母、數字或連字號")
@@ -95,6 +97,7 @@ def cmd_backtest(args):
         sys.exit(f"區間 {start} ~ {end} 與保留段重疊；確需使用請加 --holdout")
 
     strategy = REGISTRY[args.strategy](**dict(args.param or []))
+    freeze = _freeze_status(args.strategy, BUILTIN)
     cost = CostModel(args.cost or bt["cost_model"],
                      args.spread if args.spread is not None else bt.get("spread_pips"),
                      args.slippage if args.slippage is not None else bt.get("slippage_pips", 0.0))
@@ -126,13 +129,96 @@ def cmd_backtest(args):
     run_dir = config.path("runs_dir") / run_id
     summary = write_run(run_dir, res, {
         "run_id": run_id, "strategy_key": args.strategy, "tag": args.tag, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
-        "m1_rows": len(m1), "load_seconds": (t1 - t0).total_seconds(),
+        "m1_rows": len(m1), "load_seconds": (t1 - t0).total_seconds(), "strategy_freeze": freeze,
         "run_seconds": (t2 - t1).total_seconds()})
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
     keys = ["n_trades", "win_rate", "payoff_ratio", "expectancy_pips", "expectancy_usd", "net_pnl_usd",
             "max_drawdown_usd", "max_drawdown_pct", "n_rejects"]
     for k in keys:
         print(f"  {k}: {summary.get(k)}")
+
+
+def _freeze_status(key: str, builtin: dict) -> dict:
+    """回測時記下策略的凍結狀態（寫進 params.json）。"""
+    if key in builtin:
+        return {"status": "builtin", "label": "內置示例（不走凍結流程）", "version": None,
+                "sheet_sha256": None, "code_sha256": None}
+    from .stratgen.freeze import freeze_status
+    from .strategies import loader
+    return freeze_status(loader.STRATEGIES_DIR / key)
+
+
+def _strategy_dir(code: str):
+    from .strategies import loader
+    if not loader.CODE_RE.fullmatch(code or ""):
+        sys.exit(f"代號 {code!r} 不合法：只能用小寫英文、數字、底線，英文開頭")
+    d = loader.STRATEGIES_DIR / code
+    if not d.is_dir():
+        sys.exit(f"找不到 strategies/{code}/")
+    return d
+
+
+def cmd_strategy_lint(args):
+    from .stratgen.lint import lint, render, render_json
+    rep = lint(_strategy_dir(args.code))
+    print(render_json(rep) if args.json else render(rep))
+    if not rep.ok:
+        sys.exit(1)
+
+
+def cmd_strategy_verify(args):
+    from .stratgen.lint import lint, render
+    from .stratgen.verify import VerifyRefused, render as vrender, verify
+    d = _strategy_dir(args.code)
+    rep = lint(d)
+    if rep.errors:
+        print(render(rep))
+        sys.exit(f"lint 有 {len(rep.errors)} 個錯誤，校驗沒有往下跑")
+    try:
+        rec = verify(d, args.start, args.end, lint_report=rep)
+    except VerifyRefused as e:
+        sys.exit(f"校驗沒有運行：{e}")
+    print(vrender(rec))
+    print(f"已寫 {d / '校驗記錄.json'}")
+    if not rec["passed"]:
+        sys.exit(1)
+
+
+def cmd_strategy_sample(args):
+    from .stratgen.sample import sample
+    from .stratgen.verify import VerifyRefused
+    d = _strategy_dir(args.code)
+    try:
+        path = sample(d, args.n, args.start, args.end)
+    except VerifyRefused as e:
+        sys.exit(f"抽查沒有運行：{e}")
+    print(f"已寫 {path}")
+
+
+def cmd_strategy_freeze(args):
+    from .stratgen.freeze import FreezeRefused, freeze
+    d = _strategy_dir(args.code)
+    try:
+        rec = freeze(d)
+    except FreezeRefused as e:
+        lines = "\n".join(f"  - {r}" for r in e.args[0])
+        sys.exit(f"不能凍結 {args.code}：\n{lines}")
+    print(f"已凍結 {args.code} v{rec['version']}（{rec['date']}）；已寫 {d / '凍結.json'}，並更新規則單的狀態與凍結記錄")
+
+
+def cmd_strategy_list(args):
+    from .stratgen.freeze import freeze_status
+    from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY, loader
+    for k in sorted(REGISTRY):
+        st = "內置示例" if k in BUILTIN else freeze_status(loader.STRATEGIES_DIR / k)["label"]
+        print(f"  {k}：{st}")
+    root = loader.STRATEGIES_DIR
+    drafts = sorted(p.name for p in root.iterdir() if p.is_dir() and not (p / "strategy.py").exists()
+                    and (p / "規則單.md").exists()) if root.is_dir() else []
+    for k in drafts:
+        print(f"  {k}：只有規則單，還沒有實現")
+    for k, why in sorted(LOAD_ERRORS.items()):
+        print(f"  {k}：加載失敗——{why}")
 
 
 def cmd_serve(args):
@@ -174,6 +260,26 @@ def main(argv=None):
     bp.add_argument("--warmup-days", type=int)
     bp.add_argument("--param", type=_param, action="append", help="策略參數 名=值，可重複")
     bp.add_argument("--tag", help="附加在 run_id 末尾的標記（字母、數字、連字號），避免同秒重名")
+    sp = sub.add_parser("strategy", help="策略生成流程：lint / verify / sample / freeze / list")
+    ssub = sp.add_subparsers(dest="action", required=True)
+    x = ssub.add_parser("lint", help="查規則單＋靜態查 strategy.py")
+    x.add_argument("code")
+    x.add_argument("--json", action="store_true", help="輸出機器可讀的 JSON")
+    x.set_defaults(func=cmd_strategy_lint)
+    for name, fn, hp in (("verify", cmd_strategy_verify, "動態查實現：截斷、重跑、成交、參數兩端"),
+                         ("sample", cmd_strategy_sample, "抽幾筆成交寫成 md，供手工核對")):
+        x = ssub.add_parser(name, help=hp)
+        x.add_argument("code")
+        x.add_argument("--start", help="UTC，含；默認 2019-01-01，須在調參段內")
+        x.add_argument("--end", help="UTC，不含；默認 2019-07-01，須在調參段內")
+        if name == "sample":
+            x.add_argument("--n", type=int, default=5, help="抽幾筆（默認 5）")
+        x.set_defaults(func=fn)
+    x = ssub.add_parser("freeze", help="凍結：寫凍結.json 並更新規則單")
+    x.add_argument("code")
+    x.set_defaults(func=cmd_strategy_freeze)
+    x = ssub.add_parser("list", help="列出策略與凍結狀態、加載失敗原因")
+    x.set_defaults(func=cmd_strategy_list)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
     vp.add_argument("--port", type=int, default=8801)
