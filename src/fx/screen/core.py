@@ -298,7 +298,12 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
     cfg, P = ctx.cfg, ctx.progress
     t0 = {t.code: time.perf_counter() for t in targets}
     gates = {t.code: {} for t in targets}
+    secs = {t.code: 0.0 for t in targets}           # 這個策略自己的回測計算秒數（命中緩存的不算）
     base_res = {}
+
+    def tally(code, r):
+        if not r.get("cached"):
+            secs[code] += float(r.get("seconds") or 0.0)
     alive = list(targets)
 
     # 門 1、門 2：基準
@@ -307,6 +312,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                    workers=ctx.workers, cache_dir=ctx.cache_dir, progress=P)
     nxt = []
     for t, r in zip(alive, res):
+        tally(t.code, r)
         m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
         base_res[t.code] = r
         thr = int(cfg["min_trades_tune"])
@@ -331,6 +337,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                        workers=ctx.workers, cache_dir=ctx.cache_dir, progress=P)
         rows = {t.code: [] for t in alive}
         for (t, tier), r in zip(jobs, res):
+            tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
             rows[t.code].append({**tier, "metrics": m, "passed": _pos(m["expectancy_pips"])})
         nxt = []
@@ -355,6 +362,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                        workers=ctx.workers, cache_dir=ctx.cache_dir, progress=P)
         rows = {t.code: [] for t in alive}
         for (t, n), r in zip(jobs, res):
+            tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
             rows[t.code].append({**n, "metrics": m, "positive": _pos(m["expectancy_pips"])})
         nxt = []
@@ -407,6 +415,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         res = run_many([_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
                         for t in to_run], workers=ctx.workers, cache_dir=None, progress=P)
         for t, r in zip(to_run, res):
+            tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
             ok = m["n_trades"] >= thr and _pos(m["expectancy_pips"])
             _append_log(log, t, (a.isoformat(), b.isoformat()), ok)
@@ -426,6 +435,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         rec = {"code": t.code, "name": t.name, "version": t.version, "sheet_sha256": t.sheet_sha256,
                "code_sha256": t.code_sha256, "symbol": t.symbol, "timeframe": t.timeframe,
                "screened_at": _now(), "elapsed_seconds": round(time.perf_counter() - t0[t.code], 1),
+               "run_seconds": round(secs[t.code], 1),
                "passed": not failed, "stopped_at": failed[0] if failed else None,
                "ranges": {k: [a.isoformat(), b.isoformat()] for k, (a, b) in ctx.ranges.items()},
                "weighting": "每筆點數 × 實際開倉手數 ÷ 固定手數（size_factor 縮小的倉位按比例少算；分批平倉按整筆算）",
@@ -544,5 +554,6 @@ def render(rec: dict) -> str:
         lines.append("  門 5 驗證段：未查（沒有動用驗證段）")
     if rec.get("correlation"):
         lines.append(f"  相關性：{rec['correlation'].get('label')}")
-    lines.append(f"  耗時 {rec['elapsed_seconds']} 秒")
+    lines.append(f"  耗時：這個策略的回測計算 {rec.get('run_seconds')} 秒（命中緩存的不算）；"
+                 f"本批從開始到寫記錄 {rec['elapsed_seconds']} 秒（同批策略並行，牆鐘時間共用）")
     return "\n".join(lines)

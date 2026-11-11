@@ -151,6 +151,13 @@ class Handler(BaseHTTPRequestHandler):
                 return api.bars(app, q)
             if path == "/api/jobs":
                 return 200, {"jobs": jobs.list()}
+            if path == "/api/screen":
+                return api.screen_list(app)
+            m = re.fullmatch(r"/api/screen/([a-z][a-z0-9_]{0,47})", path)
+            if m:
+                return api.screen_detail(app, m.group(1))
+            if path.startswith("/api/screen/"):
+                raise ApiError(400, "策略代號格式不對")
             m = re.fullmatch(r"/api/jobs/([0-9a-f]{8})", path)
             if m:
                 return 200, jobs.get(m.group(1))
@@ -187,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
-                symbols=None, registry=None, runner=None, env=None) -> Server:
+                symbols=None, registry=None, runner=None, env=None, strategies_dir=None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -196,7 +203,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
               segments=segments if segments is not None else st["segments"],
               symbols=symbols if symbols is not None else config.symbols(),
               registry=registry if registry is not None else REGISTRY,
-              load_errors=LOAD_ERRORS if registry is None else {})
+              load_errors=LOAD_ERRORS if registry is None else {}, strategies_dir=strategies_dir)
     kw = {} if runner is None else {"runner": runner}
     jobs = JobManager(app, env=env, **kw)
     return Server(port, app, jobs)

@@ -279,6 +279,7 @@
     let v;
     if (!seg.length) v = FX.views.list(main);
     else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
+    else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main);
     else if (seg[0] === "compare") v = FX.views.compare(main, (seg[1] || "").split(",").filter(Boolean));
     else { main.appendChild(FX.errorBox("找不到這個頁面")); return; }
     current = v || null;

@@ -63,6 +63,7 @@ class App:
     symbols: dict
     registry: dict
     load_errors: dict = field(default_factory=dict)      # 加載失敗的策略 → 原因
+    strategies_dir: Path | None = None                    # 篩選記錄所在；默認倉庫根 strategies/
     _json_cache: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -70,6 +71,10 @@ class App:
         self.runs_dir = Path(self.runs_dir).resolve()
         self.data_dir = Path(self.data_dir).resolve()
         self.bars = BarStore(self.data_dir)
+        if self.strategies_dir is None:
+            from ..strategies.loader import STRATEGIES_DIR
+            self.strategies_dir = STRATEGIES_DIR
+        self.strategies_dir = Path(self.strategies_dir).resolve()
 
     # ── 基本量 ───────────────────────────────────────────
     @property
@@ -344,4 +349,116 @@ def bars(app: App, q: dict) -> tuple[int, dict]:
     out.update({"symbol": symbol, "tf": tf, "tf_seconds": TF_SECONDS[tf],
                 "data_start": app.bars.data_start(tf, symbol),
                 "limit_end": max(cutoff, run_hi) if run_hi is not None else cutoff})
+    return 200, out
+
+
+# ── 策略篩選（只讀命令行 python -m fx screen 寫下的記錄）──────────
+CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+GATE_IDS = ("1", "2", "3", "4", "5")
+
+
+def _strategy_dirs(app: App) -> list[Path]:
+    root = app.strategies_dir
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and CODE_RE.fullmatch(p.name)
+                  and ((p / "strategy.py").is_file() or (p / "規則單.md").is_file()))
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _sheet_info(d: Path) -> dict:
+    from ..stratgen.sheet import parse
+    try:
+        sh = parse(d / "規則單.md")
+        return {"name": sh.info_value("名稱"), "symbol": sh.info_value("品種"), "timeframe": sh.info_value("判定週期")}
+    except Exception:                                  # 規則單壞了也照樣列出
+        return {"name": None, "symbol": None, "timeframe": None}
+
+
+def _summary(app: App) -> dict | None:
+    s = _read_json(app.strategies_dir / "_篩選總表.json")
+    return s if isinstance(s, dict) else None
+
+
+def _record_state(rec: dict | None, fz: dict) -> str:
+    """none：沒篩選過；current：記錄對應當前凍結版本；stale：記錄是舊版本或文件改過之後的。"""
+    if not rec:
+        return "none"
+    same = (fz.get("status") == "frozen" and rec.get("version") == fz.get("version")
+            and rec.get("sheet_sha256") == fz.get("sheet_sha256") and rec.get("code_sha256") == fz.get("code_sha256"))
+    return "current" if same else "stale"
+
+
+def _corr_of(summary: dict | None, rec: dict | None) -> dict | None:
+    if not summary or not rec:
+        return None
+    row = (summary.get("strategies") or {}).get(rec.get("code"))
+    if not row or row.get("sheet_sha256") != rec.get("sheet_sha256") or row.get("code_sha256") != rec.get("code_sha256"):
+        return None
+    c = row.get("correlation")
+    if not c and rec.get("passed"):
+        return None
+    return {"label": (c or {}).get("label") or row.get("result"), "kept": (c or {}).get("kept"),
+            "with": (c or {}).get("with"), "corr": (c or {}).get("corr"), "summary_time": summary.get("generated_at")}
+
+
+def _safe_gate(g: dict | None, gid: str) -> dict:
+    """驗證段的數字只在門 5 真的跑過（通過或不通過）時給。"""
+    if not isinstance(g, dict):
+        return {"id": int(gid), "status": "unchecked"}
+    if gid == "5" and g.get("status") not in ("pass", "fail"):
+        return {"id": 5, "name": g.get("name"), "status": "unchecked"}
+    return g
+
+
+def screen_list(app: App) -> tuple[int, dict]:
+    from ..stratgen.freeze import freeze_status
+    summary = _summary(app)
+    rows = []
+    for d in _strategy_dirs(app):
+        fz = freeze_status(d)
+        rec = _read_json(d / "篩選記錄.json")
+        rec = rec if isinstance(rec, dict) else None
+        state = _record_state(rec, fz)
+        info = _sheet_info(d)
+        gates = [(_safe_gate((rec.get("gates") or {}).get(i), i)["status"] if rec else "not_run") for i in GATE_IDS]
+        rows.append({"code": d.name, **info, "freeze": {"status": fz["status"], "label": fz["label"],
+                                                        "version": fz.get("version")},
+                     "record_state": state, "record_version": rec.get("version") if rec else None,
+                     "gates": gates, "passed": bool(rec and rec.get("passed")),
+                     "stopped_at": rec.get("stopped_at") if rec else None,
+                     "correlation": _corr_of(summary, rec) if state == "current" else None, "screened_at": rec.get("screened_at") if rec else None})
+    return 200, {"strategies": rows, "summary_time": (summary or {}).get("generated_at")}
+
+
+def screen_detail(app: App, code: str) -> tuple[int, dict]:
+    from ..stratgen.freeze import freeze_status
+    if not isinstance(code, str) or not CODE_RE.fullmatch(code):
+        raise ApiError(400, "策略代號格式不對")
+    d = (app.strategies_dir / code).resolve()
+    if d.parent != app.strategies_dir or not d.is_dir():
+        raise ApiError(404, "找不到這個策略")
+    fz = freeze_status(d)
+    rec = _read_json(d / "篩選記錄.json")
+    rec = rec if isinstance(rec, dict) else None
+    out = {"code": code, **_sheet_info(d), "freeze": {"status": fz["status"], "label": fz["label"],
+                                                       "version": fz.get("version")},
+           "record_state": _record_state(rec, fz), "record": None, "correlation": None}
+    if rec:
+        sys_sha = (rec.get("system_sha256") or {}).get("combined")
+        keep = {k: rec.get(k) for k in ("code", "name", "version", "symbol", "timeframe", "screened_at",
+                                        "elapsed_seconds", "run_seconds", "passed", "stopped_at", "ranges", "weighting", "config")}
+        keep["system_sha256"] = sys_sha
+        keep["gates"] = {i: _safe_gate((rec.get("gates") or {}).get(i), i) for i in GATE_IDS}
+        if keep["gates"]["5"]["status"] == "unchecked" and isinstance(keep.get("ranges"), dict):
+            keep["ranges"] = {"tune": keep["ranges"].get("tune")}
+        out["record"] = clean(keep)
+        if out["record_state"] == "current":
+            out["correlation"] = clean(_corr_of(_summary(app), rec))
     return 200, out

@@ -230,7 +230,7 @@ def test_segments_overlapping_holdout_refused(tmp_path, datasets, segs):
 # ── 緩存與並行 ───────────────────────────────────────────
 def _strip(rec):
     rec = json.loads(json.dumps(rec, default=str))
-    for k in ("screened_at", "elapsed_seconds"):
+    for k in ("screened_at", "elapsed_seconds", "run_seconds"):
         rec.pop(k)
     rec["gates"]["1"].pop("cached")
     rec["gates"]["5"].pop("ran_at", None)
