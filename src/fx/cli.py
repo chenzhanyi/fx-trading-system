@@ -67,9 +67,9 @@ def cmd_backtest(args):
 
     import pandas as pd
 
-    from .backtest import CostModel, Sizing, run_backtest
+    from .backtest import CostModel, HoldoutPass, Sizing, run_backtest
     from .backtest.ledger import write_run
-    from .backtest.segments import HoldoutError, _ts, guard, segment_range
+    from .backtest.segments import _ts, overlaps_holdout, segment_range
     from .data import store
     from .strategies import REGISTRY
 
@@ -89,11 +89,10 @@ def cmd_backtest(args):
         sys.exit(f"未知策略 {args.strategy}，可選 {sorted(REGISTRY)}")
     if args.tag and not re.fullmatch(r"[A-Za-z0-9-]{1,32}", args.tag):
         sys.exit("--tag 只能是 1–32 個英文字母、數字或連字號")
-    try:
-        holdout = guard(segs, start, end, allow=args.holdout, log_path=config.path("holdout_log"),
-                        strategy=args.strategy, symbol=args.symbol, timeframe=args.tf)
-    except HoldoutError as e:
-        sys.exit(str(e))
+    # 讀數據之前先擋一次（不寫記錄）；真正的守衛與使用記錄在 run_backtest 裡，同一條路。
+    holdout = overlaps_holdout(segs, start, end)
+    if holdout and not args.holdout:
+        sys.exit(f"區間 {start} ~ {end} 與保留段重疊；確需使用請加 --holdout")
 
     strategy = REGISTRY[args.strategy](**dict(args.param or []))
     cost = CostModel(args.cost or bt["cost_model"],
@@ -118,7 +117,8 @@ def cmd_backtest(args):
     t1 = datetime.now(timezone.utc)
     res = run_backtest(m1, strategy, symbol=args.symbol, spec=spec, timeframe=args.tf, start=start,
                        end=end, cost=cost, sizing=sizing,
-                       initial_balance=args.balance or bt["initial_balance"])
+                       initial_balance=args.balance or bt["initial_balance"], segments=segs,
+                       holdout=HoldoutPass(args.strategy) if args.holdout else None)
     t2 = datetime.now(timezone.utc)
     run_id = f"{t0:%Y%m%d-%H%M%S}_{args.strategy}_{args.symbol}_{args.tf}"
     if args.tag:

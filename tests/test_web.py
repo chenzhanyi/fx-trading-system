@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from conftest import random_walk_m1
-from fx.backtest import CostModel, Sizing, run_backtest
+from fx.backtest import CostModel, HoldoutPass, Sizing, run_backtest
 from fx.backtest.ledger import write_run
 from fx.data import config, derived, store
 from fx.strategies import REGISTRY
@@ -50,7 +50,8 @@ def env(tmp_path_factory):
                                         (RUN_H, "2024-01-02", "2024-01-06", True)):
         res = run_backtest(m1n[m1n["time"] < pd.Timestamp(end, tz="UTC")], MACross(fast=3, slow=8),
                            symbol="EURUSD", spec=spec, timeframe="M15", start=start, end=end,
-                           cost=CostModel("data"), sizing=Sizing("fixed", lots=0.1))
+                           cost=CostModel("data"), sizing=Sizing("fixed", lots=0.1), segments=SEGMENTS,
+                           holdout=HoldoutPass("ma_cross", log_path=root / "holdout.log") if holdout else None)
         write_run(runs_dir / run_id, res, {"run_id": run_id, "segment": None, "holdout": holdout})
     (runs_dir / "not-a-run").mkdir()                       # 沒有 params.json：不列出
     app = App(runs_dir=runs_dir, data_dir=data_dir, segments=SEGMENTS, symbols=config.symbols(),
@@ -347,10 +348,11 @@ def test_jobs_failure_and_holdout_never_reaches_runner(env, tmp_path):
 def test_rerun_end_to_end_with_real_cli(env, tmp_path):
     runs = tmp_path / "runs"
     runs.mkdir()
-    log = tmp_path / "holdout_usage.log"
+    real_log = config.ROOT / "holdout_usage.log"           # 子進程寫不寫真日誌：比對前後內容
+    before = real_log.read_bytes() if real_log.exists() else None
     app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(),
               registry=REGISTRY)
-    mgr = jobs.JobManager(app, env={"FX_HOLDOUT_LOG": str(log)})
+    mgr = jobs.JobManager(app)
     form = _form(start="2023-12-18", end="2024-01-01", tf="M15", cost="data", spread=None,
                  sizing="fixed", lots=0.2, risk=None, balance=5000, slippage=0.3,
                  params={"fast": 4, "slow": 9}, base_run=None)
@@ -363,7 +365,7 @@ def test_rerun_end_to_end_with_real_cli(env, tmp_path):
     assert p["slippage_pips"] == 0.3 and p["cost_model"] == "data" and p["holdout"] is False
     assert p["start"].startswith("2023-12-18") and p["end"].startswith("2024-01-01")
     assert p["tag"] == f"web-{j['id']}" and p["strategy_key"] == "ma_cross"
-    assert not log.exists()
+    assert (real_log.read_bytes() if real_log.exists() else None) == before
     mgr.shutdown()
 
 

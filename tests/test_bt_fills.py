@@ -4,7 +4,7 @@ import pytest
 
 from fx.backtest import Close, CostModel, Modify, Open, Sizing, run_backtest
 
-from conftest import SPEC
+from conftest import SPEC, SYNTH_SEGMENTS
 
 U = lambda s: pd.Timestamp(f"2024-07-10 {s}", tz="UTC")  # noqa: E731
 
@@ -36,7 +36,8 @@ class Script:
 
 def run(data, plan, **kw):
     kw.setdefault("sizing", Sizing("fixed", lots=0.1))
-    return run_backtest(data, Script(plan), symbol="EURUSD", spec=SPEC, timeframe="M5", **kw)
+    return run_backtest(data, Script(plan), symbol="EURUSD", spec=SPEC, timeframe="M5",
+                        segments=SYNTH_SEGMENTS, **kw)
 
 
 def one(res):
@@ -302,9 +303,10 @@ def test_risk_sizing_uses_balance_after_losses():
 def test_non_usd_quote_rejected():
     with pytest.raises(NotImplementedError):
         run_backtest(m1(), Script({}), symbol="EURJPY", spec={**SPEC, "quote_currency": "JPY"},
-                     timeframe="M5")
+                     timeframe="M5", segments=SYNTH_SEGMENTS)
     with pytest.raises(ValueError):
-        run_backtest(m1(), Script({}), symbol="X", spec={"pip_size": 0.0001}, timeframe="M5")
+        run_backtest(m1(), Script({}), symbol="X", spec={"pip_size": 0.0001}, timeframe="M5",
+                     segments=SYNTH_SEGMENTS)
 
 
 # ---------- 記帳 ----------
@@ -337,7 +339,8 @@ def test_warmup_data_visible_but_not_evaluated():
             return super().on_bar(ctx)
 
     s = S({})
-    run_backtest(m1(), s, symbol="EURUSD", spec=SPEC, timeframe="M5", start=U("10:10"))
+    run_backtest(m1(), s, symbol="EURUSD", spec=SPEC, timeframe="M5", start=U("10:10"),
+                 segments=SYNTH_SEGMENTS)
     assert s.seen == [U("10:15"), U("10:20")] and seen_len == [15, 20]
 
 
@@ -348,5 +351,5 @@ def test_strategy_sees_exactly_what_closed_by_T():
         def on_bar(self, ctx):
             seen.append((ctx.now, ctx.bars("M1", 1)["open_time"].iloc[-1], ctx.bars("M5", 1)["close_time"].iloc[-1]))
 
-    run_backtest(m1(n=10), S(), symbol="EURUSD", spec=SPEC, timeframe="M5")
+    run_backtest(m1(n=10), S(), symbol="EURUSD", spec=SPEC, timeframe="M5", segments=SYNTH_SEGMENTS)
     assert seen == [(U("10:05"), U("10:04"), U("10:05")), (U("10:10"), U("10:09"), U("10:10"))]

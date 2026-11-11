@@ -11,7 +11,7 @@ from fx.backtest.truncation import check_truncation
 from fx.data.resample import resample
 from fx.strategies.ma_cross import MACross
 
-from conftest import SPEC, random_walk_m1
+from conftest import SPEC, random_walk_m1, SYNTH_SEGMENTS
 
 
 def cut_times(m1, tf, k=12, seed=7):
@@ -63,7 +63,7 @@ def test_example_strategy_passes_truncation(tf, factory, kw):
     m1 = random_walk_m1(days=21, seed=11)
     start = m1["time"].iloc[0] + pd.Timedelta(days=1)
     rep = check_truncation(factory, m1, cut_times(m1, tf), symbol="X", spec=SPEC, timeframe=tf,
-                           start=start, **kw)
+                           start=start, segments=SYNTH_SEGMENTS, **kw)
     # 測試不能是空轉：要有已平倉交易、也要有切在持倉中的 T
     assert max(r["closed"] for r in rep.values()) >= 5
     assert any(r["open"] for r in rep.values())
@@ -71,7 +71,8 @@ def test_example_strategy_passes_truncation(tf, factory, kw):
 
 def test_trailing_case_actually_modifies():
     m1 = random_walk_m1(days=21, seed=11)
-    res = run_backtest(m1, TrailMA(fast=3, slow=8, rr=4.0), symbol="X", spec=SPEC, timeframe="M15")
+    res = run_backtest(m1, TrailMA(fast=3, slow=8, rr=4.0), symbol="X", spec=SPEC, timeframe="M15",
+                       segments=SYNTH_SEGMENTS)
     assert sum(len(t["modifications"]) for t in res.trades) >= 3
 
 
@@ -116,14 +117,16 @@ class PeekUnfinishedBar:
 def test_truncation_catches_peeking_strategy(cheat):
     m1 = random_walk_m1(days=10, seed=2)
     with pytest.raises(AssertionError, match="截斷於"):
-        check_truncation(cheat, m1, cut_times(m1, "M15"), symbol="X", spec=SPEC, timeframe="M15")
+        check_truncation(cheat, m1, cut_times(m1, "M15"), symbol="X", spec=SPEC, timeframe="M15",
+                         segments=SYNTH_SEGMENTS)
 
 
 # ---------- 重跑相同 ----------
 
 def test_rerun_identical(tmp_path):
     m1 = random_walk_m1(days=14, seed=4)
-    kw = dict(symbol="X", spec=SPEC, timeframe="M15", sizing=Sizing("risk", risk_pct=1))
+    kw = dict(symbol="X", spec=SPEC, timeframe="M15", sizing=Sizing("risk", risk_pct=1),
+              segments=SYNTH_SEGMENTS)
     a = run_backtest(m1, MACross(fast=3, slow=8), **kw)
     b = run_backtest(m1, MACross(fast=3, slow=8), **kw)
     assert len(a.trades) > 10

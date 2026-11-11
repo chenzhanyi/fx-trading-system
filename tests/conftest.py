@@ -2,6 +2,20 @@ import numpy as np
 import pandas as pd
 import pytest
 
+# 合成數據測試專用的分段：合成 M1 的日期落在 2024 年，與真實保留段重疊；這些測試驗的是成交與閘口，
+# 不是保留段，所以顯式把保留段挪到遠未來。保留段守衛本身另有測試（test_holdout_guard.py）。
+SYNTH_SEGMENTS = {"tune": ["2015-01-01", "2021-01-01"], "validate": ["2021-01-01", "2024-01-01"],
+                  "holdout": ["2100-01-01", None]}
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_real_holdout_log(monkeypatch, tmp_path_factory):
+    """任何測試都不許寫入庫的真 holdout_usage.log：進程內一律改指臨時文件。"""
+    from fx.data import config
+    real = config.path
+    fake = tmp_path_factory.mktemp("holdout") / "holdout_usage.log"
+    monkeypatch.setattr(config, "path", lambda k: fake if k == "holdout_log" else real(k))
+
 
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):
     """由時間與中間價造 M1；每根 high=mid+0.0005、low=mid-0.0005。"""

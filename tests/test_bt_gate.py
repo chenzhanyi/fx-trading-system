@@ -10,7 +10,7 @@ from fx.backtest.gate import Gate, m1_as_bars
 from fx.data.resample import TIMEFRAMES, resample
 from fx.strategies.ma_cross import MACross
 
-from conftest import SPEC, random_walk_m1
+from conftest import SPEC, random_walk_m1, SYNTH_SEGMENTS
 
 U = lambda s: pd.Timestamp(s, tz="UTC")  # noqa: E731
 ALL = 10 ** 9
@@ -93,7 +93,7 @@ def test_mutating_returned_bars_does_not_affect_gate():
 def test_strategy_holds_no_reference_to_data():
     m1 = random_walk_m1(days=6)
     s = MACross(fast=3, slow=8)
-    res = run_backtest(m1, s, symbol="X", spec=SPEC, timeframe="M15")
+    res = run_backtest(m1, s, symbol="X", spec=SPEC, timeframe="M15", segments=SYNTH_SEGMENTS)
     assert res.trades
     seen, todo = set(), [s]
     while todo:

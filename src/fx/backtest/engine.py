@@ -20,6 +20,7 @@ import pandas as pd
 
 from .costs import CostModel, Sizing, check_spec, size_lots
 from .gate import M1_STEP, Gate
+from .segments import HoldoutPass, check_run
 from .strategy import Close, Context, Modify, Open, PositionView
 
 PX = ("bid_open", "bid_high", "bid_low", "bid_close", "ask_open", "ask_high", "ask_low", "ask_close")
@@ -66,7 +67,7 @@ class _Pos:
 
 class _Engine:
     def __init__(self, m1, strategy, *, symbol, spec, timeframe, start, end, cost, sizing,
-                 initial_balance, snapshots):
+                 initial_balance, snapshots, segments=None, holdout=None):
         check_spec(symbol, spec)
         self.symbol, self.spec, self.tf = symbol, spec, timeframe
         self.strategy, self.cost, self.sizing = strategy, cost, sizing
@@ -82,9 +83,12 @@ class _Engine:
             m1 = m1[m1["time"] + M1_STEP <= end].reset_index(drop=True)
         if m1.empty:
             raise ValueError("回測區間內沒有 M1 數據")
-        m1 = cost.apply(m1, self.pip)
         self.end = end if end is not None else m1["time"].iloc[-1] + M1_STEP
         self.start = _utc(start) if start is not None else m1["time"].iloc[0]
+        # 保留段守衛：實際回測區間 [start, end) 觸及保留段而沒有顯式放行 ⟹ HoldoutError
+        self.holdout_used = check_run(segments, self.start, self.end, holdout,
+                                      symbol=symbol, timeframe=timeframe)
+        m1 = cost.apply(m1, self.pip)
 
         self.t = m1["time"].to_numpy("datetime64[ns]").view("int64")
         (self.bo, self.bh, self.bl, self.bc,
@@ -323,13 +327,17 @@ class _Engine:
 
 def run_backtest(m1: pd.DataFrame, strategy, *, symbol: str, spec: dict, timeframe: str,
                  start=None, end=None, cost: CostModel = CostModel(), sizing: Sizing = Sizing(),
-                 initial_balance: float = 10000.0, snapshots=()) -> Result:
+                 initial_balance: float = 10000.0, snapshots=(), segments: dict | None = None,
+                 holdout: HoldoutPass | None = None) -> Result:
     """跑一條管道。start 之前的數據只供閘口暖機；end 之後的數據先被丟棄。
 
     snapshots：額外記錄這些時刻的狀態（處理完 time < 該時刻的 M1 與不晚於它的判定之後）。
+    segments：數據分段，默認讀 config/settings.yaml。
+    holdout：實際區間 [start, end) 觸及保留段時必須給 HoldoutPass，否則拋 HoldoutError；
+      放行會追加一行保留段使用記錄。
     """
     if not math.isfinite(initial_balance) or initial_balance <= 0:
         raise ValueError("初始資金必須為正")
     return _Engine(m1, strategy, symbol=symbol, spec=spec, timeframe=timeframe, start=start,
                    end=end, cost=cost, sizing=sizing, initial_balance=initial_balance,
-                   snapshots=snapshots).run()
+                   snapshots=snapshots, segments=segments, holdout=holdout).run()

@@ -30,9 +30,17 @@ def settings() -> dict:
     return _load("settings.yaml")
 
 
+# 不接受環境變量覆蓋的鍵。保留段使用記錄若能被環境變量改寫，就等於能悄悄繞開記錄；
+# 測試需要別的位置時，顯式給 HoldoutPass(log_path=...) 或 monkeypatch。
+NO_ENV_OVERRIDE = {"holdout_log"}
+
+
 def path(key: str) -> Path:
-    """settings.yaml 裡的路徑；環境變量 FX_<KEY 大寫>（如 FX_DATA_DIR）可覆蓋，供測試與分析平台用。"""
-    env = os.environ.get(f"FX_{key.upper()}")
+    """settings.yaml 裡的路徑；環境變量 FX_<KEY 大寫>（如 FX_DATA_DIR）可覆蓋，供測試與分析平台用。
+
+    holdout_log 例外：永遠是 settings.yaml 裡寫的位置。
+    """
+    env = None if key in NO_ENV_OVERRIDE else os.environ.get(f"FX_{key.upper()}")
     p = Path(env) if env else Path(settings()[key])
     return p if p.is_absolute() else ROOT / p
 
