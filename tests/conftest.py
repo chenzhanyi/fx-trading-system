@@ -10,11 +10,12 @@ SYNTH_SEGMENTS = {"tune": ["2015-01-01", "2021-01-01"], "validate": ["2021-01-01
 
 @pytest.fixture(autouse=True)
 def _never_touch_real_holdout_log(monkeypatch, tmp_path_factory):
-    """任何測試都不許寫入庫的真 holdout_usage.log：進程內一律改指臨時文件。"""
+    """任何測試都不許寫入庫的真 holdout_usage.log、validation_usage.log：進程內一律改指臨時文件。"""
     from fx.data import config
     real = config.path
-    fake = tmp_path_factory.mktemp("holdout") / "holdout_usage.log"
-    monkeypatch.setattr(config, "path", lambda k: fake if k == "holdout_log" else real(k))
+    tmp = tmp_path_factory.mktemp("usage_logs")
+    fakes = {"holdout_log": tmp / "holdout_usage.log", "validation_log": tmp / "validation_usage.log"}
+    monkeypatch.setattr(config, "path", lambda k: fakes[k] if k in fakes else real(k))
 
 
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):

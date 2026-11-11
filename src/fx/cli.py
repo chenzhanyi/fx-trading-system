@@ -221,6 +221,37 @@ def cmd_strategy_list(args):
         print(f"  {k}：加載失敗——{why}")
 
 
+def cmd_screen(args):
+    from .screen.core import ScreenRefused, make_ctx, render, screen
+    from .strategies import loader
+    if bool(args.code) == bool(args.all):
+        sys.exit("給一個策略代號，或用 --all 篩選全部已凍結策略（二者擇一）")
+    if args.workers is not None and args.workers < 1:
+        sys.exit("--workers 至少為 1")
+    root = loader.STRATEGIES_DIR
+    if args.all:
+        dirs = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))
+                      and ((p / "strategy.py").is_file() or (p / "規則單.md").is_file()))
+    else:
+        dirs = [_strategy_dir(args.code)]
+    try:
+        ctx = make_ctx(workers=args.workers)
+        out = screen(dirs, ctx=ctx, rerun=args.rerun,
+                     summary_path=(root / "_篩選總表.json") if args.all else None)
+    except ScreenRefused as e:
+        sys.exit(f"篩選沒有運行：{e}")
+    for code, why in sorted(out["refused"].items()):
+        print(f"拒絕篩選 {why}")
+    for code, rec in sorted(out["records"].items()):
+        print(render(rec))
+        print(f"  已寫 strategies/{code}/篩選記錄.json")
+    if out["summary"] is not None:
+        print("相關性之後保留：" + ("、".join(out["summary"]["survivors"]) or "無"))
+        print("已寫 strategies/_篩選總表.json")
+    if not args.all and out["refused"]:
+        sys.exit(1)
+
+
 def cmd_serve(args):
     from .web.server import serve
 
@@ -280,6 +311,12 @@ def main(argv=None):
     x.set_defaults(func=cmd_strategy_freeze)
     x = ssub.add_parser("list", help="列出策略與凍結狀態、加載失敗原因")
     x.set_defaults(func=cmd_strategy_list)
+    sc = sub.add_parser("screen", help="批量篩選：已凍結策略過五道門（--all 另查相關性）")
+    sc.add_argument("code", nargs="?", help="策略代號")
+    sc.add_argument("--all", action="store_true", help="篩選 strategies/ 下全部策略，並做相關性")
+    sc.add_argument("--rerun", action="store_true", help="同一凍結版本也重跑驗證段（會再記一行使用記錄）")
+    sc.add_argument("--workers", type=int, help="並行進程數（默認 settings.yaml 的 screen.workers）")
+    sc.set_defaults(func=cmd_screen)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
     vp.add_argument("--port", type=int, default=8801)
