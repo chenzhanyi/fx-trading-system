@@ -1,7 +1,7 @@
 {
  "code": "ma_cross_demo",
  "version": 3,
- "time": "2026-11-11T04:34:53+00:00",
+ "time": "2026-11-11T05:46:13+00:00",
  "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
  "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
  "symbol": "EURUSD",
@@ -28,83 +28,109 @@
    "cut": "2019-01-28 05:15:00+00:00",
    "closed": 57,
    "open": false,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-02-11 04:45:00+00:00",
    "closed": 81,
    "open": false,
-   "pending": true
+   "pending": true,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-02-11 05:00:00+00:00",
    "closed": 81,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-02-21 12:32:00+00:00",
    "closed": 112,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-03-19 18:44:00+00:00",
    "closed": 166,
    "open": false,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-03-27 14:15:00+00:00",
    "closed": 183,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-04-15 02:05:00+00:00",
    "closed": 214,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-05-09 09:16:00+00:00",
    "closed": 274,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-06-04 16:42:00+00:00",
    "closed": 325,
    "open": false,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-06-26 07:30:00+00:00",
    "closed": 365,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   },
   {
    "cut": "2019-06-27 02:30:00+00:00",
    "closed": 369,
    "open": true,
-   "pending": false
+   "pending": false,
+   "partial": false,
+   "order": false
   }
  ],
  "truncation_open_cuts": 7,
  "truncation_pending_cuts": 1,
  "truncation_no_open_cut_warning": false,
+ "truncation_partial_cuts": 0,
+ "truncation_order_cuts": 0,
+ "n_orders": 0,
+ "n_partial_exits": 0,
  "trades_sha256": "bf28ba6104789908b616b7c5bdfc9b4270990e76e11ebcc94bf79c3b57605d3b",
  "deps": {
   "files": {
    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
-   "src/fx/backtest/strategy.py": "636cc0a59a5bbf3c276779b9948544001437b9c7e1bf457bc81e5ab02c72055b",
-   "src/fx/backtest/engine.py": "72b40e742d7d81fd2557c2c265ee4835c791734923878a3ec7764aea72728fbf",
+   "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+   "src/fx/backtest/engine.py": "89b6e11f6505dd487c06a89d295eb2f443b69b4a7047a9a72428528a42844e08",
    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
   },
-  "combined": "b1cad81ec59eaf0dd1e62144aebec0b813aa7eea9dc632737d13f5b56fc83027"
+  "combined": "b369cf89f11825ba64bdc873820994a8dc9f6a8f04cc53c7f507c5bda76047b3"
  },
  "checks": [
   {
@@ -130,7 +156,7 @@
   {
    "name": "成交與凍結時相同",
    "passed": true,
-   "detail": "與凍結 v3 時逐筆相同"
+   "detail": "與凍結 v3 時逐筆相同（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）"
   },
   {
    "name": "試跑有成交",
