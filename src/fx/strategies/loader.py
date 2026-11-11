@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import sys
 import traceback
@@ -16,7 +17,9 @@ from pathlib import Path
 
 from ..data.config import ROOT
 
-STRATEGIES_DIR = ROOT / "strategies"
+# 環境變量 FX_STRATEGIES_DIR 可把策略目錄指到別處：策略生成流程讓代理在隔離的工作目錄裡跑
+# `python -m fx strategy lint|verify <代號>` 時用它（見 src/fx/genflow/）。不設時就是倉庫根 strategies/。
+STRATEGIES_DIR = Path(os.environ["FX_STRATEGIES_DIR"]).resolve() if os.environ.get("FX_STRATEGIES_DIR") else ROOT / "strategies"
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 PACKAGE = "fx.strategies"
 

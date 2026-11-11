@@ -60,3 +60,22 @@ screen:
   workers: 6                 # 並行進程數
   cache_dir: .cache/screen   # 回測結果緩存（不入庫）；同一策略指紋、參數、區間、成本不重算
 validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追加）
+
+# 策略生成編排（分析平台「策略生成」頁；後端調用本機 Claude Code 無頭模式 `claude -p`）。見 src/fx/genflow/。
+gen:
+  claude_bin: claude          # 命令名或絕對路徑；找不到時再試 ~/.npm-global/bin/claude 等常見位置
+  model: opus                 # 開發類工作用 Opus 中等力度（節省額度）
+  effort: medium              # low / medium / high
+  max_parallel: 2             # 同時最多幾條任務在跑，其餘排隊
+  timeout_minutes: 45         # 每次調用的時限，超時殺進程並標失敗
+  max_output_mb: 20           # 每次調用的輸出上限（stdout + stderr）
+  verify_start: "2017-01-01"  # 寫實現後校驗、抽查用的區間（須整段在調參段內）
+  verify_end: "2020-01-01"
+  sample_n: 5                 # 抽查抽幾筆
+  upload_max_kb: 200          # 每份導入文本的大小上限
+  upload_max_files: 20        # 一次最多導入幾份
+  log_dir: .cache/stratgen    # 每步的原始輸出與進度（不入庫）
+  system_prompt_mode: append  # append：角色 prompt 加在 Claude Code 默認系統 prompt 之後；replace：整個換掉
+  env_passthrough: []         # 額外傳給 claude 子進程的環境變量名（默認一個不傳；用 API key 登錄時才需要加）
+  os_sandbox: true            # 代理運行的 python 套 macOS sandbox-exec；關掉等於不設防，只在排查問題時臨時用
+  git_commit: true            # 每步結束 git add strategies/<代號> 並提交（不 push）
