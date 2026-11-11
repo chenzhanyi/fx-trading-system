@@ -1,10 +1,10 @@
 {
  "code": "ma_cross_demo",
  "current": {
-  "version": 1,
+  "version": 2,
   "date": "2026-11-11",
-  "frozen_at": "2026-11-11T00:42:36+00:00",
-  "sheet_sha256": "0a44c3e06e2441da5e0dd25f115b8579b681cfdaac52ad76859e4593f3694bc2",
+  "frozen_at": "2026-11-11T00:58:06+00:00",
+  "sheet_sha256": "480e0d20026be40cfcc3a8198fc04cab52e5efc0641546f61b7165c9368801d1",
   "code_sha256": "f67111b957265341a00ee250a44a39c2d7417dd015e83a78112070f18d3faa09",
   "rule_ids": [
    "E1",
@@ -18,7 +18,7 @@
    "X1",
    "X2"
   ],
-  "verify_time": "2026-11-11T00:42:27+00:00"
+  "verify_time": "2026-11-11T00:57:57+00:00"
  },
  "history": [
   {
@@ -40,6 +40,26 @@
     "X2"
    ],
    "verify_time": "2026-11-11T00:42:27+00:00"
+  },
+  {
+   "version": 2,
+   "date": "2026-11-11",
+   "frozen_at": "2026-11-11T00:58:06+00:00",
+   "sheet_sha256": "480e0d20026be40cfcc3a8198fc04cab52e5efc0641546f61b7165c9368801d1",
+   "code_sha256": "f67111b957265341a00ee250a44a39c2d7417dd015e83a78112070f18d3faa09",
+   "rule_ids": [
+    "E1",
+    "E2",
+    "E3",
+    "F1",
+    "F2",
+    "P1",
+    "S1",
+    "S2",
+    "X1",
+    "X2"
+   ],
+   "verify_time": "2026-11-11T00:57:57+00:00"
   }
  ]
 }
