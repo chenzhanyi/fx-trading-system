@@ -98,7 +98,8 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
 
 
 def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp,
-               trades: list[dict] | None = None, seed: int = CUT_SEED) -> list[pd.Timestamp]:
+               trades: list[dict] | None = None, seed: int = CUT_SEED,
+               orders: list[dict] | None = None) -> list[pd.Timestamp]:
     """截斷點：N_CUTS 個均勻點，加上按成交挑的持倉中與待成交的點（有成交時）。
 
     均勻點交替取「判定 K 線收盤當刻」「其前一分鐘」「其後一分鐘」「任意一根 M1」。
@@ -106,6 +107,9 @@ def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp
     - 持倉中：入場成交之後第一次判定的時刻；若那時已出場，改取入場成交的下一分鐘。
       截斷於 T 時引擎已處理完 time < T 的 M1，故 T 落在 [入場 + 1 分鐘, 出場時刻] 內就是持倉中。
     - 待成交：入場信號時刻本身（判定已發出開倉指令、成交要等下一根 M1）。
+    用了新能力時另外（各至多 N_OPEN_CUTS 個，同一種子）：
+    - 部分平倉之後仍持倉：部分平倉成交那根 M1 的下一分鐘（不晚於最後出場）。
+    - 掛單掛著尚未成交：掛單生效那根 M1 的下一分鐘（掛單在那之後才結束的）。
     """
     from ..data.resample import resample
     inside = m1[(m1["time"] >= start)]
@@ -137,12 +141,30 @@ def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp
         sig = _utc(pool[int(idx[0])]["signal_time"])
         if start < sig < end:
             out.append(sig)
+        part = [_utc(x["time"]) + one for t in trades for x in (t.get("partial_exits") or ())
+                if _utc(x["time"]) + one <= _utc(t["exit_time"])]
+        out += _pick(rng, part)
+    if orders:
+        import numpy as np
+        rng2 = np.random.default_rng(seed + 1)
+        work = [_utc(o["placed_time"]) + one for o in orders if _utc(o["end_time"]) > _utc(o["placed_time"]) + one]
+        out += [T for T in _pick(rng2, work) if start < T < end]
     return sorted(set(out))
 
 
+def _pick(rng, xs: list) -> list:
+    if len(xs) <= N_OPEN_CUTS:
+        return list(xs)
+    return [xs[int(i)] for i in sorted(rng.choice(len(xs), N_OPEN_CUTS, replace=False))]
+
+
 def _jsonable_trades(res):
+    """成交指紋的原文：成交 + 被拒指令；用了掛單時再加掛單記錄（沒用時與加掛單之前逐字相同）。"""
     from ..backtest.ledger import _jsonable
-    return json.dumps(_jsonable({"trades": res.trades, "rejects": res.rejects}), sort_keys=True)
+    obj = {"trades": res.trades, "rejects": res.rejects}
+    if getattr(res, "orders", None):
+        obj["orders"] = res.orders
+    return json.dumps(_jsonable(obj), sort_keys=True)
 
 
 def param_ranges(code_dir: Path) -> dict:
@@ -211,35 +233,47 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         else f"第一次 {len(res_a.trades)} 筆、第二次 {len(res_b.trades)} 筆，或逐筆內容不同")
 
     # 截斷測試
-    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades)
-    n_open = n_pending = None
+    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)
+    n_open = n_pending = n_partial = n_order = None
     try:
         tkw = {k: v for k, v in rs.kwargs.items() if k != "end"}     # m1 已截在區間終點
         trep = check_truncation(rs.cls, rs.m1, cuts, **tkw)
         n_open = sum(1 for r in trep.values() if r["open"])
         n_pending = sum(1 for r in trep.values() if r["pending"])
+        n_partial = sum(1 for r in trep.values() if r.get("partial"))
+        n_order = sum(1 for r in trep.values() if r.get("order"))
         warn = "！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。" if n_open == 0 and res_a.trades else ""
+        has_part = any(t.get("partial_exits") for t in res_a.trades)
+        if has_part and not n_partial:
+            warn += "！！有部分平倉，但沒有截斷點切在部分平倉之後仍持倉時。"
+        if res_a.orders and not n_order:
+            warn += "！！有掛單，但沒有截斷點切在掛單掛著時。"
+        extra = ((f"、{n_partial} 個切在部分平倉之後仍持倉時" if has_part else "")
+                 + (f"、{n_order} 個切在掛單掛著尚未成交時" if res_a.orders else ""))
         add("截斷測試", True, f"{warn}{len(cuts)} 個截斷點全部一致（其中 {n_open} 個切在持倉中、"
-                          f"{n_pending} 個切在入場信號已出而尚未成交時）")
+                          f"{n_pending} 個切在入場信號已出而尚未成交時{extra}）")
         trunc_detail = [{"cut": str(T), **r} for T, r in trep.items()]
     except AssertionError as e:
         add("截斷測試", False, str(e))
         trunc_detail = []
 
     # 成交與凍結時相同：文件沒改、區間相同，而成交變了 ⟹ 策略依賴的系統代碼（指標、取整、引擎）改了
-    from .freeze import changed_deps, deps_sha256, read_freeze, same_range
+    from .freeze import changed_deps, confirm_deps, deps_sha256, effective_deps, read_freeze, same_range
     from .sheet import CODE_NAME, file_sha256, sheet_sha256
     trades_sha = hashlib.sha256(_jsonable_trades(res_a).encode()).hexdigest()
     rng = {"start": rs.start.isoformat(), "end": rs.end.isoformat()}
     cur = ((read_freeze(code_dir) or {}).get("current") or {})
+    confirm = None
     if (cur.get("trades_sha256") and cur.get("sheet_sha256") == sheet_sha256(code_dir / SHEET_NAME)
             and cur.get("code_sha256") == file_sha256(code_dir / CODE_NAME) and same_range(cur.get("data_range"), rng)):
         ok = cur["trades_sha256"] == trades_sha
-        dc = changed_deps(cur.get("deps"))
+        dc = changed_deps(effective_deps(cur))
         add("成交與凍結時相同", ok,
-            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（系統代碼改過，但不影響這段成交）" if dc else "") if ok
+            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）" if dc else "") if ok
             else f"規則單和 strategy.py 都沒改，成交卻與凍結 v{cur.get('version')} 時不同；"
                  f"改過的系統代碼：{'、'.join(dc) or '（凍結記錄沒有依賴指紋，無從比較）'}。須升版本重新校驗、凍結")
+        if ok and dc:
+            confirm = dc
 
     n = len(res_a.trades)
     zero = n == 0
@@ -257,10 +291,16 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "n_rejects": len(res_a.rejects), "zero_trades_need_review": zero,
         "truncation_cuts": trunc_detail, "truncation_open_cuts": n_open, "truncation_pending_cuts": n_pending,
         "truncation_no_open_cut_warning": bool(n_open == 0 and n),
+        "truncation_partial_cuts": n_partial, "truncation_order_cuts": n_order,
+        "n_orders": len(res_a.orders), "n_partial_exits": sum(len(t.get("partial_exits") or ()) for t in res_a.trades),
         "trades_sha256": trades_sha, "deps": deps_sha256(),
         "checks": checks, "passed": all(c["passed"] for c in checks),
     }
     (code_dir / VERIFY_NAME).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if confirm and record["passed"]:
+        # 出口：全部校驗通過、成交與凍結時逐筆相同 ⟹ 把現在的系統代碼指紋記為「已確認」，版本不動
+        confirm_deps(code_dir, record, changed=confirm)
+        record["deps_confirmed"] = confirm
     return record
 
 
@@ -270,6 +310,9 @@ def render(record: dict) -> str:
         out.append("！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。")
     if record["zero_trades_need_review"]:
         out.append("！！零成交：需查原因（規則是否寫得過嚴、實現是否漏了條件、數據區間是否合適）。")
+    if record.get("deps_confirmed"):
+        out.append(f"凍結後改過的系統代碼（{'、'.join(record['deps_confirmed'])}）不影響這段成交，"
+                   f"已在 凍結.json 記為確認過的系統代碼指紋（版本不變）。")
     out.append(f"結論：{'全部通過' if record['passed'] else '不通過'}。共 {record['n_trades']} 筆成交"
                f"（多 {record['n_long']}、空 {record['n_short']}），出場原因：{'、'.join(REASONS.get(r, r) for r in record['exit_reasons']) or '無'}。")
     out.append("（verify 只查對錯，不顯示盈虧、勝率等成績。）")

@@ -31,6 +31,9 @@ FILE_ATTRS = {"load", "save", "savez", "savez_compressed", "savetxt", "loadtxt",
 # 字面數字白名單：0、±1、±2 這類結構性常數（下標、前一根、取中間價除以 2），以及 0.5。
 # -2 加進來是因為「前一根」寫成下標就是 [-2]。
 ALLOWED_NUMBERS = {0, 1, 2, -1, -2, 0.5}
+# 策略可用的 ctx 屬性（與系統 prompt 第二部分第 3 條一致）。只查名字就叫 ctx 的變量。
+CTX_ATTRS = {"bars", "now", "position", "equity", "symbol", "timeframe", "round_price",
+             "closed_trades", "order"}
 FORMAT_PEEK_RE = re.compile(r"\{[^{}]*[.\[]_")
 
 
@@ -188,6 +191,9 @@ def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], param
         ln = getattr(n, "lineno", None)
         if isinstance(n, ast.Attribute):
             a = n.attr
+            if (isinstance(n.value, ast.Name) and n.value.id == "ctx" and not a.startswith("_")
+                    and a not in CTX_ATTRS):
+                E("C09", f"用了 ctx.{a}：ctx 只提供 {'、'.join(sorted(CTX_ATTRS))}", ln)
             if a.startswith("_"):
                 E("C03", f"訪問了以底線開頭的屬性 .{a}", ln)
             elif a in INTROSPECTION_ATTRS:

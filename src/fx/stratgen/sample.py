@@ -6,6 +6,7 @@
   入場前「所需數據」各週期的回看 K 線、持倉期間的判定週期 K 線、入場成交那根 M1、
   觸及型出場（止損、止盈、數據結束）：從觸發所在判定 K 線的第一根 M1 列到觸發那根。
 - 判定週期 K 線只列出場時刻之前已收盤的；M1 只列到成交發生的那一根為止，不構成偷看。
+- 用了新能力的成交：掛單入場另列從掛單生效到觸發那根的 M1；分批平倉另列每次部分平倉的信號快照和成交那根 M1。
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ RESAMPLE_TAIL = 3000      # 找觸發所在判定 K 線開盤時只需最近這�
 PX = ["bid_open", "bid_high", "bid_low", "bid_close", "ask_open", "ask_high", "ask_low", "ask_close"]
 REASON_TEXT = {"stop": "止損", "both_stop": "同一根 M1 內止損止盈都碰到，按止損", "target": "止盈",
                "signal_close": "策略發出平倉指令", "end_of_data": "數據結束強平"}
+ORDER_TEXT = {"stop": "突破單（stop）", "limit": "回撤單（limit）"}
 TOUCH_REASONS = {"stop", "both_stop", "target", "end_of_data"}
 FINGERPRINT_TEXT = (
     "規則單指紋的算法：把 `規則單.md` 按 UTF-8 讀出，換行統一成 LF；基本信息表裡「狀態」那一行整行換成 `| 狀態 | |`；"
@@ -37,12 +39,20 @@ FINGERPRINT_TEXT = (
     "strategy.py 指紋是文件原始字節的 sha256。也可以用 `python -m fx strategy lint <代號> --json` 看 sheet_sha256。")
 
 
+def combo(t: dict) -> tuple:
+    """分組鍵：（方向, 出場原因）；用了分批平倉或掛單入場的另成一組，保證抽得到。"""
+    k = (t["direction"], t["exit_reason"])
+    extra = (("分批平倉",) if t.get("partial_exits") else ()) + \
+            ((ORDER_TEXT.get(t["entry_order"]["kind"], "掛單") + "入場",) if t.get("entry_order") else ())
+    return k + extra
+
+
 def pick(trades: list[dict], n: int, seed: int = SEED) -> list[dict]:
-    """按（方向, 出場原因）分組，各組輪流隨機抽，直到 n 筆；n 小於組數時先每組一筆。"""
+    """按 combo（方向, 出場原因[, 新能力]）分組，各組輪流隨機抽，直到 n 筆；n 小於組數時先每組一筆。"""
     rng = np.random.default_rng(seed)
     groups: dict[tuple, list[dict]] = {}
     for t in trades:
-        groups.setdefault((t["direction"], t["exit_reason"]), []).append(t)
+        groups.setdefault(combo(t), []).append(t)
     keys = sorted(groups)
     for k in keys:
         rng.shuffle(groups[k])
@@ -77,6 +87,15 @@ def pick_boundary(trades: list[dict], chosen: list[dict], tick: float, k: int = 
     out = [t for t in trades if t["trade_id"] not in ids
            and (is_boundary(t["indicators"], tick) or is_boundary(t.get("exit_indicators"), tick))]
     return out[:k]
+
+
+def _expiry_text(eo: dict) -> str:
+    out = []
+    if eo.get("expire_at") is not None:
+        out.append(f"到 {_fmt_t(eo['expire_at'])}")
+    if eo.get("expire_bars") is not None:
+        out.append(f"{eo['expire_bars']} 次判定")
+    return "、".join(out) or "不限"
 
 
 def _fmt_t(x) -> str:
@@ -161,8 +180,8 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     boundary = pick_boundary(trades, chosen, tick)
     bset = {t["trade_id"] for t in boundary}
     allp = sorted(chosen + boundary, key=lambda t: t["trade_id"])
-    combos = sorted({(t["direction"], t["exit_reason"]) for t in trades})
-    covered = sorted({(t["direction"], t["exit_reason"]) for t in allp})
+    combos = sorted({combo(t) for t in trades})
+    covered = sorted({combo(t) for t in allp})
     sh = parse(code_dir / SHEET_NAME)
     params = dict(getattr(strat, "params", None) or {}) or dict(sys.modules[rs.cls.__module__].DEFAULTS)
     labels = dict(getattr(rs.cls, "indicator_labels", {}) or {})
@@ -173,7 +192,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     now = datetime.now(timezone.utc)
 
     def combo_text(c):
-        return f"{'做多' if c[0] == 'long' else '做空'}×{REASON_TEXT.get(c[1], c[1])}"
+        return f"{'做多' if c[0] == 'long' else '做空'}×{REASON_TEXT.get(c[1], c[1])}" + "".join(f"×{x}" for x in c[2:])
 
     L = [f"# 抽查：{sh.title[1] if sh.title else rs.code}（{rs.code} v{rep.version}）", ""]
     L += ["給核對的人：只對照規則單 `規則單.md`（和規則單模板裡的「引擎統一行為」），逐筆逐條判斷"
@@ -188,7 +207,15 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           f"| 組合覆蓋 | 區間內有 {len(combos)} 種：{'、'.join(combo_text(c) for c in combos) or '無'}；"
           f"本文件覆蓋 {len(covered)} 種 |",
           f"| 規則單指紋 | `{sheet_sha256(code_dir / SHEET_NAME)}` |",
-          f"| strategy.py 指紋 | `{file_sha256(code_dir / CODE_NAME)}` |", ""]
+          f"| strategy.py 指紋 | `{file_sha256(code_dir / CODE_NAME)}` |"]
+    if res.orders:
+        st: dict = {}
+        for o in res.orders:
+            st[o["status"]] = st.get(o["status"], 0) + 1
+        ST = {"filled": "成交", "cancelled": "策略撤單", "replaced": "被新指令替換", "expired": "過期",
+              "rejected": "觸發但被拒", "end_of_data": "數據結束時仍掛著"}
+        L += [f"| 掛單 | 共 {len(res.orders)} 張：" + "、".join(f"{ST.get(k, k)} {v}" for k, v in sorted(st.items())) + " |"]
+    L += [""]
     L += ["說明：", "",
           f"- {FINGERPRINT_TEXT}",
           "- 時間一律 UTC，K 線以開盤時刻標記；「收盤時刻」是名義收盤（M15 那根 10:00 開、10:15 收）。",
@@ -217,14 +244,26 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
                    f"（上一筆 #{prev['trade_id']} 於 {_fmt_t(prev['exit_time'])} 出場，原因：" \
                    f"{REASON_TEXT.get(prev['exit_reason'], prev['exit_reason'])}）"
         mods = "；".join(f"{_fmt_t(m['time'])} {'止損' if m['field'] == 'stop' else '止盈'} "
-                        f"{_fmt_x(m['old'])} → {_fmt_x(m['new'])}（信號 {_fmt_t(m['signal_time'])}）"
+                        f"{_fmt_x(m['old'])} → {'取消' if m['new'] is None else _fmt_x(m['new'])}"
+                        f"（信號 {_fmt_t(m['signal_time'])}）"
                         for m in t["modifications"]) or "無"
+        eo = t.get("entry_order")
+        parts = t.get("partial_exits") or []
         L += ["| 欄位 | 值 |", "|---|---|",
               f"| 方向 | {'做多' if t['direction'] == 'long' else '做空'} |",
               f"| 入場信號時刻 | {_fmt_t(t['signal_time'])} |",
               f"| 入場信號時是否空倉 | {flat} |",
+              *([f"| 入場方式 | 掛單：{'做多' if t['direction'] == 'long' else '做空'}{ORDER_TEXT.get(eo['kind'], eo['kind'])}，"
+                 f"掛單價 {_fmt_x(eo['price'])}，信號 {_fmt_t(eo['signal_time'])}，生效 {_fmt_t(eo['placed_time'])}，"
+                 f"有效期 {_expiry_text(eo)}；"
+                 f"{'觸發那根 M1 開盤已越過／優於掛單價' if eo['filled_at_open'] else '在觸發那根 M1 中途成交'} |"]
+                if eo else []),
               f"| 入場成交 | {_fmt_t(t['entry_time'])} @ {_fmt_x(t['entry_price'])} |",
-              f"| 手數 | {t['lots']} |",
+              f"| 手數 | {t['lots']}" + (f"（開倉手數；最後一次平倉 {t['exit_lots']} 手）" if parts else "") + " |",
+              *([f"| 分批平倉 | " + "；".join(
+                  f"{_fmt_t(x['time'])} 平 {x['lots']} 手 @ {_fmt_x(x['price'])}（比例 {x['fraction']}，剩 {x['lots_after']} 手，"
+                  f"信號 {_fmt_t(x['signal_time'])}）" for x in parts) + " |"] if parts else []),
+              *([f"| 分批要求 | 平倉比例 {t['exit_fraction']}：剩下的不足最小手，整筆全平 |"] if t.get("exit_fraction") else []),
               f"| 倉位比例 | {t.get('size_factor', 1.0)} |",
               f"| 初始止損 / 止盈（未取整的原值） | {_fmt_x(t['initial_stop'])} / {_fmt_x(t['initial_target'])} |",
               f"| 中途改單 | {mods} |",
@@ -234,6 +273,9 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
               f"| 出場原因 | {REASON_TEXT.get(t['exit_reason'], t['exit_reason'])}"
               f"{('（' + t['exit_note'] + '）') if t['exit_note'] else ''} |", ""]
         L += [f"### 入場信號時刻 {_fmt_t(sig)} 的指標快照", ""] + _snap_table(t["indicators"], labels) + [""]
+        for j, x in enumerate(parts, 1):
+            L += [f"### 第 {j} 次部分平倉信號時刻 {_fmt_t(x['signal_time'])} 的指標快照", ""] + \
+                 _snap_table(x.get("indicators") or {}, labels) + [""]
         if t["exit_reason"] == "signal_close":
             L += [f"### 出場信號時刻 {_fmt_t(t['exit_signal_time'])} 的指標快照", ""] + \
                  _snap_table(t.get("exit_indicators") or {}, labels) + [""]
@@ -254,8 +296,30 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         L += [f"### 持倉期間的 {rs.timeframe}（信號之後到出場時刻 {_fmt_t(exit_t)} 之前已收盤的 {len(hold)} 根）", ""]
         L += (_bars_table(hold, digits) if len(hold) else ["（入場到出場之間沒有收盤的判定週期 K 線）"]) + [""]
         ent = pd.Timestamp(t["entry_time"])
-        L += [f"### 入場成交那根 M1（{_fmt_t(ent)} 開盤）", ""] + \
-             _m1_table(m1[m1_t == ent], digits, {ent: "入場成交（開盤價）"}) + [""]
+        if eo:
+            placed = pd.Timestamp(eo["placed_time"])
+            win = m1[(m1_t >= placed) & (m1_t <= ent)]
+            note = "掛單觸發、入場成交" + ("（開盤已越過／優於掛單價）" if eo["filled_at_open"] else "（這根中途觸及掛單價）")
+            marks = {ent: note}
+            marks[placed] = (marks[placed] + "；" if placed in marks else "") + "掛單生效（這根起檢查）"
+            head = f"### 掛單觸發的 M1（從掛單生效那根 {_fmt_t(placed)} 列到觸發那根 {_fmt_t(ent)}，共 {len(win)} 根）"
+            if len(win) > M1_MAX_ROWS:
+                col = "ask" if t["direction"] == "long" else "bid"
+                side = "high" if (eo["kind"] == "stop") == (t["direction"] == "long") else "low"
+                ix = (win[f"{col}_{side}"].idxmax() if side == "high" else win[f"{col}_{side}"].idxmin())
+                k2 = pd.Timestamp(win.loc[ix, "time"])
+                marks[k2] = (marks[k2] + "；" if k2 in marks else "") + "觸發之前最接近掛單價的一根" if k2 != ent else marks[k2]
+                keep = sorted({win.index[0], ix} | set(win.index[-M1_TAIL:]))
+                head += f"；超過 {M1_MAX_ROWS} 根，只列生效那根、觸發一側極值所在的根和最後 {M1_TAIL} 根"
+                win = win.loc[keep]
+            L += [head, ""] + _m1_table(win, digits, marks) + [""]
+        else:
+            L += [f"### 入場成交那根 M1（{_fmt_t(ent)} 開盤）", ""] + \
+                 _m1_table(m1[m1_t == ent], digits, {ent: "入場成交（開盤價）"}) + [""]
+        for j, x in enumerate(parts, 1):
+            pt = pd.Timestamp(x["time"])
+            L += [f"### 第 {j} 次部分平倉成交那根 M1（{_fmt_t(pt)} 開盤，平 {x['lots']} 手）", ""] + \
+                 _m1_table(m1[m1_t == pt], digits, {pt: "部分平倉成交（開盤價）"}) + [""]
         if t["exit_reason"] in TOUCH_REASONS:
             trig = exit_t - pd.Timedelta(minutes=1) if t["exit_reason"] == "end_of_data" else exit_t
             j = int((m1_t <= trig).sum())

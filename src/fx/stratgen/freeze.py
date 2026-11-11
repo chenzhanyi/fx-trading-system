@@ -4,6 +4,8 @@
   {"code": 代號, "current": 最近一次凍結, "history": [每次凍結，舊的在前]}
   每次凍結記：version、date、frozen_at、sheet_sha256（規則單指紋，見 sheet.normalized_text）、
   code_sha256（strategy.py 原始字節）、rule_ids（當時規則單上用過的全部編號）、verify_time。
+  可選 deps_confirmed：凍結之後系統代碼改過、verify 在凍結時的區間上確認成交逐筆不變時記下
+  {deps, verify_time, trades_sha256, changed}；之後「系統代碼改過」的比較以它為準。版本與凍結指紋不動。
 """
 from __future__ import annotations
 
@@ -43,6 +45,29 @@ def changed_deps(old: dict | None, new: dict | None = None) -> list[str]:
     new = new or deps_sha256()
     return [f for f in sorted(set(old["files"]) | set(new["files"]))
             if old["files"].get(f) != new["files"].get(f)]
+
+
+def effective_deps(cur: dict | None) -> dict | None:
+    """「系統代碼改過沒有」的比較基準：最近一次確認過的指紋，沒有就用凍結時的。"""
+    cur = cur or {}
+    conf = cur.get("deps_confirmed") or {}
+    return conf.get("deps") or cur.get("deps")
+
+
+def confirm_deps(code_dir: Path, verify_record: dict, *, changed: list[str]) -> None:
+    """verify 全部通過且成交與凍結時逐筆相同：把現在的系統代碼指紋記為已確認（只動 凍結.json 的這一項）。"""
+    p = Path(code_dir) / FREEZE_NAME
+    fz = json.loads(p.read_text(encoding="utf-8"))
+    cur = fz["current"]
+    if verify_record.get("trades_sha256") != cur.get("trades_sha256"):
+        raise RuntimeError("內部錯誤：成交指紋與凍結時不同，不能確認系統代碼指紋")
+    conf = {"deps": verify_record["deps"], "verify_time": verify_record["time"],
+            "trades_sha256": verify_record["trades_sha256"], "changed": list(changed)}
+    cur["deps_confirmed"] = conf
+    hist = fz.get("history") or []
+    if hist and hist[-1].get("version") == cur.get("version") and hist[-1].get("code_sha256") == cur.get("code_sha256"):
+        hist[-1]["deps_confirmed"] = conf
+    p.write_text(json.dumps(fz, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def same_range(a: dict | None, b: dict | None) -> bool:
@@ -86,7 +111,7 @@ def freeze_status(code_dir: Path) -> dict:
         return {"status": "unfrozen", "label": "未凍結", "version": None, **out}
     v = cur.get("version")
     if cur.get("sheet_sha256") == sh and cur.get("code_sha256") == cs:
-        dc = changed_deps(cur.get("deps"))
+        dc = changed_deps(effective_deps(cur))
         label = f"已凍結 v{v}" + ("（凍結後系統代碼改過，成交待 verify 確認）" if dc else "")
         return {"status": "frozen", "label": label, "version": v, "deps_changed": dc, **out}
     return {"status": "mismatch", "label": f"與凍結版本 v{v} 不一致", "version": v, **out}

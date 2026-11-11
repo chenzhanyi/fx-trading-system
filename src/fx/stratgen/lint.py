@@ -44,6 +44,7 @@ CHECKS = {
     "C06": "不用系統時間和隨機數",
     "C07": "不讀寫文件",
     "C08": "DEFAULTS 之外沒有可調的字面數字",
+    "C09": "只用系統 prompt 列出的 ctx 屬性",
 }
 CODE_CHECKS = [k for k in CHECKS if k.startswith("C")]
 
@@ -513,11 +514,11 @@ def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
     for rid in sorted(used_ids - have):
         I("error", "S18", f"編號 {rid} 在已凍結的版本裡用過，不能拿掉；規則要刪就留編號並寫「已刪除」")
     if same:
-        from .freeze import changed_deps, read_verify, same_range
+        from .freeze import changed_deps, effective_deps, read_verify, same_range
         rep.freeze = {"status": "frozen", "version": v0, "label": f"已凍結 v{v0}"}
         if status != "已凍結":
             I("error", "S18", f"文件與凍結版本 v{v0} 一致，狀態應寫「已凍結」", sw)
-        dc = changed_deps(cur.get("deps"))
+        dc = changed_deps(effective_deps(cur))
         vr = read_verify(code_dir) or {}
         if (cur.get("trades_sha256") and vr.get("trades_sha256") and vr.get("sheet_sha256") == rep.sheet_sha256
                 and vr.get("code_sha256") == rep.code_sha256 and same_range(vr.get("data_range"), cur.get("data_range"))
@@ -528,7 +529,7 @@ def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
         elif dc:
             rep.freeze["label"] = f"已凍結 v{v0}（凍結後系統代碼改過）"
             I("warning", "S18", f"凍結 v{v0} 之後，策略依賴的系統代碼改過：{'、'.join(dc)}。"
-                                f"請跑 verify 確認成交與凍結時相同")
+                                f"請跑 verify 確認成交與凍結時相同（用凍結時的區間；通過後這條警告自動消失，版本不變）")
         return
     changed = []
     if cur.get("sheet_sha256") != rep.sheet_sha256:
