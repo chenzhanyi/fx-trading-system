@@ -222,7 +222,7 @@ class _Engine:
             p = self.pos
             price = float(self.bo[i] - self.slip if p.dir > 0 else self.ao[i] + self.slip)
             self._close(i, price, "signal_close", half, self.cost.slippage_pips, bar_time,
-                        extra=[], note=ins.reason, exit_signal_time=T)
+                        extra=[], note=ins.reason, exit_signal_time=T, exit_indicators=dict(ins.indicators))
 
     def _scan(self, i: int, j: int) -> None:
         """批量查 [i, j) 內第一根觸及止損或止盈的 M1。"""
@@ -275,7 +275,7 @@ class _Engine:
         return float(fav / self.pip), float(adv / self.pip)
 
     def _close(self, idx, price, reason, exit_half, exit_slip, exit_time, *, extra,
-               full_last=False, note="", exit_signal_time=None) -> None:
+               full_last=False, note="", exit_signal_time=None, exit_indicators=None) -> None:
         p = self.pos
         if full_last:
             mfe, mae = self._excursion(p.entry_i, idx + 1, [])
@@ -295,7 +295,8 @@ class _Engine:
             "lots": p.lots, "size_factor": p.size_factor, "initial_stop": p.initial_stop, "initial_target": p.initial_target,
             "stop": p.stop, "target": p.target, "modifications": [dict(m) for m in p.modifications],
             "exit_signal_time": exit_signal_time, "exit_time": exit_time, "exit_price": float(price),
-            "exit_reason": reason, "exit_note": note, "indicators": p.indicators, "regime": None,
+            "exit_reason": reason, "exit_note": note, "indicators": p.indicators,
+            "exit_indicators": dict(exit_indicators or {}), "regime": None,
             "entry_spread_pips": p.entry_spread_pips, "exit_spread_pips": float(exit_half),
             "slippage_pips": slip_pips, "cost_pips": cost_pips,
             "spread_cost_usd": (p.entry_spread_pips + exit_half) * money_per_pip,

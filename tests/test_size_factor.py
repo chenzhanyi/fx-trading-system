@@ -12,7 +12,7 @@ from fx.strategies.ma_cross import MACross
 from conftest import SPEC, SYNTH_SEGMENTS, make_m1, random_walk_m1
 
 # 加 size_factor 之前（commit bbc0aec 的引擎）跑出的成交與被拒指令的 sha256。
-# 默認 1.0 時，除新增的 size_factor 欄位外，結果必須逐筆不變。
+# 默認 1.0、不帶平倉快照時，除新增的 size_factor、exit_indicators 欄位外，結果必須逐筆不變。
 GOLDEN = {
     (4, "risk1"): (65, "ab540ca694b57b2e8b58dafbf3734ceee271fa357bf26cf1dbf4bdb64d50ce80"),
     (11, "fixed037"): (64, "999ef016b19329f334240acfb43bf4c2864a921a3bde453ea120b35c4360b25b"),
@@ -28,7 +28,8 @@ def test_default_factor_leaves_results_unchanged(seed, sz):
     r = run_backtest(m1, MACross(fast=3, slow=8), symbol="X", spec=SPEC, timeframe="M15", sizing=SIZINGS[sz],
                      cost=CostModel(slippage_pips=0.2), segments=SYNTH_SEGMENTS)
     assert all(t["size_factor"] == 1.0 for t in r.trades)
-    tr = [{k: v for k, v in t.items() if k != "size_factor"} for t in r.trades]
+    assert all(t["exit_indicators"] == {} for t in r.trades)      # ma_cross 不帶平倉快照
+    tr = [{k: v for k, v in t.items() if k not in ("size_factor", "exit_indicators")} for t in r.trades]
     h = hashlib.sha256(json.dumps(_jsonable({"t": tr, "r": r.rejects}), sort_keys=True).encode()).hexdigest()
     assert (len(tr), h) == GOLDEN[(seed, sz)]
 
@@ -79,3 +80,24 @@ def test_factor_below_min_lot_is_rejected_not_bumped():
     assert r.trades == [] and len(r.rejects) == 1
     why = r.rejects[0]["reason"]
     assert "倉位比例 0.5" in why and "低於最小手" in why and r.rejects[0]["bar_time"] is not None
+
+
+def test_close_indicators_recorded():
+    from fx.backtest import Close
+
+    class S:
+        def __init__(self):
+            self.n = 0
+
+        def on_bar(self, ctx):
+            self.n += 1
+            if self.n == 1:
+                return Open("long", stop=1.05, target=1.2)
+            if self.n == 2:
+                return Close("試平", indicators={"fast": 1.1, "fast_r": 1.1})
+            return None
+    r = run_backtest(_m1(), S(), symbol="EURUSD", spec=SPEC, timeframe="M5", sizing=Sizing("fixed", lots=0.1),
+                     segments=SYNTH_SEGMENTS)
+    t = r.trades[0]
+    assert t["exit_reason"] == "signal_close" and t["exit_indicators"] == {"fast": 1.1, "fast_r": 1.1}
+    assert Close().indicators == {} and Close("x").reason == "x"

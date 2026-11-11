@@ -52,8 +52,9 @@ class Modify:
 
 @dataclass(frozen=True)
 class Close:
-    """市價平倉。"""
+    """市價平倉。indicators：可選的平倉時指標快照，記進成交的 exit_indicators（供抽查核對）。"""
     reason: str = ""
+    indicators: dict = field(default_factory=dict)
 
 
 Instruction = Open | Modify | Close
