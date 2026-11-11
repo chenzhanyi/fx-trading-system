@@ -23,6 +23,32 @@ class FreezeRefused(Exception):
     pass
 
 
+# 凍結指紋只蓋規則單和 strategy.py。策略的成交還依賴下面這些系統代碼；凍結時記下它們的指紋，
+# 並記下校驗區間上的成交指紋，之後「依賴變了」至少看得見（lint 警告、verify 對照成交）。
+DEP_FILES = ["src/fx/indicators.py", "src/fx/backtest/strategy.py", "src/fx/backtest/engine.py",
+             "src/fx/backtest/gate.py", "src/fx/backtest/costs.py", "src/fx/data/resample.py"]
+
+
+def deps_sha256() -> dict:
+    from ..data.config import ROOT
+    files = {f: file_sha256(ROOT / f) for f in DEP_FILES}
+    combined = hashlib.sha256("".join(f"{k}={v}\n" for k, v in files.items()).encode()).hexdigest()
+    return {"files": files, "combined": combined}
+
+
+def changed_deps(old: dict | None, new: dict | None = None) -> list[str]:
+    """凍結時記的依賴指紋與現在相比，改過的文件；舊凍結記錄沒有這一項 ⟹ 空列表（無從比較）。"""
+    if not old or "files" not in old:
+        return []
+    new = new or deps_sha256()
+    return [f for f in sorted(set(old["files"]) | set(new["files"]))
+            if old["files"].get(f) != new["files"].get(f)]
+
+
+def same_range(a: dict | None, b: dict | None) -> bool:
+    return bool(a and b) and a.get("start") == b.get("start") and a.get("end") == b.get("end")
+
+
 def read_freeze(code_dir: Path) -> dict | None:
     p = Path(code_dir) / FREEZE_NAME
     if not p.is_file():
@@ -60,7 +86,9 @@ def freeze_status(code_dir: Path) -> dict:
         return {"status": "unfrozen", "label": "未凍結", "version": None, **out}
     v = cur.get("version")
     if cur.get("sheet_sha256") == sh and cur.get("code_sha256") == cs:
-        return {"status": "frozen", "label": f"已凍結 v{v}", "version": v, **out}
+        dc = changed_deps(cur.get("deps"))
+        label = f"已凍結 v{v}" + ("（凍結後系統代碼改過，成交待 verify 確認）" if dc else "")
+        return {"status": "frozen", "label": label, "version": v, "deps_changed": dc, **out}
     return {"status": "mismatch", "label": f"與凍結版本 v{v} 不一致", "version": v, **out}
 
 
@@ -105,7 +133,10 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
            "frozen_at": now.isoformat(timespec="seconds"), "sheet_sha256": sh, "code_sha256": cs,
            "rule_ids": sorted({r.id for r in sheet.rules} | {q.id for q in sheet.questions}
                               | {r.key for r in sheet.rulings}),
-           "verify_time": vr.get("time")}
+           "verify_time": vr.get("time"),
+           # 依賴與成交指紋：見 DEP_FILES 上方說明
+           "deps": vr.get("deps"), "trades_sha256": vr.get("trades_sha256"),
+           "data_range": vr.get("data_range")}
     hist = list(fz.get("history", [])) + [rec]
     out = {"code": code_dir.name, "current": rec, "history": hist}
     log = [f"- v{h['version']}（{h['date']}）凍結。規則單指紋 `{h['sheet_sha256'][:16]}…`，"

@@ -64,7 +64,7 @@ def ids_in(text: str) -> set[str]:
             out.update(f"{m.group(1)}{i}" for i in range(a, b + 1))
     return out
 _TF_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])(?:M1|M5|M15|M30|H1|H4|D1|W1|MN1)(?![A-Za-z0-9_])")
-_ENUM_IN_TEXT = re.compile(r"[(（]\s*\d+\s*[)）]")          # 條目序號 (1) （2）
+_ENUM_IN_TEXT = re.compile(r"[(（]\s*\d+\s*[)）]|第\s*\d+(?:\s*[、,，]\s*\d+)*\s*條")   # 條目序號 (1)、引用「第 4 條」
 _ALLOWED_IN_BACKTICKS = {"max", "min", "abs", *TIMEFRAMES}
 _PATH_SPAN = re.compile(r"^[^\s]*/[^\s]*$|^[^\s]+\.(md|ya?ml|py|json|txt|csv)$")   # 反引號裡的文件路徑不當參數
 
@@ -209,6 +209,14 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S02", f"判定週期「{v}」不對，可選 {'、'.join(TIMEFRAMES)}", at(line))
         elif k == "類型" and v not in ("日內", "波段", "未指定"):
             I("error", "S02", f"類型只能寫「日內」「波段」或「未指定」，現在是「{v}」", at(line))
+        elif k == "取整" and sh.info_value("品種") in symbols:
+            want = symbols[sh.info_value("品種")].get("digits")
+            got = [int(x) for x in re.findall(r"(\d+)\s*位", v)]
+            if not got:
+                I("error", "S02", f"「取整」要寫明小數位數，例如「按 {want} 位小數四捨五入，恰好一半進位」", at(line))
+            elif want is not None and got[0] != int(want):
+                I("error", "S02", f"「取整」寫的是 {got[0]} 位，config/symbols.yaml 裡 {sh.info_value('品種')} 的 digits 是 {want}",
+                  at(line))
         elif k == "點" and sh.info_value("品種") in symbols:
             pip = symbols[sh.info_value("品種")].get("pip_size")
             nums = [parse_number(x) for x in re.findall(r"\d+(?:\.\d+)?", v)]
@@ -505,9 +513,22 @@ def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
     for rid in sorted(used_ids - have):
         I("error", "S18", f"編號 {rid} 在已凍結的版本裡用過，不能拿掉；規則要刪就留編號並寫「已刪除」")
     if same:
+        from .freeze import changed_deps, read_verify, same_range
         rep.freeze = {"status": "frozen", "version": v0, "label": f"已凍結 v{v0}"}
         if status != "已凍結":
             I("error", "S18", f"文件與凍結版本 v{v0} 一致，狀態應寫「已凍結」", sw)
+        dc = changed_deps(cur.get("deps"))
+        vr = read_verify(code_dir) or {}
+        if (cur.get("trades_sha256") and vr.get("trades_sha256") and vr.get("sheet_sha256") == rep.sheet_sha256
+                and vr.get("code_sha256") == rep.code_sha256 and same_range(vr.get("data_range"), cur.get("data_range"))
+                and vr["trades_sha256"] != cur["trades_sha256"]):
+            rep.freeze["label"] = f"已凍結 v{v0}，但成交與凍結時不同"
+            I("error", "S18", f"最近一次 verify 的成交與凍結 v{v0} 時不同，而規則單和 strategy.py 都沒改："
+                              f"策略依賴的系統代碼改了（{'、'.join(dc) or '無從比較'}）。須升版本重新校驗、凍結")
+        elif dc:
+            rep.freeze["label"] = f"已凍結 v{v0}（凍結後系統代碼改過）"
+            I("warning", "S18", f"凍結 v{v0} 之後，策略依賴的系統代碼改過：{'、'.join(dc)}。"
+                                f"請跑 verify 確認成交與凍結時相同")
         return
     changed = []
     if cur.get("sheet_sha256") != rep.sheet_sha256:

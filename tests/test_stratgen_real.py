@@ -32,7 +32,11 @@ def test_identical_without_rounding(rs, monkeypatch):
     monkeypatch.setattr(Context, "round_price", lambda self, x: float(x))
     a = run_backtest(rs.m1, MACross(), **rs.kwargs).trades
     b = run_backtest(rs.m1, rs.cls(), **rs.kwargs).trades
-    assert len(a) > 300 and a == b
+    assert len(a) > 300
+    strip = lambda ts: [{k: v for k, v in t.items() if k not in ("indicators", "exit_indicators")} for t in ts]  # noqa: E731
+    assert strip(a) == strip(b)                    # 指標快照示例多帶了前一根和取整值，其餘逐欄相同
+    keys = ("fast", "slow", "atr", "close")
+    assert all({k: x["indicators"][k] for k in keys} == {k: y["indicators"][k] for k in keys} for x, y in zip(a, b))
 
 
 def test_rounding_differences_are_all_ties(rs):

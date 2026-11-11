@@ -75,14 +75,18 @@ def test_cli_backtest_reports_broken_strategy(monkeypatch):
 
 # ── 與內置 ma_cross 等價 ─────────────────────────────────
 def test_demo_equals_builtin_when_rounding_disabled(d, m1, monkeypatch):
-    """取整關掉（ctx.round_price 換成恆等）時，示例實現與內置 ma_cross 逐筆逐欄相同。"""
+    """取整關掉（ctx.round_price 換成恆等）時，示例實現與內置 ma_cross 逐筆相同（指標快照示例多帶幾項）。"""
     from fx.strategies.loader import load_class
     Demo = load_class(d)
     kw = dict(symbol="EURUSD", spec=SPEC, timeframe="M15", start=START, end=END, segments=SYNTH_TUNE)
     monkeypatch.setattr(Context, "round_price", lambda self, x: float(x))
     a = run_backtest(m1, MACross(), **kw).trades
     b = run_backtest(m1, Demo(), **kw).trades
-    assert len(a) > 20 and a == b
+    assert len(a) > 20
+    strip = lambda ts: [{k: v for k, v in t.items() if k not in ("indicators", "exit_indicators")} for t in ts]  # noqa: E731
+    assert strip(a) == strip(b)                    # 指標快照示例多帶了前一根和取整值，其餘逐欄相同
+    keys = ("fast", "slow", "atr", "close")
+    assert all({k: x["indicators"][k] for k in keys} == {k: y["indicators"][k] for k in keys} for x, y in zip(a, b))
 
 
 def test_demo_rounding_only_changes_tie_bars(d, m1):
@@ -177,13 +181,27 @@ def test_sample_writes_md_with_bars_before_exit_only(d, m1):
     assert path.parent == d / "抽查" and path.suffix == ".md"
     text = path.read_text(encoding="utf-8")
     sections = re.split(r"\n## 第 \d+ 筆", text)[1:]
-    assert len(sections) == 5
+    assert len(sections) >= 5
     assert "做多" in text and "做空" in text
+    assert "規則單指紋的算法" in text and "未取整的原值" in text
+    m = re.search(r"區間內有 (\d+) 種.*本文件覆蓋 (\d+) 種", text)
+    assert m and m.group(1) == m.group(2)                       # 每種「方向×出場原因」都抽到了
+    from fx.stratgen.sheet import parse
+    ids = [r.id for r in parse(d / "規則單.md").active_rules]
     for sec in sections:
         ex = re.search(r"\| 出場成交 \| (\S+ \S+) @", sec).group(1)
         closes = re.findall(r"^\| \d{4}-\d\d-\d\d \d\d:\d\d \| (\d{4}-\d\d-\d\d \d\d:\d\d) \|", sec, re.M)
-        assert closes and max(closes) <= ex
-        assert "### 入場信號時刻" in sec and "### 持倉期間的 M15" in sec
+        assert closes and max(closes) <= ex                     # 判定週期只列出場前已收盤的
+        assert "### 入場信號時刻" in sec and "### 持倉期間的 M15" in sec and "### 入場成交那根 M1" in sec
+        assert "入場信號時是否空倉" in sec and "fast_prev_r" in sec
+        assert all(f"- {i}（" in sec for i in ids)              # 核對清單按規則單編號生成
+        reason = re.search(r"\| 出場原因 \| ([^|]+)\|", sec).group(1)
+        if "策略發出平倉" in reason:
+            assert "### 出場信號時刻" in sec and "### 出場成交那根 M1" in sec
+        else:                                                   # 觸及型出場：觸發所在的 M1 及其之前
+            blk = sec.split("### 出場觸發的 M1")[1]
+            m1rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| [\d.]+ \|", blk, re.M)
+            assert m1rows and max(m1rows) <= ex and len(m1rows) >= 2
     for bad in ("pnl", "盈虧金額 |", "balance", "勝率"):
         assert bad not in text
 
@@ -306,3 +324,54 @@ def test_verify_fixed_param_constructed_once(d, m1):
     rec = run_verify(d, m1)
     c = {x["name"]: x for x in rec["checks"]}
     assert rec["passed"] and "9 種取值" in c["參數表每個參數取允許範圍兩端都能構造策略"]["detail"]
+
+
+def test_sample_pick_covers_all_combos_even_if_n_small():
+    from fx.stratgen.sample import pick
+    trades = [{"trade_id": i, "direction": "long" if i % 2 else "short",
+               "exit_reason": ["stop", "target", "signal_close"][i % 3]} for i in range(60)]
+    assert len({(t["direction"], t["exit_reason"]) for t in pick(trades, 2)}) == 6
+
+
+def test_boundary_detection():
+    from fx.stratgen.sample import is_boundary
+    tick = 1e-5
+    assert is_boundary({"fast_r": 1.12791, "slow_r": 1.12791}, tick)
+    assert is_boundary({"fast_r": 1.1279, "slow_r": 1.12791, "fast_prev_r": 1.0, "slow_prev_r": 2.0}, tick)
+    assert is_boundary({"fast_prev_r": 1.1279, "slow_prev_r": 1.12791}, tick)
+    assert not is_boundary({"fast_r": 1.1279, "slow_r": 1.12792, "fast_prev_r": 1.1279}, tick)
+    assert not is_boundary({"fast": 1.0, "slow": 1.0}, tick)              # 只看取整後的鍵
+
+
+# ── 依賴變了看得見 ───────────────────────────────────────
+def test_dependency_change_detected_after_freeze(d, m1, monkeypatch):
+    run_verify(d, m1)
+    rec = freeze(d)
+    assert rec["trades_sha256"] and rec["deps"]["combined"] and rec["data_range"]["start"].startswith("2024-03-11")
+    rec2 = run_verify(d, m1)                                   # 甚麼都沒變：成交與凍結時相同
+    c = {x["name"]: x for x in rec2["checks"]}
+    assert c["成交與凍結時相同"]["passed"]
+    assert lint(d).ok and not warns_of(lint(d), "S18")
+    # 假裝凍結之後指標或取整改了：規則單和代碼都沒動，成交卻變了
+    monkeypatch.setattr(Context, "round_price", lambda self, x: float(x))
+    rec3 = run_verify(d, m1)
+    c = {x["name"]: x for x in rec3["checks"]}
+    assert not rec3["passed"] and not c["成交與凍結時相同"]["passed"]
+    rep = lint(d)
+    assert any("成交與凍結時不同" in m or "與凍結 v1 時不同" in m for m in errs(rep, "S18"))
+    assert "成交與凍結時不同" in rep.freeze["label"]
+
+
+def test_dependency_file_change_warns(d, m1):
+    run_verify(d, m1)
+    freeze(d)
+    fz = json.loads((d / "凍結.json").read_text(encoding="utf-8"))
+    fz["current"]["deps"]["files"]["src/fx/indicators.py"] = "0" * 64     # 模擬凍結之後指標庫改過
+    (d / "凍結.json").write_text(json.dumps(fz), encoding="utf-8")
+    rep = lint(d)
+    assert rep.ok and any("src/fx/indicators.py" in m for m in warns_of(rep, "S18"))
+    assert "系統代碼" in freeze_status(d)["label"] and freeze_status(d)["deps_changed"] == ["src/fx/indicators.py"]
+
+
+def warns_of(rep, check):
+    return [i.msg for i in rep.warnings if i.check == check]

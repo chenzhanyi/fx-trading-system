@@ -57,6 +57,8 @@ def test_s01_wrong_order(d):
     ("| 類型 | 波段 |", "| 類型 | 混合 |", "類型"),
     ("| 點 | 1 點 = 0.0001（`config/symbols.yaml` 的 pip_size） |\n", "", "點"),
     ("| 價格口徑 |", "| 價格口徑X |", "價格口徑"),
+    ("| 取整 | 價格和由價格算出的線值，比較前按 5 位小數", "| 取整 | 價格和由價格算出的線值，比較前按 4 位小數", "digits"),
+    ("| 取整 | 價格和由價格算出的線值，比較前按 5 位小數", "| 取整 | 價格和由價格算出的線值，比較前按五位小數", "小數位數"),
     ("| 狀態 | 草稿 |", "| 狀態 | 完成 |", "狀態"),
     ("| 名稱 | 均線交叉（示例） |\n", "", "名稱"),
 ])
@@ -531,3 +533,8 @@ def test_param_record_must_start_with_param_word(d):
     edit(d, "- **S2**（2026-11-10）", "- **fast、S2**（2026-11-10）")
     rep = lint(d)
     assert not errs(rep, "S15") and any("以「參數」開頭" in m for m in warns(rep, "S15"))
+
+
+def test_clause_reference_is_not_a_number(d):
+    edit(d, "止損開倉後不移動。", "止損開倉後不移動（見引擎統一行為第 3、5 條）。")
+    assert not warns(lint(d), "S09")
