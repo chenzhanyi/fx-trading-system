@@ -510,7 +510,7 @@ class Flow:
         if res.outcome == "quota":
             with self._cv:
                 self.paused, self.pause_reason = True, res.message
-        self._finish_step(d, rec, state=state, note=res.message or "Claude Code 運行失敗",
+        self._finish_step(d, rec, state=state, note=res.message or "AI 運行失敗",
                           last_step=step)
         return None
 
@@ -531,7 +531,7 @@ class Flow:
         code = d.name
         claude_bin = resolve_claude(self.cfg.claude_bin)
         if not claude_bin:
-            return cl.RunResult(rc=None, outcome="no_start", message=f"找不到 Claude Code 命令行（設置裡是 {self.cfg.claude_bin}）")
+            return cl.RunResult(rc=None, outcome="no_start", message=f"找不到 AI 命令行工具（設置裡是 {self.cfg.claude_bin}）")
         bin_dir = base / "bin"
         bin_dir.mkdir(exist_ok=True)
         if self.cfg.os_sandbox and profile_text is not None:
@@ -711,7 +711,7 @@ class Flow:
                 return None
             lint = self.tools.lint(d)
             if not lint["ok"]:
-                self._finish_step(d, rec, state="impl_failed", note=f"lint 有 {len(lint['errors'])} 個錯誤",
+                self._finish_step(d, rec, state="impl_failed", note=f"格式檢查有 {len(lint['errors'])} 個錯誤",
                                   lint=lint, last_step="impl",
                                   rerun_note="上次交付的 strategy.py 沒通過 lint：\n" + "\n".join(f"- {e}" for e in lint["errors"][:40]))
                 return None
@@ -727,7 +727,7 @@ class Flow:
                                   lint=lint, verify=ver, last_step="review", rerun_note=None,
                                   blocked_issues=[])
                 return None
-            self._finish_step(d, rec, state="running", note=f"lint、校驗通過，{ver.get('n_trades')} 筆成交",
+            self._finish_step(d, rec, state="running", note=f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交",
                               lint=lint, verify=ver, last_step="review", running_step="review", rerun_note=None,
                               blocked_issues=[])
             return "review"

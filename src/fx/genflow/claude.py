@@ -156,7 +156,7 @@ def run(argv: list[str], *, cwd: Path, env: dict, log_dir: Path, timeout_s: floa
         proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, start_new_session=True)
     except OSError as e:
-        res.outcome, res.message = "no_start", f"無法啟動 Claude Code：{e}"
+        res.outcome, res.message = "no_start", f"AI 沒能啟動：{e}"
         for f in (raw_f, err_f, prog_f):
             f.close()
         return res
@@ -253,9 +253,9 @@ def run(argv: list[str], *, cwd: Path, env: dict, log_dir: Path, timeout_s: floa
     if (res.is_error or res.rc != 0 or final is None) and QUOTA_RE.search(blob):
         res.outcome, res.message = "quota", "額度用盡或被限流，可稍後重試：" + _short(res.result_text or res.stderr_tail, 200)
     elif final is None:
-        res.outcome, res.message = "error", f"Claude Code 沒有給出結果（返回碼 {res.rc}）：" + _short(res.stderr_tail, 300)
+        res.outcome, res.message = "error", f"AI 沒有給出結果（返回碼 {res.rc}）：" + _short(res.stderr_tail, 300)
     elif res.is_error or res.rc != 0:
-        res.outcome, res.message = "error", "Claude Code 報錯：" + _short(res.result_text or res.stderr_tail, 300)
+        res.outcome, res.message = "error", "AI 運行出錯：" + _short(res.result_text or res.stderr_tail, 300)
     else:
         res.outcome = "ok"
     return res
