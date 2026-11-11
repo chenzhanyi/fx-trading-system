@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "（粘貼的文本）",
  "created": "2026-11-11T14:22:01+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，2567 筆成交",
+ "state": "quota",
+ "state_note": "額度用盡或被限流，可稍後重試：You've hit your limit · resets 11am (America/Los_Angeles)",
  "last_step": "review",
  "steps": [
   {
@@ -108,6 +108,39 @@
    "num_turns": 14,
    "claude_seconds": 1584.0,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-11T15:05:47+00:00",
+   "finished": "2026-11-11T15:07:38+00:00",
+   "seconds": 111.0,
+   "outcome": "quota",
+   "message": "額度用盡或被限流，可稍後重試：You've hit your limit · resets 11am (America/Los_Angeles)",
+   "log": "04-review-20261111-150547",
+   "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 61512,
+    "cache_read_input_tokens": 165496,
+    "output_tokens": 2262,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 61512
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+   },
+   "cost_usd": 0.5237879999999999,
+   "num_turns": 15,
+   "claude_seconds": 54.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -162,11 +195,11 @@
  },
  "blocked_issues": [],
  "review": null,
- "updated": "2026-11-11T15:05:47+00:00",
+ "updated": "2026-11-11T15:07:38+00:00",
  "queued_step": null,
  "resume_state": "awaiting_ruling",
  "resume_note": "未決問題 4 個，其中必答 1 個",
- "running_step": "review",
+ "running_step": null,
  "pending_ruling": "裁定-20261111-143306.md",
  "pending_extra": null,
  "gap_questions": [],
