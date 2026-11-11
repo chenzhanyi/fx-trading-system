@@ -260,6 +260,21 @@ def cmd_serve(args):
     serve(args.port)
 
 
+def cmd_bridge(args):
+    action = args.action or "run"
+    if action == "run":
+        from .bridge.httpd import serve as bserve
+        bserve(bind=args.bind, port=args.port)
+    elif action == "status":
+        from .bridge.httpd import paths_from_settings
+        from .bridge.status import load_view, render_text
+        _, state = paths_from_settings(config.settings(), config.ROOT)
+        print(render_text(load_view(state, config.symbols())))
+    else:
+        from .bridge.simcli import run_sim
+        run_sim(args)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="fx")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -320,6 +335,15 @@ def main(argv=None):
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
     vp.add_argument("--port", type=int, default=8801)
+    br = sub.add_parser("bridge", help="MT4 橋接接收端：bridge（啟動）| bridge status | bridge sim")
+    br.set_defaults(func=cmd_bridge, action=None, bind=None, port=None)
+    bsub = br.add_subparsers(dest="action")
+    x = bsub.add_parser("run", help="啟動接收端（默認）")
+    x.add_argument("--bind", help="覆蓋 settings.yaml 的 bridge.bind")
+    x.add_argument("--port", type=int, help="覆蓋 settings.yaml 的 bridge.port")
+    bsub.add_parser("status", help="打印接收端狀態")
+    from .bridge.simcli import add_sim_args
+    add_sim_args(bsub.add_parser("sim", help="模擬 EA：用 2023 年及以前的歷史 M1 按協議重放"))
     args = p.parse_args(argv)
     args.func(args)
 

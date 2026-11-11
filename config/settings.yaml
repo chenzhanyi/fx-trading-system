@@ -79,3 +79,28 @@ gen:
   env_passthrough: []         # 額外傳給 claude 子進程的環境變量名（默認一個不傳；用 API key 登錄時才需要加）
   os_sandbox: true            # 代理運行的 python 套 macOS sandbox-exec；關掉等於不設防，只在排查問題時臨時用
   git_commit: true            # 每步結束 git add strategies/<代號> 並提交（不 push）
+
+# MT4 橋接接收端（python -m fx bridge）。協議見 docs/橋接協議.md，EA 在 mt4/。獨立進程，不和分析平台同一個端口。
+bridge:
+  bind: 127.0.0.1            # 默認只綁本機。要讓局域網裡的 Windows 連進來，改成本機的局域網 IP（例如 192.168.1.20），
+                             # 且必須配置共享令牌，否則拒絕啟動。不接受 0.0.0.0。
+  port: 8790
+  # 共享令牌（≥ 16 字）：環境變量 FX_BRIDGE_TOKEN，或下面的 token_file（不入庫的文件），或項目根 .env 的 FX_BRIDGE_TOKEN=…
+  token_file: null
+  allow_ips: []              # 可選：只收這些來源 IP / 網段（例如 ["192.168.1.30"]）；空 = 不限（仍要令牌）
+  # 券商品種名（EA 發來的，可能帶後綴）→ 系統品種名（config/symbols.yaml）。未映射的品種拒收。
+  symbol_map:
+    EURUSD: EURUSD
+    XAUUSD: XAUUSD
+  live_dir: data/live        # 實時數據落盤處（與歷史數據 data/m1 分開；不入庫）
+  state_file: .cache/bridge/status.json   # 狀態文件（控制台讀它；不入庫）
+  heartbeat_s: 10            # EA 心跳間隔（秒）；超過 3 倍沒聯繫算斷線
+  backfill_days: 7           # 最多向 EA 要多少天前的缺口
+  gap_min_minutes: 1         # 交易時段內連續缺幾分鐘算一個缺口
+  live_max_delay_s: 180      # 實時根收盤後多少秒內收到算及時，超過記「遲到」（照收）
+  future_tol_s: 120          # 換算後的 K 線比本機時鐘晚超過這麼多秒 ⟹ 時差錯了，整包拒收
+  clock_skew_warn_s: 120     # EA 電腦時鐘與本機相差超過這麼多秒時提示
+  max_body_kb: 512           # 請求體上限
+  max_bars: 1000             # 每包最多根數
+  jump_pct: 0.5              # 相鄰兩根（5 分鐘內）收盤到開盤跳動超過這個百分比記一筆「跳空」
+  history_check: true        # 定期把實時根與 data/m1 同一時刻對照，查時間是否錯了一小時（只出統計）

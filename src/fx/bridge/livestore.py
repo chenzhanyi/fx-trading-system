@@ -1,0 +1,257 @@
+"""實時 M1 落盤：與歷史數據分開，放 data/live/<來源>/<品種>/。
+
+目錄
+- m1/<年>.parquet          已合併的整年文件
+- m1/day/<YYYY-MM-DD>.parquet  按 UTC 日期的當日分片（最近 KEEP_DAYS 天）
+- m1_uncertain/<YYYY-MM-DD>.parquet  時間換算不了的補發根（不進正式數據，只留檔待查）
+
+寫法
+- 每收到一包，只重寫涉及的那一兩天的分片（每片最多 1440 行），不碰年文件。
+- 早於 KEEP_DAYS 天的分片由 compact() 併入年文件後刪除；年文件一天最多重寫一次。
+- 每次寫都是「同目錄臨時文件 → fsync → os.replace 原子改名 → fsync 目錄」：
+  寫到一半崩潰只會留下臨時文件（下次啟動清掉），原文件不受影響；
+  合併時先換年文件再刪分片，在兩步之間崩潰，下次再合併一次結果相同（去重是冪等的）。
+
+去重與覆蓋（按 UTC 時間 time）
+- 實時根（backfill=False）優先於補發根：補發根永遠不覆蓋已有的實時根；實時根覆蓋已有的補發根。
+- 同一類之間，接收時間 recv_time 較晚的覆蓋較早的。
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+import pandas as pd
+
+KEEP_DAYS = 3
+PRICE_COLS = [f"{s}_{f}" for s in ("bid", "ask") for f in ("open", "high", "low", "close")]
+LIVE_COLS = ["time", *PRICE_COLS, "ticks", "spread_close", "spread_max", "spread_avg", "spread_n",
+             "backfill", "ask_rule", "ask_spread_pts", "point", "digits", "recv_time", "offset_s",
+             "offset_from", "time_server"]
+UNCERTAIN_COLS = ["time_server", "bid_open", "bid_high", "bid_low", "bid_close", "ticks", "point", "digits",
+                  "recv_time", "offset_now_s", "reason"]
+SOURCE_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+SYMBOL_RE = re.compile(r"[A-Z0-9]{3,12}")
+DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def source_id(server_name: str) -> str:
+    """券商服務器名 → 來源標識（目錄名）：小寫、非字母數字換成連字號、最多 48 字。"""
+    s = re.sub(r"[^a-z0-9]+", "-", (server_name or "").lower()).strip("-")[:48].strip("-")
+    return s or "unknown"
+
+
+def _utc(x):
+    if x is None:
+        return None
+    t = pd.Timestamp(x)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def _fsync_dir(d: Path):
+    try:
+        fd = os.open(d, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def atomic_write_parquet(df: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    try:
+        df.to_parquet(tmp, index=False)
+        with open(tmp, "rb+") as f:
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    _fsync_dir(path.parent)
+
+
+def normalize(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.reindex(columns=LIVE_COLS).copy()
+    out["time"] = pd.to_datetime(out["time"], utc=True).dt.as_unit("ns")
+    out["recv_time"] = pd.to_datetime(out["recv_time"], utc=True).dt.as_unit("ns")
+    for c in [*PRICE_COLS, "spread_close", "spread_max", "spread_avg", "ask_spread_pts", "point"]:
+        out[c] = out[c].astype("float64")
+    for c in ("ticks", "spread_n", "digits", "offset_s", "time_server"):
+        out[c] = out[c].fillna(0).astype("int64")
+    out["backfill"] = out["backfill"].astype(bool)
+    out["ask_rule"] = out["ask_rule"].astype(str)
+    out["offset_from"] = out["offset_from"].astype(str)
+    return out
+
+
+def dedup(df: pd.DataFrame) -> pd.DataFrame:
+    """按 time 去重：實時根優先，同類後到的優先。"""
+    if df.empty:
+        return df.reset_index(drop=True)
+    w = df.assign(_prio=(~df["backfill"].astype(bool)).astype(int))
+    w = w.sort_values(["time", "_prio", "recv_time"], kind="stable")
+    w = w.drop_duplicates("time", keep="last").drop(columns="_prio")
+    return w.reset_index(drop=True)
+
+
+def merge_counts(old: pd.DataFrame, new: pd.DataFrame) -> dict:
+    """new 併入 old 會發生什麼：新增、覆蓋（補發→實時、同類重發）、被忽略（已有實時根時來的補發根）。"""
+    if old.empty:
+        return {"added": int(new["time"].nunique()), "replaced": 0, "ignored": 0}
+    o = old.set_index("time")["backfill"]
+    added = replaced = ignored = 0
+    for t, bf in zip(new["time"], new["backfill"]):
+        if t not in o.index:
+            added += 1
+        elif bool(bf) and not bool(o.loc[t]):
+            ignored += 1
+        else:
+            replaced += 1
+    return {"added": added, "replaced": replaced, "ignored": ignored}
+
+
+class LiveStore:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def sym_dir(self, source: str, symbol: str) -> Path:
+        if not SOURCE_RE.fullmatch(source or "") or not SYMBOL_RE.fullmatch(symbol or ""):
+            raise ValueError("來源或品種名不合法")
+        return self.root / source / symbol
+
+    def sources(self) -> list[str]:
+        if not self.root.is_dir():
+            return []
+        return sorted(p.name for p in self.root.iterdir() if p.is_dir() and SOURCE_RE.fullmatch(p.name))
+
+    def symbols(self, source: str) -> list[str]:
+        d = self.root / source
+        if not SOURCE_RE.fullmatch(source) or not d.is_dir():
+            return []
+        return sorted(p.name for p in d.iterdir() if p.is_dir() and SYMBOL_RE.fullmatch(p.name))
+
+    def clean_tmp(self) -> int:
+        """刪掉上次崩潰留下的臨時文件。"""
+        n = 0
+        if self.root.is_dir():
+            for p in self.root.rglob(".*.tmp-*"):
+                p.unlink(missing_ok=True)
+                n += 1
+        return n
+
+    # ── 讀 ───────────────────────────────────────────
+    def _day_files(self, d: Path) -> dict[str, Path]:
+        dd = d / "m1" / "day"
+        if not dd.is_dir():
+            return {}
+        return {p.stem: p for p in dd.glob("*.parquet") if DAY_RE.fullmatch(p.stem)}
+
+    def read_day(self, source: str, symbol: str, day: str) -> pd.DataFrame:
+        f = self.sym_dir(source, symbol) / "m1" / "day" / f"{day}.parquet"
+        return normalize(pd.read_parquet(f)) if f.exists() else normalize(pd.DataFrame(columns=LIVE_COLS))
+
+    def read(self, source: str, symbol: str, start=None, end=None) -> pd.DataFrame:
+        """[start, end) 的實時 M1（UTC），年文件 + 分片合併去重。只讀最近幾天時不碰年文件。"""
+        d = self.sym_dir(source, symbol)
+        start, end = _utc(start), _utc(end)
+        parts = []
+        days = self._day_files(d)
+        oldest_shard = min(days) if days else None
+        need_years = start is None or oldest_shard is None or start.strftime("%Y-%m-%d") < oldest_shard
+        if need_years and (d / "m1").is_dir():
+            for f in sorted((d / "m1").glob("[0-9][0-9][0-9][0-9].parquet")):
+                y = int(f.stem)
+                if (start is not None and y < start.year) or (end is not None and y > end.year):
+                    continue
+                parts.append(pd.read_parquet(f))
+        for day, f in sorted(days.items()):
+            if start is not None and day < start.strftime("%Y-%m-%d"):
+                continue
+            if end is not None and day > end.strftime("%Y-%m-%d"):
+                continue
+            parts.append(pd.read_parquet(f))
+        parts = [p for p in parts if len(p)]
+        if not parts:
+            return empty_frame()
+        df = dedup(normalize(pd.concat(parts, ignore_index=True)))
+        if start is not None:
+            df = df[df["time"] >= start]
+        if end is not None:
+            df = df[df["time"] < end]
+        return df.reset_index(drop=True)
+
+    # ── 寫 ───────────────────────────────────────────
+    def write(self, source: str, symbol: str, rows: pd.DataFrame) -> dict:
+        """把一批根併入對應日期的分片（原子寫）；返回新增 / 覆蓋 / 忽略的根數。"""
+        d = self.sym_dir(source, symbol)
+        rows = normalize(rows)
+        tot = {"added": 0, "replaced": 0, "ignored": 0}
+        for day, part in rows.groupby(rows["time"].dt.strftime("%Y-%m-%d")):
+            f = d / "m1" / "day" / f"{day}.parquet"
+            old = normalize(pd.read_parquet(f)) if f.exists() else normalize(pd.DataFrame(columns=LIVE_COLS))
+            if old.empty and (d / "m1" / f"{day[:4]}.parquet").exists():
+                # 這一天已經合併進年文件（遲到的補發）：先把那天從年文件取出來，保證覆蓋規則一致
+                yr = normalize(pd.read_parquet(d / "m1" / f"{day[:4]}.parquet"))
+                old = yr[yr["time"].dt.strftime("%Y-%m-%d") == day]
+            part = dedup(part)
+            c = merge_counts(old, part)
+            for k in tot:
+                tot[k] += c[k]
+            merged = dedup(pd.concat([old, part], ignore_index=True)) if len(old) else part
+            atomic_write_parquet(merged, f)
+        return tot
+
+    def compact(self, source: str, symbol: str, today: str) -> list[str]:
+        """把早於 today − KEEP_DAYS 天的分片併入年文件，再刪分片。返回合併了的日期。"""
+        d = self.sym_dir(source, symbol)
+        cutoff = (pd.Timestamp(today) - pd.Timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
+        old_days = sorted(k for k in self._day_files(d) if k < cutoff)
+        done = []
+        for year in sorted({k[:4] for k in old_days}):
+            ds = [k for k in old_days if k[:4] == year]
+            yf = d / "m1" / f"{year}.parquet"
+            parts = [pd.read_parquet(yf)] if yf.exists() else []
+            parts += [pd.read_parquet(d / "m1" / "day" / f"{k}.parquet") for k in ds]
+            parts = [p for p in parts if len(p)]
+            if parts:
+                atomic_write_parquet(dedup(normalize(pd.concat(parts, ignore_index=True))), yf)
+            for k in ds:                       # 年文件已原子換好之後才刪分片
+                (d / "m1" / "day" / f"{k}.parquet").unlink(missing_ok=True)
+            done += ds
+        return done
+
+    def write_uncertain(self, source: str, symbol: str, rows: pd.DataFrame) -> int:
+        d = self.sym_dir(source, symbol) / "m1_uncertain"
+        if rows.empty:
+            return 0
+        rows = rows.reindex(columns=UNCERTAIN_COLS)
+        day = pd.to_datetime(rows["recv_time"], utc=True).dt.strftime("%Y-%m-%d")
+        n = 0
+        for k, part in rows.groupby(day):
+            f = d / f"{k}.parquet"
+            old = pd.read_parquet(f) if f.exists() else None
+            m = pd.concat([old, part], ignore_index=True) if old is not None and len(old) else part
+            m = m.drop_duplicates("time_server", keep="last").sort_values("time_server").reset_index(drop=True)
+            atomic_write_parquet(m, f)
+            n += len(part)
+        return n
+
+    def count_uncertain(self, source: str, symbol: str) -> int:
+        d = self.sym_dir(source, symbol) / "m1_uncertain"
+        if not d.is_dir():
+            return 0
+        return int(sum(len(pd.read_parquet(f, columns=["time_server"])) for f in d.glob("*.parquet")))
+
+
+def empty_frame() -> pd.DataFrame:
+    return normalize(pd.DataFrame(columns=LIVE_COLS))
+
+
+__all__ = ["LiveStore", "LIVE_COLS", "dedup", "normalize", "source_id", "atomic_write_parquet", "empty_frame",
+           "KEEP_DAYS"]
