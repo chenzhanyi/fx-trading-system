@@ -62,6 +62,7 @@ class App:
     segments: dict
     symbols: dict
     registry: dict
+    load_errors: dict = field(default_factory=dict)      # 加載失敗的策略 → 原因
     _json_cache: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -177,7 +178,19 @@ def meta(app: App) -> tuple[int, dict]:
         "segments": {k: [str(_ts(a).date()) if a else None, str(_ts(b).date()) if b else None]
                      for k, (a, b) in ((k, app.segments[k]) for k in app.segments)},
         "strategies": strategies,
+        "strategy_errors": dict(sorted(app.load_errors.items())),
     }
+
+
+FREEZE_STATUSES = {"frozen", "unfrozen", "mismatch", "builtin"}
+
+
+def _freeze_row(fz) -> dict | None:
+    """回測時記下的策略凍結狀態（params.json 的 strategy_freeze）；舊回測沒有這一項 ⟹ None。"""
+    if not isinstance(fz, dict) or fz.get("status") not in FREEZE_STATUSES:
+        return None
+    return {"status": fz["status"], "label": str(fz.get("label") or ""), "version": fz.get("version"),
+            "sheet_sha256": fz.get("sheet_sha256"), "code_sha256": fz.get("code_sha256")}
 
 
 def _run_row(app: App, d: Path) -> dict | None:
@@ -210,6 +223,7 @@ def _run_row(app: App, d: Path) -> dict | None:
         "lots": params.get("lots"), "risk_pct": params.get("risk_pct"),
         "initial_balance": params.get("initial_balance"),
         "ran_at": ran_at, "elapsed_seconds": secs, "tag": params.get("tag"),
+        "freeze": _freeze_row(params.get("strategy_freeze")),
     }
 
 

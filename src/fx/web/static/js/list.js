@@ -79,6 +79,7 @@
         }) },
         { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => FX.fmtTime(v) },
         { key: "strategy_title", label: "策略" },
+        { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze) },
         { key: "symbol", label: "品種" },
         { key: "timeframe", label: "週期" },
         { key: "start", label: "區間", get: (r) => FX.toSec(r.start), fmt: (_, r) => FX.rangeText(r.start, r.end) },
@@ -99,6 +100,13 @@
         onRow: (r) => FX.go("#/run/" + encodeURIComponent(r.run_id)),
       }));
     }
+    const errBox = h("div");
+    main.insertBefore(errBox, tableBox);
+    FX.meta().then((m) => {
+      const errs = Object.entries(m.strategy_errors || {});
+      if (errs.length) errBox.appendChild(h("div.warn", null, "以下策略加載失敗，暫時不能使用（其他策略不受影響）：",
+        ...errs.map(([k, why]) => h("div.small", null, `${k}：${why}`))));
+    }).catch(() => {});
     FX.get("/api/runs").then((d) => { rows = d.runs; render(); })
       .catch((e) => FX.clear(tableBox).appendChild(FX.errorBox(e.message)));
     const onTz = () => render();

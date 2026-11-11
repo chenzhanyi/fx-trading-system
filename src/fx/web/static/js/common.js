@@ -142,6 +142,12 @@
     if (!seg || !seg.label) return FX.h("span.badge", null, "—");
     return FX.h("span.badge.seg-" + String(seg.key || "out").replace(/\+/g, "-"), null, seg.label);
   };
+  FX.freezeBadge = function (fz) {
+    if (!fz) return FX.h("span.badge", { title: "這次回測早於凍結流程上線，沒有記錄策略的凍結狀態" }, "—");
+    const tip = fz.sheet_sha256 ? `規則單指紋 ${fz.sheet_sha256.slice(0, 12)}…；strategy.py 指紋 ${(fz.code_sha256 || "").slice(0, 12)}…` : "";
+    const cls = { frozen: "span.badge.frozen", mismatch: "span.badge.unfrozen-warn", unfrozen: "span.badge", builtin: "span.badge" }[fz.status] || "span.badge";
+    return FX.h(cls, { title: tip }, fz.label || fz.status);
+  };
   FX.paramText = function (params, labels) {
     return Object.entries(params || {}).map(([k, v]) => `${(labels && labels[k]) || k} ${v}`).join("，");
   };

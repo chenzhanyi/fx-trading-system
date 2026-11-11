@@ -156,7 +156,8 @@ class _Engine:
             upnl_usd = diff * self.contract * p.lots
             view = PositionView("long" if p.dir > 0 else "short", p.entry_time, p.entry_price,
                                 p.lots, p.stop, p.target, diff / self.pip)
-        ctx = Context(self.gate, self.symbol, self.tf, view, self.balance + upnl_usd)
+        ctx = Context(self.gate, self.symbol, self.tf, view, self.balance + upnl_usd,
+                      self.spec.get("digits"))
         ins = self.strategy.on_bar(ctx)
         if ins is None:
             return

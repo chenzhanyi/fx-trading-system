@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol, runtime_checkable
 
 import pandas as pd
@@ -62,16 +63,30 @@ class PositionView:
     unrealized_pips: float
 
 
+def round_to_digits(x: float, digits: int) -> float:
+    """按十進制四捨五入到 digits 位小數（0.5 進位，不是銀行家捨入）；以 repr 的最短十進制表示為準。"""
+    q = Decimal(1).scaleb(-int(digits))
+    return float(Decimal(repr(float(x))).quantize(q, rounding=ROUND_HALF_UP))
+
+
 class Context:
     """一次 on_bar 調用的上下文；不暴露原始數據。"""
-    __slots__ = ("_gate", "symbol", "timeframe", "position", "equity")
+    __slots__ = ("_gate", "symbol", "timeframe", "position", "equity", "_digits")
 
-    def __init__(self, gate, symbol: str, timeframe: str, position: PositionView | None, equity: float):
+    def __init__(self, gate, symbol: str, timeframe: str, position: PositionView | None, equity: float,
+                 digits: int | None = None):
         self._gate = gate
         self.symbol = symbol
         self.timeframe = timeframe
         self.position = position
         self.equity = equity
+        self._digits = digits
+
+    def round_price(self, x: float) -> float:
+        """按品種的最小報價單位（config/symbols.yaml 的 digits）四捨五入。比較價格和指標之前先取整。"""
+        if self._digits is None:
+            raise ValueError(f"品種 {self.symbol} 的規格裡沒有 digits，無法按最小報價單位取整")
+        return round_to_digits(x, self._digits)
 
     @property
     def now(self) -> pd.Timestamp:

@@ -154,13 +154,14 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, env=None) -> Server:
     from ..data import config
-    from ..strategies import REGISTRY
+    from ..strategies import LOAD_ERRORS, REGISTRY
 
     st = config.settings() if segments is None else None
     app = App(runs_dir=runs_dir or config.path("runs_dir"), data_dir=data_dir or config.data_dir(),
               segments=segments if segments is not None else st["segments"],
               symbols=symbols if symbols is not None else config.symbols(),
-              registry=registry if registry is not None else REGISTRY)
+              registry=registry if registry is not None else REGISTRY,
+              load_errors=LOAD_ERRORS if registry is None else {})
     kw = {} if runner is None else {"runner": runner}
     jobs = JobManager(app, env=env, **kw)
     return Server(port, app, jobs)

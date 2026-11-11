@@ -45,6 +45,8 @@ input:disabled { color: var(--muted); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
 .badge.seg-tune { border-color: #2f6db5; color: #9cc6ff; }
 .badge.seg-validate { border-color: #6d4fb5; color: #cbb5ff; }
+.badge.frozen { border-color: #15803d; color: #86efac; }
+.badge.unfrozen-warn { border-color: #b45309; color: #fcd34d; }
 .badge.holdout { background: #7f1d1d; border-color: #ef4444; color: #fff; font-weight: 700; }
 tr.row-holdout td { background: rgba(239, 68, 68, .08); }
 
