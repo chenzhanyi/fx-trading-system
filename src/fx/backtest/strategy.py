@@ -14,11 +14,15 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class Open:
-    """開倉。direction 為 'long' 或 'short'；必須有止損。"""
+    """開倉。direction 為 'long' 或 'short'；必須有止損。
+
+    size_factor：倉位比例，取值 (0, 1]。引擎按回測的倉位設定算出手數後乘以它，再按手數步長向下取整。
+    """
     direction: str
     stop: float
     target: float | None = None
     indicators: dict = field(default_factory=dict)
+    size_factor: float = 1.0
 
     def __post_init__(self):
         if self.direction not in ("long", "short"):
@@ -27,6 +31,9 @@ class Open:
             raise ValueError("開倉必須有有限的止損價")
         if self.target is not None and not math.isfinite(float(self.target)):
             raise ValueError("止盈價必須有限")
+        sf = self.size_factor
+        if isinstance(sf, bool) or not isinstance(sf, (int, float)) or not math.isfinite(sf) or not 0 < sf <= 1:
+            raise ValueError(f"倉位比例 size_factor 必須在 0（不含）到 1（含）之間，收到 {sf!r}")
 
 
 @dataclass(frozen=True)

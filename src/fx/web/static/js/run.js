@@ -376,7 +376,7 @@
         const rows = [
           ["編號", "#" + tr.trade_id], ["方向", FX.dirText(tr.direction)],
           ["信號時間", FX.fmtTime(tr.signal_time)], ["入場時間", FX.fmtTime(tr.entry_time)], ["入場成交價", f(tr.entry_price)],
-          ["手數", FX.num(tr.lots, 2)], ["初始止損", f(tr.initial_stop)], ["初始止盈", tr.initial_target === null ? "無" : f(tr.initial_target)],
+          ["手數", FX.num(tr.lots, 2)], ["倉位比例", tr.size_factor === undefined || tr.size_factor === null ? "—" : FX.num(tr.size_factor, 2)], ["初始止損", f(tr.initial_stop)], ["初始止盈", tr.initial_target === null ? "無" : f(tr.initial_target)],
           ["出場時止損", f(tr.stop)], ["出場時止盈", tr.target === null ? "無" : f(tr.target)],
           ["平倉信號時間", tr.exit_signal_time ? FX.fmtTime(tr.exit_signal_time) : "—"],
           ["出場時間", FX.fmtTime(tr.exit_time)], ["出場成交價", f(tr.exit_price)],

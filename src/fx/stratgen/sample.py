@@ -123,6 +123,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
               f"| 入場信號時刻 | {_fmt_t(t['signal_time'])} |",
               f"| 入場成交 | {_fmt_t(t['entry_time'])} @ {_fmt_x(t['entry_price'])} |",
               f"| 手數 | {t['lots']} |",
+              f"| 倉位比例 | {t.get('size_factor', 1.0)} |",
               f"| 初始止損 / 止盈 | {_fmt_x(t['initial_stop'])} / {_fmt_x(t['initial_target'])} |",
               f"| 中途改單 | {mods} |",
               f"| 出場時的止損 / 止盈 | {_fmt_x(t['stop'])} / {_fmt_x(t['target'])} |",

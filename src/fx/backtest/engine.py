@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from .costs import CostModel, Sizing, check_spec, size_lots
+from .costs import CostModel, Sizing, check_spec, floor_lots, size_lots
 from .gate import M1_STEP, Gate
 from .segments import HoldoutPass, check_run
 from .strategy import Close, Context, Modify, Open, PositionView
@@ -63,6 +63,7 @@ class _Pos:
     entry_spread_pips: float
     entry_slip_pips: float
     modifications: list = field(default_factory=list)
+    size_factor: float = 1.0
 
 
 class _Engine:
@@ -197,9 +198,17 @@ class _Engine:
             lots, why = size_lots(self.sizing, self.spec, self.balance, price, stop)
             if why:
                 return self._reject(ins, T, bar_time, why)
+            sf = float(ins.size_factor)
+            if sf != 1.0:                            # 默認 1.0 時一步都不多做，保證舊結果逐筆不變
+                base = lots
+                lots = floor_lots(base * sf, float(self.spec["lot_step"]))
+                if lots < float(self.spec["min_lot"]) - 1e-12:
+                    return self._reject(ins, T, bar_time,
+                                        f"按倉位比例 {sf} 縮小後手數 {lots}（基礎 {base} 手）低於最小手 "
+                                        f"{self.spec['min_lot']}，不開倉")
             self.n_trades += 1
             self.pos = _Pos(self.n_trades, d, T, i, bar_time, price, lots, stop, tgt, stop, tgt,
-                            dict(ins.indicators), half, self.cost.slippage_pips)
+                            dict(ins.indicators), half, self.cost.slippage_pips, size_factor=sf)
         elif isinstance(ins, Modify):
             p = self.pos
             for name, new in (("stop", ins.stop), ("target", ins.target)):
@@ -283,7 +292,7 @@ class _Engine:
         self.trades.append({
             "trade_id": p.trade_id, "symbol": self.symbol, "direction": "long" if p.dir > 0 else "short",
             "signal_time": p.signal_time, "entry_time": p.entry_time, "entry_price": p.entry_price,
-            "lots": p.lots, "initial_stop": p.initial_stop, "initial_target": p.initial_target,
+            "lots": p.lots, "size_factor": p.size_factor, "initial_stop": p.initial_stop, "initial_target": p.initial_target,
             "stop": p.stop, "target": p.target, "modifications": [dict(m) for m in p.modifications],
             "exit_signal_time": exit_signal_time, "exit_time": exit_time, "exit_price": float(price),
             "exit_reason": reason, "exit_note": note, "indicators": p.indicators, "regime": None,
@@ -303,7 +312,8 @@ class _Engine:
             mfe, mae = self._excursion(p.entry_i, self.cursor, [])
             pos = {"trade_id": p.trade_id, "direction": "long" if p.dir > 0 else "short",
                    "signal_time": p.signal_time, "entry_time": p.entry_time,
-                   "entry_price": p.entry_price, "lots": p.lots, "stop": p.stop, "target": p.target,
+                   "entry_price": p.entry_price, "lots": p.lots, "size_factor": p.size_factor,
+                   "stop": p.stop, "target": p.target,
                    "initial_stop": p.initial_stop, "initial_target": p.initial_target,
                    "modifications": [dict(m) for m in p.modifications],
                    "indicators": dict(p.indicators), "mfe_pips": mfe, "mae_pips": mae}
