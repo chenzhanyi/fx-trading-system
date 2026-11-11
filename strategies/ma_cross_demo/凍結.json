@@ -1,11 +1,11 @@
 {
  "code": "ma_cross_demo",
  "current": {
-  "version": 2,
+  "version": 3,
   "date": "2026-11-11",
-  "frozen_at": "2026-11-11T00:58:06+00:00",
-  "sheet_sha256": "480e0d20026be40cfcc3a8198fc04cab52e5efc0641546f61b7165c9368801d1",
-  "code_sha256": "f67111b957265341a00ee250a44a39c2d7417dd015e83a78112070f18d3faa09",
+  "frozen_at": "2026-11-11T01:22:42+00:00",
+  "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
+  "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
   "rule_ids": [
    "E1",
    "E2",
@@ -18,7 +18,25 @@
    "X1",
    "X2"
   ],
-  "verify_time": "2026-11-11T00:57:57+00:00"
+  "verify_time": "2026-11-11T01:22:32+00:00",
+  "deps": {
+   "files": {
+    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+    "src/fx/backtest/strategy.py": "636cc0a59a5bbf3c276779b9948544001437b9c7e1bf457bc81e5ab02c72055b",
+    "src/fx/backtest/engine.py": "72b40e742d7d81fd2557c2c265ee4835c791734923878a3ec7764aea72728fbf",
+    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+   },
+   "combined": "b1cad81ec59eaf0dd1e62144aebec0b813aa7eea9dc632737d13f5b56fc83027"
+  },
+  "trades_sha256": "bf28ba6104789908b616b7c5bdfc9b4270990e76e11ebcc94bf79c3b57605d3b",
+  "data_range": {
+   "start": "2019-01-01T00:00:00+00:00",
+   "end": "2019-07-01T00:00:00+00:00",
+   "warmup_from": "2018-12-02T00:00:00+00:00",
+   "m1_rows": 213799
+  }
  },
  "history": [
   {
@@ -60,6 +78,44 @@
     "X2"
    ],
    "verify_time": "2026-11-11T00:57:57+00:00"
+  },
+  {
+   "version": 3,
+   "date": "2026-11-11",
+   "frozen_at": "2026-11-11T01:22:42+00:00",
+   "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
+   "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
+   "rule_ids": [
+    "E1",
+    "E2",
+    "E3",
+    "F1",
+    "F2",
+    "P1",
+    "S1",
+    "S2",
+    "X1",
+    "X2"
+   ],
+   "verify_time": "2026-11-11T01:22:32+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+     "src/fx/backtest/strategy.py": "636cc0a59a5bbf3c276779b9948544001437b9c7e1bf457bc81e5ab02c72055b",
+     "src/fx/backtest/engine.py": "72b40e742d7d81fd2557c2c265ee4835c791734923878a3ec7764aea72728fbf",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "b1cad81ec59eaf0dd1e62144aebec0b813aa7eea9dc632737d13f5b56fc83027"
+   },
+   "trades_sha256": "bf28ba6104789908b616b7c5bdfc9b4270990e76e11ebcc94bf79c3b57605d3b",
+   "data_range": {
+    "start": "2019-01-01T00:00:00+00:00",
+    "end": "2019-07-01T00:00:00+00:00",
+    "warmup_from": "2018-12-02T00:00:00+00:00",
+    "m1_rows": 213799
+   }
   }
  ]
 }

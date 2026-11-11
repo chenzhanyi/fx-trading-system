@@ -14,7 +14,11 @@ class Strategy:
     title = "均線交叉（示例）"
     param_labels = {"fast": "快線根數", "slow": "慢線根數", "atr_n": "ATR 根數",
                     "atr_mult": "止損距離（ATR 倍數）", "rr": "止盈距離（止損距離的倍數）"}
-    indicator_labels = {"fast": "快線", "slow": "慢線", "atr": "ATR", "close": "信號收盤（中間價）"}
+    indicator_labels = {"fast": "快線（當前一根，原值）", "slow": "慢線（當前一根，原值）",
+                        "fast_r": "快線（當前一根，取整後）", "slow_r": "慢線（當前一根，取整後）",
+                        "fast_prev": "快線（前一根，原值）", "slow_prev": "慢線（前一根，原值）",
+                        "fast_prev_r": "快線（前一根，取整後）", "slow_prev_r": "慢線（前一根，取整後）",
+                        "atr": "ATR", "close": "信號收盤（中間價）"}
 
     def __init__(self, **params):
         unknown = set(params) - set(DEFAULTS)
@@ -53,10 +57,15 @@ class Strategy:
         up = f_now > s_now and f_prev <= s_prev                     # [E1] 上穿
         down = f_now < s_now and f_prev >= s_prev                   # [E2] 下穿
 
+        # 指標快照：當前一根與前一根，原值與取整後的值，供抽查核對
+        snap = {"fast": float(fast[-1]), "slow": float(slow[-1]), "fast_r": f_now, "slow_r": s_now,
+                "fast_prev": float(fast[-2]), "slow_prev": float(slow[-2]), "fast_prev_r": f_prev,
+                "slow_prev_r": s_prev, "close": float(c[-1])}
+
         pos = ctx.position
         if pos is not None:                                         # [E3] 持倉中不開新倉
             if (pos.direction == "long" and down) or (pos.direction == "short" and up):
-                return Close("反向交叉")                             # [X2]
+                return Close("反向交叉", indicators=snap)            # [X2]
             return None                                             # [S2] 止損不移動
         if not (up or down):
             return None
@@ -64,7 +73,7 @@ class Strategy:
         if not math.isfinite(a) or a <= 0:                          # [F1]
             return None
         dist = p["atr_mult"] * a                                    # [S1]
-        snap = {"fast": float(fast[-1]), "slow": float(slow[-1]), "atr": a, "close": float(c[-1])}
+        snap["atr"] = a
         # [P1] 開倉指令不帶手數：倉位由回測設定計算
         if up:
             return Open("long", stop=c[-1] - dist, target=c[-1] + p["rr"] * dist,       # [S1] [X1]
