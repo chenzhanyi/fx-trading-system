@@ -36,12 +36,13 @@ echo 'OANDA_API_KEY=...' > .env   # 或設環境變量；.env 不入庫
 ## 回測
 
 - 代碼：`src/fx/backtest/`。`gate.py` 時鐘閘口（策略唯一的取數入口）；`engine.py` 成交模擬；`strategy.py` 策略協議與指令；`costs.py` 成本模型與手數；`ledger.py` 賬本輸出；`segments.py` 保留段守衛；`truncation.py` 通用截斷測試。示例策略在 `src/fx/strategies/ma_cross.py`。
-- 策略協議：`on_bar(ctx)` 返回 `None` 或 `Open(方向, stop, target=None, indicators={})` / `Modify(stop=, target=)` / `Close(reason)`。`ctx.bars(tf, n)` 只給已收盤的 K 線副本；指標在切片上現算。
+- 策略協議：`on_bar(ctx)` 返回 `None` 或 `Open(方向, stop, target=None, indicators={}, size_factor=1.0)` / `Modify(stop=, target=)` / `Close(reason)`。`ctx.bars(tf, n)` 只給已收盤的 K 線副本；指標在切片上現算。
 - 命令行：`python -m fx backtest [--segment tune|validate | --start --end] [--strategy ma_cross] [--symbol EURUSD] [--tf M15] [--cost data|fixed --spread 點] [--slippage 點] [--lots 手 | --risk 百分比] [--param 名=值] [--tag 標記]`。`--tag` 附加在 run_id 末尾（分析平台重跑時用來避免同秒重名）。默認值在 `config/settings.yaml` 的 `backtest:`。
 - 輸出：`runs/<run_id>/`（不入庫）下 `trades.json`、`rejects.json`、`params.json`、`summary.json`。
 - 保留段（2024 起）：守衛在引擎入口 `run_backtest` 裡——實際回測區間觸及保留段而沒有顯式放行（`HoldoutPass`）就拋 `HoldoutError`；放行時追加一行到 `holdout_usage.log`（入庫）。命令行加 `--holdout` 走的就是這條路；截斷測試、`strategy verify`、`strategy sample` 都經過 `run_backtest`，因此一樣受保護。
 - 成交規則與時刻約定見 `engine.py` 開頭註釋。
 - 路徑覆蓋：環境變量 `FX_DATA_DIR`、`FX_RUNS_DIR`（一般為 `FX_<settings 鍵名大寫>`）優先於 `config/settings.yaml`。測試和分析平台的重跑用它把數據根、結果目錄指到別處。**`holdout_log` 例外**：不接受環境變量覆蓋（否則等於能悄悄繞開保留段記錄）；測試要寫到別處就顯式傳 `HoldoutPass(log_path=...)`，`tests/conftest.py` 也把進程內的記錄位置統一改指臨時文件。
+- 倉位比例 `size_factor` 取值 (0, 1]：引擎按回測的倉位設定算出手數後乘以它，再按手數步長向下取整；低於最小手時這次開倉被拒並記進被拒指令，不會抬回最小手。成交記錄多一欄 `size_factor`，分析平台成交詳情顯示「倉位比例」。默認 1.0 時結果與加這一項之前逐筆相同。
 - 策略參數比較前取整：`ctx.round_price(x)` 按品種 `digits`（`config/symbols.yaml`）十進制四捨五入。
 
 ## 策略生成流程
@@ -68,7 +69,7 @@ echo 'OANDA_API_KEY=...' > .env   # 或設環境變量；.env 不入庫
 
 另有 `python -m fx strategy list` 列出全部策略的凍結狀態和加載失敗原因。
 
-- **lint** 對照模板的寫法規定逐條查：段落齊全與順序、基本信息、規則行格式與出處、編號與段落、止損／止盈與出場／入場條數、做多做空組合、含糊詞（詞表在 `config/含糊詞表.txt`，加詞直接加一行）、正文裡沒用參數名的數字（警告）、反引號名字與參數表、參數表格式、所需數據、未決問題、補完記錄與裁定記錄、與凍結版本是否一致。有 `strategy.py` 時用 `ast`/`tokenize` 靜態查（不 import、不執行）：規則編號與代碼標註一一對應、`DEFAULTS`（與可選的 `RANGES`）與參數表相同、不訪問底線開頭的屬性、不用 `getattr/eval/open` 等、import 白名單、不用系統時間和隨機數、不讀寫文件、`DEFAULTS` 之外的字面數字（警告）。未決問題沒清空時 lint 通過但標「不可凍結」。
+- **lint** 對照模板（第二版）的寫法規定逐條查。第二版的要點：出處有〔原文〕〔轉述〕〔AI補完〕〔用戶裁定〕四種；可選的「定義」段（D1…，舊規則單沒有這段等同「無」）；規則可以用縮進子項寫成多行，子項同樣查含糊詞和數字；允許範圍可寫「固定」；類型可寫「未指定」；基本信息必填「價格口徑」「點」；未決問題標〔必答〕或〔可照現狀〕（可再加〔引擎缺口〕），下面要有「原話」「現狀」「選項」三個子項，lint 輸出分開列兩類的數量。逐條查的內容：段落齊全與順序、基本信息、規則行格式與出處、編號與段落、止損／止盈與出場／入場條數、做多做空組合、含糊詞（詞表在 `config/含糊詞表.txt`，加詞直接加一行）、正文裡沒用參數名的數字（警告）、反引號名字與參數表、參數表格式、所需數據、未決問題、補完記錄與裁定記錄、與凍結版本是否一致。有 `strategy.py` 時用 `ast`/`tokenize` 靜態查（不 import、不執行）：規則編號與代碼標註一一對應、`DEFAULTS`（與可選的 `RANGES`）與參數表相同、不訪問底線開頭的屬性、不用 `getattr/eval/open` 等、import 白名單、不用系統時間和隨機數、不讀寫文件、`DEFAULTS` 之外的字面數字（警告）。未決問題沒清空時 lint 通過但標「不可凍結」。
 - **verify** 先跑 lint，有錯誤就停；默認在調參段的 2019-01-01 至 2019-07-01 上跑（`--start/--end` 可改，但必須整段在調參段內）。只給筆數和通過與否，**不輸出任何盈虧、勝率**，也不往 `runs/` 寫東西。零成交標「需查原因」。結果寫 `校驗記錄.json`，記規則單與 `strategy.py` 的 sha256。
 - **sample** 與 verify 同一區間，按固定種子抽成交（盡量覆蓋多空和不同出場原因），列出成交記錄（不含盈虧）、入場時刻「所需數據」各週期看得到的 K 線、持倉期間到出場的判定週期 K 線；只列出場時刻之前已收盤的 K 線。
 - **freeze** 的條件：lint 無錯誤、未決問題為「無」、有一份與當前兩個文件指紋相符且全部通過的校驗記錄。規則單指紋不含「狀態」一格和「凍結記錄」段落（這兩處由 freeze 自己寫）。凍結後改了任何一個文件，lint 報「與凍結版本不一致，改動須升版本」：把版本號加一、狀態改回「草稿」，重新 verify、freeze；舊版本的記錄留在 `凍結.json` 的 `history` 裡，凍結過的規則編號不能從規則單上消失（要刪就寫「已刪除」）。
