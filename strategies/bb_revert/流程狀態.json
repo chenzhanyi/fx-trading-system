@@ -72,9 +72,12 @@
  "verify": null,
  "blocked_issues": [],
  "review": null,
- "updated": "2026-11-11T14:31:15+00:00",
+ "updated": "2026-11-11T14:33:06+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": null
+ "running_step": null,
+ "pending_ruling": "裁定-20261111-143306.md",
+ "pending_extra": null,
+ "gap_questions": []
 }
