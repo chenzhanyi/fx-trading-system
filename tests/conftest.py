@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,6 +18,21 @@ def _never_touch_real_holdout_log(monkeypatch, tmp_path_factory):
     tmp = tmp_path_factory.mktemp("usage_logs")
     fakes = {"holdout_log": tmp / "holdout_usage.log", "validation_log": tmp / "validation_usage.log"}
     monkeypatch.setattr(config, "path", lambda k: fakes[k] if k in fakes else real(k))
+
+
+@pytest.fixture(autouse=True)
+def _never_run_genflow_on_real_strategies(monkeypatch):
+    """策略生成隊列一建起來就會把真 strategies/ 下「運行中」的任務標成中斷：測試裡一律不許指向它。"""
+    from fx.data import config
+    from fx.genflow import flow as gf
+    real_root = (config.ROOT / "strategies").resolve()
+    orig = gf.Flow.__init__
+
+    def guarded(self, strategies_dir, *a, **kw):
+        if Path(strategies_dir).resolve() == real_root:
+            raise AssertionError("測試不許在倉庫真的 strategies/ 上建策略生成隊列（請傳臨時目錄）")
+        orig(self, strategies_dir, *a, **kw)
+    monkeypatch.setattr(gf.Flow, "__init__", guarded)
 
 
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):

@@ -422,8 +422,12 @@ def test_config_path_env_override(monkeypatch, tmp_path):
 # ── HTTP 層 ─────────────────────────────────────────────
 @pytest.fixture(scope="module")
 def srv(env):
+    # strategies_dir 必須指到臨時目錄：不給的話 make_server 會在倉庫真的 strategies/ 上建策略生成隊列，
+    # 啟動時把正在運行的真實生成任務標成「中斷」。
+    sdir = env["root"] / "strategies"
+    sdir.mkdir(exist_ok=True)
     s = make_server(0, runs_dir=env["runs"], data_dir=env["data"], segments=SEGMENTS,
-                    runner=FakeRunner(env["root"] / "unused"))
+                    runner=FakeRunner(env["root"] / "unused"), strategies_dir=sdir)
     assert s.server_address[0] == "127.0.0.1"
     th = threading.Thread(target=s.serve_forever, daemon=True)
     th.start()
