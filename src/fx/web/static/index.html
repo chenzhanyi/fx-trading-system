@@ -3,28 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>回測複盤</title>
+<title>後台控制台</title>
 <link rel="icon" href="data:,">
 <meta name="fx-token" content="__FX_TOKEN__">
+<meta name="color-scheme" content="dark light">
+<script>
+  // 在樣式生效前定好主題與側欄，避免閃一下
+  (function () {
+    var d = document.documentElement, t = null, s = null;
+    try { t = localStorage.getItem("fx.theme"); s = localStorage.getItem("fx.side"); } catch (e) { /* 無痕模式 */ }
+    if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    d.setAttribute("data-theme", t);
+    if (s === "rail") d.setAttribute("data-side", "rail");
+  })();
+</script>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="#/">回測複盤</a>
-  <nav>
-    <a href="#/" data-nav="list">回測列表</a>
-    <a href="#/screen" data-nav="screen">策略篩選</a>
-    <a href="#/gen" data-nav="gen">策略生成</a>
-  </nav>
-  <span class="grow"></span>
-  <label class="tz">時間顯示
-    <select id="tz">
-      <option value="local">本地時間</option>
-      <option value="utc">UTC</option>
-    </select>
-  </label>
-</header>
-<main id="main"></main>
+<div class="shell">
+  <aside class="side" id="side" aria-label="導航"></aside>
+  <div class="content">
+    <header class="top" id="top">
+      <button class="icon-btn" id="side-toggle" type="button" title="收起／展開側欄" aria-label="收起或展開側欄"></button>
+      <div class="top-title" id="top-title"><b>後台控制台</b></div>
+      <span class="grow"></span>
+      <div class="lamps" id="lamps" aria-live="polite"></div>
+      <select id="tz" class="tz-sel" title="時間顯示" aria-label="時間顯示">
+        <option value="local">本地時間</option>
+        <option value="utc">UTC</option>
+      </select>
+      <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色" aria-label="切換深色或淺色主題"></button>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
 <script src="/static/vendor/lightweight-charts-4.2.3.standalone.production.js"></script>
 <script src="/static/js/common.js"></script>
 <script src="/static/js/list.js"></script>
@@ -32,5 +44,9 @@
 <script src="/static/js/compare.js"></script>
 <script src="/static/js/screen.js"></script>
 <script src="/static/js/gen.js"></script>
+<script src="/static/js/overview.js"></script>
+<script src="/static/js/data.js"></script>
+<script src="/static/js/strategies.js"></script>
+<script src="/static/js/system.js"></script>
 </body>
 </html>

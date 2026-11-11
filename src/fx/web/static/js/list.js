@@ -56,59 +56,90 @@
     return box;
   };
 
-  FX.views.list = function (main) {
+  FX.views.list = function (main, q) {
+    FX.setTitle("回測列表");
+    q = q || new URLSearchParams();
     const selected = new Set();
     const compareBtn = h("button.btn.primary", { disabled: true, onclick: () => FX.go("#/compare/" + [...selected].map(encodeURIComponent).join(",")) }, "對比所選");
-    const hint = h("span.muted", null, "勾選 2 至 4 次回測可以並排對比。");
-    const tableBox = h("div", null, h("p.muted", null, "讀取中…"));
+    const hint = h("span.muted.small", null, "勾選 2 至 4 次回測可以並排對比。");
+    const filterBox = h("div.filters");
+    const tableBox = h("div", null, FX.loading());
     const jobs = FX.jobsPanel(null);
-    main.append(h("div.page-head", null, h("h2", null, "回測列表"), h("div.toolbar", null, hint, compareBtn)), tableBox, jobs);
+    main.append(h("div.page-head", null, h("div", null, h("h2", null, "回測列表"),
+      h("div.sub", null, "runs/ 下的每次回測。點一行打開 K 線複盤與統計；保留段的回測整行標紅。"))), filterBox, tableBox, jobs);
 
     let rows = [];
+    const flt = { strategy: q.get("strategy") || "", symbol: q.get("symbol") || "", segment: q.get("segment") || "" };
     function updateBtn() {
       const n = selected.size;
       compareBtn.disabled = n < 2 || n > 4;
       compareBtn.textContent = n ? `對比所選（${n}）` : "對比所選";
       hint.textContent = n > 4 ? "最多對比 4 次回測。" : "勾選 2 至 4 次回測可以並排對比。";
     }
+    const segKey = (r) => (r.holdout ? "holdout" : (r.segment && r.segment.key) || "out");
+    function buildFilters() {
+      const uniq = (f) => [...new Map(rows.map((r) => [f(r)[0], f(r)[1]])).entries()].filter(([k]) => k).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+      const sel = (name, label, opts) => {
+        const s = h("select", { onchange: () => { flt[name] = s.value; syncHash(); render(); } },
+          h("option", { value: "" }, "全部"), opts.map(([k, v]) => h("option", { value: k, selected: flt[name] === k }, v)));
+        return h("label", null, label, s);
+      };
+      FX.clear(filterBox).append(
+        sel("strategy", "策略", uniq((r) => [r.strategy_key || r.strategy_title || "", r.strategy_title || r.strategy_key || "—"])),
+        sel("symbol", "品種", uniq((r) => [r.symbol || "", r.symbol || "—"])),
+        sel("segment", "段", uniq((r) => [segKey(r), r.holdout ? "保留段" : (r.segment && r.segment.label) || "段外"])),
+        h("span.grow"), hint, compareBtn);
+    }
+    function syncHash() {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(flt)) if (v) qs.set(k, v);
+      try { history.replaceState(null, "", "#/runs" + (qs.toString() ? "?" + qs : "")); } catch (e) { /* 忽略 */ }
+    }
     function render() {
       const cols = [
-        { key: "sel", label: "", sortable: false, fmt: (_, r) => h("input", {
-          type: "checkbox", checked: selected.has(r.run_id), title: "加入對比",
-          onclick: (e) => { e.stopPropagation(); if (e.target.checked) selected.add(r.run_id); else selected.delete(r.run_id); updateBtn(); },
-        }) },
-        { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => FX.fmtTime(v) },
-        { key: "strategy_title", label: "策略" },
-        { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze) },
+        { key: "sel", label: "", sortable: false, fmt: (_, r) => h("label.pick", { title: "加入對比", onclick: (e) => e.stopPropagation() }, h("input", {
+          type: "checkbox", checked: selected.has(r.run_id), "aria-label": "加入對比",
+          onchange: (e) => { if (e.target.checked) selected.add(r.run_id); else selected.delete(r.run_id); updateBtn(); },
+        })) },
+        { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },
+        { key: "strategy_title", label: "策略", cls: () => "clip" },
+        { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze), optional: true },
         { key: "symbol", label: "品種" },
         { key: "timeframe", label: "週期" },
-        { key: "start", label: "區間", get: (r) => FX.toSec(r.start), fmt: (_, r) => FX.rangeText(r.start, r.end) },
+        { key: "start", label: "區間", get: (r) => FX.toSec(r.start), fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)), optional: true },
         { key: "segment", label: "段", get: (r) => (r.holdout ? "~" : "") + (r.segment && r.segment.label), fmt: (_, r) => FX.segBadge(r.segment, r.holdout) },
         { key: "n_trades", label: "筆數", num: true, fmt: (v) => FX.num(v, 0) },
         { key: "win_rate", label: "勝率", num: true, fmt: (v) => FX.pct(v) },
         { key: "net_pnl_usd", label: "淨盈虧（美元）", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
-        { key: "max_drawdown_usd", label: "最大回撤", num: true, fmt: (v, r) => v === null || v === undefined ? "—" : FX.usd(v) + "（" + FX.pctRaw(r.max_drawdown_pct) + "）" },
-        { key: "params", label: "參數", sortable: false, get: (r) => FX.paramText(r.strategy_params, r.param_labels), fmt: (_, r) => h("span.params", null,
-          FX.paramText(r.strategy_params, r.param_labels), h("br"), h("span.muted", null, FX.costText(r) + "；" + FX.sizingText(r) + "；初始 " + FX.num(r.initial_balance, 0))) },
-        { key: "elapsed_seconds", label: "耗時", num: true, fmt: (v) => v ? FX.num(v, 0) + " 秒" : "—" },
+        { key: "max_drawdown_usd", label: "最大回撤", num: true, optional: true, fmt: (v, r) => v === null || v === undefined ? "—" : FX.usd(v) + "（" + FX.pctRaw(r.max_drawdown_pct) + "）" },
+        { key: "params", label: "參數", sortable: false, optional: true, get: (r) => FX.paramText(r.strategy_params, r.param_labels), fmt: (_, r) => {
+          const p = FX.paramText(r.strategy_params, r.param_labels), c = FX.costText(r) + "；" + FX.sizingText(r) + "；初始 " + FX.num(r.initial_balance, 0);
+          return h("div.params", { title: p + "\n" + c }, h("div.clamp2", null, p || "—"), h("div.muted.clamp1", null, c));
+        } },
+        { key: "elapsed_seconds", label: "耗時", num: true, optional: true, fmt: (v) => v ? FX.num(v, 0) + " 秒" : "—" },
       ];
       FX.clear(tableBox);
-      if (!rows.length) { tableBox.appendChild(h("p.muted", null, "還沒有回測結果。先在命令行跑一次回測。")); return; }
-      tableBox.appendChild(FX.sortableTable(cols, rows, {
+      if (!rows.length) { tableBox.appendChild(FX.empty("還沒有回測結果", "先在終端機跑一次回測（只用調參段）。", "python -m fx backtest --segment tune")); return; }
+      const view = rows.filter((r) => (!flt.strategy || (r.strategy_key || r.strategy_title) === flt.strategy)
+        && (!flt.symbol || r.symbol === flt.symbol) && (!flt.segment || segKey(r) === flt.segment));
+      if (!view.length) { tableBox.appendChild(FX.empty("沒有符合過濾條件的回測", "改一下上面的策略、品種或段。")); return; }
+      tableBox.appendChild(h("p.small.muted", null, `${view.length} 次回測` + (view.length < rows.length ? `（共 ${rows.length} 次）` : "")));
+      tableBox.appendChild(FX.sortableTable(cols, view, {
         sortKey: "ran_at", asc: false,
         rowClass: (r) => (r.holdout ? "row-holdout " : ""),
         onRow: (r) => FX.go("#/run/" + encodeURIComponent(r.run_id)),
       }));
     }
     const errBox = h("div");
-    main.insertBefore(errBox, tableBox);
+    main.insertBefore(errBox, filterBox);
     FX.meta().then((m) => {
       const errs = Object.entries(m.strategy_errors || {});
       if (errs.length) errBox.appendChild(h("div.warn", null, "以下策略加載失敗，暫時不能使用（其他策略不受影響）：",
         ...errs.map(([k, why]) => h("div.small", null, `${k}：${why}`))));
     }).catch(() => {});
-    FX.get("/api/runs").then((d) => { rows = d.runs; render(); })
-      .catch((e) => FX.clear(tableBox).appendChild(FX.errorBox(e.message)));
+    const load = () => FX.get("/api/runs").then((d) => { rows = d.runs; buildFilters(); render(); })
+      .catch((e) => FX.clear(tableBox).appendChild(FX.errorBox(e.message, () => { FX.clear(tableBox).appendChild(FX.loading()); load(); })));
+    load();
     const onTz = () => render();
     document.addEventListener("fx-tz", onTz);
     return { destroy() { jobs.destroy(); document.removeEventListener("fx-tz", onTz); } };

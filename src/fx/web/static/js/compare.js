@@ -23,9 +23,10 @@
 
   FX.views.compare = function (main, ids) {
     const cleanups = [];
-    main.appendChild(h("div.page-head", null, h("h2", null, "回測對比"), h("div.toolbar", null, h("a.btn", { href: "#/" }, "返回列表"))));
+    FX.setTitle("回測對比", "回測");
+    main.appendChild(h("div.page-head", null, h("h2", null, "回測對比"), h("div.toolbar", null, h("a.btn", { href: "#/runs" }, "返回列表"))));
     if (ids.length < 2 || ids.length > 4) { main.appendChild(FX.errorBox("請在列表裡勾選 2 至 4 次回測再對比。")); return null; }
-    const box = h("div", null, h("p.muted", null, "讀取中…"));
+    const box = h("div", null, FX.loading());
     main.appendChild(box);
     Promise.all(ids.map((id) => Promise.all([FX.get("/api/runs/" + encodeURIComponent(id)), FX.get("/api/runs/" + encodeURIComponent(id) + "/trades")])))
       .then((res) => render(res.map(([d, t]) => ({ ...d, trades: t.trades }))))

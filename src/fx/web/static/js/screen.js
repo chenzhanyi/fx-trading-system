@@ -15,7 +15,7 @@
   const pips = (x) => (x === null || x === undefined ? "—" : FX.pips(x, true) + " 點");
 
   function freezeBadge(fz) {
-    const cls = fz.status === "frozen" ? "span.badge.frozen" : fz.status === "mismatch" ? "span.badge.unfrozen-warn" : "span.badge";
+    const cls = fz.status === "frozen" ? "span.badge.frozen" : fz.status === "mismatch" ? "span.badge.fault" : "span.badge.idle";
     return h(cls, null, fz.label);
   }
   function corrText(r) {
@@ -27,27 +27,30 @@
   }
 
   FX.views.screenList = function (main) {
-    const box = h("div", null, h("p.muted", null, "讀取中…"));
+    FX.setTitle("策略篩選");
+    const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("h2", null, "策略篩選"),
       h("div.sub.muted", null, "已凍結的策略依次過五道門，前一道不過就停下；五道都過的，再在同一品種裡去掉收益走勢高度相關的。篩選在命令行運行，這裡只看結果。")), box);
-    FX.get("/api/screen").then((d) => {
+    const load = () => FX.get("/api/screen").then((d) => {
       FX.clear(box);
-      if (!d.strategies.length) { box.appendChild(h("p.muted", null, "還沒有策略。")); return; }
+      if (!d.strategies.length) { box.appendChild(FX.empty("還沒有策略", "策略凍結之後才能篩選；篩選在終端機運行。", "python -m fx screen --all")); return; }
       const cols = [
         { key: "code", label: "代號" },
-        { key: "name", label: "名稱", fmt: (v) => v || "—" },
+        { key: "name", label: "名稱", fmt: (v) => v || "—", cls: () => "clip", optional: true },
         { key: "symbol", label: "品種", fmt: (v) => v || "—" },
-        { key: "timeframe", label: "週期", fmt: (v) => v || "—" },
+        { key: "timeframe", label: "週期", fmt: (v) => v || "—", optional: true },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },
-        ...GATES.map((g, i) => ({ key: "g" + g.id, label: `門${g.id} ${g.name}`, get: (r) => r.gates[i],
-          fmt: (v, r) => h("span", { title: g.tip }, stCell(v)) })),
+        ...GATES.map((g, i) => ({ key: "g" + g.id, label: `門${g.id}`, title: `門 ${g.id}：${g.name}——${g.tip}`, get: (r) => r.gates[i],
+          cls: () => "nowrap", fmt: (v, r) => h("span", { title: g.tip }, stCell(v)) })),
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.fmtTime(v) : "未篩選", stale(r)) },
       ];
       box.appendChild(FX.sortableTable(cols, d.strategies, { sortKey: "code", onRow: (r) => FX.go("#/screen/" + encodeURIComponent(r.code)) }));
       box.appendChild(h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
         + (d.summary_time ? `相關性比較於 ${FX.fmtTime(d.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")));
-    }).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message)));
+      box.appendChild(h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。"));
+    }).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message, () => { FX.clear(box).appendChild(FX.loading()); load(); })));
+    load();
   };
 
   function metricLine(m) {
@@ -106,8 +109,9 @@
   }
 
   FX.views.screen = function (main, code) {
-    const box = h("div", null, h("p.muted", null, "讀取中…"));
-    main.append(h("div.page-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/screen" }, "返回列表"))), box);
+    FX.setTitle(code, "策略篩選");
+    const box = h("div", null, FX.loading());
+    main.append(h("div.page-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"))), box);
     FX.get("/api/screen/" + encodeURIComponent(code)).then((d) => {
       FX.clear(box);
       box.appendChild(h("dl.kv", null,

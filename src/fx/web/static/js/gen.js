@@ -10,7 +10,8 @@
   const TFS = ["", "M1", "M5", "M15", "H1", "H4", "D1"];
 
   function stateCell(r) {
-    const cls = BAD.has(r.state) ? "span.badge.unfrozen-warn" : GOOD.has(r.state) ? "span.badge.frozen" : "span.badge";
+    const cls = BAD.has(r.state) ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen" : r.state === "running" ? "span.badge.run"
+      : r.state === "awaiting_ruling" ? "span.badge.warn" : "span.badge";
     const kids = [h(cls, { title: r.state_note || "" }, r.state_label)];
     if (r.zero_trades) kids.push(" ", h("span.badge.unfrozen-warn", { title: "校驗區間裡一筆成交都沒有：規則可能寫得過嚴、實現可能漏了條件" }, "零成交，需查原因"));
     return h("span", null, kids);
@@ -63,7 +64,9 @@
         while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
           const lm = lines[i].match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
           const depth = Math.min(4, Math.floor(lm[1].replace(/\t/g, "  ").length / 2));
-          ul.appendChild(h("li", { style: depth ? { marginLeft: depth * 18 + "px" } : null }, inline(lm[3])));
+          const numbered = /^\d+\.$/.test(lm[2]);          // 編號列表保留原文的編號（不重新數）
+          ul.appendChild(h("li", { style: { marginLeft: depth ? depth * 18 + "px" : null, listStyleType: numbered ? "none" : null } },
+            numbered ? h("span.muted", null, lm[2] + " ") : null, inline(lm[3])));
           i++;
         }
         root.appendChild(ul);
@@ -85,17 +88,22 @@
 
   // ── 列表 ────────────────────────────────────────────
   FX.views.genList = function (main) {
+    FX.setTitle("策略生成");
     let timer = null, data = null, sel = new Set();
     const msg = h("div");
     const banner = h("div");
-    const listBox = h("div", null, h("p.muted", null, "讀取中…"));
+    const listBox = h("div", null, FX.loading());
     const importBox = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略生成"),
       h("div.sub", null, "導入別人寫的交易思路說明，勾選後批量交給 AI：先整理成規則單，有含糊之處停下來等你裁定；之後寫實現、校驗、抽查，全過了再由你決定凍結。"))),
       banner, importBox, h("h3", null, "生成任務"), msg, listBox);
 
     function refresh() {
-      return FX.get("/api/gen").then((d) => { data = d; render(); }).catch((e) => FX.clear(listBox).appendChild(FX.errorBox(e.message)));
+      return FX.get("/api/gen").then((d) => { data = d; render(); }).catch((e) => {
+        FX.clear(listBox).appendChild(FX.errorBox(e.message, refresh));
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(refresh, 15000);
+      });
     }
     function act(path, body, okText) {
       FX.clear(msg);
@@ -119,18 +127,18 @@
         h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"),
         h("span.small.muted", null, `AI：${st.model}，力度 ${st.effort}；每步最多 ${st.timeout_minutes} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑，其餘排隊。`));
       listBox.appendChild(bar);
-      if (!data.tasks.length) { listBox.appendChild(h("p.muted", null, "還沒有任務。先在上面導入思路說明。")); return; }
+      if (!data.tasks.length) { listBox.appendChild(FX.empty("還沒有生成任務", "先在上面導入思路說明。")); return; }
       const cols = [
         { key: "sel", label: "", sortable: false, fmt: (_, r) => h("input", { type: "checkbox", checked: sel.has(r.code), onclick: (e) => e.stopPropagation(),
           onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); } }) },
         { key: "code", label: "代號" },
-        { key: "name", label: "名稱", fmt: (v) => v || "—" },
-        { key: "symbol", label: "品種" },
+        { key: "name", label: "名稱", fmt: (v) => h("span", { title: v || "" }, v || "—") },
+        { key: "symbol", label: "品種", optional: true },
         { key: "state_label", label: "狀態", fmt: (_, r) => stateCell(r) },
-        { key: "last_step_seconds", label: "最近一步耗時", num: true, fmt: (v, r) => v === null || v === undefined ? "—" : `${r.last_step_label} ${secs(v)}` },
+        { key: "last_step_seconds", label: "最近一步耗時", num: true, optional: true, fmt: (v, r) => v === null || v === undefined ? "—" : `${r.last_step_label} ${secs(v)}` },
         { key: "updated", label: "更新時間", get: (r) => FX.toSec(r.updated), fmt: (v) => FX.fmtTime(v) },
       ];
-      listBox.appendChild(FX.sortableTable(cols, data.tasks, { sortKey: "updated", asc: false, onRow: (r) => FX.go("#/gen/" + encodeURIComponent(r.code)) }));
+      listBox.appendChild(FX.sortableTable(cols, data.tasks, { sortKey: "updated", asc: false, tableClass: "gen-table", onRow: (r) => FX.go("#/gen/" + encodeURIComponent(r.code)) }));
       if (timer) clearTimeout(timer);
       const busy = data.tasks.some((t) => t.state === "running" || t.state === "queued");
       timer = setTimeout(refresh, busy ? 3000 : 15000);
@@ -203,10 +211,11 @@
 
   // ── 詳情 ────────────────────────────────────────────
   FX.views.gen = function (main, code) {
+    FX.setTitle(code, "策略生成");
     let timer = null;
-    const box = h("div", null, h("p.muted", null, "讀取中…"));
+    const box = h("div", null, FX.loading());
     const msg = h("div");
-    main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/gen" }, "返回列表"))), msg, box);
+    main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/gen" }, "返回列表"))), msg, box);
     function post(path, body, okText) {
       FX.clear(msg);
       return FX.post(path, body).then((r) => {
@@ -217,7 +226,7 @@
       }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
     }
     function load() {
-      FX.get("/api/gen/" + encodeURIComponent(code)).then(render).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message)));
+      FX.get("/api/gen/" + encodeURIComponent(code)).then(render).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message, load)));
     }
     function render(d) {
       FX.clear(box);

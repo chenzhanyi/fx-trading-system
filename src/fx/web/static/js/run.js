@@ -26,12 +26,16 @@
   }
 
   FX.views.run = function (main, runId, q) {
+    FX.setTitle(runId, "回測");
+    C.path = FX.cssVar("--chart-path", C.path);
+    C.long = FX.cssVar("--long", C.long);
+    C.short = FX.cssVar("--short", C.short);
     const st = {
       detail: null, trades: [], rejects: [], orders: [], selOrder: null, meta: null, digits: 5, tf: null, price: "bid",
       sel: null, view: [], byId: new Map(), tab: "review",
     };
     const cleanups = [];
-    const head = h("div.page-head", null, h("h2", null, "讀取中…"));
+    const head = h("div.page-head", null, FX.loading());
     main.appendChild(head);
     const body = h("div");
     main.appendChild(body);
@@ -63,7 +67,8 @@
           h("h2", null, `${d.strategy.title || p.strategy} · ${p.symbol} · ${p.timeframe}`),
           h("div.sub", null, FX.rangeText(p.start, p.end), " ", FX.segBadge(d.segment, d.holdout), " ",
             h("span.muted", null, FX.paramText(d.strategy.params, d.strategy.param_labels)))),
-        h("div.toolbar", null, h("a.btn", { href: "#/" }, "返回列表")));
+        h("div.toolbar", null, h("a.btn", { href: "#/runs" }, "返回列表")));
+      FX.setTitle(`${d.strategy.title || p.strategy} · ${p.symbol} ${p.timeframe}`, "回測");
       if (d.holdout) body.appendChild(h("div.warn", null, "這是一次保留段回測。保留段只在最後驗收時使用一次；開發和調參期間請不要根據它的結果做任何調整。"));
       const tabs = h("div.tabs");
       for (const [k, label] of [["review", "K 線複盤"], ["stats", "統計"], ["rerun", "改參數重跑"]]) {
