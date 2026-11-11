@@ -48,6 +48,11 @@ def _fmt_p(x, digits) -> str:
     return "—" if x is None else f"{float(x):.{digits}f}"
 
 
+def _fmt_x(x) -> str:
+    """成交記錄裡的價格：止損止盈可能不是整數個最小單位，給到 8 位小數、去掉尾零，不四捨五入成報價精度。"""
+    return "—" if x is None else (f"{float(x):.8f}".rstrip("0").rstrip("."))
+
+
 def _bars_table(df: pd.DataFrame, digits: int) -> list[str]:
     hd = ["開盤時刻(UTC)", "收盤時刻(UTC)", "買開", "買高", "買低", "買收", "賣開", "賣高", "賣低", "賣收",
           "中開", "中高", "中低", "中收"]
@@ -109,20 +114,20 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     for k, t in enumerate(chosen, 1):
         L += [f"## 第 {k} 筆（成交編號 {t['trade_id']}，{'做多' if t['direction'] == 'long' else '做空'}）", ""]
         mods = "；".join(f"{_fmt_t(m['time'])} {'止損' if m['field'] == 'stop' else '止盈'} "
-                        f"{_fmt_p(m['old'], digits)} → {_fmt_p(m['new'], digits)}（信號 {_fmt_t(m['signal_time'])}）"
+                        f"{_fmt_x(m['old'])} → {_fmt_x(m['new'])}（信號 {_fmt_t(m['signal_time'])}）"
                         for m in t["modifications"]) or "無"
         ind = "，".join(f"{a}={b:.{digits + 2}f}" if isinstance(b, float) else f"{a}={b}"
                        for a, b in t["indicators"].items()) or "無"
         L += ["| 欄位 | 值 |", "|---|---|",
               f"| 方向 | {'做多' if t['direction'] == 'long' else '做空'} |",
               f"| 入場信號時刻 | {_fmt_t(t['signal_time'])} |",
-              f"| 入場成交 | {_fmt_t(t['entry_time'])} @ {_fmt_p(t['entry_price'], digits)} |",
+              f"| 入場成交 | {_fmt_t(t['entry_time'])} @ {_fmt_x(t['entry_price'])} |",
               f"| 手數 | {t['lots']} |",
-              f"| 初始止損 / 止盈 | {_fmt_p(t['initial_stop'], digits)} / {_fmt_p(t['initial_target'], digits)} |",
+              f"| 初始止損 / 止盈 | {_fmt_x(t['initial_stop'])} / {_fmt_x(t['initial_target'])} |",
               f"| 中途改單 | {mods} |",
-              f"| 出場時的止損 / 止盈 | {_fmt_p(t['stop'], digits)} / {_fmt_p(t['target'], digits)} |",
+              f"| 出場時的止損 / 止盈 | {_fmt_x(t['stop'])} / {_fmt_x(t['target'])} |",
               f"| 出場信號時刻 | {_fmt_t(t['exit_signal_time'])} |",
-              f"| 出場成交 | {_fmt_t(t['exit_time'])} @ {_fmt_p(t['exit_price'], digits)} |",
+              f"| 出場成交 | {_fmt_t(t['exit_time'])} @ {_fmt_x(t['exit_price'])} |",
               f"| 出場原因 | {REASON_TEXT.get(t['exit_reason'], t['exit_reason'])}"
               f"{('（' + t['exit_note'] + '）') if t['exit_note'] else ''} |",
               f"| 入場時的指標快照（策略記錄） | {ind} |", ""]
