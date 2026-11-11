@@ -6,13 +6,75 @@
  "auto_freeze": false,
  "source_file": "（粘貼的文本）",
  "created": "2026-11-11T14:22:01+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "awaiting_ruling",
+ "state_note": "未決問題 4 個，其中必答 1 個",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-11T14:22:14+00:00",
+   "finished": "2026-11-11T14:31:15+00:00",
+   "seconds": 541.0,
+   "outcome": "ok",
+   "message": "未決問題 4 個，其中必答 1 個",
+   "log": "01-sheet-20261111-142214",
+   "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 63977,
+    "cache_read_input_tokens": 293213,
+    "output_tokens": 22058,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 63977
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+   },
+   "cost_usd": 1.09796275,
+   "num_turns": 13,
+   "claude_seconds": 541.3,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [
+   "Q1",
+   "Q2",
+   "Q3",
+   "Q4"
+  ],
+  "question_levels": {
+   "必答": [
+    "Q1"
+   ],
+   "可照現狀": [
+    "Q2",
+    "Q3",
+    "Q4"
+   ],
+   "引擎缺口": []
+  },
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
- "updated": "2026-11-11T14:22:01+00:00"
+ "updated": "2026-11-11T14:31:15+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
