@@ -36,6 +36,7 @@ def _fingerprint(data: bytes) -> str:
 TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
+CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies"}
 
 
 def render_index(token: str = "") -> bytes:
@@ -51,13 +52,17 @@ def render_index(token: str = "") -> bytes:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None):
+    def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None):
         self.app = app
         self.jobs = jobs
         self.gen = gen
-        # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作必須帶上（防跨站請求觸發本機代理運行）
+        self.console = console
+        # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
+        # （防跨站請求觸發本機代理運行或耗時計算）
         self.token = token or secrets.token_urlsafe(32)
         super().__init__((HOST, port), Handler)
+        if console is not None:
+            console.address = f"http://{HOST}:{self.server_address[1]}/"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -133,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
             status, obj = self._api(method, path, q)
             self._json(status, obj)
         except ApiError as e:
+            if method == "POST":                  # 請求體可能沒讀：不再在這條連接上讀下一個請求
+                self.close_connection = True
             self._json(e.status, {"error": e.message})
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -155,6 +162,46 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             raise ApiError(400, "請求內容不是有效的 JSON") from None
 
+    def _check_token(self):
+        tok = self.headers.get(TOKEN_HEADER) or ""
+        if not hmac.compare_digest(tok.encode(), self.server.token.encode()):
+            raise ApiError(403, "頁面已過期或請求不是從本頁面發出的，請刷新頁面後再試")
+
+    def _console(self, method: str, path: str):
+        """後台控制台：全部只讀，只有「重新計算數據質量統計」是 POST（要令牌、只讀數據、結果寫不入庫的緩存）。"""
+        con = self.server.console
+        if con is None:
+            raise ApiError(404, "沒有這個接口")
+        if method == "POST":
+            if path != "/api/data/quality":
+                raise ApiError(405, "不支持的請求")
+            self._check_token()
+            body = self._read_json(4096)
+            if not isinstance(body, dict):
+                raise ApiError(400, "請求格式不對")
+            return con.quality_trigger()
+        if path == "/api/status":
+            return con.status()
+        if path == "/api/overview":
+            return con.overview()
+        if path == "/api/data":
+            return con.data()
+        if path == "/api/data/quality":
+            return con.quality_status()
+        if path == "/api/system":
+            return con.system()
+        if path == "/api/strategies":
+            return con.strategies()
+        m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE, path)
+        if m:
+            return con.strategy_detail(m.group(1))
+        m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE + r"/samples/([^/]{1,200})", path)
+        if m:
+            return con.sample_report(m.group(1), m.group(2))
+        if path.startswith("/api/strategies/"):
+            raise ApiError(400, "策略代號格式不對")
+        raise ApiError(404, "沒有這個接口")
+
     def _gen(self, method: str, path: str):
         from ..genflow.flow import FlowError
         gen = self.server.gen
@@ -168,9 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                 if m:
                     return 200, gen.detail(m.group(1))
                 raise ApiError(404, "沒有這個接口")
-            tok = self.headers.get(TOKEN_HEADER) or ""
-            if not hmac.compare_digest(tok.encode(), self.server.token.encode()):
-                raise ApiError(403, "頁面已過期或請求不是從本頁面發出的，請刷新頁面後再試")
+            self._check_token()
             cfg = gen.cfg
             limit = int(cfg.upload_max_kb) * 1024 * int(cfg.upload_max_files) * 2 + 65_536 if path == "/api/gen/import" else 262_144
             body = self._read_json(limit)
@@ -203,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
         app, jobs = self.server.app, self.server.jobs
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)
+        if path in CONSOLE_PATHS or path.startswith("/api/strategies/"):
+            return self._console(method, path)
         if method == "GET":
             if path == "/api/meta":
                 return api.meta(app)
@@ -263,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, env=None, strategies_dir=None, gen=None,
-                token: str | None = None) -> Server:
+                token: str | None = None, console_opts: dict | None = None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -279,7 +326,9 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
         from ..genflow.flow import Flow
         from ..strategies import BUILTIN
         gen = Flow(app.strategies_dir, symbols=app.symbols, data_dir=app.data_dir, reserved=set(BUILTIN))
-    return Server(port, app, jobs, gen=gen, token=token)
+    from .console import Console
+    console = Console(app, gen=gen, **(console_opts or {}))
+    return Server(port, app, jobs, gen=gen, token=token, console=console)
 
 
 def serve(port: int = DEFAULT_PORT) -> None:

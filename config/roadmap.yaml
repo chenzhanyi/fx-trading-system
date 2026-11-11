@@ -1,0 +1,44 @@
+# 開發階段進度（規劃文檔第 13 節）。分析平台「總覽」頁讀這個文件；由維護者在階段狀態變化時手動更新。
+# 每項：stage（1–9，按順序）、name、status（done 已完成 / in_progress 進行中 / not_started 未開始）、
+# note（一句說明，給用戶看）、可選 date（狀態變化的日期，YYYY-MM-DD）。
+stages:
+  - stage: 1
+    name: 數據層
+    status: done
+    date: "2026-11-10"
+    note: 歐元、黃金 2015 年至今的 M1 已導入並合成五個週期；質量報告已出。節假日尚未從缺口統計裡排除。
+  - stage: 2
+    name: 回測引擎
+    status: done
+    date: "2026-11-10"
+    note: 截斷測試通過，均線示例在調參段跑通；之後補齊了分批平倉、掛單入場等能力。
+  - stage: 3
+    name: 只讀 EA
+    status: not_started
+    note: MT4 端推送 M1 和點差；券商時區、通訊方式仍待定。
+  - stage: 4
+    name: 分析平台
+    status: done
+    date: "2026-11-10"
+    note: K 線逐筆複盤、統計、改參數重跑、對比；後來加了篩選、策略生成頁和這個控制台。
+  - stage: 5
+    name: 策略生成流程
+    status: in_progress
+    date: "2026-11-11"
+    note: 工具與批量篩選已驗收，CZ1 已凍結；批量生成頁待你用真實思路驗收全流程。
+  - stage: 6
+    name: 影子並行
+    status: not_started
+    note: 多管道獨立賬本，回測與影子對照；要先有只讀 EA。
+  - stage: 7
+    name: 接入黃金
+    status: not_started
+    note: 驗證「加一條管道」不需改代碼；黃金數據已有，還沒跑過回測。
+  - stage: 8
+    name: 選擇器研究
+    status: not_started
+    note: 用歷史模擬對照三個基準。
+  - stage: 9
+    name: 下單版 EA 與真倉
+    status: not_started
+    note: 先模擬賬戶，再小倉位。

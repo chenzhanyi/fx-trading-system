@@ -1,0 +1,475 @@
+"""後台控制台接口：總覽、數據、質量統計、策略庫、系統、開發階段文件，以及前端渲染的安全性。
+
+全部用臨時目錄裡的合成數據與合成策略，不讀真實 data/、runs/，不寫真實使用記錄。
+"""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import re
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from conftest import random_walk_m1
+from fx.data import config, derived, store
+from fx.stratgen.sheet import file_sha256, sheet_sha256
+from fx.web import console as con
+from fx.web.api import ApiError, App
+from fx.web.server import STATIC_DIR, make_server
+
+from screen_util import make_strategy
+
+SEGS = {"tune": ["2015-01-01", "2023-12-20"], "validate": ["2023-12-20", "2024-01-01"], "holdout": ["2024-01-01", None]}
+TOKEN = "T0KEN-console"
+
+
+class FakeGen:
+    """只給 list() 的假隊列：不碰任何策略目錄。"""
+
+    class cfg:
+        model, effort, max_parallel, timeout_minutes = "opus", "medium", 2, 45
+        upload_max_kb, upload_max_files = 200, 20
+
+    def __init__(self, tasks=(), paused=False):
+        self.tasks, self.paused = list(tasks), paused
+
+    def list(self):
+        return {"tasks": self.tasks, "queue": {"paused": self.paused, "reason": "額度用盡" if self.paused else "",
+                                               "max_parallel": 2, "queued": [], "running": {}}}
+
+
+def _task(code, state, label, questions=0, required=0, updated="2026-11-11T10:00:00+00:00"):
+    return {"code": code, "name": code, "symbol": "EURUSD", "state": state, "state_label": label, "updated": updated,
+            "questions": questions, "required": required}
+
+
+def _screen_record(d: Path, *, passed: bool, stopped_at=None, version=1):
+    gates = {"1": {"id": 1, "name": "筆數", "status": "pass"},
+             "2": {"id": 2, "name": "基準為正", "status": "pass" if passed else "fail"},
+             "3": {"id": 3, "status": "pass" if passed else "unchecked"},
+             "4": {"id": 4, "status": "pass" if passed else "unchecked"},
+             "5": {"id": 5, "name": "驗證段", "status": "pass" if passed else "unchecked", "n_trades": 99,
+                   "expectancy_pips": 1.0}}
+    rec = {"code": d.name, "version": version, "sheet_sha256": sheet_sha256(d / "規則單.md"),
+           "code_sha256": file_sha256(d / "strategy.py"), "passed": passed, "stopped_at": stopped_at,
+           "screened_at": "2026-11-11T09:00:00+00:00", "gates": gates}
+    (d / "篩選記錄.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    root = tmp_path_factory.mktemp("console")
+    data_dir = root / "data"
+    store.merge_write(data_dir, "EURUSD", random_walk_m1(start="2023-12-11", days=28, seed=5))
+    derived.build(data_dir, "EURUSD", log=lambda *a: None)
+    sroot = root / "strategies"
+    sroot.mkdir()
+    # 只有規則單
+    d = make_strategy(sroot, "only_sheet", frozen=False)
+    (d / "strategy.py").unlink()
+    # 有實現未凍結
+    make_strategy(sroot, "draft", frozen=False)
+    # 已凍結未篩選
+    make_strategy(sroot, "fresh")
+    # 被門 2 淘汰
+    _screen_record(make_strategy(sroot, "loser"), passed=False, stopped_at=2)
+    # 篩選通過
+    _screen_record(make_strategy(sroot, "winner"), passed=True)
+    # 與凍結版本不一致（凍結後改了 strategy.py）
+    d = make_strategy(sroot, "changed")
+    _screen_record(d, passed=False, stopped_at=2)
+    with open(d / "strategy.py", "a", encoding="utf-8") as f:
+        f.write("# 凍結後改過\n")
+    # 加載失敗
+    d = make_strategy(sroot, "broken", frozen=False)
+    (d / "strategy.py").write_text("def oops(:\n", encoding="utf-8")
+    # 生成流程中的（等裁定）
+    d = make_strategy(sroot, "genning", frozen=False)
+    (d / "strategy.py").unlink()
+    (d / "流程狀態.json").write_text(json.dumps({"code": "genning", "state": "awaiting_ruling",
+                                                 "updated": "2026-11-11T11:00:00+00:00"}), encoding="utf-8")
+    # 抽查報告（內容是不可信文本）
+    (sroot / "fresh" / "抽查").mkdir()
+    (sroot / "fresh" / "抽查" / "抽查-v1-20261111-000000.md").write_text("# 抽查\n<script>alert(1)</script>\n", encoding="utf-8")
+    (sroot / "secret.md").write_text("不該被讀到", encoding="utf-8")
+
+    logs = root / "logs"
+    logs.mkdir()
+    (logs / "holdout.log").write_text("# 保留段使用記錄\n2026-01-01T00:00:00+00:00\tma_cross\tEURUSD\tM15\t2024-01-01\t2024-02-01\n",
+                                      encoding="utf-8")
+    (logs / "validation.log").write_text("# 驗證段使用記錄\n", encoding="utf-8")
+    tpl = root / "模板.md"
+    tpl.write_text("# 模板\n\n## 引擎統一行為\n\n1. 第一條\n2. **第二條**\n\n---\n\n## 基本信息\n不要這段\n", encoding="utf-8")
+    road = root / "roadmap.yaml"
+    shutil.copy(config.ROOT / "config" / "roadmap.yaml", road)
+    app = App(runs_dir=root / "runs", data_dir=data_dir, segments=SEGS, symbols={"EURUSD": config.symbol("EURUSD")},
+              registry={}, load_errors={"broken": "broken：strategy.py 第 1 行語法錯誤：invalid syntax"},
+              strategies_dir=sroot)
+    gen = FakeGen([_task("genning", "awaiting_ruling", "等裁定（3 題，其中必答 1）", 3, 1),
+                   _task("other", "running", "寫實現中"), _task("bad", "impl_failed", "實現未通過"),
+                   _task("ok", "freezable", "可凍結")], paused=True)
+    c = con.Console(app, gen=gen, roadmap_path=road, holdout_log=logs / "holdout.log",
+                    validation_log=logs / "validation.log", template_path=tpl, cache_dir=root / "cache",
+                    settings={"quality": {"gap_minutes": 30}, "gen": {"claude_bin": "definitely-not-a-real-claude-bin"},
+                              "oanda": {"base_url": "https://x", "api_key": "abc123"}},
+                    git_root=root)
+    return {"root": root, "data": data_dir, "sroot": sroot, "app": app, "c": c, "road": road, "gen": gen}
+
+
+# ── 開發階段文件 ─────────────────────────────────────────
+def test_real_roadmap_file_is_valid():
+    obj = yaml.safe_load((config.ROOT / "config" / "roadmap.yaml").read_text(encoding="utf-8"))
+    assert con.validate_roadmap(obj) == []
+    out = con.load_roadmap(config.ROOT / "config" / "roadmap.yaml")
+    assert [s["stage"] for s in out["stages"]] == list(range(1, 10)) and out["errors"] == []
+    assert {s["status"] for s in out["stages"]} <= set(con.ROADMAP_STATUS)
+
+
+@pytest.mark.parametrize("mutate, needle", [
+    (lambda o: o["stages"][2].update(status="half"), "status"),
+    (lambda o: o["stages"].pop(), "9 個階段"),
+    (lambda o: o["stages"][0].update(stage=2), "按順序"),
+    (lambda o: o["stages"][1].pop("name"), "name"),
+    (lambda o: o["stages"][1].update(note=""), "note"),
+    (lambda o: o["stages"][1].update(date="11/10"), "date"),
+    (lambda o: o["stages"][1].update(owner="x"), "不認識"),
+])
+def test_roadmap_validation_catches(mutate, needle):
+    obj = yaml.safe_load((config.ROOT / "config" / "roadmap.yaml").read_text(encoding="utf-8"))
+    mutate(obj)
+    errs = con.validate_roadmap(obj)
+    assert errs and any(needle in e for e in errs)
+
+
+def test_roadmap_missing_or_broken(tmp_path):
+    assert con.load_roadmap(tmp_path / "nope.yaml")["errors"]
+    (tmp_path / "bad.yaml").write_text("stages: [1, 2", encoding="utf-8")
+    assert con.load_roadmap(tmp_path / "bad.yaml")["errors"]
+    assert con.validate_roadmap({"x": 1}) == ["頂層要有 stages 列表"]
+
+
+# ── 使用記錄 ─────────────────────────────────────────────
+def test_usage_logs(site, tmp_path):
+    h = con.read_usage_log(site["root"] / "logs" / "holdout.log", con.HOLDOUT_COLS)
+    assert h["count"] == 1 and h["last"]["strategy"] == "ma_cross" and h["last"]["end"] == "2024-02-01"
+    v = con.read_usage_log(site["root"] / "logs" / "validation.log", con.VALIDATION_COLS)
+    assert v["exists"] and v["count"] == 0 and v["last"] is None
+    m = con.read_usage_log(tmp_path / "none.log", con.HOLDOUT_COLS)
+    assert m == {"file": "none.log", "exists": False, "count": 0, "rows": [], "last": None}
+
+
+def test_console_never_writes_real_usage_logs(site):
+    """控制台只讀使用記錄：跑一遍所有接口後，真的使用記錄一個字節都沒變。"""
+    real = [config.ROOT / "holdout_usage.log", config.ROOT / "validation_usage.log"]
+    before = [p.read_bytes() if p.exists() else None for p in real]
+    c = site["c"]
+    for fn in (c.overview, c.data, c.strategies, c.system, c.status, c.quality_status):
+        fn()
+    assert [p.read_bytes() if p.exists() else None for p in real] == before
+
+
+# ── 數據 ─────────────────────────────────────────────────
+def test_data_inventory(site):
+    st, d = site["c"].data()
+    assert st == 200 and d["segments"]["holdout"] == ["2024-01-01", None]
+    m1 = d["inventory"]["EURUSD"]["M1"]
+    df = store.read_m1(site["data"], "EURUSD")
+    assert m1["rows"] == len(df) and m1["years"] == [2023, 2024] and m1["files"] == 2
+    assert pd.Timestamp(m1["first"]) == df["time"].min() and pd.Timestamp(m1["last"]) == df["time"].max()
+    assert sum(m1["segments"].values()) == len(df)
+    assert m1["segments"]["holdout"] == int((df["time"] >= pd.Timestamp("2024-01-01", tz="UTC")).sum())
+    assert m1["sources"] == {"archive": len(df)}
+    h1 = d["inventory"]["EURUSD"]["H1"]
+    assert h1["rows"] > 0 and h1["years"] == [2023, 2024]
+    assert all("python -m fx" in x["cmd"] for x in d["commands"])
+
+
+def test_quality_job_reads_only_and_caches(site):
+    c = site["c"]
+    files = sorted(site["data"].rglob("*.parquet"))
+    digest = {f: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+    st, q = c.quality_status()
+    assert q["state"] == "idle" and q["result"] is None and q["computed_at"] is None
+    st, q = c.quality_trigger()
+    assert st == 202 and q["state"] == "running"
+    c.quality.wait(60)
+    st, q = c.quality_status()
+    assert q["state"] == "idle" and q["error"] is None and q["computed_at"] and not q["stale"]
+    r = q["result"]["symbols"]["EURUSD"]
+    assert set(r["years"]) == {"2023", "2024"} and {"tune", "validate", "holdout"} <= set(r["segments"])
+    seg = r["segments"]
+    df = store.read_m1(site["data"], "EURUSD")
+    assert sum(s["rows"] for s in seg.values()) == len(df)
+    assert seg["holdout"]["spread_median_pips"] > 0 and "gaps" in seg["holdout"] and seg["holdout"]["anomalies"] == 0
+    assert (site["root"] / "cache" / "data_quality.json").is_file()
+    assert {f: hashlib.sha256(f.read_bytes()).hexdigest() for f in files} == digest       # 數據沒被改
+    # 文件變了 ⟹ 標成舊的
+    f = store.m1_dir(site["data"], "EURUSD") / "2024.parquet"
+    import os
+    s0 = f.stat()
+    os.utime(f, (s0.st_atime, s0.st_mtime + 100))
+    assert c.quality_status()[1]["stale"] is True
+    os.utime(f, (s0.st_atime, s0.st_mtime))
+
+
+# ── 策略庫 ───────────────────────────────────────────────
+def test_strategy_lifecycle(site):
+    st, d = site["c"].strategies()
+    rows = {r["code"]: r for r in d["strategies"]}
+    want = {"only_sheet": "sheet_only", "draft": "unfrozen", "fresh": "frozen", "loser": "eliminated",
+            "winner": "passed", "changed": "mismatch", "broken": "load_error", "genning": "sheet_only"}
+    assert {k: rows[k]["lifecycle"] for k in want} == want
+    assert rows["loser"]["lifecycle_label"] == "停在門 2"
+    assert rows["broken"]["load_error"].startswith("broken")
+    assert rows["changed"]["freeze"]["status"] == "mismatch" and rows["changed"]["screen"]["state"] == "stale"
+    assert rows["genning"]["gen"]["state"] == "awaiting_ruling"
+    assert rows["only_sheet"]["has_code"] is False and rows["only_sheet"]["lint"] is not None
+    assert isinstance(rows["draft"]["lint"]["n_errors"], int) and rows["draft"]["name"].startswith("測試優勢策略")
+    assert rows["broken"]["lint"]["ok"] is False
+    counts = {x["key"]: x["n"] for x in d["lifecycle"]}
+    assert counts["sheet_only"] == 2 and counts["mismatch"] == 1 and counts["load_error"] == 1
+    assert sum(counts.values()) == len(rows)
+    json.dumps(d, allow_nan=False)
+
+
+def test_strategy_detail(site):
+    st, d = site["c"].strategy_detail("fresh")
+    assert st == 200 and d["sheet"].startswith("# 測試優勢策略") and d["params"]
+    assert {p["name"] for p in d["params"]} >= {"entry_hour", "stop_pips"}
+    assert d["freeze_history"][0]["version"] == 1
+    assert d["samples"] == [{"name": "抽查-v1-20261111-000000.md", "size": d["samples"][0]["size"], "mtime": d["samples"][0]["mtime"]}]
+    assert any("strategy verify fresh" in x["cmd"] for x in d["commands"])
+    _, w = site["c"].strategy_detail("winner")
+    g5 = next(g for g in w["screen_record"]["gates"] if g["id"] == 5)
+    assert set(g5) == {"id", "name", "status"}                         # 不帶驗證段的數字
+    _, lo = site["c"].strategy_detail("loser")
+    assert [g["status"] for g in lo["screen_record"]["gates"]] == ["pass", "fail", "unchecked", "unchecked", "unchecked"]
+    st, r = site["c"].sample_report("fresh", "抽查-v1-20261111-000000.md")
+    assert "<script>" in r["text"]                                      # 原樣給文本，前端只當文本渲染
+
+
+@pytest.mark.parametrize("code", ["../strategies", "ABC", "", "a" * 60, "x/y", "nonexist", None])
+def test_strategy_detail_bad_codes(site, code):
+    with pytest.raises(ApiError) as e:
+        site["c"].strategy_detail(code)
+    assert e.value.status in (400, 404)
+
+
+@pytest.mark.parametrize("name", ["../規則單.md", "../../secret.md", ".hidden.md", "a/b.md", "抽查.txt", "..", "x" * 200 + ".md",
+                                  "nope.md"])
+def test_sample_report_traversal(site, name):
+    with pytest.raises(ApiError) as e:
+        site["c"].sample_report("fresh", name)
+    assert e.value.status in (400, 404)
+
+
+# ── 總覽 ─────────────────────────────────────────────────
+def test_overview(site):
+    st, o = site["c"].overview()
+    assert st == 200
+    assert [s["stage"] for s in o["roadmap"]["stages"]] == list(range(1, 10))
+    assert o["data"]["EURUSD"]["rows"] > 0 and o["data"]["EURUSD"]["last_age_seconds"] > 0
+    assert o["strategies"]["total"] == 8
+    g = o["gen"]
+    assert (g["running"], g["awaiting"], g["awaiting_questions"], g["awaiting_required"], g["failed"], g["paused"]) == (1, 1, 3, 1, 1, True)
+    texts = [a["text"] for a in o["attention"]]
+    assert texts[0] == "生成隊列已暫停" and o["attention"][0]["level"] == "fault"
+    assert "1 個策略等你裁定" in texts and "1 個策略可以凍結" in texts
+    assert "策略 changed 與凍結版本不一致" in texts and "策略 broken 加載失敗" in texts
+    assert "保留段已動用 1 次" in texts
+    levels = [a["level"] for a in o["attention"]]
+    assert levels == sorted(levels, key=["fault", "warn", "info"].index)
+    assert o["usage"]["holdout"]["count"] == 1 and o["usage"]["validation"]["count"] == 0
+    assert o["recent"]["gen"][0]["code"] == "genning"
+    assert o["recent"]["screens"] and all(x["screened_at"] for x in o["recent"]["screens"])
+    json.dumps(o, allow_nan=False)
+
+
+def test_overview_roadmap_error_is_attention(site, tmp_path):
+    bad = tmp_path / "r.yaml"
+    bad.write_text("stages: []\n", encoding="utf-8")
+    c = con.Console(site["app"], gen=None, roadmap_path=bad, holdout_log=tmp_path / "h", validation_log=tmp_path / "v",
+                    template_path=tmp_path / "t", cache_dir=tmp_path / "c", settings={}, git_root=tmp_path)
+    _, o = c.overview()
+    assert any(a["text"] == "開發階段文件格式不對" for a in o["attention"]) and o["gen"] == {"enabled": False}
+
+
+# ── 系統 ─────────────────────────────────────────────────
+def test_system(site):
+    st, s = site["c"].system()
+    assert st == 200
+    assert s["settings"]["oanda"]["api_key"] == "（已隱去）" and s["settings"]["oanda"]["base_url"] == "https://x"
+    assert s["service"]["claude"]["found"] is False
+    assert s["engine_rules"].startswith("1. 第一條") and "基本信息" not in s["engine_rules"]
+    assert s["usage"]["holdout"]["count"] == 1
+    assert s["git"] == {"available": False}                      # 臨時目錄不是 git 倉庫
+    assert s["gen_effective"]["max_parallel"] == 2
+
+
+def test_git_info_reads_local_repo(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    g = ["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(g + ["init", "-q"], check=True)
+    (r / "a.txt").write_text("1")
+    subprocess.run(g + ["add", "a.txt"], check=True)
+    subprocess.run(g + ["commit", "-q", "-m", "第一次"], check=True)
+    (r / "a.txt").write_text("2")
+    (r / "新 文件.txt").write_text("x")
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path, segments=SEGS, symbols={}, registry={}, strategies_dir=tmp_path)
+    c = con.Console(app, roadmap_path=tmp_path / "r", holdout_log=tmp_path / "h", validation_log=tmp_path / "v",
+                    template_path=tmp_path / "t", cache_dir=tmp_path / "c", settings={}, git_root=r)
+    gi = c.git_info()
+    assert gi["available"] and gi["subject"] == "第一次" and gi["dirty"] and gi["n_changed"] == 2
+    assert {x["path"] for x in gi["changed"]} == {"a.txt", "新 文件.txt"}
+    assert gi["upstream"] is None and gi["ahead"] is None
+
+
+def test_redact():
+    out = con.redact({"a": {"api_key": "x", "token": "y", "keys": [1], "password": None, "name": "z"}, "b": [{"secret": "s"}]})
+    assert out == {"a": {"api_key": "（已隱去）", "token": "（已隱去）", "keys": [1], "password": None, "name": "z"},
+                   "b": [{"secret": "（已隱去）"}]}
+
+
+# ── HTTP ─────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def srv(site):
+    root = site["root"]
+    s = make_server(0, runs_dir=root / "runs", data_dir=site["data"], segments=SEGS, symbols=site["app"].symbols,
+                    registry={}, strategies_dir=site["sroot"], gen=site["gen"], token=TOKEN,
+                    console_opts={"roadmap_path": site["road"], "holdout_log": root / "logs" / "holdout.log",
+                                  "validation_log": root / "logs" / "validation.log", "template_path": root / "模板.md",
+                                  "cache_dir": root / "cache_http", "settings": {}, "git_root": root})
+    th = threading.Thread(target=s.serve_forever, daemon=True)
+    th.start()
+    yield s
+    s.shutdown()
+    s.jobs.shutdown()
+    s.server_close()
+
+
+def _req(srv, method, path, body=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    h = {"Host": f"127.0.0.1:{srv.server_address[1]}", **(headers or {})}
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, data
+
+
+@pytest.mark.parametrize("path", ["/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system",
+                                  "/api/strategies", "/api/strategies/fresh",
+                                  "/api/strategies/fresh/samples/%E6%8A%BD%E6%9F%A5-v1-20261111-000000.md"])
+def test_http_console_routes(srv, path):
+    st, b = _req(srv, "GET", path)
+    assert st == 200, b
+    json.loads(b)
+
+
+@pytest.mark.parametrize("path", ["/api/strategies/..%2F..%2Fetc", "/api/strategies/../config", "/api/strategies/Fresh",
+                                  "/api/strategies/fresh/samples/..%2F%E8%A6%8F%E5%89%87%E5%96%AE.md",
+                                  "/api/strategies/fresh/samples/..", "/api/strategies/fresh/samples/%2E%2E%2Fstrategy.py",
+                                  "/api/strategies/fresh/samples/x/y.md", "/api/strategies/fresh/../../secret.md"])
+def test_http_console_traversal(srv, path):
+    st, b = _req(srv, "GET", path)
+    assert st in (400, 404)
+    assert "不該被讀到".encode() not in b and b"DEFAULTS" not in b and b"import" not in b
+
+
+def test_http_quality_trigger_needs_token(srv):
+    j = {"Content-Type": "application/json"}
+    st, _ = _req(srv, "POST", "/api/data/quality", b"{}", j)
+    assert st == 403
+    st, _ = _req(srv, "POST", "/api/data/quality", b"{}", {**j, "X-FX-Token": "wrong"})
+    assert st == 403
+    st, _ = _req(srv, "POST", "/api/data/quality", b"{}", {"Content-Type": "text/plain", "X-FX-Token": TOKEN})
+    assert st == 415
+    st, _ = _req(srv, "POST", "/api/data/quality", b"{}", {**j, "X-FX-Token": TOKEN, "Host": "evil.example"})
+    assert st == 403
+    st, b = _req(srv, "POST", "/api/data/quality", b"{}", {**j, "X-FX-Token": TOKEN})
+    assert st == 202 and json.loads(b)["state"] in ("running", "idle")
+    srv.console.quality.wait(60)
+    st, b = _req(srv, "GET", "/api/data/quality")
+    assert json.loads(b)["result"]["symbols"]["EURUSD"]["segments"]
+
+
+@pytest.mark.parametrize("path", ["/api/overview", "/api/strategies", "/api/system", "/api/strategies/fresh"])
+def test_http_console_read_only(srv, path):
+    st, _ = _req(srv, "POST", path, b"{}", {"Content-Type": "application/json", "X-FX-Token": TOKEN})
+    assert st == 405
+
+
+def test_http_console_host_guard(srv):
+    st, _ = _req(srv, "GET", "/api/overview", headers={"Host": "evil.example:8801"})
+    assert st == 403
+
+
+# ── 前端 ─────────────────────────────────────────────────
+JS_FILES = sorted((STATIC_DIR / "js").glob("*.js"))
+
+
+def test_frontend_never_injects_html():
+    """前端一律用文本節點：不用 innerHTML / outerHTML / insertAdjacentHTML / document.write / DOMParser。"""
+    pat = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment")
+    def code(ln):                                    # 去掉註釋
+        s = ln.strip()
+        return "" if s.startswith(("/*", "*")) else re.sub(r"//.*$", "", ln)
+    bad = [f"{f.name}:{i}" for f in JS_FILES for i, ln in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+           if pat.search(code(ln))]
+    assert bad == []
+
+
+NODE = shutil.which("node")
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+@pytest.mark.parametrize("f", JS_FILES, ids=lambda f: f.name)
+def test_js_syntax(f):
+    r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+DOM_SHIM = r"""
+const made = [];
+class Node_ { constructor() { this.childNodes = []; this.parentNode = null; } appendChild(c) { this.childNodes.push(c); c.parentNode = this; return c; }
+  append(...cs) { for (const c of cs) this.appendChild(typeof c === "string" ? document.createTextNode(c) : c); }
+  get firstChild() { return this.childNodes[0] || null; } removeChild(c) { this.childNodes = this.childNodes.filter((x) => x !== c); return c; } }
+class Text_ extends Node_ { constructor(t) { super(); this.nodeType = 3; this.data = t; } }
+class El_ extends Node_ { constructor(tag) { super(); this.nodeType = 1; this.tagName = tag; this.attrs = {}; this.style = {};
+  this.classList = { add: (c) => {}, toggle: () => {}, contains: () => false }; made.push(tag); }
+  setAttribute(k, v) { this.attrs[k] = v; } addEventListener() {}
+  set innerHTML(v) { throw new Error("innerHTML used"); } }
+globalThis.Node = Node_;
+globalThis.document = { createElement: (t) => new El_(t), createTextNode: (t) => new Text_(t), createElementNS: (ns, t) => new El_(t),
+  addEventListener() {}, documentElement: { dataset: {}, setAttribute() {} }, querySelector: () => null, querySelectorAll: () => [] };
+globalThis.window = globalThis; globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.location = { hash: "" }; globalThis.addEventListener = () => {};
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_md_renderer_keeps_html_as_text(tmp_path):
+    """不可信的 Markdown（規則單、抽查報告）經 FX.md 渲染後：HTML 標籤只出現在文本節點裡，不產生對應元素。"""
+    evil = "# 標題 <img src=x onerror=alert(1)>\n\n<script>alert(2)</script>\n\n| a | <b>b</b> |\n|---|---|\n| `<i>` | **<u>x</u>** |\n\n- <iframe src=//x>\n> <svg onload=1>\n\n```\n<style>*{}</style>\n```\n"
+    script = DOM_SHIM + "\n".join(f.read_text(encoding="utf-8") for f in (STATIC_DIR / "js" / "common.js", STATIC_DIR / "js" / "gen.js")) + f"""
+const root = FX.md({json.dumps(evil)});
+const texts = []; (function walk(n) {{ if (n.nodeType === 3) texts.push(n.data); for (const c of n.childNodes || []) walk(c); }})(root);
+console.log(JSON.stringify({{ made, text: texts.join("") }}));
+"""
+    p = tmp_path / "t.js"
+    p.write_text(script, encoding="utf-8")
+    r = subprocess.run([NODE, str(p)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not {"img", "script", "iframe", "svg", "style", "b", "i", "u"} & set(out["made"])
+    for frag in ("<img src=x onerror=alert(1)>", "<script>alert(2)</script>", "<iframe src=//x>", "<style>*{}</style>", "<u>x</u>"):
+        assert frag in out["text"]
