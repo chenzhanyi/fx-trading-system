@@ -325,11 +325,28 @@ def test_open_fill_same_bar_target_counts():
 
 
 def test_limit_open_fill_gap_through_stop_same_bar():
-    """limit 開盤已優於掛單價且開盤已越過止損：按掛單價入場、按開盤價止損（兩頭都保守）。"""
+    """limit 開盤同時越過掛單價和止損：按開盤價入場、隨即按開盤價止損，只虧點差加滑點。"""
     d = m1({8: (1.0965, 1.0970, 1.0960, 1.0965)})
-    t = one(run(d, {U("10:05"): order("limit", price=1.0990, stop=1.0970)}))
-    assert t["entry_price"] == A(1.0990) and t["exit_reason"] == "stop" and t["exit_price"] == A(1.0965)
-    assert t["exit_time"] == U("10:08")
+    r = run(d, {U("10:05"): order("limit", price=1.0990, stop=1.0970)}, sizing=Sizing("risk", risk_pct=1))
+    t = one(r)
+    assert t["entry_time"] == t["exit_time"] == U("10:08")
+    assert t["entry_price"] == A(1.0967) and t["entry_order"]["filled_at_open"] is True
+    assert t["exit_reason"] == "stop" and t["exit_price"] == A(1.0965) and t["pnl_pips"] == A(-2)
+    assert t["lots"] == 0.5                                   # 手數按掛單價與止損的 20 點距離算
+    t2 = one(run(d, {U("10:05"): order("limit", price=1.0990, stop=1.0970)}, cost=CostModel(slippage_pips=0.5)))
+    assert t2["entry_price"] == A(1.0967) and t2["exit_price"] == A(1.0965 - 0.00005) and t2["pnl_pips"] == A(-2.5)
+
+
+def test_short_limit_open_through_stop():
+    d = m1({8: (1.1035, 1.1040, 1.1030, 1.1035)})
+    t = one(run(d, {U("10:05"): order("limit", "short", price=1.1010, stop=1.1030)}))
+    assert t["entry_price"] == A(1.1035) and t["exit_price"] == A(1.1037) and t["exit_reason"] == "stop"
+
+
+def test_limit_open_better_but_not_through_stop_still_at_limit_price():
+    d = m1({8: (1.0980, 1.0985, 1.0975, 1.0980)})
+    t = one(run(d, {U("10:05"): order("limit", price=1.0990, stop=1.0950)}))
+    assert t["entry_price"] == A(1.0990) and t["exit_reason"] == "end_of_data"
 
 
 def test_expire_at_boundary():

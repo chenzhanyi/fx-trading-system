@@ -9,7 +9,8 @@
    成交記錄仍是一筆一行，各次部分平倉記在 partial_exits 裡，盈虧、成本按全部分批合計。
 6. 掛單（PlaceOrder）：在 time ≥ T 的第一根 M1 開盤生效，之後逐根 M1 判觸發：
    做多看賣價、做空看買價；stop 單觸及即按掛單價成交（開盤已越過按開盤價，另加滑點），
-   limit 單一律按掛單價成交（開盤已優於掛單價也按掛單價：保守），不加滑點。
+   limit 單按掛單價成交（開盤已優於掛單價也按掛單價：保守），不加滑點；
+   但開盤同時越過掛單價和止損時按開盤價入場，隨即按「開盤已越過止損」以開盤價止損。
    在一根 M1 中途成交的，同一根只查止損（碰到就按止損價平），不查止盈；從下一根起照第 3 條。
    在 M1 開盤成交的（stop 跳空、limit 開盤已優於掛單價），這一根起照第 3 條。
 兩個判定時刻之間的 M1 用 numpy 批量掃描；策略始終只經閘口取數據。
@@ -391,6 +392,7 @@ class _Engine:
         d = 1 if oi.direction == "long" else -1
         px = float(oi.price)
         bar_time = _ts(self.t[k])
+        through_stop = False
         if oi.kind == "stop":
             op = float(self.ao[k] if d > 0 else self.bo[k])
             at_open = (op - px) * d >= 0                # 開盤已越過掛單價：按開盤價
@@ -405,6 +407,9 @@ class _Engine:
             op = float(self.ao[k] if d > 0 else self.bo[k])
             at_open = (px - op) * d >= 0                # 開盤已優於掛單價：仍按掛單價（保守）
             price, slip = px, 0.0
+            through_stop = at_open and (float(oi.stop) - op) * d >= 0
+            if through_stop:                            # 開盤同時越過掛單價和止損：按開盤價入場（隨即按開盤價止損）
+                price = op
             if at_open:
                 half = (self.ao[k] - self.bo[k]) / 2 / self.pip
             else:
@@ -412,13 +417,14 @@ class _Engine:
         half = float(half)
         stop, tgt = float(oi.stop), (None if oi.target is None else float(oi.target))
         why = None
-        if (stop - price) * d >= 0:
+        through = through_stop
+        if (stop - price) * d >= 0 and not through:
             why = f"止損 {stop} 不在成交價 {price} 的虧損一側"
         elif tgt is not None and (tgt - price) * d <= 0:
             why = f"止盈 {tgt} 不在成交價 {price} 的盈利一側"
         lots = 0.0
-        if why is None:
-            lots, why = size_lots(self.sizing, self.spec, self.balance, price, stop)
+        if why is None:                                 # 開盤越過止損時按掛單價與止損的距離算手數（成交價已在止損外側）
+            lots, why = size_lots(self.sizing, self.spec, self.balance, px if through else price, stop)
         sf = float(oi.size_factor)
         if why is None and sf != 1.0:
             base = lots
