@@ -285,6 +285,13 @@ def run_rejects(app: App, run_id: str) -> tuple[int, dict]:
     return 200, {"rejects": app.load_json(f) if f.is_file() else []}
 
 
+def run_orders(app: App, run_id: str) -> tuple[int, dict]:
+    """掛單記錄（用了掛單的策略才有 orders.json；沒有就是空列表）。"""
+    d = app.run_dir(run_id)
+    f = d / "orders.json"
+    return 200, {"orders": app.load_json(f) if f.is_file() else []}
+
+
 _ARG_LABEL = {"from": "起點時間", "to": "終點時間", "limit": "根數"}
 
 

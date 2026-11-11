@@ -7,7 +7,7 @@
   const CHUNK = 1500;             // 拖動續載每次大約多少根
   const TF_SEC = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 };
   const PRICE = { bid: "買價", ask: "賣價", mid: "中間價" };
-  const C = { long: "#4ea1ff", short: "#f5a524", win: "#22c55e", loss: "#ef4444", stop: "#ef4444", target: "#22c55e", path: "#e5e7eb" };
+  const C = { long: "#4ea1ff", short: "#f5a524", win: "#22c55e", loss: "#ef4444", stop: "#ef4444", target: "#22c55e", path: "#e5e7eb", order: "#c084fc" };
 
   function upperBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; }
 
@@ -27,7 +27,7 @@
 
   FX.views.run = function (main, runId, q) {
     const st = {
-      detail: null, trades: [], rejects: [], meta: null, digits: 5, tf: null, price: "bid",
+      detail: null, trades: [], rejects: [], orders: [], selOrder: null, meta: null, digits: 5, tf: null, price: "bid",
       sel: null, view: [], byId: new Map(), tab: "review",
     };
     const cleanups = [];
@@ -37,12 +37,18 @@
     main.appendChild(body);
 
     Promise.all([FX.get("/api/runs/" + encodeURIComponent(runId)), FX.get("/api/runs/" + encodeURIComponent(runId) + "/trades"),
-      FX.get("/api/runs/" + encodeURIComponent(runId) + "/rejects"), FX.meta()])
-      .then(([d, t, r, meta]) => {
-        st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta;
+      FX.get("/api/runs/" + encodeURIComponent(runId) + "/rejects"), FX.meta(),
+      FX.get("/api/runs/" + encodeURIComponent(runId) + "/orders").catch(() => ({ orders: [] }))])
+      .then(([d, t, r, meta, o]) => {
+        st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta; st.orders = o.orders || [];
         st.digits = (meta.symbols[d.params.symbol] || {}).digits || 5;
         st.tf = meta.timeframes.includes(d.params.timeframe) ? d.params.timeframe : "M15";
-        for (const tr of st.trades) { tr._e = FX.toSec(tr.entry_time); tr._x = FX.toSec(tr.exit_time); st.byId.set(tr.trade_id, tr); }
+        for (const tr of st.trades) {
+          tr._e = FX.toSec(tr.entry_time); tr._x = FX.toSec(tr.exit_time); st.byId.set(tr.trade_id, tr);
+          const np = (tr.partial_exits || []).length;
+          tr._rs = FX.reasonText(tr.exit_reason) + (np ? `（另分批 ${np} 次）` : "");
+          tr._how = tr.entry_order ? (FX.ORDER_KIND[tr.entry_order.kind] || "掛單") : "市價";
+        }
         build();
       })
       .catch((e) => { FX.clear(head).appendChild(h("h2", null, "回測")); body.appendChild(FX.errorBox(e.message)); });
@@ -83,7 +89,7 @@
     }
 
     function select(tr, scrollTable) {
-      st.sel = tr;
+      st.sel = tr; st.selOrder = null;
       review.focusTrade(tr);
       review.renderPanel(tr);
       review.table.markSelected(tr, scrollTable);
@@ -143,6 +149,7 @@
       const stopS = chart.addLineSeries({ ...lineOpt(C.stop, 2, true), title: "止損" });
       const tgtS = chart.addLineSeries({ ...lineOpt(C.target, 2, true), title: "止盈" });
       const pathS = chart.addLineSeries({ ...lineOpt(C.path, 1, false), lineWidth: 1, pointMarkersVisible: true });
+      const orderS = chart.addLineSeries({ ...lineOpt(C.order, 1, true), title: "掛單價" });
 
       // K 線數據：列式數組，按 open_time 升序
       let B = null, loadedFrom = 0, loadedTo = 0, dataStart = null, limitEnd = Infinity, busy = false, exL = false, exR = false, gen = 0;
@@ -294,6 +301,17 @@
             color: long ? C.long : C.short, size: isSel ? 2 : 1, text: isSel ? `#${tr.trade_id} ${long ? "多" : "空"}` : "", id: "e" + tr.trade_id });
           if (ix >= 0) ms.push({ time: B.t[ix], position: long ? "aboveBar" : "belowBar", shape: "circle",
             color: win ? C.win : C.loss, size: isSel ? 2 : 1, text: isSel ? `出 ${FX.pips(tr.pnl_pips, true)} 點` : "", id: "x" + tr.trade_id });
+          (tr.partial_exits || []).forEach((x, k) => {          // 分批平倉：方塊標記
+            const ip = snapIdx(FX.toSec(x.time));
+            if (ip >= 0) ms.push({ time: B.t[ip], position: long ? "aboveBar" : "belowBar", shape: "square",
+              color: x.pnl_usd > 0 ? C.win : C.loss, size: isSel ? 1.5 : 0.8, text: isSel ? `分批 ${FX.num(x.lots, 2)} 手` : "", id: `p${tr.trade_id}-${k}` });
+          });
+        }
+        const so = st.selOrder;
+        if (so && !so.trade_id) {
+          const io = snapIdx(FX.toSec(so.placed_time)), iz = snapIdx(FX.toSec(so.end_time));
+          if (io >= 0) ms.push({ time: B.t[io], position: "inBar", shape: "circle", color: C.order, size: 1, text: `掛單 #${so.order_id}`, id: "o" + so.order_id });
+          if (iz >= 0 && iz !== io) ms.push({ time: B.t[iz], position: "inBar", shape: "circle", color: C.order, size: 1, text: FX.ORDER_STATUS[so.status] || so.status, id: "oz" + so.order_id });
         }
         ms.sort((a, b) => a.time - b.time);
         candles.setMarkers(ms);
@@ -305,8 +323,23 @@
         for (const m of tr.modifications || []) if (m.field === field && FX.toSec(m.time) < tEnd) v = m.new;
         return v;
       }
+      // 掛單價位線：從掛單生效到結束（成交、撤銷、過期…）
+      function orderLine(o, tEnd) {
+        if (!o || !B || !B.t.length) return [];
+        const s0 = FX.toSec(o.placed_time), s1 = tEnd;
+        let i0 = snapIdx(s0), i1 = snapIdx(s1);
+        const lastI = B.t.length - 1;
+        if (i0 < 0 && s0 < B.t[0] && s1 >= B.t[0]) i0 = 0;
+        if (i1 < 0 && s1 > B.ct[lastI] && s0 <= B.ct[lastI]) i1 = lastI;
+        if (i0 < 0 || i1 < 0) return [];
+        const out = [];
+        for (let i = i0; i <= i1; i++) out.push({ time: B.t[i], value: o.price });
+        return out;
+      }
       function drawSelected() {
         const tr = st.sel;
+        if (!tr && st.selOrder) { stopS.setData([]); tgtS.setData([]); pathS.setData([]); orderS.setData(orderLine(st.selOrder, FX.toSec(st.selOrder.end_time))); return; }
+        orderS.setData(tr && tr.entry_order ? orderLine(tr.entry_order, tr._e) : []);
         if (!tr || !B || !B.t.length) { stopS.setData([]); tgtS.setData([]); pathS.setData([]); return; }
         let ie = snapIdx(tr._e), ix = snapIdx(tr._x);
         const lastI = B.t.length - 1;
@@ -322,7 +355,11 @@
         }
         stopS.setData(sd); tgtS.setData(td);
         const pd = [{ time: B.t[ie], value: tr.entry_price }];
-        if (ix > ie) pd.push({ time: B.t[ix], value: tr.exit_price });
+        for (const x of tr.partial_exits || []) {               // 連線經過每次部分平倉
+          const ip = snapIdx(FX.toSec(x.time));
+          if (ip > ie && ip < ix && B.t[ip] > pd[pd.length - 1].time) pd.push({ time: B.t[ip], value: x.price });
+        }
+        if (ix > ie && B.t[ix] > pd[pd.length - 1].time) pd.push({ time: B.t[ix], value: tr.exit_price });
         pathS.applyOptions({ color: tr.pnl_usd > 0 ? C.win : C.loss });
         pathS.setData(pd);
       }
@@ -372,17 +409,25 @@
       // 明細面板
       function renderPanel(tr) {
         const f = (x) => FX.price(x, st.digits);
+        const fx = (x) => (x === null || x === undefined ? "—" : String(+(+x).toFixed(8)));
         const il = st.detail.strategy.indicator_labels || {};
+        const eo = tr.entry_order, parts = tr.partial_exits || [];
+        const expiry = (o) => [o.expire_at ? "到 " + FX.fmtTime(o.expire_at) : null, o.expire_bars ? `${o.expire_bars} 次判定` : null].filter(Boolean).join("、") || "不限";
         const rows = [
           ["編號", "#" + tr.trade_id], ["方向", FX.dirText(tr.direction)],
+          ...(eo ? [["入場方式", `${FX.ORDER_KIND[eo.kind] || eo.kind} @ ${fx(eo.price)}`],
+            ["掛單生效", `${FX.fmtTime(eo.placed_time)}（有效期 ${expiry(eo)}）`],
+            ["觸發", eo.filled_at_open ? "那根 M1 開盤已越過／優於掛單價" : "那根 M1 中途觸及掛單價"]] : []),
           ["信號時間", FX.fmtTime(tr.signal_time)], ["入場時間", FX.fmtTime(tr.entry_time)], ["入場成交價", f(tr.entry_price)],
-          ["手數", FX.num(tr.lots, 2)], ["倉位比例", tr.size_factor === undefined || tr.size_factor === null ? "—" : FX.num(tr.size_factor, 2)], ["初始止損", f(tr.initial_stop)], ["初始止盈", tr.initial_target === null ? "無" : f(tr.initial_target)],
+          [parts.length ? "開倉手數" : "手數", FX.num(tr.lots, 2)],
+          ...(parts.length ? [["最後平倉手數", FX.num(tr.exit_lots, 2)], ["平均出場價（按手數）", f(tr.avg_exit_price)]] : []),
+          ...(tr.exit_fraction ? [["分批要求", `平倉比例 ${tr.exit_fraction}：剩下的不足最小手，整筆全平`]] : []), ["倉位比例", tr.size_factor === undefined || tr.size_factor === null ? "—" : FX.num(tr.size_factor, 2)], ["初始止損", f(tr.initial_stop)], ["初始止盈", tr.initial_target === null ? "無" : f(tr.initial_target)],
           ["出場時止損", f(tr.stop)], ["出場時止盈", tr.target === null ? "無" : f(tr.target)],
           ["平倉信號時間", tr.exit_signal_time ? FX.fmtTime(tr.exit_signal_time) : "—"],
-          ["出場時間", FX.fmtTime(tr.exit_time)], ["出場成交價", f(tr.exit_price)],
+          ["出場時間", FX.fmtTime(tr.exit_time)], [parts.length ? "最後出場成交價" : "出場成交價", f(tr.exit_price)],
           ["出場原因", FX.reasonText(tr.exit_reason) + (tr.exit_note ? `（${tr.exit_note}）` : "")],
           ["持倉時長", FX.durationText(tr._x - tr._e)],
-          ["盈虧（點）", h("span", { class: FX.signClass(tr.pnl_pips) }, FX.pips(tr.pnl_pips, true))],
+          [parts.length ? "盈虧（點，按開倉手數加權）" : "盈虧（點）", h("span", { class: FX.signClass(tr.pnl_pips) }, FX.pips(tr.pnl_pips, true))],
           ["盈虧（美元）", h("span", { class: FX.signClass(tr.pnl_usd) }, FX.usd(tr.pnl_usd, true))],
           ["最大浮盈（點）", FX.pips(tr.mfe_pips)], ["最大浮虧（點）", FX.pips(tr.mae_pips)],
           ["入場點差成本（點）", FX.pips(tr.entry_spread_pips)], ["出場點差成本（點）", FX.pips(tr.exit_spread_pips)],
@@ -400,10 +445,16 @@
           ...(Object.keys(tr.exit_indicators || {}).length ? [h("h4", null, "平倉信號時的指標"),
             h("dl.kv", null, Object.entries(tr.exit_indicators).map(([k, v]) => [h("dt", null, il[k] || k),
               h("dd", null, typeof v === "number" ? (Math.abs(v) < 1e4 ? v.toFixed(Math.max(st.digits, 2)) : FX.num(v, 2)) : String(v))]))] : []),
+          ...(parts.length ? [h("h4", null, `分批平倉（${parts.length} 次；盈虧已含在上面的合計裡）`),
+            h("table.grid.small", null, h("thead", null, h("tr", null, h("th", null, "成交時間"), h("th.num", null, "價格"), h("th.num", null, "手數"),
+              h("th.num", null, "剩餘"), h("th.num", null, "點"), h("th.num", null, "美元"), h("th.num", null, "餘額"))),
+              h("tbody", null, parts.map((x) => h("tr", null, h("td", null, FX.fmtTime(x.time)), h("td.num", null, f(x.price)), h("td.num", null, FX.num(x.lots, 2)),
+                h("td.num", null, FX.num(x.lots_after, 2)), h("td.num", { class: FX.signClass(x.pnl_pips) }, FX.pips(x.pnl_pips, true)),
+                h("td.num", { class: FX.signClass(x.pnl_usd) }, FX.usd(x.pnl_usd, true)), h("td.num", null, FX.usd(x.balance_after))))))] : []),
           h("h4", null, "中途改單"),
           mods.length ? h("table.grid.small", null, h("thead", null, h("tr", null, h("th", null, "生效時間"), h("th", null, "項目"), h("th.num", null, "原值"), h("th.num", null, "新值"))),
             h("tbody", null, mods.map((m) => h("tr", null, h("td", null, FX.fmtTime(m.time)), h("td", null, FX.FIELD[m.field] || m.field),
-              h("td.num", null, m.old === null ? "無" : f(m.old)), h("td.num", null, f(m.new)))))) : h("p.muted", null, "無"),
+              h("td.num", null, m.old === null ? "無" : f(m.old)), h("td.num", null, m.new === null ? "取消" : f(m.new)))))) : h("p.muted", null, "無"),
           h("p.muted.note", null, `時間按${FX.tzLabel()}顯示。點差成本是相對中間價的部分，即半個點差。觸及止損止盈的出場時間是觸及那一分鐘的開始。`));
       }
       function showEmpty() { FX.clear(panel).appendChild(h("p.muted", null, "這次回測沒有成交。")); }
@@ -420,8 +471,32 @@
           { key: "reason", label: "原因" },
         ], st.rejects, { onRow: (r) => { const s = FX.toSec(r.bar_time || r.signal_time); jumpTo(s); } }));
       } else rejBox.append(h("p.muted", null, "沒有被拒的指令。"));
+      // 掛單記錄
+      if (st.orders.length) {
+        const ordBox = h("div.rejects");
+        pane.appendChild(ordBox);
+        ordBox.append(h("h3", null, `掛單記錄（${st.orders.length}）`), FX.sortableTable([
+          { key: "order_id", label: "#", fmt: (v) => v },
+          { key: "direction", label: "方向", fmt: (v) => FX.dirText(v) },
+          { key: "kind", label: "類型", fmt: (v) => FX.ORDER_KIND[v] || v },
+          { key: "price", label: "掛單價", fmt: (v) => FX.price(v, st.digits) },
+          { key: "placed_time", label: "生效時間", get: (o) => FX.toSec(o.placed_time), fmt: (v) => FX.fmtTime(v) },
+          { key: "status", label: "結果", fmt: (v) => FX.ORDER_STATUS[v] || v },
+          { key: "end_time", label: "結束時間", get: (o) => FX.toSec(o.end_time), fmt: (v) => FX.fmtTime(v) },
+          { key: "trade_id", label: "成交編號", fmt: (v) => (v ? "#" + v : "—") },
+        ], st.orders, { onRow: (o) => { const tr = o.trade_id && st.byId.get(o.trade_id); if (tr) select(tr, true); else showOrder(o); } }));
+      }
+      async function showOrder(o) {
+        st.sel = null; st.selOrder = o;
+        const s0 = FX.toSec(o.placed_time), s1 = FX.toSec(o.end_time);
+        await resetWindow(s0 - 150 * tfSec(), s1 + 150 * tfSec());
+        drawSelected(); scheduleMarkers();
+        const i0 = Math.max(0, snapIdx(s0)), i1 = Math.max(i0, snapIdx(s1));
+        chart.timeScale().setVisibleLogicalRange({ from: i0 - 50, to: i1 + 50 });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
       async function jumpTo(s) {
-        st.sel = null; drawSelected();
+        st.sel = null; st.selOrder = null; drawSelected();
         await resetWindow(s - 200 * tfSec(), s + 200 * tfSec());
         const i = Math.max(0, snapIdx(s));
         chart.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 60 });
@@ -453,14 +528,16 @@
       const fReason = h("select", null, h("option", { value: "" }, "全部出場原因"), reasons.map((r) => h("option", { value: r }, FX.reasonText(r))));
       const fPnl = h("select", null, h("option", { value: "" }, "盈虧不限"), h("option", { value: "win" }, "只看盈利"), h("option", { value: "loss" }, "只看虧損"));
       const count = h("span.muted");
+      const anyOrder = st.trades.some((t) => t.entry_order);
       const cols = [
         { key: "trade_id", label: "#", w: "56px", num: true, fmt: (v) => v },
         { key: "direction", label: "方向", w: "56px", fmt: (v) => h("span", { class: v === "long" ? "long" : "short" }, FX.dirText(v)) },
+        ...(anyOrder ? [{ key: "_how", label: "入場方式", w: "70px", fmt: (v) => v }] : []),
         { key: "_e", label: "入場時間", w: "150px", fmt: (v) => FX.fmtTime(v) },
         { key: "entry_price", label: "入場價", w: "90px", num: true, fmt: (v) => FX.price(v, st.digits) },
         { key: "_x", label: "出場時間", w: "150px", fmt: (v) => FX.fmtTime(v) },
         { key: "exit_price", label: "出場價", w: "90px", num: true, fmt: (v) => FX.price(v, st.digits) },
-        { key: "exit_reason", label: "出場原因", w: "minmax(90px,1fr)", fmt: (v) => FX.reasonText(v) },
+        { key: "_rs", label: "出場原因", w: "minmax(90px,1fr)", fmt: (v) => v },
         { key: "lots", label: "手數", w: "60px", num: true, fmt: (v) => FX.num(v, 2) },
         { key: "pnl_pips", label: "點數", w: "76px", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },
         { key: "pnl_usd", label: "美元", w: "90px", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
@@ -544,7 +621,7 @@
           card("成本合計（美元）", `${FX.usd(cost.total)}（點差 ${FX.usd(cost.spread)}，滑點 ${FX.usd(cost.slippage)}）`),
           card("首筆入場 / 末筆出場", `${FX.fmtTime(s.first_entry)} / ${FX.fmtTime(s.last_exit)}`),
           card("判定次數", FX.num(s.n_decisions, 0)), card("被拒指令", FX.num(s.n_rejects, 0))),
-        h("h3", null, "資金曲線"), h("p.muted", null, "橫軸為每筆的出場時間；下方為距前高的回撤（美元）。"));
+        h("h3", null, "資金曲線"), h("p.muted", null, "橫軸為每筆的出場時間（分批平倉的每次落袋各一個點）；下方為距前高的回撤（美元）。"));
       const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
       pane.append(eqBox, ddBox);
       const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);

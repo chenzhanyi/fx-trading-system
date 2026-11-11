@@ -91,6 +91,42 @@ def test_run_detail_groups_and_overlays(env):
     assert isinstance(r["rejects"], list)
 
 
+def test_run_orders_and_partials(env, tmp_path):
+    """用了掛單、分批平倉的回測：orders.json 經接口給出；沒有掛單的回測給空列表；分組統計仍按一筆一行。"""
+    from fx.backtest import Close, PlaceOrder
+
+    _, o = api.run_orders(env["app"], RUN_A)
+    assert o == {"orders": []}
+
+    class S:
+        def on_bar(self, ctx):
+            p = ctx.position
+            if p is not None:
+                return Close(fraction=0.5) if not p.partial_exits else (Close() if p.unrealized_pips < -3 else None)
+            if ctx.order is not None:
+                return None
+            b = ctx.bars("M15", 4)
+            return PlaceOrder("stop", "long", float(b["ask_high"].max()), float(b["bid_low"].min()), expire_bars=2)
+
+    runs = tmp_path / "runs"
+    m1n = store.read_m1(env["data"], "EURUSD")
+    res = run_backtest(m1n[m1n["time"] < pd.Timestamp("2024-01-01", tz="UTC")], S(), symbol="EURUSD",
+                       spec=config.symbol("EURUSD"), timeframe="M15", start="2023-12-18", end="2024-01-01",
+                       sizing=Sizing("fixed", lots=0.1), segments=SEGMENTS)
+    rid = "20231202-000000_orders_EURUSD_M15"
+    summary = write_run(runs / rid, res, {"run_id": rid})
+    assert res.orders and any(t.get("partial_exits") for t in res.trades)
+    app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(), registry=REGISTRY)
+    st, out = api.run_orders(app, rid)
+    assert st == 200 and len(out["orders"]) == len(res.orders) == summary["n_orders"]
+    assert {x["status"] for x in out["orders"]} >= {"filled"}
+    _, d = api.run_detail(app, rid)
+    assert sum(r["n"] for r in d["groups"]["by_direction"].values()) == len(res.trades)
+    assert sum(r["pnl_usd"] for r in d["groups"]["by_direction"].values()) == pytest.approx(d["summary"]["net_pnl_usd"])
+    assert d["summary"]["final_balance"] == pytest.approx(res.balance)
+    json.dumps(out, allow_nan=False)
+
+
 def test_overlays_are_optional(env):
     class Bare:
         def __init__(self, **p):

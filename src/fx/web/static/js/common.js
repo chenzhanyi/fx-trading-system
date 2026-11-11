@@ -132,7 +132,9 @@
   FX.reasonText = (r) => FX.REASON[r] || r || "—";
   FX.DIR = { long: "做多", short: "做空" };
   FX.dirText = (d) => FX.DIR[d] || d || "—";
-  FX.KIND = { open: "開倉", modify: "改單", close: "平倉" };
+  FX.KIND = { open: "開倉", modify: "改單", close: "平倉", order: "掛單", cancel: "撤單" };
+  FX.ORDER_KIND = { stop: "突破單", limit: "回撤單" };
+  FX.ORDER_STATUS = { filled: "成交", cancelled: "策略撤單", replaced: "被新指令替換", expired: "過期", rejected: "觸發但被拒", end_of_data: "區間結束仍掛著" };
   FX.COST = { data: "用數據自帶點差", fixed: "統一指定點差" };
   FX.SIZING = { risk: "按風險比例", fixed: "固定手數" };
   FX.FIELD = { stop: "止損", target: "止盈" };
@@ -226,10 +228,13 @@
     const sorted = trades.slice().sort((a, b) => FX.toSec(a.exit_time) - FX.toSec(b.exit_time) || a.trade_id - b.trade_id);
     const t0 = FX.toSec(sorted[0].entry_time);
     pts.push({ time: t0, value: initial });
+    const add = (s, v) => {
+      if (pts.length && pts[pts.length - 1].time >= s) { pts[pts.length - 1].value = v; return; }
+      pts.push({ time: s, value: v });
+    };
     for (const t of sorted) {
-      const s = FX.toSec(t.exit_time);
-      if (pts.length && pts[pts.length - 1].time >= s) { pts[pts.length - 1].value = t.balance_after; continue; }
-      pts.push({ time: s, value: t.balance_after });
+      for (const x of t.partial_exits || []) add(FX.toSec(x.time), x.balance_after);   // 分批平倉：每次落袋一個點
+      add(FX.toSec(t.exit_time), t.balance_after);
     }
     return pts;
   };

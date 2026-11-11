@@ -108,9 +108,10 @@ class Handler(BaseHTTPRequestHandler):
                 return api.meta(app)
             if path == "/api/runs":
                 return api.list_runs(app)
-            m = re.fullmatch(r"/api/runs/" + RUN_RE + r"(/trades|/rejects)?", path)
+            m = re.fullmatch(r"/api/runs/" + RUN_RE + r"(/trades|/rejects|/orders)?", path)
             if m:
-                fn = {None: api.run_detail, "/trades": api.run_trades, "/rejects": api.run_rejects}[m.group(2)]
+                fn = {None: api.run_detail, "/trades": api.run_trades, "/rejects": api.run_rejects,
+                      "/orders": api.run_orders}[m.group(2)]
                 return fn(app, m.group(1))
             if path.startswith("/api/runs/"):
                 raise ApiError(400, "回測編號格式不對")
