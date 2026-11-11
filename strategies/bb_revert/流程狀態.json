@@ -1,0 +1,18 @@
+{
+ "code": "bb_revert",
+ "title": "布林帶均值回歸（歐元，15 分鐘圖）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": false,
+ "source_file": "（粘貼的文本）",
+ "created": "2026-11-11T14:22:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "updated": "2026-11-11T14:22:01+00:00"
+}
