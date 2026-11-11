@@ -54,13 +54,26 @@ def test_s01_wrong_order(d):
     ("| 版本 | 1 |", "| 版本 | v1 |", "版本"),
     ("| 品種 | EURUSD |", "| 品種 | GBPJPY |", "品種"),
     ("| 判定週期 | M15 |", "| 判定週期 | M30 |", "判定週期"),
-    ("| 類型 | 波段 |", "| 類型 | 未指定 |", "類型"),
+    ("| 類型 | 波段 |", "| 類型 | 混合 |", "類型"),
+    ("| 點 | 1 點 = 0.0001（`config/symbols.yaml` 的 pip_size） |\n", "", "點"),
+    ("| 價格口徑 |", "| 價格口徑X |", "價格口徑"),
     ("| 狀態 | 草稿 |", "| 狀態 | 完成 |", "狀態"),
     ("| 名稱 | 均線交叉（示例） |\n", "", "名稱"),
 ])
 def test_s02_info(d, old, new, frag):
     edit(d, old, new)
     assert any(frag in m for m in errs(lint(d), "S02"))
+
+
+def test_s02_type_unspecified_ok(d):
+    edit(d, "| 類型 | 波段 |", "| 類型 | 未指定 |")
+    assert lint(d).ok
+
+
+def test_s02_pip_value_mismatch_warns(d):
+    edit(d, "| 點 | 1 點 = 0.0001", "| 點 | 1 點 = 0.001")
+    rep = lint(d)
+    assert any("0.0001" in m for m in warns(rep, "S02")) and rep.ok
 
 
 def test_s02_extra_rows_are_fine(d):
@@ -120,12 +133,12 @@ def test_s06_filter_section_needs_rules_or_none(d):
 
 # ── S07 做多做空組合 ─────────────────────────────────────
 def test_s07_combo_line_required(d):
-    edit(d, "做多：E1、E3 同時成立。做空：E2、E3 同時成立。", "")
+    edit(d, "做多：E1、E3 同時成立，且 F1、F2 都不阻止。做空：E2、E3 同時成立，且 F1、F2 都不阻止。", "")
     assert errs(lint(d), "S07")
 
 
 def test_s07_combo_refers_to_missing_rule(d):
-    edit(d, "做多：E1、E3 同時成立。", "做多：E1、E7 同時成立。")
+    edit(d, "做多：E1、E3 同時成立", "做多：E1、E7 同時成立")
     assert any("E7" in m for m in errs(lint(d), "S07"))
 
 
@@ -220,12 +233,32 @@ def test_s13_plain_integer_ok(d):
 
 
 # ── S14 未決問題 ─────────────────────────────────────────
+Q_GOOD = ("- **Q1**〔必答〕平倉後要不要反手？\n  - 原話：「不同時反手」。\n  - 現狀：不反手（X2）。\n"
+          "  - 選項：(a) 不反手；(b) 反手。\n"
+          "- **Q2**〔引擎缺口〕〔可照現狀〕要不要分批平倉？\n  - 原話：無。\n  - 現狀：一次全平。\n  - 選項：(a) 全平。")
+
+
 def test_s14_open_question_passes_but_not_freezable(d):
-    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n- **Q1** 平倉後要不要反手？原話：「不同時反手」。")
+    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n" + Q_GOOD)
     rep = lint(d)
-    assert rep.ok and not rep.freezable and rep.open_questions == ["Q1"]
+    assert rep.ok and not rep.freezable and rep.open_questions == ["Q1", "Q2"], [i.msg for i in rep.issues]
+    assert rep.question_levels == {"必答": ["Q1"], "可照現狀": ["Q2"], "引擎缺口": ["Q2"]}
     from fx.stratgen.lint import render
-    assert "不可凍結" in render(rep) and "Q1" in render(rep)
+    out = render(rep)
+    assert "不可凍結" in out and "必答 1 個（Q1）" in out and "可照現狀 1 個（Q2）" in out and "引擎缺口 1 個（Q2）" in out
+
+
+@pytest.mark.parametrize("old,new,frag", [
+    ("- **Q1**〔必答〕", "- **Q1**", "沒有標記"),
+    ("- **Q1**〔必答〕", "- **Q1**〔必答〕〔可照現狀〕", "只標一個"),
+    ("- **Q1**〔必答〕", "- **Q1**〔必答〕〔重要〕", "不認得"),
+    ("  - 現狀：不反手（X2）。\n", "", "現狀"),
+    ("  - 原話：「不同時反手」。\n", "", "原話"),
+])
+def test_s14_question_format(d, old, new, frag):
+    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n" + Q_GOOD)
+    edit(d, old, new)
+    assert any(frag in m for m in errs(lint(d), "S14")), errs(lint(d))
 
 
 def test_s14_empty_questions_without_none(d):
@@ -268,7 +301,7 @@ def test_s16_ruling_needed(d):
 
 
 def test_s16_question_cannot_be_both_open_and_ruled(d):
-    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n- **Q1** 要不要移動止損？")
+    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n" + Q_GOOD)
     edit(d, "## 裁定記錄\n\n無。", "## 裁定記錄\n\n- **Q1**（2026-11-10）用戶裁定：不移動。落到規則 S2。")
     assert any("Q1 已在裁定記錄" in m for m in errs(lint(d), "S05"))
 
@@ -404,3 +437,97 @@ def test_cli_lint_bad_code_name(monkeypatch):
     with pytest.raises(SystemExit) as e:
         cli.main(["strategy", "lint", "../etc"])
     assert "不合法" in str(e.value)
+
+
+# ── 第二版模板 ───────────────────────────────────────────
+def test_paraphrase_source_needs_no_record(d):
+    edit(d, "- **S2**〔AI補完〕", "- **S2**〔轉述〕")
+    edit(d, "- **S2**（2026-11-10）", "- **S9**（2026-11-10）")       # 拿掉 S2 的補完記錄
+    edit(d, "| 快線根數 | 〔原文〕 |", "| 快線根數 | 〔轉述〕 |")
+    rep = lint(d)
+    assert not errs(rep, "S04") and not errs(rep, "S12") and not errs(rep, "S15")
+
+
+def test_definition_section_rule_needs_code_tag(d):
+    edit(d, "## 定義\n\n無。", "## 定義\n\n- **D1**〔AI補完〕ATR = 最近 `atr_n` 根真實波幅的簡單平均。")
+    edit(d, "- **S2**（2026-11-10）", "- **D1、S2**（2026-11-10）")
+    assert any("D1" in m for m in errs(lint(d), "C01"))
+    edit(d, "# [S1] ATR", "# [S1] [D1] ATR", file="strategy.py")
+    rep = lint(d)
+    assert rep.ok and not rep.warnings, [i.msg for i in rep.issues]
+
+
+def test_definition_section_optional_for_old_sheets(d):
+    edit(d, "## 定義\n\n無。\n\n", "")
+    assert lint(d).ok
+
+
+def test_definition_section_present_but_empty(d):
+    edit(d, "## 定義\n\n無。", "## 定義\n")
+    assert any("定義" in m for m in errs(lint(d), "S06"))
+
+
+def test_definition_not_required_in_combo(d):
+    edit(d, "## 定義\n\n無。", "## 定義\n\n- **D1**〔AI補完〕ATR 的算法見 S1。")
+    edit(d, "# [S1] ATR", "# [S1] [D1] ATR", file="strategy.py")
+    edit(d, "- **S2**（2026-11-10）", "- **D1、S2**（2026-11-10）")
+    assert not warns(lint(d), "S07")
+
+
+def test_s07_cited_rules_are_not_missing(d):
+    edit(d, "且 F1、F2 都不阻止。做空", "且 F2 不阻止。做空")
+    edit(d, "且 F1、F2 都不阻止。", "且 F2 不阻止。")
+    assert any("F1" in m for m in warns(lint(d), "S07"))
+    edit(d, "止損開倉後不移動。", "止損開倉後不移動；F1 不成立時才有止損可言。")
+    assert not warns(lint(d), "S07")
+
+
+def test_combo_range_notation(d):
+    edit(d, "且 F1、F2 都不阻止。做空", "且 F1–F2 都不阻止。做空")
+    edit(d, "且 F1、F2 都不阻止。", "且 F1–F2 都不阻止。")
+    assert not warns(lint(d), "S07") and not errs(lint(d), "S07")
+
+
+def test_multiline_rule_subitems_are_checked(d):
+    edit(d, "- **S2**〔AI補完〕止損開倉後不移動。",
+         "- **S2**〔AI補完〕止損規則：\n  - 開倉後不移動；\n  - 價格明顯回頭也不動，持倉 10 根後仍不動。")
+    rep = lint(d)
+    assert any("明顯" in m for m in errs(rep, "S08")) and any("「10」" in m for m in warns(rep, "S09"))
+    assert not errs(rep, "S04")                          # 子項不是「規則格式不對」
+
+
+def test_multiline_subitem_backticks_count(d):
+    edit(d, "| rr | 2.0 |", "| hold | 3 | 1–5 | 持倉根數 | 〔原文〕 |\n| rr | 2.0 |")
+    edit(d, "- **S2**〔AI補完〕止損開倉後不移動。", "- **S2**〔AI補完〕止損開倉後不移動。\n  - 持倉 `hold` 根後也不動。")
+    rep = lint(d)
+    assert not errs(rep, "S11")
+    edit(d, "`hold` 根", "`hodl` 根")
+    assert any("hodl" in m for m in errs(lint(d), "S10"))
+
+
+def test_subitem_mentioning_long_is_not_combo_line(d):
+    edit(d, "做多：E1、E3 同時成立，且 F1、F2 都不阻止。做空：E2、E3 同時成立，且 F1、F2 都不阻止。", "")
+    edit(d, "- **E3**〔AI補完〕只在空倉時開新倉；持倉中出現同向的交叉不加倉。",
+         "- **E3**〔AI補完〕只在空倉時開新倉。\n  - 做多和做空都一樣。")
+    assert any("做多" in m for m in errs(lint(d), "S07"))
+
+
+def test_fixed_range(d):
+    edit(d, "| rr | 2.0 | 0.5–5.0 |", "| rr | 2.0 | 固定 |")
+    rep = lint(d)
+    assert not errs(rep, "S12")
+    assert any("RANGES['rr']" in m for m in errs(rep, "C02"))   # 代碼裡的範圍要跟著改成 (2.0, 2.0)
+    edit(d, '"rr": (0.5, 5.0)', '"rr": (2.0, 2.0)', file="strategy.py")
+    assert lint(d).ok
+
+
+def test_fixed_range_bad_default(d):
+    edit(d, "| rr | 2.0 | 0.5–5.0 |", "| rr | x | 固定 |")
+    assert any("不是數字" in m for m in errs(lint(d), "S12"))
+
+
+def test_param_record_must_start_with_param_word(d):
+    edit(d, "| 快線根數 | 〔原文〕 |", "| 快線根數 | 〔AI補完〕 |")
+    edit(d, "- **S2**（2026-11-10）", "- **fast、S2**（2026-11-10）")
+    rep = lint(d)
+    assert not errs(rep, "S15") and any("以「參數」開頭" in m for m in warns(rep, "S15"))

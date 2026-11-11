@@ -250,19 +250,18 @@ def _allowed_text() -> str:
 
 def _id_key(rid: str):
     m = re.match(r"([A-Z]+)(\d+)", rid)
-    order = "EFSXPQ"
+    order = "DEFSXPQ"
     return (order.index(m.group(1)) if m and m.group(1) in order else 9, int(m.group(2)) if m else 0, rid)
 
 
 def table_params(sheet_params) -> dict | None:
     """參數表 → {名稱: (預設值, 是否整數, 最小, 最大)}；預設值讀不出來的跳過。"""
-    from .sheet import RANGE_RE
+    from .sheet import param_range
     out = {}
     for p in sheet_params:
         v = parse_number(p.default_raw)
         if v is None:
             continue
-        m = RANGE_RE.match(p.range_raw.strip())
-        lo, hi = (parse_number(m.group(1)), parse_number(m.group(2))) if m else (None, None)
+        lo, hi = param_range(p) or (None, None)
         out.setdefault(p.name, (v, isinstance(v, int), lo, hi))
     return out

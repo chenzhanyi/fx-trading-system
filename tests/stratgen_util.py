@@ -1,4 +1,5 @@
 """策略生成測試的共用件：把示例策略複製到臨時目錄，改幾個字看工具是否抓到。"""
+import re
 import shutil
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def copy_demo(root: Path, name: str = "ma_cross_demo") -> Path:
     shutil.copy(DEMO / "strategy.py", d / "strategy.py")
     text = (DEMO / "規則單.md").read_text(encoding="utf-8")
     text = set_status_and_freeze_log(text, "草稿", ["未凍結。"])
+    text = re.sub(r"\| 版本 \| \d+ \|", "| 版本 | 1 |", text)          # 副本沒有凍結記錄：從 v1 起算
     if name != "ma_cross_demo":
         text = text.replace("| 代號 | ma_cross_demo |", f"| 代號 | {name} |")
     (d / "規則單.md").write_text(text, encoding="utf-8")

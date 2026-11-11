@@ -237,7 +237,8 @@ def test_freeze_flow(d, m1):
 
 
 def test_freeze_refused_with_open_question(d, m1):
-    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n- **Q1** 要不要反手？")
+    edit(d, "## 未決問題\n\n無。", "## 未決問題\n\n- **Q1**〔可照現狀〕要不要反手？\n  - 原話：無。\n"
+         "  - 現狀：不反手。\n  - 選項：(a) 不反手；(b) 反手。")
     run_verify(d, m1)
     with pytest.raises(FreezeRefused) as e:
         freeze(d)
@@ -297,3 +298,11 @@ def test_cli_backtest_writes_freeze_status(monkeypatch, tmp_path):
 def test_old_runs_without_freeze_status_show_none():
     from fx.web.api import _freeze_row
     assert _freeze_row(None) is None and _freeze_row({"status": "???"}) is None
+
+
+def test_verify_fixed_param_constructed_once(d, m1):
+    edit(d, "| rr | 2.0 | 0.5–5.0 |", "| rr | 2.0 | 固定 |")
+    edit(d, '"rr": (0.5, 5.0)', '"rr": (2.0, 2.0)', file="strategy.py")
+    rec = run_verify(d, m1)
+    c = {x["name"]: x for x in rec["checks"]}
+    assert rec["passed"] and "9 種取值" in c["參數表每個參數取允許範圍兩端都能構造策略"]["detail"]

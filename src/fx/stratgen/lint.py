@@ -8,7 +8,8 @@ from pathlib import Path
 
 from ..data.config import CONFIG_DIR
 from . import codecheck
-from .sheet import (CODE_NAME, INFO_KEYS, NONE_WORDS, PREFIX_SECTION, RANGE_RE, RULE_LOOSE_RE,
+from .sheet import (CODE_NAME, FIXED_WORD, INFO_KEYS, NONE_WORDS, OPTIONAL_SECTIONS, PREFIX_SECTION,
+                    Q_ENGINE_GAP, Q_LEVELS, Q_SUBITEMS, RULE_LOOSE_RE, _RANGE_ID_RE, param_range,
                     RULE_SECTIONS, SECTIONS, SHEET_NAME, SOURCES, TIMEFRAMES, BACKTICK_RE, IDENT_RE,
                     eval_lookback, file_sha256, lookback_names, parse, parse_number, sheet_sha256,
                     strip_source)
@@ -50,7 +51,18 @@ CODE_CHECKS = [k for k in CHECKS if k.startswith("C")]
 # 週期名（M15、H4）、規則編號（E1）、反引號裡的內容先剔除再找數字。
 STRUCTURAL_INTS = {0, 1, 2}
 _NUM_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:\.\d+)?%?(?![A-Za-z0-9_])")
-_ID_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])[EFSXPQ]\d+(?![A-Za-z0-9_])")
+_ID_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])[DEFSXPQ]\d+(?![A-Za-z0-9_])")
+_SOURCES_TEXT = "〔原文〕〔轉述〕〔AI補完〕〔用戶裁定〕"
+
+
+def ids_in(text: str) -> set[str]:
+    """文字裡提到的規則編號（「F1–F7」這種範圍會展開）。"""
+    out = set(_ID_IN_TEXT.findall(text))
+    for m in _RANGE_ID_RE.finditer(text):
+        a, b = int(m.group(2)), int(m.group(3))
+        if a <= b <= a + 50:
+            out.update(f"{m.group(1)}{i}" for i in range(a, b + 1))
+    return out
 _TF_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])(?:M1|M5|M15|M30|H1|H4|D1|W1|MN1)(?![A-Za-z0-9_])")
 _ENUM_IN_TEXT = re.compile(r"[(（]\s*\d+\s*[)）]")          # 條目序號 (1) （2）
 _ALLOWED_IN_BACKTICKS = {"max", "min", "abs", *TIMEFRAMES}
@@ -76,6 +88,7 @@ class LintReport:
     ran: list[str] = field(default_factory=list)
     skipped: dict = field(default_factory=dict)          # 檢查 → 跳過原因
     open_questions: list[str] = field(default_factory=list)
+    question_levels: dict = field(default_factory=dict)     # 必答 / 可照現狀 / 引擎缺口 → [Q 編號]
     has_code: bool = False
     freeze: dict | None = None
     sheet_sha256: str | None = None
@@ -119,7 +132,8 @@ class LintReport:
                 "warnings": [i.as_dict() for i in self.warnings],
                 "passed": [{"check": c, "title": CHECKS[c]} for c in self.passed()],
                 "skipped": [{"check": c, "title": CHECKS[c], "reason": r} for c, r in self.skipped.items()],
-                "open_questions": self.open_questions, "has_code": self.has_code,
+                "open_questions": self.open_questions, "question_levels": self.question_levels,
+                "has_code": self.has_code,
                 "version": self.version, "sheet_sha256": self.sheet_sha256, "code_sha256": self.code_sha256,
                 "freeze": self.freeze}
 
@@ -167,7 +181,7 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
     if sh.title is None:
         I("error", "S01", "缺第一行的策略名稱標題（「# 名稱」）")
     for n in SECTIONS:
-        if n not in names:
+        if n not in names and n not in OPTIONAL_SECTIONS:
             I("error", "S01", f"缺段落「## {n}」")
     for n in names:
         if n not in SECTIONS:
@@ -193,8 +207,14 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S02", f"品種「{v}」不在 config/symbols.yaml（可選 {'、'.join(symbols)}）", at(line))
         elif k == "判定週期" and v not in TIMEFRAMES:
             I("error", "S02", f"判定週期「{v}」不對，可選 {'、'.join(TIMEFRAMES)}", at(line))
-        elif k == "類型" and v not in ("日內", "波段"):
-            I("error", "S02", f"類型只能寫「日內」或「波段」，現在是「{v}」", at(line))
+        elif k == "類型" and v not in ("日內", "波段", "未指定"):
+            I("error", "S02", f"類型只能寫「日內」「波段」或「未指定」，現在是「{v}」", at(line))
+        elif k == "點" and sh.info_value("品種") in symbols:
+            pip = symbols[sh.info_value("品種")].get("pip_size")
+            nums = [parse_number(x) for x in re.findall(r"\d+(?:\.\d+)?", v)]
+            if pip is not None and not any(x is not None and float(x) == float(pip) for x in nums):
+                I("warning", "S02", f"「點」沒寫出 {sh.info_value('品種')} 的點值 {pip}（config/symbols.yaml 的 pip_size）",
+                  at(line))
         elif k == "狀態" and v not in ("草稿", "已凍結"):
             I("error", "S02", f"狀態只能寫「草稿」或「已凍結」，現在是「{v}」", at(line))
         elif k == "代號" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
@@ -217,11 +237,11 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S04", f"「{sec}」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：{s[:40]}", at(line))
     for r in sh.rules:
         if r.source not in SOURCES:
-            I("error", "S04", f"出處「〔{r.source}〕」不對，只能是〔原文〕〔AI補完〕〔用戶裁定〕", at(r.line, r.id))
+            I("error", "S04", f"出處「〔{r.source}〕」不對，只能是{_SOURCES_TEXT}", at(r.line, r.id))
         if not r.text:
             I("error", "S04", "規則內容是空的", at(r.line, r.id))
     for line, s in sh.bad_question_lines:
-        I("error", "S04", f"未決問題格式應為「- **Q1** 問題…」：{s[:40]}", at(line))
+        I("error", "S04", f"未決問題格式應為「- **Q1**〔必答〕問題…」：{s[:40]}", at(line))
     for line, s in sh.bad_ruling_lines:
         I("error", "S04", f"裁定記錄格式應為「- **Q1**（2026-01-31）用戶裁定：…」：{s[:40]}", at(line))
     for line, s in sh.bad_ai_lines:
@@ -249,7 +269,7 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
     for pre, sec in (("E", "入場"), ("S", "止損"), ("X", "止盈與出場")):
         if not any(r.prefix == pre and r.section == sec for r in act):
             I("error", "S06", f"「{sec}」段至少要有一條規則（{pre}1…）")
-    for sec in ("過濾", "倉位"):
+    for sec in ("定義", "過濾", "倉位"):
         sc = sh.section(sec)
         if sc and not any(r.section == sec for r in sh.rules) and not sc.says_none():
             I("error", "S06", f"「{sec}」段沒有規則，也沒寫「無」", at(sc.line))
@@ -257,28 +277,34 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
     # S07 做多／做空組合
     sc = sh.section("入場")
     if sc:
-        combo = [(n, s) for n, s in sc.body if not s.startswith("- ") and ("做多" in s or "做空" in s)]
+        combo = [(n, s) for n, s in sc.body
+                 if n not in sc.item_lines and ("做多" in s or "做空" in s)]
         if not combo:
             I("error", "S07", "入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）",
               at(sc.line))
         ids_all = {r.id for r in sh.rules}
         used = set()
         for n, s in combo:
-            for rid in re.findall(r"(?<![A-Za-z0-9_])([EF]\d+)(?![A-Za-z0-9_])", s):
+            for rid in sorted(x for x in ids_in(s) if x[0] in "EF"):
                 used.add(rid)
                 if rid not in ids_all:
                     I("error", "S07", f"組合說明引用了不存在的 {rid}", at(n))
                 elif rid in sh.deleted_ids:
                     I("error", "S07", f"組合說明引用了已刪除的 {rid}", at(n))
+        cited = {}                                  # 被別的規則按編號引用（如「按 E2 找結構點」）也不算遺漏
         for r in act:
-            if r.prefix == "E" and combo and r.id not in used:
-                I("warning", "S07", f"{r.id} 沒有出現在做多／做空的組合說明裡", at(r.line, r.id))
+            for x in ids_in(r.full_text) - {r.id}:
+                cited.setdefault(x, r.id)
+        for r in act:
+            if r.prefix in "EF" and combo and r.id not in used and r.id not in cited:
+                I("warning", "S07", f"{r.id} 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+                  at(r.line, r.id))
 
     # S08 含糊詞；S09 數字；S10 反引號名字
     pmap = sh.param_map()
     referenced: set[str] = set()
     for r in act:
-        plain = BACKTICK_RE.sub(" ", r.text)
+        plain = BACKTICK_RE.sub(" ", r.full_text)
         hits = [w for w in vague if w in plain]
         if hits:
             I("error", "S08", f"規則正文有含糊詞「{'」「'.join(hits)}」；請給出數字或參數名", at(r.line, r.id))
@@ -288,7 +314,7 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             if tok.endswith("%") or not (isinstance(v, int) and v in STRUCTURAL_INTS):
                 I("warning", "S09", f"正文直接寫了數字「{tok}」；可調的數字應進參數表、正文用反引號引用參數名",
                   at(r.line, r.id))
-        for span in BACKTICK_RE.findall(r.text):
+        for span in BACKTICK_RE.findall(r.full_text):
             if _PATH_SPAN.match(span.strip()):
                 continue
             for name in IDENT_RE.findall(span):
@@ -316,11 +342,12 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
         dv = parse_number(p.default_raw)
         if dv is None:
             I("error", "S12", f"{p.name} 的預設值「{p.default_raw}」不是數字", w)
-        m = RANGE_RE.match(p.range_raw.strip())
-        if not m:
-            I("error", "S12", f"{p.name} 的允許範圍「{p.range_raw}」格式不對，應寫成「最小–最大」（中間是長橫「–」），例如 5–20", w)
-        else:
-            lo, hi = parse_number(m.group(1)), parse_number(m.group(2))
+        rg = param_range(p)
+        if rg is None and p.range_raw.strip() != FIXED_WORD:
+            I("error", "S12", f"{p.name} 的允許範圍「{p.range_raw}」格式不對，應寫成「最小–最大」（中間是長橫「–」，"
+                              f"例如 5–20），或寫「{FIXED_WORD}」", w)
+        elif rg is not None:
+            lo, hi = rg
             if lo > hi:
                 I("error", "S12", f"{p.name} 的允許範圍最小值大於最大值", w)
             if dv is not None:
@@ -332,9 +359,9 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S12", f"{p.name} 沒寫含義", w)
         src = strip_source(p.source_raw)
         if src is None:
-            I("error", "S12", f"{p.name} 的出處「{p.source_raw}」格式不對，應寫〔原文〕〔AI補完〕或〔用戶裁定〕", w)
+            I("error", "S12", f"{p.name} 的出處「{p.source_raw}」格式不對，應寫{_SOURCES_TEXT}之一", w)
         elif src not in SOURCES:
-            I("error", "S12", f"{p.name} 的出處「〔{src}〕」不對，只能是〔原文〕〔AI補完〕〔用戶裁定〕", w)
+            I("error", "S12", f"{p.name} 的出處「〔{src}〕」不對，只能是{_SOURCES_TEXT}", w)
 
     # S13 所需數據
     sc = sh.section("所需數據")
@@ -369,7 +396,27 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
     if sc is not None:
         if sh.questions:
             rep.open_questions = [q.id for q in sh.questions]
-        elif not sc.says_none():
+            rep.question_levels = {k: [] for k in (*Q_LEVELS, Q_ENGINE_GAP)}
+        for q in sh.questions:
+            w = at(q.line, q.id)
+            levels = [t for t in q.tags if t in Q_LEVELS]
+            other = [t for t in q.tags if t not in Q_LEVELS and t != Q_ENGINE_GAP]
+            if len(levels) != 1:
+                I("error", "S14", f"{q.id} 要標且只標一個〔必答〕或〔可照現狀〕"
+                                  f"（現在是 {''.join('〔' + t + '〕' for t in q.tags) or '沒有標記'}）", w)
+            else:
+                rep.question_levels[levels[0]].append(q.id)
+            if Q_ENGINE_GAP in q.tags:
+                rep.question_levels[Q_ENGINE_GAP].append(q.id)
+            for t in other:
+                I("error", "S14", f"{q.id} 的標記〔{t}〕不認得，只能是〔必答〕〔可照現狀〕〔引擎缺口〕", w)
+            if not q.text:
+                I("error", "S14", f"{q.id} 沒寫問題是什麼", w)
+            heads = [re.sub(r"^[-*]\s*", "", t.strip()) for _, t in q.subs]
+            for k in Q_SUBITEMS:
+                if not any(h.startswith(k) for h in heads):
+                    I("error", "S14", f"{q.id} 缺子項「{k}：…」（未決問題下面要有原話、現狀、選項三個子項）", w)
+        if not sh.questions and not sc.says_none():
             I("error", "S14", "未決問題段沒有問題，也沒寫「無」", at(sc.line))
 
     # S15 / S16 記錄對應
@@ -393,7 +440,10 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
         if check == "S15":
             known = {r.id for r in sh.rules}
             for rec in records:
-                for k in sorted(x for x in rec.keys if re.fullmatch(r"[EFSXP]\d+", x) and x not in known):
+                if (rec.keys & set(pmap)) and not rec.key.lstrip().startswith("參數"):
+                    I("warning", check, f"補完記錄「{rec.key}」提到了參數，參數的補完記錄要以「參數」開頭"
+                                        f"（例如「- **參數 fast、slow**（日期）…」）", at(rec.line))
+                for k in sorted(x for x in rec.keys if re.fullmatch(r"[DEFSXP]\d+", x) and x not in known):
                     I("warning", check, f"補完記錄提到的 {k} 在規則裡找不到", at(rec.line))
         else:
             for rec in records:
@@ -503,6 +553,12 @@ def render(rep: LintReport) -> str:
         for c, why in rep.skipped.items():
             out.append(f"  - {CHECKS[c]}：{why}")
     out.append("")
+    if rep.open_questions:
+        ql = rep.question_levels
+        out.append(f"未決問題 {len(rep.open_questions)} 個：必答 {len(ql.get('必答', []))} 個"
+                   f"（{'、'.join(ql.get('必答', [])) or '無'}），可照現狀 {len(ql.get('可照現狀', []))} 個"
+                   f"（{'、'.join(ql.get('可照現狀', [])) or '無'}）；其中引擎缺口 {len(ql.get('引擎缺口', []))} 個"
+                   f"（{'、'.join(ql.get('引擎缺口', [])) or '無'}）")
     if rep.freeze:
         out.append(f"凍結狀態：{rep.freeze['label']}")
     if not rep.ok:

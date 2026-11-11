@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from .freeze import VERIFY_NAME
-from .sheet import RANGE_RE, SHEET_NAME, parse, parse_number
+from .sheet import SHEET_NAME, param_range, parse
 
 DEFAULT_START = "2019-01-01"
 DEFAULT_END = "2019-07-01"
@@ -122,9 +122,9 @@ def param_ranges(code_dir: Path) -> dict:
     sh = parse(Path(code_dir) / SHEET_NAME)
     out = {}
     for p in sh.params:
-        m = RANGE_RE.match(p.range_raw.strip())
-        if m:
-            out[p.name] = (parse_number(m.group(1)), parse_number(m.group(2)))
+        r = param_range(p)
+        if r is not None:
+            out[p.name] = r
     return out
 
 
@@ -151,20 +151,21 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
 
     # 參數兩端
     ranges = param_ranges(code_dir)
-    bad = []
+    bad, n_try = [], 0
     for name, (lo, hi) in ranges.items():
-        for v in (lo, hi):
+        for v in dict.fromkeys((lo, hi)):            # 「固定」的參數兩端相同，只構造一次
+            n_try += 1
             try:
                 rs.cls(**{name: v})
             except Exception as e:
                 bad.append(f"{name}={v}：{type(e).__name__}: {e}")
     add("參數表每個參數取允許範圍兩端都能構造策略", not bad,
-        "全部 {} 個參數、{} 種取值都正常".format(len(ranges), 2 * len(ranges)) if not bad else "；".join(bad))
+        f"全部 {len(ranges)} 個參數、{n_try} 種取值都正常" if not bad else "；".join(bad))
 
     # 越界被拒（系統 prompt 第二條：構造時檢查取值在允許範圍內）
     slack = []
     for name, (lo, hi) in ranges.items():
-        step = 1 if isinstance(lo, int) and isinstance(hi, int) else max(abs(hi - lo) * 0.01, 1e-9)
+        step = 1 if isinstance(lo, int) and isinstance(hi, int) else max(abs(hi - lo) * 0.01, abs(hi) * 0.01, 1e-6)
         for v in (lo - step, hi + step):
             try:
                 rs.cls(**{name: v})

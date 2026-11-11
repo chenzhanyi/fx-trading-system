@@ -10,25 +10,30 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SECTIONS = ["基本信息", "來源", "入場", "過濾", "止損", "止盈與出場", "倉位", "參數表", "所需數據",
+SECTIONS = ["基本信息", "來源", "定義", "入場", "過濾", "止損", "止盈與出場", "倉位", "參數表", "所需數據",
             "未決問題", "裁定記錄", "AI 補完記錄", "凍結記錄"]
-RULE_SECTIONS = {"入場": "E", "過濾": "F", "止損": "S", "止盈與出場": "X", "倉位": "P"}
+OPTIONAL_SECTIONS = {"定義"}         # 舊版規則單沒有這一段 ⟹ 等同寫了「無」
+RULE_SECTIONS = {"定義": "D", "入場": "E", "過濾": "F", "止損": "S", "止盈與出場": "X", "倉位": "P"}
 PREFIX_SECTION = {v: k for k, v in RULE_SECTIONS.items()}
-SOURCES = ("原文", "AI補完", "用戶裁定")
-INFO_KEYS = ["名稱", "代號", "版本", "品種", "判定週期", "類型", "狀態"]
+SOURCES = ("原文", "轉述", "AI補完", "用戶裁定")
+INFO_KEYS = ["名稱", "代號", "版本", "品種", "判定週期", "類型", "狀態", "價格口徑", "點"]
+Q_LEVELS = ("必答", "可照現狀")
+Q_ENGINE_GAP = "引擎缺口"
+Q_SUBITEMS = ("原話", "現狀", "選項")
 TIMEFRAMES = ["M1", "M5", "M15", "H1", "H4", "D1"]
 SHEET_NAME = "規則單.md"
 CODE_NAME = "strategy.py"
 
 RULE_RE = re.compile(r"^- \*\*([A-Z]+)(\d+)\*\*〔([^〕]*)〕\s*(.*)$")
 RULE_LOOSE_RE = re.compile(r"^- \*\*([A-Z]+)(\d+)\*\*")
-Q_RE = re.compile(r"^- \*\*Q(\d+)\*\*\s*(.*)$")
+Q_RE = re.compile(r"^- \*\*Q(\d+)\*\*((?:〔[^〕]*〕)*)\s*(.*)$")
 RECORD_RE = re.compile(r"^- \*\*(.+?)\*\*（(\d{4}-\d{2}-\d{2})）\s*(.*)$")
-_RANGE_ID_RE = re.compile(r"(?<![A-Za-z0-9_])([EFSXPQ])(\d+)\s*[–~-]\s*\1?(\d+)(?![A-Za-z0-9_])")
+_RANGE_ID_RE = re.compile(r"(?<![A-Za-z0-9_])([DEFSXPQ])(\d+)\s*[–~-]\s*\1?(\d+)(?![A-Za-z0-9_])")
 BACKTICK_RE = re.compile(r"`([^`]*)`")
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 NUM_RE = r"-?\d+(?:\.\d+)?"
 RANGE_RE = re.compile(rf"^({NUM_RE})\s*–\s*({NUM_RE})$")
+FIXED_WORD = "固定"
 DELETED_MARK = "已刪除"
 NONE_WORDS = {"無", "無。"}
 
@@ -38,9 +43,16 @@ class Rule:
     id: str
     prefix: str
     source: str
-    text: str
+    text: str                       # 第一行（編號、出處之後）
     line: int
     section: str
+    subs: list = field(default_factory=list)     # 縮進子項 [(行號, 文字)]，屬於這條規則
+    tags: list = field(default_factory=list)     # 未決問題的標記，如 ["必答", "引擎缺口"]
+
+    @property
+    def full_text(self) -> str:
+        """第一行加全部子項：含糊詞、數字、反引號檢查都看這個。"""
+        return " ".join([self.text, *(t.strip().lstrip("-*").strip() for _, t in self.subs)])
 
     @property
     def deleted(self) -> bool:
@@ -90,6 +102,7 @@ class Section:
     name: str
     line: int                       # 標題所在行（1 起算）
     body: list[tuple[int, str]] = field(default_factory=list)
+    item_lines: set = field(default_factory=set)   # 屬於某個列表項（含子項）的行號
 
     def content(self) -> list[tuple[int, str]]:
         return [(n, s) for n, s in self.body if s.strip()]
@@ -171,9 +184,40 @@ def parse_number(s: str):
     return None
 
 
+def param_range(p) -> tuple | None:
+    """允許範圍 → (最小, 最大)；「固定」⟹ (預設值, 預設值)；格式不對 ⟹ None。"""
+    raw = p.range_raw.strip()
+    if raw == FIXED_WORD:
+        v = parse_number(p.default_raw)
+        return None if v is None else (v, v)
+    m = RANGE_RE.match(raw)
+    return (parse_number(m.group(1)), parse_number(m.group(2))) if m else None
+
+
 def strip_source(s: str) -> str | None:
     m = re.fullmatch(r"〔([^〕]*)〕", s.strip())
     return m.group(1) if m else None
+
+
+def list_items(sc: Section):
+    """段落裡頂格的「- 」列表項及其縮進子項：[(行號, 文字, [(行號, 子項文字)])]。
+
+    子項 = 列表項之後縮進的非空行（中間可隔空行）；遇到頂格的非空行就結束。
+    """
+    items, cur = [], None
+    for n, s in sc.body:
+        if s.startswith("- "):
+            cur = (n, s, [])
+            items.append(cur)
+            sc.item_lines.add(n)
+        elif not s.strip():
+            continue
+        elif s[:1] in (" ", "\t") and cur is not None:
+            cur[2].append((n, s))
+            sc.item_lines.add(n)
+        else:
+            cur = None
+    return items
 
 
 def parse(path: Path) -> Sheet:
@@ -209,12 +253,11 @@ def parse(path: Path) -> Sheet:
         sc = sec(name)
         if sc is None:
             continue
-        for n, s in sc.body:
-            if not s.startswith("- "):
-                continue
+        for n, s, subs in list_items(sc):
             m = RULE_RE.match(s)
             if m:
-                rules.append(Rule(m.group(1) + m.group(2), m.group(1), m.group(3), m.group(4).strip(), n, name))
+                rules.append(Rule(m.group(1) + m.group(2), m.group(1), m.group(3), m.group(4).strip(), n, name,
+                                  subs))
             else:
                 bad_rules.append((n, name, s))
 
@@ -236,24 +279,22 @@ def parse(path: Path) -> Sheet:
 
     questions, bad_q = [], []
     if sec("未決問題"):
-        for n, s in sec("未決問題").body:
-            if not s.startswith("- "):
-                continue
+        for n, s, subs in list_items(sec("未決問題")):
             m = Q_RE.match(s)
             if m:
-                questions.append(Rule("Q" + m.group(1), "Q", "", m.group(2).strip(), n, "未決問題"))
+                tags = re.findall(r"〔([^〕]*)〕", m.group(2))
+                questions.append(Rule("Q" + m.group(1), "Q", "", m.group(3).strip(), n, "未決問題", subs, tags))
             else:
                 bad_q.append((n, s))
 
     def records(name):
         out, bad = [], []
         if sec(name):
-            for n, s in sec(name).body:
-                if not s.startswith("- "):
-                    continue
+            for n, s, subs in list_items(sec(name)):
                 m = RECORD_RE.match(s)
                 if m:
-                    out.append(Record(m.group(1), m.group(2), m.group(3).strip(), n))
+                    text = " ".join([m.group(3).strip(), *(t.strip() for _, t in subs)])
+                    out.append(Record(m.group(1), m.group(2), text, n))
                 else:
                     bad.append((n, s))
         return out, bad
