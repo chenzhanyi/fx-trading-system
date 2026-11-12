@@ -36,7 +36,8 @@ def _fingerprint(data: bytes) -> str:
 TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
-CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies"}
+CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
+                 "/api/live", "/api/live/bars"}
 
 
 def render_index(token: str = "") -> bytes:
@@ -167,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(tok.encode(), self.server.token.encode()):
             raise ApiError(403, "頁面已過期或請求不是從本頁面發出的，請刷新頁面後再試")
 
-    def _console(self, method: str, path: str):
+    def _console(self, method: str, path: str, q: dict | None = None):
         """後台控制台：全部只讀，只有「重新計算數據質量統計」是 POST（要令牌、只讀數據、結果寫不入庫的緩存）。"""
         con = self.server.console
         if con is None:
@@ -190,6 +191,10 @@ class Handler(BaseHTTPRequestHandler):
             return con.quality_status()
         if path == "/api/system":
             return con.system()
+        if path == "/api/live":
+            return con.live()
+        if path == "/api/live/bars":
+            return con.live_bars(q or {})
         if path == "/api/strategies":
             return con.strategies()
         m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE, path)
@@ -249,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)
         if path in CONSOLE_PATHS or path.startswith("/api/strategies/"):
-            return self._console(method, path)
+            return self._console(method, path, q)
         if method == "GET":
             if path == "/api/meta":
                 return api.meta(app)

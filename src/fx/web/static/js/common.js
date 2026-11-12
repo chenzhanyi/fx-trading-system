@@ -97,6 +97,7 @@
     sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 8a4 4 0 100 8 4 4 0 000-8z",
     moon: "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
     mark: "M3 17l5-6 4 3 6-8M15 6h3v3",
+    live: "M4.9 8.5a10 10 0 0114.2 0M7.8 11.4a6 6 0 018.4 0M10.6 14.3a2 2 0 012.8 0M12 18h.01",
   };
   FX.icon = function (name, size) {
     const NS = "http://www.w3.org/2000/svg";
@@ -339,7 +340,8 @@
   // ── 外殼：側欄、頂欄、主題、狀態燈 ───────────────────
   const NAV = [
     { group: null, items: [{ key: "overview", href: "#/", label: "總覽", icon: "overview" }] },
-    { group: "數據", items: [{ key: "data", href: "#/data", label: "數據", icon: "data" }] },
+    { group: "數據", items: [{ key: "data", href: "#/data", label: "數據", icon: "data" },
+      { key: "live", href: "#/live", label: "實時數據", icon: "live" }] },
     { group: "策略", items: [
       { key: "strategies", href: "#/strategies", label: "策略庫", icon: "library" },
       { key: "gen", href: "#/gen", label: "策略生成", icon: "gen" },
@@ -428,6 +430,18 @@
         FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn");
       }
       if (s.quality && s.quality.state === "running") kids.push(lamp("run", "統計中", null, "#/data", "正在重新計算數據質量統計"));
+      const b = s.bridge;
+      if (b) {
+        const off = (b.sources || []).filter((x) => x.state !== "online").map((x) => `${x.server || x.id}：${x.state_label}`);
+        const L = {
+          off: ["idle", "接收端未啟動", "MT4 接收端沒在運行（python -m fx bridge 啟動）；沒有實時數據流時這是正常狀態"],
+          wait: ["idle", "等 EA", "接收端運行中，還沒有 EA 連上"],
+          ok: ["ok", "MT4 已連上", "實時數據正常：" + (b.sources || []).map((x) => x.server || x.id).join("、")],
+          warn: ["warn", "MT4 斷線", off.join("\n") || "有來源斷線"],
+        }[b.level] || ["idle", "接收端", ""];
+        kids.unshift(lamp(L[0], L[1], null, "#/live", L[2]));
+        FX.navCount("live", b.level === "warn" ? 1 : 0, "fault");
+      }
       if (box) FX.clear(box).append(...kids);
       statusTimer = setTimeout(FX.refreshStatus, g.running || g.queued || (s.quality && s.quality.state === "running") ? 5000 : 20000);
       document.dispatchEvent(new CustomEvent("fx-status", { detail: s }));
@@ -444,7 +458,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", gen: "gen", data: "data", system: "system" };
+    screen: "screen", gen: "gen", data: "data", live: "live", system: "system" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -467,6 +481,7 @@
       else if (seg[0] === "compare") v = FX.views.compare(main, (seg[1] || "").split(",").filter(Boolean));
       else if (seg[0] === "strategies") v = seg[1] ? FX.views.strategy(main, seg[1]) : FX.views.strategies(main, q);
       else if (seg[0] === "data") v = FX.views.data(main);
+      else if (seg[0] === "live") v = FX.views.live(main);
       else if (seg[0] === "system") v = FX.views.system(main);
       else { FX.setTitle("找不到頁面"); main.appendChild(FX.empty("找不到這個頁面", "網址可能打錯了，或者頁面已經改名。", null)); return; }
     } catch (e) {

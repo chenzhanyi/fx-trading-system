@@ -1,0 +1,185 @@
+/* 實時數據：MT4 只讀 EA 推送的實時 M1 與點差（接收端 python -m fx bridge 寫的狀態文件 + data/live/）。
+   這頁只讀。實時數據與回測用的歷史數據分開存放，小圖走 /api/live/bars，不經回測的 K 線接口。 */
+(function () {
+  "use strict";
+  const FX = window.FX, h = FX.h;
+  const STATE_DOT = { online: "ok", broker_down: "warn", offline: "fault", stopped: "idle" };
+  const GAP_STATUS = { open: "待 EA 補發", source_empty: "MT4 本身沒有（無報價）", given_up: "多次索要未補上" };
+
+  const secText = (s) => (s === null || s === undefined || !Number.isFinite(+s) ? "—" : Math.abs(s) < 90 ? FX.num(s, 0) + " 秒" : FX.durationText(Math.abs(s)) + (s < 0 ? "（負）" : ""));
+  /** 券商 point → 系統的「點」（config/symbols.yaml 的 pip_size）。 */
+  function pips(pts, x, pip) {
+    if (pts === null || pts === undefined || !x.point || !pip) return null;
+    return pts * x.point / pip;
+  }
+  const pipText = (v) => (v === null || v === undefined ? "—" : FX.num(v, v < 10 ? 1 : 0) + " 點");
+
+  function notRunning(v) {
+    const last = v.exists ? (v.stopped_at || v.updated_at) : null;
+    return h("section.panel", { style: { marginBottom: "16px" } },
+      h("div.plate", null, "接收端"),
+      h("div.ann", { style: { marginBottom: "12px" } }, FX.dot("idle"),
+        h("div", null, h("b", null, "接收端未啟動"),
+          h("span", null, last ? `上次運行到 ${FX.fmtTime(last, "sec")}（${FX.ago(last)}）。` : "還沒有運行過。",
+            "接收端沒在跑時 EA 發來的數據會留在 MT4 那邊，啟動後按缺口補回來；這不算異常。"))),
+      h("div.cmds", null, v.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
+      h("p.small.muted", { style: { marginBottom: 0 } }, `設置：綁定 ${v.settings.bind}:${v.settings.port}；品種映射 `,
+        Object.entries(v.settings.symbol_map || {}).map(([a, b]) => `${a} → ${b}`).join("，") || "（空）", "。"));
+  }
+
+  function sourcePanel(s, v) {
+    const pipOf = (sym) => (v.pip || {})[sym];
+    const skewWarn = s.clock_skew_s !== null && Math.abs(s.clock_skew_s) > (v.config.clock_skew_warn_s || 120);
+    const rd = (val, label, title, cls) => h("div.readout" + (cls || ""), { title }, h("div.v.live-v", null, val), h("div.l", null, label));
+    const rows = s.symbols.map((x) => ({ ...x, _pip: pipOf(x.symbol) }));
+    const table = FX.sortableTable([
+      { key: "symbol", label: "品種", fmt: (v2, r) => h("span.nowrap", { title: r.note || "" }, FX.dot(r.level), " ", h("b.mono", null, v2),
+        r.broker_symbol && r.broker_symbol !== v2 ? h("span.muted.small", null, " " + r.broker_symbol) : null) },
+      { key: "last_bar", label: "最後一根", get: (r) => FX.toSec(r.last_bar), fmt: (t, r) => h("span.mono.nowrap", { title: r.last_bar_backfill ? "最後一根是補發根" : "" }, FX.fmtTime(t)) },
+      { key: "delay_now_s", label: "距今", num: true, fmt: (d, r) => h("span", { class: "nowrap" + (r.level === "warn" ? " neg" : "") }, r.note === "休市" ? "休市" : secText(d)),
+        title: "最後一根收盤到現在的秒數（接收端時鐘）" },
+      { key: "today_bars", label: "今日根數", num: true, get: (r) => (r.today || {}).bars, fmt: (n, r) => h("span.nowrap", { title: `實時 ${(r.today || {}).live || 0}，補發 ${(r.today || {}).backfill || 0}` },
+        FX.num(n || 0, 0), h("span.muted.small", null, ` 實時 ${FX.num((r.today || {}).live || 0, 0)}`)) , title: "今日 = 紐約 17:00 起的交易日" },
+      { key: "gaps", label: "今日缺口", get: (r) => (r.today || {}).gap_open, fmt: (n, r) => {
+        const t = r.today || {};
+        if (!t.gaps || !t.gaps.length) return h("span.muted", null, "無");
+        return h("span.nowrap", { title: t.gaps.map((g) => `${FX.fmtTime(g.start)}–${FX.fmtTime(g.end)} ${g.minutes} 分鐘：${GAP_STATUS[g.status] || g.status}`).join("\n") },
+          t.gap_open ? h("span.badge.warn", null, `待補 ${t.gap_open} 處 ${t.gap_open_minutes} 分`) : null,
+          t.gap_source_empty_minutes ? h("span.muted.small", null, ` 無報價 ${t.gap_source_empty_minutes} 分`) : null);
+      } },
+      { key: "spread_now", label: "當前點差", num: true, get: (r) => pips(r.spread_now, r, r._pip), fmt: (p, r) => h("span", { title: r.spread_now !== undefined ? `${r.spread_now} point` : "" }, pipText(p)) },
+      { key: "med", label: "今日收盤點差 中位 / 最大", num: true, get: (r) => pips((r.today || {}).spread_close_median, r, r._pip),
+        fmt: (p, r) => h("span.nowrap", { title: `${(r.today || {}).spread_n || 0} 根實時根；P95 ${pipText(pips((r.today || {}).spread_close_p95, r, r._pip))}` },
+          pipText(p), h("span.muted", null, " / "), pipText(pips((r.today || {}).spread_close_max, r, r._pip))) },
+      { key: "digits_ea", label: "小數位", num: true, optional: true, fmt: (d, r) => r.digits_mismatch
+        ? h("span.badge.warn", { title: `EA 報 ${d} 位，config/symbols.yaml 是 ${r.digits_cfg} 位。照收，價格按 EA 的位數。` }, `${d}（設置 ${r.digits_cfg}）`) : h("span.mono", null, d ?? "—") },
+      { key: "uncertain", label: "時間不確定", num: true, optional: true, get: (r) => (r.counts || {}).uncertain,
+        fmt: (n, r) => n ? h("span.badge.warn", { title: (r.uncertain_last || {}).reason || "" }, FX.num(n, 0) + " 根") : h("span.muted", null, "0"),
+        title: "補發根跨越了券商時差變化，換算不了 UTC：留檔在 m1_uncertain/，沒寫進正式數據" },
+    ], rows, { tableClass: "small" });
+
+    const off = s.offset || {};
+    const segs = (off.segments || []).slice(-6).reverse();
+    const rj = s.rejects || { count: 0, recent: [] };
+    return h("section.panel", { style: { marginBottom: "16px" } },
+      h("div.plate", null, `來源 · ${s.server || s.id}`, h("span.badge." + (STATE_DOT[s.state] || "idle"), { style: { letterSpacing: 0 } }, FX.dot(STATE_DOT[s.state]), s.state_label)),
+      h("div.readouts", { style: { marginBottom: "12px" } },
+        rd(s.age_s === null ? "—" : secText(s.age_s), "最後聯繫", `最後一次心跳 ${FX.fmtTime(s.last_heartbeat, "sec")}`),
+        rd(off.label || "未知", "券商時差", "券商服務器時間 − UTC；按實時根逐根量出"),
+        rd(secText(s.clock_skew_s), "EA 時鐘偏差", "EA 電腦的 GMT − 本機時鐘；只影響延遲數字，不影響 K 線時間", skewWarn ? ".warn-v" : ""),
+        rd(`${FX.num(s.queue || 0, 0)} / ${FX.num(s.dropped || 0, 0)}`, "排隊 / 溢出", "EA 那邊還沒發出去的實時點差記錄；溢出的根之後按補發根補上（沒有分鐘內點差）"),
+        rd(FX.num(rj.count || 0, 0), "拒收包數", "格式或時間不合格、整包拒收的次數")),
+      h("div.small.muted", { style: { marginBottom: "6px" } }, `${s.company || ""} · EA ${s.ea || "—"} · 來源標識 `, h("span.mono", null, s.id),
+        " · 首次連上 ", FX.fmtTime(s.first_seen)),
+      h("div.table-wrap", null, table),
+      h("div.grid-2", { style: { marginTop: "12px" } },
+        h("div", null, h("h4", { style: { marginTop: 0 } }, "時差歷史"),
+          segs.length ? h("ul.feed", null, segs.map((g) => h("li", null, h("span.t.mono", null, fmtOff(g.off)),
+            h("span.w", null, `${FX.fmtTime(g.from)} → ${FX.fmtTime(g.to)}`)))) : h("p.small.muted", null, "還沒有實時根，時差未知。"),
+          off.pending ? h("p.small", null, h("span.badge.warn", null, "觀測到新時差 " + fmtOff(off.pending.off)), ` 已 ${off.pending.n} 根，連續 3 根才確認`) : null,
+          h("p.small.muted", null, "券商在夏令時會換時差。補發的歷史根只知道服務器時間：跨越時差變化、換算不了的不寫進正式數據。")),
+        h("div", null, h("h4", { style: { marginTop: 0 } }, "最近拒收"),
+          rj.recent && rj.recent.length ? h("ul.feed", null, rj.recent.slice(0, 6).map((r) => h("li", null, h("span.t", { title: r.reason }, r.reason),
+            h("span.w", null, FX.ago(r.at))))) : h("p.small.muted", null, "沒有。"))));
+  }
+  function fmtOff(off) {
+    if (off === null || off === undefined) return "未知";
+    const s = off >= 0 ? "+" : "−", m = Math.abs(off) / 60;
+    return `UTC${s}${Math.floor(m / 60)}` + (m % 60 ? ":" + String(m % 60).padStart(2, "0") : "");
+  }
+
+  FX.views.live = function (main) {
+    FX.setTitle("實時數據");
+    const sub = h("div.sub", null, "MT4 只讀 EA 推送的實時 M1 與點差。與回測用的歷史數據分開存放（data/live/），不會進回測的 K 線。");
+    const statusBox = h("div", null, FX.loading());
+    const chartPanel = h("section.panel", { hidden: true });
+    main.append(h("div.page-head", null, h("div", null, h("h2", null, "實時數據"), sub)), statusBox, chartPanel);
+    let timer = null, dead = false, chart = null, candles = null, spreadSeries = null, sel = null, chartTimer = null;
+    const pickBox = h("div.seg-btns"), chartNote = h("span.small.muted"), chartHost = h("div.live-chart");
+    chartPanel.append(h("div.plate", null, "最近 2 小時（買價 M1，到最後一根為止）"), h("div.toolbar", { style: { marginBottom: "8px" } }, pickBox, h("span.grow"), chartNote), chartHost,
+      h("p.small.muted", { style: { marginBottom: 0 } }, "灰色的是補發根（沒有分鐘內點差）；下方柱子是每根的收盤點差（point）。實時數據不是回測數據，只在這頁畫。"));
+
+    function render(v) {
+      FX.clear(statusBox);
+      if (!v.running) { statusBox.appendChild(notRunning(v)); chartPanel.hidden = !v.sources.length; }
+      else {
+        const rj = v.rejects || {};
+        statusBox.appendChild(h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "接收端"),
+          h("div.toolbar", null, FX.dot("ok"), h("b", null, "運行中"), h("span.mono", null, v.listen || ""),
+            h("span.muted.small", null, `啟動於 ${FX.fmtTime(v.started_at, "sec")}；拒收累計 ${rj.count || 0} 包`),
+            Object.keys(v.unmapped || {}).length ? h("span.badge.warn", { title: "在 config/settings.yaml 的 bridge.symbol_map 加上" }, "未映射品種：" + Object.keys(v.unmapped).join("、")) : null),
+          v.sources.length ? null : h("p.muted", { style: { marginBottom: 0 } }, "接收端在等 EA 連上。EA 裝好後會先發一個 hello，再補發歷史、按分鐘推送。")));
+        chartPanel.hidden = !v.sources.length;
+      }
+      for (const s of v.sources) statusBox.appendChild(sourcePanel(s, v));
+      // 圖表選擇：只在選項變了時重建按鈕
+      const opts = [];
+      for (const s of v.sources) for (const x of s.symbols) opts.push({ source: s.id, symbol: x.symbol, label: `${x.symbol}` + (v.sources.length > 1 ? ` · ${s.server || s.id}` : "") });
+      const key = opts.map((o) => o.source + "/" + o.symbol).join(",");
+      if (pickBox.dataset.key !== key) {
+        pickBox.dataset.key = key;
+        if (!sel || !opts.some((o) => o.source === sel.source && o.symbol === sel.symbol)) sel = opts[0] || null;
+        FX.fill(pickBox, opts.map((o) => h("button" + (sel && o.source === sel.source && o.symbol === sel.symbol ? ".on" : ""), {
+          type: "button", onclick: () => { sel = o; pickBox.dataset.key = ""; render(v); loadBars(true); } }, o.label)));
+        if (sel) loadBars(true);
+      }
+    }
+    function ensureChart() {
+      if (chart) return;
+      const o = FX.chartTheme();
+      o.height = 280;
+      chart = LightweightCharts.createChart(chartHost, o);
+      candles = chart.addCandlestickSeries({ upColor: FX.cssVar("--pos"), downColor: FX.cssVar("--neg"), borderVisible: false,
+        wickUpColor: FX.cssVar("--pos"), wickDownColor: FX.cssVar("--neg") });
+      spreadSeries = chart.addHistogramSeries({ priceScaleId: "spread", color: FX.cssVar("--idle"), priceFormat: { type: "volume" } });
+      chart.priceScale("spread").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
+    }
+    function loadBars(fit) {
+      if (!sel || dead) return;
+      const my = sel;
+      clearTimeout(chartTimer);
+      FX.get(`/api/live/bars?source=${encodeURIComponent(my.source)}&symbol=${encodeURIComponent(my.symbol)}&minutes=120`).then((d) => {
+        if (dead || my !== sel) return;
+        ensureChart();
+        candles.applyOptions({ priceFormat: { type: "price", precision: d.digits, minMove: Math.pow(10, -d.digits) } });
+        const muted = FX.cssVar("--faint");
+        candles.setData(d.bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close,
+          ...(b.backfill ? { color: muted, wickColor: muted } : {}) })));
+        spreadSeries.setData(d.bars.filter((b) => b.spread !== null).map((b) => ({ time: b.time, value: b.spread })));
+        if (fit) chart.timeScale().fitContent();
+        chartNote.textContent = d.bars.length ? `${d.bars.length} 根，最後 ${FX.fmtTime(d.bars[d.bars.length - 1].time)}（${FX.tzLabel()}）` : "最近 3 天沒有數據";
+      }).catch((e) => { chartNote.textContent = e.message; })
+        .finally(() => { if (!dead) chartTimer = setTimeout(() => loadBars(false), 30000); });
+    }
+    function load(first) {
+      FX.get("/api/live").then(render).catch((e) => { if (first) FX.clear(statusBox).appendChild(FX.errorBox(e.message, () => load(true))); })
+        .finally(() => { if (!dead) { clearTimeout(timer); timer = setTimeout(() => load(false), 5000); } });
+    }
+    load(true);
+    const onTz = () => load(false);
+    document.addEventListener("fx-tz", onTz);
+    return { destroy() { dead = true; clearTimeout(timer); clearTimeout(chartTimer); document.removeEventListener("fx-tz", onTz); if (chart) chart.remove(); } };
+  };
+
+  /** 總覽的實時數據卡。 */
+  FX.livePanel = function (lv) {
+    if (!lv.running) {
+      return h("div", null, h("div.toolbar", null, FX.dot("idle"), h("b", null, "接收端未啟動"),
+        h("span.muted.small", null, "沒有 MT4 數據流時這是正常狀態。")), h("div.cmds", { style: { marginTop: "8px" } },
+        h("div", null, h("code", null, ".venv/bin/" + lv.start_cmd), h("span", null, "啟動接收端"))));
+    }
+    if (!lv.sources.length) return h("div.toolbar", null, FX.dot("idle"), h("b", null, "接收端運行中"), h("span.muted.small", null, "等 EA 連上。"));
+    const symLine = (x) => {
+      const t = x.today || {};
+      return h("span", { title: x.note || "" }, FX.dot(x.level), " ", h("b", null, x.symbol),
+        ` 最後一根 ${FX.fmtTime(x.last_bar)} · 今日 ${FX.num(t.bars || 0, 0)} 根` + (t.gap_open ? ` · 待補缺口 ${t.gap_open}` : ""));
+    };
+    const row = (s) => h("div.datarow", null,
+      h("div.sym", { title: s.server }, FX.dot(STATE_DOT[s.state]), " ", h("span.small", null, s.state_label)),
+      h("div", null,
+        h("div.small.muted", null, `${s.server || s.id} · 時差 ${s.offset || "未知"} · 最後聯繫 ${s.age_s === null ? "—" : secText(s.age_s) + "前"}`),
+        h("div.seg-nums", null, s.symbols.map(symLine))));
+    return h("div", null, lv.sources.map(row));
+  };
+})();

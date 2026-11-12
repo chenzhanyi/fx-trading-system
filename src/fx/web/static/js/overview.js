@@ -117,6 +117,8 @@
       box.append(
         h("section.panel", { style: { marginBottom: "16px" } }, plate(o.attention.length ? `需要你處理或知道 · ${o.attention.length} 項` : "需要你處理"), annunciator(o.attention)),
         h("section.panel", { style: { marginBottom: "16px" } }, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
+        h("section.panel", { style: { marginBottom: "16px" } }, plate("實時數據（MT4）", ["#/live", "打開實時數據"]),
+          FX.livePanel(o.live || { running: false, sources: [], start_cmd: "python -m fx bridge" })),
         h("div.grid-2", { style: { marginBottom: "16px" } },
           h("section.panel", null, plate("數據", ["#/data", "查看數據"]), dataPanel(o.data, o.segments)),
           h("section.panel", null, plate("策略", ["#/strategies", "打開策略庫"]), strategyPanel(o.strategies))),

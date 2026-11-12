@@ -355,6 +355,8 @@ class Console:
     started_at: str = field(default_factory=lambda: _now().isoformat(timespec="seconds"))
     claude_bin: str | None = None
     git_root: Path | None = None
+    live_dir: Path | None = None                    # 實時數據（MT4 接收端落盤處）
+    bridge_state: Path | None = None                # 接收端狀態文件
     _lint_cache: dict = field(default_factory=dict)
     _ext_cache: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -368,6 +370,11 @@ class Console:
         self.template_path = Path(self.template_path or root / "docs" / "策略生成" / "規則單模板.md")
         self.cache_dir = Path(self.cache_dir or root / ".cache" / "platform")
         self.git_root = Path(self.git_root or root)
+        if self.live_dir is None or self.bridge_state is None:
+            from ..bridge.httpd import paths_from_settings
+            ld, bs = paths_from_settings(self.settings if self.settings is not None else config.settings(), root)
+            self.live_dir = Path(self.live_dir or ld)
+            self.bridge_state = Path(self.bridge_state or bs)
         if self.settings is None:
             self.settings = config.settings()
         q = (self.settings or {}).get("quality") or {}
@@ -758,7 +765,56 @@ class Console:
         g.pop("tasks", None)
         q = self.quality.status(with_result=False)
         return 200, {"now": _now().isoformat(timespec="seconds"), "gen": g,
-                     "quality": {"state": q["state"], "computed_at": q["computed_at"], "progress": q["progress"]}}
+                     "quality": {"state": q["state"], "computed_at": q["computed_at"], "progress": q["progress"]},
+                     "bridge": self.bridge_lamp()}
+
+    # ── 實時數據（MT4 接收端）：只讀狀態文件和 data/live，不碰回測用的 K 線接口 ──────────
+    def bridge_view(self) -> dict:
+        from ..bridge.status import load_view
+        return load_view(self.bridge_state, self.app.symbols)
+
+    def bridge_lamp(self) -> dict:
+        v = self.bridge_view()
+        return {"level": v["level"], "running": v["running"],
+                "sources": [{"id": s["id"], "server": s["server"], "state": s["state"], "state_label": s["state_label"]}
+                            for s in v["sources"]]}
+
+    def live(self) -> tuple[int, dict]:
+        v = self.bridge_view()
+        b = (self.settings or {}).get("bridge") or {}
+        v["settings"] = {"bind": b.get("bind", "127.0.0.1"), "port": b.get("port"),
+                         "symbol_map": b.get("symbol_map") or {}, "heartbeat_s": b.get("heartbeat_s")}
+        v["commands"] = [
+            {"cmd": "python -m fx bridge", "what": "啟動接收端（默認只綁本機；局域網要在 settings.yaml 的 bridge 段寫本機 IP 並配置令牌）"},
+            {"cmd": "python -m fx bridge status", "what": "在終端機看接收端狀態"},
+            {"cmd": "python -m fx bridge sim --hours 3 --speed 60", "what": "沒有 MT4 時用模擬 EA 測通（只讀 2023 年及以前的歷史數據）"},
+        ]
+        v["pip"] = {k: (s or {}).get("pip_size") for k, s in self.app.symbols.items()}
+        return 200, v
+
+    def live_bars(self, q: dict) -> tuple[int, dict]:
+        from ..bridge.livestore import SOURCE_RE, LiveStore
+        src, sym = q.get("source") or "", q.get("symbol") or ""
+        if not SOURCE_RE.fullmatch(src) or sym not in self.app.symbols:
+            raise ApiError(400, "來源或品種不對")
+        try:
+            minutes = int(q.get("minutes") or 120)
+        except ValueError:
+            raise ApiError(400, "minutes 應是整數") from None
+        minutes = max(10, min(minutes, 24 * 60))
+        store = LiveStore(self.live_dir)
+        if src not in store.sources():
+            raise ApiError(404, "沒有這個來源的實時數據")
+        # 以最後一根為準往前取（EA 停了也看得到停之前的走勢）；最多往回找 3 天
+        now = pd.Timestamp(_now())
+        df = store.read(src, sym, start=now - pd.Timedelta(days=3))
+        if len(df):
+            df = df[df["time"] > df["time"].max() - pd.Timedelta(minutes=minutes)]
+        bars = [{"time": int(t.timestamp()), "open": o, "high": h, "low": lo, "close": c, "spread": sp, "backfill": bool(bf)}
+                for t, o, h, lo, c, sp, bf in zip(df["time"], df["bid_open"], df["bid_high"], df["bid_low"], df["bid_close"],
+                                                  df["spread_close"], df["backfill"])]
+        return 200, {"source": src, "symbol": sym, "minutes": minutes, "price": "bid", "bars": bars,
+                     "digits": int(df["digits"].iloc[-1]) if len(df) else (self.app.symbols[sym].get("digits") or 5)}
 
     # ── 總覽 ─────────────────────────────────────────────
     def overview(self) -> tuple[int, dict]:
@@ -792,12 +848,21 @@ class Console:
         vl = read_usage_log(self.validation_log, VALIDATION_COLS)
         usage = {"holdout": {"count": hl["count"], "last": hl["last"]}, "validation": {"count": vl["count"], "last": vl["last"]}}
         qs = self.quality.status(with_result=False)
+        bv = self.bridge_view()
+        live = {"running": bv["running"], "level": bv["level"], "start_cmd": bv["start_cmd"],
+                "sources": [{"id": s["id"], "server": s["server"], "state": s["state"], "state_label": s["state_label"],
+                             "offset": s["offset"].get("label"), "age_s": s["age_s"],
+                             "symbols": [{k: x.get(k) for k in ("symbol", "level", "note", "last_bar", "delay_now_s", "spread_now")}
+                                         | {"today": {k: (x.get("today") or {}).get(k) for k in
+                                                      ("bars", "live", "backfill", "gap_open", "spread_close_median")}}
+                                         for x in s["symbols"]]} for s in bv["sources"]]}
         return 200, {
-            "now": now.isoformat(timespec="seconds"), "roadmap": road, "data": data, "segments": self.data()[1]["segments"],
+            "now": now.isoformat(timespec="seconds"), "roadmap": road, "live": live, "data": data, "segments": self.data()[1]["segments"],
             "strategies": {"total": len(rows), "lifecycle": srows["lifecycle"]},
             "gen": gen, "recent": {"runs": recent_runs, "screens": recent_screens, "gen": recent_gen},
             "usage": usage, "quality": {"computed_at": qs["computed_at"], "stale": qs["stale"], "state": qs["state"]},
-            "attention": attention(rows, gen, road, data, usage, qs),
+            "attention": sorted(attention(rows, gen, road, data, usage, qs) + bv["attention"],
+                                key=lambda x: {"fault": 0, "warn": 1, "info": 2}[x["level"]]),
         }
 
 

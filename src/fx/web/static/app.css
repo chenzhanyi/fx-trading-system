@@ -421,3 +421,8 @@ a.readout:hover { text-decoration: none; border-color: var(--line-strong); }
 }
 /* 表格裡的勾選框：點整格都算，不會誤觸打開那一行 */
 label.pick { display: inline-flex; align-items: center; justify-content: center; margin: -7px -10px; padding: 7px 10px; cursor: pointer; }
+
+/* 實時數據頁 */
+.live-chart { height: 280px; position: relative; }
+.readout .v.live-v { font-size: var(--fs-xl); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.readout.warn-v .v { color: var(--warn); }
