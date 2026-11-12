@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pz3xv9lq_wy_0284_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
- "state": "running",
- "state_note": "7 筆抽查沒有不符合",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -147,6 +147,17 @@
    "num_turns": null,
    "ai_seconds": 279.8,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-12T12:30:30+00:00",
+   "finished": "2026-11-12T12:30:30+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261112-123030"
   }
  ],
  "lint": {
@@ -268,10 +279,10 @@
   "plan": "p20261112-105922-627391",
   "title": "1H 亚盘极值清扫与 ATR 辅助订单块策略"
  },
- "updated": "2026-11-12T12:30:29+00:00",
+ "updated": "2026-11-12T12:30:30+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "校驗沒有通過",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
