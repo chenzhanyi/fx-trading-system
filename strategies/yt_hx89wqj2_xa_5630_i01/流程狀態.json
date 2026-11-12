@@ -7,8 +7,8 @@
  "source_file": "yt_hx89wqj2_xa_5630_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，31 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查沒有不符合（2 筆算不出來）",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -78,6 +78,29 @@
    "num_turns": null,
    "ai_seconds": 122.9,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-12T11:14:59+00:00",
+   "finished": "2026-11-12T11:20:45+00:00",
+   "seconds": 346.0,
+   "outcome": "ok",
+   "message": "7 筆抽查沒有不符合（2 筆算不出來）",
+   "log": "04-review-20261112-111459",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 390272,
+    "cached_input_tokens": 336768,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10338,
+    "reasoning_output_tokens": 1910
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 242.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -136,7 +159,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261112-111643.md",
+  "sample": "抽查-v1-20261112-111627.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "依所附指標快照，回撤等待、上穿20、保護價及買價止損均符合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "入場與保護價符合，但出場M1省略部分分鐘，無法確認16:05是首次止損觸價。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "依所附指標快照，多頭等待與上穿20成立，買價首次觸及固定止盈。"
+   },
+   {
+    "trade": "11",
+    "verdict": "算不出來",
+    "reason": "入場與保護價符合，但出場M1省略部分分鐘，無法確認15:26是首次止損觸價。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "依所附指標快照，空頭等待與下穿80成立，賣價觸及固定止損。"
+   },
+   {
+    "trade": "29",
+    "verdict": "符合",
+    "reason": "依所附指標快照，空頭等待與下穿80成立，賣價低點觸及未取整止盈。"
+   },
+   {
+    "trade": "31",
+    "verdict": "符合",
+    "reason": "依所附指標快照，多頭等待與上穿20成立，買價觸及固定止損。"
+   }
+  ],
+  "overall": "按提供的指標快照核對，5筆符合，2筆因出場分鐘資料節錄而算不出來，未發現可確定的不符合。完整歷史指標初始化與基礎手數無法獨立重算，Python計算被環境拒絕，lint、verify由平台執行。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -150,10 +214,10 @@
   "plan": "p20261112-105922-627391",
   "title": "4H 均线回撤与随机 RSI 动能突破策略"
  },
- "updated": "2026-11-12T11:14:59+00:00",
+ "updated": "2026-11-12T11:20:45+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 19 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
