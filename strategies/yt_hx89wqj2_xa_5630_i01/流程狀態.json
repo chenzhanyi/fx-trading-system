@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_hx89wqj2_xa_5630_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 19 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -32,31 +32,34 @@
    "num_turns": null,
    "ai_seconds": 153.7,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-12T11:01:56+00:00",
+   "finished": "2026-11-12T11:03:28+00:00",
+   "seconds": 92.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261112-110156",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 129710,
+    "cached_input_tokens": 101760,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3378,
+    "reasoning_output_tokens": 453
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 91.7,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 28 行（D2）：反引號裡的 `n` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `n` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `n` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `n` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `RSI` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `RSI` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `RSI` 不在參數表裡",
-   "規則單第 29 行（D3）：反引號裡的 `RSI` 不在參數表裡",
-   "規則單第 31 行（D5）：規則正文有含糊詞「足夠」；請給出數字或參數名",
-   "規則單第 50 行（S2）：反引號裡的 `A` 不在參數表裡",
-   "規則單第 50 行（S2）：反引號裡的 `C` 不在參數表裡",
-   "規則單第 50 行（S2）：反引號裡的 `L` 不在參數表裡",
-   "規則單第 50 行（S2）：反引號裡的 `C` 不在參數表裡",
-   "規則單第 50 行（S2）：反引號裡的 `L` 不在參數表裡",
-   "規則單第 55 行（X2）：反引號裡的 `C` 不在參數表裡",
-   "規則單第 55 行（X2）：反引號裡的 `L` 不在參數表裡",
-   "規則單第 55 行（X2）：反引號裡的 `C` 不在參數表裡",
-   "規則單第 55 行（X2）：反引號裡的 `L` 不在參數表裡",
-   "規則單第 83 行：回看根數「截至判定時刻全部已收盤歷史，至少 max(ema_slow, ema_fast, atr_length + 1, rsi_length + stoch_length + k_smooth + d_smooth - 1)」不是合法的表達式"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 7,
   "warnings": [
    "規則單第 27 行（D1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -78,7 +81,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -88,9 +91,9 @@
   "plan": "p20261112-105922-627391",
   "title": "4H 均线回撤与随机 RSI 动能突破策略"
  },
- "updated": "2026-11-12T11:01:56+00:00",
+ "updated": "2026-11-12T11:03:28+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 19 個錯誤",
+ "running_step": "impl"
 }
