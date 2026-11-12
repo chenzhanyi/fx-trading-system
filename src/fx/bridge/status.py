@@ -56,8 +56,9 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
         seen = _ts(s.get("last_seen"))
         age = None if seen is None else now - seen
         online = running and age is not None and age <= stale_after
-        state = ("broker_down" if s.get("connected") is False else "online") if online else "offline"
-        label = {"online": "已連上", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "斷線"}[state]
+        state = ("broker_down" if s.get("connected") is False else "online") if online else ("offline" if running else "stopped")
+        label = {"online": "已連上", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "斷線",
+                 "stopped": "接收端未啟動（下面是上次的狀態）"}[state]
         skew = s.get("clock_skew_s")
         syms = []
         for name, ss in sorted((s.get("symbols") or {}).items()):
@@ -91,7 +92,8 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
                 add("info", f"{name} 今天有 {today['gap_open']} 處缺口等 EA 補發",
                     f"共 {today.get('gap_open_minutes')} 分鐘")
         if running and state == "offline" and age is not None and age < 7 * 86400:
-            add("warn", f"EA 斷線：{s.get('server') or sid}", f"最後一次聯繫在 {int(age // 60)} 分鐘前")
+            ago = f"{int(age)} 秒" if age < 120 else (f"{int(age // 60)} 分鐘" if age < 7200 else f"{age / 3600:.1f} 小時")
+            add("warn", f"EA 斷線：{s.get('server') or sid}", f"最後一次聯繫在 {ago}前")
         elif running and state == "broker_down":
             add("warn", f"MT4 沒連上券商：{s.get('server') or sid}", "EA 在線，但終端報告與券商斷開")
         if running and online and skew is not None and abs(skew) > skew_warn:

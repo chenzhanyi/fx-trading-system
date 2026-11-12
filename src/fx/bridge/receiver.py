@@ -143,7 +143,8 @@ class Receiver:
         """記一次拒收（全局，以及來源已知時記在來源下）。"""
         with self.lock:
             rec = {"at": _iso(self.now()), "reason": reason, "ip": ip, "path": path, "sym": sym}
-            for box in [self.state["rejects"]] + ([self._src(source)["rejects"]] if source else []):
+            known = source is not None and source in self.state["sources"]     # 不為沒見過的來源憑空建條目
+            for box in [self.state["rejects"]] + ([self._src(source)["rejects"]] if known else []):
                 box["count"] = box.get("count", 0) + 1
                 box["recent"] = ([rec] + box.get("recent", []))[:RECENT_REJECTS]
             self._log(f"拒收 {ip} {path} {source or ''} {sym or ''}：{reason}")
@@ -159,6 +160,9 @@ class Receiver:
             obj = protocol.parse_json(body)
             if isinstance(obj.get("sym"), str):
                 sym = obj["sym"][:32]
+            if isinstance(obj.get("source"), dict) and isinstance(obj["source"].get("server"), str) \
+                    and obj["source"]["server"].strip():
+                src = source_id(obj["source"]["server"])          # 壞包也記在它自稱的來源下（名字已規整）
             protocol.validate(kind, obj, max_bars=self.cfg.max_bars)
             src = source_id(obj["source"]["server"])
             with self.lock:

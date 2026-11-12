@@ -35,6 +35,15 @@ def _never_run_genflow_on_real_strategies(monkeypatch):
     monkeypatch.setattr(gf.Flow, "__init__", guarded)
 
 
+@pytest.fixture(autouse=True)
+def _never_touch_real_bridge_state(monkeypatch, tmp_path_factory):
+    """接收端的狀態文件、實時數據目錄、令牌：測試裡一律指向臨時位置，不讀真的 .cache/bridge、data/live、FX_BRIDGE_TOKEN。"""
+    tmp = tmp_path_factory.mktemp("bridge_env")
+    monkeypatch.setenv("FX_BRIDGE_STATE", str(tmp / "status.json"))
+    monkeypatch.setenv("FX_LIVE_DIR", str(tmp / "live"))
+    monkeypatch.delenv("FX_BRIDGE_TOKEN", raising=False)
+
+
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):
     """由時間與中間價造 M1；每根 high=mid+0.0005、low=mid-0.0005。"""
     t = pd.DatetimeIndex(pd.to_datetime(times, utc=True))

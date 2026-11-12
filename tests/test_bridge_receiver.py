@@ -1,0 +1,493 @@
+"""接收端：令牌與綁定檢查、HTTP 安全、時間換算、去重覆蓋、抗崩潰寫盤、缺口（週末不算）。
+
+HTTP 層一律綁 127.0.0.1 的臨時端口；「非回環必須有令牌」只把地址的值餵給檢查函數，不真的綁。
+"""
+import http.client
+import json
+import os
+import threading
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fx.bridge import httpd, livestore, protocol, timeconv
+from fx.bridge.receiver import BridgeConfig, Receiver
+from fx.data import config
+
+SYMS = {"EURUSD": config.symbol("EURUSD"), "XAUUSD": config.symbol("XAUUSD")}
+TOKEN = "t" * 24
+OFF = 7200
+
+
+def ts(s) -> int:
+    return int(pd.Timestamp(s, tz="UTC").timestamp())
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = float(t)
+
+    def __call__(self):
+        return self.t
+
+
+def env(server_t, gmt, server="Broker-Demo01"):
+    return {"proto": 1, "ea": "1.0", "source": {"server": server, "company": "Broker Ltd"},
+            "times": {"server": server_t, "gmt": gmt, "local": gmt + 28800}}
+
+
+def bar(utc, off=OFF, live=True, price=1.1, spread=(8, 12, 9.0, 60), digits=5):
+    p = round(price, digits)
+    b = {"t": utc + off, "o": p, "h": round(p + 0.0002, digits), "l": round(p - 0.0001, digits), "c": p, "v": 10,
+         "bf": 0 if live else 1}
+    if live:
+        b["off"] = off
+        b["sp"] = {"c": spread[0], "max": spread[1], "avg": spread[2], "n": spread[3]}
+    return b
+
+
+def bars_pkt(bars, now, *, off=OFF, sym="EURUSD", digits=5, rfrom=None, server="Broker-Demo01"):
+    return {**env(now + off, now, server), "sym": sym, "digits": digits, "point": 10.0 ** -digits, "spread_now": 9,
+            "range": {"from": rfrom if rfrom is not None else bars[0]["t"], "to": bars[-1]["t"]}, "bars": bars}
+
+
+def hello_pkt(now, syms=(("EURUSD", 5),), off=OFF, days=7):
+    return {**env(now + off, now), "symbols": [{"sym": s, "digits": d, "point": 10.0 ** -d} for s, d in syms],
+            "backfill_days": days}
+
+
+def post(rec, kind, obj):
+    return rec.handle(f"/bridge/v1/{kind}", json.dumps(obj).encode())
+
+
+@pytest.fixture
+def mk(tmp_path):
+    def make(now, **cfg):
+        c = BridgeConfig(symbol_map={"EURUSD": "EURUSD", "XAUUSD.m": "XAUUSD"}, history_check=False, **cfg)
+        clock = Clock(now)
+        rec = Receiver(c, SYMS, tmp_path / "live", tmp_path / "state.json", now=clock)
+        return rec, clock
+    return make
+
+
+# ── 令牌與綁定 ───────────────────────────────────────────
+@pytest.mark.parametrize("bind,token,bad", [
+    ("127.0.0.1", None, False),
+    ("::1", None, False),
+    ("192.168.1.20", None, True),            # 局域網地址沒令牌 ⟹ 拒絕
+    ("192.168.1.20", "short", True),         # 令牌太短
+    ("192.168.1.20", TOKEN, False),
+    ("10.0.0.5", TOKEN, False),
+    ("0.0.0.0", TOKEN, True),                # 全部網卡：不許
+    ("::", TOKEN, True),
+    ("my-mac.local", TOKEN, True),           # 不收主機名
+])
+def test_check_config_bind_and_token(bind, token, bad):
+    errs = httpd.check_config(bind, 8790, token, [])
+    assert bool(errs) == bad, errs
+
+
+@pytest.mark.parametrize("port", [80, 8770, 8801, 70000])
+def test_check_config_port(port):
+    assert httpd.check_config("127.0.0.1", port, None, [])
+
+
+def test_check_config_allow_ips():
+    assert httpd.check_config("127.0.0.1", 8790, None, ["192.168.1.0/24", "10.0.0.7"]) == []
+    assert httpd.check_config("127.0.0.1", 8790, None, ["not-an-ip"])
+
+
+def test_ip_allowed():
+    assert httpd.ip_allowed("192.168.1.30", [])
+    assert httpd.ip_allowed("192.168.1.30", ["192.168.1.0/24"])
+    assert not httpd.ip_allowed("192.168.2.30", ["192.168.1.0/24"])
+    assert httpd.ip_allowed("127.0.0.1", ["192.168.1.30"])          # 本機回環照收（模擬 EA、自檢）
+    assert not httpd.ip_allowed("garbage", ["192.168.1.30"])
+
+
+def test_load_token_sources(tmp_path, monkeypatch):
+    envf = tmp_path / ".env"
+    envf.write_text("OANDA_API_KEY=zzz\nFX_BRIDGE_TOKEN='from-env-file-123456'\n", encoding="utf-8")
+    assert httpd.load_token({}, tmp_path, env_path=envf) == "from-env-file-123456"
+    tf = tmp_path / "tok.txt"
+    tf.write_text("from-token-file-123456\n", encoding="utf-8")
+    assert httpd.load_token({"token_file": str(tf)}, tmp_path, env_path=envf) == "from-token-file-123456"
+    monkeypatch.setenv("FX_BRIDGE_TOKEN", "from-environ-123456")
+    assert httpd.load_token({"token_file": str(tf)}, tmp_path, env_path=envf) == "from-environ-123456"
+    monkeypatch.delenv("FX_BRIDGE_TOKEN")
+    assert httpd.load_token({}, tmp_path, env_path=tmp_path / "missing.env") is None
+    with pytest.raises(httpd.ConfigError):
+        httpd.load_token({"token_file": "nope.txt"}, tmp_path, env_path=envf)
+
+
+def test_serve_refuses_lan_bind_without_token(monkeypatch, tmp_path):
+    """serve() 在檢查不過時直接退出，不會走到綁定那一步。"""
+    called = []
+    monkeypatch.setattr(httpd, "make", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(httpd, "load_token", lambda *a, **k: None)
+    monkeypatch.setattr(config, "settings", lambda: {"bridge": {"bind": "192.168.1.20", "port": 8790,
+                                                                "symbol_map": {"EURUSD": "EURUSD"}}})
+    with pytest.raises(SystemExit) as e:
+        httpd.serve()
+    assert "令牌" in str(e.value) and not called
+
+
+# ── HTTP 層 ──────────────────────────────────────────────
+@pytest.fixture
+def server(tmp_path):
+    cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, port=0, max_body_kb=64, history_check=False)
+    srv = httpd.make(cfg, SYMS, tmp_path / "live", tmp_path / "state.json")
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    assert srv.server_address[0] == "127.0.0.1"
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def req(srv, method, path, body=b"", headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    h = {"Content-Type": "application/json", protocol.TOKEN_HEADER: TOKEN, **(headers or {})}
+    h = {k: v for k, v in h.items() if v is not None}
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, (json.loads(data) if data else None), data
+
+
+def test_http_token_and_paths(server):
+    import time
+    now = int(time.time())
+    body = json.dumps(hello_pkt(now)).encode()
+    st, out, raw = req(server, "POST", "/bridge/v1/hello", body)
+    assert st == 200 and out["ok"] and "EURUSD" in out["need"]
+    assert b'"need":{' in raw                      # 緊湊格式：EA 按字符串找 "need":{
+    assert req(server, "POST", "/bridge/v1/hello", body, {protocol.TOKEN_HEADER: None})[0] == 401
+    assert req(server, "POST", "/bridge/v1/hello", body, {protocol.TOKEN_HEADER: TOKEN + "x"})[0] == 401
+    assert req(server, "GET", "/bridge/v1/hello")[0] == 404
+    assert req(server, "POST", "/bridge/v1/other", body)[0] == 404
+    assert req(server, "POST", "/api/status", body)[0] == 404
+    assert req(server, "POST", "/bridge/v1/hello", body, {"Content-Type": "text/plain"})[0] == 415
+    assert req(server, "POST", "/bridge/v1/hello", body, {"Origin": "http://evil.example"})[0] == 403
+    assert req(server, "POST", "/bridge/v1/hello", b"x" * (65 * 1024))[0] == 413
+    st, out, _ = req(server, "POST", "/bridge/v1/hello", b'{"proto":1')
+    assert st == 400 and out["error"]
+    server.receiver.write_state(force=True)        # 狀態文件寫入有 0.5 秒節流；後台線程每 5 秒會補寫
+    state = json.loads(Path(server.receiver.state_path).read_text(encoding="utf-8"))
+    reasons = [r["reason"] for r in state["rejects"]["recent"]]
+    assert any("令牌" in r for r in reasons) and any("JSON" in r for r in reasons)
+
+
+# ── 時間換算 ─────────────────────────────────────────────
+@pytest.mark.parametrize("raw,want", [(7200, 7200), (7230, 7200), (7200 - 100, 7200), (10800 + 5, 10800),
+                                      (7200 + 400, None), (-18000, -18000), (20 * 3600, None)])
+def test_round_offset(raw, want):
+    assert timeconv.round_offset(raw)[0] == want
+
+
+def test_offset_history_confirm_and_resolve():
+    h = timeconv.OffsetHistory()
+    a = ts("2026-03-04 10:00")
+    for i in range(30):
+        h.observe(7200, a + 60 * i)
+    # 單根異常不改時差
+    h.observe(10800, a + 1800)
+    h.observe(7200, a + 1860)
+    assert len(h.segments) == 1 and h.pending is None
+    # 段內的補發根
+    assert h.resolve(a + 600 + 7200) == (a + 600, 7200)
+    # 第一次觀測之前、中間沒有夏令時切換：沿用
+    assert h.resolve(a - 3 * 86400 + 7200) == (a - 3 * 86400, 7200)
+    # 往前跨過美國夏令時開始（2026-03-08）……這裡在之後，往後看：
+    b = ts("2026-03-10 10:00")
+    assert h.resolve(b + 7200) == (None, None)            # 之後跨過了 3 月 8 日 ⟹ 判不了
+
+
+def test_offset_history_dst_change_between_segments():
+    h = timeconv.OffsetHistory()
+    a = ts("2026-03-06 15:00")                             # 週五
+    for i in range(5):
+        h.observe(7200, a + 60 * i)
+    b = ts("2026-03-09 08:00")                             # 下週一，美國已換夏令時
+    for i in range(5):
+        assert h.observe(10800, b + 60 * i) in (None, "changed")
+    assert [s["off"] for s in h.segments] == [7200, 10800]
+    # 兩段內的都能換算
+    assert h.resolve(a + 120 + 7200) == (a + 120, 7200)
+    assert h.resolve(b + 120 + 10800) == (b + 120, 10800)
+    # 中間（週末之前的空檔）兩側時差不同 ⟹ 判不了
+    mid = ts("2026-03-06 18:00")
+    assert h.resolve(mid + 7200) == (None, None)
+
+
+def test_dst_change_between():
+    assert timeconv.dst_change_between(ts("2026-11-01 00:00"), ts("2026-11-02 12:00"))       # 美國 11-01 結束夏令時
+    assert timeconv.dst_change_between(ts("2026-10-24 00:00"), ts("2026-10-26 00:00"))       # 歐洲 10-25
+    assert not timeconv.dst_change_between(ts("2026-11-04 00:00"), ts("2026-11-11 00:00"))
+    assert timeconv.dst_change_between(ts("2026-01-01"), ts("2026-07-01"))                   # 半年以上一律當有
+
+
+def test_live_bars_follow_their_own_offset_and_backfill_across_change_is_quarantined(mk, tmp_path):
+    a = ts("2026-03-04 10:00")                             # 週三
+    rec, clock = mk(a + 3600)
+    st, out = post(rec, "bars", bars_pkt([bar(a + 60 * i) for i in range(5)], a + 3600))
+    assert st == 200 and out["added"] == 5
+    # 時差換成 +3（模擬換季），實時根照自己的 off 換算
+    b = a + 1800
+    pk = bars_pkt([bar(b + 60 * i, off=10800) for i in range(4)], a + 3600, off=10800)
+    assert post(rec, "bars", pk)[0] == 200
+    df = rec.store.read("broker-demo01", "EURUSD")
+    assert set(pd.Timestamp(x, unit="s", tz="UTC") for x in [a + 60 * i for i in range(5)] + [b + 60 * i for i in range(4)]) \
+        == set(df["time"])
+    src = rec.state["sources"]["broker-demo01"]
+    assert [s["off"] for s in src["offset"]["segments"]] == [7200, 10800]
+    # 夾在中間的補發根（a+600 … a+1200）：兩側時差不同 ⟹ 時間不確定，不進正式數據
+    gap = [bar(a + 600 + 60 * i, live=False) for i in range(3)]       # 補發根只帶服務器時間（這裡按 +2 拼）
+    st, out = post(rec, "bars", bars_pkt(gap, a + 3600, off=10800))
+    assert st == 200 and out["uncertain"] == 3 and out["added"] == 0
+    assert len(rec.store.read("broker-demo01", "EURUSD")) == 9
+    assert src["symbols"]["EURUSD"]["counts"]["uncertain"] == 3
+    assert rec.store.count_uncertain("broker-demo01", "EURUSD") == 3
+
+
+def test_backfill_within_known_offset_is_converted(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 7200)
+    post(rec, "bars", bars_pkt([bar(a + 3600 + 60 * i) for i in range(3)], a + 7200))
+    st, out = post(rec, "bars", bars_pkt([bar(a + 60 * i, live=False) for i in range(10)], a + 7200))
+    assert st == 200 and out["added"] == 10 and out["uncertain"] == 0
+    df = rec.store.read("broker-demo01", "EURUSD")
+    bf = df[df["backfill"]]
+    assert bf["time"].min() == pd.Timestamp(a, unit="s", tz="UTC")
+    assert (bf["offset_from"] == "history").all() and (bf["offset_s"] == OFF).all()
+
+
+def test_future_bar_rejected_whole_packet(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a)
+    # 時差報錯了（EA 說 +2，其實 K 線按 +3 走）⟹ 換算後在未來一小時
+    pk = bars_pkt([bar(a - 120, off=OFF), bar(a + 3600, off=OFF)], a)
+    st, out = post(rec, "bars", pk)
+    assert st == 400 and "未來" in out["error"]
+    assert rec.store.read("broker-demo01", "EURUSD").empty
+
+
+def test_late_live_bar_counted_but_kept(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 3600)
+    st, out = post(rec, "bars", bars_pkt([bar(a)], a + 3600))
+    assert st == 200 and out["late"] == 1 and out["added"] == 1
+
+
+def test_unmapped_symbol_and_digits_mismatch(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 600)
+    st, out = post(rec, "hello", hello_pkt(a + 600, syms=(("EURUSD", 5), ("GBPUSD", 5), ("XAUUSD.m", 2))))
+    assert st == 200 and "GBPUSD" in out["reject"] and set(out["need"]) == {"EURUSD", "XAUUSD.m"}
+    st, out = post(rec, "bars", bars_pkt([bar(a, live=True)], a + 600, sym="GBPUSD"))
+    assert st == 422 and "未映射" in out["error"]
+    st, _ = post(rec, "bars", bars_pkt([bar(a, price=2000.0, digits=2)], a + 600, sym="XAUUSD.m", digits=2))
+    assert st == 200                                       # 小數位不一致：照收
+    ss = rec.state["sources"]["broker-demo01"]["symbols"]["XAUUSD"]
+    assert ss["digits_mismatch"] and ss["digits_ea"] == 2 and ss["digits_cfg"] == 3
+    assert "GBPUSD" in rec.state["unmapped"]
+
+
+# ── 去重與覆蓋 ───────────────────────────────────────────
+def test_dedup_live_beats_backfill_in_any_order(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 600)
+    clock.t = a + 600
+    post(rec, "bars", bars_pkt([bar(a, live=False, price=1.2)], a + 600))
+    clock.t += 5
+    st, out = post(rec, "bars", bars_pkt([bar(a, live=True, price=1.1)], a + 605))
+    assert out["replaced"] == 1                             # 實時根覆蓋補發根
+    clock.t += 5
+    st, out = post(rec, "bars", bars_pkt([bar(a, live=False, price=1.3)], a + 610))
+    assert out["ignored"] == 1                              # 補發根不覆蓋實時根
+    df = rec.store.read("broker-demo01", "EURUSD")
+    assert len(df) == 1 and df["bid_close"].iloc[0] == 1.1 and not df["backfill"].iloc[0]
+    clock.t += 5
+    post(rec, "bars", bars_pkt([bar(a, live=True, price=1.15)], a + 615))     # 同類後到的覆蓋
+    df = rec.store.read("broker-demo01", "EURUSD")
+    assert df["bid_close"].iloc[0] == 1.15
+
+
+def test_ask_rules(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 3600)
+    post(rec, "bars", bars_pkt([bar(a + 600, live=False)], a + 3600))         # 還沒有實時根：用 spread_now = 9
+    post(rec, "bars", bars_pkt([bar(a + 1200 + 60 * i, spread=(8, 12, 10.0, 60)) for i in range(12)], a + 3600))
+    post(rec, "bars", bars_pkt([bar(a + 660, live=False)], a + 3600))         # 有 ≥10 根實時根：用中位數 10
+    df = rec.store.read("broker-demo01", "EURUSD").set_index("time")
+    r0 = df.loc[pd.Timestamp(a + 600, unit="s", tz="UTC")]
+    r1 = df.loc[pd.Timestamp(a + 660, unit="s", tz="UTC")]
+    rl = df.loc[pd.Timestamp(a + 1200, unit="s", tz="UTC")]
+    assert r0["ask_rule"] == "fill_spread_now" and round(r0["ask_close"] - r0["bid_close"], 6) == 0.00009
+    assert r1["ask_rule"] == "fill_recent_median" and round(r1["ask_close"] - r1["bid_close"], 6) == 0.0001
+    assert rl["ask_rule"] == "live_avg" and rl["spread_close"] == 8 and rl["spread_n"] == 60
+    for x in (r0, r1, rl):                                  # 賣價 OHLC 自洽
+        assert x["ask_high"] >= max(x["ask_open"], x["ask_close"], x["ask_low"])
+
+
+# ── 抗崩潰寫盤 ───────────────────────────────────────────
+def _rows(times, backfill=False, price=1.1):
+    t = pd.to_datetime(times, utc=True)
+    df = pd.DataFrame({"time": t})
+    for f in ("open", "high", "low", "close"):
+        df[f"bid_{f}"] = price
+        df[f"ask_{f}"] = price + 0.0001
+    df["ticks"] = 1
+    df["backfill"] = backfill
+    df["recv_time"] = pd.Timestamp("2026-03-04", tz="UTC")
+    df["ask_rule"], df["offset_from"], df["point"], df["digits"] = "live_avg", "bar", 1e-5, 5
+    return df
+
+
+def test_crash_mid_write_keeps_old_file(tmp_path, monkeypatch):
+    st = livestore.LiveStore(tmp_path)
+    st.write("src", "EURUSD", _rows(["2026-03-04 10:00", "2026-03-04 10:01"]))
+    f = tmp_path / "src" / "EURUSD" / "m1" / "day" / "2026-03-04.parquet"
+    before = f.read_bytes()
+    real = pd.DataFrame.to_parquet
+
+    def half_then_die(self, path, *a, **k):
+        Path(path).write_bytes(b"PAR1 partial")          # 寫了一半
+        raise OSError("磁盤滿 / 斷電")
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", half_then_die)
+    with pytest.raises(OSError):
+        st.write("src", "EURUSD", _rows(["2026-03-04 10:02"]))
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", real)
+    assert f.read_bytes() == before                      # 原文件完好
+    assert not list(f.parent.glob(".*.tmp-*"))           # 臨時文件已清
+    # 換名那一步失敗也一樣
+    monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("rename failed")))
+    with pytest.raises(OSError):
+        st.write("src", "EURUSD", _rows(["2026-03-04 10:02"]))
+    monkeypatch.undo()
+    assert f.read_bytes() == before
+    assert len(st.read("src", "EURUSD")) == 2
+    # 上次崩潰留下的臨時文件，下次啟動清掉
+    (f.parent / ".2026-03-04.parquet.tmp-999").write_bytes(b"junk")
+    assert livestore.LiveStore(tmp_path).clean_tmp() == 1
+
+
+def test_compaction_crash_between_steps_is_idempotent(tmp_path, monkeypatch):
+    st = livestore.LiveStore(tmp_path)
+    st.write("src", "EURUSD", _rows([f"2026-03-0{d} 10:00" for d in (2, 3, 4)]))
+    st.write("src", "EURUSD", _rows(["2026-03-09 10:00"]))
+    want = st.read("src", "EURUSD")
+    real_unlink = Path.unlink
+    calls = []
+
+    def die_on_unlink(self, *a, **k):
+        calls.append(self)
+        raise OSError("崩潰：年文件已換好，分片還沒刪")
+    monkeypatch.setattr(Path, "unlink", die_on_unlink)
+    with pytest.raises(OSError):
+        st.compact("src", "EURUSD", today="2026-03-09")
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    d = tmp_path / "src" / "EURUSD" / "m1"
+    assert (d / "2026.parquet").exists() and (d / "day" / "2026-03-02.parquet").exists()
+    pd.testing.assert_frame_equal(st.read("src", "EURUSD"), want)       # 重複的根被去重
+    assert st.compact("src", "EURUSD", today="2026-03-09") == ["2026-03-02", "2026-03-03", "2026-03-04"]
+    assert sorted(p.stem for p in (d / "day").glob("*.parquet")) == ["2026-03-09"]
+    pd.testing.assert_frame_equal(st.read("src", "EURUSD"), want)
+
+
+def test_normal_writes_do_not_touch_year_file(tmp_path):
+    st = livestore.LiveStore(tmp_path)
+    st.write("src", "EURUSD", _rows(["2026-03-02 10:00"]))
+    st.compact("src", "EURUSD", today="2026-03-09")
+    y = tmp_path / "src" / "EURUSD" / "m1" / "2026.parquet"
+    m0 = y.stat().st_mtime_ns
+    for i in range(5):
+        st.write("src", "EURUSD", _rows([f"2026-03-09 10:0{i}"]))
+    assert y.stat().st_mtime_ns == m0
+    # 遲到的補發根落在已合併的日子：與年文件裡的實時根比較，不覆蓋
+    st.write("src", "EURUSD", _rows(["2026-03-02 10:00"], backfill=True, price=9.9))
+    assert st.read("src", "EURUSD", start="2026-03-01").set_index("time").loc[pd.Timestamp("2026-03-02 10:00", tz="UTC"), "bid_close"] == 1.1
+
+
+def test_source_id():
+    assert livestore.source_id("ICMarkets-Demo04") == "icmarkets-demo04"
+    assert livestore.source_id("Broker Ltd. (Live 3)") == "broker-ltd-live-3"
+    assert livestore.source_id("../../etc") == "etc"
+    assert livestore.source_id("") == "unknown"
+    with pytest.raises(ValueError):
+        livestore.LiveStore(Path("/tmp")).sym_dir("../x", "EURUSD")
+
+
+# ── 缺口 ─────────────────────────────────────────────────
+def test_weekend_is_not_a_gap_but_session_minutes_are(mk):
+    fri = ts("2026-03-06 21:50")                           # 紐約週五 16:50（冬令時 UTC−5）
+    rec, clock = mk(ts("2026-03-08 22:10"))
+    live = [bar(fri + 60 * i) for i in range(10)]          # 到週五 17:00 收市
+    sun = ts("2026-03-08 21:00")                           # 美國已換夏令時：紐約週日 17:00 = UTC 21:00
+    live2 = [bar(sun + 60 * i, off=10800) for i in range(10) if i not in (4, 5)]   # 開市後缺 2 分鐘
+    clock.t = fri + 700
+    post(rec, "bars", bars_pkt(live, fri + 700))
+    clock.t = sun + 700
+    st, out = post(rec, "bars", bars_pkt(live2[:4], sun + 700, off=10800))
+    st, out = post(rec, "bars", bars_pkt(live2[4:], sun + 700, off=10800, rfrom=live2[4]["t"]))
+    gaps = rec.state["sources"]["broker-demo01"]["symbols"]["EURUSD"]["gaps"]
+    assert len(gaps) == 1, gaps                            # 週末一整段不算缺口
+    g = next(iter(gaps.values()))
+    assert g["minutes"] == 2 and g["status"] == "open" and g["start"].startswith("2026-03-08T21:04")
+    # 告訴 EA 從缺口補（服務器時間）
+    assert out["need"]["EURUSD"] == sun + 240 + 10800
+    # EA 補發時宣稱覆蓋了這段、但歷史裡也沒有 ⟹ 標成 MT4 本身沒有，不再要
+    clock.t += 30
+    st, out = post(rec, "bars", bars_pkt([live2[4]], sun + 730, off=10800, rfrom=sun + 240 + 10800))
+    g = next(iter(rec.state["sources"]["broker-demo01"]["symbols"]["EURUSD"]["gaps"].values()))
+    assert g["status"] == "source_empty" and out["need"] == {}
+
+
+def test_gold_daily_break_not_a_gap(mk):
+    a = ts("2026-03-04 21:55")                             # 紐約 16:55；黃金 17:00–18:00 休市
+    rec, clock = mk(a + 3 * 3600)
+    rows = [bar(a + 60 * i, price=2000.0, digits=2) for i in range(5)] + \
+           [bar(a + 3900 + 60 * i, price=2000.0, digits=2) for i in range(5)]
+    post(rec, "bars", bars_pkt(rows, a + 3 * 3600, sym="XAUUSD.m", digits=2))
+    assert rec.state["sources"]["broker-demo01"]["symbols"]["XAUUSD"]["gaps"] == {}
+
+
+def test_hello_need_after_disconnect(mk):
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 3600)
+    post(rec, "bars", bars_pkt([bar(a + 60 * i) for i in range(5)], a + 600))
+    st, out = post(rec, "hello", hello_pkt(a + 3600))
+    assert out["need"]["EURUSD"] == a + 300 + OFF          # 最後一根之後
+    rec2, _ = mk(a + 3600)                                 # 重啟接收端：從狀態文件和磁盤接著來
+    st, out = post(rec2, "hello", hello_pkt(a + 3600))
+    assert out["need"]["EURUSD"] == a + 300 + OFF
+
+
+def test_state_file_and_status_view(mk, tmp_path):
+    from fx.bridge.status import load_view, render_text
+    a = ts("2026-03-04 10:00")
+    rec, clock = mk(a + 120)
+    post(rec, "hello", hello_pkt(a + 120))
+    post(rec, "bars", bars_pkt([bar(a)], a + 120))
+    hb = {**env(a + 125 + OFF, a + 125), "connected": True, "queue": 0, "dropped": 0,
+          "symbols": [{"sym": "EURUSD", "tick": a + 124 + OFF, "bid": 1.1, "spread": 9}]}
+    assert post(rec, "heartbeat", hb)[0] == 200
+    rec.write_state(force=True)
+    v = load_view(tmp_path / "state.json", SYMS, now=a + 130)
+    assert v["running"] and v["level"] == "ok" and v["sources"][0]["state"] == "online"
+    assert v["sources"][0]["offset"]["label"] == "UTC+2"
+    assert "EURUSD" in render_text(v)
+    # 接收端還在跑（狀態文件新鮮），但 EA 30 秒沒聯繫 ⟹ 斷線
+    rec.state["updated_at"] = pd.Timestamp(a + 165, unit="s", tz="UTC").isoformat()
+    Path(tmp_path / "state.json").write_text(json.dumps(rec.state), encoding="utf-8")
+    v = load_view(tmp_path / "state.json", SYMS, now=a + 170)
+    assert v["sources"][0]["state"] == "offline" and v["level"] == "warn"
+    assert any("斷線" in x["text"] for x in v["attention"])
+    rec.close()
+    v = load_view(tmp_path / "state.json", SYMS, now=a + 171)
+    assert not v["running"] and v["level"] == "off" and v["attention"] == []      # 接收端沒在跑不算異常
+    assert v["sources"][0]["state"] == "stopped"
+    assert load_view(tmp_path / "nope.json", SYMS)["level"] == "off"
