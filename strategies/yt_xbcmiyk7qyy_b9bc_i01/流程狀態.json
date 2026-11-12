@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，2114 筆成交",
+ "state": "review_mismatch",
+ "state_note": "7 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -78,6 +78,29 @@
    "num_turns": null,
    "ai_seconds": 99.7,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-12T11:33:35+00:00",
+   "finished": "2026-11-12T11:38:28+00:00",
+   "seconds": 293.0,
+   "outcome": "ok",
+   "message": "7 筆不符合規則單",
+   "log": "04-review-20261112-113335",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 509784,
+    "cached_input_tokens": 448384,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 9543,
+    "reasoning_output_tokens": 1199
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 242.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -143,7 +166,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261112-113425.md",
+  "sample": "抽查-v1-20261112-113407.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 1.32 手。"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 1.23 手。"
+   },
+   {
+    "trade": "268",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 1.43 手。"
+   },
+   {
+    "trade": "1161",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 0.72 手。"
+   },
+   {
+    "trade": "1351",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 0.38 手。"
+   },
+   {
+    "trade": "2004",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 0.15 手。"
+   },
+   {
+    "trade": "2114",
+    "verdict": "不符合",
+    "reason": "P1 要求固定 0.01 手，記錄為 0.32 手。"
+   }
+  ],
+  "overall": "七筆均違反 P1 的固定手數規定。計算腳本執行遭環境拒絕，EMA、RSI 完整遞推尚未獨立驗證。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -157,10 +221,10 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-11-12T11:33:35+00:00",
+ "updated": "2026-11-12T11:38:28+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P1 要求固定 0.01 手，記錄為 1.32 手。\n- 第 2 筆：P1 要求固定 0.01 手，記錄為 1.23 手。\n- 第 268 筆：P1 要求固定 0.01 手，記錄為 1.43 手。\n- 第 1161 筆：P1 要求固定 0.01 手，記錄為 0.72 手。\n- 第 1351 筆：P1 要求固定 0.01 手，記錄為 0.38 手。\n- 第 2004 筆：P1 要求固定 0.01 手，記錄為 0.15 手。\n- 第 2114 筆：P1 要求固定 0.01 手，記錄為 0.32 手。"
 }
