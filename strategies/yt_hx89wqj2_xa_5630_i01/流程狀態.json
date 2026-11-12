@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_hx89wqj2_xa_5630_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
- "state": "running",
- "state_note": "7 筆抽查沒有不符合（2 筆算不出來）",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -101,6 +101,17 @@
    "num_turns": null,
    "ai_seconds": 242.4,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-12T11:20:46+00:00",
+   "finished": "2026-11-12T11:20:46+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261112-112046"
   }
  ],
  "lint": {
@@ -214,10 +225,10 @@
   "plan": "p20261112-105922-627391",
   "title": "4H 均线回撤与随机 RSI 动能突破策略"
  },
- "updated": "2026-11-12T11:20:45+00:00",
+ "updated": "2026-11-12T11:20:46+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 19 個錯誤",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
