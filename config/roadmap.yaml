@@ -14,8 +14,9 @@ stages:
     note: 截斷測試通過，均線示例在調參段跑通；之後補齊了分批平倉、掛單入場等能力。
   - stage: 3
     name: 只讀 EA
-    status: not_started
-    note: MT4 端推送 M1 和點差；券商時區、通訊方式仍待定。
+    status: in_progress
+    date: "2026-11-12"
+    note: Mac 端接收端、落盤、控制台實時數據頁已完成，用模擬 EA 測通；EA（MQL4）已寫好，待在真 MT4 上編譯並驗證。
   - stage: 4
     name: 分析平台
     status: done
