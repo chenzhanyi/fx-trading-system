@@ -6,11 +6,61 @@
  "auto_freeze": true,
  "source_file": "doc_cdea_i01.md",
  "created": "2026-11-12T11:20:47+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 4 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-12T11:20:47+00:00",
+   "finished": "2026-11-12T11:23:27+00:00",
+   "seconds": 160.0,
+   "outcome": "ok",
+   "message": "規則單有 4 個錯誤",
+   "log": "01-sheet-20261112-112047",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 141228,
+    "cached_input_tokens": 110336,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6356,
+    "reasoning_output_tokens": 917
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 160.0,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 34 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）",
+   "規則單第 71 行（rsi_upper）：參數 rsi_upper 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
+   "規則單第 72 行（atr_period）：參數 atr_period 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
+   "規則單第 75 行（position_fraction）：參數 position_fraction 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目"
+  ],
+  "n_warnings": 11,
+  "warnings": [
+   "規則單第 28 行（D1）：正文直接寫了數字「45」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 29 行（D2）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 29 行（D2）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 29 行（D2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 31 行（D4）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 31 行（D4）：正文直接寫了數字「50」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 37 行（E2）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 55 行（X1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 55 行（X1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +77,9 @@
   "plan": "p20261112-105922-627391",
   "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略"
  },
- "updated": "2026-11-12T11:20:47+00:00"
+ "updated": "2026-11-12T11:23:27+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
