@@ -1,0 +1,31 @@
+{
+ "code": "yt_xbcmiyk7qyy_b9bc_i01",
+ "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
+ "created": "2026-11-12T11:24:14+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "XBcMiYK7qYY:I01",
+  "path": "收件/視頻md/01_XBcMiYK7qYY_v2.7.md.docx",
+  "fingerprint": "76f471285d158ecdfcf9dcb86957c327bac60c1477ab2de7ca9c0c3ceb31da34",
+  "plan": "p20261112-105922-627391",
+  "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
+ },
+ "updated": "2026-11-12T11:24:14+00:00"
+}
