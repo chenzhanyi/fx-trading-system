@@ -1,0 +1,31 @@
+{
+ "code": "yt_pz3xv9lq_wy_0284_i01",
+ "title": "1H 亚盘极值清扫与 ATR 辅助订单块策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_pz3xv9lq_wy_0284_i01.md",
+ "created": "2026-11-12T10:59:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "pZ3xV9Lq_wY:I01",
+  "path": "收件/視頻md/gemini-code-1793820818632.md",
+  "fingerprint": "8d48a742f8a1b3c7b92a16d1b8434432acda84707460f16da5e482380bb52c82",
+  "plan": "p20261112-105922-627391",
+  "title": "1H 亚盘极值清扫与 ATR 辅助订单块策略"
+ },
+ "updated": "2026-11-12T10:59:22+00:00"
+}
