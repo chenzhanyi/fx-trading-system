@@ -10,3 +10,6 @@ __pycache__/
 .DS_Store
 /runs/
 /.cache/
+
+# 收集來的原始材料（體積大，不入庫；導入後的來源在 strategies/<代號>/來源/）
+/收件/
