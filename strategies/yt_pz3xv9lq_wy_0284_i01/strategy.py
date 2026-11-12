@@ -139,7 +139,7 @@ class Strategy:
         mid.columns = ["open", "high", "low", "close"]
         for field in mid.columns:
             mid[field] = (bars["bid_" + field] + bars["ask_" + field]) / 2
-        mid.index = mid.index.tz_convert("UTC")
+        mid.index = bars["open_time"].dt.tz_convert("UTC")
         current_time = mid.index[-1]
         if self.last_bar is not None and current_time <= self.last_bar:  # [D7] 每根只判定一次
             return None

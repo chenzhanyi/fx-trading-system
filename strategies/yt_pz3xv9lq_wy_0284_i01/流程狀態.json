@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pz3xv9lq_wy_0284_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
- "state": "impl_failed",
- "state_note": "校驗沒有通過",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，43 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -101,6 +101,29 @@
    "num_turns": null,
    "ai_seconds": 90.8,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-12T12:19:15+00:00",
+   "finished": "2026-11-12T12:25:10+00:00",
+   "seconds": 355.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，43 筆成交",
+   "log": "05-impl-20261112-121915",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 132169,
+    "cached_input_tokens": 92032,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 911,
+    "reasoning_output_tokens": 73
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 44.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -130,11 +153,41 @@
   "version": 1
  },
  "verify": {
-  "passed": false,
-  "n_trades": null,
+  "passed": true,
+  "n_trades": 43,
   "zero_trades": false,
-  "text": "  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 228, in verify\n    res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 647, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 163, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 155, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 212, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Documents/外匯交易系統/strategies/yt_pz3xv9lq_wy_0284_i01/strategy.py\", line 142, in on_bar\n    mid.index = mid.index.tz_convert(\"UTC\")\n                ^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'RangeIndex' object has no attribute 'tz_convert'",
-  "checks": []
+  "text": "校驗 yt_pz3xv9lq_wy_0284_i01：EURUSD H1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 43 筆成交、0 條被拒指令\n  通過：截斷測試——15 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\n  通過：試跑有成交——43 筆成交\n結論：全部通過。共 43 筆成交（多 24、空 19），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_pz3xv9lq_wy_0284_i01/校驗記錄.json",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 7 個參數、7 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 43 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑有成交",
+    "passed": true,
+    "detail": "43 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
  },
  "blocked_issues": [],
  "review": null,
@@ -151,10 +204,10 @@
   "plan": "p20261112-105922-627391",
   "title": "1H 亚盘极值清扫与 ATR 辅助订单块策略"
  },
- "updated": "2026-11-12T11:09:25+00:00",
+ "updated": "2026-11-12T12:25:10+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
- "resume_note": "格式檢查有 1 個錯誤",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n-   File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 228, in verify\n    res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 647, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 163, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 155, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 212, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Documents/外匯交易系統/strategies/yt_pz3xv9lq_wy_0284_i01/strategy.py\", line 142, in on_bar\n    mid.index = mid.index.tz_convert(\"UTC\")\n                ^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'RangeIndex' object has no attribute 'tz_convert'"
+ "resume_note": "校驗沒有通過",
+ "running_step": "review",
+ "rerun_note": null
 }
