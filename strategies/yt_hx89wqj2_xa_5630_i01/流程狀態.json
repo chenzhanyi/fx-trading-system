@@ -1,0 +1,31 @@
+{
+ "code": "yt_hx89wqj2_xa_5630_i01",
+ "title": "4H 均线回撤与随机 RSI 动能突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_hx89wqj2_xa_5630_i01.md",
+ "created": "2026-11-12T10:59:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "hx89wQj2_xA:I01",
+  "path": "收件/視頻md/gemini-code-1793820814218.md",
+  "fingerprint": "79205eb672dda5ecf6ae3c4602137f5b1991e0133549c1826e266cec854dc40e",
+  "plan": "p20261112-105922-627391",
+  "title": "4H 均线回撤与随机 RSI 动能突破策略"
+ },
+ "updated": "2026-11-12T10:59:22+00:00"
+}
