@@ -7,8 +7,8 @@
  "source_file": "yt_hx89wqj2_xa_5630_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，31 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -55,6 +55,29 @@
    "num_turns": null,
    "ai_seconds": 91.7,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-12T11:03:28+00:00",
+   "finished": "2026-11-12T11:14:59+00:00",
+   "seconds": 691.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，31 筆成交",
+   "log": "03-impl-20261112-110328",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 191923,
+    "cached_input_tokens": 144640,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4458,
+    "reasoning_output_tokens": 909
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 122.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -72,10 +95,46 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 31,
+  "zero_trades": false,
+  "text": "校驗 yt_hx89wqj2_xa_5630_i01：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 13 個參數、13 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 31 筆成交、0 條被拒指令\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\n  通過：試跑有成交——31 筆成交\n結論：全部通過。共 31 筆成交（多 19、空 12），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_hx89wqj2_xa_5630_i01/校驗記錄.json",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 13 個參數、13 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 31 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑有成交",
+    "passed": true,
+    "detail": "31 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -91,9 +150,10 @@
   "plan": "p20261112-105922-627391",
   "title": "4H 均线回撤与随机 RSI 动能突破策略"
  },
- "updated": "2026-11-12T11:03:28+00:00",
+ "updated": "2026-11-12T11:14:59+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 19 個錯誤",
- "running_step": "impl"
+ "running_step": "review",
+ "rerun_note": null
 }
