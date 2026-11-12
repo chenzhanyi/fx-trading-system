@@ -27,19 +27,22 @@
   function spreadChart(sym, years, segs, pip) {
     const ys = Object.keys(years).sort();
     if (!ys.length) return h("p.muted.small", null, "沒有數據。");
-    const W = 420, H = 180, L = 34, R = 4, T = 18, B = 24;
-    const max = Math.max(...ys.map((y) => years[y].spread_median_pips || 0)) * 1.15 || 1;
+    const W = 420, H = 180, L = 34, R = 4, T = 22, B = 24;
+    // 縱軸按數據最大值定：取「好看」的步長（1、2、5 × 10^k），頂端刻度不低於最大值，柱子和數值都畫得下
+    const vmax = Math.max(0, ...ys.map((y) => +years[y].spread_median_pips || 0));
+    let step = 0.1;
+    for (const k of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]) { step = k; if (vmax / k <= 5) break; }
+    while (vmax / step > 5) step *= 10;
+    const top = Math.max(step, Math.ceil(vmax / step - 1e-9) * step);
     const bw = (W - L - R) / ys.length;
-    const yv = (v) => T + (H - T - B) * (1 - v / max);
-    const step = max > 20 ? 20 : max > 5 ? 1 : max > 2 ? 0.5 : 0.2;
-    const grid = [];
-    for (let v = 0; v <= max; v += step) grid.push(v);
-    const thin = grid.length > 6 ? grid.filter((_, i) => i % Math.ceil(grid.length / 5) === 0) : grid;
+    const yv = (v) => T + (H - T - B) * (1 - Math.min(v, top) / top);
+    const thin = [];
+    for (let i = 0; i * step <= top + 1e-9; i++) thin.push(+(i * step).toFixed(6));
     const title = `${sym} 每年點差中位數（點）`;
     return svg("svg", { class: "spark", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title },
       svg("title", null, title),
       thin.map((v) => [svg("line", { class: "gridl", x1: L, x2: W - R, y1: yv(v), y2: yv(v) }),
-        svg("text", { x: L - 6, y: yv(v) + 3, "text-anchor": "end" }, FX.num(v, v % 1 ? 1 : 0))]),
+        svg("text", { x: L - 6, y: yv(v) + 3, "text-anchor": "end" }, FX.num(v, step < 1 ? 1 : 0))]),
       svg("line", { class: "axis", x1: L, x2: W - R, y1: H - B, y2: H - B }),
       ys.map((y, i) => {
         const v = years[y].spread_median_pips || 0;
@@ -47,7 +50,7 @@
         const seg = segOfYear(y, segs);
         return [svg("rect", { class: "bar " + seg, x, y: yv(v), width: w, height: Math.max(0, H - B - yv(v)), rx: 2 },
           svg("title", null, `${y}（${SEG[seg] || "段外"}）：中位 ${v} 點` + (pip === 0.01 ? `（${FX.num(v * pip, 2)} 美元）` : ""))),
-        svg("text", { class: "val", x: x + w / 2, y: yv(v) - 4, "text-anchor": "middle" }, FX.num(v, v >= 10 ? 0 : 1)),
+        svg("text", { class: "val", x: x + w / 2, y: Math.max(11, yv(v) - 4), "text-anchor": "middle" }, FX.num(v, v >= 10 ? 0 : 1)),
         svg("text", { x: x + w / 2, y: H - B + 14, "text-anchor": "middle" }, "’" + String(y).slice(2))];
       }));
   }

@@ -100,6 +100,7 @@
 
     function refresh() {
       return FX.get("/api/gen").then((d) => { data = d; render(); }).catch((e) => {
+        bar = null; rowEls.clear();
         FX.clear(listBox).appendChild(FX.errorBox(e.message, refresh));
         if (timer) clearTimeout(timer);
         timer = setTimeout(refresh, 15000);
@@ -114,31 +115,104 @@
         return refresh();
       }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
     }
+    // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
+    // 正要點的按鈕和勾選框不會因為每幾秒的刷新而被換掉。
+    let bar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false;
+    const rowEls = new Map();        // code → {tr, cells: {key: {td, sig}}, cb}
+    const cols = [
+      { key: "sel", label: "", sortable: false },
+      { key: "code", label: "代號", get: (r) => r.code, sig: (r) => r.code, fmt: (r) => r.code },
+      { key: "name", label: "名稱", get: (r) => r.name || "", sig: (r) => r.name || "", fmt: (r) => h("span", { title: r.name || "" }, r.name || "—") },
+      { key: "symbol", label: "品種", optional: true, get: (r) => r.symbol || "", sig: (r) => r.symbol || "", fmt: (r) => r.symbol || "—" },
+      { key: "state_label", label: "狀態", get: (r) => r.state_label, sig: (r) => [r.state, r.state_label, r.state_note, r.zero_trades].join("|"), fmt: (r) => stateCell(r) },
+      { key: "last_step_seconds", label: "最近一步耗時", num: true, optional: true, get: (r) => r.last_step_seconds,
+        sig: (r) => `${r.last_step_label}|${r.last_step_seconds}`, fmt: (r) => r.last_step_seconds === null || r.last_step_seconds === undefined ? "—" : `${r.last_step_label} ${secs(r.last_step_seconds)}` },
+      { key: "updated", label: "更新時間", get: (r) => FX.toSec(r.updated), sig: (r) => `${r.updated}|${FX.tz}`, fmt: (r) => FX.fmtTime(FX.toSec(r.updated)) },
+    ];
+    function buildTable() {
+      const ths = cols.map((c) => {
+        const th = h("th", { class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") });
+        th.textContent = c.label;
+        if (c.sortable !== false) th.addEventListener("click", () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; } order(); });
+        c.th = th;
+        return th;
+      });
+      tbody = h("tbody");
+      table = h("div.table-wrap", null, h("table.grid.gen-table", null, h("thead", null, h("tr", null, ths)), tbody));
+    }
+    function makeRow(r) {
+      const cb = h("input", { type: "checkbox", onclick: (e) => e.stopPropagation(),
+        onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); } });
+      const tr = h("tr.clickable");
+      const cells = {};
+      for (const c of cols) {
+        const td = h("td", { class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") });
+        if (c.key === "sel") td.appendChild(cb);
+        cells[c.key] = { td, sig: null };
+        tr.appendChild(td);
+      }
+      const ent = { tr, cells, cb, row: r };
+      tr.addEventListener("click", () => FX.go("#/gen/" + encodeURIComponent(ent.row.code)));
+      return ent;
+    }
+    function updateRow(ent, r) {
+      ent.row = r;
+      ent.cb.checked = sel.has(r.code);
+      for (const c of cols) {
+        if (c.key === "sel") continue;
+        const sig = c.sig(r);
+        const cell = ent.cells[c.key];
+        if (cell.sig === sig) continue;
+        cell.sig = sig;
+        FX.fill(cell.td, c.fmt(r));
+      }
+    }
+    function order() {
+      const c = cols.find((x) => x.key === sortKey);
+      for (const x of cols) if (x.th) x.th.className = (x.num ? "num " : "") + (x.optional ? "hide-narrow " : "") + (x.sortable === false ? "" : "sortable") + (x.key === sortKey ? (asc ? " asc" : " desc") : "");
+      const ents = [...rowEls.values()];
+      if (c) ents.sort((a, b) => {
+        const x = c.get(a.row), y = c.get(b.row);
+        if (x === y) return 0;
+        if (x === null || x === undefined) return 1;
+        if (y === null || y === undefined) return -1;
+        return (x < y ? -1 : 1) * (asc ? 1 : -1);
+      });
+      // 只在順序真的變了時才移動節點（移動不會換掉節點本身）
+      const cur = [...tbody.children];
+      if (ents.length !== cur.length || ents.some((e, i) => e.tr !== cur[i])) for (const e of ents) tbody.appendChild(e.tr);
+    }
     function render() {
       FX.clear(banner);
       if (data.queue.paused) banner.appendChild(h("div.warn", null, "隊列已暫停：" + (data.queue.reason || "額度用盡") + "　",
         h("button.btn", { onclick: () => act("/api/gen/resume", {}, "隊列已恢復") }, "恢復隊列")));
       const st = data.settings;
       if (!importBox.firstChild) importBox.appendChild(importForm(data, refresh));
-      FX.clear(listBox);
       sel = new Set([...sel].filter((c) => data.tasks.some((t) => t.code === c)));
-      const bar = h("div.toolbar", null,
-        h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
-        h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"),
-        h("span.small.muted", null, `AI：${st.model}，力度 ${st.effort}；每步最多 ${st.timeout_minutes} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑，其餘排隊。`));
-      listBox.appendChild(bar);
-      if (!data.tasks.length) { listBox.appendChild(FX.empty("還沒有生成任務", "先在上面導入思路說明。")); return; }
-      const cols = [
-        { key: "sel", label: "", sortable: false, fmt: (_, r) => h("input", { type: "checkbox", checked: sel.has(r.code), onclick: (e) => e.stopPropagation(),
-          onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); } }) },
-        { key: "code", label: "代號" },
-        { key: "name", label: "名稱", fmt: (v) => h("span", { title: v || "" }, v || "—") },
-        { key: "symbol", label: "品種", optional: true },
-        { key: "state_label", label: "狀態", fmt: (_, r) => stateCell(r) },
-        { key: "last_step_seconds", label: "最近一步耗時", num: true, optional: true, fmt: (v, r) => v === null || v === undefined ? "—" : `${r.last_step_label} ${secs(v)}` },
-        { key: "updated", label: "更新時間", get: (r) => FX.toSec(r.updated), fmt: (v) => FX.fmtTime(v) },
-      ];
-      listBox.appendChild(FX.sortableTable(cols, data.tasks, { sortKey: "updated", asc: false, tableClass: "gen-table", onRow: (r) => FX.go("#/gen/" + encodeURIComponent(r.code)) }));
+      if (!bar) {
+        FX.clear(listBox);
+        const note = h("span.small.muted");
+        bar = h("div.toolbar", null,
+          h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
+          h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"), note);
+        bar.note = note;
+        buildTable();
+        emptyBox = h("div");
+        listBox.append(bar, emptyBox, table);
+      }
+      const noteText = `AI：${st.model}，力度 ${st.effort}；每步最多 ${st.timeout_minutes} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑，其餘排隊。`;
+      if (bar.note.textContent !== noteText) bar.note.textContent = noteText;
+      const codes = new Set(data.tasks.map((t) => t.code));
+      for (const [code, ent] of rowEls) if (!codes.has(code)) { ent.tr.remove(); rowEls.delete(code); }
+      for (const t of data.tasks) {
+        let ent = rowEls.get(t.code);
+        if (!ent) { ent = makeRow(t); rowEls.set(t.code, ent); }
+        updateRow(ent, t);
+      }
+      order();
+      table.hidden = !data.tasks.length;
+      if (!data.tasks.length) { if (!emptyBox.firstChild) emptyBox.appendChild(FX.empty("還沒有生成任務", "先在上面導入思路說明。")); }
+      else FX.clear(emptyBox);
       if (timer) clearTimeout(timer);
       const busy = data.tasks.some((t) => t.state === "running" || t.state === "queued");
       timer = setTimeout(refresh, busy ? 3000 : 15000);

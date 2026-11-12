@@ -47,6 +47,10 @@
         st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta; st.orders = o.orders || [];
         st.digits = (meta.symbols[d.params.symbol] || {}).digits || 5;
         st.tf = meta.timeframes.includes(d.params.timeframe) ? d.params.timeframe : "M15";
+        // 網址裡記著的週期與價格側（切換主題會重畫整頁，靠它保留選擇）
+        if (meta.timeframes.includes(q.get("tf"))) st.tf = q.get("tf");
+        if (PRICE[q.get("px")]) st.price = q.get("px");
+        st.defaultTf = d.params.timeframe;
         for (const tr of st.trades) {
           tr._e = FX.toSec(tr.entry_time); tr._x = FX.toSec(tr.exit_time); st.byId.set(tr.trade_id, tr);
           const np = (tr.partial_exits || []).length;
@@ -104,6 +108,8 @@
       const qs = new URLSearchParams();
       if (st.sel) qs.set("trade", st.sel.trade_id);
       if (st.tab !== "review") qs.set("tab", st.tab);
+      if (st.tf && st.tf !== st.defaultTf) qs.set("tf", st.tf);
+      if (st.price && st.price !== "bid") qs.set("px", st.price);
       const hash = "#/run/" + encodeURIComponent(runId) + (qs.toString() ? "?" + qs.toString() : "");
       try { history.replaceState(null, "", hash); } catch (e) { /* 忽略 */ }
     }
@@ -392,6 +398,7 @@
       }
       async function changeTf() {
         st.tf = tfSel.value;
+        updateHash();
         exL = exR = false;
         if (st.sel) { B = null; await focusTrade(st.sel); return; }
         const vr = chart.timeScale().getVisibleRange();
@@ -401,6 +408,7 @@
       tfSel.addEventListener("change", changeTf);
       pxSel.addEventListener("change", () => {
         st.price = pxSel.value;
+        updateHash();
         if (!B) return;
         const lr = chart.timeScale().getVisibleLogicalRange();
         pushData();
