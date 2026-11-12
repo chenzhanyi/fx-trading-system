@@ -1,0 +1,31 @@
+{
+ "code": "yt_macxr4jojjq_8023_i01",
+ "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_macxr4jojjq_8023_i01.md",
+ "created": "2026-11-12T11:05:27+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Macxr4jOJJQ:I01",
+  "path": "收件/視頻md/Macxr4jOJJQ_v2.7.md(1).docx",
+  "fingerprint": "93d0c00a1e5d14155ef33224c816a08e32f9f63fbf0588e566ece029ebd8c33c",
+  "plan": "p20261112-105922-627391",
+  "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略"
+ },
+ "updated": "2026-11-12T11:05:27+00:00"
+}
