@@ -7,7 +7,7 @@
  "source_file": "doc_cdea_i01.md",
  "created": "2026-11-12T11:20:47+00:00",
  "state": "sheet_failed",
- "state_note": "規則單有 4 個錯誤",
+ "state_note": "規則單有 6 個錯誤",
  "last_step": "sheet",
  "steps": [
   {
@@ -32,15 +32,40 @@
    "num_turns": null,
    "ai_seconds": 160.0,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-12T11:23:27+00:00",
+   "finished": "2026-11-12T11:24:12+00:00",
+   "seconds": 45.0,
+   "outcome": "ok",
+   "message": "規則單有 6 個錯誤",
+   "log": "02-sheet-20261112-112327",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 84255,
+    "cached_input_tokens": 61184,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1235,
+    "reasoning_output_tokens": 147
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 44.9,
+   "denials": 0
   }
  ],
  "lint": {
   "ok": false,
   "errors": [
-   "規則單第 34 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）",
-   "規則單第 71 行（rsi_upper）：參數 rsi_upper 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
-   "規則單第 72 行（atr_period）：參數 atr_period 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
-   "規則單第 75 行（position_fraction）：參數 position_fraction 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目"
+   "規則單第 96 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 rsi_upper**（2026-11-12，規則 E4）材料方向",
+   "規則單第 97 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 atr_period**（2026-11-12，規則 D4、S2）",
+   "規則單第 98 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 position_fraction**（2026-11-12，規則",
+   "規則單第 73 行（rsi_upper）：參數 rsi_upper 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
+   "規則單第 74 行（atr_period）：參數 atr_period 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
+   "規則單第 77 行（position_fraction）：參數 position_fraction 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目"
   ],
   "n_warnings": 11,
   "warnings": [
@@ -53,8 +78,8 @@
    "規則單第 36 行（E1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 36 行（E1）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 37 行（E2）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 55 行（X1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 55 行（X1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 57 行（X1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（X1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -67,7 +92,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -77,9 +102,9 @@
   "plan": "p20261112-105922-627391",
   "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略"
  },
- "updated": "2026-11-12T11:23:27+00:00",
+ "updated": "2026-11-12T11:24:12+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 4 個錯誤",
  "running_step": null
 }
