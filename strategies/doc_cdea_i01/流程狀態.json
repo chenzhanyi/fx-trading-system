@@ -1,0 +1,31 @@
+{
+ "code": "doc_cdea_i01",
+ "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "doc_cdea_i01.md",
+ "created": "2026-11-12T11:20:47+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-cdeae47556:I01",
+  "path": "收件/視頻md/gemini-code-1793820221378.md",
+  "fingerprint": "55db6de595e3ca4b45a01972d3d257676bc10635d8edf1c74204185c50a65a34",
+  "plan": "p20261112-105922-627391",
+  "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略"
+ },
+ "updated": "2026-11-12T11:20:47+00:00"
+}
