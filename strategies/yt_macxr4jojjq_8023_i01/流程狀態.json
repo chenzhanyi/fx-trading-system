@@ -78,6 +78,29 @@
    "num_turns": null,
    "ai_seconds": 92.9,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-12T12:21:39+00:00",
+   "finished": "2026-11-12T12:35:53+00:00",
+   "seconds": 854.0,
+   "outcome": "ok",
+   "message": "校驗沒有通過",
+   "log": "04-impl-20261112-122139",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 135601,
+    "cached_input_tokens": 114304,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1659,
+    "reasoning_output_tokens": 477
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 80.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -94,7 +117,7 @@
   "passed": false,
   "n_trades": null,
   "zero_trades": false,
-  "text": "校驗超過時限",
+  "text": "校驗 yt_macxr4jojjq_8023_i01：EURUSD M1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 4311 筆成交、26612 條被拒指令\n\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 203, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 236, in verify\n    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 116, in cut_points\n    ct = resample(inside, tf)[\"close_time\"]\n         ~~~~~~~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/data/resample.py\", line 62, in resample\n    raise ValueError(f\"未知週期 {timeframe}，可選 {TIMEFRAMES}\")\nValueError: 未知週期 M1，可選 ['M5', 'M15', 'H1', 'H4', 'D1']",
   "checks": []
  },
  "blocked_issues": [],
@@ -112,10 +135,10 @@
   "plan": "p20261112-105922-627391",
   "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略"
  },
- "updated": "2026-11-12T11:41:41+00:00",
+ "updated": "2026-11-12T12:35:53+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
+ "resume_state": "impl_failed",
+ "resume_note": "校驗沒有通過",
  "running_step": null,
- "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n- 校驗超過時限"
+ "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n- 校驗 yt_macxr4jojjq_8023_i01：EURUSD M1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 4311 筆成交、26612 條被拒指令\n\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 203, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 236, in verify\n    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 116, in cut_points\n    ct = resample(inside, tf)[\"close_time\"]\n         ~~~~~~~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/data/resample.py\", line 62, in resample\n    raise ValueError(f\"未知週期 {timeframe}，可選 {TIMEFRAMES}\")\nValueError: 未知週期 M1，可選 ['M5', 'M15', 'H1', 'H4', 'D1']"
 }

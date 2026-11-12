@@ -18,12 +18,15 @@ DEFAULTS = {
 
 
 def ema(close, period):
-    # [D1] 窗口內簡單平均種子，其後逐根遞推。
+    # [D1] 固定窗口內 SMA 作種子；以等價加權累加在 NumPy 編譯層遞推。
+    # y[k] = q**k * (seed + sum(alpha * close[j] / q**j))。
+    # 每次只使用本窗口，不沿用前次窗口的 EMA 狀態。
     out = np.full(len(close), np.nan)
-    out[period - 1] = float(np.mean(close[:period]))
+    seed = float(np.mean(close[:period]))
+    out[period - 1] = seed
     alpha = 2 / (period + 1)
-    for i in range(period, len(close)):
-        out[i] = close[i] * alpha + out[i - 1] * (1 - alpha)
+    decay = np.power(1 - alpha, np.arange(1, len(close) - period + 1))
+    out[period:] = decay * (seed + np.cumsum(close[period:] * alpha / decay))
     return out
 
 
@@ -69,8 +72,6 @@ class Strategy:
         window = {field: values[1:] for field, values in mid.items()}
         fast = ema(window["close"], p["ema_fast"])
         slow = ema(window["close"], p["ema_slow"])
-        atr = wilder_atr(window["high"], window["low"], window["close"],
-                         mid["close"][0], p["atr_period"])
 
         # [D3] 比較用值單獨取整，原值保留供遞推、保護價與快照使用。
         r = ctx.round_price
@@ -97,6 +98,9 @@ class Strategy:
             return None
 
         # [S1] [S2] 使用確認線未取整 ATR，非正值不入場。
+        # [D1] 僅在形態與排列成立後才計算，仍按原固定窗口及 Wilder 公式。
+        atr = wilder_atr(window["high"], window["low"], window["close"],
+                         mid["close"][0], p["atr_period"])
         a = float(atr[-1])
         if a <= 0:
             return None
