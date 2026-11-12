@@ -7,8 +7,8 @@
  "source_file": "yt_pz3xv9lq_wy_0284_i01.md",
  "created": "2026-11-12T10:59:22+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，43 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查沒有不符合",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -124,6 +124,29 @@
    "num_turns": null,
    "ai_seconds": 44.8,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-12T12:25:10+00:00",
+   "finished": "2026-11-12T12:30:29+00:00",
+   "seconds": 319.0,
+   "outcome": "ok",
+   "message": "7 筆抽查沒有不符合",
+   "log": "06-review-20261112-122510",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 588297,
+    "cached_input_tokens": 516608,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11733,
+    "reasoning_output_tokens": 2503
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 279.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -190,7 +213,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261112-122550.md",
+  "sample": "抽查-v1-20261112-122537.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "清掃、已確認分形、首根BOS及最新合格FVG依序成立，ATR保護價與止損觸發相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空頭清掃與收盤BOS成立，掛單及ATR保護價正確，賣價首次觸及止損出場。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "收盤低於鎖定基準一個最小單位，採最新合格空頭FVG掛單並按固定目標止盈。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "清掃、分形及微小FVG均通過取整比較，08:00有實際賣價止損觸發。"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "有效多頭清掃後首根收盤BOS確認，FVG與ATR保護價正確，買價觸及固定止盈。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "採清掃前已確認分形與最新合格FVG，賣低恰觸掛單價成交，後續按原止損退出。"
+   },
+   {
+    "trade": "28",
+    "verdict": "符合",
+    "reason": "先前空頭清掃已消耗，新多頭清掃與BOS成立，到期前成交並按固定止損出場。"
+   }
+  ],
+  "overall": "7筆樣本均符合所列規則。指定Python命令被環境拒絕，結果依表格核算，lint與verify由平台執行。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -204,10 +268,10 @@
   "plan": "p20261112-105922-627391",
   "title": "1H 亚盘极值清扫与 ATR 辅助订单块策略"
  },
- "updated": "2026-11-12T12:25:10+00:00",
+ "updated": "2026-11-12T12:30:29+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "校驗沒有通過",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
