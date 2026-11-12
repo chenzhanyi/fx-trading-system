@@ -35,6 +35,7 @@ CHECKS = {
     "S16": "標〔用戶裁定〕的規則和參數都有裁定記錄",
     "S17": "來源材料",
     "S18": "狀態與凍結記錄一致",
+    "S19": "全文不用 pip、point、小點、微點等別的點數單位（模板寫法規定第 11 條）",
     "C00": "strategy.py 能解析，有 Strategy 類和 DEFAULTS",
     "C01": "規則編號與代碼標註一一對應",
     "C02": "DEFAULTS 與參數表逐項相同",
@@ -475,6 +476,11 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
     # S18 凍結一致性
     _check_freeze(rep, sh, code_dir, I, at)
 
+    # S19 別的點數單位
+    for line, word in other_unit_hits(sheet_path.read_text(encoding="utf-8")):
+        I("error", "S19", f"出現了「{word}」：全文的點只用基本信息裡定義的「點」，不許用 pip、pips、point、points、"
+          "小點、微點（模板寫法規定第 11 條）", at(line))
+
     # 代碼
     if rep.has_code:
         rep.ran += CODE_CHECKS
@@ -490,6 +496,26 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
         for c in CODE_CHECKS:
             rep.skipped[c] = "還沒有 strategy.py"
     return rep
+
+
+_OTHER_UNIT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:pips?|points?)(?![A-Za-z0-9_])|小點|微點", re.I)
+
+
+def other_unit_hits(text: str) -> list[tuple[int, str]]:
+    """規則單裡別的點數單位：(行號, 原詞)。反引號裡的內容（參數名，如 `entry_rev_pips`）和
+    參數表第一欄（名稱）不算；英文按獨立詞、大小寫不敏感（entry_rev_pips 這種帶底線的名字本身也不會命中）。"""
+    out = []
+    section = None
+    for n, raw in enumerate(text.splitlines(), 1):
+        if raw.startswith("## "):
+            section = raw[3:].strip()
+        line = BACKTICK_RE.sub(" ", raw)
+        if section == "參數表" and line.lstrip().startswith("|"):
+            cells = line.strip().strip("|").split("|")
+            line = "|".join(cells[1:])
+        for m in _OTHER_UNIT_RE.finditer(line):
+            out.append((n, m.group(0)))
+    return out
 
 
 def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
