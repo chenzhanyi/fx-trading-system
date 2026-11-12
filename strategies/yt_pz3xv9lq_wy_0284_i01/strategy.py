@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-import pandas as pd
+import numpy as np
 
 from fx.backtest.strategy import CancelOrder, PlaceOrder
 from fx.indicators import atr
@@ -49,17 +49,20 @@ class Strategy:
     def region(self, ctx, mid):
         # [D1] 用 UTC 日曆決定本刻應有效的區間；缺任何一小時即無效。
         p = self.params
-        now = pd.Timestamp(ctx.now).tz_convert("UTC")
-        end = now.normalize() + pd.Timedelta(hours=p["asia_end"])
+        now = ctx.now.tz_convert("UTC")
+        hour = np.timedelta64(1, "h")
+        day = np.timedelta64(1, "D")
+        end = now.normalize() + p["asia_end"] * hour
         if now < end:
-            end -= pd.Timedelta(days=1)
-        start = end.normalize() + pd.Timedelta(hours=p["asia_start"])
-        expected = pd.date_range(start, end, freq="h", inclusive="left")
-        if not expected.isin(mid.index).all():
+            end -= day
+        start = end.normalize() + p["asia_start"] * hour
+        expected = [start + i * hour
+                    for i in range(p["asia_end"] - p["asia_start"])]
+        if not all(time in mid.index for time in expected):
             return end, None
         session = mid.loc[expected]
         return end, {
-            "start": end, "expiry": end + pd.Timedelta(days=1),
+            "start": end, "expiry": end + day,
             "high": float(session["high"].max()),
             "low": float(session["low"].min()),
         }
@@ -84,6 +87,9 @@ class Strategy:
                     continue
                 neighbor = window.iloc[j]
                 self.record(ctx, snap, prefix + f"neighbor_{j}_{field}", neighbor[field])
+                if j > 0:
+                    self.record(ctx, snap, prefix + f"neighbor_{j}_{field}_prev",
+                                window.iloc[j - 1][field])
                 if direction == "short":
                     strict = strict and r(value) < r(neighbor[field])
                 else:
@@ -129,9 +135,11 @@ class Strategy:
         bars = ctx.bars("H1", need)
         if bars.empty:
             return None
-        mid = pd.DataFrame({field: (bars["bid_" + field] + bars["ask_" + field]) / 2
-                            for field in ("open", "high", "low", "close")})
-        mid.index = pd.to_datetime(mid.index, utc=True)
+        mid = bars[["bid_open", "bid_high", "bid_low", "bid_close"]].copy()
+        mid.columns = ["open", "high", "low", "close"]
+        for field in mid.columns:
+            mid[field] = (bars["bid_" + field] + bars["ask_" + field]) / 2
+        mid.index = mid.index.tz_convert("UTC")
         current_time = mid.index[-1]
         if self.last_bar is not None and current_time <= self.last_bar:  # [D7] 每根只判定一次
             return None
@@ -172,6 +180,9 @@ class Strategy:
             self.record_bar(ctx, snap, "sweep_", current, previous)
             self.record(ctx, snap, "asia_high", active["high"])
             self.record(ctx, snap, "asia_low", active["low"])
+            # [D1] 同一鎖定區間的邊界在清掃前一根亦為相同數值。
+            self.record(ctx, snap, "asia_high_prev", active["high"])
+            self.record(ctx, snap, "asia_low_prev", active["low"])
             level = self.pivot(ctx, mid.iloc[:-1], direction, snap)  # [D2] 清掃前鎖定
             if level is None:
                 return None
