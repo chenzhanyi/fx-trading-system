@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_cdea_i01.md",
  "created": "2026-11-12T11:20:47+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 6 個錯誤",
- "last_step": "sheet",
+ "state": "zero_trades",
+ "state_note": "零成交，需查原因（可以繼續，但抽查沒有成交可看）",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -55,19 +55,35 @@
    "num_turns": null,
    "ai_seconds": 44.9,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-12T12:19:15+00:00",
+   "finished": "2026-11-12T12:21:39+00:00",
+   "seconds": 144.0,
+   "outcome": "ok",
+   "message": "零成交，需查原因（可以繼續，但抽查沒有成交可看）",
+   "log": "03-impl-20261112-121915",
+   "provider": "codex",
+   "usage": {
+    "input_tokens": 228933,
+    "cached_input_tokens": 191872,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3935,
+    "reasoning_output_tokens": 454
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 109.4,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 96 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 rsi_upper**（2026-11-12，規則 E4）材料方向",
-   "規則單第 97 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 atr_period**（2026-11-12，規則 D4、S2）",
-   "規則單第 98 行：AI 補完記錄格式應為「- **E2**（2026-01-31）補了什麼…」：- **參數 position_fraction**（2026-11-12，規則",
-   "規則單第 73 行（rsi_upper）：參數 rsi_upper 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
-   "規則單第 74 行（atr_period）：參數 atr_period 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
-   "規則單第 77 行（position_fraction）：參數 position_fraction 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目"
-  ],
-  "n_warnings": 11,
+  "ok": true,
+  "errors": [],
+  "n_warnings": 13,
   "warnings": [
    "規則單第 28 行（D1）：正文直接寫了數字「45」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 29 行（D2）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -79,14 +95,52 @@
    "規則單第 36 行（E1）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 37 行（E2）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 57 行（X1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 57 行（X1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 57 行（X1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
+   "strategy.py 第 25 行：DEFAULTS 之外出現字面數字 50；可調的數字應進參數表",
+   "strategy.py 第 24 行：DEFAULTS 之外出現字面數字 100；可調的數字應進參數表"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 0,
+  "zero_trades": true,
+  "text": "校驗 doc_cdea_i01：EURUSD D1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\n  通過：截斷測試——6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）\n  通過：試跑有成交——零成交——需查原因（不算失敗）\n！！零成交：需查原因（規則是否寫得過嚴、實現是否漏了條件、數據區間是否合適）。\n結論：全部通過。共 0 筆成交（多 0、空 0），出場原因：無。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/doc_cdea_i01/校驗記錄.json",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 10 個參數、10 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 0 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑有成交",
+    "passed": true,
+    "detail": "零成交——需查原因（不算失敗）"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -102,9 +156,10 @@
   "plan": "p20261112-105922-627391",
   "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略"
  },
- "updated": "2026-11-12T11:24:12+00:00",
+ "updated": "2026-11-12T12:21:39+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 4 個錯誤",
- "running_step": null
+ "resume_state": "interrupted",
+ "resume_note": "已修正補完記錄日期格式，規則單零錯誤，從寫實現續跑",
+ "running_step": null,
+ "rerun_note": null
 }
