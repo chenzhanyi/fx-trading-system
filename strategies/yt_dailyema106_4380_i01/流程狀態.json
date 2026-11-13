@@ -1,0 +1,31 @@
+{
+ "code": "yt_dailyema106_4380_i01",
+ "title": "日线双 EMA 交叉与 ATR 动态追踪长线策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_dailyema106_4380_i01.md",
+ "created": "2026-11-13T17:36:02+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "dailyema106:I01",
+  "path": "收件/視頻md/gemini-code-1793818920993.md",
+  "fingerprint": "778552159a4a6c742815ad4aba184d0dc1e5825591a9b66e2b1ee6b3c5d2161e",
+  "plan": "p20261113-173325-340607",
+  "title": "日线双 EMA 交叉与 ATR 动态追踪长线策略"
+ },
+ "updated": "2026-11-13T17:36:02+00:00"
+}
