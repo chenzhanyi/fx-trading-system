@@ -3,12 +3,12 @@
  "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略",
  "symbol": "XAUUSD",
  "tf_hint": null,
- "auto_freeze": true,
+ "auto_freeze": false,
  "source_file": "doc_33b3_i01.md",
  "created": "2026-11-13T17:41:02+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，25 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -35,23 +35,83 @@
    "num_turns": null,
    "ai_seconds": 138.9,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-13T17:58:45+00:00",
+   "finished": "2026-11-13T18:01:39+00:00",
+   "seconds": 174.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，25 筆成交",
+   "log": "02-impl-20261113-175845",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 283928,
+    "cached_input_tokens": 254464,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4257,
+    "reasoning_output_tokens": 1123
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 131.1,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 32 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 1,
   "warnings": [
-   "規則單第 91 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+   "規則單第 93 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 25,
+  "zero_trades": false,
+  "text": "校驗 doc_33b3_i01：XAUUSD D1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 4 個參數、4 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 25 筆成交、0 條被拒指令\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\n  通過：試跑成交數——25 筆成交\n結論：全部通過。共 25 筆成交（多 13、空 12），出場原因：數據結束強平、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/doc_33b3_i01/校驗記錄.json",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 4 個參數、4 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 25 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "25 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -67,9 +127,12 @@
   "plan": "p20261113-173325-340607",
   "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略"
  },
- "updated": "2026-11-13T17:43:21+00:00",
+ "updated": "2026-11-13T18:01:39+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤",
+ "running_step": "review",
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "rerun_note": null
 }
