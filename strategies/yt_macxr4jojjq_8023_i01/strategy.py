@@ -35,9 +35,12 @@ def wilder_atr(high, low, close, previous_close, period):
     prev = np.concatenate(([previous_close], close[:-1]))
     tr = np.maximum(high - low, np.maximum(np.abs(high - prev), np.abs(low - prev)))
     out = np.full(len(close), np.nan)
-    out[period - 1] = float(np.mean(tr[:period]))
-    for i in range(period, len(close)):
-        out[i] = (out[i - 1] * (period - 1) + tr[i]) / period
+    seed = float(np.mean(tr[:period]))
+    out[period - 1] = seed
+    # [D1] 展開 Wilder 遞推為幾何加權累加，整個窗口在 NumPy 中計算。
+    # ATR[k] = decay[k] * (seed + sum(TR[j] / period / decay[j]))。
+    decay = np.power((period - 1) / period, np.arange(1, len(close) - period + 1))
+    out[period:] = decay * (seed + np.cumsum(tr[period:] / period / decay))
     return out
 
 
