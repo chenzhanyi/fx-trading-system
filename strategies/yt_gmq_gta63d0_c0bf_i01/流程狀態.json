@@ -6,11 +6,66 @@
  "auto_freeze": true,
  "source_file": "yt_gmq_gta63d0_c0bf_i01.md",
  "created": "2026-11-13T17:38:16+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 2 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-13T17:38:16+00:00",
+   "finished": "2026-11-13T17:41:01+00:00",
+   "seconds": 165.0,
+   "outcome": "ok",
+   "message": "規則單有 2 個錯誤",
+   "log": "01-sheet-20261113-173816",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 123959,
+    "cached_input_tokens": 102016,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6137,
+    "reasoning_output_tokens": 815
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 164.7,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 33 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）",
+   "規則單第 29 行（D4）：規則正文有含糊詞「較大」「較小」；請給出數字或參數名"
+  ],
+  "n_warnings": 15,
+  "warnings": [
+   "規則單第 35 行（E1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 35 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 35 行（E1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 41 行（F1）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 41 行（F1）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 47 行（S1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 47 行（S1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 52 行（X1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 52 行（X1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 92 行：補完記錄「D1、參數 level_lookback、pivot_wing」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 94 行：補完記錄「D3、參數 impulse_period、impulse_multiple、impulse_body_ratio」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 95 行：補完記錄「D4、參數 pin_body_max、pin_wick_min、pin_opposite_max」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 97 行：補完記錄「D6、參數 retest_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 100 行：補完記錄「S2、參數 stop_buffer」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 102 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +82,9 @@
   "plan": "p20261113-173325-340607",
   "title": "1分钟动能突破回踩与K线确认剥头皮策略"
  },
- "updated": "2026-11-13T17:38:16+00:00"
+ "updated": "2026-11-13T17:41:01+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
