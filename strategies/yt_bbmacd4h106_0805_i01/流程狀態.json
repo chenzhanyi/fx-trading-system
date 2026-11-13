@@ -1,0 +1,31 @@
+{
+ "code": "yt_bbmacd4h106_0805_i01",
+ "title": "4H 布林带挤压与 MACD 顺势突破量化策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bbmacd4h106_0805_i01.md",
+ "created": "2026-11-13T17:33:25+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "bbmacd4h106:I01",
+  "path": "收件/視頻md/gemini-code-1793818916229.md",
+  "fingerprint": "a00d912ca5ae88644bcf20be493909840f376ab6ff72873a0a6b7eafa3372732",
+  "plan": "p20261113-173325-340607",
+  "title": "4H 布林带挤压与 MACD 顺势突破量化策略"
+ },
+ "updated": "2026-11-13T17:33:25+00:00"
+}
