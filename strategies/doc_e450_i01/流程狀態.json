@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，11 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -109,6 +109,32 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，11 筆成交",
    "log": "05-verify-20261113-180600"
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-13T18:06:59+00:00",
+   "finished": "2026-11-13T18:11:48+00:00",
+   "seconds": 289.0,
+   "outcome": "ok",
+   "message": "7 筆抽查沒有不符合（7 筆算不出來）",
+   "log": "06-review-20261113-180659",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 348702,
+    "cached_input_tokens": 306688,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11579,
+    "reasoning_output_tokens": 1700
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 265.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -162,7 +188,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261113-180723.md",
+  "sample": "抽查-v2-20261113-180707.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "快照的入場穿零、方向、止損止盈與末根止盈觸發一致，但指定 Python 執行遭拒，未能獨立重算指標及完整等待狀態。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "快照的入場穿零、方向、止損止盈與末根止盈觸發一致，但指標、等待狀態及省略 M1 的首次觸發順序未完整驗證。"
+   },
+   {
+    "trade": "3",
+    "verdict": "算不出來",
+    "reason": "快照的入場穿零、方向、止損止盈與末根止損觸發一致，但指定 Python 執行遭拒，未能獨立重算指標及完整等待狀態。"
+   },
+   {
+    "trade": "4",
+    "verdict": "算不出來",
+    "reason": "快照的空方穿零、止損止盈及末根止損觸發一致，週末延後成交亦可解釋，但完整等待狀態及首次觸發順序未完整驗證。"
+   },
+   {
+    "trade": "6",
+    "verdict": "算不出來",
+    "reason": "原值柱狀圖取整後向上穿零及止損止盈公式一致，但指定 Python 執行遭拒，未能獨立驗證回撤區間與指標。"
+   },
+   {
+    "trade": "7",
+    "verdict": "算不出來",
+    "reason": "快照的空方穿零、止損止盈與末根止盈觸發一致，但完整狀態及跨長持倉期的首次觸發順序未完整驗證。"
+   },
+   {
+    "trade": "8",
+    "verdict": "算不出來",
+    "reason": "快照的空方穿零、止損止盈與末根止損觸發一致，但指標、等待狀態及省略 M1 的首次觸發順序未完整驗證。"
+   }
+  ],
+  "overall": "7 筆均完成快照與成交末根的可見條件核對，未在這些項目發現矛盾。指定 Python 執行遭環境拒絕，完整指標、歷史狀態及首次出場觸發尚未驗證，故逐筆保留為算不出來，並非判定違規。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -176,11 +243,11 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 均线回撤与 MACD 零轴交叉波段策略"
  },
- "updated": "2026-11-13T18:06:59+00:00",
+ "updated": "2026-11-13T18:11:48+00:00",
  "queued_step": null,
  "resume_state": "frozen",
  "resume_note": "已凍結 v1",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "repair_verify_range": null,
  "repair_pending_verify": false,
