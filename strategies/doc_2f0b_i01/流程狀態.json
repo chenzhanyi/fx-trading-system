@@ -1,0 +1,31 @@
+{
+ "code": "doc_2f0b_i01",
+ "title": "4H 200 SMA 顺势回撤与 RSI 超卖交叉策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "doc_2f0b_i01.md",
+ "created": "2026-11-13T17:33:25+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-2f0b5c760d:I01",
+  "path": "收件/視頻md/gemini-code-1793816930612.md",
+  "fingerprint": "b9a076774f1dfd437264167aceb55569db94e74c287da123a289d79b3f4e47d4",
+  "plan": "p20261113-173325-340607",
+  "title": "4H 200 SMA 顺势回撤与 RSI 超卖交叉策略"
+ },
+ "updated": "2026-11-13T17:33:25+00:00"
+}
