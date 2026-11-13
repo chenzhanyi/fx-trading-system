@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_cdea_i01.md",
  "created": "2026-11-12T11:20:47+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -89,6 +89,17 @@
    "outcome": null,
    "message": "校驗區間零成交，已跳過成交抽查",
    "log": "04-review-20261113-032839"
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-13T03:28:39+00:00",
+   "finished": "2026-11-13T03:28:39+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261113-032839"
   }
  ],
  "lint": {
@@ -175,6 +186,6 @@
  "queued_step": null,
  "resume_state": "zero_trades",
  "resume_note": "零成交，需查原因（可以繼續，但抽查沒有成交可看）",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
