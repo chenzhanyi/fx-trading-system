@@ -6,11 +6,60 @@
  "auto_freeze": true,
  "source_file": "yt_k3hrqqszqx4_d903_i01.md",
  "created": "2026-11-13T05:16:19+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 3 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-13T05:16:19+00:00",
+   "finished": "2026-11-13T05:19:15+00:00",
+   "seconds": 176.0,
+   "outcome": "ok",
+   "message": "規則單有 3 個錯誤",
+   "log": "01-sheet-20261113-051619",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 167937,
+    "cached_input_tokens": 134784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6801,
+    "reasoning_output_tokens": 925
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 175.7,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 29 行（D3）：規則正文有含糊詞「較大」「較小」；請給出數字或參數名",
+   "規則單第 43 行（E2）：規則正文有含糊詞「較小」；請給出數字或參數名",
+   "規則單第 45 行（E4）：規則正文有含糊詞「較大」；請給出數字或參數名"
+  ],
+  "n_warnings": 8,
+  "warnings": [
+   "規則單第 51 行（F1）：正文直接寫了數字「50」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 52 行（F2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 106 行：補完記錄「D2、參數 ema_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 107 行：補完記錄「D3、參數 structure_lookback、pivot_span、min_tests、zone_tolerance_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 109 行：補完記錄「E2、E4、參數 body_ratio、wick_ratio」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 111 行：補完記錄「F2、參數 entry_start_hour、entry_end_hour」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 112 行：補完記錄「S2、參數 stop_buffer_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 115 行：補完記錄「P2、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +76,9 @@
   "plan": "p20261113-051619-493895",
   "title": "1小时图50 EMA顺势突破回踩多次测试支阻转换区叠加美东晚间（18:00—24:00 EST）动量K线策略（Setup 2：顺势延续）"
  },
- "updated": "2026-11-13T05:16:19+00:00"
+ "updated": "2026-11-13T05:19:15+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
