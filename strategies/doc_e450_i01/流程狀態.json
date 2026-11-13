@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "running",
- "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -87,6 +87,17 @@
    "num_turns": null,
    "ai_seconds": 272.7,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-13T17:45:59+00:00",
+   "finished": "2026-11-13T17:45:59+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261113-174559"
   }
  ],
  "lint": {
@@ -199,6 +210,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
