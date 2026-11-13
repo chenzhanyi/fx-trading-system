@@ -1,0 +1,31 @@
+{
+ "code": "yt_gmq_gta63d0_c0bf_i01",
+ "title": "1分钟动能突破回踩与K线确认剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_gmq_gta63d0_c0bf_i01.md",
+ "created": "2026-11-13T17:38:16+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "gMQ-GtA63d0:I01",
+  "path": "收件/視頻md/gMQ-GtA63d0_v2.7.md.docx",
+  "fingerprint": "7c7200fb9b8ff9c124eb659cc244239e1e2c51224c737e7b0e55f244157b9df2",
+  "plan": "p20261113-173325-340607",
+  "title": "1分钟动能突破回踩与K线确认剥头皮策略"
+ },
+ "updated": "2026-11-13T17:38:16+00:00"
+}
