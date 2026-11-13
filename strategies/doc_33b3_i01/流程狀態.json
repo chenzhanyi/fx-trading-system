@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_33b3_i01.md",
  "created": "2026-11-13T17:41:02+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，25 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -60,6 +60,32 @@
    "cost_usd": null,
    "num_turns": null,
    "ai_seconds": 131.1,
+   "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-13T18:01:39+00:00",
+   "finished": "2026-11-13T18:05:59+00:00",
+   "seconds": 260.0,
+   "outcome": "ok",
+   "message": "7 筆抽查沒有不符合（7 筆算不出來）",
+   "log": "03-review-20261113-180139",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 471288,
+    "cached_input_tokens": 402304,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10095,
+    "reasoning_output_tokens": 847
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 232.1,
    "denials": 0
   }
  ],
@@ -113,7 +139,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261113-180207.md",
+  "sample": "抽查-v1-20261113-180144.md",
+  "verdicts": [
+   {
+    "trade": "6",
+    "verdict": "算不出來",
+    "reason": "入場與初始止損吻合，但計算執行被拒且 ATR 初始化歷史未附，未完成每日追蹤止損核算。"
+   },
+   {
+    "trade": "10",
+    "verdict": "算不出來",
+    "reason": "空倉重入及初始止損吻合，但未完成每日 ATR 與追蹤止損的獨立核算。"
+   },
+   {
+    "trade": "14",
+    "verdict": "算不出來",
+    "reason": "入場、初始止損及所列出場 M1 吻合，但未完成持倉期間候選止損核算。"
+   },
+   {
+    "trade": "15",
+    "verdict": "算不出來",
+    "reason": "同日平倉後做多與初始止損吻合，但未完成每日追蹤止損及保留日期核算。"
+   },
+   {
+    "trade": "20",
+    "verdict": "算不出來",
+    "reason": "突破入場、倉位比例與初始止損吻合，但未完成全部持倉日的止損管理核算。"
+   },
+   {
+    "trade": "21",
+    "verdict": "算不出來",
+    "reason": "入場、初始止損及完整四根出場 M1 吻合，但持倉期追蹤止損核算未完成。"
+   },
+   {
+    "trade": "25",
+    "verdict": "算不出來",
+    "reason": "入場、初始止損與期末按買收強平吻合，但每日追蹤止損未完成獨立核算。"
+   }
+  ],
+  "overall": "可核對部分未發現矛盾；指定 Python 命令被環境拒絕，且 ATR 初始化歷史未附，7 筆均保留為算不出來。規則文字本身未發現不明確處，不能將本次限制解讀為策略違規或全面符合。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -127,11 +194,11 @@
   "plan": "p20261113-173325-340607",
   "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略"
  },
- "updated": "2026-11-13T18:01:39+00:00",
+ "updated": "2026-11-13T18:05:59+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null
