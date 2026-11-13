@@ -1,0 +1,31 @@
+{
+ "code": "yt_k3hrqqszqx4_d903_i01",
+ "title": "1小时图50 EMA顺势突破回踩多次测试支阻转换区叠加美东晚间（18:00—24:00 EST）动量K线策略（Setup",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_k3hrqqszqx4_d903_i01.md",
+ "created": "2026-11-13T05:16:19+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "k3HrQQszqX4:I01",
+  "path": "收件/視頻md/待上传/k3HrQQszqX4_v2.8.md.docx",
+  "fingerprint": "2f321069c7d447db94fd51f86adbe442dc55df0e0f4b95dab4e2f56a609e02da",
+  "plan": "p20261113-051619-493895",
+  "title": "1小时图50 EMA顺势突破回踩多次测试支阻转换区叠加美东晚间（18:00—24:00 EST）动量K线策略（Setup 2：顺势延续）"
+ },
+ "updated": "2026-11-13T05:16:19+00:00"
+}
