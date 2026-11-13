@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_bbmacd4h106_0805_i01.md",
  "created": "2026-11-13T17:33:25+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，45 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "5 筆抽查沒有不符合（5 筆算不出來）",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -60,6 +60,32 @@
    "cost_usd": null,
    "num_turns": null,
    "ai_seconds": 124.8,
+   "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-13T17:49:38+00:00",
+   "finished": "2026-11-13T17:53:55+00:00",
+   "seconds": 257.0,
+   "outcome": "ok",
+   "message": "5 筆抽查沒有不符合（5 筆算不出來）",
+   "log": "03-review-20261113-174938",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 443767,
+    "cached_input_tokens": 387584,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 9524,
+    "reasoning_output_tokens": 1171
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 230.0,
    "denials": 0
   }
  ],
@@ -125,7 +151,38 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261113-175005.md",
+  "sample": "抽查-v1-20261113-174950.md",
+  "verdicts": [
+   {
+    "trade": "10",
+    "verdict": "算不出來",
+    "reason": "快照條件與止損止盈算式相符，但 Python 執行被拒，未完成指標及首次突破狀態的獨立重算。"
+   },
+   {
+    "trade": "20",
+    "verdict": "算不出來",
+    "reason": "快照條件與止損止盈算式相符，但 Python 執行被拒，未完成指標及首次突破狀態的獨立重算。"
+   },
+   {
+    "trade": "22",
+    "verdict": "算不出來",
+    "reason": "快照條件與止損止盈算式相符，但 Python 執行被拒，未完成指標及首次突破狀態的獨立重算。"
+   },
+   {
+    "trade": "23",
+    "verdict": "算不出來",
+    "reason": "快照條件與止損止盈算式相符，但 Python 執行被拒，未完成指標及首次突破狀態的獨立重算。"
+   },
+   {
+    "trade": "26",
+    "verdict": "算不出來",
+    "reason": "快照條件與止損止盈算式相符，但 Python 執行被拒，未完成指標及首次突破狀態的獨立重算。"
+   }
+  ],
+  "overall": "五筆可直接核對的快照條件、價格算式與出場觸發均相符。受執行環境限制，指標和擠壓至首次突破的獨立驗算未完成，五筆均保留為算不出來。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -139,11 +196,11 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 布林带挤压与 MACD 顺势突破量化策略"
  },
- "updated": "2026-11-13T17:49:38+00:00",
+ "updated": "2026-11-13T17:53:55+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null
