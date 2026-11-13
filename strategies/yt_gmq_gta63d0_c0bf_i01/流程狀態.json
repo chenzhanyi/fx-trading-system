@@ -3,12 +3,12 @@
  "title": "1分钟动能突破回踩与K线确认剥头皮策略",
  "symbol": "EURUSD",
  "tf_hint": null,
- "auto_freeze": true,
+ "auto_freeze": false,
  "source_file": "yt_gmq_gta63d0_c0bf_i01.md",
  "created": "2026-11-13T17:38:16+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 2 個錯誤",
- "last_step": "sheet",
+ "state": "impl_failed",
+ "state_note": "校驗沒有通過",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -35,38 +35,67 @@
    "num_turns": null,
    "ai_seconds": 164.7,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-13T17:53:55+00:00",
+   "finished": "2026-11-13T18:26:44+00:00",
+   "seconds": 1969.0,
+   "outcome": "ok",
+   "message": "校驗沒有通過",
+   "log": "02-impl-20261113-175355",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 225322,
+    "cached_input_tokens": 201344,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5965,
+    "reasoning_output_tokens": 1311
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 168.4,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 33 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）",
-   "規則單第 29 行（D4）：規則正文有含糊詞「較大」「較小」；請給出數字或參數名"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 15,
   "warnings": [
    "規則單第 35 行（E1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 35 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 35 行（E1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 41 行（F1）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 41 行（F1）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 47 行（S1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 47 行（S1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 52 行（X1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 52 行（X1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 92 行：補完記錄「D1、參數 level_lookback、pivot_wing」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 94 行：補完記錄「D3、參數 impulse_period、impulse_multiple、impulse_body_ratio」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 95 行：補完記錄「D4、參數 pin_body_max、pin_wick_min、pin_opposite_max」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 97 行：補完記錄「D6、參數 retest_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 100 行：補完記錄「S2、參數 stop_buffer」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 102 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+   "規則單第 43 行（F1）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（F1）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 49 行（S1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 49 行（S1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 54 行（X1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 54 行（X1）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 94 行：補完記錄「D1、參數 level_lookback、pivot_wing」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 96 行：補完記錄「D3、參數 impulse_period、impulse_multiple、impulse_body_ratio」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 97 行：補完記錄「D4、參數 pin_body_max、pin_wick_min、pin_opposite_max」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 99 行：補完記錄「D6、參數 retest_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 102 行：補完記錄「S2、參數 stop_buffer」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 104 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": false,
+  "n_trades": null,
+  "zero_trades": false,
+  "text": "校驗超過時限",
+  "checks": []
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -82,9 +111,12 @@
   "plan": "p20261113-173325-340607",
   "title": "1分钟动能突破回踩与K线确认剥头皮策略"
  },
- "updated": "2026-11-13T17:41:01+00:00",
+ "updated": "2026-11-13T18:26:44+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 2 個錯誤",
+ "running_step": null,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n- 校驗超過時限"
 }
