@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_k3hrqqszqx4_d903_i02.md",
  "created": "2026-11-13T05:16:19+00:00",
- "state": "running",
- "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -159,6 +159,17 @@
    "num_turns": null,
    "ai_seconds": 356.9,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-13T05:43:31+00:00",
+   "finished": "2026-11-13T05:43:31+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261113-054331"
   }
  ],
  "lint": {
@@ -265,6 +276,6 @@
  "queued_step": null,
  "resume_state": "interrupted",
  "resume_note": "平台關閉，這一步可以繼續",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n-     ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 179, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 231, in verify\n    res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 647, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 163, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 155, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/backtest/engine.py\", line 212, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Documents/外匯交易系統/strategies/yt_k3hrqqszqx4_d903_i02/strategy.py\", line 61, in on_bar\n    m = {f: ((mb[f\"bid_{f}\"] + mb[f\"ask_{f}\"]) / 2).to_numpy()\n              ~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/.venv/lib/python3.14/site-packages/pandas/core/frame.py\", line 4300, in __getitem__\n    loc = self.columns.get_loc(key)\n  File \"/Users/mac/Documents/外匯交易系統/.venv/lib/python3.14/site-packages/pandas/core/indexes/base.py\", line 3771, in get_loc\n    def get_loc(self, key: Hashable) -> int | slice | npt.NDArray[np.bool_]:\n    \nKeyboardInterrupt"
 }
