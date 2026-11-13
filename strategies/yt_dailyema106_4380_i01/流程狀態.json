@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_dailyema106_4380_i01.md",
  "created": "2026-11-13T17:36:02+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，20 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -60,6 +60,32 @@
    "cost_usd": null,
    "num_turns": null,
    "ai_seconds": 112.5,
+   "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-13T17:54:09+00:00",
+   "finished": "2026-11-13T17:58:45+00:00",
+   "seconds": 276.0,
+   "outcome": "ok",
+   "message": "7 筆抽查沒有不符合（7 筆算不出來）",
+   "log": "03-review-20261113-175409",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 381576,
+    "cached_input_tokens": 330240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10971,
+    "reasoning_output_tokens": 1279
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 251.1,
    "denials": 0
   }
  ],
@@ -123,7 +149,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261113-175434.md",
+  "sample": "抽查-v1-20261113-175414.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "快照入場條件及手算止損、出場吻合，但指定 Python 計算被拒絕，D2、D3 全窗口重算未完成。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "快照入場條件及全部八次追蹤止損、出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   },
+   {
+    "trade": "3",
+    "verdict": "算不出來",
+    "reason": "快照做空條件、初始止損、不改單及出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   },
+   {
+    "trade": "5",
+    "verdict": "算不出來",
+    "reason": "快照做空條件及全部五次追蹤止損、出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   },
+   {
+    "trade": "8",
+    "verdict": "算不出來",
+    "reason": "快照做多條件、初始止損、不改單及買價止損出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   },
+   {
+    "trade": "14",
+    "verdict": "算不出來",
+    "reason": "快照做空條件及全部五次追蹤止損、賣價止損出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   },
+   {
+    "trade": "19",
+    "verdict": "算不出來",
+    "reason": "快照做多條件、初始與追蹤止損及出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
+   }
+  ],
+  "overall": "可見條件核對未發現明確違規；7 筆均因指定 Python 執行被拒絕而未完成 D2、D3 獨立重算，不能完整判為符合，並非規則單不明確。lint、verify 由平台執行，本次未取得結果。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -137,11 +204,11 @@
   "plan": "p20261113-173325-340607",
   "title": "日线双 EMA 交叉与 ATR 动态追踪长线策略"
  },
- "updated": "2026-11-13T17:54:09+00:00",
+ "updated": "2026-11-13T17:58:45+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null
