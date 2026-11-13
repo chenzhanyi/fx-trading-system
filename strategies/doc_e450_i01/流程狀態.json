@@ -3,12 +3,12 @@
  "title": "4H 均线回撤与 MACD 零轴交叉波段策略",
  "symbol": "EURUSD",
  "tf_hint": null,
- "auto_freeze": true,
+ "auto_freeze": false,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，11 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -98,6 +98,17 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261113-174559"
+  },
+  {
+   "n": 5,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-11-13T18:06:00+00:00",
+   "finished": "2026-11-13T18:06:59+00:00",
+   "seconds": 59.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，11 筆成交",
+   "log": "05-verify-20261113-180600"
   }
  ],
  "lint": {
@@ -111,7 +122,7 @@
   "open_questions": [],
   "question_levels": {},
   "has_code": true,
-  "version": 1
+  "version": 2
  },
  "verify": {
   "passed": true,
@@ -151,48 +162,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261113-174126.md",
-  "sample": "抽查-v1-20261113-174109.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "2",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "3",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "4",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "6",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "7",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   },
-   {
-    "trade": "8",
-    "verdict": "算不出來",
-    "reason": "計算命令被拒，未完成歷史指標、入場狀態與最早出場的獨立核實；可見末端數值相容。"
-   }
-  ],
-  "overall": "7 筆均未完成獨立核驗，不能確認整筆符合，也無已確認的違規。阻礙是環境拒絕計算命令，並非規則單語意不明；未換命令重試。"
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -206,10 +176,13 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 均线回撤与 MACD 零轴交叉波段策略"
  },
- "updated": "2026-11-13T17:45:59+00:00",
+ "updated": "2026-11-13T18:06:59+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
- "rerun_note": null
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "running_step": "review",
+ "rerun_note": null,
+ "repair_verify_range": null,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false
 }
