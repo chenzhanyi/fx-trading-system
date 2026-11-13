@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_cdea_i01.md",
  "created": "2026-11-12T11:20:47+00:00",
- "state": "zero_trades",
- "state_note": "零成交，需查原因（可以繼續，但抽查沒有成交可看）",
- "last_step": "review",
+ "state": "running",
+ "state_note": "校驗區間零成交，已跳過成交抽查",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -78,6 +78,17 @@
    "num_turns": null,
    "ai_seconds": 109.4,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-13T03:28:39+00:00",
+   "finished": "2026-11-13T03:28:39+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "04-review-20261113-032839"
   }
  ],
  "lint": {
@@ -142,7 +153,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -156,10 +171,10 @@
   "plan": "p20261112-105922-627391",
   "title": "日线肯特纳通道(Keltner)回撤与 RSI 结合策略"
  },
- "updated": "2026-11-12T12:21:39+00:00",
+ "updated": "2026-11-13T03:28:39+00:00",
  "queued_step": null,
- "resume_state": "interrupted",
- "resume_note": "已修正補完記錄日期格式，規則單零錯誤，從寫實現續跑",
- "running_step": null,
+ "resume_state": "zero_trades",
+ "resume_note": "零成交，需查原因（可以繼續，但抽查沒有成交可看）",
+ "running_step": "freeze",
  "rerun_note": null
 }
