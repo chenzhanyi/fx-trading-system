@@ -1,0 +1,31 @@
+{
+ "code": "doc_33b3_i01",
+ "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "doc_33b3_i01.md",
+ "created": "2026-11-13T17:41:02+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-33b3fbe9eb:I01",
+  "path": "收件/視頻md/gemini-code-1793816926965.md",
+  "fingerprint": "84884e33f9ba78f0007f03435af3ea1ff4975a798449fba3ea0f30916f15454d",
+  "plan": "p20261113-173325-340607",
+  "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略"
+ },
+ "updated": "2026-11-13T17:41:02+00:00"
+}
