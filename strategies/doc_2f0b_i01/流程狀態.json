@@ -6,11 +6,64 @@
  "auto_freeze": true,
  "source_file": "doc_2f0b_i01.md",
  "created": "2026-11-13T17:33:25+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-13T17:33:25+00:00",
+   "finished": "2026-11-13T17:36:01+00:00",
+   "seconds": 156.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261113-173325",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 85684,
+    "cached_input_tokens": 54272,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5763,
+    "reasoning_output_tokens": 740
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 156.1,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 31 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）"
+  ],
+  "n_warnings": 14,
+  "warnings": [
+   "規則單第 26 行（D1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 26 行（D1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「20」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「35」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（S1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（S1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 49 行（X1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 49 行（X1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 89 行：補完記錄「D2、參數 history_bars、rsi_upper_bound、rsi_lower_bound」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 91 行：補完記錄「D4、E3、參數 rsi_short_level」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 95 行：補完記錄「X2、參數 reward_ratio」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 96 行：補完記錄「P1、參數 position_fraction」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +80,9 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 200 SMA 顺势回撤与 RSI 超卖交叉策略"
  },
- "updated": "2026-11-13T17:33:25+00:00"
+ "updated": "2026-11-13T17:36:01+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
