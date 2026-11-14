@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_bbmacd4h106_0805_i01.md",
  "created": "2026-11-13T17:33:25+00:00",
- "state": "review_failed",
- "state_note": "5 筆成交算不出來，需完成核實後才能凍結",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -124,6 +124,32 @@
    "num_turns": null,
    "ai_seconds": 219.0,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:25:36+00:00",
+   "finished": "2026-11-14T02:33:17+00:00",
+   "seconds": 461.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "06-review-20261114-022536",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 362773,
+    "cached_input_tokens": 307328,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7228,
+    "reasoning_output_tokens": 359
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 164.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -190,42 +216,42 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261114-020158.md",
-  "sample": "抽查-v1-20261114-020138.md",
+  "report": "抽查報告-20261114-022604.md",
+  "sample": "抽查-v1-20261114-022546.md",
   "verdicts": [
    {
     "trade": "10",
-    "verdict": "算不出來",
-    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+    "verdict": "符合",
+    "reason": "首次向上突破、動能與趨勢、倉位及固定止盈出場均與平台核算一致。"
    },
    {
     "trade": "20",
-    "verdict": "算不出來",
-    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+    "verdict": "符合",
+    "reason": "首次向下突破、動能與趨勢、倉位及固定止盈出場均與平台核算一致。"
    },
    {
     "trade": "22",
-    "verdict": "算不出來",
-    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+    "verdict": "符合",
+    "reason": "取整後首次向下突破成立，止損止盈、倉位與首次止損出場均一致。"
    },
    {
     "trade": "23",
-    "verdict": "算不出來",
-    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+    "verdict": "符合",
+    "reason": "首次向上突破及全部入場條件成立，固定價位、倉位與止損出場均一致。"
    },
    {
     "trade": "26",
-    "verdict": "算不出來",
-    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+    "verdict": "符合",
+    "reason": "既有等待後首次向上突破成立，固定價位、倉位與止損出場均一致。"
    }
   ],
-  "overall": "五筆已輸出的局部計算均與樣本吻合，未發現明確違規；完整持倉歷史計算有缺口，不能判為符合。",
+  "overall": "五筆樣本的全部適用規則與平台 checks 均已核對，均符合；價格微差皆在樣本顯示精度內。",
   "calculation": {
    "state": "ok",
-   "sha256": "58b1cd63b4c1c1f66bca8122bcc6a10af311ae3ee21ac4d2976c51b4db35c162",
+   "sha256": "20c3836077d93e4a6713451213f2b294d3467e67337e40941a0d6fc740b33be1",
    "returncode": 0,
-   "duration_s": 2.643,
-   "stdout_sha256": "c15b50afc6a5cfacd8e4287d071b411a4353d796a7d1082ab0ee2b77dc04efeb",
+   "duration_s": 14.267,
+   "stdout_sha256": "da296abb5633726e24e3433b90926f83e3a153cf5d2717adcc45e730307267c6",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -242,10 +268,10 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 布林带挤压与 MACD 顺势突破量化策略"
  },
- "updated": "2026-11-14T02:07:51+00:00",
+ "updated": "2026-11-14T02:33:17+00:00",
  "queued_step": null,
- "resume_state": "freezable",
- "resume_note": "5 筆抽查沒有不符合（5 筆算不出來）",
+ "resume_state": "review_failed",
+ "resume_note": "5 筆成交算不出來，需完成核實後才能凍結",
  "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
