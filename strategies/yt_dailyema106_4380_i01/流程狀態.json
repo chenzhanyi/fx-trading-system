@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_dailyema106_4380_i01.md",
  "created": "2026-11-13T17:36:02+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，20 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -98,6 +98,32 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，20 筆成交",
    "log": "04-verify-20261114-023317"
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:33:57+00:00",
+   "finished": "2026-11-14T02:44:48+00:00",
+   "seconds": 651.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261114-023357",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 566279,
+    "cached_input_tokens": 493440,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13037,
+    "reasoning_output_tokens": 426
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 288.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -161,7 +187,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261114-023426.md",
+  "sample": "抽查-v1-20261114-023402.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "下穿與RSI空單條件成立，初始止損、四次改單、倉位及首次止損成交均與核算一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "上穿與RSI多單條件成立，初始止損、八次改單、倉位及首次止損成交均與核算一致。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空單訊號及跨週末入場正確，兩次收盤均不改止損，倉位與初始止損出場一致。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "空單訊號成立，初始止損、五次追蹤改單、倉位及首次止損成交均一致。"
+   },
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "多單訊號成立，四次收盤均維持初始止損，持倉交叉被忽略，倉位與出場一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "空單訊號及跨週末入場正確，五次改單與二十四次維持、倉位及止損成交一致。"
+   },
+   {
+    "trade": "19",
+    "verdict": "符合",
+    "reason": "多單訊號成立，一次改單與三次維持、倉位及首次止損成交均與核算一致。"
+   }
+  ],
+  "overall": "7筆樣本的全部適用規則及平台checks均已核對，全部符合。訊號價替代入場價、RSI未曾阻擋及固定ATR的意圖差異另列觀察，不影響判定。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "3ad3b5c7358d041731c98a4547f53f366cffb5329be52443d5f13cf4278d0f4a",
+   "returncode": 0,
+   "duration_s": 0.406,
+   "stdout_sha256": "b6c885dc92a3f08d0087fcf015492f96ffb6224bb10de179b32dbf5eac415bab",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -175,11 +250,11 @@
   "plan": "p20261113-173325-340607",
   "title": "日线双 EMA 交叉与 ATR 动态追踪长线策略"
  },
- "updated": "2026-11-14T02:33:57+00:00",
+ "updated": "2026-11-14T02:44:48+00:00",
  "queued_step": null,
  "resume_state": "freezable",
  "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）；已取消排隊",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
