@@ -108,7 +108,10 @@ class Strategy:
         bars = ctx.bars("M1", need)
         if len(bars) < need:
             return None
-        times = bars["open_time"].to_numpy()
+        time_values = bars["open_time"]
+        # Keep comparisons and rolling identity keys as UTC nanoseconds; converting
+        # this timezone-aware Series to numpy's default object array is costly.
+        times = time_values.array.asi8
         # [D6] 每根實際已收盤 K 線只處理一次。
         if self.last_time is not None and times[-1] == self.last_time:
             return None
@@ -116,10 +119,11 @@ class Strategy:
         # [D6] [S2] [X2] 持倉期間不建候選，固定止損止盈交由引擎。
         if ctx.position is not None:
             return None
-        prices = np.column_stack([
-            ((bars["bid_" + name] + bars["ask_" + name]) / 2).to_numpy()
-            for name in FIELDS
-        ])
+        prices = np.empty((len(bars), len(FIELDS)), dtype=np.float64)
+        for column, name in enumerate(FIELDS):
+            bid = bars["bid_" + name].to_numpy(dtype=np.float64, copy=False)
+            ask = bars["ask_" + name].to_numpy(dtype=np.float64, copy=False)
+            prices[:, column] = (bid + ask) / 2
         rounded = self.rounded_window(ctx, times, prices)
         values = self.candle_values(prices[-1])
         values_prev = self.candle_values(prices[-2])
@@ -188,7 +192,7 @@ class Strategy:
                          "stop": float(stop), "stop_r": stop_r,
                          "target": target, "target_r": float(target_r),
                          "breakout_time": str(candidate["time"]),
-                         "target_time": str(times[-p["level_lookback"]:][chosen]),
+                         "target_time": str(time_values.iloc[-p["level_lookback"] + chosen]),
                          "retest_age": candidate["age"], "pin": bool(pin), "engulf": bool(engulf)})
             # [E1] [E2] [E3] [P1] 回踩確認後順突破方向市價入場。
             return Open(direction, stop=float(stop), target=target,
@@ -246,7 +250,7 @@ class Strategy:
         # [D6] [E1] 建立時只保存候選，突破根不入場。
         self.candidate = {
             "direction": direction, "level": float(previous[index, column]),
-            "time": times[-1], "age": 0,
+            "time": time_values.iloc[-1], "age": 0,
             "snapshot": {"breakout_" + key: value for key, value in snap.items()},
         }
         return None

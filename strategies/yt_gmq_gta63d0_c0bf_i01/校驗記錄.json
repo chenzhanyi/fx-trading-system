@@ -1,0 +1,229 @@
+{
+ "code": "yt_gmq_gta63d0_c0bf_i01",
+ "version": 1,
+ "time": "2026-11-14T02:20:15+00:00",
+ "sheet_sha256": "ffe0b546b980133bd336f7e942be8b7416e9a1eb7bbdfb9b6eec32741dd2ea9a",
+ "code_sha256": "e64fb841ace802cd21a2489f377084e37338b1582d8d8ec45dbfef080ed33fbd",
+ "symbol": "EURUSD",
+ "timeframe": "M1",
+ "data_range": {
+  "start": "2017-01-01T00:00:00+00:00",
+  "end": "2020-01-01T00:00:00+00:00",
+  "warmup_from": "2016-12-02T00:00:00+00:00",
+  "m1_rows": 1149782
+ },
+ "n_trades": 2456,
+ "n_long": 1274,
+ "n_short": 1182,
+ "exit_reasons": [
+  "both_stop",
+  "stop",
+  "target"
+ ],
+ "n_rejects": 1284,
+ "zero_trades_need_review": false,
+ "truncation_cuts": [
+  {
+   "cut": "2017-06-06 03:57:00+00:00",
+   "closed": 460,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-07-02 23:58:00+00:00",
+   "closed": 537,
+   "open": false,
+   "pending": true,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-11-08 07:57:00+00:00",
+   "closed": 938,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-02-15 03:55:00+00:00",
+   "closed": 1207,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-04-16 01:28:00+00:00",
+   "closed": 1360,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-09-18 04:25:00+00:00",
+   "closed": 1756,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-02-21 22:50:00+00:00",
+   "closed": 2126,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-07-29 01:04:00+00:00",
+   "closed": 2378,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-10-30 05:33:00+00:00",
+   "closed": 2424,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  }
+ ],
+ "truncation_open_cuts": 2,
+ "truncation_pending_cuts": 1,
+ "truncation_no_open_cut_warning": false,
+ "truncation_partial_cuts": 0,
+ "truncation_order_cuts": 0,
+ "n_orders": 0,
+ "n_partial_exits": 0,
+ "trades_sha256": "6b8a300a1945b1a18e82ff86cdbe3f25340b50fb545df5bd17e276bb7194b776",
+ "deps": {
+  "files": {
+   "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+   "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+   "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+   "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+   "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+   "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+  },
+  "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+ },
+ "checks": [
+  {
+   "name": "參數表每個參數取允許範圍兩端都能構造策略",
+   "passed": true,
+   "detail": "全部 11 個參數、11 種取值都正常"
+  },
+  {
+   "name": "超出允許範圍的參數在構造時被拒絕",
+   "passed": true,
+   "detail": "全部被拒"
+  },
+  {
+   "name": "重跑兩次成交逐筆相同",
+   "passed": true,
+   "detail": "兩次都是 2456 筆成交、1284 條被拒指令"
+  },
+  {
+   "name": "截斷測試",
+   "passed": true,
+   "detail": "9 個截斷點全部一致（其中 2 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+  },
+  {
+   "name": "試跑成交數",
+   "passed": true,
+   "detail": "2456 筆成交"
+  }
+ ],
+ "passed": true,
+ "truncation_cut_count": 9,
+ "truncation_cut_timings": {
+  "cuts": [
+   {
+    "index": 1,
+    "total": 9,
+    "cut": "2017-06-06T03:57:00+00:00",
+    "seconds": 43.374814041890204,
+    "passed": true
+   },
+   {
+    "index": 2,
+    "total": 9,
+    "cut": "2017-07-02T23:58:00+00:00",
+    "seconds": 47.45920533291064,
+    "passed": true
+   },
+   {
+    "index": 3,
+    "total": 9,
+    "cut": "2017-11-08T07:57:00+00:00",
+    "seconds": 85.34162820898928,
+    "passed": true
+   },
+   {
+    "index": 4,
+    "total": 9,
+    "cut": "2018-02-15T03:55:00+00:00",
+    "seconds": 103.28545841691084,
+    "passed": true
+   },
+   {
+    "index": 5,
+    "total": 9,
+    "cut": "2018-04-16T01:28:00+00:00",
+    "seconds": 118.50635495805182,
+    "passed": true
+   },
+   {
+    "index": 6,
+    "total": 9,
+    "cut": "2018-09-18T04:25:00+00:00",
+    "seconds": 161.6507629591506,
+    "passed": true
+   },
+   {
+    "index": 7,
+    "total": 9,
+    "cut": "2019-02-21T22:50:00+00:00",
+    "seconds": 203.82291683298536,
+    "passed": true
+   },
+   {
+    "index": 8,
+    "total": 9,
+    "cut": "2019-07-29T01:04:00+00:00",
+    "seconds": 241.60711749992333,
+    "passed": true
+   },
+   {
+    "index": 9,
+    "total": 9,
+    "cut": "2019-10-30T05:33:00+00:00",
+    "seconds": 260.11701908288524,
+    "passed": true
+   }
+  ],
+  "baseline_seconds": 0.0,
+  "baseline_reused": true,
+  "cuts_seconds": 1265.1652773336973
+ },
+ "timings_seconds": {
+  "lint": 3.3294782042503357e-07,
+  "prepare": 0.4308343331795186,
+  "parameter_checks": 0.0010689159389585257,
+  "full_run_1": 318.06431641592644,
+  "cut_points": 3.3495435828808695,
+  "full_run_2": 304.2306194170378,
+  "truncation": 1265.3204013749491,
+  "total_before_record_write": 1900.041465374874,
+  "write_record": 0.0005604580510407686,
+  "total": 1900.042034041835
+ }
+}
