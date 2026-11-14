@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_33b3_i01.md",
  "created": "2026-11-13T17:41:02+00:00",
- "state": "freezable",
- "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "last_step": "freeze",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，25 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -87,6 +87,17 @@
    "num_turns": null,
    "ai_seconds": 232.1,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-11-14T02:36:42+00:00",
+   "finished": "2026-11-14T02:37:18+00:00",
+   "seconds": 36.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，25 筆成交",
+   "log": "04-verify-20261114-023642"
   }
  ],
  "lint": {
@@ -105,7 +116,8 @@
   "passed": true,
   "n_trades": 25,
   "zero_trades": false,
-  "text": "校驗 doc_33b3_i01：XAUUSD D1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 4 個參數、4 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 25 筆成交、0 條被拒指令\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\n  通過：試跑成交數——25 筆成交\n結論：全部通過。共 25 筆成交（多 13、空 12），出場原因：數據結束強平、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/doc_33b3_i01/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-06-20T21:00:00+00:00 event=end elapsed_seconds=0.716 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=1.246 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-01-02T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-01-02T22:00:00+00:00 event=end elapsed_seconds=1.435 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.843 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=2.389 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.028 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-06-03T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-06-03T21:00:00+00:00 event=end elapsed_seconds=3.342 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=3.609 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-08T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-08T22:00:00+00:00 event=end elapsed_seconds=3.996 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=22.967\n  通過：試跑成交數——25 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 25 筆成交（多 13、空 12），出場原因：數據結束強平、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/doc_33b3_i01/校驗記錄.json",
+  "outcome": "completed",
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -139,48 +151,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261113-180207.md",
-  "sample": "抽查-v1-20261113-180144.md",
-  "verdicts": [
-   {
-    "trade": "6",
-    "verdict": "算不出來",
-    "reason": "入場與初始止損吻合，但計算執行被拒且 ATR 初始化歷史未附，未完成每日追蹤止損核算。"
-   },
-   {
-    "trade": "10",
-    "verdict": "算不出來",
-    "reason": "空倉重入及初始止損吻合，但未完成每日 ATR 與追蹤止損的獨立核算。"
-   },
-   {
-    "trade": "14",
-    "verdict": "算不出來",
-    "reason": "入場、初始止損及所列出場 M1 吻合，但未完成持倉期間候選止損核算。"
-   },
-   {
-    "trade": "15",
-    "verdict": "算不出來",
-    "reason": "同日平倉後做多與初始止損吻合，但未完成每日追蹤止損及保留日期核算。"
-   },
-   {
-    "trade": "20",
-    "verdict": "算不出來",
-    "reason": "突破入場、倉位比例與初始止損吻合，但未完成全部持倉日的止損管理核算。"
-   },
-   {
-    "trade": "21",
-    "verdict": "算不出來",
-    "reason": "入場、初始止損及完整四根出場 M1 吻合，但持倉期追蹤止損核算未完成。"
-   },
-   {
-    "trade": "25",
-    "verdict": "算不出來",
-    "reason": "入場、初始止損與期末按買收強平吻合，但每日追蹤止損未完成獨立核算。"
-   }
-  ],
-  "overall": "可核對部分未發現矛盾；指定 Python 命令被環境拒絕，且 ATR 初始化歷史未附，7 筆均保留為算不出來。規則文字本身未發現不明確處，不能將本次限制解讀為策略違規或全面符合。"
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -194,12 +165,13 @@
   "plan": "p20261113-173325-340607",
   "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略"
  },
- "updated": "2026-11-13T18:05:59+00:00",
+ "updated": "2026-11-14T02:37:18+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
- "running_step": null,
+ "resume_state": "freezable",
+ "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）；已取消排隊",
+ "running_step": "review",
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "rerun_note": null
+ "rerun_note": null,
+ "repair_verify_range": null
 }
