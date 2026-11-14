@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_gmq_gta63d0_c0bf_i01.md",
  "created": "2026-11-13T17:38:16+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算輸出超過上限",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -98,6 +98,32 @@
    "num_turns": null,
    "ai_seconds": 341.4,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:44:48+00:00",
+   "finished": "2026-11-14T02:58:40+00:00",
+   "seconds": 832.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "05-review-20261114-024448",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 703589,
+    "cached_input_tokens": 636672,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13580,
+    "reasoning_output_tokens": 1177
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 325.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -166,16 +192,57 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261114-022455.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261114-024925.md",
+  "sample": "抽查-v1-20261114-024923.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "向上突破首次回踩Pin成立，止損目標倉位及同根止盈均與平台核算一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "區間向上突破後首次回踩Pin成立，入場倉位與首次止損觸價一致。"
+   },
+   {
+    "trade": "44",
+    "verdict": "符合",
+    "reason": "向下突破首次回踩Pin成立，固定止損目標與買賣價止盈核算一致。"
+   },
+   {
+    "trade": "789",
+    "verdict": "符合",
+    "reason": "取整後看多Pin及全部入場條件成立，同根雙觸依引擎按止損退出。"
+   },
+   {
+    "trade": "953",
+    "verdict": "符合",
+    "reason": "突破後第5根首次回踩看空Pin成立，同根雙觸按止損及倉位核算一致。"
+   },
+   {
+    "trade": "1120",
+    "verdict": "符合",
+    "reason": "取整後看多Pin首次回踩成立，固定止損於下一根觸發且數值一致。"
+   },
+   {
+    "trade": "1817",
+    "verdict": "符合",
+    "reason": "突破後第5根首次回踩看多Pin成立，固定目標同根止盈及手數一致。"
+   },
+   {
+    "trade": "2053",
+    "verdict": "符合",
+    "reason": "動能門檻含等號通過且首次回踩看空Pin成立，成交根止損與核算一致。"
+   }
+  ],
+  "overall": "8筆樣本全部符合，所有適用規則及逐筆checks均已核對；另提醒取整放寬Pin門檻及支阻目標過近的規則效果。",
   "calculation": {
-   "state": "too_big",
-   "sha256": "7785b6cc215faf96c50efdc7e65f9fc283ef792bdb87eb8740756e6b3c750c82",
-   "returncode": -15,
-   "duration_s": 22.524,
-   "error": "計算輸出超過上限",
-   "stdout_sha256": "b55a00e5f02a2faa76e3f1663859efcdf544c5c226dfa887d70b8ca189eecaa0",
+   "state": "ok",
+   "sha256": "ce264110a9d08ffe42e6549a8eaaf02386d52bb21cf31468e9f08f125c080a69",
+   "returncode": 0,
+   "duration_s": 15.399,
+   "stdout_sha256": "055c3ff42015e8e65a18aa73ffdf1085f703345084af5804c1929fddb8edd318",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -192,10 +259,10 @@
   "plan": "p20261113-173325-340607",
   "title": "1分钟动能突破回踩与K线确认剥头皮策略"
  },
- "updated": "2026-11-14T02:31:01+00:00",
+ "updated": "2026-11-14T02:58:40+00:00",
  "queued_step": null,
- "resume_state": "impl_failed",
- "resume_note": "校驗沒有通過",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算輸出超過上限",
  "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
