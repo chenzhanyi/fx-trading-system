@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，11 筆成交",
+ "state": "cancelled",
+ "state_note": "已取消",
  "last_step": "review",
  "steps": [
   {
@@ -146,6 +146,26 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，11 筆成交",
    "log": "07-verify-20261114-020752"
+  },
+  {
+   "n": 8,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:08:50+00:00",
+   "finished": "2026-11-14T02:10:37+00:00",
+   "seconds": 107.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "08-review-20261114-020850",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 78.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -214,11 +234,11 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 均线回撤与 MACD 零轴交叉波段策略"
  },
- "updated": "2026-11-14T02:08:50+00:00",
+ "updated": "2026-11-14T02:10:37+00:00",
  "queued_step": null,
  "resume_state": "freezable",
  "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "repair_verify_range": null,
  "repair_pending_verify": false,
