@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "yt_dailyema106_4380_i01.md",
  "created": "2026-11-13T17:36:02+00:00",
- "state": "freezable",
- "state_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "last_step": "freeze",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，20 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -87,6 +87,17 @@
    "num_turns": null,
    "ai_seconds": 251.1,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-11-14T02:33:17+00:00",
+   "finished": "2026-11-14T02:33:57+00:00",
+   "seconds": 40.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，20 筆成交",
+   "log": "04-verify-20261114-023317"
   }
  ],
  "lint": {
@@ -115,7 +126,8 @@
   "passed": true,
   "n_trades": 20,
   "zero_trades": false,
-  "text": "校驗 yt_dailyema106_4380_i01：XAUUSD D1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 8 個參數、8 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 20 筆成交、0 條被拒指令\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、4 個切在入場信號已出而尚未成交時）\n  通過：試跑成交數——20 筆成交\n結論：全部通過。共 20 筆成交（多 10、空 10），出場原因：止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_dailyema106_4380_i01/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2018-02-27T22:00:00+00:00 event=end elapsed_seconds=1.635 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2018-02-28T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2018-02-28T22:00:00+00:00 event=end elapsed_seconds=1.615 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.818 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=2.454 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-12T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-12T21:00:00+00:00 event=end elapsed_seconds=2.514 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.040 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-06-03T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-06-03T21:00:00+00:00 event=end elapsed_seconds=3.503 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=3.602 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-08T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-08T22:00:00+00:00 event=end elapsed_seconds=4.178 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、4 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=26.163\n  通過：試跑成交數——20 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 20 筆成交（多 10、空 10），出場原因：止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_dailyema106_4380_i01/校驗記錄.json",
+  "outcome": "completed",
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -149,48 +161,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261113-175434.md",
-  "sample": "抽查-v1-20261113-175414.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "算不出來",
-    "reason": "快照入場條件及手算止損、出場吻合，但指定 Python 計算被拒絕，D2、D3 全窗口重算未完成。"
-   },
-   {
-    "trade": "2",
-    "verdict": "算不出來",
-    "reason": "快照入場條件及全部八次追蹤止損、出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   },
-   {
-    "trade": "3",
-    "verdict": "算不出來",
-    "reason": "快照做空條件、初始止損、不改單及出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   },
-   {
-    "trade": "5",
-    "verdict": "算不出來",
-    "reason": "快照做空條件及全部五次追蹤止損、出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   },
-   {
-    "trade": "8",
-    "verdict": "算不出來",
-    "reason": "快照做多條件、初始止損、不改單及買價止損出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   },
-   {
-    "trade": "14",
-    "verdict": "算不出來",
-    "reason": "快照做空條件及全部五次追蹤止損、賣價止損出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   },
-   {
-    "trade": "19",
-    "verdict": "算不出來",
-    "reason": "快照做多條件、初始與追蹤止損及出場吻合，但 D2、D3 全窗口重算受執行拒絕限制未完成。"
-   }
-  ],
-  "overall": "可見條件核對未發現明確違規；7 筆均因指定 Python 執行被拒絕而未完成 D2、D3 獨立重算，不能完整判為符合，並非規則單不明確。lint、verify 由平台執行，本次未取得結果。"
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -204,12 +175,13 @@
   "plan": "p20261113-173325-340607",
   "title": "日线双 EMA 交叉与 ATR 动态追踪长线策略"
  },
- "updated": "2026-11-13T17:58:45+00:00",
+ "updated": "2026-11-14T02:33:57+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
- "running_step": null,
+ "resume_state": "freezable",
+ "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）；已取消排隊",
+ "running_step": "review",
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "rerun_note": null
+ "rerun_note": null,
+ "repair_verify_range": null
 }
