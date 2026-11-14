@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "cancelled",
- "state_note": "已取消",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算輸出超過上限",
  "last_step": "review",
  "steps": [
   {
@@ -166,6 +166,32 @@
    "num_turns": null,
    "ai_seconds": 78.1,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:31:01+00:00",
+   "finished": "2026-11-14T02:36:42+00:00",
+   "seconds": 341.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算輸出超過上限",
+   "log": "09-review-20261114-023101",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 443008,
+    "cached_input_tokens": 405504,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13657,
+    "reasoning_output_tokens": 1789
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 313.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -220,7 +246,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v2-20261114-023108.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "too_big",
+   "sha256": "e7a7b8271911ba62153a43714da8e414d973fa12e7f350123d0ed523fac9b59d",
+   "returncode": -15,
+   "duration_s": 2.83,
+   "error": "計算輸出超過上限",
+   "stdout_sha256": "fe04c615296828ef4699db9646b3c6bdfa3005509861bfeba133b9029c5a77e5",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -234,10 +273,10 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 均线回撤与 MACD 零轴交叉波段策略"
  },
- "updated": "2026-11-14T02:10:37+00:00",
+ "updated": "2026-11-14T02:36:42+00:00",
  "queued_step": null,
- "resume_state": "freezable",
- "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
  "running_step": null,
  "rerun_note": null,
  "repair_verify_range": null,
