@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "yt_bbmacd4h106_0805_i01.md",
  "created": "2026-11-13T17:33:25+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，45 筆成交",
+ "state": "review_failed",
+ "state_note": "5 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -98,6 +98,32 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，45 筆成交",
    "log": "04-verify-20261114-020004"
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:01:26+00:00",
+   "finished": "2026-11-14T02:07:51+00:00",
+   "seconds": 385.0,
+   "outcome": "ok",
+   "message": "5 筆成交算不出來，需完成核實後才能凍結",
+   "log": "05-review-20261114-020126",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 508728,
+    "cached_input_tokens": 388864,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 8697,
+    "reasoning_output_tokens": 997
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 219.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -163,7 +189,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261114-020158.md",
+  "sample": "抽查-v1-20261114-020138.md",
+  "verdicts": [
+   {
+    "trade": "10",
+    "verdict": "算不出來",
+    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+   },
+   {
+    "trade": "20",
+    "verdict": "算不出來",
+    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+   },
+   {
+    "trade": "22",
+    "verdict": "算不出來",
+    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+   },
+   {
+    "trade": "23",
+    "verdict": "算不出來",
+    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+   },
+   {
+    "trade": "26",
+    "verdict": "算不出來",
+    "reason": "E3 持倉歷史重播未核算未抽樣成交手數，空倉條件未完整核實。"
+   }
+  ],
+  "overall": "五筆已輸出的局部計算均與樣本吻合，未發現明確違規；完整持倉歷史計算有缺口，不能判為符合。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "58b1cd63b4c1c1f66bca8122bcc6a10af311ae3ee21ac4d2976c51b4db35c162",
+   "returncode": 0,
+   "duration_s": 2.643,
+   "stdout_sha256": "c15b50afc6a5cfacd8e4287d071b411a4353d796a7d1082ab0ee2b77dc04efeb",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -177,11 +242,11 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 布林带挤压与 MACD 顺势突破量化策略"
  },
- "updated": "2026-11-14T02:01:26+00:00",
+ "updated": "2026-11-14T02:07:51+00:00",
  "queued_step": null,
  "resume_state": "freezable",
  "resume_note": "5 筆抽查沒有不符合（5 筆算不出來）",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
