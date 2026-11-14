@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "doc_2f0b_i01.md",
  "created": "2026-11-13T17:33:25+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，16 筆成交",
+ "state": "review_failed",
+ "state_note": "抽查結論格式不正確",
  "last_step": "review",
  "steps": [
   {
@@ -98,6 +98,32 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，16 筆成交",
    "log": "04-verify-20261114-014834"
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T01:49:33+00:00",
+   "finished": "2026-11-14T02:00:04+00:00",
+   "seconds": 631.0,
+   "outcome": "ok",
+   "message": "抽查結論格式不正確",
+   "log": "05-review-20261114-014933",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 1534631,
+    "cached_input_tokens": 1387264,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11885,
+    "reasoning_output_tokens": 1022
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 287.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -164,7 +190,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261114-015006.md",
+  "sample": "抽查-v1-20261114-014941.md",
+  "verdicts": [],
+  "overall": "",
+  "calculation": {
+   "state": "ok",
+   "sha256": "e964ee7eb54387ba379e38d159358f2ba9531fdc242ff0af0995273beacd195c",
+   "returncode": 0,
+   "duration_s": 0.768,
+   "stdout_sha256": "ddaa8a6cc6355403b688fe0aaff8673621a91d005aebfff121fad6dd91c023eb",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -178,11 +217,11 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 200 SMA 顺势回撤与 RSI 超卖交叉策略"
  },
- "updated": "2026-11-14T01:49:33+00:00",
+ "updated": "2026-11-14T02:00:04+00:00",
  "queued_step": null,
  "resume_state": "freezable",
  "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
