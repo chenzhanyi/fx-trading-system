@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_e450_i01.md",
  "created": "2026-11-13T17:35:39+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算輸出超過上限",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -192,6 +192,32 @@
    "num_turns": null,
    "ai_seconds": 313.4,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:45:53+00:00",
+   "finished": "2026-11-14T02:56:35+00:00",
+   "seconds": 642.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "10-review-20261114-024553",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 686945,
+    "cached_input_tokens": 555520,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11807,
+    "reasoning_output_tokens": 533
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 280.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -247,16 +273,52 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v2-20261114-023108.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261114-024619.md",
+  "sample": "抽查-v2-20261114-024600.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "入場狀態、過濾、止損止盈、倉位及首次止盈觸發均與樣本一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "四階段多單信號成立，固定價位、倉位及首次止盈觸發均一致。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "多單信號符合狀態規則，止損止盈、倉位及首次止損觸發均一致。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "空單信號與跨週末首根M1成交符合規則，固定價位、倉位及止損觸發均一致。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "取整後正柱穿回成立，前史、過濾、固定價位、倉位及止損觸發均一致。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "空單信號、過濾、固定價位、倉位及完整持倉期間首次止盈觸發均一致。"
+   },
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "空單信號、過濾、固定價位與倉位一致，附件末根M1確實首次觸發止損。"
+   }
+  ],
+  "overall": "7筆樣本全部符合，平台完整輸出的適用規則與checks均已核對。觀察另列等待形態延伸、長持倉及實際成交風險回報偏離參考比例的情況。",
   "calculation": {
-   "state": "too_big",
-   "sha256": "e7a7b8271911ba62153a43714da8e414d973fa12e7f350123d0ed523fac9b59d",
-   "returncode": -15,
-   "duration_s": 2.83,
-   "error": "計算輸出超過上限",
-   "stdout_sha256": "fe04c615296828ef4699db9646b3c6bdfa3005509861bfeba133b9029c5a77e5",
+   "state": "ok",
+   "sha256": "aa9c83aab6a3e470653be9747c60f38172b42ba26608b7e5a05cd0e04e49dafa",
+   "returncode": 0,
+   "duration_s": 2.238,
+   "stdout_sha256": "08d8400c83c3a9fefce0a7a77c9d398241c5f852836549c91ad5a2aa61047157",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -273,10 +335,10 @@
   "plan": "p20261113-173325-340607",
   "title": "4H 均线回撤与 MACD 零轴交叉波段策略"
  },
- "updated": "2026-11-14T02:36:42+00:00",
+ "updated": "2026-11-14T02:56:35+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算輸出超過上限",
  "running_step": null,
  "rerun_note": null,
  "repair_verify_range": null,
