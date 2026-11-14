@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "yt_gmq_gta63d0_c0bf_i01.md",
  "created": "2026-11-13T17:38:16+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，2456 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算輸出超過上限",
  "last_step": "review",
  "steps": [
   {
@@ -72,6 +72,32 @@
    "outcome": null,
    "message": "格式檢查、校驗通過，2456 筆成交",
    "log": "03-verify-20261114-014834"
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-14T02:20:15+00:00",
+   "finished": "2026-11-14T02:31:01+00:00",
+   "seconds": 646.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算輸出超過上限",
+   "log": "04-review-20261114-022015",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "usage": {
+    "input_tokens": 690368,
+    "cached_input_tokens": 630784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13455,
+    "reasoning_output_tokens": 1215
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 341.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -139,7 +165,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261114-022455.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "too_big",
+   "sha256": "7785b6cc215faf96c50efdc7e65f9fc283ef792bdb87eb8740756e6b3c750c82",
+   "returncode": -15,
+   "duration_s": 22.524,
+   "error": "計算輸出超過上限",
+   "stdout_sha256": "b55a00e5f02a2faa76e3f1663859efcdf544c5c226dfa887d70b8ca189eecaa0",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -153,11 +192,11 @@
   "plan": "p20261113-173325-340607",
   "title": "1分钟动能突破回踩与K线确认剥头皮策略"
  },
- "updated": "2026-11-14T02:20:15+00:00",
+ "updated": "2026-11-14T02:31:01+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "校驗沒有通過",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
