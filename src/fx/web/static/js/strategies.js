@@ -19,13 +19,14 @@
     if (!l) return h("span.muted", null, "—");
     if (l.crashed) return h("span.badge.fault", { title: l.crashed }, "檢查出錯");
     if (!l.ok) return h("span.badge.fault", { title: `${l.n_errors} 個錯誤` }, `${l.n_errors} 錯`);
-    return h("span.badge" + (l.freezable ? ".ok" : ""), { title: l.freezable ? "沒有錯誤，可凍結" : "沒有錯誤；不可凍結：" + (l.reasons || []).join("、") },
+    return h("span.badge" + (l.freezable ? ".ok" : ""), { title: l.freezable ? "格式檢查通過；凍結前仍須完成實現校驗、抽查等條件" : "格式檢查通過；目前不可凍結：" + (l.reasons || []).join("、") },
       l.freezable ? "通過" : "通過·不可凍結", l.n_warnings ? h("span.muted", null, ` ${l.n_warnings}提醒`) : null);
   }
   function verifyCell(v) {
     if (!v) return h("span.muted", null, "沒跑過");
     return h("span.nowrap", { title: (v.current ? "與當前文件一致" : "是改動之前的校驗") + (v.time ? "；" + FX.fmtTime(v.time) : "") },
       h("span." + (v.passed ? "pos" : "neg"), null, v.passed ? "通過" : "不通過"), " ", h("span.mono", null, fmtInt(v.n_trades) + "筆"),
+      v.passed && v.current && v.n_trades === 0 ? h("span.badge", { style: { marginLeft: "4px" }, title: "校驗通過；此區間沒有觸發成交，不代表執行失敗；沒有成交樣本時，成交行為的抽查覆蓋有限" }, "待優化 · 0 筆成交") : null,
       v.current ? null : h("span.badge.warn", { style: { marginLeft: "4px" } }, "舊"));
   }
   function screenCell(s) {
@@ -46,7 +47,7 @@
     const bar = h("div.filters");
     const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略庫"),
-      h("div.sub", null, "strategies/ 下的全部策略和內置示例：凍結、格式檢查、校驗、篩選、生成流程各走到哪一步。只看不改；改動都在終端機或策略生成頁做。"))), bar, box);
+      h("div.sub", null, "查看策略版本、格式檢查與實現校驗狀態；凍結策略詳情可建立調優批次。修改策略規則或代碼請到策略生成。"))), bar, box);
     let data = null;
     function render() {
       const counts = Object.fromEntries(data.lifecycle.map((x) => [x.key, x.n]));
@@ -92,6 +93,7 @@
     const head = h("div.page-head", null, h("div", null, h("h2", null, code), h("div.sub", null, "")),
       h("div.toolbar", null, h("a.btn", { href: "#/strategies" }, "返回策略庫")));
     const box = h("div");
+    let optimize = null;
     main.append(head, box);
     FX.load(box, "/api/strategies/" + encodeURIComponent(code), (d) => {
       FX.setTitle(d.name ? `${d.code} · ${d.name}` : d.code, "策略庫");
@@ -126,13 +128,21 @@
         { key: "meaning", label: "含義" },
         { key: "source", label: "出處", optional: true },
       ], d.params, { tableClass: "small" })));
+      if (d.freeze && d.freeze.status === "frozen" && !(d.freeze.deps_changed || []).length && !d.load_error && typeof FX.optimizePanel === "function") {
+        optimize = FX.optimizePanel(d.code, d.params);
+        box.appendChild(optimize);
+      }
 
       if (d.lint_detail && ((d.lint_detail.errors || []).length || (d.lint_detail.warnings || []).length)) {
         const l = d.lint_detail;
-        box.appendChild(section("格式檢查的問題",
+        const issues = section("格式檢查的問題",
           (l.errors || []).length ? h("ul.neg", null, l.errors.map((e) => h("li", null, (e.where ? e.where + "：" : "") + e.message))) : null,
           (l.warnings || []).length ? h("details", null, h("summary.small.muted", null, `提醒 ${l.warnings.length} 條`),
-            h("ul.small", null, l.warnings.map((e) => h("li", null, (e.where ? e.where + "：" : "") + e.message)))) : null));
+            h("ul.small", null, l.warnings.map((e) => h("li", null, (e.where ? e.where + "：" : "") + e.message)))) : null);
+        if (d.gen) issues.appendChild(repairControl(d));
+        box.appendChild(issues);
+      } else if (d.gen && d.has_sheet) {
+        box.appendChild(repairControl(d));
       }
 
       const grid = h("div.grid-2", { style: { marginBottom: "16px" } });
@@ -144,15 +154,16 @@
         { key: "deps_confirmed", label: "系統代碼確認", fmt: (v) => v ? FX.fmtTime(v) : "—", optional: true },
       ], d.freeze_history, { sortKey: "version", asc: false, tableClass: "small" }) : h("p.muted", null, d.builtin ? "內置示例不走凍結流程。" : "還沒有凍結過。")));
       const v = d.verify_record;
+      const verifyChecks = v ? v.checks.filter((c) => !(v.passed && v.n_trades === 0 && c.name === "試跑有成交")) : [];
       grid.appendChild(h("section.panel", null, h("div.plate", null, "校驗記錄"), !v ? h("p.muted", null, "還沒有校驗記錄。") : h("div", null,
         h("dl.kv", null,
           h("dt", null, "結論"), h("dd", null, h("span." + (v.passed ? "pos" : "neg"), null, v.passed ? "通過" : "不通過"), d.verify && !d.verify.current ? h("span.badge.warn", { style: { marginLeft: "6px" } }, "是改動之前的") : null),
           h("dt", null, "時間"), h("dd", null, FX.fmtTime(v.time)),
           h("dt", null, "區間"), h("dd.mono", null, FX.rangeText(v.range[0], v.range[1])),
-          h("dt", null, "成交"), h("dd", null, `${fmtInt(v.n_trades)} 筆（多 ${fmtInt(v.n_long)}、空 ${fmtInt(v.n_short)}）`, v.zero_trades ? h("span.neg", null, " 零成交，需查原因") : null),
+          h("dt", null, "成交"), h("dd", null, `${fmtInt(v.n_trades)} 筆（多 ${fmtInt(v.n_long)}、空 ${fmtInt(v.n_short)}）`, v.passed && v.current && v.n_trades === 0 ? h("span.badge", { style: { marginLeft: "4px" }, title: "校驗通過；此區間沒有觸發成交，不代表執行失敗；沒有成交樣本時，成交行為的抽查覆蓋有限" }, "待優化 · 0 筆成交") : null),
           h("dt", null, "出場原因"), h("dd", null, (v.exit_reasons || []).map(FX.reasonText).join("、") || "—"),
           h("dt", null, "截斷點"), h("dd", null, `${v.n_cuts} 個`)),
-        v.checks.length ? h("ul.small", { style: { paddingLeft: "18px", marginBottom: 0 } }, v.checks.map((c) => h("li", { class: c.passed ? "" : "neg" }, (c.passed ? "通過：" : "不通過：") + c.name + (c.detail ? "——" + c.detail : "")))) : null,
+        verifyChecks.length ? h("ul.small", { style: { paddingLeft: "18px", marginBottom: 0 } }, verifyChecks.map((c) => h("li", { class: c.passed ? "" : "neg" }, (c.passed ? "通過：" : "不通過：") + c.name + (c.detail ? "——" + c.detail : "")))) : null,
         h("p.small.muted", null, "校驗只查對錯，不看成績。"))));
       box.appendChild(grid);
 
@@ -193,10 +204,135 @@
       box.appendChild(section("在終端機運行", h("div.cmds", null, d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
         h("p.small.muted", null, "這些命令都在項目根目錄運行。平台不觸發篩選和凍結。")));
     });
-    return null;
+    return { destroy() { if (optimize && optimize.destroy) optimize.destroy(); } };
   };
 
   function card(label, value, title) {
     return h("div.card", { title: title || null }, h("div.card-label", null, label), h("div.card-value", { style: { fontSize: "var(--fs-md)", fontFamily: "var(--font-sans)" } }, value));
+  }
+
+  function repairControl(d) {
+    const path = "/api/gen/" + encodeURIComponent(d.code) + "/repair";
+    const wrap = h("div", { style: { marginTop: "12px" } });
+    const busy = d.gen && ["queued", "running"].includes(d.gen.state);
+    const open = h("button.btn", { type: "button", disabled: busy }, busy ? "生成任務進行中" : "手動修正");
+    wrap.appendChild(open);
+    if (busy) wrap.appendChild(h("p.small.muted", null, "任務排隊或執行期間不能手動修改；請完成後重試。"));
+    let panel = null;
+    open.addEventListener("click", async () => {
+      if (panel) { panel.hidden = !panel.hidden; return; }
+      panel = h("div.panel", { style: { marginTop: "10px" } }, FX.loading("讀取可修正文件…"));
+      wrap.appendChild(panel);
+      try {
+        const state = await FX.get(path);
+        let frozen = state.frozen_version !== null && state.frozen_version !== undefined;
+        let draftStarted = false;
+        const editableImpl = () => state.files.impl !== null && state.files.impl !== undefined;
+        const firstError = (d.lint_detail && d.lint_detail.errors || [])[0];
+        const firstWhere = String(firstError && firstError.where || "");
+        const firstFile = /(?:strategy\.py|\.py\b|實現|impl)/i.test(firstWhere) ? "impl" : "sheet";
+        let currentFile = frozen ? "sheet" : (firstFile === "impl" && editableImpl() ? "impl" : (state.files.sheet !== null && state.files.sheet !== undefined ? "sheet" : "impl"));
+        let text = state.files[currentFile] || "";
+        const picker = h("select", { "aria-label": "選擇修正文件" });
+        const fillPicker = () => FX.fill(picker, h("option", { value: "sheet" }, "規則單"),
+          (!frozen || draftStarted) && editableImpl() ? h("option", { value: "impl" }, "實現文件") : null);
+        fillPicker();
+        picker.value = currentFile;
+        const area = h("textarea", { rows: 16, spellcheck: false, style: { width: "100%", boxSizing: "border-box", fontFamily: "var(--font-mono, monospace)" }, "aria-label": "文件內容" });
+        area.value = text;
+        const status = h("div.small", { role: "status", style: { marginTop: "8px" } });
+        const preview = h("pre.small", { style: { whiteSpace: "pre-wrap", overflow: "auto", maxHeight: "240px" } });
+        const save = h("button.btn", { type: "button" }, "確認並保存");
+        const draftOptIn = frozen ? h("label", { class: "small" }, h("input", { type: "checkbox" }), ` 建立 v${state.frozen_version + 1} 草稿（原凍結版本會保留在歷史中）`) : null;
+        const draftCheck = frozen ? draftOptIn.querySelector("input") : null;
+        const protectedNote = frozen ? h("p.warn", null, `已有凍結版本 v${state.frozen_version}。先建立規則單草稿，再編輯實現文件。`) : null;
+        let saving = false;
+        const setPreview = () => {
+          const next = area.value;
+          const oldLines = text.split("\n"), newLines = next.split("\n");
+          let start = 0;
+          while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start++;
+          let endOld = oldLines.length, endNew = newLines.length;
+          while (endOld > start && endNew > start && oldLines[endOld - 1] === newLines[endNew - 1]) { endOld--; endNew--; }
+          const lines = [];
+          if (next === text) lines.push("文件內容尚未修改");
+          else lines.push(`差異自第 ${start + 1} 行起`);
+          oldLines.slice(start, endOld).forEach((line) => lines.push("- " + line));
+          newLines.slice(start, endNew).forEach((line) => lines.push("+ " + line));
+          if (frozen && draftCheck.checked) lines.push(`草稿版本：v${state.frozen_version} → v${state.frozen_version + 1}；原凍結版本保留在歷史。`);
+          FX.fill(preview, lines.join("\n"));
+          const tooLarge = new TextEncoder().encode(next).length > 1000000;
+          save.disabled = saving || tooLarge || (frozen ? !draftCheck.checked : next === text);
+          if (tooLarge) status.textContent = "文件超過 1,000,000 bytes 上限。";
+          else if (status.textContent === "文件超過 1,000,000 bytes 上限。") status.textContent = "";
+        };
+        picker.addEventListener("change", () => {
+          if (area.value !== text && !window.confirm("切換文件會捨棄這份文件尚未保存的修改。確定切換？")) {
+            picker.value = currentFile;
+            return;
+          }
+          currentFile = picker.value; text = state.files[currentFile] || ""; area.value = text; status.textContent = ""; setPreview();
+          focusIssue();
+        });
+        function focusIssue() {
+          const candidates = (d.lint_detail && d.lint_detail.errors || []).concat(d.lint_detail && d.lint_detail.warnings || []);
+          const fileHint = currentFile === "sheet" ? /(?:\.md|sheet|規則單)/i : /(?:\.py|impl|strategy)/i;
+          const issue = candidates.find((x) => x.where && fileHint.test(x.where));
+          const where = String(issue && issue.where || "");
+          const match = where.match(/第\s*(\d+)\s*行/) || where.match(/(?:^|[:：])\s*(\d+)(?::\d+)?\s*$/);
+          if (!match) return;
+          const line = Math.max(1, Number(match[1]));
+          const offset = area.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+          area.focus(); area.setSelectionRange(offset, offset);
+          const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 20;
+          area.scrollTop = Math.max(0, (line - 2) * lineHeight);
+        }
+        area.addEventListener("input", setPreview);
+        save.addEventListener("click", async () => {
+          saving = true; picker.disabled = true; area.disabled = true; save.disabled = true;
+          status.className = "small"; status.textContent = "正在保存並重新檢查…";
+          try {
+            const submittedDraft = frozen && draftCheck.checked;
+            const result = await FX.post(path, { revision: state.revision, file: currentFile, text: area.value, ...(submittedDraft ? { draft: true } : {}) });
+            state.revision = result.revision || state.revision;
+            const lintOk = !!(result.lint && result.lint.ok);
+            if (lintOk) {
+              status.className = "small pos";
+              const next = { verify: "平台重新校驗", impl: "寫實現" }[result.next_step];
+              status.textContent = `已保存，格式檢查通過${next ? "，已排入" + next : ""}。正在更新策略詳情…`;
+              const detail = "#/strategies/" + encodeURIComponent(d.code);
+              setTimeout(() => { if (location.hash === detail) FX.go(detail); }, 250);
+            } else {
+              text = area.value;
+              state.files[currentFile] = text;
+              status.className = "small neg";
+              status.textContent = `已保存；格式檢查仍有 ${result.lint && result.lint.n_errors !== undefined ? result.lint.n_errors : "一些"} 個問題。可直接在此繼續修改，差異會以剛保存的內容為基準。`;
+              if (submittedDraft) {
+                const fresh = await FX.get(path);
+                state.files = fresh.files; state.revision = fresh.revision; state.frozen_version = fresh.frozen_version;
+                frozen = false; draftStarted = true; currentFile = "sheet";
+                picker.disabled = false; fillPicker(); picker.value = currentFile;
+                area.value = state.files.sheet || ""; text = area.value;
+                draftOptIn.hidden = true; protectedNote.hidden = true;
+                status.textContent += " 草稿已建立；可切換到實現文件繼續修正。";
+              }
+              saving = false; picker.disabled = false; area.disabled = false;
+              setPreview(); focusIssue();
+            }
+          } catch (err) {
+            status.className = "small neg"; status.textContent = "保存失敗：" + err.message + "。你的修改仍保留在編輯框中。";
+            saving = false; picker.disabled = false; area.disabled = false; setPreview();
+          }
+        });
+        FX.fill(panel, h("div.toolbar", null, h("label", null, "文件　", picker), h("span.grow"), save),
+          protectedNote, draftOptIn, h("p.small.muted", null, "修正內容會在保存前顯示差異；遇到版本衝突時可保留編輯後重試。"), area,
+          h("div.small.muted", null, "保存前差異預覽"), preview, status);
+        setPreview(); focusIssue();
+        if (draftCheck) draftCheck.addEventListener("change", setPreview);
+      } catch (err) {
+        FX.fill(panel, FX.errorBox("無法讀取修正文件：" + err.message, () => { panel.remove(); panel = null; open.click(); }));
+      }
+    });
+    return wrap;
   }
 })();

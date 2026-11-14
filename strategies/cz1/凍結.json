@@ -76,14 +76,14 @@
     "files": {
      "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
      "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
-     "src/fx/backtest/engine.py": "1acda1f5e1bb32e84b09bac45ac8a0a7d04a30c929b5a0a9436a9b283c0c0eda",
+     "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
      "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
      "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
      "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
     },
-    "combined": "e3302dac95338e79f9c5249c4bf5e8afeeb6cbcc0190f5572cda399ebc7bea79"
+    "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
    },
-   "verify_time": "2026-11-11T06:18:55+00:00",
+   "verify_time": "2026-11-12T02:23:05+00:00",
    "trades_sha256": "7e7e9a62613dbb20c31660f24735f2bfff2c3dd3b53301648f13f752af233860",
    "changed": [
     "src/fx/backtest/engine.py"
@@ -167,14 +167,14 @@
      "files": {
       "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
       "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
-      "src/fx/backtest/engine.py": "1acda1f5e1bb32e84b09bac45ac8a0a7d04a30c929b5a0a9436a9b283c0c0eda",
+      "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
       "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
       "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
       "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
      },
-     "combined": "e3302dac95338e79f9c5249c4bf5e8afeeb6cbcc0190f5572cda399ebc7bea79"
+     "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
     },
-    "verify_time": "2026-11-11T06:18:55+00:00",
+    "verify_time": "2026-11-12T02:23:05+00:00",
     "trades_sha256": "7e7e9a62613dbb20c31660f24735f2bfff2c3dd3b53301648f13f752af233860",
     "changed": [
      "src/fx/backtest/engine.py"

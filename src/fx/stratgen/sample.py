@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import sys
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from ..data.resample import resample
+from .evidence import build_platform_sizing_context, build_rounding_contract, write_ohlc_evidence
 from .sheet import CODE_NAME, SHEET_NAME, eval_lookback, file_sha256, parse, sheet_sha256
 from .verify import VerifyRefused, prepare
 
@@ -156,10 +158,33 @@ def _checklist(sheet) -> list[str]:
     return out
 
 
+def _platform_sizing_lines(context: dict) -> list[str]:
+    spec = context["instrument_spec"]
+    sizing = context["sizing"]
+    cost = context["cost_model"]
+    out = ["## 平台倉位計算上下文", "",
+           "此區只提供核算風險手數所需的平台資金狀態，不附收益率、勝率或盈虧統計；不得依這些狀態修改策略規則。base_lots 由平台公式與入場前餘額重算，未從實際手數反推。", "",
+           "完整餘額時間線及截止前全部實際成交的入場餘額索引在 JSON manifest。核算未抽樣候選時，按其 M1 fill 開盤時刻查找嚴格早於該時刻的最後餘額事件；同一根 M1 內止損／止盈結算不能用於該根開盤 sizing。", "",
+           "| 平台輸入 | 值 |", "|---|---|",
+           f"| 初始餘額 | {context['initial_balance']} |",
+           f"| 手數模式 | {sizing['mode']} |",
+           f"| 固定手數 / 風險比例 | {sizing['lots']} / {sizing['risk_pct']}% |",
+           f"| 成本模型 / 點差 / 滑點 | {cost['mode']} / {cost['spread_pips']} / {cost['slippage_pips']} 點 |",
+           f"| 品種規格：計價幣 / 每點大小 / 合約大小 | {spec.get('quote_currency')} / {spec.get('pip_size')} / {spec.get('contract_size')} |",
+           f"| 最小手 / 手數步長 | {spec.get('min_lot')} / {spec.get('lot_step')} |", "",
+           "| 成交編號 | 入場前平台餘額 | 手數計算入場價 | 初始止損 | 獨立重算 base_lots | 規則單比例 |",
+           "|---:|---:|---:|---:|---:|---:|"]
+    for row in context["sampled_entries"]:
+        out.append(f"| {row['trade_id']} | {_fmt_v(row['balance_before_entry'])} | {_fmt_x(row['sizing_entry_price'])} | "
+                   f"{_fmt_x(row['initial_stop'])} | {_fmt_v(row['base_lots'])} | {_fmt_v(row['size_factor'])} |")
+    out.append("")
+    return out
+
+
 def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segments=None, spec=None,
            lint_report=None, out_dir: Path | None = None, seed: int = SEED) -> Path:
     from ..backtest import run_backtest
-    from ..backtest.gate import Gate
+    from ..backtest.gate import Gate, m1_as_bars
     from .lint import lint
 
     code_dir = Path(code_dir)
@@ -202,8 +227,8 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           f"| 品種 / 判定週期 / 報價小數位 | {rs.symbol} / {rs.timeframe} / {digits} 位（最小單位 {tick:.{digits}f}） |",
           f"| 數據區間 | {rs.start.date()} ~ {rs.end.date()}（不含），暖機自 {rs.warm.date()} |",
           f"| 參數 | {'，'.join(f'{k}={v}' for k, v in params.items())} |",
-          f"| 抽樣 | 共 {len(trades)} 筆成交；按種子 {seed} 抽 {len(chosen)} 筆，先保證每種「方向×出場原因」至少一筆；"
-          f"另加邊界成交 {len(boundary)} 筆 |",
+          f"| 抽樣 | 全區間成交 {len(trades)} 筆；本次抽查 {len(allp)} 筆（按種子 {seed} 抽 {len(chosen)} 筆，"
+          f"先保證每種「方向×出場原因」至少一筆；另加邊界成交 {len(boundary)} 筆） |",
           f"| 組合覆蓋 | 區間內有 {len(combos)} 種：{'、'.join(combo_text(c) for c in combos) or '無'}；"
           f"本文件覆蓋 {len(covered)} 種 |",
           f"| 規則單指紋 | `{sheet_sha256(code_dir / SHEET_NAME)}` |",
@@ -228,7 +253,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           "- 止損、止盈、出場價按策略或引擎給出的原值顯示（未取整，最多 8 位小數）。",
           "- 指標快照由策略記錄：鍵名以 `_r` 結尾的是取整後的值，含 `_prev` 的是前一根；浮點原值照原樣給出。",
           "- 「邊界成交」= 入場或出場時取整後的兩條線相等或只差一個最小單位，最容易算錯，固定加抽。",
-          "- 這份文件不含盈虧金額。", ""]
+          "- 這份文件不含盈虧金額。逐筆列出的策略快照是策略自行回報的資料，不作獨立計算依據。", ""]
     if not allp:
         L += ["這段區間零成交，沒有可抽查的成交。", ""]
     for k, t in enumerate(allp, 1):
@@ -323,7 +348,9 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         if t["exit_reason"] in TOUCH_REASONS:
             trig = exit_t - pd.Timedelta(minutes=1) if t["exit_reason"] == "end_of_data" else exit_t
             j = int((m1_t <= trig).sum())
-            bar_open = resample(m1.iloc[max(0, j - RESAMPLE_TAIL):j], rs.timeframe)["open_time"].iloc[-1]
+            source = m1.iloc[max(0, j - RESAMPLE_TAIL):j]
+            bars = m1_as_bars(source) if rs.timeframe == "M1" else resample(source, rs.timeframe)
+            bar_open = bars["open_time"].iloc[-1]
             win = m1.iloc[:j][m1_t.iloc[:j] >= bar_open]
             note = "數據結束：按這根收盤價強平" if t["exit_reason"] == "end_of_data" else "觸發所在的這根 M1"
             marks = {trig: note}
@@ -346,5 +373,25 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     out_dir = Path(out_dir) if out_dir else code_dir / SAMPLE_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"抽查-v{rep.version}-{now:%Y%m%d-%H%M%S}.md"
+    if allp:
+        cutoff = max(pd.Timestamp(t["exit_time"]) + pd.Timedelta(minutes=1) for t in allp)
+        cutoff = min(cutoff, rs.end)
+        platform_context = build_platform_sizing_context(
+            trades, allp, spec=rs.spec, cost=rs.kwargs["cost"], sizing=rs.kwargs["sizing"],
+            initial_balance=rs.kwargs["initial_balance"], start_time=rs.start, cutoff_time=cutoff,
+        )
+        L += _platform_sizing_lines(platform_context)
+        npz_path, manifest_path = write_ohlc_evidence(
+            rs.m1, path.with_suffix(".npz"), symbol=rs.symbol,
+            tuning_start=rs.start, tuning_end=rs.end, warmup_start=rs.warm,
+            cutoff_exclusive=cutoff, timeframes=tuple({d.tf for d in sh.data_rows} | {rs.timeframe}),
+            platform_context=platform_context,
+            rounding_contract=build_rounding_contract(digits),
+        )
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        L += ["## 獨立核對用 OHLC 附件", "",
+              f"原始連續 M1 bid/ask OHLC 與規則單所需週期的已收盤 OHLC：`{npz_path.name}`；資料說明、取整契約及 SHA-256：`{manifest_path.name}`。",
+              f"附件從暖機起點 {_fmt_t(rs.warm)} 起，僅含調參區間，截止 {_fmt_t(cutoff)}（不含）；共 {manifest['rows_by_timeframe'].get('M1', 0)} 根 M1。",
+              "高週期 OHLC 由同一段 M1 按平台時間分桶規則合成，不包含策略指標或交易結果；超過 128 MiB 時抽查會拒絕輸出，不會截斷資料。", ""]
     path.write_text("\n".join(L), encoding="utf-8")
     return path

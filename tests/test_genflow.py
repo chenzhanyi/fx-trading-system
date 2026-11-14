@@ -6,19 +6,36 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from fx.data import config
-from fx.genflow import prompts, questions as qs, sandbox, state as stt
+from fx.genflow import claude as cl, prompts, questions as qs, sandbox, state as stt
 from fx.genflow.flow import Flow, FlowError, GenConfig
 from fx.genflow.tools import lint_summary
 
 import genflow_util as gu
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _write_sample_evidence_bundle(sample: Path):
+    import hashlib
+    import numpy as np
+
+    np.savez(sample.with_suffix(".npz"), time=np.array([1], dtype=np.int64))
+    raw = sample.with_suffix(".npz").read_bytes()
+    sample.with_suffix(".json").write_text(json.dumps({
+        "schema_version": 1, "format": "numpy.npz", "symbol": "EURUSD", "timeframe": "M1",
+        "tuning_start": "2020-01-01", "end_exclusive": "2021-01-01", "warmup_start": "2019-12-01",
+        "cutoff_exclusive": "2021-01-01", "rows_by_timeframe": {"M1": 1},
+        "columns_by_timeframe": {"M1": ["time"]}, "sha256": hashlib.sha256(raw).hexdigest(),
+        "size_bytes": len(raw),
+    }), encoding="utf-8")
 
 
 class FakeTools:
@@ -41,7 +58,7 @@ class FakeTools:
         self.calls.append(("sample", d.name, n, start, end))
         p = d / "抽查" / "抽查-v1-20261111-000000.md"
         p.parent.mkdir(exist_ok=True)
-        p.write_text("# 抽查：示例\n\n成交 1、2、3\n", encoding="utf-8")
+        p.write_text("# 抽查：示例\n\n## 第 1 筆（成交編號 101，做多）\n\n## 第 2 筆（成交編號 102，做多）\n\n## 第 3 筆（成交編號 103，做空）\n", encoding="utf-8")
         return p
 
     def freeze(self, d):
@@ -52,7 +69,9 @@ class FakeTools:
 
 FILES = {"sheet_ok": gu.base_sheet(), "sheet_q": gu.sheet_with(gu.QUESTIONS), "sheet_gap": gu.sheet_with(gu.QUESTIONS + gu.GAP),
          "sheet_bad": gu.bad_sheet(), "sheet_ruled": gu.ruled_sheet(), "code_ok": gu.demo_code(),
-         "report_ok": gu.report(["符合", "符合", "算不出來"]), "report_bad": gu.report(["符合", "不符合"]),
+         "report_ok": gu.report(["符合", "符合", "符合"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
+         "report_unknown": gu.report(["符合", "符合", "算不出來"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
+         "report_bad": gu.report(["符合", "不符合", "符合"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
          "evil": "偽造的內容\n"}
 SHEET = "strategies/__CODE__/規則單.md"
 CODE = "strategies/__CODE__/strategy.py"
@@ -132,6 +151,75 @@ def env(tmp_path):
 
 
 # ── 正常全流程 ─────────────────────────────────────────
+@pytest.mark.parametrize(("tool", "phase"), [("verify", "verify"), ("sample", "sample")])
+def test_platform_work_is_visible_while_running(env, monkeypatch, tool, phase):
+    entered, release = threading.Event(), threading.Event()
+    original = getattr(env.tools, tool)
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(15)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(env.tools, tool, blocked)
+    env.imp("platform_phase")
+    assert env.flow.start(["platform_phase"])["results"]["platform_phase"]["ok"]
+    try:
+        assert entered.wait(15)
+        row = env.flow.list()["tasks"][0]
+        detail = env.flow.detail("platform_phase")
+        assert row["current_phase"] == detail["current_phase"] == phase
+        assert row["current_phase_started"] == detail["current_phase_started"]
+        assert datetime.fromisoformat(row["current_phase_started"]).tzinfo
+    finally:
+        release.set()
+    assert env.flow.wait_idle(15)
+    assert not env.flow.detail("platform_phase").get("current_phase")
+
+
+def test_multi_call_review_progress_uses_current_log_and_keeps_both_tails(env):
+    d = env.imp("progress_review")
+    root = env.tmp / "logs" / "progress_review" / "01-review"
+    conclusion = root / "review-conclusion"
+    conclusion.mkdir(parents=True)
+    (root / "progress.txt").write_text("prep-start\nprep-last\n", encoding="utf-8")
+    (conclusion / "progress.txt").write_text("conclusion-start\nconclusion-last\n", encoding="utf-8")
+    stt.update(d, state="review_failed", steps=[{"n": 1, "step": "review", "log": root.name,
+                                                 "started": stt.now_iso(), "outcome": "review_failed"}])
+    with env.flow._lock:
+        env.flow._running[d.name] = {"step": "review", "log_dir": str(conclusion),
+                                     "log_dirs": [str(root), str(conclusion)], "execution_info": {},
+                                     "since": stt.now_iso()}
+    detail = env.flow.detail(d.name)
+    try:
+        assert "conclusion-last" in detail["live"]["progress_tail"]
+        assert "prep-last" in detail["live"]["progress_tail"]
+        assert "prep-last" in detail["steps"][0]["progress_tail"]
+        assert "conclusion-last" in detail["steps"][0]["progress_tail"]
+    finally:
+        with env.flow._lock:
+            env.flow._running.pop(d.name, None)
+
+
+def test_usage_accumulates_multi_call_steps_and_preserves_single_call_shape(env):
+    multiple = {"provider": "codex", "agent": "audit", "model": "codex-test"}
+    env.flow._usage(multiple, cl.RunResult(rc=0, outcome="ok", usage={"input_tokens": 10, "output_tokens": 20},
+                                           cost_usd=None, num_turns=1, duration_s=2.0, denials=[{}, {}]))
+    env.flow._usage(multiple, cl.RunResult(rc=0, outcome="ok", usage={"input_tokens": 5, "output_tokens": 7},
+                                           cost_usd=0.25, num_turns=2, duration_s=3.0, denials=[{}]))
+    assert multiple["usage"] == {"input_tokens": 15, "output_tokens": 27}
+    assert multiple["cost_usd"] is None
+    assert multiple["num_turns"] == 3 and multiple["ai_seconds"] == 5.0 and multiple["denials"] == 3
+    assert len(multiple["calls"]) == 2 and [x["model"] for x in multiple["calls"]] == ["codex-test"] * 2
+
+    single = {"provider": "claude", "model": "sonnet"}
+    env.flow._usage(single, cl.RunResult(rc=0, outcome="ok", usage={"input_tokens": 4},
+                                         cost_usd=None, num_turns=1, duration_s=1.5))
+    assert single["usage"] == {"input_tokens": 4} and single["cost_usd"] is None
+    assert single["num_turns"] == 1 and single["ai_seconds"] == 1.5 and single["claude_seconds"] == 1.5
+    assert len(single["calls"]) == 1 and single["calls"][0]["outcome"] == "ok"
+
+
 def test_full_flow_and_claude_arguments(env):
     d = env.imp("alpha")
     st = env.run("alpha")
@@ -140,7 +228,7 @@ def test_full_flow_and_claude_arguments(env):
     assert all(s["outcome"] == "ok" and s["seconds"] is not None for s in st["steps"])
     assert st["steps"][0]["usage"] == {"input_tokens": 10, "output_tokens": 20} and st["steps"][0]["cost_usd"] == 0.01
     assert (d / "規則單.md").is_file() and (d / "strategy.py").is_file()
-    assert st["review"]["verdicts"][2]["verdict"] == "算不出來" and (d / "抽查" / st["review"]["report"]).is_file()
+    assert st["review"]["verdicts"][2]["verdict"] == "符合" and (d / "抽查" / st["review"]["report"]).is_file()
     assert ("verify", "alpha", "2017-01-01", "2020-01-01") in env.tools.calls
 
     calls = env.calls()
@@ -208,10 +296,89 @@ def test_full_flow_and_claude_arguments(env):
     assert env.flow.list()["tasks"][0]["actions"]["screen_hint"] == "python -m fx screen alpha"
 
 
+def test_claude_review_receives_valid_optional_evidence_bundle(env):
+    d = env.imp("claude_with_bundle")
+    sample = d / "抽查" / "抽查-v1-20261111-000000.md"
+    sample.parent.mkdir(parents=True, exist_ok=True)
+    _write_sample_evidence_bundle(sample)
+    state = env.run(d.name)
+    assert state["state"] == "freezable"
+    calls = env.calls("review")
+    assert len(calls) == 1
+    assert f"strategies/{d.name}/抽查/{sample.with_suffix('.json').name}" in calls[0]["files"]
+    assert f"strategies/{d.name}/抽查/{sample.with_suffix('.npz').name}" in calls[0]["files"]
+
+
+def test_claude_review_legacy_sample_without_sidecars_still_runs(env):
+    d = env.imp("claude_legacy_sample")
+    state = env.run(d.name)
+    assert state["state"] == "freezable"
+    calls = env.calls("review")
+    assert len(calls) == 1
+    assert not any(f.endswith((".npz", ".json")) for f in calls[0]["files"])
+
+
 def test_auto_freeze_option(env):
     env.flow.import_items([{"filename": "b.md", "text": "思路", "code": "beta", "auto_freeze": True}])
     st = env.run("beta")
     assert st["state"] == "frozen" and [s["step"] for s in st["steps"]] == ["sheet", "impl", "review", "freeze"]
+
+
+@pytest.mark.parametrize("auto_freeze", [False, True])
+def test_unresolved_review_verdict_cannot_freeze(env, auto_freeze):
+    env.plan({**OK, "review": [{"write": {"strategies/__CODE__/抽查/REPORT": "report_unknown"}}]})
+    env.imp("unknown_review", auto_freeze=auto_freeze)
+    st = env.run("unknown_review")
+    assert st["state"] == "review_failed"
+    assert "算不出來" in st["state_note"]
+    assert not any(c[0] == "freeze" for c in env.tools.calls)
+    assert env.flow.list()["tasks"][0]["actions"]["freeze"] is False
+    stt.update(env.root / "unknown_review", state="freezable")
+    with pytest.raises(FlowError, match="算不出來"):
+        env.flow.request_freeze("unknown_review")
+
+
+def test_legacy_freezable_unknown_is_presented_as_unresolved(env):
+    d = env.imp("legacy_unknown")
+    st = env.run("legacy_unknown")
+    stt.update(d, state="freezable", state_note="舊版抽查完成",
+               review={"verdicts": [{"trade": "103", "verdict": "算不出來"}]})
+    row = env.flow.list()["tasks"][0]
+    assert row["state"] == "review_failed" and row["stored_state"] == "freezable"
+    assert row["state_label"] == "抽查待核實"
+    assert "不能凍結" in row["state_note"]
+    assert row["actions"]["freeze"] is False
+    assert "review" in row["actions"]["rerun"]
+
+
+def test_gen_summary_does_not_count_legacy_unknown_as_freezable(env):
+    from fx.web.console import Console
+
+    d = env.imp("summary_unknown_review")
+    env.run("summary_unknown_review")
+    stt.update(d, state="freezable", review={"verdicts": [{"trade": "1", "verdict": "算不出來"}]})
+    row = env.flow.list()["tasks"][0]
+    class Gen:
+        def list(self):
+            return {"tasks": [row], "queue": {"paused": False, "reason": "", "max_parallel": 1}}
+    console = object.__new__(Console)
+    console.gen = Gen()
+    summary = console.gen_summary()
+    assert summary["freezable"] == 0
+    assert summary["failed"] == 1
+    assert summary["tasks"][0]["state"] == "review_failed"
+
+
+@pytest.mark.parametrize("bad_verify", [["malformed"], "malformed"])
+def test_review_freeze_gate_rejects_malformed_verify_shape(bad_verify):
+    st = {"state": "freezable", "verify": bad_verify,
+          "review": {"verdicts": [{"trade": "1", "verdict": "符合"}]}}
+    assert "校驗記錄格式無效" in stt.review_freeze_issue(st)
+
+
+def test_review_freeze_gate_keeps_legacy_all_conform_without_verify():
+    st = {"state": "freezable", "review": {"verdicts": [{"trade": "1", "verdict": "符合"}]}}
+    assert stt.review_freeze_issue(st) is None
 
 
 def test_system_prompt_sections_come_from_doc(tmp_path):
@@ -225,6 +392,47 @@ def test_system_prompt_sections_come_from_doc(tmp_path):
     alt.write_text(doc.replace("你要按一份規則單寫出", "改過的說明：你要按一份規則單寫出"), encoding="utf-8")
     assert "改過的說明" in prompts.system_prompt("impl", alt)
     assert "引擎統一行為" in prompts.engine_behaviour() and "## 寫法規定" not in prompts.engine_behaviour()
+
+
+def test_codex_sheet_and_impl_prompts_defer_python_checks_to_platform():
+    from fx.genflow import codex as cx
+
+    sheet = cx._platform_validation_prompts(
+        "sheet", prompts.system_prompt("sheet"), prompts.task_sheet("alpha", "EURUSD", None, [])
+    )
+    assert all("python -m fx strategy lint" not in part for part in sheet)
+    assert all("平台收回文件後會執行 lint" in part for part in sheet)
+
+    impl = cx._platform_validation_prompts(
+        "impl", prompts.system_prompt("impl"), prompts.task_impl("alpha", "2017-01-01", "2020-01-01")
+    )
+    assert all("python -m fx strategy" not in part for part in impl)
+    assert all("平台收回文件後會執行 lint 和 verify" in part for part in impl)
+
+
+def test_codex_review_prompt_does_not_claim_python_execution():
+    from fx.genflow import codex as cx
+
+    instructions, task = cx._platform_validation_prompts(
+        "review", prompts.system_prompt("review"), prompts.task_review("alpha", "sample.md", "report.md")
+    )
+    assert "目前沒有可用的 Python 計算入口" in task
+    assert "不得聲稱腳本已執行" in task
+    assert "策略自身快照當成獨立核算證據" in task
+    assert "運行 `python calc/腳本名.py`" not in task
+
+    argv = cx.build_argv("codex", instructions=instructions, task=task, writable=[], model=None,
+                         effort="medium", role="review")
+    developer = next(json.loads(arg.split("=", 1)[1]) for arg in argv if arg.startswith("developer_instructions="))
+    assert "目前此 Codex 抽查角色沒有可用的 Python 計算入口" in developer
+    assert "可在 calc/ 準備核算腳本供平台檢查，但不得聲稱已執行" in developer
+    assert "抽查時可在 calc/ 編寫和執行" not in developer
+
+
+def test_sheet_task_calls_out_explicit_entry_combinations():
+    task = prompts.task_sheet("demo", "EURUSD", None, [])
+    assert "E 規則列表之外另寫獨立的做多／做空組合說明" in task
+    assert "所有引用必須是存在且未刪除的規則編號" in task
 
 
 # ── 等裁定、引擎缺口 ─────────────────────────────────────
@@ -307,11 +515,52 @@ def test_impl_lint_or_verify_fail_and_zero_trades(env):
     assert st["state"] == "impl_failed" and "截斷測試" in st["rerun_note"]
     env.tools.verify_result = {"passed": True, "n_trades": 0, "zero_trades": True, "text": "", "checks": []}
     st = env.run("eta")
-    assert st["state"] == "zero_trades" and "截斷測試：第 2 個截斷點不同" in env.calls("impl")[1]["argv"][1]
+    assert st["state"] == "freezable" and "截斷測試：第 2 個截斷點不同" in env.calls("impl")[1]["argv"][1]
     row = env.flow.list()["tasks"][0]
-    assert row["zero_trades"] and row["actions"]["start"] == "review"
-    st = env.run("eta")              # 仍可繼續：沒有成交可抽查 ⟹ 跳過 AI，可凍結
-    assert st["state"] == "freezable" and env.calls("review") == [] and st["review"]["skipped"]
+    assert row["zero_trades"] and row["actions"]["freeze"]
+    assert env.calls("review") == [] and st["review"]["skipped"]
+    assert st["review"]["overall"] == "校驗區間零成交，已跳過成交抽查"
+
+
+def test_zero_trades_auto_freeze_continues_through_skipped_review(env):
+    env.tools.verify_result = {"passed": True, "n_trades": 0, "zero_trades": True, "text": "", "checks": []}
+    env.flow.import_items([{"filename": "zero.md", "text": "思路", "code": "zero_auto", "auto_freeze": True}])
+    st = env.run("zero_auto")
+    assert st["state"] == "frozen"
+    assert [s["step"] for s in st["steps"]] == ["sheet", "impl", "review", "freeze"]
+    assert env.calls("review") == [] and st["review"]["skipped"]
+    assert st["review"]["overall"] == "校驗區間零成交，已跳過成交抽查"
+
+
+@pytest.mark.parametrize("auto_freeze", [False, True])
+def test_legacy_zero_trades_recovery(env, auto_freeze):
+    d = env.imp("legacy", auto_freeze=auto_freeze)
+    stt.update(d, state="zero_trades", verify={"passed": True, "n_trades": 0, "zero_trades": True},
+               review=None, last_step="review", state_note="零成交，需查原因")
+    env.flow.shutdown()
+    env.start_flow(workers=auto_freeze)
+    if auto_freeze:
+        assert env.flow.wait_idle(30)
+        recovered = stt.read(d)
+        assert recovered["state"] == "frozen" and recovered["review"]["skipped"]
+        assert recovered["review"]["overall"] == "校驗區間零成交，已跳過成交抽查"
+    else:
+        recovered = stt.read(d)
+        assert recovered["state"] == "freezable" and recovered["review"]["skipped"]
+        assert env.flow.list()["tasks"][0]["actions"]["freeze"]
+    assert env.calls("sheet") == [] and env.calls("impl") == []
+
+
+def test_invalid_legacy_zero_trades_is_not_freezable(env):
+    d = env.imp("legacy_bad")
+    stt.update(d, state="zero_trades", verify={"passed": False, "n_trades": 0}, auto_freeze=True)
+    env.flow.shutdown()
+    env.start_flow(workers=False)
+    recovered = stt.read(d)
+    assert recovered["state"] == "impl_failed"
+    assert env.flow.next_step(recovered) == "impl"
+    assert env.flow.actions(recovered)["freeze"] is False
+    assert env.flow.list()["tasks"][0]["zero_trades"] is False
 
 
 def test_review_mismatch(env):
@@ -329,6 +578,31 @@ def test_review_without_conclusion(env):
     env.plan({**OK, "review": [{"result": "我看完了，但忘了寫結論。"}]})
     env.imp("iota")
     assert env.run("iota")["state"] == "review_failed"
+
+
+@pytest.mark.parametrize("trades,expected_note", [
+    ([{"trade": "101", "verdict": "符合"}], "抽查成交覆蓋不完整"),
+    ([{"trade": "101", "verdict": "符合"}, {"trade": "101", "verdict": "符合"}, {"trade": "103", "verdict": "符合"}], "抽查成交覆蓋不完整"),
+    ([{"trade": "101", "verdict": "符合"}, {"trade": "999", "verdict": "符合"}, {"trade": "103", "verdict": "符合"}], "抽查成交覆蓋不完整"),
+    ({"trade": "101", "verdict": "符合"}, "抽查結論格式不正確"),
+    ([{"trade": "101", "verdict": "符合"}, {"trade": "102", "verdict": "符合"}, {"trade": "103", "verdict": "符合"}, False], "抽查結論格式不正確"),
+])
+def test_review_requires_exact_sample_trade_coverage_even_with_auto_freeze(env, monkeypatch, trades, expected_note):
+    import json
+    original = env.tools.sample
+
+    def sample(*args, **kwargs):
+        p = original(*args, **kwargs)
+        p.write_text("## 第 1 筆（成交編號 101，做多）\n\n## 第 2 筆（成交編號 102，做空）\n\n## 第 3 筆（成交編號 103，做多）\n", encoding="utf-8")
+        return p
+
+    monkeypatch.setattr(env.tools, "sample", sample)
+    payload = "```結論JSON\n" + json.dumps({"trades": trades, "overall": "done"}, ensure_ascii=False) + "\n```"
+    env.plan({**OK, "review": [{"result": payload}]})
+    env.imp("partial_review", auto_freeze=True)
+    st = env.run("partial_review")
+    assert st["state"] == "review_failed"
+    assert st["state_note"] == expected_note
 
 
 # ── 取消、超時、額度、輸出上限 ───────────────────────────
@@ -354,6 +628,57 @@ def test_cancel_running_and_queued(tmp_path):
         assert e.flow.list()["tasks"][0]["actions"]["start"] == "sheet"
     finally:
         e.flow.shutdown()
+
+
+@pytest.mark.parametrize("stop", ["cancel", "other_provider_quota"])
+def test_state_between_generation_steps(env, monkeypatch, stop):
+    env.imp("between")
+
+    def finish_sheet(code_dir):
+        stt.update(code_dir, state="running", running_step="impl", last_step="impl")
+        if stop == "cancel":
+            assert env.flow.cancel(["between"])["results"]["between"]["ok"]
+        else:
+            env.flow.select_provider("codex")
+            env.flow.pause("Codex 額度用盡", provider="codex")
+        return "impl"
+
+    def finish_impl(code_dir):
+        assert env.flow._running["between"]["provider"] == "claude"
+        stt.update(code_dir, state="freezable", running_step=None)
+
+    monkeypatch.setattr(env.flow, "_step_sheet", finish_sheet)
+    monkeypatch.setattr(env.flow, "_step_impl", finish_impl)
+    st = env.run("between")
+    assert st["state"] == ("cancelled" if stop == "cancel" else "freezable")
+    assert st["last_step"] == "impl" and st["running_step"] is None
+    assert not env.flow.is_active("between")
+
+
+def test_shutdown_during_provider_call_can_resume(env):
+    env.plan({**OK, "sheet": [{"sleep": 30}]})
+    d = env.imp("shutdown")
+    assert env.flow.start(["shutdown"])["results"]["shutdown"]["ok"]
+    for _ in range(200):
+        if env.calls("sheet"):
+            break
+        time.sleep(0.05)
+    assert env.calls("sheet")
+    env.flow.shutdown(timeout=8)
+    assert not env.flow.is_active("shutdown")
+    assert stt.read(d)["state"] == "interrupted"
+    env.plan(OK)
+    env.start_flow()
+    assert env.run("shutdown")["state"] == "freezable"
+
+
+def test_ai_engine_gap_without_sheet_skips_without_retry(env):
+    result = '```結論JSON\n{"status":"engine_gap","reasons":["需要引擎未支援的資料"]}\n```'
+    env.plan({"sheet": [{"result": result}]})
+    d = env.imp("gap_no_sheet", ruling_mode="ai", auto_retry=True)
+    st = env.run("gap_no_sheet")
+    assert st["state"] == "skipped" and st["gap_reasons"] == ["需要引擎未支援的資料"]
+    assert len(env.calls("sheet")) == 1 and not (d / "規則單.md").exists()
 
 
 def test_timeout_kills(tmp_path):
@@ -534,6 +859,7 @@ def test_result_block_parsing():
     assert prompts.parse_result_block("a\n```結論JSON\n{\"status\": \"done\"}\n```\nb\n```結論JSON\n{\"status\": \"blocked\"}\n```") == {"status": "blocked"}
     assert prompts.parse_result_block("```結論JSON\n{壞的}\n```") is None
     assert prompts.parse_result_block(None) is None
+    assert prompts.parse_result_block("```結論JSON\n[]\n```") is None
 
 
 def test_quota_text_detection():
@@ -602,7 +928,8 @@ def server(env, tmp_path):
     from fx.web.server import make_server
     srv = make_server(0, runs_dir=tmp_path / "runs", data_dir=tmp_path, segments={"tune": ["2015-01-01", "2021-01-01"],
                       "validate": ["2021-01-01", "2024-01-01"], "holdout": ["2024-01-01", None]},
-                      symbols=config.symbols(), registry={}, strategies_dir=env.root, gen=env.flow, token="T0KEN")
+                      symbols=config.symbols(), registry={}, strategies_dir=env.root, gen=env.flow, token="T0KEN",
+                      inbox_opts={"directory": tmp_path / "inbox", "plan_path": tmp_path / "plan.json"})
     import threading
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
@@ -626,6 +953,65 @@ def _req(srv, method, path, body=None, headers=None):
         return r.status, json.loads(raw)
     except ValueError:
         return r.status, raw.decode()
+
+
+def test_web_manual_repair_validates_and_rechecks_without_rewriting(server, env):
+    d = env.imp("web_repair")
+    assert env.run(d.name)["state"] == "freezable"
+    sheet = d / "規則單.md"
+    original = sheet.read_text(encoding="utf-8")
+    impl = (d / "strategy.py").read_bytes()
+    original_source = (d / "來源" / "01-原始說明.md").read_bytes()
+    path = f"/api/gen/{d.name}/repair"
+    token = {"X-FX-Token": "T0KEN"}
+    status, edit = _req(server, "GET", path)
+    assert status == 200 and edit["files"]["sheet"] == original
+    change = {"revision": edit["revision"], "file": "sheet", "text": original.replace("# ", "# 修正 ", 1)}
+    assert _req(server, "POST", path, change)[0] == 403
+    assert _req(server, "POST", path, {**change, "file": "../outside"}, token)[0] == 400
+    assert _req(server, "POST", path, {**change, "revision": "stale"}, token)[0] == 409
+    assert sheet.read_text(encoding="utf-8") == original
+    status, result = _req(server, "POST", path, change, token)
+    assert status == 200 and result["lint"]["ok"] and result["queued"]
+    assert env.flow.wait_idle(15)
+    state = stt.read(d)
+    assert state["state"] == "freezable", (state.get("state_note"), state.get("steps", [])[-1:])
+    assert state["steps"][-2]["step"] == "verify"
+    assert len(env.calls("sheet")) == len(env.calls("impl")) == 1
+    assert sheet.read_text(encoding="utf-8") == change["text"]
+    assert (d / "strategy.py").read_bytes() == impl
+    assert (d / "來源" / "01-原始說明.md").read_bytes() == original_source
+    assert _req(server, "POST", path, change, token)[0] == 409
+
+
+def test_web_manual_repair_archives_frozen_version_before_editing(server, env):
+    from fx.stratgen.freeze import current_hashes, freeze
+
+    d = env.imp("repair_frozen")
+    assert env.run(d.name)["state"] == "freezable"
+    sheet_hash, code_hash = current_hashes(d)
+    (d / "校驗記錄.json").write_text(json.dumps({"passed": True, "sheet_sha256": sheet_hash,
+                                              "code_sha256": code_hash}), encoding="utf-8")
+    assert freeze(d)["version"] == 1
+    stt.update(d, state="frozen")
+    files = {name: (d / name).read_bytes() for name in ("規則單.md", "strategy.py", "校驗記錄.json", "凍結.json")}
+    path = f"/api/gen/{d.name}/repair"
+    token = {"X-FX-Token": "T0KEN"}
+    status, edit = _req(server, "GET", path)
+    assert status == 200 and edit["frozen_version"] == 1
+    body = {"revision": edit["revision"], "file": "sheet", "text": edit["files"]["sheet"]}
+    assert _req(server, "POST", path, body, token)[0] == 409
+    assert _req(server, "POST", path, {**body, "revision": "stale", "draft": True}, token)[0] == 409
+    assert not (d / ".versions").exists()
+    status, result = _req(server, "POST", path, {**body, "draft": True}, token)
+    assert status == 200 and result["lint"]["ok"] and result["queued"]
+    assert env.flow.wait_idle(15)
+    archived = d / ".versions" / "v1" / d.name
+    assert {name: (archived / name).read_bytes() for name in files} == files
+    assert stt.read(d)["state"] == "freezable"
+    status, draft = _req(server, "GET", path)
+    assert status == 200 and draft["frozen_version"] is None
+    assert "| 版本 | 2 |" in draft["files"]["sheet"] and "| 狀態 | 草稿 |" in draft["files"]["sheet"]
 
 
 def test_web_token_and_guards(server, env):
@@ -663,3 +1049,342 @@ def test_web_token_and_guards(server, env):
     assert st == 200 and not b["results"][0]["ok"] and "200 KB" in b["results"][0]["error"]
     st, b = _req(server, "POST", "/api/gen/nosuch/rerun", {"step": "impl"}, {"X-FX-Token": "T0KEN"})
     assert st == 404
+
+
+def test_switch_provider_and_resume_quota_task(server, env, monkeypatch):
+    monkeypatch.delenv("CODEX_API_KEY", raising=False)
+    env.plan({**OK, "sheet": [
+        {"rc": 1, "is_error": True, "result": "Claude AI usage limit reached"},
+        {"write": {SHEET: "sheet_ok"}},
+    ]})
+    env.imp("switchme")
+    assert env.run("switchme")["state"] == "quota"
+    assert env.flow.paused
+
+    codex_bin = env.bin.with_name("codex")
+    codex_bin.write_text(f"""#!{sys.executable}
+import json
+import sys
+sys.path.insert(0, {str(FIXTURES)!r})
+import fake_claude
+
+emit = fake_claude.emit
+def codex_event(event):
+    if event["type"] == "system":
+        emit({{"type": "thread.started"}})
+    if event["type"] == "result":
+        emit({{"type": "item.completed", "item": {{"type": "agent_message", "text": event["result"]}}}})
+        emit({{"type": "turn.completed", "usage": event["usage"]}})
+
+assert sys.argv[1] == "exec" and "--json" in sys.argv and "--ephemeral" in sys.argv
+assert "--model" not in sys.argv
+assert 'default_permissions="fx-role"' in sys.argv
+task = sys.argv[-1]
+instructions = next(json.loads(arg.split("=", 1)[1]) for arg in sys.argv if arg.startswith("developer_instructions="))
+sys.argv[1:] = ["-p", task, "--append-system-prompt", instructions]
+fake_claude.emit = codex_event
+sys.exit(fake_claude.main({str(env.scenario)!r}))
+""", encoding="utf-8")
+    codex_bin.chmod(0o755)
+    env.cfg.codex_bin = str(codex_bin)
+    endpoint = "/api/gen/provider"
+    token = {"X-FX-Token": "T0KEN"}
+    assert _req(server, "POST", endpoint, {"provider": "codex"})[0] == 403
+    assert _req(server, "POST", endpoint, {"provider": "other"}, token)[0] == 400
+    assert _req(server, "POST", endpoint, {"provider": "codex"}, token)[0] == 200
+    _, status = _req(server, "GET", "/api/gen")
+    assert status["settings"]["provider"] == "codex" and status["settings"]["model"] is None
+    assert not status["queue"]["paused"]
+    sample = env.root / "switchme" / "抽查" / "抽查-v1-20261111-000000.md"
+    sample.parent.mkdir(parents=True, exist_ok=True)
+    import numpy as np
+    np.savez(sample.with_suffix(".npz"), time=np.array([1], dtype=np.int64))
+    import hashlib
+    import json
+    npz_bytes = sample.with_suffix(".npz").read_bytes()
+    sample.with_suffix(".json").write_text(json.dumps({
+        "schema_version": 1, "format": "numpy.npz", "symbol": "EURUSD", "timeframe": "M1",
+        "tuning_start": "2020-01-01", "end_exclusive": "2021-01-01", "warmup_start": "2019-12-01",
+        "cutoff_exclusive": "2021-01-01", "rows_by_timeframe": {"M1": 1},
+        "columns_by_timeframe": {"M1": ["time"]}, "sha256": hashlib.sha256(npz_bytes).hexdigest(),
+        "size_bytes": len(npz_bytes),
+    }), encoding="utf-8")
+    FILES["audit_script"] = """import json
+for trade in ('101', '102', '103'):
+ print(json.dumps({'trade': trade, 'checks': [{'rule': 'E1', 'inputs': 'known rows', 'calculation': 'sum', 'result': '3'}]}))
+"""
+    env.plan({**OK, "review": [
+        {"write": {"calc/audit.py": "audit_script"}},
+        {"write": {"strategies/__CODE__/抽查/REPORT": "report_ok"}},
+    ]})
+    state = env.run("switchme")
+    assert state["state"] == "freezable", (state.get("state_note"), state.get("steps", [])[-1:])
+    assert [step["provider"] for step in state["steps"]] == ["claude", "codex", "codex", "codex"]
+    assert state["steps"][-1]["usage"]["output_tokens"] == 40
+    assert len(state["steps"][-1]["calls"]) == 2
+    calls = env.calls("review")
+    assert len(calls) == 2 and "__CALC_PREPARE__" in calls[0]["argv"][1]
+    assert "calc/platform-stdout.jsonl" in calls[1]["argv"][1]
+    assert "calc/platform-stdout.jsonl" in calls[1]["files"]
+    calc_log = env.tmp / "logs" / "switchme" / state["steps"][-1]["log"] / "calc-evidence"
+    assert '"trade": "101"' in (calc_log / "calc-stdout.txt").read_text()
+    assert state["review"]["calculation"]["sha256"]
+
+    recovered = Flow(env.root, cfg=env.cfg, start_workers=False)
+    assert recovered.provider == "codex"
+    assert _req(server, "POST", endpoint, {"provider": "claude"}, token)[0] == 200
+    env.imp("back_to_claude")
+    assert env.run("back_to_claude")["steps"][-1]["provider"] == "claude"
+
+
+def test_local_agent_roles_run_and_survive_restart(tmp_path):
+    from fx.web.server import make_server
+    import threading
+
+    binary = tmp_path / "fakebin" / "claude"
+    profiles = {
+        "rules": {"name": "Rule writer", "provider": "claude", "binary": str(binary),
+                  "model": "sonnet", "effort": "low"},
+        "audit": {"name": "Reviewer", "provider": "claude", "binary": str(binary),
+                  "model": "haiku", "effort": "medium"},
+    }
+    env = Env(tmp_path, agent_profiles=profiles)
+    srv = make_server(0, runs_dir=tmp_path / "runs", data_dir=tmp_path, symbols=config.symbols(),
+                      registry={}, strategies_dir=env.root, gen=env.flow, token="T0KEN")
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    token = {"X-FX-Token": "T0KEN"}
+    roles = {"sheet": "rules", "impl": None, "review": "audit"}
+    try:
+        assert _req(srv, "POST", "/api/gen/agents", {"roles": roles})[0] == 403
+        assert _req(srv, "POST", "/api/gen/agents", {"roles": {**roles, "sheet": "missing"}}, token)[0] == 400
+        assert _req(srv, "POST", "/api/gen/agents", {"roles": roles}, token)[0] == 200
+        status, payload = _req(srv, "GET", "/api/gen")
+        assert status == 200 and payload["settings"]["agent_roles"] == roles
+        assert payload["settings"]["agents"]["rules"]["model"] == "sonnet"
+        env.imp("local_agents")
+        state = env.run("local_agents")
+        assert state["state"] == "freezable"
+        assert [(x.get("agent"), x.get("model"), x["provider"]) for x in state["steps"]] == [
+            ("rules", "sonnet", "claude"), (None, "opus", "claude"), ("audit", "haiku", "claude"),
+        ]
+        for call, model in zip(env.calls(), ("sonnet", "opus", "haiku"), strict=True):
+            assert call["argv"][call["argv"].index("--model") + 1] == model
+            assert call["argv"][call["argv"].index("--permission-mode") + 1] == "dontAsk"
+        recovered = Flow(env.root, cfg=env.cfg, start_workers=False)
+        assert recovered.list()["settings"]["agent_roles"] == roles
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        env.flow.shutdown(timeout=8)
+
+
+def test_explicit_profile_quota_pause_clears_only_when_unbound(tmp_path):
+    binary = tmp_path / "fakebin" / "claude"
+    env = Env(tmp_path, agent_profiles={
+        "codex-local": {"name": "Local Codex", "provider": "codex", "binary": str(binary),
+                        "model": "gpt-6.1-sol", "effort": "xhigh"},
+    })
+    try:
+        roles = {"sheet": "codex-local", "impl": None, "review": None}
+        env.flow.select_agents(roles)
+        # An explicitly selected Codex profile owns its quota pause. A global
+        # provider switch must not clear that pause while the profile is bound.
+        env.flow.pause("Codex 額度用盡", provider="codex", agent="codex-local")
+        assert env.flow.paused and env.flow.pause_agent == "codex-local"
+        env.flow.select_provider("codex")
+        assert env.flow.paused and env.flow.pause_agent == "codex-local"
+        env.flow.select_agents({"sheet": None, "impl": None, "review": None})
+        assert not env.flow.paused and env.flow.pause_agent is None
+    finally:
+        env.flow.shutdown(timeout=8)
+
+
+def test_inbox_scan_mark_and_convert(server, env):
+    directory = server.inbox.directory
+    directory.mkdir()
+    packet = """# FX视频研究想法人工交接包
+
+## 1. 材料与实际读取
+平台与完整来源URL: https://youtu.be/aB123456789
+视频标题: 測試影片
+
+## 3. 想法清单与关系
+| 局部想法号 | 名称 | 类型 |
+|---|---|---|
+| I01 | 第一個想法 | 主想法 |
+| I02 | 第二個想法 | 主想法 |
+
+## 4. 单个想法 I01：第一個想法
+### 核心想法
+方法适用品种: EURUSD
+核心逻辑: 快線上穿慢線。
+
+## 4. 单个想法 I02：第二個想法
+### 核心想法
+方法适用品种: EURUSD
+核心逻辑: 快線下穿慢線。
+"""
+    for name in ("packet.md", "duplicate.md"):
+        (directory / name).write_text(packet, encoding="utf-8")
+    token = {"X-FX-Token": "T0KEN"}
+    assert _req(server, "POST", "/api/inbox/scan", {})[0] == 403
+    status, scanned = _req(server, "POST", "/api/inbox/scan", {}, token)
+    assert status == 200 and scanned["counts"]["duplicates"] == 1
+    first, second = [idea["key"] for idea in scanned["ideas"]]
+    status, detail = _req(server, "GET", f"/api/inbox/idea?key={first}")
+    assert status == 200 and "快線上穿慢線" in detail["preview"] and len(detail["dups"]) == 1
+    assert _req(server, "POST", "/api/inbox/mark", {"keys": [first], "mark": "todo"}, token)[0] == 200
+    assert _req(server, "POST", "/api/inbox/scan", {}, token)[1]["ideas"][0]["mark"] == "todo"
+    assert _req(server, "POST", "/api/inbox/plan", {"keys": [first, "missing"]}, token)[0] == 400
+
+    settings = {"parallel": 1, "window_limit": 1, "auto_freeze": False}
+    status, _ = _req(server, "POST", "/api/inbox/plan", {"keys": [first, second], "settings": settings}, token)
+    assert status == 200 and env.flow.wait_idle(15)
+    server.inbox.plan.tick()
+    plan = _req(server, "GET", "/api/inbox/plan")[1]["plan"]
+    assert plan["counts"] == {"done": 1, "pending": 1}
+    assert plan["gate"]
+    code = plan["items"][0]["code"]
+    strategy = stt.read(env.root / code)
+    assert strategy["ruling_mode"] == "ai" and strategy["origin"]["key"] == first
+    assert len(list(env.root.iterdir())) == 2  # 一個策略和收件庫記錄
+    assert _req(server, "POST", "/api/inbox/plan/pause", {}, token)[0] == 200
+    assert _req(server, "POST", "/api/inbox/plan/resume", {}, token)[0] == 200
+    assert _req(server, "POST", "/api/inbox/plan/cancel", {}, token)[0] == 200
+    result = _req(server, "GET", "/api/inbox/plan")[1]
+    assert result["plan"] is None and result["last"]["counts"] == {"done": 1, "cancelled": 1}
+
+
+def test_archived_inbox_plan_shows_later_strategy_state(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+
+    env.imp("archived_idea")
+    stt.update(env.root / "archived_idea", state="frozen")
+    manager = PlanManager(env.flow, None, tmp_path / "plan.json", None, start_thread=False)
+    archived = {"id": "old-plan", "created": stt.now_iso(), "state": "done", "settings": {},
+                "items": [{"key": "video:I01", "code": "archived_idea", "status": "failed", "note": "舊校驗失敗"}]}
+    manager.data["history"] = [archived]
+
+    snapshot = manager.status()["last"]
+    assert snapshot["counts"] == {"failed": 1}
+    assert snapshot["items"][0]["note"] == "舊校驗失敗"
+    assert snapshot["items"][0]["strategy_label"] == "已凍結"
+    assert archived["items"][0]["status"] == "failed"
+
+
+def test_archived_plan_labels_freezable_unknown_as_unresolved(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+
+    d = env.imp("archived_unknown_review")
+    env.run("archived_unknown_review")
+    stt.update(d, state="freezable", review={"verdicts": [{"trade": "1", "verdict": "算不出來"}]})
+    manager = PlanManager(env.flow, None, tmp_path / "plan.json", None, start_thread=False)
+    item = {"key": "video:I02", "code": d.name, "status": "done", "note": "原完成記錄"}
+    archived = {"id": "old-review", "created": stt.now_iso(), "state": "done", "settings": {}, "items": [item]}
+    manager.data["history"] = [archived]
+
+    view = manager.status()["last"]["items"][0]
+    assert view["strategy_label"] == "抽查待核實"
+    assert view["status"] == "done" and view["note"] == "原完成記錄"
+
+
+def test_inbox_plan_marks_legacy_unknown_freezable_as_waiting(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+
+    d = env.imp("plan_unknown_review")
+    env.run("plan_unknown_review")
+    stt.update(d, state="freezable", review={"verdicts": [{"trade": "1", "verdict": "算不出來"}]})
+    manager = PlanManager(env.flow, None, tmp_path / "plan.json", None, start_thread=False)
+    plan = {"settings": {"auto_freeze": False},
+            "items": [{"code": d.name, "status": "running", "note": ""}]}
+    manager._sync(plan)
+    assert plan["items"][0]["status"] == "waiting"
+    assert plan["items"][0]["note"].startswith("抽查待核實：")
+    assert "算不出來" in plan["items"][0]["note"]
+
+
+def test_inbox_sync_leaves_completed_history_item_unchanged(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+
+    d = env.imp("plan_done_unknown")
+    env.run("plan_done_unknown")
+    stt.update(d, state="freezable", review={"verdicts": [{"trade": "1", "verdict": "算不出來"}]})
+    manager = PlanManager(env.flow, None, tmp_path / "plan.json", None, start_thread=False)
+    item = {"code": d.name, "status": "done", "note": "歷史完成"}
+    plan = {"settings": {"auto_freeze": False}, "items": [item]}
+    manager._sync(plan)
+    assert item["status"] == "done" and item["note"] == "歷史完成"
+
+
+def test_inbox_window_counts_launch_in_quota_resume_tick(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+
+    now = datetime(2026, 11, 11, 21, 0, 0, 500000, tzinfo=timezone.utc)
+    stamp = now.isoformat(timespec="seconds")
+    manager = PlanManager(env.flow, None, tmp_path / "plan.json", None, start_thread=False)
+    plan = {"settings": {"window_limit": 1, "window_hours": 5}, "quota": {"last_resume": stamp},
+            "starts": [(now - timedelta(minutes=1)).isoformat()]}
+    assert manager.gate(plan, now) is None
+    plan["starts"].append(stamp)
+    assert manager.gate(plan, now)
+    assert manager.gate(plan, now + timedelta(hours=5)) is None
+
+
+@pytest.mark.parametrize("after_enqueue", [False, True])
+def test_inbox_restart_preserves_launch_and_window(env, tmp_path, monkeypatch, after_enqueue):
+    from fx.inbox.plan import PlanManager
+    from fx.inbox.store import Store
+
+    class ProcessStopped(BaseException):
+        pass
+
+    env.flow.shutdown(timeout=8)
+    env.start_flow(workers=False)
+    keys = ["doc-0123456789:I01", "doc-0123456789:I02"]
+    store = Store(env.root / "_收件庫.json")
+    path = tmp_path / "plan.json"
+    now = datetime(2026, 11, 11, 21, 0, tzinfo=timezone.utc)
+
+    def source(key):
+        return {"text": f"# 策略 {key}\n\n快線上穿慢線做多。", "symbol": "EURUSD", "fingerprint": key}
+
+    plan = PlanManager(env.flow, store, path, source, clock=lambda: now, start_thread=False)
+    start = env.flow.start
+
+    def stop(codes):
+        if after_enqueue:
+            assert start(codes)["results"][codes[0]]["ok"]
+        raise ProcessStopped
+
+    monkeypatch.setattr(env.flow, "start", stop)
+    with pytest.raises(ProcessStopped):
+        plan.create(keys, {"parallel": 2, "window_limit": 1, "auto_freeze": False})
+    saved = json.loads(path.read_text())["active"]
+    first = saved["items"][0]
+    assert first["status"] == "running" and saved["starts"] == [first["started"]]
+    assert saved["items"][1]["status"] == "pending"
+
+    env.flow.shutdown()
+    env.start_flow()
+    plan = PlanManager(env.flow, store, path, source, clock=lambda: now + timedelta(seconds=10), start_thread=False)
+    plan.tick()
+    assert env.flow.wait_idle(15)
+    plan.tick()
+    assert plan.status()["plan"]["counts"] == {"done": 1, "pending": 1}
+    assert plan.data["active"]["starts"] == [first["started"]]
+    assert len(stt.list_dirs(env.root)) == 1
+
+
+def test_import_can_retry_after_interrupted_initial_write(env, monkeypatch):
+    write = stt.write
+
+    def fail(directory, state):
+        raise OSError("模擬流程狀態寫入失敗")
+
+    monkeypatch.setattr(stt, "write", fail)
+    with pytest.raises(OSError, match="寫入失敗"):
+        env.imp("retry_import")
+    assert not (env.root / "retry_import").exists()
+    monkeypatch.setattr(stt, "write", write)
+    assert stt.read(env.imp("retry_import"))["state"] == "imported"

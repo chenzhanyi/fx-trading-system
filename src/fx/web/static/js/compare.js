@@ -35,6 +35,12 @@
     function render(runs) {
       FX.clear(box);
       if (runs.some((r) => r.holdout)) box.appendChild(h("div.warn", null, "對比中包含保留段回測。保留段只在最後驗收時使用一次，請不要據此調參。"));
+      const basis = (p) => ({ symbol: p.symbol, timeframe: p.timeframe, start: p.start, end: p.end,
+        cost: FX.costText(p), sizing: FX.sizingText(p), initial_balance: p.initial_balance });
+      const firstBasis = JSON.stringify(basis(runs[0].params));
+      const incomparable = runs.some((r) => JSON.stringify(basis(r.params)) !== firstBasis);
+      if (incomparable) box.appendChild(h("div.warn.compare-caveat", null,
+        "這些回測的品種／週期、區間、成本、倉位或初始資金有差異，統計值和資金曲線不能直接排名。表格保留數值供檢視，但不標示較好或較差。"));
       const colHead = (r, i) => h("th", null, h("span.swatch", { style: { background: FX.PALETTE[i] } }), h("a", { href: "#/run/" + encodeURIComponent(r.run_id) }, `${i + 1}. ${r.strategy.title || r.params.strategy}`),
         h("div.muted.small", null, `${r.params.symbol} ${r.params.timeframe} · ${FX.rangeText(r.params.start, r.params.end)}`), FX.segBadge(r.segment, r.holdout));
 
@@ -46,8 +52,8 @@
           const vals = runs.map((r) => val(r, k));
           const nums = vals.filter((v) => typeof v === "number");
           const differ = new Set(vals.map((v) => (typeof v === "number" ? v.toPrecision(10) : String(v)))).size > 1;
-          const best = better && nums.length > 1 ? (better > 0 ? Math.max(...nums) : Math.min(...nums)) : null;
-          const worst = better && nums.length > 1 ? (better > 0 ? Math.min(...nums) : Math.max(...nums)) : null;
+          const best = !incomparable && better && nums.length > 1 ? (better > 0 ? Math.max(...nums) : Math.min(...nums)) : null;
+          const worst = !incomparable && better && nums.length > 1 ? (better > 0 ? Math.min(...nums) : Math.max(...nums)) : null;
           return h("tr", { class: differ ? "differ" : "" }, h("td", null, label), vals.map((v, i) => {
             let cls = "num";
             if (differ && best !== null && v === best) cls += " best";
@@ -57,7 +63,7 @@
             return h("td", { class: cls }, fmt(v), delta !== null && delta !== 0 ? h("div.delta", null, "相對 1：" + (delta > 0 ? "+" : "") + fmt(delta).replace(/^\+/, "")) : null);
           }));
         })));
-      box.append(h("h3", null, "統計"), h("p.muted", null, "數值不同的行加底色；綠色為較好、紅色為較差（筆數不評好壞）。"), h("div.table-wrap", null, stats));
+      box.append(h("h3", null, "統計"), h("p.muted", null, incomparable ? "數值不同的行加底色；比較基礎不一致時不標示優劣。" : "數值不同的行加底色；綠色為較好、紅色為較差（筆數不評好壞）。"), h("div.table-wrap", null, stats));
 
       // 參數差異
       const prow = [];

@@ -85,7 +85,7 @@ def load_target(code_dir: Path, symbols: dict | None = None) -> Target:
     """只接受已凍結、與凍結版本一致、凍結後系統代碼沒改過（或已經 verify 確認）的策略。"""
     from ..data import config
     from ..stratgen.freeze import freeze_status
-    from ..stratgen.sheet import SHEET_NAME, param_range, parse, parse_number
+    from ..stratgen.sheet import SHEET_NAME, param_default, param_range, parse
     from ..strategies.loader import CODE_RE, StrategyLoadError, load_module
 
     code_dir = Path(code_dir)
@@ -118,10 +118,10 @@ def load_target(code_dir: Path, symbols: dict | None = None) -> Target:
     defaults = dict(mod.DEFAULTS)
     params = []
     for p in sh.params:
-        d, r = parse_number(p.default_raw), param_range(p)
+        d, r = param_default(p), param_range(p)
         if d is None or r is None:
             raise ScreenRefused(f"{code}：參數表 {p.name} 的預設值或允許範圍讀不出來")
-        if p.name not in defaults or defaults[p.name] != d:
+        if p.name not in defaults or defaults[p.name] != d or isinstance(defaults[p.name], bool) != isinstance(d, bool):
             raise ScreenRefused(f"{code}：參數表 {p.name} 與 strategy.py 的 DEFAULTS 不一致")
         lo, hi = r
         is_int = all(isinstance(x, int) and not isinstance(x, bool) for x in (d, lo, hi))
@@ -131,10 +131,14 @@ def load_target(code_dir: Path, symbols: dict | None = None) -> Target:
 
 
 def neighbors(params: list[Param], frac: float) -> tuple[list[dict], list[dict]]:
-    """返回 (鄰居, 跳過的)。每個非固定參數上下各挪一步：整數 ±1、小數 ± 範圍寬度 × frac；越界夾到邊界。"""
+    """返回 (鄰居, 跳過的)。開關切換取值，整數 ±1、小數 ± 範圍寬度 × frac；越界夾到邊界。"""
     out, skipped = [], []
     for p in params:
         if p.fixed:
+            continue
+        if isinstance(p.default, bool):
+            out.append({"param": p.name, "side": "下" if p.default else "上", "value": not p.default,
+                        "default": p.default, "clamped": False})
             continue
         step = 1 if p.is_int else (p.hi - p.lo) * frac
         seen = set()
@@ -293,7 +297,8 @@ def _unchecked(gid: int) -> dict:
     return {"id": gid, "name": GATE_NAMES[gid], "status": "unchecked"}
 
 
-def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, validation_log=None) -> dict:
+def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, validation_log=None,
+                   tune_only: bool = False) -> dict:
     """對多個策略分階段過門（每一階段把所有策略的回測放進同一個進程池）。返回 {代號: (記錄, 基準結果)}。"""
     cfg, P = ctx.cfg, ctx.progress
     t0 = {t.code: time.perf_counter() for t in targets}
@@ -391,8 +396,8 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         alive = nxt
 
     # 門 5：驗證段
-    log = validation_log_path(validation_log)
-    if alive:
+    if alive and not tune_only:
+        log = validation_log_path(validation_log)
         P(f"門 5：驗證段（{len(alive)} 個策略）")
         a, b = ctx.ranges["validate"]
         ta, tb = ctx.ranges["tune"]
@@ -441,6 +446,9 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                "weighting": "每筆點數 × 實際開倉手數 ÷ 固定手數（size_factor 縮小的倉位按比例少算；分批平倉按整筆算）",
                "config": cfg, "system_sha256": ctx.system,
                "gates": {str(k): v for k, v in sorted(g.items())}}
+        if tune_only:
+            rec["tune_only"] = True
+            rec["ranges"].pop("validate", None)
         out[t.code] = (rec, base_res.get(t.code))
     return out
 
@@ -470,7 +478,8 @@ def make_ctx(*, cfg=None, segments=None, symbols=None, data_dir=None, cache_dir=
                progress=progress)
 
 
-def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None) -> dict:
+def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
+           tune_only: bool = False) -> dict:
     """篩選一批策略並寫各自的篩選記錄；給 summary_path 時另做相關性並寫總表。
 
     返回 {"records": {代號: 記錄}, "refused": {代號: 原因}, "summary": 總表或 None}。
@@ -483,7 +492,8 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
         except ScreenRefused as e:
             refused[Path(d).name] = str(e)
     snap = {t.code: dict(t.defaults) for t in targets}
-    out = screen_targets(targets, ctx, rerun=rerun, validation_log=validation_log) if targets else {}
+    out = screen_targets(targets, ctx, rerun=rerun, validation_log=validation_log,
+                         tune_only=tune_only) if targets else {}
     # 凍結的預設參數不許因篩選而改：模塊裡的 DEFAULTS 與兩個文件指紋都要和開始時一樣
     for t in targets:
         t2 = load_target(t.dir, ctx.symbols)
@@ -492,9 +502,10 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
     records = {}
     for code, (rec, _) in out.items():
         records[code] = rec
-        write_record(next(t.dir for t in targets if t.code == code), rec)
+        if not tune_only:
+            write_record(next(t.dir for t in targets if t.code == code), rec)
     summary = None
-    if summary_path is not None:
+    if summary_path is not None and not tune_only:
         summary = correlation_summary(targets, out, refused, ctx)
         from ..backtest.ledger import _jsonable
         Path(summary_path).write_text(json.dumps(_jsonable(summary), ensure_ascii=False, indent=1) + "\n",
@@ -515,8 +526,9 @@ def _f(x, d=2):
 
 def render(rec: dict) -> str:
     g = rec["gates"]
+    passed_label = "調參段四道門通過" if rec.get("tune_only") else "五道門全部通過"
     lines = [f"{rec['code']}（{rec['name']}，v{rec['version']}，{rec['symbol']} {rec['timeframe']}）："
-             + ("五道門全部通過" if rec["passed"] else f"停在門 {rec['stopped_at']}「{GATE_NAMES[rec['stopped_at']]}」")]
+             + (passed_label if rec["passed"] else f"停在門 {rec['stopped_at']}「{GATE_NAMES[rec['stopped_at']]}」")]
     g1 = g["1"]
     lines.append(f"  門 1 筆數：{STATUS_TEXT[g1['status']]}——調參段 {g1.get('n_trades')} 筆，門檻 ≥ {g1.get('threshold')}")
     g2 = g["2"]
@@ -555,5 +567,5 @@ def render(rec: dict) -> str:
     if rec.get("correlation"):
         lines.append(f"  相關性：{rec['correlation'].get('label')}")
     lines.append(f"  耗時：這個策略的回測計算 {rec.get('run_seconds')} 秒（命中緩存的不算）；"
-                 f"本批從開始到寫記錄 {rec['elapsed_seconds']} 秒（同批策略並行，牆鐘時間共用）")
+                 f"本批耗時 {rec['elapsed_seconds']} 秒（同批策略並行，牆鐘時間共用）")
     return "\n".join(lines)

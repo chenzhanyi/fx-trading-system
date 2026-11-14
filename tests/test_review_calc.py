@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+import hashlib
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from fx.genflow import prompts, review_calc, sandbox
+
+
+def test_validate_script_requires_plain_fixed_path(tmp_path):
+    work = tmp_path / "ws"
+    (work / "calc").mkdir(parents=True)
+    script = work / "calc" / "audit.py"
+    script.write_text("print('ok')")
+    assert review_calc.validate_script(work)[0] == b"print('ok')"
+    outside = tmp_path / "outside.py"
+    outside.write_text("print('bad')")
+    script.unlink()
+    script.symlink_to(outside)
+    assert review_calc.validate_script(work)[1]
+    script.unlink()
+    script.write_bytes(b"x" * (review_calc.SCRIPT_MAX + 1))
+    assert "超過" in review_calc.validate_script(work)[1]
+
+
+def test_codex_review_prompts_follow_platform_calculation_contract():
+    prepare = review_calc.prepare_task("alpha", "sample.md")
+    assert "在 `calc/audit.py` 腳本中使用 `numpy.load(npz, allow_pickle=False)`" in prepare
+    assert "準備階段只寫腳本，不可執行它" in prepare
+    assert "both_stop 是止損優先" in prepare
+    assert "缺口開盤依開盤價成交" in prepare
+    assert "每筆不超過 8 KiB" in prepare and "512 KiB 上限" in prepare
+    assert "不可輸出完整 OHLC/指標陣列" in prepare
+    assert "不可省略任何成交、適用規則" in prepare
+    conclusion = review_calc.evidence_task("alpha", "sample.md", "report.md", "", "", 0)
+    assert "同一 bar 內多事件依引擎明定慣例處理" in conclusion
+    assert "不得要求更細 tick 證據" in conclusion
+    assert "```結論JSON" in conclusion
+    assert "不要把它們當作此結論區塊" in conclusion
+    dynamic_review = prompts.system_prompt("review")
+    assert "```結論JSON" in dynamic_review
+    assert "核算腳本準備與輸出規約" in dynamic_review
+    assert "不得輸出完整 OHLC/指標數組" in dynamic_review
+    assert "512 KiB" in dynamic_review and "8 KiB" in dynamic_review
+    assert "不得截斷" in dynamic_review
+
+
+def test_result_parser_requires_literal_conclusion_fence():
+    generic = '```json\n{"trades": [], "overall": "done"}\n```'
+    required = '```結論JSON\n{"trades": [], "overall": "done"}\n```'
+    assert prompts.parse_result_block(generic) is None
+    assert prompts.parse_result_block(required) == {"trades": [], "overall": "done"}
+
+
+def test_engine_behaviour_exposes_float_safe_half_up_rounding():
+    contract = prompts.engine_behaviour()
+    assert "ROUND_HALF_EVEN" in contract and "ROUND_HALF_UP" in contract
+    assert "負數 -0.000005" in contract and "正負數都遠離零" in contract
+
+
+def test_validate_output_requires_exact_trade_coverage_and_checks():
+    def row(trade):
+        return json.dumps({"trade": trade, "checks": [{"rule": "E1", "calculation": "close > open", "result": "true"}]})
+    assert review_calc.validate_output("\n".join(row(t) for t in ("101", "102")), ["101", "102"]) is None
+    assert "覆蓋" in review_calc.validate_output(row("101"), ["101", "102"])
+    assert "重複" in review_calc.validate_output("\n".join((row("101"), row("101"))), ["101", "102"])
+    assert "計算證據" in review_calc.validate_output(json.dumps({"trade": "101", "checks": []}), ["101"])
+
+
+def test_validate_manifest_binds_raw_npz_hash_and_size(tmp_path):
+    sample = tmp_path / "sample.md"
+    npz = sample.with_suffix(".npz")
+    npz.write_bytes(b"raw numpy bytes")
+    manifest = {"schema_version": 1, "format": "numpy.npz", "symbol": "EURUSD", "timeframe": "M1",
+                "tuning_start": "2020-01-01", "end_exclusive": "2021-01-01", "warmup_start": "2019-12-01",
+                "cutoff_exclusive": "2021-01-01", "rows_by_timeframe": {"M1": 1},
+                "columns_by_timeframe": {"M1": ["time"]}, "sha256": hashlib.sha256(npz.read_bytes()).hexdigest(),
+                "size_bytes": npz.stat().st_size}
+    sample.with_suffix(".json").write_text(json.dumps(manifest))
+    assert review_calc.validate_manifest(sample) is None
+    manifest["schema_version"] = 2
+    sample.with_suffix(".json").write_text(json.dumps(manifest))
+    assert "schema" in review_calc.validate_manifest(sample)
+    manifest["schema_version"] = 1
+    manifest["format"] = "pickle"
+    sample.with_suffix(".json").write_text(json.dumps(manifest))
+    assert "schema" in review_calc.validate_manifest(sample)
+    manifest["format"] = "numpy.npz"
+    sample.with_suffix(".json").write_text(json.dumps(manifest))
+    npz.write_bytes(b"tampered")
+    assert "hash/size" in review_calc.validate_manifest(sample)
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="需要 macOS sandbox-exec")
+def test_platform_calc_runner_enforces_isolation(tmp_path):
+    work, logs = tmp_path / "ws", tmp_path / "logs"
+    (work / "calc").mkdir(parents=True)
+    external = tmp_path / "secret.txt"
+    external.write_text("secret")
+    (work / "calc" / "audit.py").write_text(f"""
+import numpy as np
+print('NUMPY', int(np.sum([1, 2])))
+for name, fn in [
+ ('fx', lambda: __import__('fx')),
+ ('external', lambda: open({str(external)!r}).read()),
+ ('write', lambda: open('outside.txt', 'w').write('x')),
+ ('network', lambda: __import__('socket').create_connection(('1.1.1.1', 443), timeout=1)),
+ ('exec', lambda: __import__('subprocess').run(['/bin/echo', 'x'], check=True)),
+]:
+ try: fn(); print('ALLOWED', name)
+ except BaseException as e: print('BLOCKED', name, type(e).__name__)
+""")
+    result = review_calc.run_script(work, logs, timeout_s=30, max_output_bytes=100_000)
+    assert result["state"] == "ok", result
+    output = (logs / "calc-stdout.txt").read_text()
+    assert "NUMPY 3" in output
+    for name in ("fx", "external", "write", "network", "exec"):
+        assert f"BLOCKED {name}" in output, output
+    evidence = json.loads((logs / "calc-result.json").read_text())
+    assert evidence["sha256"] and (logs / "calc-audit.py").is_file()
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="需要 macOS sandbox-exec")
+@pytest.mark.parametrize(("body", "timeout", "cap", "cancel", "expected"), [
+    ("import time; time.sleep(5)", .25, 1000, False, "timeout"),
+    ("print('x' * 10000)", 5, 100, False, "too_big"),
+    ("import time; time.sleep(5)", 5, 1000, True, "cancelled"),
+])
+def test_platform_calc_runner_stops_bounded_process(tmp_path, body, timeout, cap, cancel, expected):
+    work, logs = tmp_path / "ws", tmp_path / "logs"
+    (work / "calc").mkdir(parents=True)
+    (work / "calc" / "audit.py").write_text(body)
+    deadline = time.monotonic() + .25
+    result = review_calc.run_script(work, logs, timeout_s=timeout, max_output_bytes=cap,
+                                    cancelled=(lambda: time.monotonic() >= deadline) if cancel else (lambda: False))
+    assert result["state"] == expected, result
+    assert json.loads((logs / "calc-result.json").read_text())["state"] == expected
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="需要 macOS sandbox-exec")
+@pytest.mark.parametrize(("body", "cancel", "expected"), [
+    ("import os,time; child=os.fork(); time.sleep(60) if child==0 else (print('CHILD',child,flush=True),os._exit(0))", False, "unexpected_child"),
+    ("import os,time; child=os.fork(); time.sleep(60) if child==0 else time.sleep(60)", True, "cancelled"),
+])
+def test_platform_calc_runner_cleans_forked_process_group(tmp_path, body, cancel, expected):
+    work, logs = tmp_path / "ws", tmp_path / "logs"
+    (work / "calc").mkdir(parents=True)
+    (work / "calc" / "audit.py").write_text(body)
+    pid = []
+    deadline = time.monotonic() + .35
+    result = review_calc.run_script(work, logs, timeout_s=10, max_output_bytes=1000,
+                                    cancelled=(lambda: time.monotonic() >= deadline) if cancel else (lambda: False),
+                                    on_start=lambda proc: pid.append(proc.pid))
+    assert result["state"] == expected, result
+    assert pid
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        try:
+            os.killpg(pid[0], 0)
+        except ProcessLookupError:
+            break
+        time.sleep(.02)
+    else:
+        pytest.fail(f"runner process group {pid[0]} still exists")

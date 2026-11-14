@@ -93,13 +93,6 @@ class _Order:
 class _Engine:
     def __init__(self, m1, strategy, *, symbol, spec, timeframe, start, end, cost, sizing,
                  initial_balance, snapshots, segments=None, holdout=None):
-        check_spec(symbol, spec)
-        self.symbol, self.spec, self.tf = symbol, spec, timeframe
-        self.strategy, self.cost, self.sizing = strategy, cost, sizing
-        self.pip = float(spec["pip_size"])
-        self.contract = float(spec["contract_size"])
-        self.slip = cost.slippage_pips * self.pip
-
         m1 = m1.copy()
         m1["time"] = pd.to_datetime(m1["time"], utc=True).dt.as_unit("ns")
         m1 = m1.sort_values("time", kind="stable").reset_index(drop=True)
@@ -108,25 +101,26 @@ class _Engine:
             m1 = m1[m1["time"] + M1_STEP <= end].reset_index(drop=True)
         if m1.empty:
             raise ValueError("回測區間內沒有 M1 數據")
-        self.end = end if end is not None else m1["time"].iloc[-1] + M1_STEP
-        self.start = _utc(start) if start is not None else m1["time"].iloc[0]
+        end = end if end is not None else m1["time"].iloc[-1] + M1_STEP
+        start = _utc(start) if start is not None else m1["time"].iloc[0]
         # 保留段守衛：實際回測區間 [start, end) 觸及保留段而沒有顯式放行 ⟹ HoldoutError
-        self.holdout_used = check_run(segments, self.start, self.end, holdout,
+        self.holdout_used = check_run(segments, start, end, holdout,
                                       symbol=symbol, timeframe=timeframe)
-        m1 = cost.apply(m1, self.pip)
-
-        self.t = m1["time"].to_numpy("datetime64[ns]").view("int64")
-        (self.bo, self.bh, self.bl, self.bc,
-         self.ao, self.ah, self.al, self.ac) = (m1[c].to_numpy("float64") for c in PX)
-        self.gate = Gate(m1)
-        del m1                                       # 引擎只留數組；完整表只在閘口內
-
+        self._init_execution(strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance)
+        self._set_market(m1, end)
         closes = self.gate._closes(timeframe)
         sel = (closes["open_time"] >= self.start) & (closes["close_time"] <= self.end)
         self.decisions = closes.loc[sel, "close_time"].to_numpy("datetime64[ns]").view("int64")
         self.snap_times = sorted({_utc(s).value for s in snapshots})
-
         self.cursor = int(np.searchsorted(self.t, self.start.value, side="left"))
+
+    def _init_execution(self, strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance):
+        check_spec(symbol, spec)
+        self.symbol, self.spec, self.tf, self.start = symbol, spec, timeframe, start
+        self.strategy, self.cost, self.sizing = strategy, cost, sizing
+        self.pip = float(spec["pip_size"])
+        self.contract = float(spec["contract_size"])
+        self.slip = cost.slippage_pips * self.pip
         self.balance = float(initial_balance)
         self.initial_balance = float(initial_balance)
         self.pos: _Pos | None = None
@@ -140,9 +134,17 @@ class _Engine:
         self.n_orders = 0
         self.closed_views: tuple = ()
 
+    def _set_market(self, m1: pd.DataFrame, end: pd.Timestamp):
+        m1 = self.cost.apply(m1, self.pip)
+        self.end = end
+        self.t = m1["time"].to_numpy("datetime64[ns]").view("int64")
+        (self.bo, self.bh, self.bl, self.bc,
+         self.ao, self.ah, self.al, self.ac) = (m1[c].to_numpy("float64") for c in PX)
+        self.gate = Gate(m1)
+
     # ── 主循環 ──────────────────────────────────────────
-    def run(self) -> Result:
-        events = [(int(d), 0) for d in self.decisions] + [(s, 1) for s in self.snap_times]
+    def _process(self, decisions, snap_times=()):
+        events = [(int(d), 0) for d in decisions] + [(s, 1) for s in snap_times]
         events.sort()
         for ns, kind in events:
             self._advance(int(np.searchsorted(self.t, ns, side="left")))
@@ -156,6 +158,9 @@ class _Engine:
         self._advance(len(self.t))
         if self.order is not None:
             self._expire_due(int(self.end.value), False)
+
+    def run(self) -> Result:
+        self._process(self.decisions, self.snap_times)
         final = self._state()
         if self.order is not None:
             self._end_order("end_of_data", self.end, note="數據結束時仍未成交")

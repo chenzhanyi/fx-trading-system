@@ -117,7 +117,7 @@
     const qHead = h("div.toolbar");
     const msg = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "數據"),
-      h("div.sub", null, "M1 原始數據與合成週期的覆蓋情況、數據質量。這頁只看不改；導入、補數據、合成都在終端機運行。"))),
+      h("div.sub", null, "查看 M1 原始數據與合成週期的覆蓋情況和數據質量；可重算統計，不會改動行情文件。導入、補數據與合成都在終端機運行。"))),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "文件與根數"), invBox),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "數據質量"), qHead, msg, qBox),
     h("section.panel", null, h("div.plate", null, "在終端機運行"), h("div.cmds#data-cmds")));

@@ -162,9 +162,9 @@ class Receiver:
                 sym = obj["sym"][:32]
             if isinstance(obj.get("source"), dict) and isinstance(obj["source"].get("server"), str) \
                     and obj["source"]["server"].strip():
-                src = source_id(obj["source"]["server"])          # 壞包也記在它自稱的來源下（名字已規整）
+                src = source_id(obj["source"]["server"], obj["source"].get("instance"))
             protocol.validate(kind, obj, max_bars=self.cfg.max_bars)
-            src = source_id(obj["source"]["server"])
+            src = source_id(obj["source"]["server"], obj["source"].get("instance"))
             with self.lock:
                 out = getattr(self, "_on_" + kind)(obj, src, ip)
         except protocol.ProtocolError as e:
@@ -203,6 +203,8 @@ class Receiver:
         s = self._src(src)
         s["server"] = obj["source"]["server"]
         s["company"] = obj["source"]["company"]
+        if obj["source"].get("instance"):
+            s["instance"] = obj["source"]["instance"]
         s["ea"] = obj["ea"]
         s.setdefault("first_seen", _iso(now))
         s["last_seen"] = _iso(now)

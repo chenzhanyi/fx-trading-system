@@ -684,7 +684,12 @@
       const inp = (attrs) => h("input", { type: "number", step: "any", ...attrs });
       const sp = d.strategy.params || {}, pl = d.strategy.param_labels || {};
       const pInputs = {};
-      const pFields = Object.entries(sp).map(([k, v]) => { pInputs[k] = inp({ value: v }); return h("label.field", null, h("span", null, pl[k] || k), pInputs[k]); });
+      const pFields = Object.entries(sp).map(([k, v]) => {
+        pInputs[k] = typeof v === "boolean"
+          ? h("select", null, [true, false].map((choice) => h("option", { value: String(choice), selected: choice === v }, String(choice))))
+          : inp({ value: v });
+        return h("label.field", null, h("span", null, pl[k] || k), pInputs[k]);
+      });
       const cost = h("select", null, Object.entries(FX.COST).map(([k, v]) => h("option", { value: k, selected: p.cost_model === k }, v)));
       const spread = inp({ value: p.spread_pips === null || p.spread_pips === undefined ? "" : p.spread_pips, min: 0 });
       const slip = inp({ value: p.slippage_pips || 0, min: 0 });
@@ -709,7 +714,7 @@
         FX.clear(msg);
         if (end.value > cutDate || start.value >= cutDate) { msg.appendChild(FX.errorBox(`平台不跑保留段：結束日期最晚 ${cutDate}（不含當天）。`)); return; }
         const params = {};
-        for (const [k, el] of Object.entries(pInputs)) params[k] = el.value;
+        for (const [k, el] of Object.entries(pInputs)) params[k] = typeof sp[k] === "boolean" ? el.value === "true" : el.value;
         const body = { base_run: runId, strategy: d.strategy.key, symbol: p.symbol, tf: tf.value, start: start.value, end: end.value,
           cost: cost.value, spread: cost.value === "fixed" ? spread.value : null, slippage: slip.value || 0, sizing: sizing.value,
           risk: sizing.value === "risk" ? risk.value : null, lots: sizing.value === "fixed" ? lots.value : null, balance: balance.value, params };

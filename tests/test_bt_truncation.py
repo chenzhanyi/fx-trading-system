@@ -76,6 +76,36 @@ def test_trailing_case_actually_modifies():
     assert sum(len(t["modifications"]) for t in res.trades) >= 3
 
 
+def test_truncation_can_reuse_full_rerun_with_snapshots(monkeypatch):
+    """重用完整重跑的快照，不另跑第三次完整區間。"""
+    import fx.backtest.truncation as truncation
+
+    m1 = random_walk_m1(days=10, seed=17)
+    start = m1["time"].iloc[0] + pd.Timedelta(days=1)
+    cuts = cut_times(m1, "M15", k=3)
+    kw = dict(symbol="X", spec=SPEC, timeframe="M15", start=start, segments=SYNTH_SEGMENTS)
+    full = run_backtest(m1, MACross(fast=3, slow=8), snapshots=cuts, **kw)
+    calls = []
+    real_run = truncation.run_backtest
+
+    def counted_run(*args, **kwargs):
+        calls.append(kwargs.get("end"))
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(truncation, "run_backtest", counted_run)
+    events, timings = [], {}
+    reused = truncation.check_truncation(lambda: MACross(fast=3, slow=8), m1, cuts,
+                                         full_result=full, progress=events.append, timings=timings, **kw)
+    standalone = truncation.check_truncation(lambda: MACross(fast=3, slow=8), m1, cuts, **kw)
+    assert reused == standalone
+    assert len(calls) == 2 * len(cuts) + 1  # 僅 standalone 呼叫多跑一次完整基線
+    assert len(events) == 2 * len(cuts) and all("PROGRESS phase=truncation" in event for event in events)
+    assert len(timings["cuts"]) == len(cuts) and all(item["passed"] for item in timings["cuts"])
+    with pytest.raises(ValueError, match="快照"):
+        truncation.check_truncation(lambda: MACross(fast=3, slow=8), m1, cuts,
+                                    full_result=run_backtest(m1, MACross(fast=3, slow=8), **kw), **kw)
+
+
 # ---------- 截斷測試要有牙齒 ----------
 
 class PeekFuture:

@@ -37,7 +37,7 @@ VALIDATION_COLS = ["time", "strategy", "version", "sheet_sha256", "code_sha256",
                    "end", "result"]
 
 # 生成任務狀態分組（總覽的隊列卡片與「需要你處理」）
-GEN_NEEDS_YOU = {"impl_blocked", "review_mismatch", "engine_gap", "zero_trades", "freezable"}
+GEN_NEEDS_YOU = {"impl_blocked", "review_mismatch", "engine_gap", "freezable"}
 GEN_FAILED = {"sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"}
 
 LIFECYCLE = {
@@ -472,7 +472,7 @@ class Console:
         if isinstance(vr, dict):
             verify = {"time": vr.get("time"), "n_trades": vr.get("n_trades"), "passed": vr.get("passed"),
                       "version": vr.get("version"),
-                      "zero_trades": bool(vr.get("zero_trades_need_review")),
+                      "zero_trades": bool(vr.get("passed") and vr.get("n_trades") == 0),
                       "current": vr.get("sheet_sha256") == fz.get("sheet_sha256") and vr.get("code_sha256") == fz.get("code_sha256")}
         rec = _read_json(d / "篩選記錄.json")
         rec = rec if isinstance(rec, dict) else None
@@ -600,7 +600,8 @@ class Console:
                              "n_trades": vr.get("n_trades"), "n_long": vr.get("n_long"), "n_short": vr.get("n_short"),
                              "exit_reasons": vr.get("exit_reasons") or [], "n_rejects": vr.get("n_rejects"),
                              "range": [dr.get("start"), dr.get("end")], "symbol": vr.get("symbol"),
-                             "timeframe": vr.get("timeframe"), "zero_trades": bool(vr.get("zero_trades_need_review")),
+                             "timeframe": vr.get("timeframe"), "zero_trades": bool(vr.get("passed") and vr.get("n_trades") == 0),
+                             "current": bool((row.get("verify") or {}).get("current")),
                              "n_cuts": len(vr.get("truncation_cuts") or []),
                              "checks": [{"name": c.get("name"), "passed": c.get("passed"), "detail": c.get("detail")}
                                         for c in (vr.get("checks") or []) if isinstance(c, dict)]}
@@ -725,7 +726,9 @@ class Console:
         gen = None
         if self.gen is not None:
             c = self.gen.cfg
-            gen = {"model": c.model, "effort": c.effort, "max_parallel": c.max_parallel,
+            provider = self.gen.provider
+            gen = {"provider": provider, "model": c.codex_model if provider == "codex" else c.model,
+                   "effort": c.codex_effort if provider == "codex" else c.effort, "max_parallel": c.max_parallel,
                    "timeout_minutes": c.timeout_minutes}
         return 200, {
             "git": self._cached("git", 10, self.git_info),
@@ -776,7 +779,8 @@ class Console:
     def bridge_lamp(self) -> dict:
         v = self.bridge_view()
         return {"level": v["level"], "running": v["running"],
-                "sources": [{"id": s["id"], "server": s["server"], "state": s["state"], "state_label": s["state_label"]}
+                "sources": [{"id": s["id"], "server": s["server"], "instance": s.get("instance"), "state": s["state"],
+                             "state_label": s["state_label"], "session_status": s["session_status"]}
                             for s in v["sources"]]}
 
     def live(self) -> tuple[int, dict]:
@@ -850,9 +854,11 @@ class Console:
         qs = self.quality.status(with_result=False)
         bv = self.bridge_view()
         live = {"running": bv["running"], "level": bv["level"], "start_cmd": bv["start_cmd"],
-                "sources": [{"id": s["id"], "server": s["server"], "state": s["state"], "state_label": s["state_label"],
+                "sources": [{"id": s["id"], "server": s["server"], "instance": s.get("instance"),
+                             "state": s["state"], "state_label": s["state_label"],
+                             "session_status": s["session_status"],
                              "offset": s["offset"].get("label"), "age_s": s["age_s"],
-                             "symbols": [{k: x.get(k) for k in ("symbol", "level", "note", "last_bar", "delay_now_s", "spread_now")}
+                             "symbols": [{k: x.get(k) for k in ("symbol", "level", "note", "session_status", "last_bar", "delay_now_s", "spread_now")}
                                          | {"today": {k: (x.get("today") or {}).get(k) for k in
                                                       ("bars", "live", "backfill", "gap_open", "spread_close_median")}}
                                          for x in s["symbols"]]} for s in bv["sources"]]}
@@ -884,8 +890,6 @@ def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: di
         nb = sum(st.get(s, 0) for s in ("impl_blocked", "review_mismatch", "engine_gap"))
         if nb:
             add("warn", f"{nb} 條生成任務停下來等你補充裁定", "#/gen", "實現受阻、抽查不符或引擎做不到")
-        if st.get("zero_trades"):
-            add("warn", f"{st['zero_trades']} 條生成任務零成交，需查原因", "#/gen")
         if gen["failed"]:
             add("warn", f"{gen['failed']} 條生成任務失敗或中斷", "#/gen", "可在詳情頁重跑那一步")
     for r in rows:

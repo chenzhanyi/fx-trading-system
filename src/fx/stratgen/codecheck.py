@@ -9,7 +9,7 @@ import io
 import re
 import tokenize
 
-from .sheet import parse_number
+from .sheet import param_default
 
 TAG_RE = re.compile(r"\[([A-Z]+\d+)\]")
 
@@ -164,7 +164,10 @@ def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], param
             E("C02", f"參數表有 {k}，DEFAULTS 沒有", dnode.lineno)
         for k in sorted(names & set(params)):
             v, (want, is_int) = defaults[k], params[k][:2]
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
+            if isinstance(want, bool):
+                if v is not want:
+                    E("C02", f"DEFAULTS[{k!r}] = {v!r}，參數表預設開關是 {want!r}", dnode.lineno)
+            elif isinstance(v, bool) or not isinstance(v, (int, float)):
                 E("C02", f"DEFAULTS[{k!r}] = {v!r} 不是數字", dnode.lineno)
             elif float(v) != float(want):
                 E("C02", f"DEFAULTS[{k!r}] = {v!r}，參數表預設值是 {want!r}", dnode.lineno)
@@ -180,7 +183,10 @@ def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], param
             E("C02", f"RANGES 有 {k}，參數表沒有", rnode.lineno)
         for k in sorted(set(ranges) & set(params)):
             v, want = ranges[k], tuple(params[k][2:])
-            if (not isinstance(v, tuple) or len(v) != 2
+            if isinstance(params[k][0], bool):
+                if not isinstance(v, tuple) or len(v) != 2 or any(a is not b for a, b in zip(v, want)):
+                    E("C02", f"RANGES[{k!r}] 應對應參數表的開關範圍 {want}", rnode.lineno)
+            elif (not isinstance(v, tuple) or len(v) != 2
                     or any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in v)):
                 E("C02", f"RANGES[{k!r}] 應寫成 (最小, 最大)", rnode.lineno)
             elif None not in want and (float(v[0]), float(v[1])) != (float(want[0]), float(want[1])):
@@ -265,7 +271,7 @@ def table_params(sheet_params) -> dict | None:
     from .sheet import param_range
     out = {}
     for p in sheet_params:
-        v = parse_number(p.default_raw)
+        v = param_default(p)
         if v is None:
             continue
         lo, hi = param_range(p) or (None, None)

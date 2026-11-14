@@ -32,6 +32,13 @@ def market_open(session: dict | None, now: float) -> bool:
     return bool(open_mask(pd.DatetimeIndex([pd.Timestamp(now, unit="s", tz="UTC")]), session)[0])
 
 
+def session_status(session: dict | None, now: float) -> str:
+    """Return the configured market schedule independently of EA connectivity."""
+    if not session:
+        return "unknown"
+    return "open" if market_open(session, now) else "closed"
+
+
 def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     p = Path(state_path)
@@ -57,26 +64,28 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
         age = None if seen is None else now - seen
         online = running and age is not None and age <= stale_after
         state = ("broker_down" if s.get("connected") is False else "online") if online else ("offline" if running else "stopped")
-        label = {"online": "已連上", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "斷線",
+        label = {"online": "EA 在線", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "EA 心跳逾時",
                  "stopped": "接收端未啟動（下面是上次的狀態）"}[state]
         skew = s.get("clock_skew_s")
         syms = []
         for name, ss in sorted((s.get("symbols") or {}).items()):
             last = _ts(ss.get("last_bar"))
             delay = None if last is None else now - (last + 60)
-            mopen = market_open((symbols.get(name) or {}).get("session"), now)
+            sess = session_status((symbols.get(name) or {}).get("session"), now)
+            mopen = sess != "closed"
             lvl = "idle"
             note = ""
-            if online:
-                if not mopen:
-                    lvl, note = "idle", "休市"
-                elif delay is not None and delay > max(300, max_delay):
+            if sess == "closed":
+                note = "休市"
+            elif online:
+                if delay is not None and delay > max(300, max_delay):
                     lvl, note = "warn", "沒有新 K 線"
                 else:
                     lvl = "ok"
             today = ss.get("today") or {}
             syms.append({**{k: v for k, v in ss.items() if k not in ("recent_spreads", "gaps", "asked_at", "source_empty")},
                          "symbol": name, "level": lvl, "note": note, "delay_now_s": delay, "market_open": mopen,
+                         "session_status": sess,
                          "today": today})
             if running and ss.get("digits_mismatch"):
                 add("info", f"{name} 的小數位數與設置不一致",
@@ -91,19 +100,32 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
             if running and online and today.get("gap_open"):
                 add("info", f"{name} 今天有 {today['gap_open']} 處缺口等 EA 補發",
                     f"共 {today.get('gap_open_minutes')} 分鐘")
+        source_session = ("open" if any(x["session_status"] == "open" for x in syms)
+                          else "closed" if syms and all(x["session_status"] == "closed" for x in syms)
+                          else "unknown")
         if running and state == "offline" and age is not None and age < 7 * 86400:
             ago = f"{int(age)} 秒" if age < 120 else (f"{int(age // 60)} 分鐘" if age < 7200 else f"{age / 3600:.1f} 小時")
-            add("warn", f"EA 斷線：{s.get('server') or sid}", f"最後一次聯繫在 {ago}前")
+            if source_session == "closed":
+                add("info", f"休市期間的 EA 心跳逾時：{s.get('server') or sid}",
+                    f"最後一次聯繫在 {ago}前")
+            else:
+                add("warn", f"EA 心跳逾時：{s.get('server') or sid}", f"最後一次聯繫在 {ago}前")
         elif running and state == "broker_down":
-            add("warn", f"MT4 沒連上券商：{s.get('server') or sid}", "EA 在線，但終端報告與券商斷開")
+            if source_session == "closed":
+                add("info", f"券商連線狀態：{s.get('server') or sid}",
+                    "目前所有已配置品種都在排定休市時段；EA 仍有聯繫，但 MT4 報告未連上券商")
+            else:
+                add("warn", f"MT4 沒連上券商：{s.get('server') or sid}", "EA 在線，但終端報告與券商斷開")
         if running and online and skew is not None and abs(skew) > skew_warn:
             add("info", f"EA 電腦時鐘與本機差 {int(skew)} 秒", "K 線時間按券商時差換算，不受影響；延遲數字會偏")
         off = s.get("offset") or {}
-        sources.append({"id": sid, "server": s.get("server"), "company": s.get("company"), "ea": s.get("ea"),
+        sources.append({"id": sid, "server": s.get("server"), "company": s.get("company"),
+                        "instance": s.get("instance"), "ea": s.get("ea"),
                         "state": state, "state_label": label, "online": online, "age_s": age,
                         "last_heartbeat": s.get("last_heartbeat"), "last_hello": s.get("last_hello"),
                         "first_seen": s.get("first_seen"), "connected": s.get("connected"),
                         "queue": s.get("queue"), "dropped": s.get("dropped"), "clock_skew_s": skew,
+                        "session_status": source_session,
                         "pc_tz_s": s.get("pc_tz_s"),
                         "offset": {"current": off.get("current"), "label": off.get("current_label"),
                                    "segments": off.get("segments") or [], "changes": off.get("changes") or [],
@@ -116,8 +138,10 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
         level = "off"
     elif not sources:
         level = "wait"
-    elif any(x["state"] != "online" for x in sources if x["age_s"] is not None and x["age_s"] < 7 * 86400):
+    elif any(x["session_status"] != "closed" and x["state"] != "online" for x in sources):
         level = "warn"
+    elif all(x["session_status"] == "closed" for x in sources):
+        level = "closed"
     else:
         level = "ok"
     order = {"fault": 0, "warn": 1, "info": 2}

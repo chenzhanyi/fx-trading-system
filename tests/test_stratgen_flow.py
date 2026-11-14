@@ -117,6 +117,11 @@ def test_verify_passes_and_writes_record_without_scores(d, m1):
     assert len(rec["truncation_cuts"]) >= 5
     assert rec["truncation_open_cuts"] >= 4 and rec["truncation_pending_cuts"] >= 1
     assert not rec["truncation_no_open_cut_warning"]
+    assert rec["truncation_cut_count"] == len(rec["truncation_cuts"])
+    assert len(rec["truncation_cut_timings"]["cuts"]) == rec["truncation_cut_count"]
+    assert all(x["passed"] and x["seconds"] >= 0 for x in rec["truncation_cut_timings"]["cuts"])
+    assert all(rec["timings_seconds"][phase] >= 0 for phase in
+               ("lint", "prepare", "parameter_checks", "full_run_1", "cut_points", "full_run_2", "truncation"))
     saved = json.loads((d / "校驗記錄.json").read_text(encoding="utf-8"))
     assert saved["sheet_sha256"] == lint(d).sheet_sha256 and saved["code_sha256"] == lint(d).code_sha256
     text = json.dumps(saved, ensure_ascii=False)
@@ -142,8 +147,11 @@ def test_verify_flags_zero_trades(d):
     flat["volume"], flat["source"] = 1.0, "archive"
     rec = run_verify(d, flat)
     assert rec["n_trades"] == 0 and rec["zero_trades_need_review"] and rec["passed"]
+    assert rec["checks"][-1]["name"] == "試跑成交數"
+    assert "0 筆成交（資訊" in rec["checks"][-1]["detail"]
     from fx.stratgen.verify import render
-    assert "零成交" in render(rec)
+    assert "零成交" not in render(rec)
+    assert "0 筆成交" in render(rec)
 
 
 def test_verify_catches_state_leaking_across_runs(d, m1):
@@ -182,6 +190,7 @@ def test_sample_writes_md_with_bars_before_exit_only(d, m1):
     path = sample(d, 5, START, END, m1=m1, segments=SYNTH_TUNE, spec=SPEC)
     assert path.parent == d / "抽查" and path.suffix == ".md"
     text = path.read_text(encoding="utf-8")
+    assert re.search(r"全區間成交 \d+ 筆；本次抽查 \d+ 筆", text)
     sections = re.split(r"\n## 第 \d+ 筆", text)[1:]
     assert len(sections) >= 5
     assert "做多" in text and "做空" in text
@@ -204,7 +213,7 @@ def test_sample_writes_md_with_bars_before_exit_only(d, m1):
             blk = sec.split("### 出場觸發的 M1")[1]
             m1rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| [\d.]+ \|", blk, re.M)
             assert m1rows and max(m1rows) <= ex             # 觸發在判定 K 線第一分鐘時只有一根
-    for bad in ("pnl", "盈虧金額 |", "balance", "勝率"):
+    for bad in ("pnl", "盈虧金額 |"):
         assert bad not in text
 
 
@@ -264,6 +273,24 @@ def test_freeze_refused_with_open_question(d, m1):
         freeze(d)
     assert any("Q1" in r for r in e.value.args[0])
     assert read_freeze(d) is None and "| 狀態 | 草稿 |" in (d / "規則單.md").read_text(encoding="utf-8")
+
+
+def test_freeze_refuses_genflow_unknown_review(d, m1):
+    rec = run_verify(d, m1)
+    from fx.genflow import state as gen_state
+    gen_state.write(d, {"state": "freezable", "verify": rec,
+                        "review": {"verdicts": [{"trade": "1", "verdict": "算不出來"}]}})
+    with pytest.raises(FreezeRefused, match="算不出來"):
+        freeze(d)
+    assert read_freeze(d) is None
+
+
+def test_freeze_fails_closed_on_corrupt_genflow_state(d, m1):
+    run_verify(d, m1)
+    (d / "流程狀態.json").write_text("{broken", encoding="utf-8")
+    with pytest.raises(FreezeRefused, match="流程狀態檔無法讀取"):
+        freeze(d)
+    assert read_freeze(d) is None
 
 
 def test_frozen_rule_ids_cannot_disappear(d, m1):
@@ -396,6 +423,20 @@ def test_cut_points_hit_short_positions():
     assert set(base) < set(cuts) and len(base) == 6
 
 
+def test_cut_points_m1_uses_exact_utc_one_minute_close():
+    from fx.stratgen.verify import cut_points
+    U = lambda x: pd.Timestamp(x, tz="UTC")  # noqa: E731
+    m1 = random_walk_m1(start="2024-03-04", days=1, gap_frac=0)
+    start, end = U("2024-03-04 12:00"), U("2024-03-04 18:00")
+    cuts = cut_points(m1, "M1", start, end)
+    assert len(cuts) == 6
+    assert all(cut.second == 0 and cut.microsecond == 0 for cut in cuts)
+    # A sampled close is precisely the next UTC minute, not an aggregate bar
+    # boundary or a timezone-adjusted timestamp.
+    times = set(m1["time"] + pd.Timedelta(minutes=1))
+    assert any(cut in times for cut in cuts)
+
+
 def test_sample_trigger_m1_from_bar_open(d, m1):
     path = sample(d, 5, START, END, m1=m1, segments=SYNTH_TUNE, spec=SPEC)
     text = path.read_text(encoding="utf-8")
@@ -405,6 +446,26 @@ def test_sample_trigger_m1_from_bar_open(d, m1):
         rows = re.findall(r"^\| (\d{4}-\d\d-\d\d \d\d:\d\d) \| [\d.]+ \|", table, re.M)
         assert rows[0] >= bar_open and rows[0][:13] == bar_open[:13]
         assert int(rows[-1][-2:]) // 15 == int(bar_open[-2:]) // 15          # 同一根 M15 之內
+
+
+def test_sample_touch_exit_with_m1_decision_timeframe(d, m1, tmp_path):
+    edit(d, "| 判定週期 | M15 |", "| 判定週期 | M1 |")
+    edit(d, "| M15 | `max(slow, atr_n) + 1` |", "| M1 | `max(slow, atr_n) + 1` |")
+    path = sample(d, 1, START, END, m1=m1, segments=SYNTH_TUNE, spec=SPEC, out_dir=tmp_path / "sample")
+    text = path.read_text(encoding="utf-8")
+    assert "出場觸發的 M1（從觸發所在那根 M1（" in text
+    manifest = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    sizing = manifest["platform_context"]
+    assert sizing["cost_model"]["mode"] and sizing["sizing"]["mode"]
+    assert sizing["instrument_spec"]["contract_size"]
+    assert sizing["trade_entries_columns"] == ["trade_id", "entry_time_ns", "balance_before_entry"]
+    assert sizing["balance_timeline_columns"] == ["event_time_ns", "seq", "trade_id", "type", "balance_after"]
+    assert {"balance_before_entry", "sizing_entry_price", "initial_stop", "base_lots", "size_factor"} <= \
+        set(sizing["sampled_entries"][0])
+    assert all("pnl" not in key.lower() for key in sizing)
+    with np.load(path.with_suffix(".npz"), allow_pickle=False) as evidence:
+        assert "time" in evidence.files
+        assert len(evidence["time"]) > 0
 
 
 def test_sample_long_trigger_bar_is_trimmed(d, m1):

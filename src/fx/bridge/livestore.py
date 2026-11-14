@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import re
+import hashlib
 from pathlib import Path
 
 import pandas as pd
@@ -36,10 +37,16 @@ SYMBOL_RE = re.compile(r"[A-Z0-9]{3,12}")
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def source_id(server_name: str) -> str:
-    """券商服務器名 → 來源標識（目錄名）：小寫、非字母數字換成連字號、最多 48 字。"""
+def source_id(server_name: str, instance: str | None = None) -> str:
+    """券商服務器名及可選發送端實例 → 來源目錄；無實例時保持舊標識。"""
     s = re.sub(r"[^a-z0-9]+", "-", (server_name or "").lower()).strip("-")[:48].strip("-")
-    return s or "unknown"
+    s = s or "unknown"
+    if not isinstance(instance, str) or not instance:
+        return s
+    # Keep instance namespaces distinct even when server slugs are long or truncate.
+    identity = (server_name or "") + "\0" + instance
+    digest = hashlib.sha256(identity.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
+    return f"{s[:33].rstrip('-') or 'unknown'}-i-{digest}"
 
 
 def _utc(x):
@@ -157,34 +164,35 @@ class LiveStore:
         return normalize(pd.read_parquet(f)) if f.exists() else normalize(pd.DataFrame(columns=LIVE_COLS))
 
     def read(self, source: str, symbol: str, start=None, end=None) -> pd.DataFrame:
-        """[start, end) 的實時 M1（UTC），年文件 + 分片合併去重。只讀最近幾天時不碰年文件。"""
+        """[start, end) 的實時 M1（UTC），按查詢時間篩選年文件和分片後合併去重。"""
         d = self.sym_dir(source, symbol)
         start, end = _utc(start), _utc(end)
         parts = []
-        days = self._day_files(d)
-        oldest_shard = min(days) if days else None
-        need_years = start is None or oldest_shard is None or start.strftime("%Y-%m-%d") < oldest_shard
-        if need_years and (d / "m1").is_dir():
-            for f in sorted((d / "m1").glob("[0-9][0-9][0-9][0-9].parquet")):
-                y = int(f.stem)
-                if (start is not None and y < start.year) or (end is not None and y > end.year):
-                    continue
-                parts.append(pd.read_parquet(f))
-        for day, f in sorted(days.items()):
+        filters = []
+        if start is not None:
+            filters.append(("time", ">=", start))
+        if end is not None:
+            filters.append(("time", "<", end))
+        for day, f in sorted(self._day_files(d).items()):
             if start is not None and day < start.strftime("%Y-%m-%d"):
                 continue
             if end is not None and day > end.strftime("%Y-%m-%d"):
                 continue
-            parts.append(pd.read_parquet(f))
-        parts = [p for p in parts if len(p)]
+            try:
+                parts.append(pd.read_parquet(f, filters=filters or None))
+            except FileNotFoundError:
+                # 歸檔先更新年文件，再刪分片。
+                continue
+        archives = []
+        for f in sorted((d / "m1").glob("[0-9][0-9][0-9][0-9].parquet")):
+            y = int(f.stem)
+            if (start is not None and y < start.year) or (end is not None and y > end.year):
+                continue
+            archives.append(pd.read_parquet(f, filters=filters or None))
+        parts = [p for p in archives + parts if len(p)]
         if not parts:
             return empty_frame()
-        df = dedup(normalize(pd.concat(parts, ignore_index=True)))
-        if start is not None:
-            df = df[df["time"] >= start]
-        if end is not None:
-            df = df[df["time"] < end]
-        return df.reset_index(drop=True)
+        return dedup(normalize(pd.concat(parts, ignore_index=True)))
 
     # ── 寫 ───────────────────────────────────────────
     def write(self, source: str, symbol: str, rows: pd.DataFrame) -> dict:

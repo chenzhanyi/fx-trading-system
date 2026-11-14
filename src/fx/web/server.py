@@ -58,12 +58,23 @@ class Server(ThreadingHTTPServer):
         self.jobs = jobs
         self.gen = gen
         self.console = console
+        self.inbox = None
+        from ..shadow.workstations import Workstations
+        self.shadow_workers = Workstations()
+        from .optimize_manager import Optimizer
+        self.optimizer = Optimizer(jobs)
         # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
         # （防跨站請求觸發本機代理運行或耗時計算）
         self.token = token or secrets.token_urlsafe(32)
         super().__init__((HOST, port), Handler)
         if console is not None:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
+
+    def server_close(self):
+        self.optimizer.close()
+        if self.inbox is not None:
+            self.inbox.shutdown()
+        super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -208,24 +219,33 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "沒有這個接口")
 
     def _gen(self, method: str, path: str):
-        from ..genflow.flow import FlowError
+        from ..genflow.flow import COPY_MAX, FlowError
         gen = self.server.gen
         if gen is None:
             raise ApiError(404, "策略生成沒有啟用")
         try:
+            repair = re.fullmatch(r"/api/gen/" + GEN_CODE_RE + r"/repair", path)
             if method == "GET":
                 if path == "/api/gen":
                     return 200, gen.list()
+                if repair:
+                    return 200, gen.repair_source(repair.group(1))
                 m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE, path)
                 if m:
                     return 200, gen.detail(m.group(1))
                 raise ApiError(404, "沒有這個接口")
             self._check_token()
             cfg = gen.cfg
-            limit = int(cfg.upload_max_kb) * 1024 * int(cfg.upload_max_files) * 2 + 65_536 if path == "/api/gen/import" else 262_144
+            limit = 262_144
+            if path == "/api/gen/import":
+                limit = int(cfg.upload_max_kb) * 1024 * int(cfg.upload_max_files) * 2 + 65_536
+            elif repair:
+                limit = 6 * COPY_MAX + 4096
             body = self._read_json(limit)
             if not isinstance(body, dict):
                 raise ApiError(400, "請求格式不對")
+            if repair:
+                return 200, gen.save_repair(repair.group(1), body)
             if path == "/api/gen/import":
                 return 200, gen.import_items(body.get("items"), bool(body.get("auto_freeze")))
             if path == "/api/gen/start":
@@ -234,6 +254,10 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, gen.cancel(body.get("codes"))
             if path == "/api/gen/resume":
                 return 200, gen.resume_queue()
+            if path == "/api/gen/provider":
+                return 200, gen.select_provider(body.get("provider"))
+            if path == "/api/gen/agents":
+                return 200, gen.select_agents(body.get("roles"))
             m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE + r"/(ruling|freeze|rerun)", path)
             if m:
                 code, act = m.group(1), m.group(2)
@@ -249,10 +273,110 @@ class Handler(BaseHTTPRequestHandler):
         except FlowError as e:
             raise ApiError(e.status, e.message) from None
 
+    def _inbox(self, method: str, path: str, q: dict):
+        from ..inbox.plan import PlanError
+
+        inbox = self.server.inbox
+        if inbox is None:
+            raise ApiError(404, "收件庫沒有啟用")
+        try:
+            if method == "GET":
+                if path == "/api/inbox":
+                    return 200, inbox.list()
+                if path == "/api/inbox/idea":
+                    return 200, inbox.detail(q.get("key"))
+                if path == "/api/inbox/plan":
+                    return 200, inbox.plan.status()
+            else:
+                self._check_token()
+                body = self._read_json(65_536)
+                if not isinstance(body, dict):
+                    raise ApiError(400, "請求格式不對")
+                if path == "/api/inbox/scan":
+                    return 200, inbox.rescan()
+                if path == "/api/inbox/mark":
+                    return 200, inbox.mark(body.get("keys"), body.get("mark"))
+                if path == "/api/inbox/plan":
+                    return 200, inbox.create(body.get("keys"), body.get("settings"))
+                actions = {"/api/inbox/plan/pause": inbox.plan.pause, "/api/inbox/plan/resume": inbox.plan.resume,
+                           "/api/inbox/plan/cancel": inbox.plan.cancel}
+                if action := actions.get(path):
+                    return 200, action()
+            raise ApiError(404, "沒有這個收件庫接口")
+        except PlanError as e:
+            raise ApiError(e.status, e.message) from None
+
     def _api(self, method: str, path: str, q: dict):
         app, jobs = self.server.app, self.server.jobs
+        opt = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"(?:/([0-9a-f]{12}))?", path)
+        if opt:
+            code, batch_id = opt.groups()
+            if method == "GET":
+                if batch_id:
+                    return 200, self.server.optimizer.get(code, batch_id)
+                from ..data.config import settings
+                from ..shadow.hosts import load_hosts
+                workers = self.server.shadow_workers.list(load_hosts(settings()))
+                return 200, self.server.optimizer.describe(code, workers)
+            if method == "POST" and batch_id is None:
+                self._check_token()
+                return 202, self.server.optimizer.submit(code, self._read_json(65536))
+            if method == "POST" and batch_id:
+                self._check_token()
+                self._read_json(1024)
+                return 202, self.server.optimizer.retry_memory(code, batch_id)
+            raise ApiError(405, "不支持的請求")
+        if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy"):
+            from ..data.config import settings
+            from ..shadow.assignments import assign, read_assignments
+            from ..shadow.hosts import load_hosts
+            from ..shadow.runner import journal_root
+
+            cfg = settings()
+            root, hosts = journal_root(cfg), load_hosts(cfg)
+            if path.endswith("/workers") and method == "GET":
+                runtime, wheels = self.server.shadow_workers.package(cfg)
+                return 200, {"workers": self.server.shadow_workers.list(hosts), "assignments": read_assignments(root),
+                             "deploy_supported": runtime.is_file() and wheels.is_dir()}
+            if path.endswith("/deploy") and method == "POST":
+                self._check_token()
+                body = self._read_json(4096)
+                worker = body.get("worker") if isinstance(body, dict) else None
+                if not isinstance(worker, str) or worker not in hosts:
+                    raise ApiError(400, "找不到工作站")
+                try:
+                    self.server.shadow_workers.install(hosts[worker], cfg)
+                except ValueError as e:
+                    raise ApiError(409, str(e)) from None
+                return 202, {"ok": True}
+            if path.endswith("/assign") and method == "POST":
+                self._check_token()
+                body = self._read_json(4096)
+                if not isinstance(body, dict) or set(body) != {"pipeline", "worker"}:
+                    raise ApiError(400, "請提供管道和工作站")
+                try:
+                    return 200, assign(root, hosts, body["pipeline"], body["worker"])
+                except ValueError as e:
+                    raise ApiError(400, str(e)) from None
+            raise ApiError(405, "不支持的請求")
+        if method == "GET" and (path == "/api/shadow" or path.startswith("/api/shadow/")):
+            from ..shadow.runner import journal_for, journal_root, journals
+
+            root = journal_root()
+            if path == "/api/shadow":
+                rows = [{"config": cfg, "status": state} for cfg, state in (j.info() for j in journals(root))]
+                return 200, rows
+            try:
+                journal = journal_for(root, path.removeprefix("/api/shadow/"))
+            except ValueError as e:
+                raise ApiError(400, str(e)) from None
+            if not journal.path.is_file():
+                raise ApiError(404, "找不到影子管道")
+            return 200, journal.read_snapshot()
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)
+        if path == "/api/inbox" or path.startswith("/api/inbox/"):
+            return self._inbox(method, path, q)
         if path in CONSOLE_PATHS or path.startswith("/api/strategies/"):
             return self._console(method, path, q)
         if method == "GET":
@@ -315,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, env=None, strategies_dir=None, gen=None,
-                token: str | None = None, console_opts: dict | None = None) -> Server:
+                token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -333,11 +457,19 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
         gen = Flow(app.strategies_dir, symbols=app.symbols, data_dir=app.data_dir, reserved=set(BUILTIN))
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
-    return Server(port, app, jobs, gen=gen, token=token, console=console)
+    server = Server(port, app, jobs, gen=gen, token=token, console=console)
+    if inbox_opts is not None:
+        from ..inbox.service import Inbox
+        server.inbox = Inbox(gen, **inbox_opts)
+    server.optimizer.start()
+    return server
 
 
 def serve(port: int = DEFAULT_PORT) -> None:
-    srv = make_server(port)
+    from ..data.config import ROOT
+
+    srv = make_server(port, inbox_opts={"directory": ROOT / "收件",
+                                      "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
         raise KeyboardInterrupt
@@ -349,7 +481,15 @@ def serve(port: int = DEFAULT_PORT) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        srv.jobs.shutdown()
-        if srv.gen is not None:
-            srv.gen.shutdown()
-        srv.server_close()
+        try:
+            srv.server_close()
+        finally:
+            try:
+                srv.optimizer.close()
+            finally:
+                try:
+                    srv.jobs.shutdown()
+                finally:
+                    if srv.gen is not None:
+                        # 留時間給 CLI 的取消監控停止子程序並寫入中斷狀態。
+                        srv.gen.shutdown(timeout=8)

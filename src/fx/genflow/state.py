@@ -10,6 +10,7 @@ import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 STATE_NAME = "流程狀態.json"
 SOURCE_DIR = "來源"
@@ -17,16 +18,20 @@ ORIGINAL_NAME = "01-原始說明.md"
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
 
-STEPS = {"sheet": "寫規則單", "ruling": "併入裁定", "impl": "寫實現", "review": "抽查", "freeze": "凍結"}
+STEPS = {"sheet": "寫規則單", "ruling": "併入裁定", "impl": "寫實現", "verify": "重新校驗", "review": "抽查", "freeze": "凍結"}
 RUNNING_LABEL = {"sheet": "寫規則單中", "ruling": "併入裁定中", "impl": "寫實現中", "review": "抽查中", "freeze": "凍結中"}
 STATE_LABEL = {
     "imported": "已導入", "queued": "排隊中", "running": "運行中",
     "sheet_failed": "規則單未通過", "awaiting_ruling": "等裁定", "engine_gap": "引擎做不到",
-    "impl_blocked": "實現受阻", "impl_failed": "實現未通過", "zero_trades": "零成交，需查原因",
+    "impl_blocked": "實現受阻", "impl_failed": "實現未通過", "zero_trades": "待優化",
     "review_mismatch": "抽查不符", "review_failed": "抽查沒有結論",
     "freezable": "可凍結", "frozen": "已凍結",
     "interrupted": "中斷", "cancelled": "已取消", "quota": "額度用盡，可稍後重試", "error": "出錯",
+    "skipped": "跳過（引擎做不到）",
 }
+# 未決問題怎麼處理：manual 等用戶逐題裁定（原有行為）；ai 用戶已批量授權 AI 補完（收件庫導入的默認）
+RULING_MODES = {"manual": "等我裁定", "ai": "AI 補完"}
+ROLES = ("sheet", "impl", "review")
 ACTIVE = {"queued", "running"}
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
@@ -49,6 +54,41 @@ def read(code_dir: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return d if isinstance(d, dict) else None
+
+
+def review_freeze_issue(st: dict | None) -> str | None:
+    """Return why a genflow-managed task lacks review approval for freezing.
+
+    Hand-authored strategies have no flow state and remain governed by stratgen's
+    lint/verify gates. A generated task must have a complete, affirmative review;
+    a verified zero-trade interval is the intentional no-sample exception.
+    """
+    if not isinstance(st, dict):
+        return None
+    state = st.get("state")
+    if state in ("review_failed", "review_mismatch"):
+        return "抽查尚未通過，不能凍結"
+    review = st.get("review")
+    if not isinstance(review, dict):
+        return "生成流程尚無抽查結論，不能凍結"
+    verify = st.get("verify")
+    if verify is not None and not isinstance(verify, dict):
+        return "流程校驗記錄格式無效，不能確認凍結資格"
+    verify = verify or {}
+    n = verify.get("n_trades")
+    if verify.get("passed") is True and isinstance(n, (int, float)) and not isinstance(n, bool) and n == 0:
+        if review.get("skipped") is True:
+            return None
+        return "零成交流程抽查狀態無效，不能凍結"
+    verdicts = review.get("verdicts")
+    if isinstance(verdicts, list) and verdicts and all(
+            isinstance(v, dict) and v.get("verdict") == "符合" for v in verdicts):
+        return None
+    if isinstance(verdicts, list) and any(isinstance(v, dict) and v.get("verdict") == "不符合" for v in verdicts):
+        return "抽查有成交不符合規則單，不能凍結"
+    if isinstance(verdicts, list) and any(isinstance(v, dict) and v.get("verdict") == "算不出來" for v in verdicts):
+        return "抽查有成交算不出來，不能凍結"
+    return "抽查結論缺少有效且完整的符合判定，不能凍結"
 
 
 def write(code_dir: Path, st: dict) -> None:
@@ -120,7 +160,8 @@ def title_from_text(text: str, fallback: str) -> str:
 
 
 def create(root: Path, *, code: str, text: str, symbol: str, tf_hint: str | None, auto_freeze: bool,
-           filename: str | None, reserved: set[str] = frozenset()) -> Path:
+           filename: str | None, reserved: set[str] = frozenset(), ruling_mode: str = "manual",
+           models: dict | None = None, auto_retry: bool = False, origin: dict | None = None) -> Path:
     """建 strategies/<代號>/來源/01-原始說明.md 與流程狀態文件。重名拒絕。"""
     if not CODE_RE.fullmatch(code or ""):
         raise ImportError_(f"代號「{code}」不合法：只能用小寫英文、數字、底線，英文開頭，最多 48 個字符")
@@ -130,13 +171,26 @@ def create(root: Path, *, code: str, text: str, symbol: str, tf_hint: str | None
     d = root / code
     if d.exists():
         raise ImportError_(f"代號「{code}」已經有了，請換一個")
-    (d / SOURCE_DIR).mkdir(parents=True)
-    (d / SOURCE_DIR / ORIGINAL_NAME).write_text(text, encoding="utf-8")
     st = {"code": code, "title": title_from_text(text, code), "symbol": symbol, "tf_hint": tf_hint or None,
           "auto_freeze": bool(auto_freeze), "source_file": filename or "（粘貼的文本）",
           "created": now_iso(), "state": "imported", "state_note": "", "last_step": None,
-          "steps": [], "lint": None, "verify": None, "blocked_issues": [], "review": None}
-    write(d, st)
+          "steps": [], "lint": None, "verify": None, "blocked_issues": [], "review": None,
+          "ruling_mode": ruling_mode if ruling_mode in RULING_MODES else "manual", "models": models or {},
+          "auto_retry": bool(auto_retry), "auto_retries": 0, "ai_fill_rounds": 0}
+    if origin:
+        st["origin"] = origin
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".import-", dir=root) as staging:
+        pending = Path(staging) / code
+        (pending / SOURCE_DIR).mkdir(parents=True)
+        (pending / SOURCE_DIR / ORIGINAL_NAME).write_text(text, encoding="utf-8")
+        write(pending, st)
+        try:
+            pending.rename(d)
+        except OSError:
+            if d.exists() or d.is_symlink():
+                raise ImportError_(f"代號「{code}」已經有了，請換一個") from None
+            raise
     return d
 
 

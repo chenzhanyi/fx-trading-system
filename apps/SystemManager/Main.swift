@@ -1,0 +1,262 @@
+import AppKit
+import Foundation
+
+struct Service: Decodable, Equatable {
+    var id: String; var name: String; var state: String; var detail: String?; var pid: Int?
+}
+struct Dependency: Decodable, Equatable { var id: String; var name: String; var state: String; var detail: String? }
+struct Busy: Decodable, Equatable { var state: String?; var action: String? }
+struct Snapshot: Decodable, Equatable {
+    var ok: Bool; var message: String?; var overall: String?; var services: [Service] = []; var busy: Busy?; var dependencies: [Dependency] = []
+}
+private final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
+    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office"]
+    private var statusItem: NSStatusItem!
+    private var snapshot: Snapshot?
+    private var operation: String?
+    private var pollInFlight = false
+    private var lastMenuKey = ""
+    private var timer: Timer?
+    private var menu = NSMenu()
+    private var menuIsOpen = false
+    private var statusError: String?
+    private var managerWindow: NSWindow?
+    private var managerStack: NSStackView?
+    private var managerScroll: NSScrollView?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        statusItem.button?.target = self; statusItem.button?.action = #selector(showMenu)
+        menu.delegate = self
+        updateStatusItem(title: "FX · 檢查中", overall: "checking")
+        NSLog("FXManager: building management window")
+        createManagerWindow()
+        NSLog("FXManager: management window built; presenting")
+        showManagerWindow()
+        NSLog("FXManager: management window presented")
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
+    }
+    @objc private func showMenu() { rebuildMenu(force: true); statusItem.menu = menu; statusItem.button?.performClick(nil); statusItem.menu = nil }
+    func menuWillOpen(_ menu: NSMenu) { menuIsOpen = true; rebuildMenu(force: true) }
+    func menuDidClose(_ menu: NSMenu) { menuIsOpen = false; rebuildMenu(force: true) }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showManagerWindow(); return true }
+    private func refresh() {
+        guard !pollInFlight, !root.isEmpty else { return }; pollInFlight = true
+        runCLI(["status"], timeout: 12) { [weak self] result in
+            guard let self else { return }; self.pollInFlight = false
+            switch result {
+            case .success(let output):
+                if let decoded = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.snapshot = decoded; self.statusError = decoded.ok ? nil : (decoded.message ?? "管理器回報異常"); self.rebuildMenu(force: false) }
+                else { self.statusError = "狀態回應無法辨識"; self.rebuildMenu(force: false) }
+            case .failure(let error): self.statusError = error.localizedDescription; self.rebuildMenu(force: false)
+            }
+        }
+    }
+    private func runCLI(_ args: [String], timeout: TimeInterval, completion: @escaping (Result<CLIOutput, Error>) -> Void) {
+        SystemManagerCLI.run(root: root, args: args, timeout: timeout) { result in
+            switch result {
+            case .success(let output) where output.timedOut:
+                completion(.failure(NSError(domain: "FXManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "操作逾時；無法確認服務是否已停止。請刷新狀態。"])))
+            default: completion(result)
+            }
+        }
+    }
+    private func act(_ action: String, service: String? = nil) {
+        guard operation == nil else { return }
+        operation = service.map { "\(localizedAction(action))：\($0)" } ?? localizedAction(action); rebuildMenu(force: true)
+        var args = [action]; if let service { args.append(service) } else if ["start", "stop", "restart"].contains(action) { args.append("all") }
+        let timeout: TimeInterval = service == nil && (action == "restart" || action == "stop") ? 500 : (service != nil && (action == "restart" || action == "stop") ? 120 : 150)
+        runCLI(args, timeout: timeout) { [weak self] result in
+            guard let self else { return }; self.operation = nil
+            switch result {
+            case .success(let output):
+                if let res = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.snapshot = res; self.statusError = res.ok ? nil : (res.message ?? "管理器回報失敗"); if !res.ok { self.alert("操作未完成", res.message ?? "管理器回報失敗") } else if let message = res.message { self.alert("操作完成", message) } }
+                else { let stderr = String(data: output.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines); self.alert("操作未完成", stderr?.nonEmpty ?? "管理器回傳無法辨識的結果。") }
+            case .failure(let error): self.alert("操作失敗", error.localizedDescription)
+            }
+            self.rebuildMenu(force: true); self.refresh()
+        }
+    }
+    private func alert(_ title: String, _ text: String) {
+        let a = NSAlert(); a.messageText = title; a.informativeText = text; a.alertStyle = .warning; a.addButton(withTitle: "好"); a.runModal()
+    }
+    private func confirm(_ title: String) -> Bool {
+        let a = NSAlert(); a.messageText = title
+        a.informativeText = "這會中斷正在執行的回測或生成工作；已完成的結果會保留。Windows MT4 與其他服務不受影響。"
+        a.alertStyle = .warning; a.addButton(withTitle: "繼續"); a.addButton(withTitle: "取消"); return a.runModal() == .alertFirstButtonReturn
+    }
+    private func rebuildMenu(force: Bool) {
+        let s = snapshot; let key = "\(s?.overall ?? "未知")|\(s?.message ?? "")|\(statusError ?? "")|\(s?.services.map { $0.id + $0.state + ($0.detail ?? "") }.joined() ?? "")|\(s?.dependencies.map { $0.id + $0.state + ($0.detail ?? "") }.joined() ?? "")|\(operation ?? "")"
+        if !force && key == lastMenuKey { return }; lastMenuKey = key
+        let overall = s?.overall ?? "unknown"
+        updateStatusItem(title: statusError.map { _ in "FX · 異常" } ?? "FX · \(short(overall))", overall: statusError == nil ? overall : "error")
+        updateManagerWindow()
+        guard !menuIsOpen else { return }
+        menu.removeAllItems()
+        let summary = NSMenuItem(title: operation.map { "執行中：\($0)" } ?? (statusError.map { "狀態錯誤：\($0)" } ?? "總狀態：\(label(overall))"), action: nil, keyEquivalent: ""); menu.addItem(summary)
+        for service in (s?.services ?? []) {
+            let sub = NSMenu(); let parent = NSMenuItem(title: "\(service.name)　\(label(service.state))", action: nil, keyEquivalent: "")
+            let info = NSMenuItem(title: [service.pid.map { "PID \($0)" }, service.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: ""); info.isEnabled = false; sub.addItem(info); sub.addItem(.separator())
+            for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = operation == nil; sub.addItem(item) }
+            parent.submenu = sub; menu.addItem(parent)
+        }
+        if let busy = s?.busy, busy.state == "running" { menu.addItem(.separator()); menu.addItem(NSMenuItem(title: "忙碌提示：正在執行 \(busy.action ?? "操作")", action: nil, keyEquivalent: "")) }
+        if let dependencies = s?.dependencies, !dependencies.isEmpty {
+            let depMenu = NSMenu(); let depParent = NSMenuItem(title: "依賴狀態", action: nil, keyEquivalent: "")
+            for dep in dependencies {
+                let detailMenu = NSMenu(); let detail = NSMenuItem(title: dep.detail ?? "無補充資訊", action: nil, keyEquivalent: ""); detail.isEnabled = false; detailMenu.addItem(detail)
+                let item = NSMenuItem(title: "\(dep.name)：\(label(dep.state))", action: nil, keyEquivalent: ""); item.submenu = detailMenu; depMenu.addItem(item)
+            }
+            depParent.submenu = depMenu; menu.addItem(depParent)
+        }
+        menu.addItem(.separator())
+        add("啟動整套", #selector(startAll)); add("重啟整套…", #selector(restartAll)); add("停止整套…", #selector(stopAll))
+        menu.addItem(.separator()); add("管理視窗…", #selector(showManagerWindow)); add("打開管理面板", #selector(openPanel)); add("開啟日誌資料夾", #selector(openLogs)); add("打開 UU 遠程", #selector(openUU)); add("刷新狀態", #selector(refreshNow)); menu.addItem(.separator())
+        add("退出管理工具（不停止後台服務）", #selector(quit))
+    }
+    private func add(_ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; item.isEnabled = operation == nil; menu.addItem(item) }
+    @objc private func serviceAction(_ sender: NSMenuItem) { guard let o = sender.representedObject as? [String:String], let action = o["action"], let id = o["id"] else { return }; if action == "stop" || action == "restart" { guard confirm(action == "stop" ? "停止服務？" : "重啟服務？") else { return } }; act(action, service: id) }
+    @objc private func windowServiceAction(_ sender: NSButton) {
+        let parts = (sender.identifier?.rawValue ?? "").split(separator: "|", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return }; let action = parts[0], id = parts[1]
+        if action == "stop" || action == "restart" { guard confirm(action == "stop" ? "停止服務？" : "重啟服務？") else { return } }
+        act(action, service: id)
+    }
+    @objc private func startAll() { act("start") }
+    @objc private func stopAll() { if confirm("停止整套服務？") { act("stop") } }
+    @objc private func restartAll() { if confirm("重啟整套服務？") { act("restart") } }
+    @objc private func refreshNow() { refresh() }
+    @objc private func openPanel() { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8801")!) }
+    @objc private func showManagerWindow() {
+        guard let window = managerWindow else { return }
+        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        if let scroll = managerScroll, scroll.contentView.bounds.origin.y != 0 {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 0)); scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    @objc private func openLogs() { NSWorkspace.shared.open(URL(fileURLWithPath: root + "/.cache/service-manager/logs", isDirectory: true)) }
+    @objc private func openUU() { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/UURemote.app")); alert("UU 遠程入口", "UU 僅作遠程操作入口。Windows MT4 的映射或連線請依 UU 端設定管理。") }
+    @objc private func quit() { NSApp.terminate(nil) }
+    private func createManagerWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "外匯系統管理"; window.minSize = NSSize(width: 560, height: 500); window.center()
+        let scroll = NSScrollView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
+        scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.autoresizingMask = [.width, .height]
+        let document = FlippedView(); document.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.distribution = .fill; stack.spacing = 12; stack.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(stack)
+        // Attach the document to the scroll view before constraining their width anchors.
+        scroll.documentView = document
+        window.contentView = scroll
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 18), stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -18),
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+        ])
+        managerWindow = window; managerStack = stack; managerScroll = scroll
+        updateManagerWindow()
+    }
+    private func updateManagerWindow() {
+        guard let stack = managerStack else { return }
+        let oldY = managerScroll?.contentView.bounds.origin.y ?? 0
+        stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let headline = NSTextField(labelWithString: statusError.map { "狀態異常：\($0)" } ?? "整體狀態：\(label(snapshot?.overall ?? "unknown"))")
+        headline.font = .systemFont(ofSize: 18, weight: .bold); headline.textColor = tint(statusError == nil ? (snapshot?.overall ?? "unknown") : "error"); headline.alignment = .left; stack.addArrangedSubview(headline)
+        if let operation { let progress = NSTextField(labelWithString: "正在執行：\(operation)"); progress.textColor = .systemBlue; stack.addArrangedSubview(progress) }
+        if let busy = snapshot?.busy, busy.state == "running" {
+            let busyLabel = NSTextField(labelWithString: "忙碌提示：\(busy.action.map(localizedAction) ?? "操作中")")
+            busyLabel.textColor = .secondaryLabelColor; stack.addArrangedSubview(busyLabel)
+        }
+        for service in snapshot?.services ?? [] {
+            let row = NSStackView(); row.orientation = .horizontal; row.alignment = .centerY; row.distribution = .fill; row.spacing = 10
+            let title = NSTextField(labelWithString: service.name)
+            title.font = .systemFont(ofSize: 13, weight: .medium); title.lineBreakMode = .byTruncatingTail; title.alignment = .left
+            row.addArrangedSubview(title); title.setContentHuggingPriority(.defaultLow, for: .horizontal); title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let stateLabel = NSTextField(labelWithString: label(service.state)); stateLabel.font = .systemFont(ofSize: 12, weight: .semibold); stateLabel.textColor = tint(service.state); stateLabel.alignment = .left; row.addArrangedSubview(stateLabel)
+            let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(spacer)
+            for (caption, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] {
+                let button = NSButton(title: caption, target: self, action: #selector(windowServiceAction(_:)))
+                button.bezelStyle = .rounded; button.isEnabled = operation == nil; button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(service.id)")
+                row.addArrangedSubview(button)
+            }
+            row.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            let detail = [service.pid.map { "PID \($0)" }, service.detail].compactMap { $0 }.joined(separator: " · ")
+            if !detail.isEmpty {
+                let detailLabel = NSTextField(labelWithString: detail); detailLabel.font = .systemFont(ofSize: 11); detailLabel.textColor = .secondaryLabelColor; detailLabel.alignment = .left
+                stack.addArrangedSubview(detailLabel); detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+        if let deps = snapshot?.dependencies, !deps.isEmpty {
+            let depHeader = NSTextField(labelWithString: "依賴狀態"); depHeader.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(depHeader)
+            for dep in deps {
+                let line = NSTextField(labelWithString: "\(dep.name)：\(label(dep.state)) · \(dep.detail ?? "")")
+                line.font = .systemFont(ofSize: 12); line.textColor = tint(dep.state); line.lineBreakMode = .byTruncatingTail; line.alignment = .left
+                stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+        let divider = NSBox(); divider.boxType = .separator; stack.addArrangedSubview(divider)
+        let all = NSStackView(); all.orientation = .horizontal; all.alignment = .centerY; all.spacing = 8
+        for (caption, selector) in [("啟動整套", #selector(startAll)), ("重啟整套…", #selector(restartAll)), ("停止整套…", #selector(stopAll))] {
+            let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded; b.isEnabled = operation == nil; all.addArrangedSubview(b)
+        }
+        stack.addArrangedSubview(all)
+        let links = NSStackView(); links.orientation = .horizontal; links.alignment = .centerY; links.spacing = 8
+        for (caption, selector) in [("打開管理面板", #selector(openPanel)), ("開啟日誌資料夾", #selector(openLogs)), ("刷新狀態", #selector(refreshNow))] {
+            let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded; links.addArrangedSubview(b)
+        }
+        stack.addArrangedSubview(links)
+        if let scroll = managerScroll {
+            stack.layoutSubtreeIfNeeded(); scroll.layoutSubtreeIfNeeded()
+            let maxY = max(0, documentHeight(scroll) - scroll.contentView.bounds.height)
+            let y = min(max(0, oldY), maxY)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    private func documentHeight(_ scroll: NSScrollView) -> CGFloat { scroll.documentView?.frame.height ?? 0 }
+#if UI_LAYOUT_TEST
+    func runLayoutHarness() {
+        createManagerWindow()
+        let firstServices = [
+            Service(id: "console", name: "分析控制台", state: "ready", detail: "HTTP 就緒", pid: 101),
+            Service(id: "bridge", name: "MT4 橋接接收端", state: "running", detail: "端口就緒", pid: 102),
+            Service(id: "shadow", name: "影子賬本", state: "stopped", detail: "未運行", pid: nil),
+            Service(id: "relay-demo", name: "Demo SSH 行情轉接", state: "ready", detail: "連線正常", pid: 104),
+            Service(id: "relay-office", name: "Office SSH 轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
+        ]
+        snapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
+                            dependencies: [Dependency(id: "remote-cancel-uncertain", name: "遠端取消確認", state: "uncertain", detail: "測試說明")])
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        snapshot = Snapshot(ok: true, message: "layout refresh fixture", overall: "ready", services: firstServices.map { Service(id: $0.id, name: $0.name, state: "ready", detail: "refresh detail", pid: $0.pid) }, busy: Busy(state: "running", action: "restart"), dependencies: [])
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+    }
+#endif
+    private func localizedAction(_ s: String) -> String { ["start":"啟動", "stop":"停止", "restart":"重啟"].first { $0.key == s }?.value ?? s }
+    private func label(_ s: String) -> String { ["ready":"正常", "degraded":"部分異常", "running":"運行中（遠端待確認）", "uncertain":"待確認", "stopped":"已停止", "healthy":"正常", "unmanaged":"未託管", "error":"異常", "starting":"啟動中", "stopping":"停止中", "busy":"忙碌", "unknown":"未知", "available":"可用", "unavailable":"不可用", "idle":"閒置"].first { $0.key == s.lowercased() }?.value ?? s }
+    private func short(_ s: String) -> String { ["ready":"正常", "degraded":"異常", "running":"運行", "healthy":"正常", "stopped":"停止", "error":"異常", "unknown":"未知", "checking":"檢查中"].first { $0.key == s.lowercased() }?.value ?? "未知" }
+    private func icon(_ s: String) -> String { ["ready":"checkmark.circle.fill", "degraded":"exclamationmark.circle.fill", "error":"exclamationmark.circle.fill", "stopped":"circle.dashed", "running":"arrow.triangle.2.circlepath.circle.fill", "unknown":"questionmark.circle", "checking":"arrow.triangle.2.circlepath"].first { $0.key == s.lowercased() }?.value ?? "questionmark.circle" }
+    private func tint(_ s: String) -> NSColor { ["ready":NSColor.systemGreen, "degraded":NSColor.systemRed, "error":NSColor.systemRed, "stopped":NSColor.secondaryLabelColor, "running":NSColor.systemBlue, "unknown":NSColor.systemOrange, "checking":NSColor.secondaryLabelColor].first { $0.key == s.lowercased() }?.value ?? .systemOrange }
+    private func updateStatusItem(title: String, overall: String) { guard let button = statusItem?.button else { return }; button.title = title; button.image = NSImage(systemSymbolName: icon(overall), accessibilityDescription: "外匯系統狀態"); button.imagePosition = .imageLeading; button.contentTintColor = tint(overall) }
+}
+extension String { var nonEmpty: String? { isEmpty ? nil : self } }
+#if !UI_LAYOUT_TEST
+@main
+struct SystemManagerApp {
+    private static var retainedDelegate: Manager?
+    static func main() {
+        if ServiceHost.runServiceIfRequested() { return }
+        let app = NSApplication.shared
+        retainedDelegate = Manager()
+        app.delegate = retainedDelegate
+        app.run()
+    }
+}
+#endif

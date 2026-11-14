@@ -45,6 +45,7 @@ SCHEMA = {
     "source": {
         "server": ("str", True, "AccountServer()：券商服務器名，用來區分數據來源"),
         "company": ("str", True, "AccountCompany()：券商公司名"),
+        "instance": ("str", False, "可選的發送端實例標識；同一券商服務器的不同終端可分開落盤"),
     },
     "times": {
         "server": ("int", True, "TimeCurrent()：券商服務器時間（最近一筆報價的時刻）"),
@@ -237,6 +238,9 @@ def _check_envelope(obj: dict):
         raise ProtocolError("ea 版本號為空或太長")
     if not obj["source"]["server"].strip():
         raise ProtocolError("source.server（券商服務器名）為空")
+    instance = obj["source"].get("instance")
+    if instance is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", instance, flags=re.ASCII):
+        raise ProtocolError("source.instance 須為 1–32 個安全 ASCII 字符，且以英數字開頭")
     for k in ("server", "gmt", "local"):
         _check_time(obj["times"][k], f"times.{k}")
 

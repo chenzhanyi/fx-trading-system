@@ -380,6 +380,68 @@ def test_jobs_failure_and_holdout_never_reaches_runner(env, tmp_path):
     mgr.shutdown()
 
 
+def test_shutdown_does_not_report_interrupted_backtest_as_success(env, tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(),
+              registry=REGISTRY)
+    fake = FakeRunner(runs, block=True)
+    mgr = jobs.JobManager(app, runner=fake, python="/py", workers=1)
+    jid = mgr.submit(_form(base_run=None))["id"]
+    deadline = time.time() + 5
+    while not fake.calls and time.time() < deadline:
+        time.sleep(0.01)
+    assert fake.calls
+    # A fake runner has no Popen handle to terminate. Its eventual zero exit
+    # still must not turn a shutdown-interrupted task into a success.
+    mgr.shutdown()
+    fake.gate.set()
+    result = _wait(mgr, jid)
+    assert result["status"] == "failed"
+    assert "已停止" in result["message"]
+
+
+def test_shutdown_reaps_process_registered_after_shutdown_snapshot(env, tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(),
+              registry=REGISTRY)
+    entered = threading.Event()
+    release = threading.Event()
+
+    class Child:
+        def __init__(self):
+            self.terminated = False
+            self.waited = False
+        def terminate(self): self.terminated = True
+        def wait(self, timeout=None): self.waited = True
+        def kill(self): raise AssertionError("late child should terminate cleanly")
+
+    child = Child()
+
+    def late_runner(argv, envv, cwd, on_start=None):
+        entered.set()
+        release.wait(5)
+        on_start(child)
+        return 0, "", ""
+
+    mgr = jobs.JobManager(app, runner=late_runner, python="/py", workers=1)
+    jid = mgr.submit(_form(base_run=None))["id"]
+    assert entered.wait(3)
+    stopper = threading.Thread(target=mgr.shutdown)
+    stopper.start()
+    deadline = time.time() + 3
+    while not mgr._stopping and time.time() < deadline:
+        time.sleep(0.01)
+    release.set()
+    stopper.join(8)
+    assert not stopper.is_alive()
+    assert child.terminated and child.waited
+    assert mgr.get(jid)["status"] == "failed"
+    with pytest.raises(ApiError, match="正在停止"):
+        mgr.submit(_form(base_run=None))
+
+
 # ── 真實命令行端到端（合成數據）────────────────────────
 def test_rerun_end_to_end_with_real_cli(env, tmp_path):
     runs = tmp_path / "runs"

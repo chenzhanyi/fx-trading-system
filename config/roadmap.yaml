@@ -15,26 +15,28 @@ stages:
   - stage: 3
     name: 只讀 EA
     status: in_progress
-    date: "2026-11-12"
-    note: Mac 端接收端、落盤、控制台實時數據頁已完成，用模擬 EA 測通；EA（MQL4）已寫好，待在真 MT4 上編譯並驗證。
+    date: "2026-11-13"
+    note: Demo MT4 已驗證 EURUSD、XAUUSD 即時 M1、點差及斷線回補。辦公室第二來源已準備只讀 EA，待掛載及復市接續驗收；尚無行情自動主備切換。
   - stage: 4
     name: 分析平台
     status: done
-    date: "2026-11-10"
-    note: K 線逐筆複盤、統計、改參數重跑、對比；後來加了篩選、策略生成頁和這個控制台。
+    date: "2026-11-12"
+    note: 已支援 K 線逐筆複盤、回測對比與單策略批量調優。調優可使用本機或排隊委派給已登記的 Windows 工作站。
   - stage: 5
     name: 策略生成流程
     status: in_progress
-    date: "2026-11-11"
-    note: 工具與批量篩選已驗收，CZ1 已凍結；批量生成頁待你用真實思路驗收全流程。
+    date: "2026-11-13"
+    note: 生成任務已有 5 項凍結、1 項可凍結，另有實現失敗與抽查不符各 1 項待修正。已支援本地 Agent、手動修正重驗及零成交「待優化」；待較大批次驗收。
   - stage: 6
     name: 影子並行
-    status: not_started
-    note: 多管道獨立賬本，回測與影子對照；要先有只讀 EA。
+    status: in_progress
+    date: "2026-11-13"
+    note: 三條即時管道已運行，原 Windows 分擔一條 EURUSD；辦公室已通過低用量計算驗收。僅執行已啟用管道；全庫自動加入、資源感知派工及長期運行仍待完成。
   - stage: 7
     name: 接入黃金
-    status: not_started
-    note: 驗證「加一條管道」不需改代碼；黃金數據已有，還沒跑過回測。
+    status: in_progress
+    date: "2026-11-12"
+    note: XAUUSD 已沿用現有流程接入 FXCM，驗證兩位小數、實測點差及歷史回測與重放對賬。即時影子管道已運行，待驗收首筆模擬平倉與每日休市接續。
   - stage: 8
     name: 選擇器研究
     status: not_started

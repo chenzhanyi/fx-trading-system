@@ -1,0 +1,96 @@
+"""Connect the local materials index to the console and generation queue."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from . import render, scan
+from .plan import PlanError, PlanManager
+from .store import KEY_RE, MARKS, STORE_NAME, Store
+
+
+class Inbox:
+    def __init__(self, flow, *, directory: Path, plan_path: Path):
+        self.directory = Path(directory).resolve()
+        self.index_path = self.directory / "_索引.json"
+        self.store = Store(flow.root / STORE_NAME)
+        self.flow = flow
+        self._scanning = threading.Lock()
+        self._index = scan.read_index(self.index_path)
+        self.plan = PlanManager(flow, self.store, plan_path, self.source)
+
+    def shutdown(self):
+        self.plan.shutdown()
+
+    def rescan(self):
+        if not self._scanning.acquire(blocking=False):
+            raise PlanError(409, "正在掃描收件")
+        try:
+            if not self.directory.is_dir():
+                raise PlanError(404, "找不到收件目錄")
+            self._index = scan.scan([self.directory], self.index_path, prev=self._index)
+        finally:
+            self._scanning.release()
+        return self.list()
+
+    @staticmethod
+    def _row(idea, record):
+        fields = ("key", "title", "name", "type", "symbol", "instrument", "score", "tags",
+                  "complete", "n_questions", "elements")
+        row = {key: idea[key] for key in fields}
+        row.update(mark=record.get("mark"), code=record.get("code") if record.get("imported_at") else None,
+                   changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]))
+        return row
+
+    def list(self):
+        index = self._index or {}
+        saved = self.store.read()
+        records = saved["ideas"]
+        return {"scanned_at": index.get("scanned_at"), "counts": index.get("counts", {}),
+                "ideas": [self._row(idea, records.get(idea["key"], {})) for idea in index.get("ideas", [])],
+                "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
+                "screen_list": saved["screen_list"]}
+
+    def _idea(self, key):
+        index = self._index or {}
+        for idea in index.get("ideas", []):
+            if idea["key"] == key:
+                return index, idea
+        raise KeyError(key)
+
+    @staticmethod
+    def _source(index, row):
+        packet = index["packets"][row["sha"]]
+        idea = next(idea for idea in packet["ideas"] if idea["id"] == row["idea_id"])
+        return {"text": render.render_source(packet, idea, video_id=row["video_id"], url=row["url"],
+                                             version=row["version"], fingerprint=row["fingerprint"]),
+                "symbol": row["symbol"], "fingerprint": row["fingerprint"], "path": row["path"],
+                "title": row["name"] or row["title"]}
+
+    def source(self, key):
+        return self._source(*self._idea(key))
+
+    def detail(self, key):
+        try:
+            index, idea = self._idea(key)
+        except KeyError:
+            raise PlanError(404, "找不到這個策略想法") from None
+        saved = self.store.read()["ideas"].get(key, {})
+        detail = {key: idea[key] for key in ("url", "path", "version", "score_parts", "missing", "dups", "timeframe")}
+        return {**self._row(idea, saved), **detail, "preview": self._source(index, idea)["text"]}
+
+    def _keys(self, keys):
+        if not isinstance(keys, list) or not 1 <= len(keys) <= 1000:
+            raise PlanError(400, "請選擇 1 至 1000 個策略想法")
+        available = {idea["key"] for idea in (self._index or {}).get("ideas", [])}
+        if any(not isinstance(key, str) or not KEY_RE.fullmatch(key) or key not in available for key in keys):
+            raise PlanError(400, "選擇包含無效或已移除的想法，請重新整理")
+        return list(dict.fromkeys(keys))
+
+    def mark(self, keys, mark):
+        if mark is not None and (not isinstance(mark, str) or mark not in MARKS):
+            raise PlanError(400, "標記只能是要做、不做、待定或清除")
+        return {"updated": self.store.set_marks(self._keys(keys), mark)}
+
+    def create(self, keys, settings):
+        return self.plan.create(self._keys(keys), settings)

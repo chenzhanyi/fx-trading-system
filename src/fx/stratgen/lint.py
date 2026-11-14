@@ -9,7 +9,7 @@ from pathlib import Path
 from ..data.config import CONFIG_DIR
 from . import codecheck
 from .sheet import (CODE_NAME, FIXED_WORD, INFO_KEYS, NONE_WORDS, OPTIONAL_SECTIONS, PREFIX_SECTION,
-                    Q_ENGINE_GAP, Q_LEVELS, Q_SUBITEMS, RULE_LOOSE_RE, _RANGE_ID_RE, param_range,
+                    Q_ENGINE_GAP, Q_LEVELS, Q_SUBITEMS, RULE_LOOSE_RE, _RANGE_ID_RE, param_default, param_range,
                     RULE_SECTIONS, SECTIONS, SHEET_NAME, SOURCES, TIMEFRAMES, BACKTICK_RE, IDENT_RE,
                     eval_lookback, file_sha256, lookback_names, parse, parse_number, sheet_sha256,
                     strip_source)
@@ -349,11 +349,13 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
         if p.name in names_seen:
             I("error", "S12", f"參數 {p.name} 重複", w)
         names_seen.add(p.name)
-        dv = parse_number(p.default_raw)
+        dv = param_default(p)
         if dv is None:
-            I("error", "S12", f"{p.name} 的預設值「{p.default_raw}」不是數字", w)
+            I("error", "S12", f"{p.name} 的預設值「{p.default_raw}」不是數字或 true/false", w)
         rg = param_range(p)
-        if rg is None and p.range_raw.strip() != FIXED_WORD:
+        if isinstance(dv, bool) and rg is None:
+            I("error", "S12", f"{p.name} 的開關範圍應寫成「false–true」或「{FIXED_WORD}」", w)
+        elif rg is None and p.range_raw.strip() != FIXED_WORD:
             I("error", "S12", f"{p.name} 的允許範圍「{p.range_raw}」格式不對，應寫成「最小–最大」（中間是長橫「–」，"
                               f"例如 5–20），或寫「{FIXED_WORD}」", w)
         elif rg is not None:

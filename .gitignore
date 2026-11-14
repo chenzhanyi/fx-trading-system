@@ -13,3 +13,6 @@ __pycache__/
 
 # 收集來的原始材料（體積大，不入庫；導入後的來源在 strategies/<代號>/來源/）
 /收件/
+
+# 抽查 OHLC 附件可重建但較大；保留 Markdown 報告與 JSON hash manifest。
+/strategies/*/抽查/*.npz

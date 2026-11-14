@@ -123,6 +123,10 @@ BAD_BARS = [
     ("控制字符", lambda s: _mut(s, lambda o: o["source"].update(server="a\nb"))),
     ("空 bars", lambda s: _mut(s, lambda o: o.update(bars=[]))),
     ("source.server 空", lambda s: _mut(s, lambda o: o["source"].update(server="  "))),
+    ("source.instance 空", lambda s: _mut(s, lambda o: o["source"].update(instance=""))),
+    ("source.instance 非安全字符", lambda s: _mut(s, lambda o: o["source"].update(instance="office 台灣"))),
+    ("source.instance 過長", lambda s: _mut(s, lambda o: o["source"].update(instance="x" * 33))),
+    ("source.instance 類型錯誤", lambda s: _mut(s, lambda o: o["source"].update(instance=3))),
     ("不是對象", lambda s: "[1,2]"),
     ("bf=2", lambda s: _mut(s, lambda o: _bar(o).update(bf=2))),
 ]
@@ -210,6 +214,12 @@ def test_ea_has_no_trading_privacy_or_popup_calls():
     assert "#import" not in code and ".dll" not in code.lower()
     # 只用這兩個賬戶函數（只識別數據來源）
     assert set(re.findall(r"\bAccount[A-Za-z]+\b", code)) == {"AccountServer", "AccountCompany"}
+
+
+def test_source_instance_is_optional_and_validated():
+    ok("hello", ea_hello())
+    instance = _mut(ea_hello(), lambda o: o["source"].update(instance="office-rf65f5l"))
+    ok("hello", instance)
 
 
 def test_ea_trade_scan_would_catch_a_trade_call(tmp_path):

@@ -113,6 +113,22 @@ def test_gate5_fails_when_validation_reverses(tmp_path, datasets):
     assert log_lines(tmp_path)[0].split("\t")[-1] == "不通過"
 
 
+def test_tune_only_runs_four_gates_without_writing_formal_results(tmp_path, datasets, monkeypatch):
+    d = make_strategy(tmp_path, "edge_a")
+    ctx = make_ctx(cfg=CFG, segments=SEGS, data_dir=datasets["edge"], cache_dir=tmp_path / "cache", workers=1)
+
+    def unexpected_validation(*args):
+        pytest.fail("調參段初篩不應讀取驗證段記錄")
+
+    monkeypatch.setattr(core, "validation_log_path", unexpected_validation)
+    summary = tmp_path / "_篩選總表.json"
+    rec = screen([d], ctx=ctx, tune_only=True, summary_path=summary)["records"]["edge_a"]
+    assert statuses(rec) == ["pass"] * 4 + ["unchecked"]
+    assert rec["passed"] and set(rec["ranges"]) == {"tune"}
+    assert "調參段四道門通過" in core.render(rec)
+    assert not (d / "篩選記錄.json").exists() and not summary.exists()
+
+
 def test_gate5_fails_on_too_few_validation_trades(tmp_path, datasets):
     # 調參段門檻 40 ⟹ 驗證段 ceil(40 × 31/60) = 21，正好夠；42 ⟹ 22，不夠
     rec = run(tmp_path, datasets["edge"], cfg={**CFG, "min_trades_tune": 42})["records"]["edge_a"]

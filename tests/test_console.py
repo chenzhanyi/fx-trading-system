@@ -33,6 +33,8 @@ TOKEN = "T0KEN-console"
 class FakeGen:
     """只給 list() 的假隊列：不碰任何策略目錄。"""
 
+    provider = "claude"
+
     class cfg:
         model, effort, max_parallel, timeout_minutes = "opus", "medium", 2, 45
         upload_max_kb, upload_max_files = 200, 20
@@ -382,6 +384,34 @@ def test_http_console_traversal(srv, path):
     st, b = _req(srv, "GET", path)
     assert st in (400, 404)
     assert "不該被讀到".encode() not in b and b"DEFAULTS" not in b and b"import" not in b
+
+
+def test_http_shadow_worker_controls(srv, tmp_path, monkeypatch):
+    from fx.data import config
+    from fx.shadow.journal import Journal
+
+    monkeypatch.setenv("FX_SHADOW_DIR", str(tmp_path))
+    worker = {"host": "192.0.2.10", "user": "shadow", "identity_file": str(tmp_path / "private"),
+              "known_hosts_file": str(tmp_path / "known"), "enabled": True}
+    monkeypatch.setattr(config, "settings", lambda: {"shadow": {"workers": {"win": worker}}})
+    monkeypatch.setattr(srv.shadow_workers, "list", lambda hosts: [{"id": "win", "state": "ready"}])
+    Journal(tmp_path / "test-pipeline").create({"id": "test-pipeline"}, b"")
+    payload = json.dumps({"pipeline": "test-pipeline", "worker": "win"})
+    headers = {"Content-Type": "application/json"}
+    assert _req(srv, "POST", "/api/shadow/assign", payload, headers)[0] == 403
+    assert _req(srv, "POST", "/api/shadow/deploy", '{"worker":"win"}', headers)[0] == 403
+    headers["X-FX-Token"] = TOKEN
+    deployments = []
+    monkeypatch.setattr(srv.shadow_workers, "install", lambda host, settings: deployments.append(host.id))
+    assert _req(srv, "POST", "/api/shadow/deploy", '{"worker":"missing"}', headers)[0] == 400
+    assert _req(srv, "POST", "/api/shadow/deploy", '{"worker":"win"}', headers)[0] == 202
+    assert deployments == ["win"]
+    assert _req(srv, "POST", "/api/shadow/assign", payload, headers)[0] == 200
+    status, raw = _req(srv, "GET", "/api/shadow/workers")
+    assert status == 200 and json.loads(raw)["assignments"] == {"test-pipeline": "win"}
+    assert b"identity_file" not in raw and b"known_hosts_file" not in raw
+    assert _req(srv, "POST", "/api/shadow/assign", '{"pipeline":"test-pipeline","worker":null}', headers)[0] == 200
+    assert json.loads(_req(srv, "GET", "/api/shadow/workers")[1])["assignments"] == {}
 
 
 def test_http_quality_trigger_needs_token(srv):

@@ -7,7 +7,7 @@ import sys
 
 import yaml
 
-from .data import archive, config, derived, oanda, quality
+from .data import archive, config, derived, quality
 
 
 def _symbols(args) -> dict:
@@ -28,6 +28,7 @@ def cmd_import_archive(args):
 
 
 def cmd_fetch_oanda(args):
+    from .data import oanda
     st = config.settings()["oanda"]
     client = oanda.Client(st["base_url"], config.oanda_key(),
                           timeout=st.get("timeout_s", 30), retries=st.get("retries", 4))
@@ -113,15 +114,21 @@ def cmd_backtest(args):
     last = end - pd.Timedelta(minutes=1)
     years = range(warm.year, last.year + 1)
     t0 = datetime.now(timezone.utc)
-    m1 = store.read_m1(config.data_dir(), args.symbol, years=years)
-    if m1.empty:
-        sys.exit(f"{args.symbol} 在 {list(years)} 年沒有 M1 數據")
-    m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
-    t1 = datetime.now(timezone.utc)
-    res = run_backtest(m1, strategy, symbol=args.symbol, spec=spec, timeframe=args.tf, start=start,
-                       end=end, cost=cost, sizing=sizing,
-                       initial_balance=args.balance or bt["initial_balance"], segments=segs,
-                       holdout=HoldoutPass(args.strategy) if args.holdout else None)
+    options = dict(symbol=args.symbol, spec=spec, timeframe=args.tf, start=start, end=end,
+                   cost=cost, sizing=sizing, initial_balance=args.balance or bt["initial_balance"], segments=segs)
+    disk_market = getattr(args, "disk_market", None)
+    if disk_market is not None:
+        from .backtest.disk_market import run_disk_backtest
+        t1 = t0
+        res, m1_rows = run_disk_backtest(disk_market, config.data_dir(), strategy, warm=warm, **options)
+    else:
+        m1 = store.read_m1(config.data_dir(), args.symbol, years=years)
+        if m1.empty:
+            sys.exit(f"{args.symbol} 在 {list(years)} 年沒有 M1 數據")
+        m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
+        m1_rows = len(m1)
+        t1 = datetime.now(timezone.utc)
+        res = run_backtest(m1, strategy, **options, holdout=HoldoutPass(args.strategy) if args.holdout else None)
     t2 = datetime.now(timezone.utc)
     run_id = f"{t0:%Y%m%d-%H%M%S}_{args.strategy}_{args.symbol}_{args.tf}"
     if args.tag:
@@ -129,7 +136,7 @@ def cmd_backtest(args):
     run_dir = config.path("runs_dir") / run_id
     summary = write_run(run_dir, res, {
         "run_id": run_id, "strategy_key": args.strategy, "tag": args.tag, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
-        "m1_rows": len(m1), "load_seconds": (t1 - t0).total_seconds(), "strategy_freeze": freeze,
+        "m1_rows": m1_rows, "load_seconds": (t1 - t0).total_seconds(), "strategy_freeze": freeze,
         "run_seconds": (t2 - t1).total_seconds()})
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
     keys = ["n_trades", "win_rate", "payoff_ratio", "expectancy_pips", "expectancy_usd", "net_pnl_usd",
@@ -236,7 +243,7 @@ def cmd_screen(args):
         dirs = [_strategy_dir(args.code)]
     try:
         ctx = make_ctx(workers=args.workers)
-        out = screen(dirs, ctx=ctx, rerun=args.rerun,
+        out = screen(dirs, ctx=ctx, rerun=args.rerun, tune_only=args.tune_only,
                      summary_path=(root / "_篩選總表.json") if args.all else None)
     except ScreenRefused as e:
         sys.exit(f"篩選沒有運行：{e}")
@@ -244,7 +251,8 @@ def cmd_screen(args):
         print(f"拒絕篩選 {why}")
     for code, rec in sorted(out["records"].items()):
         print(render(rec))
-        print(f"  已寫 strategies/{code}/篩選記錄.json")
+        if not args.tune_only:
+            print(f"  已寫 strategies/{code}/篩選記錄.json")
     if out["summary"] is not None:
         print("相關性之後保留：" + ("、".join(out["summary"]["survivors"]) or "無"))
         print("已寫 strategies/_篩選總表.json")
@@ -330,6 +338,7 @@ def main(argv=None):
     sc.add_argument("code", nargs="?", help="策略代號")
     sc.add_argument("--all", action="store_true", help="篩選 strategies/ 下全部策略，並做相關性")
     sc.add_argument("--rerun", action="store_true", help="同一凍結版本也重跑驗證段（會再記一行使用記錄）")
+    sc.add_argument("--tune-only", action="store_true", help="只跑調參段四道門，結果輸出到終端，不寫正式篩選記錄")
     sc.add_argument("--workers", type=int, help="並行進程數（默認 settings.yaml 的 screen.workers）")
     sc.set_defaults(func=cmd_screen)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
@@ -344,6 +353,8 @@ def main(argv=None):
     bsub.add_parser("status", help="打印接收端狀態")
     from .bridge.simcli import add_sim_args
     add_sim_args(bsub.add_parser("sim", help="模擬 EA：用 2023 年及以前的歷史 M1 按協議重放"))
+    from .shadow.cli import add_args as add_shadow_args
+    add_shadow_args(sub.add_parser("shadow", help="影子運行：模擬成交、獨立賬本與重放對照"))
     args = p.parse_args(argv)
     args.func(args)
 

@@ -1,0 +1,254 @@
+"""Machine-readable raw OHLC evidence for independent strategy audits."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from bisect import bisect_left
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..data.resample import resample
+from ..backtest.strategy import ROUND_GUARD
+
+OHLC_COLUMNS = tuple(
+    f"{side}_{part}"
+    for side in ("bid", "ask")
+    for part in ("open", "high", "low", "close")
+)
+SCHEMA_VERSION = 1
+MAX_ATTACHMENT_BYTES = 128 * 1024 * 1024
+MAX_MANIFEST_BYTES = 1024 * 1024
+
+
+def _utc_ns(values) -> np.ndarray:
+    utc = pd.to_datetime(values, utc=True)
+    if isinstance(utc, pd.Series):
+        utc = utc.dt.tz_localize(None)
+    else:
+        utc = utc.tz_localize(None)
+    return utc.to_numpy(dtype="datetime64[ns]").astype(np.int64)
+
+
+def _as_utc(value) -> pd.Timestamp:
+    t = pd.Timestamp(value)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def _floor_lots(raw: float, step: float) -> float:
+    return round(math.floor(raw / step + 1e-9) * step, 10)
+
+
+def _base_lots(sizing, spec: dict, balance: float, entry: float, stop: float) -> float:
+    step = float(spec["lot_step"])
+    if sizing.mode == "fixed":
+        return _floor_lots(float(sizing.lots), step)
+    risk_per_lot = abs(float(entry) - float(stop)) * float(spec["contract_size"])
+    if risk_per_lot <= 0:
+        return 0.0
+    return _floor_lots(float(balance) * float(sizing.risk_pct) / 100 / risk_per_lot, step)
+
+
+def build_platform_sizing_context(
+    trades: list[dict], sampled: list[dict], *, spec: dict, cost, sizing, initial_balance: float,
+    start_time, cutoff_time,
+) -> dict:
+    """Build a compact realized-balance timeline and sizing inputs without exporting cash flows."""
+    events = []
+    for trade in trades:
+        trade_id = int(trade["trade_id"])
+        partials = sorted(trade.get("partial_exits") or [], key=lambda p: _as_utc(p["time"]))
+        partial_total = 0.0
+        for ix, part in enumerate(partials):
+            pnl = float(part["pnl_usd"])
+            partial_total += pnl
+            events.append((_as_utc(part["time"]), trade_id, ix, "partial", pnl))
+        if "pnl_usd" not in trade:
+            raise ValueError(f"trade {trade_id} lacks realized settlement data")
+        residual = float(trade["pnl_usd"]) - partial_total
+        events.append((_as_utc(trade["exit_time"]), trade_id, len(partials), "final", residual))
+    events.sort(key=lambda e: (e[0], e[1], e[2]))
+
+    initial = float(initial_balance)
+    cutoff_ns = _as_utc(cutoff_time).value
+    balance = initial
+    timeline = [[_as_utc(start_time).value, 0, 0, "initial", initial]]
+    event_times = []
+    balances_after = [initial]
+    seq = 0
+    for event_time, trade_id, _, kind, cashflow in events:
+        if event_time.value >= cutoff_ns:
+            break
+        seq += 1
+        balance += cashflow
+        event_times.append(event_time.value)
+        balances_after.append(balance)
+        timeline.append([event_time.value, seq, trade_id, kind, balance])
+
+    all_entries = []
+    balance_by_trade = {}
+    for trade in sorted(trades, key=lambda t: (_as_utc(t["entry_time"]), int(t["trade_id"]))):
+        trade_id = int(trade["trade_id"])
+        entry_time = _as_utc(trade["entry_time"])
+        if entry_time.value >= cutoff_ns:
+            break
+        # Fill occurs at the M1 open before that bar's intrabar event scan. Only
+        # settlements strictly earlier than the fill timestamp are available.
+        settled = bisect_left(event_times, entry_time.value)
+        entry_balance = balances_after[settled]
+        all_entries.append([trade_id, entry_time.value, entry_balance])
+        balance_by_trade[trade_id] = entry_balance
+
+    records = []
+    for trade in sorted(sampled, key=lambda t: (pd.Timestamp(t["entry_time"]), int(t["trade_id"]))):
+        trade_id = int(trade["trade_id"])
+        entry_time = _as_utc(trade["entry_time"])
+        balance = balance_by_trade[trade_id]
+
+        entry_for_sizing = float(trade["entry_price"])
+        order = trade.get("entry_order")
+        if order and order.get("kind") == "limit" and order.get("filled_at_open") and \
+                float(trade["entry_price"]) != float(order["price"]):
+            # Engine sizes this rare open-through-stop limit fill from the limit price.
+            entry_for_sizing = float(order["price"])
+        stop = float(trade["initial_stop"])
+        records.append({
+            "trade_id": trade_id,
+            "entry_time_ns": entry_time.value,
+            "balance_before_entry": balance,
+            "sizing_entry_price": entry_for_sizing,
+            "initial_stop": stop,
+            "base_lots": _base_lots(sizing, spec, balance, entry_for_sizing, stop),
+            "size_factor": float(trade.get("size_factor", 1.0)),
+        })
+
+    cost_data = {k: getattr(cost, k) for k in ("mode", "spread_pips", "slippage_pips")}
+    sizing_data = {k: getattr(sizing, k) for k in ("mode", "lots", "risk_pct")}
+    return {
+        "initial_balance": initial,
+        "cost_model": cost_data,
+        "sizing": sizing_data,
+        "instrument_spec": dict(spec),
+        "base_lots_formula": (
+            "fixed: floor(lots/lot_step + 1e-9)*lot_step; risk: "
+            "floor((balance_before_entry*risk_pct/100)/(abs(sizing_entry_price-initial_stop)*contract_size)/lot_step + 1e-9)*lot_step"
+        ),
+        "time_encoding": "UTC epoch nanoseconds, int64",
+        "trade_entries_columns": ["trade_id", "entry_time_ns", "balance_before_entry"],
+        "balance_timeline_columns": ["event_time_ns", "seq", "trade_id", "type", "balance_after"],
+        "trade_entries": all_entries,
+        "balance_timeline": timeline,
+        "cutoff_exclusive": cutoff_ns,
+        "balance_lookup_rule": "For a candidate fill at M1 open T, use the latest balance event with event_time_ns < T. The fill happens before scanning that M1 bar, so no same-bar intrabar settlement is available.",
+        "sampled_entries": records,
+        "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
+    }
+
+
+def build_rounding_contract(digits: int) -> dict:
+    return {
+        "function": "fx.backtest.strategy.round_to_digits",
+        "digits": int(digits),
+        "guard_digits": ROUND_GUARD,
+        "guard_stage": "Decimal ROUND_HALF_EVEN to digits + guard_digits",
+        "final_stage": "Decimal ROUND_HALF_UP to digits",
+        "halfway": "away from zero",
+        "input_conversion": "Decimal(repr(float(x)))",
+    }
+
+
+def write_ohlc_evidence(
+    frame: pd.DataFrame,
+    path: Path,
+    *,
+    symbol: str,
+    tuning_start,
+    tuning_end,
+    warmup_start,
+    cutoff_exclusive,
+    timeframes: tuple[str, ...] = (),
+    platform_context: dict | None = None,
+    rounding_contract: dict | None = None,
+    max_bytes: int = MAX_ATTACHMENT_BYTES,
+) -> tuple[Path, Path]:
+    """Write contiguous, source M1 bid/ask OHLC through cutoff (exclusive)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    required = {"time", *OHLC_COLUMNS}
+    missing = required.difference(frame.columns)
+    if missing:
+        raise ValueError(f"M1 evidence is missing columns: {', '.join(sorted(missing))}")
+
+    cutoff = pd.Timestamp(cutoff_exclusive)
+    times = pd.to_datetime(frame["time"], utc=True)
+    keep = times < cutoff
+    data = frame.loc[keep, ["time", *OHLC_COLUMNS]].copy()
+    times = pd.to_datetime(data.pop("time"), utc=True)
+    ns = _utc_ns(times)
+    if len(ns) and (np.any(np.diff(ns) <= 0)):
+        raise ValueError("M1 evidence times must be strictly increasing and unique")
+    arrays = {name: data[name].to_numpy(dtype=np.float64, copy=True) for name in OHLC_COLUMNS}
+    arrays["time"] = ns
+    row_counts = {"M1": len(ns)}
+    columns_by_timeframe = {"M1": ["time", *OHLC_COLUMNS]}
+    for tf in sorted(set(timeframes) - {"M1"}):
+        source_columns = ["time", *OHLC_COLUMNS]
+        if "volume" in frame:
+            source_columns.append("volume")
+        m1 = frame.loc[keep, source_columns].copy()
+        if "volume" not in m1:
+            m1["volume"] = 0.0
+        bars = resample(m1, tf)
+        bars = bars[pd.to_datetime(bars["close_time"], utc=True) <= cutoff]
+        open_ns = _utc_ns(bars["open_time"])
+        close_ns = _utc_ns(bars["close_time"])
+        arrays[f"{tf}_open_time"] = open_ns
+        arrays[f"{tf}_close_time"] = close_ns
+        for name in OHLC_COLUMNS:
+            arrays[f"{tf}_{name}"] = bars[name].to_numpy(dtype=np.float64, copy=True)
+        row_counts[tf] = len(close_ns)
+        columns_by_timeframe[tf] = [f"{tf}_open_time", f"{tf}_close_time", *(f"{tf}_{name}" for name in OHLC_COLUMNS)]
+
+    np.savez_compressed(path, **arrays)
+    size_bytes = path.stat().st_size
+    if size_bytes > max_bytes:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".json").unlink(missing_ok=True)
+        raise ValueError(f"OHLC evidence attachment exceeds {max_bytes} bytes ({size_bytes}); refusing to truncate")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    sidecar = path.with_suffix(".json")
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "format": "numpy.npz",
+        "timeframe": "M1",
+        "time_encoding": "UTC epoch nanoseconds, int64",
+        "price_encoding": "float64",
+        "columns": ["time", *OHLC_COLUMNS],
+        "timeframes": sorted(row_counts),
+        "rows_by_timeframe": row_counts,
+        "columns_by_timeframe": columns_by_timeframe,
+        "higher_timeframe_gap_policy": (
+            "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; "
+            "source gaps and partial edge bars are preserved, with no synthetic minutes or edge filtering."
+        ),
+        "size_bytes": size_bytes,
+        "symbol": symbol,
+        "tuning_start": pd.Timestamp(tuning_start).isoformat(),
+        "end_exclusive": pd.Timestamp(tuning_end).isoformat(),
+        "warmup_start": pd.Timestamp(warmup_start).isoformat(),
+        "cutoff_exclusive": cutoff.isoformat(),
+        "rows": len(ns),
+        "sha256": digest,
+        "platform_context": platform_context,
+        "rounding_contract": rounding_contract,
+    }
+    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    manifest_bytes = manifest_text.encode("utf-8")
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        path.unlink(missing_ok=True)
+        sidecar.unlink(missing_ok=True)
+        raise ValueError(f"OHLC evidence manifest exceeds {MAX_MANIFEST_BYTES} bytes; refusing to omit history")
+    sidecar.write_bytes(manifest_bytes)
+    return path, sidecar

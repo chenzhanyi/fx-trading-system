@@ -1,0 +1,322 @@
+"""Authenticated, outbound SSH inventory for Windows shadow workers.
+
+Host entries come only from the local application settings.  SSH is pinned to
+an explicitly configured known-hosts file and never falls back to interactive
+password or host-key prompts.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from typing import Any
+
+_ID_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\Z")
+_USER_RE = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
+_DNS_LABEL_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
+# Remote values are deliberately shell-token shaped. No whitespace, expansion,
+# redirection, quoting, or command separators can enter from configuration.
+_REMOTE_TOKEN_RE = re.compile(r"[A-Za-z0-9_./:\\-]+\Z")
+
+
+def _host_name(value: Any) -> str:
+    if not isinstance(value, str) or not value or len(value) > 253:
+        raise ValueError("host 須為 IPv4 位址或合法主機名稱")
+    try:
+        parsed = ipaddress.ip_address(value)
+    except ValueError:
+        if ":" in value:
+            raise ValueError("host 僅支援 IPv4 位址或合法主機名稱") from None
+        if any(not _DNS_LABEL_RE.fullmatch(label) for label in value.rstrip(".").split(".")):
+            raise ValueError("host 須為 IPv4 位址或合法主機名稱")
+        return value
+    if parsed.version != 4:
+        raise ValueError("host 僅支援 IPv4 位址或合法主機名稱")
+    return value
+
+
+def _local_file(value: Any, key: str) -> Path:
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise ValueError(f"{key} 須為本機檔案路徑")
+    path = Path(os.path.expandvars(value)).expanduser()
+    return path.resolve(strict=False)
+
+
+def _remote_path(value: Any, key: str, *, allow_absolute: bool) -> str:
+    if not isinstance(value, str) or not value or not _REMOTE_TOKEN_RE.fullmatch(value):
+        raise ValueError(f"{key} 含有不支援的遠端 shell 字元")
+    normalized = value.replace("\\", "/")
+    if not allow_absolute and (normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized)):
+        raise ValueError(f"{key} 須為遠端使用者家目錄下的相對路徑")
+    if any(part == ".." for part in normalized.split("/")):
+        raise ValueError(f"{key} 不可包含上層目錄")
+    return value
+
+
+def _remote_arg(value: str) -> str:
+    if not isinstance(value, str) or not value or not _REMOTE_TOKEN_RE.fullmatch(value):
+        raise ValueError("SSH 遠端命令參數含有不支援的 shell 字元")
+    # The whitelist excludes whitespace and shell metacharacters, so plain
+    # tokens work in both cmd.exe and the POSIX shell used by scp servers.
+    return value
+
+
+def _remote_home(value: Any) -> str | None:
+    if value is None:
+        return None
+    # Explicit worker homes are Windows drive-rooted paths. Keep this narrower
+    # than the general python executable path accepted elsewhere.
+    if not isinstance(value, str) or not _REMOTE_TOKEN_RE.fullmatch(value):
+        raise ValueError("remote_home 須為安全的 Windows 絕對目錄")
+    normalized = value.replace("\\", "/")
+    if not re.fullmatch(r"[A-Za-z]:/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+/?", normalized):
+        raise ValueError("remote_home 須為安全的 Windows 絕對目錄")
+    if any(part in {".", ".."} for part in normalized[3:].split("/")):
+        raise ValueError("remote_home 須為安全的 Windows 絕對目錄")
+    return normalized.rstrip("/")
+
+
+def _upload_path(value: str | Path) -> str:
+    if not isinstance(value, (str, Path)):
+        raise ValueError("local_file 須為本機檔案路徑")
+    path = str(value)
+    if not path or "\x00" in path:
+        raise ValueError("local_file 須為本機檔案路徑")
+    return path
+
+
+@dataclass(frozen=True)
+class Host:
+    """One configured Windows worker reachable through pinned SSH."""
+
+    id: str
+    host: str
+    user: str
+    identity_file: Path
+    known_hosts_file: Path
+    python: str = "python"
+    remote_root: str = ".fx-shadow-worker"
+    enabled: bool = True
+    port: int = 22
+    remote_home: str | None = None
+    connect_timeout_s: int = 3
+
+    @property
+    def destination(self) -> str:
+        return f"{self.user}@{self.host}"
+
+    def home_path(self, relative: str) -> str:
+        """Return an SSH/SCP path relative to the configured home directory."""
+        relative = _remote_path(relative, "worker path", allow_absolute=False).replace("\\", "/")
+        if self.remote_home:
+            return self.remote_home.replace("\\", "/") + "/" + relative
+        return relative
+
+    @property
+    def powershell_home(self) -> str:
+        """PowerShell expression for the SSH/SFTP home directory."""
+        if self.remote_home:
+            return "'" + self.remote_home.replace("/", "\\") + "'"
+        return "$env:USERPROFILE"
+
+    @property
+    def powershell_worker_root(self) -> str:
+        """PowerShell expression for the worker root below the home directory."""
+        return f"(Join-Path {self.powershell_home} '{self.remote_root.replace('/', chr(92))}')"
+
+    def worker_path(self, relative: str) -> str:
+        """Return an SCP path below remote_root, based at SSH home."""
+        relative = _remote_path(relative, "worker path", allow_absolute=False).replace("\\", "/")
+        return self.home_path(f"{self.remote_root}/{relative}")
+
+    def _base_command(self, *, batch: bool) -> list[str]:
+        ssh = shutil.which("ssh") or "ssh"
+        return [
+            ssh,
+            "-T",
+            "-p", str(self.port),
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", f"UserKnownHostsFile={self.known_hosts_file}",
+            "-o", "GlobalKnownHostsFile=none",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "PasswordAuthentication=no",
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "ForwardAgent=no",
+            "-o", "ClearAllForwardings=yes",
+            "-o", "RequestTTY=no",
+            "-o", f"ConnectTimeout={self.connect_timeout_s}",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ConnectionAttempts=1",
+            "-i", str(self.identity_file),
+            *( ["-o", "BatchMode=yes"] if batch else [] ),
+            self.destination,
+        ]
+
+    def command(self, *remote: str, batch: bool = True) -> list[str]:
+        """Build an SSH argv for a conservative remote command and arguments."""
+        if not remote:
+            raise ValueError("SSH 遠端命令不可為空")
+        return [*self._base_command(batch=batch), " ".join(_remote_arg(part) for part in remote)]
+
+    def upload_command(self, local_file: str | Path, remote_relative_file: str) -> list[str]:
+        """Build a pinned SCP upload into a path relative to the remote home."""
+        remote = _remote_path(remote_relative_file, "remote_relative_file", allow_absolute=False).replace("\\", "/")
+        if ":" in remote:
+            raise ValueError("remote_relative_file 不可包含冒號")
+        remote = self.home_path(remote)
+        scp = shutil.which("scp") or "scp"
+        return [
+            scp,
+            "-P", str(self.port),
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", f"UserKnownHostsFile={self.known_hosts_file}",
+            "-o", "GlobalKnownHostsFile=none",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "PasswordAuthentication=no",
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "ForwardAgent=no",
+            "-o", "ClearAllForwardings=yes",
+            "-o", f"ConnectTimeout={self.connect_timeout_s}",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ConnectionAttempts=1",
+            "-o", "BatchMode=yes",
+            "-i", str(self.identity_file),
+            _upload_path(local_file),
+            f"{self.destination}:{remote}",
+        ]
+
+    def download_command(self, remote_relative_file: str, local_file: str | Path) -> list[str]:
+        """Build a pinned SCP download from a path relative to the remote home."""
+        remote = _remote_path(remote_relative_file, "remote_relative_file", allow_absolute=False).replace("\\", "/")
+        if ":" in remote:
+            raise ValueError("remote_relative_file 不可包含冒號")
+        remote = self.home_path(remote)
+        scp = shutil.which("scp") or "scp"
+        return [
+            scp,
+            "-P", str(self.port),
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", f"UserKnownHostsFile={self.known_hosts_file}",
+            "-o", "GlobalKnownHostsFile=none",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "PasswordAuthentication=no",
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "ForwardAgent=no",
+            "-o", "ClearAllForwardings=yes",
+            "-o", f"ConnectTimeout={self.connect_timeout_s}",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ConnectionAttempts=1",
+            "-o", "BatchMode=yes",
+            "-i", str(self.identity_file),
+            f"{self.destination}:{remote}",
+            _upload_path(local_file),
+        ]
+
+    def worker_command(self) -> list[str]:
+        """Build the SSH argv that starts the worker from its private directory."""
+        root = _remote_arg(self.remote_root)
+        if self.remote_home:
+            root = _remote_arg(self.remote_home.replace("/", "\\") + "\\" + self.remote_root.replace("/", "\\"))
+        python = _remote_arg(self.python)
+        # OpenSSH for Windows uses cmd.exe as its default remote shell. Keep the
+        # only shell operators here, with all configurable tokens validated.
+        remote = f"cd /d {root} && {python} -u -m fx.shadow.worker"
+        return [*self._base_command(batch=True), remote]
+
+
+def load_hosts(settings: dict) -> dict[str, Host]:
+    """Load and validate ``shadow.workers`` without opening network connections."""
+    if not isinstance(settings, dict):
+        raise ValueError("設定須為映射")
+    shadow = settings.get("shadow") or {}
+    if not isinstance(shadow, dict):
+        raise ValueError("shadow 須為映射")
+    workers = shadow.get("workers", {})
+    if not isinstance(workers, dict):
+        raise ValueError("shadow.workers 須為主機代號映射")
+    result: dict[str, Host] = {}
+    for host_id, entry in workers.items():
+        if not isinstance(host_id, str) or not _ID_RE.fullmatch(host_id):
+            raise ValueError("shadow.workers 主機代號格式錯誤")
+        if not isinstance(entry, dict):
+            raise ValueError(f"shadow.workers.{host_id} 須為映射")
+        try:
+            hostname = _host_name(entry["host"])
+            user = entry["user"]
+            if not isinstance(user, str) or not _USER_RE.fullmatch(user):
+                raise ValueError("user 須為合法 SSH 使用者名稱")
+            identity = _local_file(entry["identity_file"], "identity_file")
+            known_hosts = _local_file(entry["known_hosts_file"], "known_hosts_file")
+            py = _remote_path(entry.get("python", "python"), "python", allow_absolute=True)
+            root = _remote_path(entry.get("remote_root", ".fx-shadow-worker"), "remote_root", allow_absolute=False)
+            remote_home = _remote_home(entry.get("remote_home"))
+            connect_timeout_s = entry.get("connect_timeout_s", 3)
+            if (isinstance(connect_timeout_s, bool) or not isinstance(connect_timeout_s, int)
+                    or not 1 <= connect_timeout_s <= 60):
+                raise ValueError("connect_timeout_s 須為 1–60 的整數")
+            enabled = entry.get("enabled", True)
+            if not isinstance(enabled, bool):
+                raise ValueError("enabled 須為布林值")
+            port = entry.get("port", 22)
+            if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+                raise ValueError("port 須為 1–65535 的整數")
+        except KeyError as exc:
+            raise ValueError(f"shadow.workers.{host_id} 缺少必要欄位 {exc.args[0]}") from None
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"shadow.workers.{host_id}: {exc}") from None
+        result[host_id] = Host(host_id, hostname, user, identity, known_hosts, py, root, enabled, port,
+                               remote_home, connect_timeout_s)
+    return result
+
+
+def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
+    """Probe SSH and the worker protocol, returning only non-secret metadata."""
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60:
+        raise ValueError("probe timeout 須介於 0 與 60 秒")
+    if not host.enabled:
+        return {"id": host.id, "status": "disabled"}
+    payload = json.dumps({"op": "ping"}, separators=(",", ":")) + "\n"
+    try:
+        completed = subprocess.run(
+            host.worker_command(), input=payload, text=True, capture_output=True,
+            timeout=timeout, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"id": host.id, "status": "offline", "error": "timeout"}
+    except OSError as exc:
+        # Do not return exception text: it may include local paths or arguments.
+        return {"id": host.id, "status": "offline", "error": type(exc).__name__}
+    if completed.returncode == 255:
+        return {"id": host.id, "status": "offline", "error": "ssh_failed"}
+    if completed.returncode:
+        return {"id": host.id, "status": "ssh_online", "error": "worker_not_ready"}
+    try:
+        reply = json.loads(completed.stdout.strip().splitlines()[-1])
+    except (json.JSONDecodeError, IndexError):
+        return {"id": host.id, "status": "ssh_online", "error": "invalid_worker_reply"}
+    if not isinstance(reply, dict) or reply.get("ok") is not True or reply.get("protocol") != 1:
+        return {"id": host.id, "status": "ssh_online", "error": "worker_not_ready"}
+    platform = reply.get("platform")
+    remote_host = reply.get("host")
+    if not isinstance(remote_host, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,253}", remote_host):
+        remote_host = None
+    fingerprint = reply.get("deps_sha256")
+    if not isinstance(platform, str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,80}", platform):
+        platform = None
+    if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        fingerprint = None
+    result = {
+        "id": host.id,
+        "status": "worker_ready",
+        "host": remote_host,
+        "platform": platform,
+        "deps_sha256": fingerprint,
+    }
+    if reply.get("resource_policy") == "enabled" and reply.get("resource_limits_applied") is True:
+        result["resource_profile"] = "light"
+    return result

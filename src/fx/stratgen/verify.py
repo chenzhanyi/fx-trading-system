@@ -10,6 +10,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from time import perf_counter
 
 import pandas as pd
 
@@ -113,7 +114,10 @@ def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp
     """
     from ..data.resample import resample
     inside = m1[(m1["time"] >= start)]
-    ct = resample(inside, tf)["close_time"]
+    # M1 is already the engine's native bar series; its exact UTC close is
+    # one minute after each open. The generic resampler only accepts larger TFs.
+    ct = (inside["time"] + pd.Timedelta(minutes=1) if tf == "M1"
+          else resample(inside, tf)["close_time"])
     ct = ct[(ct > start) & (ct < end)].reset_index(drop=True)
     times = inside["time"].reset_index(drop=True)
     one = pd.Timedelta(minutes=1)
@@ -178,27 +182,50 @@ def param_ranges(code_dir: Path) -> dict:
 
 
 def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec=None,
-           lint_report=None, progress=print) -> dict:
+           lint_report=None, progress=None) -> dict:
     from ..backtest import run_backtest
     from ..backtest.truncation import check_truncation
     from .lint import lint
 
+    verify_started = perf_counter()
+    timings = {}
+
+    def emit(message):
+        if progress is None:
+            print(message, flush=True)
+        else:
+            progress(message)
+
+    def start_phase(name):
+        emit(f"PROGRESS phase=verify stage={name} event=start")
+        return perf_counter()
+
+    def end_phase(name, started):
+        elapsed = perf_counter() - started
+        timings[name] = elapsed
+        emit(f"PROGRESS phase=verify stage={name} event=end elapsed_seconds={elapsed:.3f}")
+
     code_dir = Path(code_dir)
+    phase = start_phase("lint")
     rep = lint_report or lint(code_dir)
+    end_phase("lint", phase)
     if rep.errors:
         raise VerifyRefused(f"lint 有 {len(rep.errors)} 個錯誤，先改掉再校驗（python -m fx strategy lint {code_dir.name}）")
     if not rep.has_code:
         raise VerifyRefused("還沒有 strategy.py")
+    phase = start_phase("prepare")
     rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec)
+    end_phase("prepare", phase)
     checks = []
 
     def add(name, passed, detail):
         checks.append({"name": name, "passed": bool(passed), "detail": detail})
-        progress(f"  {'通過' if passed else '不通過'}：{name}——{detail}")
+        emit(f"  {'通過' if passed else '不通過'}：{name}——{detail}")
 
-    progress(f"校驗 {rs.code}：{rs.symbol} {rs.timeframe}，{rs.start.date()} ~ {rs.end.date()}（不含）")
+    emit(f"校驗 {rs.code}：{rs.symbol} {rs.timeframe}，{rs.start.date()} ~ {rs.end.date()}（不含）")
 
     # 參數兩端
+    phase = start_phase("parameter_checks")
     ranges = param_ranges(code_dir)
     bad, n_try = [], 0
     for name, (lo, hi) in ranges.items():
@@ -214,8 +241,12 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     # 越界被拒（系統 prompt 第二條：構造時檢查取值在允許範圍內）
     slack = []
     for name, (lo, hi) in ranges.items():
-        step = 1 if isinstance(lo, int) and isinstance(hi, int) else max(abs(hi - lo) * 0.01, abs(hi) * 0.01, 1e-6)
-        for v in (lo - step, hi + step):
+        if isinstance(lo, bool):
+            invalid = (0, 1) if lo != hi else (0, 1, not lo)
+        else:
+            step = 1 if isinstance(lo, int) and isinstance(hi, int) else max(abs(hi - lo) * 0.01, abs(hi) * 0.01, 1e-6)
+            invalid = (lo - step, hi + step)
+        for v in invalid:
             try:
                 rs.cls(**{name: v})
                 slack.append(f"{name}={v}")
@@ -223,21 +254,32 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
                 pass
     add("超出允許範圍的參數在構造時被拒絕", not slack,
         "全部被拒" if not slack else "沒有被拒：" + "、".join(slack))
+    end_phase("parameter_checks", phase)
 
-    # 重跑兩次
+    # 建立第一遍結果，再按成交選定截斷點；第二遍重跑同時記錄截斷基線快照，
+    # 讓截斷檢查重用它，避免為完整歷史再額外跑第三遍。
+    phase = start_phase("full_run_1")
     res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)
-    res_b = run_backtest(rs.m1, rs.cls(), **rs.kwargs)
+    end_phase("full_run_1", phase)
+    phase = start_phase("cut_points")
+    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)
+    end_phase("cut_points", phase)
+    phase = start_phase("full_run_2")
+    res_b = run_backtest(rs.m1, rs.cls(), snapshots=cuts, **rs.kwargs)
+    end_phase("full_run_2", phase)
     same = _jsonable_trades(res_a) == _jsonable_trades(res_b) and res_a.final_state == res_b.final_state
     add("重跑兩次成交逐筆相同", same,
         f"兩次都是 {len(res_a.trades)} 筆成交、{len(res_a.rejects)} 條被拒指令" if same
         else f"第一次 {len(res_a.trades)} 筆、第二次 {len(res_b.trades)} 筆，或逐筆內容不同")
 
     # 截斷測試
-    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)
     n_open = n_pending = n_partial = n_order = None
+    truncation_timings = {}
+    phase = start_phase("truncation")
     try:
         tkw = {k: v for k, v in rs.kwargs.items() if k != "end"}     # m1 已截在區間終點
-        trep = check_truncation(rs.cls, rs.m1, cuts, **tkw)
+        trep = check_truncation(rs.cls, rs.m1, cuts, full_result=res_b, progress=emit,
+                                timings=truncation_timings, **tkw)
         n_open = sum(1 for r in trep.values() if r["open"])
         n_pending = sum(1 for r in trep.values() if r["pending"])
         n_partial = sum(1 for r in trep.values() if r.get("partial"))
@@ -256,6 +298,8 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     except AssertionError as e:
         add("截斷測試", False, str(e))
         trunc_detail = []
+    timings["truncation"] = perf_counter() - phase
+    emit(f"PROGRESS phase=verify stage=truncation event=end elapsed_seconds={timings['truncation']:.3f}")
 
     # 成交與凍結時相同：文件沒改、區間相同，而成交變了 ⟹ 策略依賴的系統代碼（指標、取整、引擎）改了
     from .freeze import changed_deps, confirm_deps, deps_sha256, effective_deps, read_freeze, same_range
@@ -277,7 +321,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
 
     n = len(res_a.trades)
     zero = n == 0
-    add("試跑有成交", True, f"{n} 筆成交" if not zero else "零成交——需查原因（不算失敗）")
+    add("試跑成交數", True, f"{n} 筆成交" if not zero else "0 筆成交（資訊；不影響通過）")
     longs = sum(1 for t in res_a.trades if t["direction"] == "long")
     reasons = sorted({t["exit_reason"] for t in res_a.trades})
     record = {
@@ -295,8 +339,16 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "n_orders": len(res_a.orders), "n_partial_exits": sum(len(t.get("partial_exits") or ()) for t in res_a.trades),
         "trades_sha256": trades_sha, "deps": deps_sha256(),
         "checks": checks, "passed": all(c["passed"] for c in checks),
+        "truncation_cut_count": len(cuts), "truncation_cut_timings": truncation_timings,
+        "timings_seconds": {**timings, "total_before_record_write": perf_counter() - verify_started},
     }
+    phase = start_phase("write_record")
     (code_dir / VERIFY_NAME).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    timings["write_record"] = perf_counter() - phase
+    record["timings_seconds"]["write_record"] = timings["write_record"]
+    record["timings_seconds"]["total"] = perf_counter() - verify_started
+    (code_dir / VERIFY_NAME).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    emit(f"PROGRESS phase=verify stage=write_record event=end elapsed_seconds={timings['write_record']:.3f}")
     if confirm and record["passed"]:
         # 出口：全部校驗通過、成交與凍結時逐筆相同 ⟹ 把現在的系統代碼指紋記為「已確認」，版本不動
         confirm_deps(code_dir, record, changed=confirm)
@@ -308,8 +360,6 @@ def render(record: dict) -> str:
     out = []
     if record.get("truncation_no_open_cut_warning"):
         out.append("！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。")
-    if record["zero_trades_need_review"]:
-        out.append("！！零成交：需查原因（規則是否寫得過嚴、實現是否漏了條件、數據區間是否合適）。")
     if record.get("deps_confirmed"):
         out.append(f"凍結後改過的系統代碼（{'、'.join(record['deps_confirmed'])}）不影響這段成交，"
                    f"已在 凍結.json 記為確認過的系統代碼指紋（版本不變）。")

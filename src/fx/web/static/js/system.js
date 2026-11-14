@@ -34,7 +34,7 @@
     FX.setTitle("系統");
     const box = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
-      h("div.sub", null, "代碼版本、平台服務、設置與使用記錄。全部只讀本機信息，不聯網。"))), box);
+      h("div.sub", null, "查看本機代碼版本、平台服務、設置與使用記錄；設置值僅供檢視。"))), box);
     FX.load(box, "/api/system", (s) => {
       const g = s.git, sv = s.service, st = s.settings || {};
       const gitBody = !g.available ? h("p.muted", null, "讀不到 git 信息（不是 git 倉庫或找不到 git）。") : h("div", null, kv([
@@ -71,7 +71,8 @@
           ["固定手數", h("span.mono", null, String(sc.lots ?? "—"))],
         ])),
         h("div", null, h("h4", null, "策略生成"), kv([
-          ["模型／力度", h("span.mono", null, `${gen.model || "—"} / ${gen.effort || "—"}`)],
+          ["工具", gen.provider === "codex" ? "Codex CLI" : "Claude Code CLI"],
+          ["模型／力度", h("span.mono", null, `${gen.model || "CLI 預設"} / ${gen.effort || "—"}`)],
           ["同時運行", h("span.mono", null, String(gen.max_parallel ?? "—") + " 條")],
           ["每步時限", h("span.mono", null, String(gen.timeout_minutes ?? "—") + " 分鐘")],
           ["校驗區間", h("span.mono", null, `${(st.gen || {}).verify_start || "—"} 至 ${(st.gen || {}).verify_end || "—"}`)],

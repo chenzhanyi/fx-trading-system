@@ -67,9 +67,11 @@ def test_not_running(site):
     assert not [a for a in o["attention"] if a["href"] == "#/live"]      # 接收端未啟動不算異常
 
 
-def test_running_with_data(site):
-    now = int(time.time()) // 60 * 60
-    rec = Receiver(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False), SYMS, site["live"], site["state"])
+def test_running_with_data(site, monkeypatch):
+    now = int(pd.Timestamp("2026-11-13 12:00", tz="UTC").timestamp())
+    monkeypatch.setattr("fx.bridge.status.time", type("Clock", (), {"time": staticmethod(lambda: now)}))
+    rec = Receiver(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False), SYMS,
+                   site["live"], site["state"], now=lambda: now)
     st, out = rec.handle("/bridge/v1/bars", json.dumps(_pkt(now, [_bar(now - 600 + 60 * i, i) for i in range(9)])).encode())
     assert st == 200, out
     rec.write_state(force=True)
@@ -87,7 +89,7 @@ def test_running_with_data(site):
     site["state"].write_text(json.dumps(js), encoding="utf-8")
     st, o = get(site["srv"], "/api/overview")
     assert o["live"]["level"] == "warn"
-    assert any(a["href"] == "#/live" and "斷線" in a["text"] for a in o["attention"])
+    assert any(a["href"] == "#/live" and "心跳逾時" in a["text"] for a in o["attention"])
 
 
 @pytest.mark.parametrize("q", ["source=..%2F..&symbol=EURUSD", "source=broker-demo01&symbol=../x", "source=A&symbol=EURUSD",

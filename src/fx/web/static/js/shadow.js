@@ -1,0 +1,176 @@
+(function () {
+  "use strict";
+  const FX = window.FX, h = FX.h;
+  let inFlight = 0;
+  const LABELS = { waiting: "等候行情", current: "已處理", closed: "休市", stale: "行情停更",
+    gap: "等待補發", error: "處理失敗" };
+
+  function table(headers, rows) {
+    return h("div.table-wrap", null, h("table.grid", null,
+      h("thead", null, h("tr", null, headers.map((label) => h("th", null, label)))),
+      h("tbody", null, rows.map((cells) => h("tr", null, cells.map((value) => h("td", null, value ?? "—")))))));
+  }
+
+  function statusView(status) {
+    const badge = ["error", "gap", "stale"].includes(status.state) ? "span.badge.warn" : "span.badge";
+    const missing = status.gap || status.stale_since;
+    return h("span", null, h(badge, null, LABELS[status.state] || status.state),
+      missing ? h("div.small.muted", null, "首根缺棒 " + FX.fmtTime(missing)) : null,
+      status.error ? h("div.small.neg", null, status.error) : null);
+  }
+
+  function summary(rows) {
+    if (!rows.length) return FX.empty("尚未建立影子管道", "選定行情來源和已凍結策略後，可從命令行啟用管道。",
+      "python -m fx shadow add --help");
+    return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
+      rows.map(({ config, status }) => [
+        h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
+        config.strategy + " v" + config.version, config.symbol + " · " + config.timeframe,
+        config.source + (config.simulated ? "（模擬）" : ""), statusView(status), FX.fmtTime(status.as_of),
+        status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
+      ]));
+  }
+
+  function workerPanel(payload, rows) {
+    const workers = payload?.workers || [];
+    const counts = payload.assignments || {};
+    const labels = { offline: "離線", ssh_online: "SSH 已連線", ready: "就緒", incompatible: "不相容", checking: "檢查中", disabled: "停用" };
+    function install(w) {
+      const state = w.deployment?.state;
+      if (!payload.deploy_supported || !w.enabled) return null;
+      if (state === "installing") return "安裝中";
+      const msg = h("span.small.muted", null, state === "failed" ? "上次安裝失敗" : null);
+      const button = h("button.btn", { "data-focus-key": "deploy:" + w.id, onclick: async () => {
+        if (!window.confirm(`透過 SSH ${w.state === "ready" ? "更新" : "安裝"} ${w.id} 的影子工作程式？`)) return;
+        button.disabled = true;
+        inFlight++;
+        try {
+          await FX.post("/api/shadow/deploy", { worker: w.id });
+          msg.textContent = "已開始安裝";
+        } catch (err) {
+          msg.textContent = err.message;
+        } finally {
+          button.disabled = false;
+          inFlight--;
+        }
+      } }, w.state === "ready" ? "更新工作程式" : "安裝工作程式");
+      return h("span", null, button, msg);
+    }
+    function statusClass(state) {
+      if (state === "ready") return "ok";
+      if (["offline", "incompatible"].includes(state)) return "fault";
+      if (["ssh_online", "checking"].includes(state)) return "run";
+      return "";
+    }
+    return h("div.worker-panel-stack", null,
+      h("section.panel.worker-panel", null, h("h3", null, "工作站"),
+      workers.length ? h("div.worker-grid", null, workers.map((w) => {
+        const assigned = rows.filter(({ config }) => counts[config.id] === w.id);
+        const stateLabel = labels[w.state] || w.state;
+        const deploy = install(w);
+        return h("article.worker-card", { class: "worker-card " + statusClass(w.state) },
+          h("div.worker-card-head", null,
+            h("span.worker-monitor", { "aria-hidden": "true" }, h("span", null)),
+            h("div.worker-identity", null, h("strong", null, w.hostname || w.host || w.id),
+              h("div.small.muted", null, w.id + (w.host && w.host !== w.hostname ? " · " + w.host : "")),
+              w.resource_profile === "light" ? h("div.small.muted", null, "低用量 · CPU ≤5% · 記憶體 ≤1 GiB · 單任務") : null),
+            h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
+              h("span", null, stateLabel))),
+          h("div.worker-meta", null, h("span", null, "最近檢查"), h("time", null, FX.fmtTime(w.last_checked))),
+          h("div.worker-assignments", null, h("div.small.muted", null, "指派管道 · " + assigned.length),
+            assigned.length ? h("div.worker-links", null, assigned.map(({ config, status }) => {
+              const fallback = status.executor === "mac";
+              return h("span.worker-pipeline", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
+                fallback ? h("span.small.muted", null, "Mac 回退") : null);
+            })) : h("span.small.muted", null, "無")),
+          deploy ? h("div.worker-deploy", null, deploy) : null);
+      })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
+      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。標有「低用量」的辦公室工作站受 CPU、記憶體與單任務限制；指派是期望執行位置，實際執行器以狀態欄為準。")),
+      h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
+      Array.isArray(rows) && rows.length ?
+      table(["管道", "期望工作站", "實際執行器", "工作站狀態", "檢查時間", "操作"], rows.map(({config,status}) => {
+        const assigned = payload.assignments?.[config.id] || "";
+        const select = h("select", { "aria-label": config.id + " 工作站", "data-focus-key": "assign:" + config.id, "data-original": assigned },
+          h("option", { value: "" }, "Mac（預設）"), workers.map((w) => h("option", { value: w.id, disabled: !w.enabled },
+            `${w.hostname || w.host || w.id} · ${labels[w.state] || w.state}`)));
+        select.value = assigned;
+        const msg = h("span.small.muted");
+        const button = h("button.btn", { "data-focus-key": "apply:" + config.id, onclick: async () => { button.disabled = true; inFlight++; msg.textContent = "儲存中…"; try { await FX.post("/api/shadow/assign", { pipeline: config.id, worker: select.value || null }); msg.textContent = "已儲存"; } catch(e) { msg.textContent = e.message; } finally { button.disabled = false; inFlight--; } } }, "套用");
+        const w = workers.find((x) => x.id === assigned);
+        return [config.id, select, status.executor === "mac" ? "Mac" : status.executor || "—",
+          w ? labels[w.state] || w.state : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];
+      })) : h("p.muted", null, "建立影子管道後可設定工作站。")));
+  }
+
+  function detail(data) {
+    const { config, status } = data;
+    const state = status.execution;
+    const position = state?.position;
+    const order = state?.order;
+    const pending = state?.pending;
+    const trades = data.trades.slice().reverse().map((trade) =>
+      [trade.trade_id, FX.fmtTime(trade.entry_time), FX.fmtTime(trade.exit_time), FX.dirText(trade.direction),
+        FX.price(trade.entry_price, config.spec.digits), FX.price(trade.exit_price, config.spec.digits),
+        FX.num(trade.pnl_usd, 2), FX.reasonText(trade.exit_reason)]);
+    return h("div", null, h("p", null,
+      `${config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
+      config.simulated ? "（模擬行情）" : ""),
+    statusView(status),
+    table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
+      [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
+        status.warmup_bars ?? 0, FX.num(state?.balance ?? config.initial_balance, 2),
+        FX.num(state?.equity ?? config.initial_balance, 2)]]),
+    h("h3", null, "持倉與指令"),
+    table(["持倉", "手數", "入場價", "止損", "止盈", "掛單", "待處理指令"],
+      [[position ? FX.dirText(position.direction) : "空倉", position?.lots, FX.price(position?.entry_price, config.spec.digits),
+        FX.price(position?.stop, config.spec.digits), FX.price(position?.target, config.spec.digits),
+        order ? `${FX.ORDER_KIND[order.kind]} ${FX.price(order.price, config.spec.digits)}` : null,
+        pending ? FX.KIND[pending.kind] : null]]),
+    h("h3", null, "最近平倉"),
+    trades.length ? table(["編號", "入場", "平倉", "方向", "入場價", "平倉價", "盈虧（USD）", "原因"], trades)
+      : h("p.muted", null, "尚無平倉成交"),
+    h("p.small.muted", null, `完整賬本：python -m fx shadow status ${config.id}`),
+    h("p.small.muted", null, `逐筆對照：python -m fx shadow compare ${config.id}`));
+  }
+
+  FX.views.shadow = function (main, name) {
+    FX.setTitle(name || "影子運行", name ? "影子運行" : null);
+    const box = h("div", null, FX.loading());
+    const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
+    main.append(h("div.page-head", null, h("div", null, h("h2", null, name || "影子運行"),
+      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。策略庫中的策略不會因此自動全部執行。")), back), box);
+    let timer, active = true;
+    async function refresh() {
+      try {
+        const data = await FX.get("/api/shadow" + (name ? "/" + encodeURIComponent(name) : ""));
+        if (active) {
+          if (!name) {
+            const canRender = () => active && inFlight === 0;
+            const workers = await FX.get("/api/shadow/workers").catch(() => null);
+            if (canRender()) {
+              const focused = box.querySelector("[data-focus-key]:focus")?.getAttribute("data-focus-key");
+              const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
+                .filter((select) => select.value !== select.getAttribute("data-original"))
+                .map((select) => [select.getAttribute("data-focus-key"), select.value]);
+              FX.fill(box, h("div", null, workers ? workerPanel(workers, data) : null,
+                h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
+                  h("p.small.muted", null, "以下列出已建立影子管道的處理狀態與模擬賬本摘要。"), summary(data)), workers ? null
+              : h("p.small.neg", null, "工作站狀態暫時無法取得；管道狀態仍會更新。")));
+              for (const [key, value] of dirtySelections) {
+                const select = [...box.querySelectorAll("select[data-focus-key]")].find((item) => item.getAttribute("data-focus-key") === key);
+                if (select && [...select.options].some((option) => option.value === value)) select.value = value;
+              }
+              if (focused) box.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+            }
+          } else FX.fill(box, detail(data));
+        }
+      } catch (e) {
+        if (active) FX.fill(box, FX.errorBox(e.message));
+      } finally {
+        if (active) timer = setTimeout(refresh, 5000);
+      }
+    }
+    refresh();
+    return { destroy() { active = false; clearTimeout(timer); } };
+  };
+})();

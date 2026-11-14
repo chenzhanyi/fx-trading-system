@@ -1,0 +1,511 @@
+"""Run one assigned optimization case on a registered Windows worker."""
+from __future__ import annotations
+
+import base64
+import fcntl
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+import zipfile
+
+from ..data import config
+from ..shadow.hosts import Host, load_hosts
+
+_SAFE = re.compile(r"[A-Za-z0-9-]{1,32}\Z")
+_DIAG_REDACT = re.compile(
+    r"(?i)([\"']?(?:password|passwd|token|secret|api[_-]?key|authorization)[\"']?\s*[:=]\s*)"
+    r"[\"']?[^\"'\s,;}]+[\"']?"
+)
+_BEARER_REDACT = re.compile(r"(?i)\bBearer\s+[^\s,;\"']+")
+_ENCODED_COMMAND_RE = re.compile(r"(?i)(-EncodedCommand\s+)\S+")
+
+
+class WorkerMemoryError(RuntimeError):
+    pass
+
+
+def _memory_error_message(payload: dict) -> str | None:
+    if payload.get("kind") != "out_of_memory":
+        return None
+    detail = payload.get("error", "")
+    if detail == "Windows worker compute slot is busy":
+        return "辦公室計算名額已被佔用，這批已暫停；待其他計算任務結束後重試"
+    if isinstance(detail, str) and detail.startswith(
+            "resource policy requires at least 8 GiB free physical and 4 GiB free commit"):
+        return "辦公室工作站可用實體記憶體低於 8 GiB，或可提交記憶體低於 4 GiB；這批已暫停，資源恢復後可重試"
+    if isinstance(detail, str) and detail.startswith("Windows 可提交記憶體"):
+        return detail
+    return "Windows 工作站記憶體不足，已暫停派發這批調優。"
+
+
+def _hash_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _diagnostic_text(value, limit: int = 12 * 1024) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = _ENCODED_COMMAND_RE.sub(r"\1<redacted>", value)
+    value = _BEARER_REDACT.sub("Bearer <redacted>", value)
+    value = _DIAG_REDACT.sub(r"\1<redacted>", value)
+    raw = value.encode("utf-8", errors="replace")[-limit:]
+    return raw.decode("utf-8", errors="replace")
+
+
+def _save_worker_diagnostic(tag: str, attempt: str, result, host_id: str) -> Path:
+    directory = config.ROOT / ".cache" / "worker-diagnostics"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    path = directory / f"{tag}-{attempt}.txt"
+    body = (f"host={host_id}\ntag={tag}\nattempt={attempt}\nreturncode={result.returncode}\n"
+            "\n[stdout tail]\n" + _diagnostic_text(getattr(result, "stdout", "")) +
+            "\n\n[stderr tail]\n" + _diagnostic_text(getattr(result, "stderr", "")) + "\n")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(body)
+    return path
+
+
+def _worker_payload(result, *, tag: str, attempt: str, host_id: str = "unknown") -> dict:
+    stdout = getattr(result, "stdout", "") or ""
+    lines = stdout.splitlines() if isinstance(stdout, str) else []
+    for line in reversed(lines):
+        try:
+            value = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(value, dict) and ("ok" in value or "kind" in value):
+            return value
+    try:
+        diagnostic = _save_worker_diagnostic(tag, attempt, result, host_id)
+        location = diagnostic.relative_to(config.ROOT).as_posix()
+        diagnostic_hint = f"診斷 {location}"
+    except OSError:
+        diagnostic_hint = "診斷檔無法寫入"
+    output = "\n".join((stdout if isinstance(stdout, str) else "",
+                         getattr(result, "stderr", "") if isinstance(getattr(result, "stderr", ""), str) else ""))
+    if "CLIXML" in output or "#< CLIXML" in output:
+        reason = "PowerShell 錯誤輸出"
+    elif output.strip():
+        reason = "工作站輸出不是有效結果"
+    else:
+        reason = "工作站沒有輸出結果"
+    raise RuntimeError(f"工作站未回傳有效回測結果（返回碼 {result.returncode}；{reason}，{diagnostic_hint}）")
+
+
+def _parsed_payload(stdout):
+    for line in reversed((stdout or "").splitlines()):
+        try:
+            value = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(value, dict) and ("ok" in value or "kind" in value):
+            return value
+    return None
+
+
+def _ps(host: Host, script: str, timeout: int = 3600, *, check=True, cancel_event=None,
+        on_cancel=None) -> subprocess.CompletedProcess:
+    script = "$ProgressPreference='SilentlyContinue'; " + script
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    try:
+        # EncodedCommand is generated here from a fixed PowerShell template.
+        # Host.command validates normal shell tokens; encoded payloads are
+        # appended to its pinned SSH transport, as in shadow.deploy.
+        argv = [*host.command("hostname")[:-1],
+                f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"]
+        if cancel_event is not None:
+            result = _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
+                                             on_cancel=on_cancel, label="遠端工作站指令")
+            if check and result.returncode:
+                raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
+            return result
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, check=check)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"遠端工作站指令失敗（返回碼 {exc.returncode}）") from None
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise RuntimeError(f"遠端工作站通訊失敗：{type(exc).__name__}") from None
+
+
+def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, label="遠端工作站指令"):
+    """Capture output while polling cancellation and enforce a wall-clock bound."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("平台已停止，遠端計算尚未啟動")
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", errors="replace")
+    deadline = time.monotonic() + timeout
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            if on_cancel:
+                confirmed = on_cancel()
+            else:
+                confirmed = None
+            try:
+                proc.terminate()
+                out, err = proc.communicate(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                try: proc.kill()
+                except OSError: pass
+                out, err = proc.communicate()
+            state = ("遠端取消已確認" if confirmed is True else
+                     "遠端取消未能確認" if confirmed is False else "本地傳輸已停止")
+            raise RuntimeError("平台已停止；" + state)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            if on_cancel:
+                confirmed = on_cancel()
+            else:
+                confirmed = None
+            try: proc.kill()
+            except OSError: pass
+            out, err = proc.communicate()
+            state = ("遠端已確認停止" if confirmed is True else
+                     "遠端停止未確認" if confirmed is False else "遠端計算狀態未知")
+            raise RuntimeError(f"{label}逾時（{state}）")
+        try:
+            out, err = proc.communicate(timeout=min(0.25, left))
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=None) -> None:
+    try:
+        if cancel_event is None:
+            subprocess.run(host.upload_command(path, remote), check=True, timeout=timeout)
+        else:
+            result = _communicate_cancelable(host.upload_command(path, remote), timeout=timeout,
+                                             cancel_event=cancel_event, label="遠端傳檔")
+            if result.returncode:
+                raise subprocess.CalledProcessError(result.returncode, result.args)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        raise RuntimeError(f"遠端工作站傳檔失敗：{type(exc).__name__}") from None
+
+
+def _remove_workspace(host: Host, remote: str) -> None:
+    relative = remote.replace("/", "\\")
+    cleanup = (f"$p=Join-Path {host.powershell_worker_root} '{relative}'; "
+               "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue")
+    try:
+        _ps(host, cleanup, timeout=3)
+    except RuntimeError:
+        pass
+
+
+_CANCEL_DIAGNOSTIC = config.ROOT / ".cache" / "service-manager" / "remote-cancel-uncertain.json"
+
+
+def _record_cancel_uncertain(host, tag, remote, reason):
+    _CANCEL_DIAGNOSTIC.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = _CANCEL_DIAGNOSTIC.with_suffix(".lock")
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            value = {"pending": []}
+        pending = [x for x in value.get("pending", []) if x.get("tag") != tag]
+        pending.append({"host_id": host.id, "tag": tag, "job_dir": remote, "reason": reason})
+        value = {"updated": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                 "pending": pending}
+        tmp = _CANCEL_DIAGNOSTIC.with_suffix(".tmp")
+        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, _CANCEL_DIAGNOSTIC)
+
+
+def _clear_cancel_uncertain(tag):
+    if not _CANCEL_DIAGNOSTIC.exists():
+        return
+    _CANCEL_DIAGNOSTIC.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = _CANCEL_DIAGNOSTIC.with_suffix(".lock")
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        value["pending"] = [x for x in value.get("pending", []) if x.get("tag") != tag]
+        value["updated"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        tmp = _CANCEL_DIAGNOSTIC.with_suffix(".tmp")
+        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, _CANCEL_DIAGNOSTIC)
+
+
+def _cancel_remote(host, remote, manifest_path, expected_python):
+    # PowerShell validates all three identities before stopping anything.
+    esc = lambda s: str(s).replace("'", "''")
+    rel = remote.replace("/", "\\")
+    script = ("$ErrorActionPreference='Stop'; $wr=" + host.powershell_worker_root + "; $job=Join-Path $wr '" + esc(rel) + "'; "
+              "$f=Join-Path $job 'worker.pid.json'; $manifest=[IO.Path]::GetFullPath((Join-Path $job 'manifest.json')); "
+              "$exe=[IO.Path]::GetFullPath((Join-Path $wr 'runtime\\python.exe')); "
+              "if (!(Test-Path -LiteralPath $f)) { exit 3 }; $r=Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; "
+              "if ([IO.Path]::GetFullPath($r.manifest) -ine $manifest -or [IO.Path]::GetFullPath($r.executable) -ine $exe) { exit 4 }; "
+              "if (!$r.creation_filetime) { exit 4 }; [Int64]$created=0; if (![Int64]::TryParse([string]$r.creation_filetime,[ref]$created) -or $created -le 0) { exit 4 }; "
+              "$gp=Get-Process -Id ([int]$r.pid) -ErrorAction SilentlyContinue; if (!$gp) { exit 0 }; "
+              "if (!$gp.Path -or $gp.Path -ine $exe -or [Int64]($gp.StartTime.ToUniversalTime().ToFileTimeUtc()) -ne $created) { exit 4 }; "
+              "try { $p=Get-CimInstance Win32_Process -Filter ('ProcessId='+[int]$r.pid) -ErrorAction Stop; "
+              "if ($p.CommandLine -and $p.CommandLine -notlike ('*'+$manifest+'*')) { exit 4 } } catch { }; "
+              "Stop-Process -Id ([int]$r.pid) -Force; Start-Sleep -Milliseconds 250; "
+              "for ($i=0; $i -lt 20; $i++) { if (!(Get-Process -Id ([int]$r.pid) -ErrorAction SilentlyContinue)) { exit 0 }; Start-Sleep -Milliseconds 250 }; "
+              "if (Get-Process -Id ([int]$r.pid) -ErrorAction SilentlyContinue) { exit 5 } else { exit 0 }")
+    try:
+        result = _ps(host, script, timeout=12, check=False)
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *, cancel_event=None) -> str:
+    """Stage only the assigned M1 years and frozen strategy, execute, verify and promote.
+
+    The host must be the Host object loaded from the application's registered
+    worker inventory. No caller-supplied command text is ever sent to SSH.
+    """
+    if not isinstance(host, Host) or not host.enabled:
+        raise ValueError("遠端工作站未啟用或未登記")
+    if cancel_event is None:
+        cancel_event = threading.Event()
+    if cancel_event.is_set():
+        raise RuntimeError("平台已停止，遠端計算尚未啟動")
+    if load_hosts(config.settings()).get(host.id) != host:
+        raise ValueError("遠端工作站不在目前設定的登記清單中")
+    if not isinstance(tag, str) or not _SAFE.fullmatch(tag):
+        raise ValueError("遠端工作標記格式不正確")
+    if not isinstance(request, dict):
+        raise ValueError("遠端回測請求格式不正確")
+    strategy = request.get("strategy")
+    symbol = request.get("symbol")
+    if not isinstance(strategy, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", strategy):
+        raise ValueError("策略代號格式不正確")
+    if not isinstance(symbol, str) or symbol not in app.symbols:
+        raise ValueError("回測品種不在設定中")
+    if request.get("holdout"):
+        raise ValueError("遠端優化不允許使用保留段")
+    code_dir = Path(strategy_root).resolve() / strategy
+    if not code_dir.is_dir() or not (code_dir / "strategy.py").is_file():
+        raise ValueError("找不到已凍結策略快照")
+    from ..strategies.loader import load_class
+    expected_strategy_params = load_class(code_dir)(**(request.get("params") or {})).params
+    # Work out precisely which year files are required without opening them as
+    # tables. This keeps the Mac from materializing historical price frames.
+    import pandas as pd
+    from ..backtest.segments import segment_range
+    from ..data.store import m1_dir
+    start, end = request.get("start"), request.get("end")
+    if start is None or end is None:
+        raise ValueError("遠端回測須指定完整區間")
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    if start.tzinfo is None: start = start.tz_localize("UTC")
+    else: start = start.tz_convert("UTC")
+    if end.tzinfo is None: end = end.tz_localize("UTC")
+    else: end = end.tz_convert("UTC")
+    tune_start, tune_end = (pd.Timestamp(x) for x in segment_range(app.segments, "tune"))
+    tune_start = tune_start.tz_localize("UTC") if tune_start.tzinfo is None else tune_start.tz_convert("UTC")
+    tune_end = tune_end.tz_localize("UTC") if tune_end.tzinfo is None else tune_end.tz_convert("UTC")
+    if not tune_start <= start < end <= tune_end:
+        raise ValueError("遠端優化只允許調參段日期")
+    warm_days = request.get("warmup_days", 30)
+    years = range((start - pd.Timedelta(days=warm_days)).year, (end - pd.Timedelta(minutes=1)).year + 1)
+    files = []
+    for year in years:
+        path = m1_dir(app.data_dir, symbol) / f"{year}.parquet"
+        if not path.is_file():
+            # Match store.read_m1: a missing warmup-year file is simply absent.
+            continue
+        files.append((path, f"data/m1/{symbol}/{year}.parquet", _hash_file(path)))
+    if not files:
+        raise ValueError(f"本機沒有 {symbol} 回測區間所需的 M1 數據")
+
+    with tempfile.TemporaryDirectory(prefix="fx-opt-remote-") as td, ExitStack() as cleanup:
+        cancel_state = {"uncertain": False, "setup_attempted": False}
+        bundle = Path(td) / "input.zip"
+        manifest = Path(td) / "manifest.json"
+        settings = {"segments": app.segments, "backtest": {
+            "initial_balance": request.get("balance") or 10000.0,
+            "cost_model": request.get("cost") or "data", "spread_pips": request.get("spread"),
+            "slippage_pips": request.get("slippage") or 0.0,
+            "sizing": request.get("sizing", "risk"),
+            "risk_pct": request.get("size") if request.get("sizing") == "risk" else 1.0,
+            "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
+            "warmup_days": warm_days}, "data_dir": "data", "runs_dir": "runs"}
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("config/settings.yaml", __import__("yaml").safe_dump(settings, allow_unicode=True))
+            zf.writestr("config/symbols.yaml", __import__("yaml").safe_dump({symbol: app.symbols[symbol]}, allow_unicode=True))
+            # Stage the exact local Python sources used for dependency
+            # fingerprints and import them before the workstation package.
+            for p in sorted((config.ROOT / "src" / "fx").rglob("*.py")):
+                zf.write(p, p.relative_to(config.ROOT).as_posix())
+            for name in ("規則單.md", "strategy.py", "凍結.json"):
+                path = code_dir / name
+                if path.is_symlink():
+                    raise ValueError("遠端回測快照須使用一般檔案")
+                zf.write(path, f"strategies/{strategy}/{name}")
+        cache_root = "cache"
+        data_files = [{"name": f"{digest}.parquet", "symbol": symbol,
+                       "year": int(Path(arc).stem), "sha256": digest}
+                      for _, arc, digest in files]
+        # Each attempt has its own remote workspace. The case tag is stable so
+        # the queue can recover a result that was already promoted locally.
+        attempt = uuid.uuid4().hex[:8]
+        manifest.write_text(json.dumps({"tag": tag, "request": request,
+                           "cache_root": host.worker_path(cache_root), "data_files": data_files},
+                           ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        worker = Path(__file__).with_name("optimize_worker.py")
+        remote = f"jobs/{tag}-{attempt}"
+        remote_home_relative = f"{host.remote_root}/{remote}"
+        cleanup.callback(lambda: None if cancel_state["uncertain"] or not cancel_state["setup_attempted"]
+                          else _remove_workspace(host, remote))
+        if cancel_event.is_set():
+            raise RuntimeError("平台已停止，遠端計算尚未啟動")
+        cancel_state["setup_attempted"] = True
+        _ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; $p=Join-Path $root '{remote.replace('/', chr(92))}'; New-Item -ItemType Directory -Force -Path $p | Out-Null; $c=Join-Path $root '{cache_root.replace('/', chr(92))}'; New-Item -ItemType Directory -Force -Path $c | Out-Null",
+            timeout=30, cancel_event=cancel_event)
+        # Content-addressed remote cache means repeated optimization cases only
+        # transfer missing yearly files; hashing above streams raw bytes.
+        for path, _, digest in files:
+            relative = f"{cache_root}/{digest}.parquet"
+            check_script = ("$p=Join-Path " + host.powershell_worker_root + " '" + relative.replace("/", "\\") +
+                            "'; if ((Test-Path -LiteralPath $p) -and "
+                            "((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq '" +
+                            digest + "')) { exit 0 } else { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit 4 }")
+            check_encoded = base64.b64encode(check_script.encode("utf-16-le")).decode("ascii")
+            try:
+                check_argv = [*host.command("hostname")[:-1],
+                              f"powershell -NoProfile -NonInteractive -EncodedCommand {check_encoded}"]
+                check = (_communicate_cancelable(check_argv, timeout=30, cancel_event=cancel_event,
+                                                  label="遠端快取檢查") if cancel_event is not None else
+                         subprocess.run(check_argv, capture_output=True, text=True, encoding="utf-8",
+                                        errors="replace", timeout=30, check=False))
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                raise RuntimeError(f"遠端工作站快取檢查失敗：{type(exc).__name__}") from None
+            if check.returncode not in (0, 4):
+                raise RuntimeError("遠端工作站快取檢查失敗")
+            if check.returncode == 4:
+                _upload(host, path, f"{host.remote_root}/{relative}", 600, cancel_event=cancel_event)
+        _upload(host, bundle, f"{remote_home_relative}/input.zip", 300, cancel_event=cancel_event)
+        _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event)
+        _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event)
+        run_script = ("$ErrorActionPreference='Stop'; $workerRoot=" + host.powershell_worker_root + "; $root=Join-Path $workerRoot '" +
+                      remote.replace("/", "\\") + "'; $py=Join-Path $workerRoot 'runtime\\python.exe'; "
+                      "if (!(Test-Path -LiteralPath $py)) { $py='" + host.python + "' }; "
+                      "& $py (Join-Path $root 'optimize_worker.py') (Join-Path $root 'manifest.json'); exit $LASTEXITCODE")
+        def cancel_compute():
+            py_expected = str(Path(host.worker_path("runtime/python.exe"))).replace("/", "\\")
+            cancel_state["uncertain"] = True
+            try:
+                _record_cancel_uncertain(host, tag, remote, "cancel_in_progress")
+            except OSError:
+                # Attempt the bounded remote cancellation even if diagnostics
+                # cannot be persisted; never let a local disk error strand it.
+                pass
+            confirmed = _cancel_remote(host, remote, host.worker_path(f"{remote}/manifest.json"), py_expected)
+            if confirmed:
+                cancel_state["uncertain"] = False
+                try:
+                    _clear_cancel_uncertain(tag)
+                except OSError:
+                    pass
+            else:
+                try:
+                    _record_cancel_uncertain(host, tag, remote, "cancel_confirmed_failed")
+                except OSError:
+                    pass
+            return confirmed
+
+        result = _ps(host, run_script, check=False, timeout=3600, cancel_event=cancel_event,
+                     on_cancel=cancel_compute if cancel_event is not None else None)
+        payload = _parsed_payload(result.stdout)
+        if result.returncode and payload is None:
+            # SSH can disappear while the Windows process keeps running. Ask
+            # the identity-checked cancellation endpoint before reporting a
+            # plain transport failure.
+            cancel_compute()
+        if payload is None:
+            payload = _worker_payload(result, tag=tag, attempt=attempt, host_id=host.id)
+        memory_error = _memory_error_message(payload)
+        if memory_error:
+            raise WorkerMemoryError(memory_error)
+        if payload.get("ok") is not True or result.returncode:
+            raise RuntimeError(str(payload.get("error") or "Windows 工作站回測執行失敗")[:500])
+        run_id = payload.get("run_id")
+        if (not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", run_id)
+                or ".." in run_id):
+            raise ValueError("Windows worker 回傳的 run_id 格式不正確")
+        if not run_id.endswith("_" + tag):
+            raise ValueError("遠端回測編號與本次工作標記不符")
+        runs_root = Path(app.runs_dir)
+        runs_root.mkdir(parents=True, exist_ok=True)
+        staged = Path(tempfile.mkdtemp(prefix=".remote-transfer-", dir=runs_root))
+        archive = staged / "result.zip"
+        try:
+            try:
+                download_argv = host.download_command(f"{remote_home_relative}/result.zip", archive)
+                if cancel_event is None:
+                    subprocess.run(download_argv, check=True, timeout=3600)
+                else:
+                    downloaded = _communicate_cancelable(download_argv, timeout=3600,
+                                                          cancel_event=cancel_event, label="遠端產物下載")
+                    if downloaded.returncode:
+                        raise subprocess.CalledProcessError(downloaded.returncode, download_argv)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+                raise RuntimeError(f"遠端回測產物下載失敗：{type(exc).__name__}") from None
+            with zipfile.ZipFile(archive) as zf:
+                for info in zf.infolist():
+                    name = Path(info.filename)
+                    if name.is_absolute() or not name.parts or name.parts[0] != run_id or ".." in name.parts or "\\" in info.filename:
+                        raise ValueError("回測產物含有不安全路徑")
+                zf.extractall(staged)
+            artifact = staged / run_id
+            required = ("params.json", "summary.json", "trades.json", "rejects.json")
+            if not artifact.is_dir() or any(not (artifact / f).is_file() for f in required):
+                raise ValueError("遠端回測產物缺少必要檔案")
+            params = json.loads((artifact / "params.json").read_text(encoding="utf-8"))
+            actual_start = pd.Timestamp(params.get("start"))
+            actual_end = pd.Timestamp(params.get("end"))
+            freeze = json.loads((code_dir / "凍結.json").read_text(encoding="utf-8"))
+            frozen_cur = freeze.get("current") or {}
+            expected_hashes = {"sheet_sha256": frozen_cur.get("sheet_sha256"),
+                               "code_sha256": frozen_cur.get("code_sha256")}
+            recorded_freeze = params.get("strategy_freeze") or {}
+            want_sizing = request.get("sizing")
+            overrides_match = (params.get("cost_model") == request.get("cost")
+                and params.get("spread_pips") == request.get("spread")
+                and params.get("slippage_pips") == request.get("slippage")
+                and params.get("initial_balance") == request.get("balance")
+                and params.get("sizing") == want_sizing
+                and params.get("risk_pct") == (request.get("size") if want_sizing == "risk" else None)
+                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None))
+            if (params.get("run_id") != run_id or params.get("strategy_key") != strategy
+                    or params.get("symbol") != symbol or params.get("timeframe") != request.get("tf")
+                    or actual_start != start or actual_end != end
+                    or params.get("tag") != tag or params.get("segment") is not None
+                    or params.get("strategy_params") != expected_strategy_params or not overrides_match
+                    or recorded_freeze.get("version") != frozen_cur.get("version")
+                    or recorded_freeze.get("sheet_sha256") != expected_hashes["sheet_sha256"]
+                    or recorded_freeze.get("code_sha256") != expected_hashes["code_sha256"]):
+                raise ValueError("遠端回測產物與派發工作不符")
+            destination = runs_root / run_id
+            if destination.exists():
+                raise FileExistsError(f"本機已有相同回測編號 {run_id}")
+            os.replace(artifact, destination)
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
+        _clear_cancel_uncertain(tag)
+        return run_id

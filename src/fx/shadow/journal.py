@@ -1,0 +1,90 @@
+"""One SQLite journal per pipeline. A poll commits quotes and all ledger changes together."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+import pandas as pd
+
+from ..backtest.ledger import _jsonable
+from .execution import BAR_COLUMNS
+
+
+def encode(value):
+    return json.dumps(_jsonable(value), ensure_ascii=False, sort_keys=True)
+
+
+class Journal:
+    def __init__(self, directory: Path):
+        self.directory = directory
+        self.path = directory / "ledger.sqlite3"
+
+    @contextmanager
+    def connect(self, *, write=False):
+        uri = self.path.resolve().as_uri() + ("?mode=rw" if write else "?mode=ro")
+        with closing(sqlite3.connect(uri, uri=True)) as db, db:
+            yield db
+
+    def create(self, config, strategy_bytes: bytes):
+        self.directory.mkdir(parents=True, exist_ok=False)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA journal_mode = WAL")
+            db.executescript("""
+                CREATE TABLE pipeline (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL,
+                                       strategy BLOB NOT NULL, status TEXT NOT NULL);
+                CREATE TABLE bars (time INTEGER PRIMARY KEY, row TEXT NOT NULL);
+                CREATE TABLE ledger (kind TEXT NOT NULL, seq INTEGER NOT NULL, row TEXT NOT NULL,
+                                     PRIMARY KEY (kind, seq));
+            """)
+            db.execute("INSERT INTO pipeline VALUES (1, ?, ?, ?)",
+                       (encode(config), strategy_bytes, encode({"state": "waiting", "as_of": None})))
+
+    def info(self):
+        with self.connect() as db:
+            config, status = db.execute("SELECT config, status FROM pipeline WHERE id = 1").fetchone()
+        return json.loads(config), json.loads(status)
+
+    def strategy_bytes(self):
+        with self.connect() as db:
+            return db.execute("SELECT strategy FROM pipeline WHERE id = 1").fetchone()[0]
+
+    @staticmethod
+    def _market(db):
+        rows = [json.loads(row) for (row,) in db.execute("SELECT row FROM bars ORDER BY time")]
+        market = pd.DataFrame(rows, columns=BAR_COLUMNS)
+        for name in ("time", "recv_time"):
+            market[name] = pd.to_datetime(market[name], utc=True).dt.as_unit("ns")
+        return market
+
+    def commit(self, market, status, ledgers, offsets):
+        with self.connect(write=True) as db:
+            db.executemany("INSERT INTO bars VALUES (?, ?)",
+                           ((row["time"].value, encode(row)) for row in market.to_dict("records")))
+            for kind, items in ledgers.items():
+                offset = offsets[kind]
+                db.executemany("INSERT INTO ledger VALUES (?, ?, ?)",
+                               ((kind, i, encode(row)) for i, row in enumerate(items[offset:], offset)))
+            db.execute("UPDATE pipeline SET status = ? WHERE id = 1", (encode(status),))
+
+    def set_status(self, status):
+        with self.connect(write=True) as db:
+            db.execute("UPDATE pipeline SET status = ? WHERE id = 1", (encode(status),))
+
+    @staticmethod
+    def _ledgers(db, limit):
+        return {
+            kind: [json.loads(row) for (row,) in reversed(db.execute(
+                "SELECT row FROM ledger WHERE kind = ? ORDER BY seq DESC LIMIT ?", (kind, limit)).fetchall())]
+            for kind in ("trades", "orders", "rejects")
+        }
+
+    def read_snapshot(self, *, limit=50, replay=False):
+        with self.connect() as db:
+            db.execute("BEGIN")
+            config, status = db.execute("SELECT config, status FROM pipeline WHERE id = 1").fetchone()
+            out = {"config": json.loads(config), "status": json.loads(status), **self._ledgers(db, limit)}
+            if replay:
+                out["market"] = self._market(db)
+            return out

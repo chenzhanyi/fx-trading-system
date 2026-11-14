@@ -184,12 +184,21 @@ def parse_number(s: str):
     return None
 
 
+def param_default(p) -> bool | int | float | None:
+    raw = p.default_raw.strip()
+    if raw in ("true", "false"):
+        return raw == "true"
+    return parse_number(raw)
+
+
 def param_range(p) -> tuple | None:
     """允許範圍 → (最小, 最大)；「固定」⟹ (預設值, 預設值)；格式不對 ⟹ None。"""
     raw = p.range_raw.strip()
+    v = param_default(p)
     if raw == FIXED_WORD:
-        v = parse_number(p.default_raw)
         return None if v is None else (v, v)
+    if isinstance(v, bool):
+        return (False, True) if raw == "false–true" else None
     m = RANGE_RE.match(raw)
     return (parse_number(m.group(1)), parse_number(m.group(2))) if m else None
 

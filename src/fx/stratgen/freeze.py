@@ -122,6 +122,19 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
     from .lint import lint
 
     code_dir = Path(code_dir)
+    # Genflow-managed strategies require its explicit review decision as well as
+    # the ordinary lint/verify checks. Hand-authored strategies have no state file.
+    from ..genflow import state as gen_state
+    state_path = code_dir / gen_state.STATE_NAME
+    if state_path.exists() or state_path.is_symlink():
+        if state_path.is_symlink() or not state_path.is_file():
+            raise FreezeRefused(["流程狀態檔不是一般檔案，不能確認抽查結論"])
+        managed_state = gen_state.read(code_dir)
+        if managed_state is None:
+            raise FreezeRefused(["流程狀態檔無法讀取，不能確認抽查結論"])
+        review_issue = gen_state.review_freeze_issue(managed_state)
+        if review_issue:
+            raise FreezeRefused([review_issue])
     rep = lint_report or lint(code_dir)
     reasons = []
     if rep.errors:

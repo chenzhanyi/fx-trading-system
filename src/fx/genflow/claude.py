@@ -137,13 +137,16 @@ def progress_lines(ev: dict, cwd: Path) -> list[str]:
                 x = x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
                 out.append("　被拒絕或出錯：" + _short(re.sub(r"</?tool_use_error>", "", x), 140))
     elif t == "result":
-        secs = (ev.get("duration_ms") or 0) / 1000
-        out.append(f"結束（{'出錯' if ev.get('is_error') else '完成'}，{secs:.0f} 秒，{ev.get('num_turns') or 0} 輪）")
+        status = "出錯" if ev.get("is_error") else "完成"
+        if ev.get("duration_ms") is not None:
+            secs = ev["duration_ms"] / 1000
+            status += f"，{secs:.0f} 秒，{ev.get('num_turns') or 0} 輪"
+        out.append(f"結束（{status}）")
     return out
 
 
 def run(argv: list[str], *, cwd: Path, env: dict, log_dir: Path, timeout_s: float, max_output_bytes: int,
-        on_start=None, on_progress=None, cancelled=lambda: False) -> RunResult:
+        on_start=None, on_progress=None, cancelled=lambda: False, normalize=None) -> RunResult:
     """運行並逐行讀 stream-json；原始輸出寫 log_dir/raw.jsonl，stderr 寫 stderr.txt，進度行寫 progress.txt。"""
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -218,6 +221,10 @@ def run(argv: list[str], *, cwd: Path, env: dict, log_dir: Path, timeout_s: floa
             continue
         if not isinstance(ev, dict):
             continue
+        if normalize is not None:
+            ev = normalize(ev)
+            if ev is None:
+                continue
         if ev.get("type") == "result":
             final = ev
         for p in progress_lines(ev, cwd):

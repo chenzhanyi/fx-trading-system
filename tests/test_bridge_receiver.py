@@ -412,11 +412,46 @@ def test_normal_writes_do_not_touch_year_file(tmp_path):
     assert st.read("src", "EURUSD", start="2026-03-01").set_index("time").loc[pd.Timestamp("2026-03-02 10:00", tz="UTC"), "bid_close"] == 1.1
 
 
+def test_bounded_read_keeps_archived_days_after_late_backfill(tmp_path):
+    st = livestore.LiveStore(tmp_path)
+    st.write("src", "EURUSD", _rows(["2026-03-02 10:00", "2026-03-03 10:00", "2026-03-04 10:00"]))
+    assert st.compact("src", "EURUSD", today="2026-03-09") == ["2026-03-02", "2026-03-03", "2026-03-04"]
+    st.write("src", "EURUSD", _rows(["2026-03-02 10:01"], backfill=True))
+    actual = st.read("src", "EURUSD", start="2026-03-02 10:00", end="2026-03-04 10:00")
+    assert actual["time"].tolist() == list(pd.to_datetime(
+        ["2026-03-02 10:00", "2026-03-02 10:01", "2026-03-03 10:00"], utc=True))
+
+
 def test_source_id():
     assert livestore.source_id("ICMarkets-Demo04") == "icmarkets-demo04"
     assert livestore.source_id("Broker Ltd. (Live 3)") == "broker-ltd-live-3"
     assert livestore.source_id("../../etc") == "etc"
     assert livestore.source_id("") == "unknown"
+    assert livestore.source_id("Broker-Demo01") == "broker-demo01"
+    assert livestore.source_id("Broker-Demo01", "office-rf65f5l") != "broker-demo01"
+    assert livestore.source_id("Broker-Demo01", "office-rf65f5l") != livestore.source_id("Broker-Demo01", "home-pc")
+    assert livestore.source_id("A" * 48 + "-server1", "office-rf65f5l") != \
+        livestore.source_id("A" * 48 + "-server2", "office-rf65f5l")
+
+
+def test_same_server_instances_have_separate_live_stores(tmp_path):
+    now = ts("2026-11-13T12:00:00Z")
+    rec, _ = (lambda c: (Receiver(c, SYMS, tmp_path / "live", tmp_path / "state.json", now=lambda: now), None))(
+        BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False))
+    utc = now - 120
+    for instance, price in ((None, 1.1), ("office-rf65f5l", 1.2)):
+        packet = bars_pkt([bar(utc, price=price)], now)
+        if instance:
+            packet["source"]["instance"] = instance
+        assert post(rec, "bars", packet)[0] == 200
+    primary = livestore.source_id("Broker-Demo01")
+    backup = livestore.source_id("Broker-Demo01", "office-rf65f5l")
+    assert primary != backup
+    a = livestore.LiveStore(tmp_path / "live").read(primary, "EURUSD")
+    b = livestore.LiveStore(tmp_path / "live").read(backup, "EURUSD")
+    assert a.iloc[0]["bid_close"] == pytest.approx(1.1)
+    assert b.iloc[0]["bid_close"] == pytest.approx(1.2)
+    assert rec.state["sources"][backup]["instance"] == "office-rf65f5l"
     with pytest.raises(ValueError):
         livestore.LiveStore(Path("/tmp")).sym_dir("../x", "EURUSD")
 
@@ -485,9 +520,46 @@ def test_state_file_and_status_view(mk, tmp_path):
     Path(tmp_path / "state.json").write_text(json.dumps(rec.state), encoding="utf-8")
     v = load_view(tmp_path / "state.json", SYMS, now=a + 170)
     assert v["sources"][0]["state"] == "offline" and v["level"] == "warn"
-    assert any("斷線" in x["text"] for x in v["attention"])
+    assert any("心跳逾時" in x["text"] for x in v["attention"])
     rec.close()
     v = load_view(tmp_path / "state.json", SYMS, now=a + 171)
     assert not v["running"] and v["level"] == "off" and v["attention"] == []      # 接收端沒在跑不算異常
     assert v["sources"][0]["state"] == "stopped"
     assert load_view(tmp_path / "nope.json", SYMS)["level"] == "off"
+
+
+def test_bridge_status_reports_market_closure_separately(tmp_path):
+    from fx.bridge.status import load_view
+
+    state_path = tmp_path / "status.json"
+    # Friday 17:00 New York (22:00 UTC in March): both configured markets close.
+    now = ts("2026-03-06 22:00")
+    state = {"running": True, "updated_at": pd.Timestamp(now, unit="s", tz="UTC").isoformat(),
+             "config": {"stale_after_s": 30},
+             "sources": {"demo": {"last_seen": pd.Timestamp(now - 90, unit="s", tz="UTC").isoformat(),
+                                    "connected": True,
+                                    "symbols": {"EURUSD": {"last_bar": None}, "XAUUSD": {"last_bar": None}}}}}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    view = load_view(state_path, SYMS, now=now)
+    source = view["sources"][0]
+    assert source["session_status"] == "closed"
+    assert {x["session_status"] for x in source["symbols"]} == {"closed"}
+    assert source["state"] == "offline" and view["level"] == "closed"
+    assert any("心跳逾時" in a["text"] for a in view["attention"])
+    assert not any(a["level"] == "warn" for a in view["attention"])
+
+    # At the XAU daily break EURUSD is open, so the source is not considered closed.
+    now = ts("2026-03-04 22:30")  # Wednesday 17:30 New York
+    state["updated_at"] = pd.Timestamp(now, unit="s", tz="UTC").isoformat()
+    state["sources"]["demo"]["last_seen"] = pd.Timestamp(now - 90, unit="s", tz="UTC").isoformat()
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    view = load_view(state_path, SYMS, now=now)
+    source = view["sources"][0]
+    by_symbol = {x["symbol"]: x["session_status"] for x in source["symbols"]}
+    assert by_symbol == {"EURUSD": "open", "XAUUSD": "closed"}
+    assert source["session_status"] == "open" and view["level"] == "warn"
+
+    state["running"] = False
+    state["updated_at"] = pd.Timestamp(ts("2026-03-06 22:00"), unit="s", tz="UTC").isoformat()
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert load_view(state_path, SYMS, now=ts("2026-03-06 22:00"))["level"] == "off"

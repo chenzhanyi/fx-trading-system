@@ -36,10 +36,15 @@ def test_not_hits(line):
     assert other_unit_hits(SHEET + line + "\n") == []
 
 
-def test_real_sheets():
-    """bb_revert 是現成的反例（裁定記錄裡寫了「50 pips」）；兩個已凍結的策略不受影響。"""
-    rep = lint(ROOT / "strategies" / "bb_revert")
-    assert [i.check for i in rep.errors] == ["S19"] and "第 84 行" in rep.errors[0].where
+def test_ruling_unit_is_checked(tmp_path):
+    from stratgen_util import copy_demo, edit
+
+    strategy = copy_demo(tmp_path)
+    edit(strategy, "依據：來源模塊說明第一條", "原文寫了 50 pips。依據：來源模塊說明第一條")
+    assert [i.check for i in lint(strategy).errors] == ["S19"]
+
+
+def test_frozen_sheets_pass_unit_check():
     for code in ("cz1", "ma_cross_demo"):
         rep = lint(ROOT / "strategies" / code)
         assert not [i for i in rep.issues if i.check == "S19"] and rep.ok, code

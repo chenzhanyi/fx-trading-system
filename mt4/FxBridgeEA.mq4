@@ -5,21 +5,20 @@
 //| 協議：docs/橋接協議.md（v1）。傳輸：MT4 內置 WebRequest，HTTP POST JSON。   |
 //| 安裝：mt4/安裝說明.md。                                             |
 //|                                                                  |
-//| 注意：這份代碼沒有在真的 MT4 上編譯、運行過（開發時沒有 Windows 機器），    |
-//| 只在 Mac 上用按同一協議寫的模擬程序測通了接收端。第一次用請看安裝說明的      |
-//| 「第一次運行時檢查」。                                                |
+//| 首次連接時請按安裝說明的「第一次運行時檢查」核對行情與補發。                |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "1.00"
+#property version   "1.02"
 #property strict
 #property description "只讀 EA：推送 M1 與點差到接收端。不下單、不讀賬號餘額持倉。"
 
-#define EA_VERSION   "1.0"
+#define EA_VERSION   "1.02"
 #define MAX_SYMS     32
 
 //--- 輸入參數
 input string InpUrl          = "http://192.168.1.20:8790"; // 接收端地址（本機局域網 IP:端口，不帶路徑）
 input string InpToken        = "";                         // 共享令牌（與接收端相同）
+input string InpSourceInstance = "";                       // 可選發送端標識；備用終端可填 office-rf65f5l
 input string InpSymbols      = "EURUSD,XAUUSD";            // 品種（券商品種名，逗號分隔，可帶後綴）
 input int    InpBackfillDays = 7;                          // 回補上限（天，0–60）
 input int    InpBatchBars    = 300;                        // 每包最多根數（≤ 接收端上限 1000）
@@ -67,6 +66,11 @@ bool     g_online = false;
 //+------------------------------------------------------------------+
 int OnInit()
   {
+   if(InpSourceInstance != "" && !ValidSourceInstance(InpSourceInstance))
+     {
+      Print("FxBridgeEA：來源實例須為 1–32 個安全 ASCII 字符，且以英數字開頭");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
    if(IsTesting())
      {
       Print("FxBridgeEA：策略測試器裡不能用 WebRequest，這個 EA 只在實時圖表上運行。");
@@ -90,6 +94,8 @@ int OnInit()
    string parts[];
    ushort sep = StringGetCharacter(",", 0);
    int k = StringSplit(InpSymbols, sep, parts);
+   // 修改輸入參數會重新 OnInit，但全域變數可能保留上一輪的值。
+   g_n = 0;
    ArrayResize(g_sym, 0);
    for(int j = 0; j < k && g_n < MAX_SYMS; j++)
      {
@@ -140,6 +146,12 @@ int OnInit()
       g_qCnt[i]  = 0;
      }
    g_needHello = true;
+   g_backoffUntil = 0;
+   g_backoff = 1;
+   g_lastHb = 0;
+   g_lastErrPrint = 0;
+   g_online = false;
+   g_dropped = 0;
    if(!EventSetTimer(1))
      {
       Print("FxBridgeEA：定時器設置失敗，錯誤 ", GetLastError());
@@ -147,6 +159,23 @@ int OnInit()
      }
    Print("FxBridgeEA ", EA_VERSION, " 已啟動（只讀，不下單）：", g_n, " 個品種 → ", g_url);
    return(INIT_SUCCEEDED);
+  }
+
+bool ValidSourceInstance(const string value)
+  {
+   int n = StringLen(value);
+   if(n < 1 || n > 32)
+      return(false);
+   for(int i = 0; i < n; i++)
+     {
+      ushort ch = StringGetCharacter(value, i);
+      bool alphaNum = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+      if(i == 0 && !alphaNum)
+         return(false);
+      if(!alphaNum && ch != '.' && ch != '_' && ch != '-')
+         return(false);
+     }
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -322,7 +351,10 @@ string JInt(long v)
 string Envelope()
   {
    string s = "\"proto\":1,\"ea\":" + JStr(EA_VERSION);
-   s += ",\"source\":{\"server\":" + JStr(AccountServer()) + ",\"company\":" + JStr(AccountCompany()) + "}";
+   s += ",\"source\":{\"server\":" + JStr(AccountServer()) + ",\"company\":" + JStr(AccountCompany());
+   if(InpSourceInstance != "")
+      s += ",\"instance\":" + JStr(InpSourceInstance);
+   s += "}";
    s += ",\"times\":{\"server\":" + JInt((long)TimeCurrent()) + ",\"gmt\":" + JInt((long)TimeGMT()) +
         ",\"local\":" + JInt((long)TimeLocal()) + "}";
    return(s);

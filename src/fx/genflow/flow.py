@@ -7,8 +7,11 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
+import math
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -19,20 +22,58 @@ from pathlib import Path
 
 from ..data.config import ROOT
 from . import claude as cl
-from . import prompts, questions as qs, sandbox, state as stt
+from . import codex as cx
+from . import agents, prompts, questions as qs, sandbox, state as stt, review_calc
 from .tools import ProcTools, git_commit
 
 COPY_MAX = 1_000_000
 DEMO_DIR = ROOT / "strategies" / "ma_cross_demo"
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}")
+EFFORTS = ("low", "medium", "high")
+PROVIDERS = {"claude": "Claude Code CLI", "codex": "Codex CLI"}
+# 自動重試一次（把失敗原因附進下一次的任務說明，沿用 lint_errors / rerun_note 機制）只對這些狀態；
+# 抽查不符、等裁定、實現受阻等要人看的狀態不自動重試。
+AUTO_RETRY_STATES = {"sheet_failed", "impl_failed", "review_failed"}
+
+
+def check_models(models) -> dict:
+    """各環節的模型與力度：{"sheet": {"model": "sonnet", "effort": "low"}, …}；缺的環節沿用全局設置。"""
+    if models in (None, {}):
+        return {}
+    if not isinstance(models, dict):
+        raise stt.ImportError_("模型設置格式不對")
+    out = {}
+    for role, v in models.items():
+        if role not in stt.ROLES or not isinstance(v, dict):
+            raise stt.ImportError_(f"模型設置裡有不認識的環節：{role}")
+        m, e = v.get("model"), v.get("effort")
+        rec = {}
+        if m not in (None, ""):
+            if not isinstance(m, str) or not MODEL_RE.fullmatch(m):
+                raise stt.ImportError_(f"{role} 的模型名不對")
+            rec["model"] = m
+        if e not in (None, ""):
+            if e not in EFFORTS:
+                raise stt.ImportError_(f"{role} 的力度只能是 low、medium、high")
+            rec["effort"] = e
+        if rec:
+            out[role] = rec
+    return out
 
 
 @dataclass
 class GenConfig:
+    provider: str = "claude"
     claude_bin: str = "claude"
+    codex_bin: str = "codex"
+    codex_model: str | None = None
+    codex_effort: str = "medium"
+    agent_profiles: dict = field(default_factory=dict)
     model: str = "opus"
     effort: str = "medium"
     max_parallel: int = 2
     timeout_minutes: float = 45
+    verify_timeout_minutes: float = 60
     max_output_mb: float = 20
     verify_start: str = "2017-01-01"
     verify_end: str = "2020-01-01"
@@ -45,6 +86,11 @@ class GenConfig:
     os_sandbox: bool = True
     git_commit: bool = True
 
+    def __post_init__(self):
+        v = self.verify_timeout_minutes
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 1 <= v <= 120:
+            raise ValueError("gen.verify_timeout_minutes 應為 1–120 之間的分鐘數")
+
     @classmethod
     def from_settings(cls, st: dict | None) -> "GenConfig":
         st = dict(st or {})
@@ -52,18 +98,30 @@ class GenConfig:
         return cls(**known)
 
 
-def resolve_claude(bin_: str) -> str | None:
+def _resolve_cli(bin_: str) -> str | None:
     p = Path(bin_).expanduser()
     if p.is_absolute():
-        return str(p) if p.is_file() else None
+        return shutil.which(str(p))
     found = shutil.which(bin_)
     if found:
         return found
-    for c in (Path.home() / ".npm-global/bin" / bin_, Path("/opt/homebrew/bin") / bin_, Path("/usr/local/bin") / bin_,
-              Path.home() / ".claude/local" / bin_):
-        if c.is_file():
-            return str(c)
+    for directory in (Path.home() / ".npm-global/bin", Path.home() / ".local/bin", Path("/opt/homebrew/bin"),
+                      Path("/usr/local/bin")):
+        found = shutil.which(str(directory / bin_))
+        if found:
+            return found
     return None
+
+
+def resolve_claude(bin_: str) -> str | None:
+    return _resolve_cli(bin_) or shutil.which(str(Path.home() / ".claude/local" / bin_))
+
+
+def resolve_codex(bin_: str) -> str | None:
+    path = _resolve_cli(bin_)
+    if not path and bin_ == "codex":
+        path = shutil.which("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+    return path
 
 
 def _safe_copy_text(src: Path, dst: Path) -> bool:
@@ -105,9 +163,16 @@ class Flow:
         self.root = Path(strategies_dir).resolve()
         self.cfg = cfg or GenConfig.from_settings(config.settings().get("gen"))
         self.symbols = symbols if symbols is not None else config.symbols()
-        self.tools = tools or ProcTools(data_dir=data_dir)
+        self.tools = tools or ProcTools(data_dir=data_dir, timeout_s=1800,
+                                       verify_timeout_s=float(self.cfg.verify_timeout_minutes) * 60,
+                                       output_limit_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024))
         lr = Path(log_root) if log_root else Path(self.cfg.log_dir)
         self.log_root = (lr if lr.is_absolute() else ROOT / lr).resolve()
+        self.provider_file = self.log_root / "_provider.json"
+        self.provider = self._read_provider()
+        self.agent_profiles = agents.load_profiles(self.cfg.agent_profiles)
+        self.agent_roles_file = self.log_root / "_agent_roles.json"
+        self.agent_roles = self._read_agent_roles()
         self.ws_root = Path(ws_root or Path(tempfile.gettempdir()) / "fx-stratgen").resolve()
         self.reserved = set(reserved)
         self.git = self.cfg.git_commit if git is None else git
@@ -118,7 +183,15 @@ class Flow:
         self._running: dict[str, dict] = {}                          # 代號 → {"step", "proc", "cancel"}
         self.paused = False
         self.pause_reason = ""
+        self.pause_since: str | None = None
+        self.pause_provider: str | None = None
+        self.pause_agent: str | None = None
+        self.pause_count = 0                                        # 累計暫停次數（轉換計劃靠它認出「又暫停了一次」）
         self._stopping = False
+        if isinstance(self.tools, ProcTools):
+            self.tools.set_flow_hooks(progress_path=self._proc_progress_path, on_start=self._proc_started,
+                                      on_finish=self._proc_finished, cancelled=self._proc_cancelled,
+                                      on_progress=self._proc_progress)
         self.recover()
         self._threads = []
         if start_workers:
@@ -126,6 +199,69 @@ class Flow:
                 t = threading.Thread(target=self._worker, daemon=True, name=f"genflow-{i}")
                 t.start()
                 self._threads.append(t)
+
+    def _read_provider(self) -> str:
+        try:
+            provider = json.loads(self.provider_file.read_text(encoding="utf-8")).get("provider")
+        except (OSError, ValueError, AttributeError):
+            provider = None
+        if isinstance(provider, str) and provider in PROVIDERS:
+            return provider
+        if self.cfg.provider not in PROVIDERS:
+            raise ValueError("gen.provider 應為 claude 或 codex")
+        return self.cfg.provider
+
+    def select_provider(self, provider) -> dict:
+        if not isinstance(provider, str) or provider not in PROVIDERS:
+            raise FlowError(400, "請選擇 Claude Code CLI 或 Codex CLI")
+        with self._cv:
+            if provider == self.provider:
+                return {"ok": True, "provider": provider}
+            self.provider_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.provider_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"provider": provider}) + "\n", encoding="utf-8")
+            os.replace(tmp, self.provider_file)
+            self.provider = provider
+            if not self.pause_agent:
+                self._clear_pause()
+            self._cv.notify_all()
+        return {"ok": True, "provider": provider}
+
+    def _read_agent_roles(self) -> dict:
+        try:
+            roles = json.loads(self.agent_roles_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            roles = {}
+        if not isinstance(roles, dict):
+            roles = {}
+        return {role: roles.get(role) if isinstance(roles.get(role), str) else None for role in stt.ROLES}
+
+    def select_agents(self, roles) -> dict:
+        if not isinstance(roles, dict) or roles.keys() != set(stt.ROLES):
+            raise FlowError(400, "請提供寫規則單、寫實現與抽查三個階段的 Agent 選擇")
+        with self._cv:
+            for role, agent in roles.items():
+                if agent is None or agent == self.agent_roles[role]:
+                    continue
+                if not isinstance(agent, str) or agent not in self.agent_profiles:
+                    raise FlowError(400, f"{role} 選擇的 Agent 不存在")
+                profile = self.agent_profiles[agent]
+                if not self._resolve_provider(profile["provider"], profile["binary"]):
+                    raise FlowError(400, f"{agent} 的 CLI 不可用")
+            self.agent_roles_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.agent_roles_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(roles) + "\n", encoding="utf-8")
+            os.replace(tmp, self.agent_roles_file)
+            self.agent_roles = dict(roles)
+            if self.pause_agent and self.pause_agent not in roles.values():
+                self._clear_pause()
+                self._cv.notify_all()
+        return {"ok": True, "agent_roles": roles}
+
+    @staticmethod
+    def _resolve_provider(provider: str, configured: str) -> str | None:
+        resolve = resolve_codex if provider == "codex" else resolve_claude
+        return resolve(configured)
 
     # ── 恢復 ─────────────────────────────────────────────
     def recover(self):
@@ -136,18 +272,30 @@ class Flow:
                 was = "運行中" if st.get("state") == "running" else "排隊中"
                 stt.update(d, state="interrupted", last_step=step, running_step=None, queued_step=None,
                            state_note=f"平台重啟時這一步還在{was}，已中斷；可從「{stt.STEPS.get(step, step)}」重跑")
+            elif st.get("state") == "zero_trades":
+                if self._verified_zero_trades(st):
+                    info = {"skipped": True, "overall": "校驗區間零成交，已跳過成交抽查", "verdicts": []}
+                    if st.get("auto_freeze"):
+                        self._enqueue(d, "review")
+                    else:
+                        stt.update(d, state="freezable", review=info, last_step="freeze",
+                                   state_note="校驗區間零成交，待優化；可由用戶決定是否凍結")
+                else:
+                    stt.update(d, state="impl_failed", last_step="impl",
+                               state_note="舊零成交記錄缺少通過校驗且成交數為零的證據，請重跑實現校驗")
 
     # ── 路徑 ─────────────────────────────────────────────
     def code_dir(self, code: str) -> Path:
         if not isinstance(code, str) or not stt.CODE_RE.fullmatch(code):
             raise FlowError(400, "策略代號格式不對")
         d = (self.root / code).resolve()
-        if d.parent != self.root or not (d / stt.STATE_NAME).is_file():
+        state_file = d / stt.STATE_NAME
+        if d.parent != self.root or state_file.is_symlink() or not state_file.is_file():
             raise FlowError(404, "找不到這條生成任務")
         return d
 
     # ── 導入 ─────────────────────────────────────────────
-    def import_items(self, items, auto_freeze: bool = False) -> dict:
+    def import_items(self, items, auto_freeze: bool = False, ruling_mode: str = "manual") -> dict:
         if not isinstance(items, list) or not items:
             raise FlowError(400, "沒有要導入的內容")
         if len(items) > self.cfg.upload_max_files:
@@ -178,10 +326,18 @@ class Flow:
                 tf = it.get("tf_hint") or None
                 if tf is not None and tf not in ("M1", "M5", "M15", "H1", "H4", "D1"):
                     raise stt.ImportError_("判定週期提示只能是 M1、M5、M15、H1、H4、D1 或留空")
+                mode = it.get("ruling_mode") or ruling_mode or "manual"
+                if mode not in stt.RULING_MODES:
+                    raise stt.ImportError_("未決問題處理方式只能是「等我裁定」或「AI 補完」")
+                models = check_models(it.get("models"))
+                origin = it.get("origin")
+                if origin is not None and (not isinstance(origin, dict) or len(json.dumps(origin, ensure_ascii=False)) > 4000):
+                    raise stt.ImportError_("來源信息格式不對")
                 self.root.mkdir(parents=True, exist_ok=True)
                 d = stt.create(self.root, code=code, text=text, symbol=sym, tf_hint=tf,
                                auto_freeze=bool(it.get("auto_freeze", auto_freeze)), filename=fname or None,
-                               reserved=self.reserved)
+                               reserved=self.reserved, ruling_mode=mode, models=models,
+                               auto_retry=bool(it.get("auto_retry", False)), origin=origin)
                 taken.add(code)
                 commit = self._commit(d, "導入思路說明")
                 out.append({"ok": True, "filename": fname, "code": code, "commit": commit})
@@ -193,11 +349,17 @@ class Flow:
     def _row(self, d: Path) -> dict:
         st = stt.read(d) or {}
         qn = qr = 0
-        if st.get("state") in ("awaiting_ruling", "engine_gap"):
+        if st.get("state") in ("awaiting_ruling", "engine_gap") or self.actions(st)["rule"]:
             q = qs.open_questions(d)
             qn, qr = len(q), sum(1 for x in q if x["required"])
         last = (st.get("steps") or [None])[-1] or {}
         lbl = stt.label(st)
+        note = st.get("state_note") or ""
+        effective_state = st.get("state")
+        if effective_state == "freezable" and not self._review_freeze_eligible(st):
+            lbl = "抽查待核實"
+            note = "抽查含未核實或無效結論，請重新抽查；不能凍結"
+            effective_state = "review_failed"
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
         name = st.get("title")
@@ -207,21 +369,44 @@ class Flow:
                 name = parse(d / "規則單.md").info_value("名稱") or name
         except Exception:
             pass
-        return {"code": d.name, "name": name, "symbol": st.get("symbol"), "state": st.get("state"),
-                "state_label": lbl, "state_note": st.get("state_note") or "", "updated": st.get("updated"),
+        row = {"code": d.name, "name": name, "symbol": st.get("symbol"), "state": effective_state,
+                "state_label": lbl, "state_note": note, "updated": st.get("updated"),
                 "created": st.get("created"), "last_step_seconds": last.get("seconds"),
-                "last_step_label": stt.STEPS.get(last.get("step"), ""), "zero_trades": bool((st.get("verify") or {}).get("zero_trades")),
+                "last_step_label": stt.STEPS.get(last.get("step"), ""), "zero_trades": self._verified_zero_trades(st),
                 "auto_freeze": bool(st.get("auto_freeze")), "questions": qn, "required": qr,
-                "actions": self.actions(st)}
+                "ruling_mode": st.get("ruling_mode") or "manual",
+                "ruling_mode_label": stt.RULING_MODES.get(st.get("ruling_mode") or "manual"),
+                "origin": st.get("origin"), "actions": self.actions(st)}
+        if effective_state != st.get("state"):
+            row["stored_state"] = st.get("state")
+        return row
 
     def list(self) -> dict:
         rows = [self._row(d) for d in stt.list_dirs(self.root)]
         with self._lock:
             q = [c for c, _ in self._queue]
             running = {c: r["step"] for c, r in self._running.items()}
-        return {"tasks": rows, "queue": {"paused": self.paused, "reason": self.pause_reason, "queued": q,
+            provider = self.provider
+            agent_roles = dict(self.agent_roles)
+            paused, reason, since = self.paused, self.pause_reason, self.pause_since
+            phases = {c: (r.get("phase"), r.get("phase_started")) for c, r in self._running.items() if r.get("phase")}
+        for row in rows:
+            phase = phases.get(row["code"])
+            if phase:
+                row["current_phase"], row["current_phase_started"] = phase
+        profiles = {}
+        for agent, profile in self.agent_profiles.items():
+            profiles[agent] = {k: profile[k] for k in ("name", "provider", "model", "effort")}
+            profiles[agent]["available"] = bool(self._resolve_provider(profile["provider"], profile["binary"]))
+        return {"tasks": rows, "queue": {"paused": paused, "reason": reason, "since": since,
+                                         "queued": q,
                                          "running": running, "max_parallel": self.cfg.max_parallel},
-                "settings": {"model": self.cfg.model, "effort": self.cfg.effort, "timeout_minutes": self.cfg.timeout_minutes,
+                "settings": {"provider": provider, "providers": PROVIDERS,
+                             "agents": profiles, "agent_roles": agent_roles,
+                             "model": self.cfg.codex_model if provider == "codex" else self.cfg.model,
+                             "effort": self.cfg.codex_effort if provider == "codex" else self.cfg.effort,
+                             "timeout_minutes": self.cfg.timeout_minutes,
+                             "verify_timeout_minutes": self.cfg.verify_timeout_minutes,
                              "verify_range": [self.cfg.verify_start, self.cfg.verify_end],
                              "upload_max_kb": self.cfg.upload_max_kb, "upload_max_files": self.cfg.upload_max_files},
                 "symbols": sorted(self.symbols)}
@@ -231,20 +416,37 @@ class Flow:
         nxt = self.next_step(st)
         return {"start": nxt, "start_label": stt.STEPS.get(nxt) if nxt else None,
                 "cancel": s in stt.ACTIVE,
-                "rule": s in ("awaiting_ruling", "engine_gap"),
+                "rule": s in ("awaiting_ruling", "engine_gap") or (s == "sheet_failed" and bool((st.get("lint") or {}).get("ok"))
+                                                                   and bool((st.get("lint") or {}).get("open_questions"))),
                 "supplement": s in ("impl_blocked", "review_mismatch", "engine_gap", "impl_failed", "zero_trades"),
-                "freeze": s == "freezable",
+                "freeze": s == "freezable" and Flow._review_freeze_eligible(st),
                 "rerun": self.rerun_steps(st),
                 "screen_hint": f"python -m fx screen {st.get('code')}" if s == "frozen" else None}
 
     @staticmethod
+    def _verified_zero_trades(st: dict) -> bool:
+        ver = st.get("verify") or {}
+        n = ver.get("n_trades")
+        return ver.get("passed") is True and isinstance(n, (int, float)) and not isinstance(n, bool) and n == 0
+
+    @staticmethod
+    def _review_freeze_eligible(st: dict) -> bool:
+        return stt.review_freeze_issue(st) is None
+
+    @staticmethod
     def next_step(st: dict) -> str | None:
+        if st.get("repair_pending_verify"):
+            return "verify"
+        if st.get("repair_pending_impl"):
+            return "impl"
         s = st.get("state")
         if s in ("imported", "sheet_failed"):
             return "sheet"
         if s == "impl_failed":
             return "impl"
-        if s in ("zero_trades", "review_failed"):
+        if s == "zero_trades":
+            return "review" if Flow._verified_zero_trades(st) else "impl"
+        if s == "review_failed":
             return "review"
         if s in ("interrupted", "cancelled", "quota", "error"):
             return st.get("last_step") or "sheet"
@@ -255,6 +457,8 @@ class Flow:
         s = st.get("state")
         if s in stt.ACTIVE or s == "frozen" or s == "imported":
             return []
+        if s == "skipped":
+            return ["sheet"]
         out = []
         if (st.get("steps") or []):
             out.append("sheet")
@@ -273,7 +477,8 @@ class Flow:
         for s in st.get("steps") or []:
             x = dict(s)
             ld = self.log_root / code / s.get("log", "") if s.get("log") else None
-            x["progress_tail"] = _tail(ld / "progress.txt", 60) if ld else ""
+            progress_logs = [ld / "progress.txt", *sorted(ld.glob("*/progress.txt"))] if ld else []
+            x["progress_tail"] = _tail_many(progress_logs, 60) if progress_logs else ""
             x["stderr_tail"] = _tail(ld / "stderr.txt", 20) if ld else ""
             x.pop("log", None)
             steps.append(x)
@@ -281,20 +486,204 @@ class Flow:
             run = self._running.get(code)
             live = None
             if run and run.get("log_dir"):
-                live = {"step": run["step"], "progress_tail": _tail(Path(run["log_dir"]) / "progress.txt", 80),
+                progress_dirs = [Path(p) for p in (run.get("log_dirs") or [run["log_dir"]])]
+                live = {"step": run["step"], **run["execution_info"],
+                        "progress_tail": _tail_many([p / "progress.txt" for p in progress_dirs], 80),
                         "since": run.get("since")}
+                row["current_phase"] = run.get("phase")
+                row["current_phase_started"] = run.get("phase_started")
         review = st.get("review") or None
         report = None
         if review and review.get("report"):
             p = d / "抽查" / review["report"]
             if p.is_file():
                 report = p.read_text(encoding="utf-8")[:200_000]
-        return {**row, "sheet": sheet, "questions": qs.open_questions(d) if st.get("state") in ("awaiting_ruling", "engine_gap") else [],
+        return {**row, "sheet": sheet, "questions": qs.open_questions(d) if row["actions"]["rule"] else [],
                 "lint": st.get("lint"), "verify": st.get("verify"), "blocked_issues": st.get("blocked_issues") or [],
                 "review": review, "report": report, "steps": steps, "live": live, "tf_hint": st.get("tf_hint"),
                 "source_file": st.get("source_file"), "gap_questions": st.get("gap_questions") or []}
 
+    def _repair_dir(self, code: str) -> Path:
+        """Resolve a task for repair without accepting a symlinked task directory."""
+        if not isinstance(code, str) or not stt.CODE_RE.fullmatch(code):
+            raise FlowError(400, "策略代號格式不對")
+        raw = self.root / code
+        if raw.is_symlink():
+            raise FlowError(400, "策略目錄是符號鏈接，不能手動修改")
+        d = raw.resolve()
+        state_file = d / stt.STATE_NAME
+        if d.parent != self.root or state_file.is_symlink() or not state_file.is_file():
+            raise FlowError(404, "找不到這條生成任務")
+        return d
+
+    @staticmethod
+    def _repair_frozen_version(d: Path, st: dict) -> dict:
+        from ..stratgen.freeze import read_freeze
+        fz = read_freeze(d)
+        if isinstance(fz, dict) and fz.get("corrupt"):
+            raise FlowError(409, "凍結記錄無法讀取，不能安全地手動修改")
+        cur = (fz or {}).get("current") or {}
+        if st.get("state") == "frozen" and not cur:
+            raise FlowError(409, "任務標記為已凍結，但缺少凍結記錄")
+        return cur
+
+    @staticmethod
+    def _repair_revision(d: Path) -> str:
+        h = hashlib.sha256()
+        for name in ("規則單.md", "strategy.py"):
+            p = d / name
+            if p.is_symlink():
+                raise FlowError(400, f"{name} 是符號鏈接，不能手動修改")
+            h.update(name.encode("utf-8") + b"\0")
+            if p.exists():
+                if not p.is_file():
+                    raise FlowError(400, f"{name} 不是普通文件")
+                if p.stat().st_size > COPY_MAX:
+                    raise FlowError(400, f"{name} 超過可手動修改的大小上限")
+                h.update(b"1\0" + p.read_bytes())
+            else:
+                h.update(b"0\0")
+            h.update(b"\0")
+        return h.hexdigest()
+
+    def repair_source(self, code: str) -> dict:
+        d = self._repair_dir(code)
+        with self._cv:
+            st = stt.read(d) or {}
+            frozen = self._repair_frozen_version(d, st)
+            files = {}
+            for key, name in (("sheet", "規則單.md"), ("impl", "strategy.py")):
+                p = d / name
+                if p.is_symlink():
+                    raise FlowError(400, f"{name} 是符號鏈接，不能手動修改")
+                if p.is_file() and p.stat().st_size > COPY_MAX:
+                    raise FlowError(400, f"{name} 超過可手動修改的大小上限")
+                try:
+                    files[key] = p.read_text(encoding="utf-8") if p.is_file() else None
+                except UnicodeDecodeError:
+                    raise FlowError(400, f"{name} 不是 UTF-8 文本") from None
+            frozen = self._repair_frozen_version(d, st)
+            frozen_version = frozen.get("version")
+            if frozen_version is not None and (d / "規則單.md").is_file():
+                try:
+                    from ..stratgen.sheet import parse
+                    sheet = parse(d / "規則單.md")
+                    if sheet.info_value("狀態") == "草稿" and \
+                            int(sheet.info_value("版本") or 0) > int(frozen_version):
+                        frozen_version = None
+                except (ValueError, OSError):
+                    pass
+            return {"files": files, "revision": self._repair_revision(d), "frozen_version": frozen_version}
+
+    def save_repair(self, code: str, body) -> dict:
+        if not isinstance(body, dict) or body.get("file") not in ("sheet", "impl"):
+            raise FlowError(400, "請提供要修改的規則單或 strategy.py")
+        text = body.get("text")
+        if not isinstance(text, str):
+            raise FlowError(400, "內容不是文本")
+        try:
+            nbytes = len(text.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise FlowError(400, "內容不是有效的 UTF-8 文本") from None
+        if nbytes > COPY_MAX:
+            raise FlowError(400, f"內容超過 {COPY_MAX // 1024} KB 上限")
+        if not text.strip():
+            raise FlowError(400, "內容不能為空")
+        if "\x00" in text or any(ord(ch) < 32 and ch not in "\n\r\t" for ch in text):
+            raise FlowError(400, "內容不是純文本（含控制字符）")
+        d = self._repair_dir(code)
+        name = "規則單.md" if body["file"] == "sheet" else "strategy.py"
+        with self._cv:
+            if code in self._active:
+                raise FlowError(409, "任務正在排隊或運行，請完成後再手動修改")
+            st = stt.read(d) or {}
+            from ..stratgen.freeze import read_freeze
+            frozen = (read_freeze(d) or {}).get("current") or {}
+            revision = self._repair_revision(d)
+            if not isinstance(body.get("revision"), str) or body["revision"] != revision:
+                raise FlowError(409, "文件已被其他操作修改，請重新載入後再保存")
+            if frozen and body.get("draft"):
+                from .repair_archive import draft_sheet
+                if body["file"] != "sheet":
+                    raise FlowError(409, "凍結策略的第一筆草稿修改必須先修改規則單")
+                try:
+                    text = draft_sheet(d, (d / "規則單.md").read_text(encoding="utf-8"), text,
+                                       int(frozen.get("version") or 0) + 1)
+                except (ValueError, OSError) as e:
+                    raise FlowError(409, str(e)) from None
+            elif frozen:
+                try:
+                    from ..stratgen.sheet import parse
+                    draft = parse(d / "規則單.md")
+                    draft_status = draft.info_value("狀態") == "草稿" and \
+                        int(draft.info_value("版本") or 0) > int(frozen.get("version") or 0)
+                except (ValueError, OSError):
+                    draft_status = False
+                if not draft_status:
+                    raise FlowError(409, "已凍結策略的第一筆修改必須以 draft:true 另存草稿")
+            elif body.get("draft"):
+                raise FlowError(409, "draft:true 只適用於已凍結策略")
+            target = d / name
+            if target.is_symlink():
+                raise FlowError(400, f"{name} 是符號鏈接，不能手動修改")
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=d)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_name, target)
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
+            lint = self.tools.lint(d)
+            # A manual correction always requires the user to decide whether to freeze.
+            st["auto_freeze"] = False
+            st["lint"] = lint
+            old_ver = st.get("verify") or {}
+            old_range = old_ver.get("range")
+            if isinstance(old_range, list) and len(old_range) == 2:
+                st["repair_verify_range"] = old_range
+            st["verify"] = None
+            st["review"] = None
+            queued = False
+            next_step = None
+            if lint.get("ok") and lint.get("open_questions"):
+                st["repair_pending_verify"] = False
+                st["state"] = "awaiting_ruling"
+                st["last_step"] = "sheet"
+                st["state_note"] = f"手動修改後仍有 {len(lint['open_questions'])} 個未決問題，請先裁定"
+                stt.write(d, st)
+            elif lint.get("ok"):
+                has_code = (d / "strategy.py").is_file() and not (d / "strategy.py").is_symlink()
+                if has_code:
+                    next_step = "verify"
+                elif lint.get("has_code") is False:
+                    next_step = "impl"
+                if next_step:
+                    st["repair_pending_verify"] = has_code
+                    st["repair_pending_impl"] = not has_code
+                    stt.write(d, st)
+                    stt.update(d, state="queued", queued_step=next_step, resume_state=st.get("state"),
+                               resume_note=st.get("state_note") or "", state_note="")
+                    self._active.add(code)
+                    self._queue.append((code, next_step))
+                    self._cv.notify_all()
+                    queued = True
+            else:
+                st["repair_pending_verify"] = False
+                st["repair_pending_impl"] = False
+                st["state"] = "sheet_failed" if body["file"] == "sheet" else "impl_failed"
+                st["last_step"] = body["file"]
+                st["state_note"] = f"手動修改後 lint 有 {len(lint.get('errors') or [])} 個錯誤"
+                stt.write(d, st)
+            return {"lint": lint, "queued": queued, "next_step": next_step,
+                    "revision": self._repair_revision(d)}
+
     # ── 操作 ─────────────────────────────────────────────
+    def is_active(self, code: str) -> bool:
+        with self._lock:
+            return code in self._active
+
     def _enqueue(self, d: Path, step: str):
         code = d.name
         with self._cv:
@@ -362,9 +751,31 @@ class Flow:
 
     def resume_queue(self) -> dict:
         with self._cv:
-            self.paused, self.pause_reason = False, ""
+            self._clear_pause()
             self._cv.notify_all()
         return {"ok": True}
+
+    def _clear_pause(self):
+        self.paused, self.pause_reason, self.pause_since = False, "", None
+        self.pause_provider, self.pause_agent = None, None
+
+    def pause(self, reason: str, since: str | None = None, *, provider: str | None = None,
+              agent: str | None = None) -> None:
+        """暫停隊列（額度用盡時由流程自己調；轉換計劃在平台重啟後用它恢復「額度用盡、等重置」的狀態）。"""
+        with self._cv:
+            if agent is not None:
+                profile = self.agent_profiles.get(agent)
+                if not profile or agent not in self.agent_roles.values() or profile["provider"] != provider:
+                    return
+            elif provider is not None and provider != self.provider:
+                return
+            if self.paused:
+                return
+            self.pause_count += 1
+            self.paused, self.pause_reason = True, reason
+            self.pause_since = since or stt.now_iso()
+            self.pause_provider, self.pause_agent = provider or self.provider, agent
+            self._cv.notify_all()
 
     def submit_ruling(self, code: str, body: dict) -> dict:
         d = self.code_dir(code)
@@ -388,7 +799,7 @@ class Flow:
             self._commit(d, "保存用戶補充裁定")
             self._enqueue(d, "ruling")
             return {"ok": True, "file": f.name}
-        if s not in ("awaiting_ruling", "engine_gap"):
+        if not self.actions(st)["rule"]:
             raise FlowError(400, "現在沒有等待裁定的問題")
         questions = qs.open_questions(d)
         try:
@@ -412,6 +823,8 @@ class Flow:
         st = stt.read(d) or {}
         if st.get("state") != "freezable":
             raise FlowError(400, "現在不能凍結")
+        if not self._review_freeze_eligible(st):
+            raise FlowError(400, stt.review_freeze_issue(st) or "抽查未全部核實為符合，不能凍結")
         self._enqueue(d, "freeze")
         return {"ok": True}
 
@@ -424,9 +837,13 @@ class Flow:
                 if self._stopping:
                     return
                 code, step = self._queue.popleft()
-                self._running[code] = {"step": step, "cancel": False, "proc": None, "log_dir": None, "since": stt.now_iso()}
+                self._running[code] = {"step": step, "cancel": False, "proc": None, "log_dir": None,
+                                       "since": stt.now_iso(), "provider": self.provider,
+                                       "agent_roles": dict(self.agent_roles)}
+            retry = False
             try:
                 self._run_chain(code, step)
+                retry = self._auto_retry_due(code)
             except Exception as e:                                  # noqa: BLE001 - 一條任務出錯不影響隊列
                 try:
                     stt.update(self.root / code, state="error", running_step=None,
@@ -435,9 +852,32 @@ class Flow:
                     pass
             finally:
                 with self._cv:
+                    cancelled = bool((self._running.get(code) or {}).get("cancel"))
                     self._running.pop(code, None)
-                    self._active.discard(code)
+                    if retry and not cancelled and not self._stopping:
+                        # 自動重試排到隊尾：失敗的任務不擋住後面的
+                        d = self.root / code
+                        st = stt.read(d) or {}
+                        nxt = self.next_step(st)
+                        if nxt:
+                            stt.update(d, state="queued", queued_step=nxt, resume_state=st.get("state"),
+                                       resume_note=st.get("state_note") or "", auto_retries=int(st.get("auto_retries") or 0) + 1,
+                                       state_note=f"自動重試一次（上次：{st.get('state_note') or stt.label(st)}）")
+                            self._queue.append((code, nxt))
+                        else:
+                            self._active.discard(code)
+                    else:
+                        self._active.discard(code)
                     self._cv.notify_all()
+
+    def _auto_retry_due(self, code: str) -> bool:
+        st = stt.read(self.root / code) or {}
+        if st.get("repair_pending_verify"):
+            return False
+        if st.get("state") == "sheet_failed" and (st.get("lint") or {}).get("ok"):
+            return False                    # 格式沒錯、只是補完後仍有未決問題：重寫一遍也多半一樣，留給用戶
+        return bool(st.get("auto_retry")) and st.get("state") in AUTO_RETRY_STATES and int(st.get("auto_retries") or 0) < 1 \
+            and not self.paused
 
     def wait_idle(self, timeout: float = 60) -> bool:
         """測試用：等隊列與運行都清空。"""
@@ -449,12 +889,14 @@ class Flow:
             time.sleep(0.05)
         return False
 
-    def shutdown(self):
+    def shutdown(self, *, timeout: float = 0):
         with self._cv:
             self._stopping = True
-            for r in self._running.values():
-                r["cancel"] = True
             self._cv.notify_all()
+        if timeout > 0:
+            deadline = time.monotonic() + timeout
+            for worker in self._threads:
+                worker.join(max(0, deadline - time.monotonic()))
 
     def _run_chain(self, code: str, step: str):
         d = self.root / code
@@ -462,19 +904,29 @@ class Flow:
             with self._lock:
                 run = self._running[code]
                 run["step"] = step
+                run["log_dir"] = None
+                role = "sheet" if step == "ruling" else step
+                agent = run["agent_roles"].get(role)
+                profile = self.agent_profiles.get(agent, {})
+                provider = profile.get("provider", run["provider"])
                 if run["cancel"]:
-                    break
+                    state, note = "cancelled", "已取消，這一步沒有開始"
+                elif self._stopping:
+                    state, note = "interrupted", "平台關閉，這一步沒有開始"
+                elif self.paused and step not in ("freeze", "verify") and (
+                    agent == self.pause_agent if self.pause_agent else provider == self.pause_provider
+                ):
+                    state, note = "quota", "隊列已暫停，這一步沒有開始"
+                else:
+                    state = None
+                if state:
+                    stt.update(d, state=state, last_step=step, running_step=None, queued_step=None, state_note=note)
+                    return
             stt.update(d, state="running", running_step=step, queued_step=None, last_step=step, state_note="")
             step = getattr(self, "_step_" + step)(d)
-            with self._lock:
-                if self.paused or self._stopping:
-                    if step:
-                        stt.update(d, state="interrupted" if self._stopping else "quota", last_step=step,
-                                   running_step=None, state_note="隊列已暫停，這一步沒有開始")
-                    break
 
     # ── 每一步 ───────────────────────────────────────────
-    def _new_step(self, d: Path, step: str) -> tuple[dict, Path]:
+    def _new_step(self, d: Path, step: str, *, uses_agent: bool = True) -> tuple[dict, Path]:
         st = stt.read(d) or {}
         n = len(st.get("steps") or []) + 1
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -485,10 +937,28 @@ class Flow:
         log_dir.mkdir(parents=True, exist_ok=True)
         with self._lock:
             if d.name in self._running:
-                self._running[d.name]["log_dir"] = str(log_dir)
+                run = self._running[d.name]
+                info = {}
+                if step != "freeze" and uses_agent:
+                    role = "sheet" if step == "ruling" else step
+                    provider, _, model, effort, agent = self._execution(d, role, run)
+                    info = {"provider": provider, "model": model, "effort": effort, "agent": agent}
+                    rec.update(info)
+                run["execution_info"] = info
+                run["log_dir"] = str(log_dir)
+                run["log_dirs"] = [str(log_dir)]
         return rec, log_dir
 
     def _finish_step(self, d: Path, rec: dict, *, state: str, note: str, **extra) -> None:
+        if state in ("impl_failed", "review_failed", "error") and rec.get("step") in ("impl", "verify", "review"):
+            with self._lock:
+                run = self._running.get(d.name)
+                cancelled = bool(run and run.get("cancel"))
+                stopping = self._stopping
+            if cancelled:
+                state, note = "cancelled", "已取消，子程序已停止並回收；可從這一步重跑" + ("\n" + note if note else "")
+            elif stopping:
+                state, note = "interrupted", "平台關閉，子程序已停止並回收；可從這一步繼續" + ("\n" + note if note else "")
         rec["finished"] = stt.now_iso()
         t0 = datetime.fromisoformat(rec["started"])
         rec["seconds"] = round((datetime.fromisoformat(rec["finished"]) - t0).total_seconds(), 1)
@@ -498,25 +968,108 @@ class Flow:
             st["steps"] = (st.get("steps") or []) + [rec]
             st.update({"state": state, "state_note": note, "running_step": None, **extra})
             stt.write(d, st)
-        rec["commit"] = self._commit(d, f"{stt.STEPS[rec['step']]}：{stt.STATE_LABEL.get(state, state)}")
+        rec["commit"] = self._commit(d, f"{stt.STEPS[rec['step']]}：{stt.STATE_LABEL.get(state, state)}", rec.get("provider"))
 
-    def _commit(self, d: Path, what: str) -> str:
+    def _commit(self, d: Path, what: str, provider: str | None = None) -> str:
         if not self.git:
             return "未提交（設置關閉）"
-        return git_commit(d, f"策略生成 {d.name}：{what}")
+        return git_commit(d, f"策略生成 {d.name}：{what}", provider=provider or self.provider)
 
-    def _fail_claude(self, d: Path, rec: dict, res: cl.RunResult, step: str):
+    def _set_phase(self, d: Path, phase: str | None) -> None:
+        """Expose long-running platform work from the live worker state."""
+        with self._lock:
+            run = self._running.get(d.name)
+            if run is not None:
+                run["phase"] = phase
+                run["phase_started"] = stt.now_iso() if phase else None
+
+    def _proc_progress_path(self, code: str):
+        with self._lock:
+            run = self._running.get(code)
+            log_dir = run.get("log_dir") if run else None
+        return Path(log_dir) / "progress.txt" if log_dir else None
+
+    def _proc_started(self, code: str, proc) -> bool:
+        with self._lock:
+            run = self._running.get(code)
+            if run is None:
+                return True
+            run["proc"] = proc
+            return self._stopping or bool(run.get("cancel"))
+
+    def _proc_finished(self, code: str, proc) -> None:
+        with self._lock:
+            run = self._running.get(code)
+            if run and run.get("proc") is proc:
+                run["proc"] = None
+
+    def _proc_cancelled(self, code: str) -> bool:
+        with self._lock:
+            run = self._running.get(code)
+            return self._stopping or bool(run and run.get("cancel"))
+
+    def _proc_progress(self, code: str, line: str) -> None:
+        match = re.search(r"PROGRESS phase=(verify|truncation) stage=([a-z0-9_]+)", line)
+        if not match:
+            return
+        phase, stage = match.groups()
+        phase_names = {
+            "lint": "verify_lint", "prepare": "verify_prepare", "parameter_checks": "verify_parameters",
+            "full_run_1": "verify_full_run_1", "cut_points": "verify_cut_points",
+            "full_run_2": "verify_full_run_2", "truncation": "verify_truncation",
+            "write_record": "verify_write_record", "baseline": "verify_truncation", "cut": "verify_truncation",
+        }
+        mapped = phase_names.get(stage, "verify_truncation" if phase == "truncation" else "verify")
+        with self._lock:
+            run = self._running.get(code)
+            if run is not None and run.get("phase") != mapped:
+                run["phase"] = mapped
+                run["phase_started"] = stt.now_iso()
+
+    def _fail_provider(self, d: Path, rec: dict, res: cl.RunResult, step: str):
         state = {"quota": "quota", "timeout": "error", "too_big": "error", "cancelled": "cancelled"}.get(res.outcome, "error")
+        note = res.message or "AI 運行失敗"
+        if state == "cancelled":
+            with self._lock:
+                if self._stopping and not self._running[d.name]["cancel"]:
+                    state, note = "interrupted", "平台關閉，這一步可以繼續"
         if res.outcome == "quota":
-            with self._cv:
-                self.paused, self.pause_reason = True, res.message
-        self._finish_step(d, rec, state=state, note=res.message or "AI 運行失敗",
-                          last_step=step)
+            self.pause(res.message, provider=rec.get("provider"), agent=rec.get("agent"))
+        self._finish_step(d, rec, state=state, note=note, last_step=step)
         return None
 
     def _usage(self, rec: dict, res: cl.RunResult):
-        rec.update(outcome=res.outcome, usage=res.usage or {}, cost_usd=res.cost_usd, num_turns=res.num_turns,
-                   claude_seconds=res.duration_s, denials=len(res.denials or []))
+        call = {"provider": rec.get("provider"), "agent": rec.get("agent"), "model": rec.get("model"),
+                "outcome": res.outcome, "usage": res.usage or {}, "cost_usd": res.cost_usd,
+                "num_turns": res.num_turns, "ai_seconds": res.duration_s,
+                "denials": len(res.denials or [])}
+        calls = rec.setdefault("calls", [])
+        calls.append(call)
+        if len(calls) == 1:
+            # Preserve the existing single-CLI-call step record exactly.
+            rec.update(outcome=res.outcome, usage=res.usage or {}, cost_usd=res.cost_usd, num_turns=res.num_turns,
+                       ai_seconds=res.duration_s, denials=len(res.denials or []))
+            if rec.get("provider") == "claude":
+                rec["claude_seconds"] = res.duration_s
+            return
+
+        usage = {}
+        for item in calls:
+            for key, value in (item.get("usage") or {}).items():
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    usage[key] = usage.get(key, 0) + value
+                elif key not in usage:
+                    usage[key] = value
+        costs = [item.get("cost_usd") for item in calls]
+        turns = [item.get("num_turns") for item in calls]
+        rec.update(outcome=res.outcome, usage=usage,
+                   cost_usd=sum(costs) if all(value is not None for value in costs) else None,
+                   num_turns=sum(turns) if all(value is not None for value in turns) else None,
+                   ai_seconds=sum(item["ai_seconds"] for item in calls),
+                   denials=sum(item["denials"] for item in calls))
+        claude_calls = [item["ai_seconds"] for item in calls if item.get("provider") == "claude"]
+        if claude_calls:
+            rec["claude_seconds"] = sum(claude_calls)
 
     # 工作目錄與調用
     def _prepare(self, d: Path, step: str, log_dir: Path) -> tuple[Path, Path]:
@@ -529,29 +1082,47 @@ class Flow:
     def _call(self, d: Path, role: str, step: str, task: str, base: Path, ws: Path, log_dir: Path,
               allow: list[str], profile_text: str | None, isolated: bool = False) -> cl.RunResult:
         code = d.name
-        claude_bin = resolve_claude(self.cfg.claude_bin)
-        if not claude_bin:
-            return cl.RunResult(rc=None, outcome="no_start", message=f"找不到 AI 命令行工具（設置裡是 {self.cfg.claude_bin}）")
+        with self._lock:
+            provider, configured, model, effort, agent = self._execution(d, role, self._running.get(code))
+        if agent is not None and agent not in self.agent_profiles:
+            return cl.RunResult(rc=None, outcome="no_start", message=f"本機 Agent {agent} 已移除，請更新階段選擇")
+        binary = self._resolve_provider(provider, configured)
+        if not binary:
+            return cl.RunResult(rc=None, outcome="no_start", message=f"找不到 {PROVIDERS[provider]}（設置裡是 {configured}）")
+        with self._lock:
+            run = self._running.get(code)
+            if run is not None:
+                run["log_dir"] = str(log_dir)
+                logs = run.setdefault("log_dirs", [])
+                if str(log_dir) not in logs:
+                    logs.append(str(log_dir))
         bin_dir = base / "bin"
-        bin_dir.mkdir(exist_ok=True)
-        if self.cfg.os_sandbox and profile_text is not None:
-            try:
-                sandbox.write_shim(bin_dir, profile_text, isolated=isolated, node=sandbox.find_node())
-            except sandbox.SandboxUnavailable as e:
-                return cl.RunResult(rc=None, outcome="no_start", message=str(e))
-            (log_dir / "sandbox.sb").write_text(profile_text, encoding="utf-8")
+        normalize = None
+        system_prompt = prompts.system_prompt(role)
+        if provider == "codex":
+            writable = [rule[5:-1].removesuffix("/**") for rule in allow if rule.startswith("Edit(")]
+            argv = cx.build_argv(binary, instructions=system_prompt, task=task, writable=writable,
+                                 model=model, effort=effort, role=role)
+            env, normalize = cx.role_env(), cx.Events()
         else:
+            bin_dir.mkdir(exist_ok=True)
             node = sandbox.find_node()
-            if node and not (bin_dir / "node").exists():
+            if self.cfg.os_sandbox and profile_text is not None:
+                try:
+                    sandbox.write_shim(bin_dir, profile_text, isolated=isolated, node=node)
+                except sandbox.SandboxUnavailable as e:
+                    return cl.RunResult(rc=None, outcome="no_start", message=str(e))
+                (log_dir / "sandbox.sb").write_text(profile_text, encoding="utf-8")
+            elif node and not (bin_dir / "node").exists():
                 os.symlink(node, bin_dir / "node")
-        spec = cl.RoleSpec(role=role, allow=allow, deny=self.deny_rules(), system_prompt=prompts.system_prompt(role),
-                           task_prompt=task)
-        settings_path = log_dir / "claude-settings.json"
-        settings_path.write_text(json.dumps(cl.permission_settings(spec), ensure_ascii=False, indent=1), encoding="utf-8")
-        argv = cl.build_argv(claude_bin, spec, settings_path, model=self.cfg.model, effort=self.cfg.effort,
-                             system_prompt_mode=self.cfg.system_prompt_mode)
-        env = cl.role_env(bin_dir, strategies_dir=ws / "strategies", passthrough=self.cfg.env_passthrough)
-        (log_dir / "argv.json").write_text(json.dumps({"argv": argv, "cwd": str(ws), "env_keys": sorted(env)},
+            spec = cl.RoleSpec(role=role, allow=allow, deny=self.deny_rules(), system_prompt=system_prompt, task_prompt=task)
+            settings_path = log_dir / "claude-settings.json"
+            settings_path.write_text(json.dumps(cl.permission_settings(spec), ensure_ascii=False, indent=1), encoding="utf-8")
+            argv = cl.build_argv(binary, spec, settings_path, model=model, effort=effort,
+                                 system_prompt_mode=self.cfg.system_prompt_mode)
+            env = cl.role_env(bin_dir, strategies_dir=ws / "strategies", passthrough=self.cfg.env_passthrough)
+        (log_dir / "argv.json").write_text(json.dumps({"provider": provider, "agent": agent, "model": model,
+                                                      "argv": argv, "cwd": str(ws), "env_keys": sorted(env)},
                                                       ensure_ascii=False, indent=1), encoding="utf-8")
         (log_dir / "task.md").write_text(task, encoding="utf-8")
 
@@ -563,11 +1134,30 @@ class Flow:
         def cancelled():
             with self._lock:
                 r = self._running.get(code)
-                return bool(r and r["cancel"])
+                return self._stopping or bool(r and r["cancel"])
 
         return cl.run(argv, cwd=ws, env=env, log_dir=log_dir, timeout_s=float(self.cfg.timeout_minutes) * 60,
                       max_output_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024), on_start=on_start,
-                      cancelled=cancelled)
+                      cancelled=cancelled, normalize=normalize)
+
+    def _execution(self, d: Path, role: str, run: dict | None):
+        selection = run if run is not None else {"provider": self.provider, "agent_roles": self.agent_roles}
+        agent = selection["agent_roles"].get(role)
+        if agent in self.agent_profiles:
+            p = self.agent_profiles[agent]
+            return p["provider"], p["binary"], p["model"], p["effort"], agent
+        provider = selection["provider"]
+        if provider == "codex":
+            return provider, self.cfg.codex_bin, self.cfg.codex_model, self.cfg.codex_effort, agent
+        model, effort = self.role_model(d, role)
+        return provider, self.cfg.claude_bin, model, effort, agent
+
+    def role_model(self, d: Path, role: str) -> tuple[str, str]:
+        """這一步用的模型與力度：任務自己的設置（轉換計劃按環節給）優先，否則用全局設置。"""
+        m = ((stt.read(d) or {}).get("models") or {}).get(role) or {}
+        model = m.get("model") if isinstance(m.get("model"), str) and MODEL_RE.fullmatch(m["model"]) else self.cfg.model
+        effort = m.get("effort") if m.get("effort") in EFFORTS else self.cfg.effort
+        return model, effort
 
     def deny_rules(self) -> list[str]:
         """縱深防護：工作目錄以外本來就讀不到，這裡再點名拒絕一次敏感位置與聯網、git。"""
@@ -611,9 +1201,12 @@ class Flow:
             res = self._call(d, "sheet", step, task, base, ws, log_dir, allow, prof)
             self._usage(rec, res)
             if res.outcome != "ok":
-                return self._fail_claude(d, rec, res, step)
+                return self._fail_provider(d, rec, res, step)
             notes = []
-            if not _safe_copy_text(wd / "規則單.md", d / "規則單.md"):
+            ai = (stt.read(d) or {}).get("ruling_mode") == "ai"
+            block = prompts.parse_result_block(res.result_text) or {}
+            engine_gap = ai and block.get("status") == "engine_gap"
+            if not _safe_copy_text(wd / "規則單.md", d / "規則單.md") and not engine_gap:
                 self._finish_step(d, rec, state="sheet_failed", note="沒有產出規則單（或文件不是文本）",
                                   last_step="sheet" if step == "sheet" else step)
                 return None
@@ -630,16 +1223,38 @@ class Flow:
                         continue
                     if _safe_copy_text(p, d / stt.SOURCE_DIR / p.name):
                         notes.append(f"新增來源整理文件 {p.name}")
-            return self._judge_sheet(d, rec, step, notes)
+            return self._judge_sheet(d, rec, step, notes, block)
         finally:
             self._cleanup(base)
 
-    def _judge_sheet(self, d: Path, rec: dict, step: str, notes: list[str]) -> str | None:
+    def _judge_sheet(self, d: Path, rec: dict, step: str, notes: list[str], block: dict) -> str | None:
         lint = self.tools.lint(d)
         extra = ("；" + "；".join(notes)) if notes else ""
+        st = stt.read(d) or {}
+        ai = st.get("ruling_mode") == "ai"
+        if ai and block.get("status") == "engine_gap":
+            reasons = block.get("reasons")
+            if not isinstance(reasons, list):
+                reasons = []
+            why = [x.strip()[:500] for x in reasons if isinstance(x, str) and x.strip()][:10] or ["沒有寫原因"]
+            self._finish_step(d, rec, state="skipped", note="引擎做不到，已跳過：" + "；".join(why) + extra,
+                              lint=lint, last_step=step, gap_reasons=why)
+            return None
         if not lint["ok"]:
             self._finish_step(d, rec, state="sheet_failed", note=f"規則單有 {len(lint['errors'])} 個錯誤{extra}",
                               lint=lint, last_step="sheet")
+            return None
+        if lint["open_questions"] and ai:
+            n = len(lint["open_questions"])
+            if int(st.get("ai_fill_rounds") or 0) < 1:
+                f = qs.write_ruling(d, prompts_ai_fill_doc(n))
+                self._finish_step(d, rec, state="running", note=f"AI 補完模式下仍有 {n} 個未決問題，自動再併入一次批量授權{extra}",
+                                  lint=lint, last_step="ruling", running_step="ruling", pending_ruling=f.name,
+                                  pending_extra=None, ai_fill_rounds=int(st.get("ai_fill_rounds") or 0) + 1)
+                return "ruling"
+            self._finish_step(d, rec, state="sheet_failed",
+                              note=f"AI 補完模式下補了一次仍有 {n} 個未決問題（規則單未通過；可以在詳情頁逐題裁定）{extra}",
+                              lint=lint, last_step=step)
             return None
         if lint["open_questions"]:
             lv = lint["question_levels"] or {}
@@ -655,8 +1270,10 @@ class Flow:
         st = stt.read(d) or {}
         st_lint = st.get("lint") or {}
         errs = st_lint.get("errors") if (d / "規則單.md").is_file() and st_lint and not st_lint.get("ok") else None
+        ai = st.get("ruling_mode") == "ai"
         return self._role1(d, "sheet", lambda srcs: prompts.task_sheet(d.name, st.get("symbol") or "EURUSD",
-                                                                         st.get("tf_hint"), srcs, errs))
+                                                                         st.get("tf_hint"), srcs, errs, ai_fill=ai,
+                                                                         today=_today()))
 
     def _step_ruling(self, d: Path):
         st = stt.read(d) or {}
@@ -665,12 +1282,17 @@ class Flow:
             rec, _ = self._new_step(d, "ruling")
             self._finish_step(d, rec, state="error", note="找不到裁定文件", last_step="ruling")
             return None
-        return self._role1(d, "ruling", lambda srcs: prompts.task_ruling(d.name, f, st.get("pending_extra")))
+        ai = st.get("ruling_mode") == "ai" and _is_ai_fill_file(d / stt.SOURCE_DIR / f)
+        return self._role1(d, "ruling", lambda srcs: prompts.task_ruling(d.name, f, st.get("pending_extra"), ai_fill=ai,
+                                                                           today=_today()))
 
     # 角色二：寫實現
     def _step_impl(self, d: Path):
         code = d.name
         st = stt.read(d) or {}
+        if st.get("repair_pending_impl"):
+            stt.update(d, repair_pending_impl=False)
+            st["repair_pending_impl"] = False
         rec, log_dir = self._new_step(d, "impl")
         base, ws = self._prepare(d, "impl", log_dir)
         try:
@@ -698,11 +1320,18 @@ class Flow:
             res = self._call(d, "impl", "impl", task, base, ws, log_dir, allow, prof)
             self._usage(rec, res)
             if res.outcome != "ok":
-                return self._fail_claude(d, rec, res, "impl")
+                return self._fail_provider(d, rec, res, "impl")
             block = prompts.parse_result_block(res.result_text) or {}
             if block.get("status") == "blocked":
                 issues = [str(x)[:2000] for x in (block.get("issues") or []) if str(x).strip()][:30] or \
                     ["寫實現的代理說規則單有歧義，但沒有列出具體問題"]
+                if st.get("ruling_mode") == "ai" and not st.get("impl_fill_used"):
+                    f = qs.write_ruling(d, prompts_ai_fill_doc(len(issues), issues))
+                    self._finish_step(d, rec, state="running", note=f"規則單有 {len(issues)} 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+                                      blocked_issues=issues, last_step="ruling", running_step="ruling", rerun_note=None,
+                                      pending_ruling=f.name, pending_extra="\n".join(f"- {x}" for x in issues),
+                                      impl_fill_used=True)
+                    return "ruling"
                 self._finish_step(d, rec, state="impl_blocked", note=f"規則單有 {len(issues)} 處需要澄清",
                                   blocked_issues=issues, last_step="impl", rerun_note=None)
                 return None
@@ -715,72 +1344,275 @@ class Flow:
                                   lint=lint, last_step="impl",
                                   rerun_note="上次交付的 strategy.py 沒通過 lint：\n" + "\n".join(f"- {e}" for e in lint["errors"][:40]))
                 return None
-            ver = self.tools.verify(d, s0, e0)
+            self._set_phase(d, "verify")
+            try:
+                ver = self.tools.verify(d, s0, e0)
+            finally:
+                self._set_phase(d, None)
             if not ver.get("passed"):
                 bad = [f"{c['name']}：{c['detail']}" for c in ver.get("checks") or [] if not c.get("passed")]
-                self._finish_step(d, rec, state="impl_failed", note="校驗沒有通過", lint=lint, verify=ver,
+                tool_outcome = ver.get("outcome")
+                tool_state = "error" if tool_outcome in ("timeout", "output_limit", "launch_error", "unexpected_child") else "impl_failed"
+                tool_note = ver.get("text") or "校驗沒有通過"
+                self._finish_step(d, rec, state=tool_state, note=tool_note, lint=lint, verify=ver,
                                   last_step="impl", rerun_note="上次交付的 strategy.py 校驗沒有通過：\n"
-                                  + "\n".join(f"- {x}" for x in (bad or [ver.get("text", "")]))[:6000])
+                                  + "\n".join(f"- {x}" for x in (bad or [tool_note]))[:6000])
                 return None
-            if ver.get("zero_trades"):
-                self._finish_step(d, rec, state="zero_trades", note="零成交，需查原因（可以繼續，但抽查沒有成交可看）",
-                                  lint=lint, verify=ver, last_step="review", rerun_note=None,
+            note = "校驗區間零成交，已跳過成交抽查" if ver.get("n_trades") == 0 else \
+                f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交"
+            if ver.get("n_trades") == 0:
+                # Zero trades pass verification but provide no trades to inspect.
+                self._finish_step(d, rec, state="running", note=note,
+                                  lint=lint, verify=ver, last_step="review", running_step="review", rerun_note=None,
                                   blocked_issues=[])
-                return None
-            self._finish_step(d, rec, state="running", note=f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交",
+                return "review"
+            self._finish_step(d, rec, state="running", note=note,
                               lint=lint, verify=ver, last_step="review", running_step="review", rerun_note=None,
                               blocked_issues=[])
             return "review"
         finally:
             self._cleanup(base)
 
+    def _step_verify(self, d: Path):
+        """Recheck a manually repaired implementation without asking an agent to rewrite it."""
+        st = stt.read(d) or {}
+        rec, _ = self._new_step(d, "verify", uses_agent=False)
+        lint = self.tools.lint(d)
+        if not lint.get("ok"):
+            self._finish_step(d, rec, state="impl_failed", note=f"格式檢查有 {len(lint.get('errors') or [])} 個錯誤",
+                              lint=lint, last_step="impl")
+            return None
+        old = st.get("verify") or {}
+        rng = st.get("repair_verify_range") or old.get("range")
+        start, end = (rng[0], rng[1]) if isinstance(rng, list) and len(rng) == 2 else \
+            (self.cfg.verify_start, self.cfg.verify_end)
+        self._set_phase(d, "verify")
+        try:
+            ver = self.tools.verify(d, start, end)
+        finally:
+            self._set_phase(d, None)
+        if not ver.get("passed"):
+            bad = [f"{c.get('name')}：{c.get('detail')}" for c in ver.get("checks") or [] if not c.get("passed")]
+            tool_outcome = ver.get("outcome")
+            tool_state = "error" if tool_outcome in ("timeout", "output_limit", "launch_error", "unexpected_child") else "impl_failed"
+            tool_note = ver.get("text") or "校驗沒有通過"
+            self._finish_step(d, rec, state=tool_state, note=tool_note, lint=lint, verify=ver,
+                              last_step="impl", rerun_note="手動修改後的 strategy.py 校驗沒有通過：\n"
+                              + "\n".join(f"- {x}" for x in (bad or [tool_note]))[:6000])
+            return None
+        note = "校驗區間零成交，已跳過成交抽查" if ver.get("n_trades") == 0 else \
+            f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交"
+        self._finish_step(d, rec, state="running", note=note, lint=lint, verify=ver, last_step="review",
+                          running_step="review", rerun_note=None, blocked_issues=[], repair_pending_verify=False,
+                          repair_verify_range=None)
+        return "review"
+
     # 角色三：抽查
     def _step_review(self, d: Path):
         code = d.name
         st = stt.read(d) or {}
         ver = st.get("verify") or {}
-        rec, log_dir = self._new_step(d, "review")
         if not ver.get("passed"):
+            rec, _ = self._new_step(d, "review", uses_agent=False)
             self._finish_step(d, rec, state="impl_failed", note="還沒有通過校驗，不能抽查", last_step="impl")
             return None
-        if not ver.get("n_trades"):
-            return self._after_review(d, rec, {"skipped": True, "overall": "零成交，沒有可抽查的成交", "verdicts": []},
-                                      "零成交，沒有可抽查的成交")
+        if self._verified_zero_trades(st):
+            rec, _ = self._new_step(d, "review", uses_agent=False)
+            return self._after_review(d, rec, {"skipped": True,
+                                                "overall": "校驗區間零成交，已跳過成交抽查",
+                                                "verdicts": []},
+                                      "校驗區間零成交，已跳過成交抽查")
+        if not isinstance(ver.get("n_trades"), int) or isinstance(ver.get("n_trades"), bool) or ver["n_trades"] < 0:
+            rec, _ = self._new_step(d, "review", uses_agent=False)
+            self._finish_step(d, rec, state="impl_failed", note="校驗結果缺少有效成交數，請重跑實現校驗", last_step="impl")
+            return None
+        rec, log_dir = self._new_step(d, "review")
         try:
-            sample = self.tools.sample(d, int(self.cfg.sample_n), self.cfg.verify_start, self.cfg.verify_end)
+            self._set_phase(d, "sample")
+            try:
+                rng = ver.get("range")
+                start, end = (rng[0], rng[1]) if isinstance(rng, list) and len(rng) == 2 else \
+                    (self.cfg.verify_start, self.cfg.verify_end)
+                sample = self.tools.sample(d, int(self.cfg.sample_n), start, end)
+            finally:
+                self._set_phase(d, None)
         except Exception as e:                                      # noqa: BLE001
             self._finish_step(d, rec, state="error", note=f"抽樣失敗：{e}", last_step="review")
             return None
+        provider, _, _, _, _ = self._execution(d, "review", self._running.get(code))
         base, ws = self._prepare(d, "review", log_dir)
         try:
             wd = ws / "strategies" / code
             shutil.copyfile(d / "規則單.md", wd / "規則單.md")
             (wd / "抽查").mkdir()
             shutil.copyfile(sample, wd / "抽查" / sample.name)
+            evidence_files = [sample.with_suffix(suffix) for suffix in (".json", ".npz")]
+            evidence_present = any(path.exists() or path.is_symlink() for path in evidence_files)
+            if provider == "codex" or evidence_present:
+                # Codex requires the evidence bundle; Claude gets it when the sample
+                # builder provides it. Legacy samples without sidecars remain valid.
+                for src in evidence_files:
+                    if src.is_symlink() or not src.is_file() or src.stat().st_size > 128 * 1024 * 1024:
+                        self._finish_step(d, rec, state="review_failed",
+                                          note=f"缺少有效抽查證據附件 {src.name}，或附件超過 128 MiB",
+                                          review={"sample": sample.name, "verdicts": [], "overall": "抽查數據附件缺少或無效"},
+                                          last_step="review")
+                        return None
+                    shutil.copyfile(src, wd / "抽查" / src.name)
+                manifest_error = review_calc.validate_manifest(wd / "抽查" / sample.name)
+                if manifest_error:
+                    self._finish_step(d, rec, state="review_failed", note=manifest_error,
+                                      review={"sample": sample.name, "verdicts": [], "overall": manifest_error},
+                                      last_step="review")
+                    return None
             (ws / "引擎統一行為.md").write_text(prompts.engine_behaviour(), encoding="utf-8")
             (ws / "calc").mkdir()
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
             report = f"抽查報告-{stamp}.md"
-            task = prompts.task_review(code, sample.name, report)
-            allow = ["Edit(calc/**)", f"Edit(strategies/{code}/抽查/{report})", "Bash(python calc/*)"]
+            # Codex gets no execution shim. Let it propose one fixed script; the platform
+            # validates and executes it in the calc-only OS profile before asking for verdicts.
+            codex_review = provider == "codex"
+            input_snapshot = None
+            if codex_review:
+                try:
+                    input_snapshot = review_calc.snapshot_inputs(ws, code, sample.name)
+                except ValueError as e:
+                    self._finish_step(d, rec, state="review_failed", note=str(e),
+                                      review={"sample": sample.name, "verdicts": [], "overall": "抽查輸入不完整"},
+                                      last_step="review")
+                    return None
+                _, _, audit_model, audit_effort, audit_agent = self._execution(d, "review", self._running.get(code))
+                evidence_dir = log_dir / "calc-evidence"
+                evidence_dir.mkdir(parents=True, exist_ok=True)
+                (evidence_dir / "inputs.json").write_text(json.dumps({
+                    "code": code, "sample": sample.name, "range": ver.get("range"),
+                    "provider": provider, "agent": audit_agent, "model": audit_model,
+                    "effort": audit_effort, "inputs": input_snapshot,
+                }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+            def inputs_unchanged():
+                try:
+                    return review_calc.snapshot_inputs(ws, code, sample.name) == input_snapshot
+                except ValueError:
+                    return False
+
+            task = review_calc.prepare_task(code, sample.name) if codex_review else prompts.task_review(code, sample.name, report)
+            allow = ["Edit(calc/audit.py)"] if codex_review else ["Edit(calc/**)", f"Edit(strategies/{code}/抽查/{report})", "Bash(python calc/*)"]
             prof = sandbox.calc_profile(ws) if self.cfg.os_sandbox else None
-            res = self._call(d, "review", "review", task, base, ws, log_dir, allow, prof, isolated=True)
+            if codex_review:
+                self._set_phase(d, "review_prepare")
+            try:
+                res = self._call(d, "review", "review", task, base, ws, log_dir, allow, prof, isolated=True)
+            finally:
+                if codex_review:
+                    self._set_phase(d, None)
             self._usage(rec, res)
             if res.outcome != "ok":
-                return self._fail_claude(d, rec, res, "review")
+                return self._fail_provider(d, rec, res, "review")
+            calculation = None
+            if codex_review:
+                if not inputs_unchanged():
+                    info = {"sample": sample.name, "verdicts": [], "overall": "準備階段改動了核算輸入"}
+                    self._finish_step(d, rec, state="review_failed", note="抽查輸入在核算前被修改",
+                                      review=info, last_step="review")
+                    return None
+                def calc_start(proc):
+                    with self._lock:
+                        if code in self._running:
+                            self._running[code]["proc"] = proc
+
+                def calc_cancelled():
+                    with self._lock:
+                        active = self._running.get(code)
+                        return self._stopping or bool(active and active["cancel"])
+
+                self._set_phase(d, "review_calc")
+                try:
+                    calculation = review_calc.run_script(
+                        ws, log_dir / "calc-evidence", timeout_s=min(float(self.cfg.timeout_minutes) * 60, 300),
+                        max_output_bytes=min(int(float(self.cfg.max_output_mb) * 1024 * 1024), 512 * 1024),
+                        cancelled=calc_cancelled, on_start=calc_start)
+                finally:
+                    self._set_phase(d, None)
+                if calculation.get("state") != "ok":
+                    info = {"sample": sample.name, "verdicts": [], "overall": "平台計算未成功，無法形成抽查結論",
+                            "calculation": calculation}
+                    self._finish_step(d, rec, state="review_failed",
+                                      note=f"平台計算失敗：{calculation.get('error', calculation.get('state'))}",
+                                      review=info, last_step="review")
+                    return None
+                if not inputs_unchanged():
+                    calculation = dict(calculation, state="input_changed", error="平台核算期間抽查輸入被修改")
+                    info = {"sample": sample.name, "verdicts": [], "overall": calculation["error"], "calculation": calculation}
+                    self._finish_step(d, rec, state="review_failed", note=calculation["error"],
+                                      review=info, last_step="review")
+                    return None
+                review_calc.publish_evidence(ws, log_dir / "calc-evidence", calculation)
+                calc_stdout = (log_dir / "calc-evidence" / "calc-stdout.txt").read_text(encoding="utf-8", errors="replace")
+                sampled = review_calc.sampled_trade_ids(sample.read_text(encoding="utf-8"))
+                output_error = review_calc.validate_output(calc_stdout, sampled)
+                if output_error:
+                    calculation = dict(calculation, state="incomplete", error=output_error)
+                    info = {"sample": sample.name, "verdicts": [], "overall": output_error, "calculation": calculation}
+                    self._finish_step(d, rec, state="review_failed", note=output_error,
+                                      review=info, last_step="review")
+                    return None
+                task = review_calc.evidence_task(
+                    code, sample.name, report,
+                    calc_stdout,
+                    (log_dir / "calc-evidence" / "calc-stderr.txt").read_text(encoding="utf-8", errors="replace"),
+                    calculation["returncode"])
+                allow = [f"Edit(strategies/{code}/抽查/{report})"]
+                conclusion_log = log_dir / "review-conclusion"
+                conclusion_log.mkdir(parents=True, exist_ok=True)
+                self._set_phase(d, "review_conclusion")
+                try:
+                    res = self._call(d, "review", "review", task, base, ws, conclusion_log,
+                                     allow, prof, isolated=True)
+                finally:
+                    self._set_phase(d, None)
+                self._usage(rec, res)
+                if res.outcome != "ok":
+                    return self._fail_provider(d, rec, res, "review")
+                if not inputs_unchanged():
+                    info = {"sample": sample.name, "verdicts": [], "overall": "結論階段改動了核算輸入", "calculation": calculation}
+                    self._finish_step(d, rec, state="review_failed", note="抽查輸入在結論階段被修改",
+                                      review=info, last_step="review")
+                    return None
+                if not review_calc.verify_evidence_artifacts(ws, log_dir / "calc-evidence", calculation):
+                    info = {"sample": sample.name, "verdicts": [], "overall": "結論階段改動了核算腳本或平台輸出", "calculation": calculation}
+                    self._finish_step(d, rec, state="review_failed", note="抽查核算證據在結論階段被修改",
+                                      review=info, last_step="review")
+                    return None
             got = _safe_copy_text(wd / "抽查" / report, d / "抽查" / report)
             block = prompts.parse_result_block(res.result_text)
             if block is None and got:
                 block = prompts.parse_result_block((d / "抽查" / report).read_text(encoding="utf-8"))
+            raw_verdicts = (block or {}).get("trades")
             verdicts = []
-            for t in (block or {}).get("trades") or []:
-                if isinstance(t, dict):
-                    verdicts.append({"trade": str(t.get("trade", ""))[:40], "verdict": str(t.get("verdict", ""))[:10],
-                                     "reason": str(t.get("reason", ""))[:1000]})
+            if isinstance(raw_verdicts, list):
+                for t in raw_verdicts:
+                    if isinstance(t, dict):
+                        verdicts.append({"trade": str(t.get("trade", ""))[:40], "verdict": str(t.get("verdict", ""))[:10],
+                                         "reason": str(t.get("reason", ""))[:1000]})
             info = {"report": report if got else None, "sample": sample.name, "verdicts": verdicts,
                     "overall": str((block or {}).get("overall", ""))[:2000]}
-            if not verdicts or any(v["verdict"] not in ("符合", "不符合", "算不出來") for v in verdicts):
-                self._finish_step(d, rec, state="review_failed", note="抽查沒有給出可讀的結論",
+            if calculation is not None:
+                info["calculation"] = calculation
+            # Match only stable trade IDs: sequence numbers are not unique identifiers.
+            sample_text = sample.read_text(encoding="utf-8")
+            sampled = review_calc.sampled_trade_ids(sample_text) if codex_review else [m.group(1).strip() for m in re.finditer(
+                r"^## 第\s*\d+\s*筆（成交編號\s*([^，）]+)", sample_text, re.M)]
+            valid_verdicts = all(v["verdict"] in ("符合", "不符合", "算不出來") for v in verdicts)
+            returned = [v["trade"].strip() for v in verdicts]
+            structure_ok = isinstance(raw_verdicts, list) and len(raw_verdicts) == len(verdicts)
+            coverage_ok = (structure_ok and bool(sampled) and
+                           len(returned) == len(sampled) and len(set(sampled)) == len(sampled) and
+                           set(returned) == set(sampled))
+            if not verdicts or not valid_verdicts or not coverage_ok:
+                note = ("抽查結論格式不正確" if not structure_ok else
+                        "抽查成交覆蓋不完整" if verdicts else "抽查沒有給出可讀的結論")
+                self._finish_step(d, rec, state="review_failed", note=note,
                                   review=info, last_step="review")
                 return None
             bad = [v for v in verdicts if v["verdict"] == "不符合"]
@@ -790,7 +1622,12 @@ class Flow:
                                   rerun_note="抽查發現不符合規則單的成交：\n" + "\n".join(f"- 第 {v['trade']} 筆：{v['reason']}" for v in bad))
                 return None
             unk = sum(1 for v in verdicts if v["verdict"] == "算不出來")
-            return self._after_review(d, rec, info, f"{len(verdicts)} 筆抽查沒有不符合" + (f"（{unk} 筆算不出來）" if unk else ""))
+            if unk:
+                self._finish_step(d, rec, state="review_failed",
+                                  note=f"{unk} 筆成交算不出來，需完成核實後才能凍結",
+                                  review=info, last_step="review")
+                return None
+            return self._after_review(d, rec, info, f"{len(verdicts)} 筆抽查均符合規則單")
         finally:
             self._cleanup(base)
 
@@ -804,6 +1641,13 @@ class Flow:
         return None
 
     def _step_freeze(self, d: Path):
+        st = stt.read(d) or {}
+        if not self._review_freeze_eligible(st):
+            rec, _ = self._new_step(d, "freeze", uses_agent=False)
+            self._finish_step(d, rec, state="review_failed",
+                              note=stt.review_freeze_issue(st) or "抽查未全部核實為符合，不能凍結",
+                              last_step="review")
+            return None
         rec, _ = self._new_step(d, "freeze")
         try:
             r = self.tools.freeze(d)
@@ -814,13 +1658,54 @@ class Flow:
         return None
 
 
-def _tail(p: Path, n: int) -> str:
+AI_FILL_MARK = "<!-- 批量授權 AI 補完 -->"
+
+
+def prompts_ai_fill_doc(n: int, issues: list[str] | None = None) -> str:
+    """AI 補完模式的「裁定文件」：不是用戶逐題的答案，而是記下批量授權本身（寫進來源，只增不改）。"""
+    today = _today()
+    L = [f"# 批量授權 AI 補完（{today}）", "", AI_FILL_MARK, "",
+         f"用戶已在收件庫批量轉換時授權由 AI 自行補完含糊處，未逐題裁定（{today}）。",
+         f"規則單裡還有 {n} 處沒補完：按 `docs/策略生成/系統prompt.md` 第一部分「批量授權模式」逐一補完，標〔AI補完〕。", ""]
+    if issues:
+        L += ["寫實現的人停下來報告的問題：", ""] + [f"- {x}" for x in issues] + [""]
+    L.append("這份文件由平台自動生成，不是用戶的原話。")
+    return "\n".join(L) + "\n"
+
+
+def _is_ai_fill_file(p: Path) -> bool:
+    try:
+        return AI_FILL_MARK in p.read_text(encoding="utf-8")[:2000]
+    except OSError:
+        return False
+
+
+def _today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _tail(p: Path, n: int, max_bytes: int = 64_000) -> str:
     try:
         with open(p, "rb") as f:
             f.seek(0, 2)
             size = f.tell()
-            f.seek(max(0, size - 64_000))
+            f.seek(max(0, size - max_bytes))
             data = f.read().decode("utf-8", "replace")
     except OSError:
         return ""
     return "\n".join(data.splitlines()[-n:])
+
+
+def _tail_many(paths, n: int, max_bytes: int = 64_000) -> str:
+    """Combine a bounded tail from each call log so multi-call steps stay inspectable."""
+    paths = list(dict.fromkeys(Path(p) for p in paths))
+    if not paths:
+        return ""
+    per_lines = max(1, n // len(paths))
+    per_bytes = max(1024, max_bytes // len(paths))
+    chunks = [_tail(path, per_lines, per_bytes) for path in paths]
+    text = "\n".join(x for x in chunks if x)
+    encoded = text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        text = encoded[-max_bytes:].decode("utf-8", "replace")
+    return "\n".join(text.splitlines()[-n:])

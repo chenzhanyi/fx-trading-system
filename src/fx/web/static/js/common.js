@@ -90,6 +90,7 @@
     data: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
     library: "M4 4h5v16H4zM10 4h5v16h-5zM16.5 4.5l3.8 1-3.9 15-3.8-1",
     gen: "M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z",
+    inbox: "M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 3h5l1.5-3h5",
     screen: "M3 4h18l-7 8.5V19l-4 2v-8.5z",
     runs: "M3 3v18h18M7 15l4-5 3 3 5-7",
     system: "M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 13a7.6 7.6 0 000-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 00-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 00-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 000 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 001.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 001.7-1l2.4 1 2-3.4z",
@@ -340,13 +341,15 @@
   // ── 外殼：側欄、頂欄、主題、狀態燈 ───────────────────
   const NAV = [
     { group: null, items: [{ key: "overview", href: "#/", label: "總覽", icon: "overview" }] },
-    { group: "數據", items: [{ key: "data", href: "#/data", label: "數據", icon: "data" },
-      { key: "live", href: "#/live", label: "實時數據", icon: "live" }] },
-    { group: "策略", items: [
+    { group: "行情", items: [{ key: "data", href: "#/data", label: "歷史數據", icon: "data" },
+      { key: "live", href: "#/live", label: "實時接收", icon: "live" }] },
+    { group: "研究", items: [
       { key: "strategies", href: "#/strategies", label: "策略庫", icon: "library" },
+      { key: "inbox", href: "#/inbox", label: "收件庫", icon: "inbox" },
       { key: "gen", href: "#/gen", label: "策略生成", icon: "gen" },
       { key: "screen", href: "#/screen", label: "策略篩選", icon: "screen" }] },
-    { group: "回測", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" }] },
+    { group: "執行", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" },
+      { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" }] },
     { group: "系統", items: [{ key: "system", href: "#/system", label: "系統", icon: "system" }] },
   ];
   const navEls = {};
@@ -369,7 +372,7 @@
         nav.appendChild(a);
       }
     }
-    side.append(nav, FX.h("div.side-foot", null, FX.h("span", null, "只綁本機 · 不聯網")));
+    side.append(nav, FX.h("div.side-foot", null, FX.h("span", null, "本機控制台 · 模擬研究")));
   }
   FX.navCount = function (key, n, level) {
     const e = navEls[key];
@@ -416,7 +419,18 @@
   }
   FX.refreshStatus = function () {
     clearTimeout(statusTimer);
-    return FX.get("/api/status").then((s) => {
+    return FX.get("/api/status").then(async (s) => {
+      // A page refreshed during an active batch can still be served by the previous backend.
+      const bridge = s.bridge;
+      if (bridge && bridge.running && bridge.sources?.some((source) => !source.session_status)) {
+        try {
+          const live = await FX.get("/api/live");
+          if (live.sources.length && live.sources.every((source) =>
+            source.symbols.length && source.symbols.every((symbol) => symbol.market_open === false))) {
+            bridge.level = "closed";
+          }
+        } catch (_) { /* Keep the connection status if live details are unavailable. */ }
+      }
       FX.status = s;
       const box = document.getElementById("lamps");
       const g = s.gen || {};
@@ -436,8 +450,9 @@
         const L = {
           off: ["idle", "接收端未啟動", "MT4 接收端沒在運行（python -m fx bridge 啟動）；沒有實時數據流時這是正常狀態"],
           wait: ["idle", "等 EA", "接收端運行中，還沒有 EA 連上"],
+          closed: ["idle", "市場休市", off.join("\n") || "已登記品種均在休市時段"],
           ok: ["ok", "MT4 已連上", "實時數據正常：" + (b.sources || []).map((x) => x.server || x.id).join("、")],
-          warn: ["warn", "MT4 斷線", off.join("\n") || "有來源斷線"],
+          warn: ["warn", "MT4 行情異常", off.join("\n") || "交易時段未收到預期行情"],
         }[b.level] || ["idle", "接收端", ""];
         kids.unshift(lamp(L[0], L[1], null, "#/live", L[2]));
         FX.navCount("live", b.level === "warn" ? 1 : 0, "fault");
@@ -458,7 +473,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", gen: "gen", data: "data", live: "live", system: "system" };
+    screen: "screen", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -478,6 +493,8 @@
       else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
       else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main);
       else if (seg[0] === "gen") v = seg[1] ? FX.views.gen(main, seg[1]) : FX.views.genList(main);
+      else if (seg[0] === "inbox") v = FX.views.inbox(main);
+      else if (seg[0] === "shadow") v = FX.views.shadow(main, seg[1]);
       else if (seg[0] === "compare") v = FX.views.compare(main, (seg[1] || "").split(",").filter(Boolean));
       else if (seg[0] === "strategies") v = seg[1] ? FX.views.strategy(main, seg[1]) : FX.views.strategies(main, q);
       else if (seg[0] === "data") v = FX.views.data(main);

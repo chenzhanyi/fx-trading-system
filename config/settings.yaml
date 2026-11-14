@@ -63,11 +63,36 @@ validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追
 
 # 策略生成編排（分析平台「策略生成」頁；後端調用本機 Claude Code 無頭模式 `claude -p`）。見 src/fx/genflow/。
 gen:
+  provider: claude            # 首次啟動的預設；控制台「策略生成」頁可切換，並保存本機選擇
   claude_bin: claude          # 命令名或絕對路徑；找不到時再試 ~/.npm-global/bin/claude 等常見位置
+  codex_bin: codex            # 命令名或絕對路徑
+  codex_model: null           # 留空使用 Codex CLI 預設模型
+  codex_effort: medium
+  # 從本機多智能體登記匯入的執行設定。階段綁定由策略生成頁管理。
+  agent_profiles:
+    codex-sol:
+      name: Codex · GPT-6.1 Sol
+      provider: codex
+      binary: /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+      model: gpt-6.1-sol
+      effort: xhigh
+    claude-homebrew:
+      name: Claude Code · Sonnet
+      provider: claude
+      binary: /opt/homebrew/bin/claude
+      model: sonnet
+      effort: medium
+    claude-opus:
+      name: Claude Code · Opus
+      provider: claude
+      binary: /opt/homebrew/bin/claude
+      model: opus
+      effort: medium
   model: opus                 # 開發類工作用 Opus 中等力度（節省額度）
   effort: medium              # low / medium / high
   max_parallel: 2             # 同時最多幾條任務在跑，其餘排隊
-  timeout_minutes: 45         # 每次調用的時限，超時殺進程並標失敗
+  timeout_minutes: 45         # AI 每次調用的時限
+  verify_timeout_minutes: 60  # 平台 verify 獨立時限；大區間含逐筆截斷驗證
   max_output_mb: 20           # 每次調用的輸出上限（stdout + stderr）
   verify_start: "2017-01-01"  # 寫實現後校驗、抽查用的區間（須整段在調參段內）
   verify_end: "2020-01-01"
@@ -82,12 +107,12 @@ gen:
 
 # MT4 橋接接收端（python -m fx bridge）。協議見 docs/橋接協議.md，EA 在 mt4/。獨立進程，不和分析平台同一個端口。
 bridge:
-  bind: 127.0.0.1            # 默認只綁本機。要讓局域網裡的 Windows 連進來，改成本機的局域網 IP（例如 192.168.1.20），
+  bind: 192.168.1.162         # Mac 的區域網路 IP，用於 Windows MT4 橋接，
                              # 且必須配置共享令牌，否則拒絕啟動。不接受 0.0.0.0。
   port: 8790
   # 共享令牌（≥ 16 字）：環境變量 FX_BRIDGE_TOKEN，或下面的 token_file（不入庫的文件），或項目根 .env 的 FX_BRIDGE_TOKEN=…
-  token_file: null
-  allow_ips: []              # 可選：只收這些來源 IP / 網段（例如 ["192.168.1.30"]）；空 = 不限（仍要令牌）
+  token_file: .cache/bridge/fxcm-lan.token
+  allow_ips: ["192.168.1.75", "192.168.1.162"] # 原 Windows 與 Mac 上的辦公室 SSH 行情轉接
   # 券商品種名（EA 發來的，可能帶後綴）→ 系統品種名（config/symbols.yaml）。未映射的品種拒收。
   symbol_map:
     EURUSD: EURUSD
@@ -104,3 +129,31 @@ bridge:
   max_bars: 1000             # 每包最多根數
   jump_pct: 0.5              # 相鄰兩根（5 分鐘內）收盤到開盤跳動超過這個百分比記一筆「跳空」
   history_check: true        # 定期把實時根與 data/m1 同一時刻對照，查時間是否錯了一小時（只出統計）
+
+shadow:
+  workers:
+    windows-office:
+      enabled: true          # 低用量辦公室工作站：worker CPU hard cap 5%、Job memory 1 GiB、同時一項計算
+      host: 127.0.0.1
+      port: 9090
+      user: fxoffice
+      identity_file: ~/.ssh/fx_mt4_windows_office
+      known_hosts_file: ~/.ssh/known_hosts_fx_mt4_windows_office
+      remote_home: C:/Users/fxoffice  # SFTP 與 USERPROFILE 不同，固定部署基底
+      remote_root: .fx-shadow-worker
+      python: 'runtime\python.exe'
+      connect_timeout_s: 10
+    windows-mt4:
+      host: 192.168.1.75
+      user: mt4ssh
+      identity_file: ~/.ssh/fx_mt4_windows_lan
+      known_hosts_file: ~/.ssh/known_hosts_fx_mt4_windows
+      remote_root: .fx-shadow-worker
+      python: 'runtime\python.exe'
+  source_digits:
+    fxcm-usdreal03-i-af33c7706d24:  # 辦公室真實帳號，office-rf65f5l 獨立來源
+      EURUSD: 5
+      XAUUSD: 2
+    fxcm-usddemo02:
+      XAUUSD: 2              # 券商實際報價精度；只影響此來源新建的影子管道
+  closures: []               # 券商特殊休市，填 source、symbol、start、end；時間帶時區，左閉右開

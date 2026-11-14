@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/root/.venv/bin" "$TMP/root/scripts"
+ln -s "$(command -v python3)" "$TMP/root/.venv/bin/python"
+cat > "$TMP/root/scripts/system_manager.py" <<'PY'
+import json, os, signal, sys, time
+mode = os.environ.get("FX_MOCK_MODE")
+if mode == "busy":
+    print(json.dumps({"ok": True, "overall": "running", "services": [], "busy": {"state":"running", "action":"restart", "services":["console"]}, "dependencies":[{"id":"remote-cancel-uncertain","name":"遠端取消確認","state":"uncertain","detail":"mock"}]}), flush=True)
+elif mode == "failure":
+    print(json.dumps({"ok": False, "message":"partial failure", "overall":"degraded", "services":[], "busy":{"state":"partial_failure","services":["console"]}, "dependencies":[]}), flush=True)
+    sys.exit(1)
+else:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print("partial-before-timeout", flush=True)
+    time.sleep(30)
+PY
+cat > "$TMP/runner_test.swift" <<'SWIFT'
+import Foundation
+struct Dep: Decodable { var id: String }
+struct Busy: Decodable { var state: String?; var action: String? }
+struct Snapshot: Decodable { var ok: Bool; var message: String?; var busy: Busy?; var dependencies: [Dep] = [] }
+@main struct TestRunner {
+    static func main() {
+        let root = CommandLine.arguments[1]
+        for mode in ["busy", "failure", "timeout"] {
+            var finished = false
+            SystemManagerCLI.run(root: root, args: ["status"], timeout: mode == "timeout" ? 0.5 : 5, environment: ["FX_MOCK_MODE": mode]) { result in
+                defer { finished = true }
+                switch result {
+                case .failure(let e): fatalError("runner failed for \(mode): \(e)")
+                case .success(let output):
+                    if mode == "timeout" { precondition(output.timedOut); precondition(String(data: output.stdout, encoding: .utf8)!.contains("partial-before-timeout")) }
+                    else {
+                        let s = try! JSONDecoder().decode(Snapshot.self, from: output.stdout)
+                        if mode == "busy" { precondition(s.busy?.state == "running" && s.dependencies.first?.id == "remote-cancel-uncertain") }
+                        else { precondition(output.status == 1 && !s.ok && s.message == "partial failure" && s.busy?.state == "partial_failure") }
+                    }
+                    print("\(mode): passed")
+                }
+            }
+            while !finished { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+        }
+    }
+}
+SWIFT
+swiftc "$ROOT/apps/SystemManager/SystemManagerCLI.swift" "$TMP/runner_test.swift" -o "$TMP/runner_test"
+"$TMP/runner_test" "$TMP/root"

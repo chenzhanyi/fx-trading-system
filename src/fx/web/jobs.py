@@ -20,6 +20,7 @@ import pandas as pd
 from .api import ApiError, App
 
 RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
+OPTIMIZE_TFS = ["M1", *RERUN_TFS]
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 PARAM_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}")
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,17 +53,18 @@ def _fmt(x) -> str:
     return str(int(x)) if x.is_integer() and abs(x) < 1e15 else repr(x)
 
 
-def validate(app: App, form: dict) -> dict:
+def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=RERUN_TFS) -> dict:
     """校驗表單並返回規整後的請求；任何不合規都拋 ApiError(400)。"""
     if not isinstance(form, dict):
         raise ApiError(400, "請求格式不對")
     key = form.get("strategy")
-    if key not in app.registry:
+    if not isinstance(key, str) or (strategy_factory is None and key not in app.registry):
         raise ApiError(400, "未知策略")
+    factory = strategy_factory or app.registry[key]
     symbol = app.check_symbol(form.get("symbol"))
     tf = form.get("tf")
-    if tf not in RERUN_TFS:
-        raise ApiError(400, f"判定週期只能是 {'、'.join(RERUN_TFS)}")
+    if tf not in allowed_timeframes:
+        raise ApiError(400, f"判定週期只能是 {'、'.join(allowed_timeframes)}")
     dates = {}
     for name, label in (("start", "起始日期"), ("end", "結束日期")):
         v = form.get(name)
@@ -97,13 +99,18 @@ def validate(app: App, form: dict) -> dict:
     params = form.get("params") or {}
     if not isinstance(params, dict):
         raise ApiError(400, "策略參數格式不對")
-    defaults = dict(getattr(app.registry[key](), "params", {}) or {})
+    defaults = dict(getattr(factory(), "params", {}) or {})
     clean_params = {}
     for k, v in params.items():
         if not isinstance(k, str) or not PARAM_NAME_RE.fullmatch(k):
             raise ApiError(400, "策略參數名不對")
         if k not in defaults:
             raise ApiError(400, f"這個策略沒有參數 {k}")
+        if isinstance(defaults[k], bool):
+            if not isinstance(v, bool):
+                raise ApiError(400, f"策略參數 {k} 應為 true 或 false")
+            clean_params[k] = v
+            continue
         if isinstance(v, str):
             try:
                 v = float(v) if v.strip() else None
@@ -118,7 +125,7 @@ def validate(app: App, form: dict) -> dict:
             v = int(v)
         clean_params[k] = v
     try:
-        app.registry[key](**clean_params)
+        factory(**clean_params)
     except (ValueError, TypeError) as e:
         raise ApiError(400, f"策略參數不被接受：{e}") from None
 
@@ -139,6 +146,8 @@ def build_argv(req: dict, tag: str, python: str = sys.executable) -> list[str]:
     argv += ["--slippage", _fmt(req["slippage"])]
     argv += ["--risk" if req["sizing"] == "risk" else "--lots", _fmt(req["size"])]
     argv += ["--balance", _fmt(req["balance"])]
+    if req.get("warmup_days") is not None:
+        argv += ["--warmup-days", str(req["warmup_days"])]
     for k in sorted(req["params"]):
         argv += ["--param", f"{k}={_fmt(req['params'][k])}"]
     argv += ["--tag", tag]
@@ -174,19 +183,26 @@ class JobManager:
         self._lock = threading.Lock()
         self._procs: dict[str, subprocess.Popen] = {}
         self._stopping = False
+        self._shutdown_lock = threading.Lock()
         self._threads = [threading.Thread(target=self._worker, daemon=True, name=f"rerun-{i}")
                          for i in range(workers)]
         for t in self._threads:
             t.start()
 
     def submit(self, form: dict) -> dict:
-        req = validate(self.app, form)
+        return self.submit_validated(validate(self.app, form))
+
+    def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None) -> dict:
         jid = uuid.uuid4().hex[:8]
-        tag = f"web-{jid}"
+        tag = tag or f"web-{jid}"
         job = {"id": jid, "status": "queued", "created": _now(), "started": None, "finished": None,
                "request": req, "argv": build_argv(req, tag, self.python), "tag": tag,
                "base_run": req["base_run"], "run_id": None, "message": ""}
+        if strategy_root is not None:
+            job["strategy_root"] = str(strategy_root)
         with self._lock:
+            if self._stopping:
+                raise ApiError(503, "平台正在停止，暫時不能提交任務")
             self.jobs[jid] = job
             self._order.append(jid)
         self._q.put(jid)
@@ -213,21 +229,27 @@ class JobManager:
             if jid is None:
                 return
             job = self.jobs[jid]
-            if self._stopping:
-                job.update(status="failed", finished=_now(), message="平台已關閉，任務未運行")
-                continue
             with self._lock:
+                if self._stopping:
+                    job.update(status="failed", finished=_now(), message="平台已關閉，任務未運行")
+                    continue
                 job.update(status="running", started=_now())
             try:
-                rc, out, err = self.runner(job["argv"], self.env, str(self.cwd),
-                                           on_start=lambda p, j=jid: self._procs.__setitem__(j, p))
+                env = self.env
+                if "strategy_root" in job:
+                    env = {**env, "FX_STRATEGIES_DIR": job["strategy_root"]}
+                rc, out, err = self.runner(job["argv"], env, str(self.cwd),
+                                           on_start=lambda p, j=jid: self._register_proc(j, p))
             except Exception as e:                      # 子進程起不來
                 rc, out, err = -1, "", f"{type(e).__name__}: {e}"
             finally:
-                self._procs.pop(jid, None)
+                with self._lock:
+                    self._procs.pop(jid, None)
             run_id = self._find_run(out or "", job["tag"]) if rc == 0 else None
             with self._lock:
-                if rc == 0 and run_id:
+                if self._stopping:
+                    job.update(status="failed", message="平台已停止，回測已中斷；請重新提交")
+                elif rc == 0 and run_id:
                     job.update(status="done", run_id=run_id, message=(out or "").strip()[-2000:])
                 else:
                     tail = "\n".join(((err or "") + "\n" + (out or "")).strip().splitlines()[-15:])
@@ -251,12 +273,53 @@ class JobManager:
                 continue
         return None
 
-    def shutdown(self):
-        self._stopping = True
-        for p in list(self._procs.values()):
+    def _register_proc(self, jid, proc):
+        """Close the spawn/shutdown race: late children are reaped immediately."""
+        with self._lock:
+            if not self._stopping:
+                self._procs[jid] = proc
+                return
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
             try:
-                p.terminate()
+                proc.kill()
             except OSError:
                 pass
-        for _ in self._threads:
-            self._q.put(None)
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def shutdown(self):
+        with self._shutdown_lock:
+            with self._lock:
+                self._stopping = True
+                procs = list(self._procs.values())
+            for p in procs:
+                try:
+                    p.terminate()
+                except OSError:
+                    pass
+            # terminate() is advisory; a long-running backtest must not keep the
+            # menu-bar stop operation waiting indefinitely.
+            for p in procs:
+                try:
+                    p.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try:
+                        p.kill()
+                    except OSError:
+                        pass
+                    try:
+                        p.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+            for _ in self._threads:
+                self._q.put(None)
+            for thread in self._threads:
+                thread.join(timeout=5)

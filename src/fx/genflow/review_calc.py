@@ -1,0 +1,337 @@
+"""Platform controlled execution of Codex review calculations."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import sandbox
+
+SCRIPT_REL = Path("calc/audit.py")
+SCRIPT_MAX = 64 * 1024
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def prepare_task(code: str, sample_file: str) -> str:
+    return f"""# __CALC_PREPARE__ 任務：準備成交核算腳本（策略代號 {code}）
+逐份閱讀允許的材料：{_review_materials(code, sample_file)}再讀引擎統一行為。可用只讀 shell 命令（如 cat/sed）閱讀工作目錄中的上述材料。只能建立 `calc/audit.py`，不得修改其他文件。先讀 `strategies/{code}/抽查/{Path(sample_file).stem}.json`，核對 manifest 的 SHA256、schema 和 rows。你必須在 `calc/audit.py` 腳本中使用 `numpy.load(npz, allow_pickle=False)` 載入同 stem `.npz`；準備階段只寫腳本，不可執行它。欄位與時間契約以 manifest 為準：M1 的 `time` 是開盤時間（UTC epoch ns），該 bar 收盤時間是 `time + 60秒`；M1欄名是 `time` 與 bid/ask OHLC，不能假設有 `M1_close_time`；較高週期有 `<tf>_open_time` / `<tf>_close_time` 及對應 OHLC。不可載入策略快照或使用當前指標/P&L。從 `tuning_start` 起才重放決策；`warmup_start` 以前史只用於指標暖機，不可在暖機期持倉。對每筆成交要按規則單完整檢查全部適用的入場條件、成交觸發與狀態前史、止損/止盈、持倉更新及出場條件。指標/訊號只能用在訊號時間已收盤的 bars，不能前視；成交觸發按引擎統一行為使用觸發 M1 bar 的開高低價，不能使用觸發之後的 bars。同一根 bar 內多事件次序按引擎明定慣例處理（例如 both_stop 是止損優先，缺口開盤依開盤價成交）；只有規則與引擎皆未定，且不同順序確實改變結論時，才標記無法核實，不要要求引擎規則之外的 tick 證據。
+
+stdout 必須是 JSON Lines，每筆成交一個物件：`{{"trade":"成交編號","checks":[{{"rule":"E1","inputs":"使用的數據及時間","calculation":"計算步驟/缺少數據原因","result":"數值或無法計算原因"}}]}}`。涵蓋每個 sample trade ID 一次且僅一次；checks 應逐項列出所有適用規則，不能因只有一項 check 就表示通過；每項 rule/calculation/result 都是非空字串。完整計算可在腳本內使用數組/歷史，但 stdout 只保留判定所需摘要數值、時間、條件結果和最短推導；不可輸出完整 OHLC/指標陣列、整個窗口、240根列表、完整候選/狀態history或 holding_decisions 等巢狀全量資料。每筆只輸出該成交逐條規則核對所需的有限字段，務必保留成交ID、可複核的關鍵輸入和比較值；不要把大對象序列化進 check.result。全部樣本的stdout總量必須低於平台 512 KiB 上限，目標每筆不超過 8 KiB；若過大，縮減重複/非決定性細節，不可省略任何成交、適用規則或把資料分多次輸出。這些只是計算紀錄，不能輸出符合/不符合 verdict。腳本須包含 SHA/schema 驗證和清楚錯誤。可用只讀 shell 命令閱讀允許的workspace材料；不得執行計算腳本、任何Python計算命令或替代解譯器，不得聲稱腳本已執行，不得產生 verdict，不得使用其他路徑。
+"""
+
+
+def evidence_task(code: str, sample_file: str, report_file: str, stdout: str, stderr: str,
+                  returncode: int) -> str:
+    return f"""# __CALC_CONCLUSION__ 任務：依據平台計算結果完成抽查（策略代號 {code}）
+
+先逐份閱讀：{_review_materials(code, sample_file)}再讀引擎統一行為。平台已實際執行核算腳本，return code={returncode}；完整stdout、stderr及hash/狀態分別在 `calc/platform-stdout.jsonl`、`calc/platform-stderr.txt`、`calc/platform-result.json`。必須讀完整 stdout 文件（不是摘要），只用其中實際計算行作證據，不可假定未輸出的數值或自行聲稱平台成功。按每筆成交核對所有適用規則及輸出中的每條 checks；訊號判斷只能使用訊號時已收盤 bars，觸發成交可按引擎規則使用觸發 M1 bar 的高低價。同一 bar 內多事件依引擎明定慣例處理（如 both_stop 止損優先、缺口開盤依開盤價成交）；只有規則與引擎皆未定且不同順序確實改變判定時，才標「算不出來」，不得要求更細 tick 證據。對照計算數與成交樣本，僅完整核實全部適用條件後才能「符合」。任何條件、成交數據、歷史或計算不完整都標「算不出來」，並具體說明是缺行情、缺計算結果或規則歧義；不強迫歸因規則單含糊。對照結果不符時明確指出規則條款和實際數值。
+
+唯一可寫路徑：`strategies/{code}/抽查/{report_file}`。不可改核算腳本、stdout/stderr、平台結果或原始輸入。不得用任何其他命令執行腳本。
+
+報告末尾和最後回覆末尾都附完全相同的機器結論區塊，Markdown fence language 必須逐字是 `結論JSON`（不可改成 `json` 或標題）；格式如下：
+```結論JSON
+{{"trades": [{{"trade": "成交編號", "verdict": "符合", "reason": "一句話"}}], "overall": "總評一兩句"}}
+```
+`verdict` 只能是「符合」「不符合」「算不出來」；每一筆成交必須有一項。報告正文可有其他 JSON 或 code fence，但不要把它們當作此結論區塊。
+"""
+
+
+def _review_materials(code: str, sample_file: str) -> str:
+    return f"- 規則單：`strategies/{code}/規則單.md`\n- 抽樣成交與前後K線：`strategies/{code}/抽查/{sample_file}`\n- 引擎統一行為：`引擎統一行為.md`\n"
+
+
+def validate_script(work: Path) -> tuple[bytes | None, str | None]:
+    work = Path(work).resolve()
+    calc = work / "calc"
+    script = calc / SCRIPT_REL.name
+    if calc.is_symlink() or not calc.is_dir() or script.is_symlink() or not script.is_file():
+        return None, "缺少普通檔案 calc/audit.py（不接受符號連結）"
+    try:
+        resolved = script.resolve(strict=True)
+        if resolved.parent != calc or resolved.is_symlink():
+            return None, "計算腳本路徑無效"
+        if script.stat().st_size > SCRIPT_MAX:
+            return None, f"計算腳本超過 {SCRIPT_MAX} bytes 上限"
+        return script.read_bytes(), None
+    except OSError as e:
+        return None, f"無法讀取計算腳本：{e}"
+
+
+def snapshot_inputs(work: Path, code: str, sample_file: str) -> dict:
+    """Hash immutable sheet/sample/evidence inputs shared by both agent stages."""
+    work = Path(work)
+    base = work / "strategies" / code
+    paths = [base / "規則單.md", base / "抽查" / sample_file,
+             base / "抽查" / (Path(sample_file).stem + ".json"),
+             base / "抽查" / (Path(sample_file).stem + ".npz"), work / "引擎統一行為.md"]
+    result = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"核算輸入缺少或不是普通檔案：{path.name}")
+        result[str(path.relative_to(work))] = file_sha256(path)
+    return result
+
+
+def validate_manifest(sample: Path) -> str | None:
+    """Validate bounded evidence package and bind its manifest to the NPZ bytes."""
+    sample = Path(sample)
+    manifest, npz = sample.with_suffix(".json"), sample.with_suffix(".npz")
+    try:
+        if any(p.is_symlink() or not p.is_file() for p in (manifest, npz)):
+            return "抽查數據附件缺少或不是普通檔案"
+        if manifest.stat().st_size > 1024 * 1024:
+            return "抽查 manifest 超過 1 MiB"
+        size = npz.stat().st_size
+        if size <= 0 or size > 128 * 1024 * 1024:
+            return "抽查 NPZ 為空或超過 128 MiB"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        required = ("schema_version", "format", "symbol", "timeframe", "tuning_start",
+                    "end_exclusive", "warmup_start", "cutoff_exclusive", "rows_by_timeframe",
+                    "columns_by_timeframe", "sha256", "size_bytes")
+        if not isinstance(data, dict) or any(k not in data for k in required):
+            return "抽查 manifest 欄位不完整"
+        if data.get("schema_version") != 1 or isinstance(data.get("schema_version"), bool) or \
+                data.get("format") != "numpy.npz" or data.get("timeframe") != "M1" or \
+                not isinstance(data.get("rows_by_timeframe"), dict) or \
+                not isinstance(data.get("columns_by_timeframe"), dict):
+            return "抽查 manifest schema 不正確"
+        actual = file_sha256(npz)
+        if data.get("size_bytes") != size or data.get("sha256") != actual:
+            return "抽查 NPZ 與 manifest hash/size 不一致"
+        return None
+    except (OSError, UnicodeError, ValueError, TypeError):
+        return "抽查 manifest/NPZ 無法讀取或格式無效"
+
+
+def sampled_trade_ids(sample_text: str) -> list[str]:
+    import re
+    return [m.group(1).strip() for m in re.finditer(
+        r"^## 第\s*\d+\s*筆（成交編號\s*([^，）]+)", sample_text, re.M)]
+
+
+def validate_output(stdout: str, expected_ids: list[str]) -> str | None:
+    """Require one structured calculation-evidence row for every sampled trade."""
+    if not stdout.strip():
+        return "平台計算沒有輸出可審核結果"
+    records = []
+    try:
+        for line in stdout.splitlines():
+            if line.strip():
+                item = json.loads(line)
+                if not isinstance(item, dict):
+                    raise ValueError
+                records.append(item)
+    except (ValueError, TypeError):
+        return "平台計算輸出不是有效 JSON Lines"
+    ids = [str(item.get("trade", "")).strip() for item in records]
+    if len(ids) != len(expected_ids) or len(set(ids)) != len(ids) or set(ids) != set(expected_ids):
+        return "平台計算輸出的成交編號覆蓋不完整或重複"
+    for item in records:
+        checks = item.get("checks")
+        if not isinstance(checks, list) or not checks:
+            return f"成交 {item['trade']} 缺少計算證據"
+        for check in checks:
+            if not isinstance(check, dict) or any(not isinstance(check.get(k), str) or not check[k].strip()
+                                                  for k in ("rule", "calculation", "result")):
+                return f"成交 {item['trade']} 的計算證據結構不完整"
+    return None
+
+
+def verify_evidence_artifacts(work: Path, log_dir: Path, evidence: dict) -> bool:
+    """Check the executed script and captured streams still match recorded hashes."""
+    try:
+        return (
+            file_sha256(Path(work) / SCRIPT_REL) == evidence["sha256"]
+            and file_sha256(Path(log_dir) / "calc-audit.py") == evidence["sha256"]
+            and file_sha256(Path(log_dir) / "calc-stdout.txt") == evidence["stdout_sha256"]
+            and file_sha256(Path(log_dir) / "calc-stderr.txt") == evidence["stderr_sha256"]
+            and file_sha256(Path(work) / "calc" / "platform-stdout.jsonl") == evidence["stdout_sha256"]
+            and file_sha256(Path(work) / "calc" / "platform-stderr.txt") == evidence["stderr_sha256"]
+            and json.loads((Path(log_dir) / "calc-result.json").read_text(encoding="utf-8")) == evidence
+            and json.loads((Path(work) / "calc" / "platform-result.json").read_text(encoding="utf-8")) == evidence
+        )
+    except (KeyError, OSError):
+        return False
+
+
+def publish_evidence(work: Path, log_dir: Path, evidence: dict) -> None:
+    """Expose full bounded platform output to stage two as readonly workspace inputs."""
+    import shutil
+    calc = Path(work) / "calc"
+    shutil.copyfile(Path(log_dir) / "calc-stdout.txt", calc / "platform-stdout.jsonl")
+    shutil.copyfile(Path(log_dir) / "calc-stderr.txt", calc / "platform-stderr.txt")
+    (calc / "platform-result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _terminate_group(pgid: int, *, grace_s: float = .25) -> bool:
+    """TERM then KILL every remaining process in this runner's private session."""
+    if not _group_alive(pgid):
+        return False
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        return False
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline and _group_alive(pgid):
+        time.sleep(.02)
+    if _group_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline and _group_alive(pgid):
+            time.sleep(.02)
+    return _group_alive(pgid)
+
+
+def run_script(work: Path, log_dir: Path, *, timeout_s: float, max_output_bytes: int,
+               cancelled=lambda: False, on_start=None) -> dict:
+    """Validate, execute via calc_profile, and durably record actual platform evidence."""
+    work, log_dir = Path(work).resolve(), Path(log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    script, invalid = validate_script(work)
+    evidence = {"state": "invalid", "sha256": None, "returncode": None, "duration_s": 0.0}
+    if invalid:
+        evidence["error"] = invalid
+        _write_evidence(log_dir, evidence, b"", b"")
+        return evidence
+    evidence["sha256"] = hashlib.sha256(script).hexdigest()
+    (log_dir / "calc-audit.py").write_bytes(script)
+    if not sandbox.available():
+        evidence.update(state="unavailable", error="缺少 macOS sandbox-exec，拒絕執行計算腳本")
+        _write_evidence(log_dir, evidence, b"", b"")
+        return evidence
+    profile = sandbox.calc_profile(work)
+    profile_path = log_dir / "calc-audit.sb"
+    profile_path.write_text(profile, encoding="utf-8")
+    launcher = ("import resource,runpy,sys; "
+                "resource.setrlimit(resource.RLIMIT_FSIZE,(8388608,8388608)); "
+                f"sys.argv=[{str(SCRIPT_REL)!r}]; runpy.run_path({str(SCRIPT_REL)!r},run_name='__main__')")
+    argv = sandbox.sandboxed_argv(profile_path, [sys.executable, "-I", "-c", launcher])
+    proc = None
+    out = bytearray()
+    err = bytearray()
+    started = time.monotonic()
+    state = {"reason": None, "total": 0, "stored": 0, "collect": True}
+    output_lock = threading.Lock()
+    try:
+        proc = subprocess.Popen(argv, cwd=str(work), env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8",
+                                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
+                                "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+                                "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1"},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True, close_fds=True)
+        if on_start:
+            on_start(proc)
+        def stop(reason):
+            if state["reason"] is None:
+                state["reason"] = reason
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+        def reader(pipe, buf):
+            while True:
+                try:
+                    chunk = pipe.read(4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                with output_lock:
+                    if not state["collect"]:
+                        continue
+                    state["total"] += len(chunk)
+                    room = max(0, max_output_bytes + 1 - state["stored"])
+                    kept = chunk[:room]
+                    buf.extend(kept)
+                    state["stored"] += len(kept)
+                    too_big = state["total"] > max_output_bytes
+                if too_big:
+                    stop("too_big")
+        threads = [threading.Thread(target=reader, args=(proc.stdout, out), daemon=True),
+                   threading.Thread(target=reader, args=(proc.stderr, err), daemon=True)]
+        for t in threads: t.start()
+        while proc.poll() is None:
+            if time.monotonic() - started > timeout_s:
+                stop("timeout")
+            elif cancelled():
+                stop("cancelled")
+            if state["reason"]:
+                try: proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError): pass
+                break
+            time.sleep(.05)
+        proc.wait()
+        child_group_found = _group_alive(proc.pid)
+        group_uncleared = _terminate_group(proc.pid)
+        if child_group_found and state["reason"] is None:
+            state["reason"] = "unexpected_child"
+        for t in threads: t.join(timeout=2)
+        with output_lock:
+            state["collect"] = False
+        if any(t.is_alive() for t in threads):
+            # The entire process group has been killed. Closing read descriptors is
+            # a final bounded drain safeguard; reader threads can no longer mutate buffers.
+            for pipe in (proc.stdout, proc.stderr):
+                try: os.close(pipe.fileno())
+                except OSError: pass
+            for t in threads: t.join(timeout=.5)
+        if group_uncleared or any(t.is_alive() for t in threads):
+            state["reason"] = "cleanup_failed"
+        evidence.update(state=state["reason"] or ("ok" if proc.returncode == 0 else "error"),
+                        returncode=proc.returncode, duration_s=round(time.monotonic() - started, 3))
+        if evidence["state"] != "ok":
+            evidence["error"] = {"timeout": "計算逾時", "too_big": "計算輸出超過上限", "cancelled": "計算已取消",
+                                  "unexpected_child": "計算程序退出時仍有子程序；已清理整個程序群組",
+                                  "cleanup_failed": "計算程序群組未能完整清理"}.get(evidence["state"], "計算程序失敗")
+    except OSError as e:
+        evidence.update(state="error", error=f"計算程序無法啟動：{e}", duration_s=round(time.monotonic() - started, 3))
+    finally:
+        if proc:
+            if proc.poll() is None:
+                _terminate_group(proc.pid, grace_s=.1)
+                proc.wait()
+            else:
+                _terminate_group(proc.pid, grace_s=.1)
+    try:
+        if file_sha256(work / SCRIPT_REL) != evidence["sha256"]:
+            evidence.update(state="mutated", error="計算腳本在平台執行期間被修改")
+    except OSError:
+        evidence.update(state="mutated", error="計算腳本在平台執行期間消失")
+    evidence["stdout_sha256"] = hashlib.sha256(out).hexdigest()
+    evidence["stderr_sha256"] = hashlib.sha256(err).hexdigest()
+    _write_evidence(log_dir, evidence, bytes(out), bytes(err))
+    return evidence
+
+
+def _write_evidence(log_dir: Path, evidence: dict, stdout: bytes, stderr: bytes):
+    (log_dir / "calc-stdout.txt").write_bytes(stdout)
+    (log_dir / "calc-stderr.txt").write_bytes(stderr)
+    (log_dir / "calc-result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
