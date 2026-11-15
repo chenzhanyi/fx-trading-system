@@ -1,0 +1,31 @@
+{
+ "code": "yt_7ju3m9bzasm_7662_i01",
+ "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_7ju3m9bzasm_7662_i01.md",
+ "created": "2026-11-15T13:39:17+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "7JU3m9BZASM:I01",
+  "path": "收件/視頻md/7JU3m9BZASM_v2.7.md.docx",
+  "fingerprint": "fe19ac3d1c7c7c329d33aef2c2b8a79ff9acd0dc26bc859d89fb53b6b77513f0",
+  "plan": "p20261115-133917-184769",
+  "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
+ },
+ "updated": "2026-11-15T13:39:17+00:00"
+}
