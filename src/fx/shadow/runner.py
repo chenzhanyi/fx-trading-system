@@ -7,16 +7,19 @@ import json
 import math
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
 import pandas as pd
 
 from ..backtest import CostModel, Sizing
 from ..backtest.costs import check_spec
 from ..backtest.gate import M1_STEP
 from ..bridge.livestore import SOURCE_RE, SYMBOL_RE, LiveStore
+from ..bridge.receiver import STATE_VERSION
 from ..data import config
 from ..data.quality import open_mask
 from ..stratgen.freeze import deps_sha256, freeze_status, read_freeze
@@ -191,22 +194,115 @@ def _source_digits(specs, source: str, overrides):
     return effective
 
 
-def _prefix(market, start, session, closures=()):
-    """Stop at the first missing minute in the configured trading session."""
+class BrokerEmpty:
+    """Read the receiver's confirmed broker-empty ranges ("source_empty") for one source+symbol.
+
+    The receiver rewrites its state file with os.replace, so a read sees either the old or the new
+    file. Anything unexpected (missing, half-written, other version, malformed entry) returns None,
+    and the caller then treats every missing minute as unconfirmed (fail closed).
+    """
+
+    def __init__(self, state_file: Path):
+        self.path = Path(state_file)
+
+    def ranges(self, source: str, symbol: str):
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+                return None
+            raw = data["sources"][source]["symbols"][symbol].get("source_empty")
+            if not isinstance(raw, list):
+                return None
+            out = []
+            for item in raw:
+                a, b = item
+                if any(isinstance(v, bool) or not isinstance(v, int) for v in (a, b)) or b <= a:
+                    return None
+                out.append((a, b))
+            return sorted(out)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+
+def _merge(ranges):
+    out = []
+    for a, b in sorted(ranges or ()):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _iso_s(epoch: int) -> str:
+    return pd.Timestamp(epoch, unit="s", tz="UTC").isoformat()
+
+
+def _admit(market, start, session, closures=(), confirmed=None):
+    """Stop at the first missing in-session minute the receiver has not confirmed as broker-empty.
+
+    Returns (eligible bars, first blocking minute or None, skipped runs). A missing minute is only
+    passed over when ``confirmed()`` (called lazily, only if something is missing) returns ranges
+    [a, b) in UTC seconds with a <= minute and minute + 60 <= b, and a later bar is adopted after it.
+    """
     if market.empty:
-        return market, None
+        return market, None, []
     minutes = pd.date_range(start, market["time"].iloc[-1], freq="min")
     missing = minutes[_expected(minutes, session, closures) & ~minutes.isin(market["time"])]
     if missing.empty:
-        return market, None
-    gap = missing[0]
-    return market.loc[market["time"] < gap], gap
+        return market, None, []
+    ranges = _merge(confirmed() if confirmed is not None else None)
+    owner = np.full(len(missing), -1)
+    if ranges:
+        starts = np.array([a for a, _ in ranges], dtype="int64")
+        ends = np.array([b for _, b in ranges], dtype="int64")
+        secs = (missing.asi8 // 10**9).astype("int64")
+        idx = np.searchsorted(starts, secs, side="right") - 1
+        ok = (idx >= 0) & (ends[np.maximum(idx, 0)] >= secs + 60)
+        owner = np.where(ok, idx, -1)
+    blocking = np.flatnonzero(owner < 0)
+    gap = missing[blocking[0]] if len(blocking) else None
+    eligible = market if gap is None else market.loc[market["time"] < gap]
+    if eligible.empty:
+        return eligible, gap, []
+    last = eligible["time"].iloc[-1]
+    keep = (owner >= 0) & (missing < last)
+    skipped, run = [], None
+    for minute, r in zip(missing[keep], owner[keep]):
+        if run and r == run[2] and minute == run[1]:
+            run[1] = minute + M1_STEP
+        else:
+            run = [minute, minute + M1_STEP, int(r)]
+            skipped.append(run)
+    return eligible, gap, [{"start": a, "end": b, "minutes": int((b - a) / M1_STEP),
+                            "confirmed": [_iso_s(ranges[r][0]), _iso_s(ranges[r][1])]}
+                           for a, b, r in skipped]
+
+
+def _prefix(market, start, session, closures=()):
+    """Stop at the first missing minute in the configured trading session."""
+    eligible, gap, _ = _admit(market, start, session, closures)
+    return eligible, gap
+
+
+def _skip_summary(skips, late):
+    out = {"ranges": len(skips), "minutes": sum(int(row["minutes"]) for row in skips),
+           "last": ({k: skips[-1][k] for k in ("start", "end", "minutes")} if skips else None)}
+    if late:
+        out.update(late_count=len(late), late=sorted(late))
+    return out
+
+
+LATE_CHECK_WINDOW = pd.Timedelta(days=7)
 
 
 class Pipeline:
-    def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None):
+    def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None,
+                 broker_empty: BrokerEmpty | None = None):
         self.journal, self.live = journal, live
         self.host = host
+        self.broker_empty = broker_empty
+        self.late_checked = None
         self.remote = None
         self.remote_retry_at = 0.0
         saved = journal.read_snapshot(limit=-1, replay=True)
@@ -216,6 +312,7 @@ class Pipeline:
         self.closures = (closures or {}).get((self.config["source"], self.config["symbol"]), ())
         self.delay = pd.Timedelta(seconds=delay_s)
         self.market = saved["market"]
+        self.skips = saved["skips"]
         self.execution = None if host is not None else _new_execution(journal, self.config)
         if host is None and not self.market.empty:
             self.execution.advance(self.market)
@@ -235,10 +332,19 @@ class Pipeline:
         market = self.live.read(settings["source"], settings["symbol"], start=warmup if initial else cursor,
                                 end=closed_before)
         market = market.assign(source=settings["source"]).rename(columns={"ticks": "volume"})[list(BAR_COLUMNS)]
-        eligible, gap = _prefix(market.loc[market["time"] >= cursor], cursor, session, self.closures)
+        confirmed = None
+        if self.broker_empty is not None:
+            confirmed = lambda: self.broker_empty.ranges(settings["source"], settings["symbol"])
+        eligible, gap, skipped = _admit(market.loc[market["time"] >= cursor], cursor, session, self.closures,
+                                        confirmed)
         status = {**self.status, "gap": gap}
         status.pop("error", None)
         status.pop("stale_since", None)
+        if self.skips and self.late_checked != closed_before:
+            self.late_checked = closed_before
+            late = self._late_bars(now, (status.get("broker_empty") or {}).get("late", []))
+            if late is not None:
+                status["broker_empty"] = _skip_summary(self.skips, late)
         if gap is not None:
             status["state"] = "gap"
         else:
@@ -256,6 +362,14 @@ class Pipeline:
                 self.status = status
             return
 
+        recorded = now.isoformat()
+        new_skips = [{**row, "start": row["start"].isoformat(), "end": row["end"].isoformat(),
+                      "basis": "source_empty", "recorded_at": recorded} for row in skipped]
+        if new_skips:
+            print(f"{settings['id']}：券商無報價，略過 " + "、".join(
+                f"{row['start']}→{row['end']}（{row['minutes']} 分）" for row in new_skips), file=sys.stderr, flush=True)
+            status["broker_empty"] = _skip_summary([*self.skips, *new_skips],
+                                                   (status.get("broker_empty") or {}).get("late", []))
         admitted = pd.concat([market.loc[market["time"] < cursor], eligible], ignore_index=True) if initial else eligible
         combined = admitted if initial else pd.concat([self.market, admitted], ignore_index=True)
         offsets = {kind: len(rows) for kind, rows in self.ledgers.items()}
@@ -336,7 +450,7 @@ class Pipeline:
                       backfilled=self.status.get("backfilled", 0) + int(eligible["backfill"].sum()),
                       executor=executor)
         try:
-            self.journal.commit(admitted, status, ledgers, offsets)
+            self.journal.commit(admitted, status, ledgers, offsets, skips=new_skips)
         except Exception:
             if self.remote is not None:
                 self.remote.close()
@@ -344,9 +458,37 @@ class Pipeline:
             self.execution = None
             raise
         self.ledgers = ledgers
+        self.skips = [*self.skips, *new_skips]
         self.market, self.status = combined, status
         if remote_used:
             self.execution = None
+
+    def _late_bars(self, now, known):
+        """Minutes inside recorded broker-empty skips that the live store now has anyway.
+
+        Adopted bars are never rewritten (same contract as any bar for an already-passed minute):
+        the anomaly is only listed in the status and logged. Returns None when nothing changed.
+        """
+        recent = [row for row in self.skips if pd.Timestamp(row["end"]) > now - LATE_CHECK_WINDOW]
+        if not recent:
+            return None
+        try:
+            bars = self.live.read(self.config["source"], self.config["symbol"],
+                                  start=pd.Timestamp(min(row["start"] for row in recent)),
+                                  end=pd.Timestamp(max(row["end"] for row in recent)))
+        except (OSError, ValueError):
+            return None
+        found = set(known)
+        times = bars["time"]
+        for row in recent:
+            inside = times[(times >= pd.Timestamp(row["start"])) & (times < pd.Timestamp(row["end"]))]
+            found.update(t.isoformat() for t in inside)
+        new = found - set(known)
+        if not new:
+            return None
+        print(f"{self.config['id']}：已略過的無報價分鐘後來收到 K 線（不改寫已採用序列）：" + "、".join(sorted(new)),
+              file=sys.stderr, flush=True)
+        return sorted(found)
 
     def close(self):
         if self.remote is not None:
@@ -359,7 +501,33 @@ def _ledger_hashes(ledgers):
             for kind, rows in ledgers.items()}
 
 
-def reconcile(journal: Journal):
+def _audit_skips(market, skips, config, closures=()):
+    """Check recorded broker-empty skips against the adopted bars only (no receiver state).
+
+    Returns (number of inconsistent skip records, in-session minutes missing after the start that
+    no skip record explains). The second figure is informational: closures may have been removed
+    from settings since, and ledgers written before skip records existed carry none.
+    """
+    times = market["time"]
+    bad = 0
+    for row in skips:
+        a, b = pd.Timestamp(row["start"]), pd.Timestamp(row["end"])
+        ca, cb = (pd.Timestamp(x) for x in row["confirmed"])
+        if not (ca <= a < b <= cb) or ((times >= a) & (times < b)).any():
+            bad += 1
+    start = pd.Timestamp(config["start"])
+    adopted = times[times >= start]
+    if adopted.empty:
+        return bad, 0
+    minutes = pd.date_range(start, adopted.iloc[-1], freq="min")
+    missing = minutes[_expected(minutes, config["spec"]["session"], closures) & ~minutes.isin(adopted)]
+    explained = np.zeros(len(missing), dtype=bool)
+    for row in skips:
+        explained |= (missing >= pd.Timestamp(row["start"])) & (missing < pd.Timestamp(row["end"]))
+    return bad, int((~explained).sum())
+
+
+def reconcile(journal: Journal, closures=()):
     saved = journal.read_snapshot(limit=-1, replay=True)
     market = saved["market"]
     if market.empty:
@@ -368,5 +536,10 @@ def reconcile(journal: Journal):
     execution.advance(market)
     checks = {kind: encode(items) == encode(saved[kind]) for kind, items in execution.ledgers().items()}
     checks["state"] = encode(execution.snapshot()) == encode(saved["status"]["execution"])
+    bad, holes = _audit_skips(market, saved["skips"], saved["config"], closures)
+    checks["skips"] = bad == 0
     return {"passed": all(checks.values()), "checks": checks, "n_trades": len(saved["trades"]),
-            "as_of": saved["status"]["as_of"]}
+            "as_of": saved["status"]["as_of"],
+            "broker_empty": {"ranges": len(saved["skips"]),
+                             "minutes": sum(int(row["minutes"]) for row in saved["skips"])},
+            "unrecorded_holes": holes}

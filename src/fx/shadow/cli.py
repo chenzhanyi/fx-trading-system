@@ -16,7 +16,7 @@ from ..bridge.livestore import LiveStore
 from ..data import config
 from .assignments import read_assignments
 from .hosts import load_hosts
-from .runner import Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register
+from .runner import BrokerEmpty, Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register
 
 
 def add_args(parser):
@@ -70,7 +70,7 @@ def _add(args, root, settings):
     print(f"{args.name} 已啟用（{saved['strategy']} v{saved['version']}，起點 {saved['start']}）")
 
 
-def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None):
+def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -96,7 +96,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None):
                         if name in workers and workers[name].host != host:
                             workers.pop(name).close()
                         if name not in workers:
-                            workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host)
+                            workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
+                                                     broker_empty=broker_empty)
                         workers[name].tick()
                     except Exception as exc:
                         worker = workers.pop(name, None)
@@ -143,19 +144,24 @@ def command(args):
         if args.shadow_action == "add":
             _add(args, root, settings)
         elif args.shadow_action == "run":
-            live, _ = paths_from_settings(settings, config.ROOT)
+            live, state_file = paths_from_settings(settings, config.ROOT)
             closures = load_closures((settings.get("shadow") or {}).get("closures", []))
             delay_s = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
             if not math.isfinite(delay_s) or delay_s < 0:
                 raise ValueError("bridge.live_max_delay_s 須為非負數")
             rc = _run(root, LiveStore(live), once=args.once, poll_seconds=args.poll_seconds,
-                      closures=closures, delay_s=delay_s, hosts=load_hosts(settings))
+                      closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
+                      broker_empty=BrokerEmpty(state_file))
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "auto-enroll":
             print(json.dumps(_auto_enroll(root, settings), ensure_ascii=False, indent=2))
         elif args.shadow_action == "compare":
-            result = reconcile(journal_for(root, args.name))
+            # Replay reads only the ledger; closures only feed the informational hole count.
+            journal = journal_for(root, args.name)
+            saved, _ = journal.info()
+            closures = load_closures((settings.get("shadow") or {}).get("closures", []))
+            result = reconcile(journal, closures.get((saved["source"], saved["symbol"]), ()))
             print(json.dumps(result, ensure_ascii=False, indent=2))
             if result["passed"] is not True:
                 sys.exit(1)

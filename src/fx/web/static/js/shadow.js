@@ -14,8 +14,12 @@
   function statusView(status) {
     const badge = ["error", "gap", "stale"].includes(status.state) ? "span.badge.warn" : "span.badge";
     const missing = status.gap || status.stale_since;
+    const skipped = status.broker_empty;
     return h("span", null, h(badge, null, LABELS[status.state] || status.state),
       missing ? h("div.small.muted", null, "首根缺棒 " + FX.fmtTime(missing)) : null,
+      skipped?.minutes ? h("div.small.muted", { title: skipped.last ? "最近一段 " + FX.fmtTime(skipped.last.start) + " 起 " + skipped.last.minutes + " 分鐘" : null },
+        `券商無報價，已略過 ${skipped.minutes} 分鐘`) : null,
+      skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
       status.error ? h("div.small.neg", null, status.error) : null);
   }
 

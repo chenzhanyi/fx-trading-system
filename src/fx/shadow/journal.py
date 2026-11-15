@@ -16,6 +16,13 @@ def encode(value):
     return json.dumps(_jsonable(value), ensure_ascii=False, sort_keys=True)
 
 
+# Minute ranges passed over because the receiver had confirmed the broker never quoted them
+# ("source_empty"). Added after the first ledgers were written: old ledgers get the table on their
+# first skip (CREATE TABLE IF NOT EXISTS inside that commit) and read as "no skips" until then.
+SKIPS_DDL = ("CREATE TABLE IF NOT EXISTS skips (start INTEGER PRIMARY KEY, end INTEGER NOT NULL, "
+             "row TEXT NOT NULL)")
+
+
 class Journal:
     def __init__(self, directory: Path):
         self.directory = directory
@@ -38,6 +45,7 @@ class Journal:
                 CREATE TABLE ledger (kind TEXT NOT NULL, seq INTEGER NOT NULL, row TEXT NOT NULL,
                                      PRIMARY KEY (kind, seq));
             """)
+            db.execute(SKIPS_DDL)
             db.execute("INSERT INTO pipeline VALUES (1, ?, ?, ?)",
                        (encode(config), strategy_bytes, encode({"state": "waiting", "as_of": None})))
 
@@ -58,10 +66,15 @@ class Journal:
             market[name] = pd.to_datetime(market[name], utc=True).dt.as_unit("ns")
         return market
 
-    def commit(self, market, status, ledgers, offsets):
+    def commit(self, market, status, ledgers, offsets, skips=()):
         with self.connect(write=True) as db:
             db.executemany("INSERT INTO bars VALUES (?, ?)",
                            ((row["time"].value, encode(row)) for row in market.to_dict("records")))
+            if skips:
+                db.execute(SKIPS_DDL)
+                db.executemany("INSERT INTO skips VALUES (?, ?, ?)",
+                               ((pd.Timestamp(row["start"]).value, pd.Timestamp(row["end"]).value, encode(row))
+                                for row in skips))
             for kind, items in ledgers.items():
                 offset = offsets[kind]
                 db.executemany("INSERT INTO ledger VALUES (?, ?, ?)",
@@ -80,11 +93,19 @@ class Journal:
             for kind in ("trades", "orders", "rejects")
         }
 
+    @staticmethod
+    def _skips(db, limit):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skips'").fetchone() is None:
+            return []
+        return [json.loads(row) for (row,) in reversed(db.execute(
+            "SELECT row FROM skips ORDER BY start DESC LIMIT ?", (limit,)).fetchall())]
+
     def read_snapshot(self, *, limit=50, replay=False):
         with self.connect() as db:
             db.execute("BEGIN")
             config, status = db.execute("SELECT config, status FROM pipeline WHERE id = 1").fetchone()
-            out = {"config": json.loads(config), "status": json.loads(status), **self._ledgers(db, limit)}
+            out = {"config": json.loads(config), "status": json.loads(status), **self._ledgers(db, limit),
+                   "skips": self._skips(db, limit)}
             if replay:
                 out["market"] = self._market(db)
             return out
