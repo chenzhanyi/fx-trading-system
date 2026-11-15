@@ -32,20 +32,24 @@ TIMING_PREFIX = "@screen-timing "
 ADMISSION_PREFIX = "@screen-admission "
 
 
+# Machine codes the worker sends with ``kind == "admission_refused"`` (see optimize_worker).
+ADMISSION_REASONS = frozenset({"slot_busy", "physical_low", "commit_low", "memory_api_failed", "reserve_low"})
+_REASON_TEXT = {
+    "slot_busy": "工作站的計算名額正被其他任務佔用",
+    "physical_low": "工作站可用實體記憶體不足",
+    "commit_low": "工作站可提交記憶體不足",
+    "memory_api_failed": "工作站記憶體指標無法讀取",
+    "reserve_low": "工作站可用實體記憶體低於 8 GiB，或可提交記憶體低於 4 GiB",
+}
+
+
 class AdmissionRefused(RuntimeError):
     """The worker refused this run before its backtest started (memory reserve or compute slot)."""
 
+    reason: str | None = None
 
-def admission_refusal(payload: dict) -> str | None:
-    """Return a screening message for the worker's pre-compute ``out_of_memory`` refusals.
 
-    The worker reports every MemoryError with ``kind == "out_of_memory"``. Only the
-    admission checks that run before the compute starts are listed here; a MemoryError
-    raised by the backtest itself is a real failure and is not requeued.
-    """
-    if not isinstance(payload, dict) or payload.get("kind") != "out_of_memory":
-        return None
-    detail = payload.get("error")
+def _refusal_text(detail) -> str | None:
     if not isinstance(detail, str):
         return None
     if detail == "Windows worker compute slot is busy":
@@ -58,6 +62,45 @@ def admission_refusal(payload: dict) -> str | None:
             return f"工作站可提交記憶體剩餘 {found.group(1)} MiB，需要至少 1024 MiB"
         return "工作站可提交記憶體無法讀取（需要至少 1024 MiB）"
     return None
+
+
+def admission_code(payload: dict) -> str | None:
+    """The worker's explicit pre-start refusal code, or None."""
+    if (isinstance(payload, dict) and payload.get("ok") is False and payload.get("kind") == "admission_refused"
+            and payload.get("reason") in ADMISSION_REASONS):
+        return payload["reason"]
+    return None
+
+
+def admission_refusal(payload: dict) -> str | None:
+    """Return a screening message when the worker refused the run before its compute started.
+
+    Current workers say so explicitly (``kind == "admission_refused"`` plus a ``reason``
+    code). Older workers reported every MemoryError as ``out_of_memory``; for them only the
+    fixed admission texts are recognised (fallback), so a MemoryError raised by the
+    backtest itself stays a real failure and is not requeued.
+    """
+    if not isinstance(payload, dict):
+        return None
+    code = admission_code(payload)
+    if code is not None:
+        return _refusal_text(payload.get("error")) or _REASON_TEXT[code]
+    if payload.get("kind") != "out_of_memory":
+        return None
+    return _refusal_text(payload.get("error"))
+
+
+def _tag_not_started(exc: BaseException, spec: RunSpec) -> None:
+    """Mark ``exc`` as proof this spec's remote computation never started (controller-side, pre-launch)."""
+    try:
+        exc.remote_not_started = (spec.code, spec.sheet_sha256, spec.code_sha256)
+    except (AttributeError, TypeError):
+        pass
+
+
+def not_started_identity(exc: BaseException) -> tuple[str, str, str] | None:
+    value = getattr(exc, "remote_not_started", None)
+    return value if isinstance(value, tuple) and len(value) == 3 else None
 
 
 def _emit(prefix: str, value: dict) -> None:
@@ -172,14 +215,34 @@ def _read_result(path: Path, payload: dict, manifest_sha: str) -> dict:
 def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> dict:
     """Return verified compact results for exactly the supplied RunSpec."""
     laps = _Laps()
+    # ``launched`` turns True immediately before the only command that can start the worker.
+    # Only a failure strictly before that point proves the remote computation never started;
+    # nothing the worker replies after launch counts (strategy code shares its process and
+    # could forge the reply), not even an explicit pre-start refusal code.
+    proof = {"launched": False}
     try:
-        return _run_remote(host, spec, cancel_event, laps)
+        return _run_remote(host, spec, cancel_event, laps, proof)
+    except BaseException as exc:
+        if not proof["launched"]:
+            _tag_not_started(exc, spec)
+        raise
     finally:
         laps.lap("remote_cleanup")
         _emit(TIMING_PREFIX, {"phases": {k: round(v, 3) for k, v in laps.phases.items()}})
 
 
-def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps) -> dict:
+def _end_use(host: Host, remote: str) -> None:
+    # The verified result (or the original error) wins over a lease that could not be
+    # released; the workstation's stale-lease sweep removes the lease later.
+    try:
+        market_cache.end_use(host, remote)
+    except Exception as exc:  # noqa: BLE001 - cleanup must never replace the outcome
+        detail = str(exc)[:200] or type(exc).__name__
+        print(f"警告：工作站 {host.id} 的任務租約未能解除（{detail}）；"
+              "不影響本次結果，工作站會稍後自動清理過期租約", flush=True)
+
+
+def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps, proof: dict) -> dict:
     _check_cancelled(cancel_event)
     if not isinstance(host, Host) or assigned_host(host.id) != host:
         raise ValueError("遠端篩選工作站未啟用或未登記")
@@ -234,6 +297,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                      "& $py (Join-Path $p 'optimize_worker.py') (Join-Path $p 'manifest.json') "
                      f"--screen-manifest-sha256 '{manifest_sha}'; exit $LASTEXITCODE")
             laps.lap("remote_upload")
+            proof["launched"] = True
             response = transport._ps(host, start, timeout=3600, check=False, cancel_event=cancel_event,
                                      on_cancel=stop_compute)
             remote_call = laps.lap("remote_launch")
@@ -243,8 +307,12 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 payload = transport._worker_payload(response, tag=tag, attempt=attempt, host_id=host.id)
             refused = admission_refusal(payload)
             if refused:
+                # The queue may requeue this (it still checks the gate-5 marker), but a reply
+                # received after launch is never proof the computation did not start.
                 _emit(ADMISSION_PREFIX, {"worker": host.id, "reason": refused})
-                raise AdmissionRefused(f"工作站 {host.id} 拒絕開始篩選：{refused}")
+                error = AdmissionRefused(f"工作站 {host.id} 拒絕開始篩選：{refused}")
+                error.reason = admission_code(payload)
+                raise error
             if payload.get("ok") is not True or response.returncode:
                 raise RuntimeError(str(payload.get("error") or "Windows 工作站篩選失敗")[:500])
             if payload.get("manifest_sha256") != manifest_sha:
@@ -277,4 +345,4 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             if remove_job:
                 transport._remove_workspace(host, remote, keep_cancel_sentinel=cancel_requested)
                 if client:
-                    market_cache.end_use(host, remote)
+                    _end_use(host, remote)

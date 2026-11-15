@@ -34,7 +34,9 @@ class WorkerMemoryError(RuntimeError):
 
 
 def _memory_error_message(payload: dict) -> str | None:
-    if payload.get("kind") != "out_of_memory":
+    # ``admission_refused`` is the worker's explicit pre-start refusal; ``out_of_memory``
+    # covers it for older workers as well as a backtest running out of memory.
+    if payload.get("kind") not in ("out_of_memory", "admission_refused"):
         return None
     detail = payload.get("error", "")
     if detail == "Windows worker compute slot is busy":

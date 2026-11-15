@@ -435,3 +435,49 @@ def test_cli_sweep_leases_reports_one_json_record(root):
     record = json.loads(line)
     assert record["ok"] is True and record["removed"] == ["screen-gone"]
     assert {item["id"]: item["verdict"] for item in record["leases"]} == {"screen-gone": "stale", "screen-keep": "live"}
+
+
+def test_operator_remove_lease_needs_force_for_damaged_pid_file_and_logs(root, monkeypatch):
+    job = _old_lease(root, "screen-corrupt")
+    job.mkdir(parents=True)
+    (job / "worker.pid.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        workstation.end_use(root, "screen-corrupt")             # the defect: end_use cannot release it
+    assert workstation.sweep_leases(root)["leases"][0]["verdict"] == "unknown"
+    with pytest.raises(RuntimeError, match="--force"):
+        workstation.remove_lease(root, "screen-corrupt")
+    assert "screen-corrupt" in json.loads((root / workstation.LEASE_FILE).read_text()) and _log(root) == []
+    result = workstation.remove_lease(root, "screen-corrupt", True)
+    assert result == {"removed": "screen-corrupt", "verdict": "unknown", "reason": "unreadable_work_dir",
+                      "forced": True}
+    assert json.loads((root / workstation.LEASE_FILE).read_text()) == {}
+    [entry] = _log(root)
+    assert entry == {**entry, "lease_id": "screen-corrupt", "action": "operator_remove", "forced": True,
+                     "verdict": "unknown"}
+
+
+def test_operator_remove_lease_refuses_live_worker_even_with_force(root, monkeypatch):
+    _old_lease(root, "screen-live", marker={})
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "live")
+    with pytest.raises(RuntimeError, match="執行中"):
+        workstation.remove_lease(root, "screen-live", True)
+    # A damaged-looking marker that still names a live process with this task's identity.
+    _old_lease(root, "screen-odd", marker={"creation_filetime": 133000000000000000})
+    with pytest.raises(RuntimeError, match="執行中"):
+        workstation.remove_lease(root, "screen-odd", True)
+    assert set(json.loads((root / workstation.LEASE_FILE).read_text())) == {"screen-live", "screen-odd"}
+    assert _log(root) == []
+
+
+def test_operator_remove_lease_cli_stale_without_force(root, monkeypatch):
+    _old_lease(root, "screen-gone")
+    env = {**os.environ, "PYTHONPATH": str(Path(workstation.__file__).resolve().parents[2])}
+    completed = subprocess.run([sys.executable, "-m", "fx.workstation", "--root", str(root), "remove-lease",
+                                "screen-gone"], capture_output=True, encoding="utf-8", env=env, timeout=30)
+    assert completed.returncode == 0, completed.stdout
+    assert json.loads(completed.stdout)["verdict"] == "stale"
+    assert json.loads((root / workstation.LEASE_FILE).read_text()) == {}
+    assert _log(root)[0]["action"] == "operator_remove" and _log(root)[0]["forced"] is False
+    missing = subprocess.run([sys.executable, "-m", "fx.workstation", "--root", str(root), "remove-lease",
+                              "screen-gone", "--force"], capture_output=True, encoding="utf-8", env=env, timeout=30)
+    assert missing.returncode == 1 and json.loads(missing.stdout)["ok"] is False

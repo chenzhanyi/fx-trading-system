@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import sys
 
-from . import (begin_use, cache_put, configure, end_use, heartbeat, runtime_root, set_accepting, status,
-               sweep_leases)
+from . import (begin_use, cache_put, configure, end_use, heartbeat, remove_lease, runtime_root, set_accepting,
+               status, sweep_leases)
 
 
 class Parser(argparse.ArgumentParser):
@@ -45,6 +45,11 @@ def _parse():
     end.set_defaults(action=end_use, arguments=("task_id",))
     # Lists every lease with a live/stale/unknown verdict and removes only stale ones.
     commands.add_parser("sweep-leases").set_defaults(action=sweep_leases, arguments=())
+    # Operator only: removes one lease the sweep will not (e.g. "unknown" for a damaged pid file).
+    remove = commands.add_parser("remove-lease")
+    remove.add_argument("task_id")
+    remove.add_argument("--force", action="store_true")
+    remove.set_defaults(action=remove_lease, arguments=("task_id", "force"))
     put = commands.add_parser("cache-put")
     put.add_argument("task_id")
     put.add_argument("digest")

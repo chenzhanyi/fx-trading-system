@@ -7,6 +7,7 @@ the per-job directory for pinned SCP download; stdout carries only metadata.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import hashlib
 import json
@@ -91,19 +92,58 @@ def _resource_policy_enabled(resources) -> bool:
     return False
 
 
+# Machine codes for "refused before compute started". ``reserve_low`` is only produced for an
+# older deployed resources module whose light-profile message does not say which reserve failed.
+ADMISSION_REASONS = frozenset({"slot_busy", "physical_low", "commit_low", "memory_api_failed", "reserve_low"})
+
+
+class AdmissionRefused(MemoryError):
+    """Raised only before ``compute`` is entered; ``str()`` keeps the worker's original message."""
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _admission_reason(exc: MemoryError) -> str | None:
+    reason = getattr(exc, "reason", None)
+    if reason in ADMISSION_REASONS:
+        return reason
+    # Older deployed resources modules raise plain MemoryError with these fixed texts.
+    text = str(exc)
+    if text == "Windows worker compute slot is busy":
+        return "slot_busy"
+    if text.startswith("resource policy requires at least 8 GiB free physical and 4 GiB free commit"):
+        return "reserve_low"
+    if text.startswith("Windows 可提交記憶體無法讀取"):
+        return "memory_api_failed"
+    if text.startswith("Windows 可提交記憶體剩餘"):
+        return "commit_low"
+    return None
+
+
 def _with_resources(compute, *args) -> dict:
     resources = _load_resource_controls()
-    if _resource_policy_enabled(resources):
-        resources.configure_worker()
-        with resources.ComputeSlot():
-            return compute(*args)
-    # Share the controller probe's admission rule when the deployed module has it.
-    require = getattr(resources, "require_admission", None) if resources is not None else None
-    if require is None:
-        require_memory()
-    else:
-        require(False)
-    return compute(*args)
+    with contextlib.ExitStack() as held:
+        # Everything in this block runs before ``compute``; a MemoryError here is an
+        # admission refusal, never a backtest running out of memory.
+        try:
+            if _resource_policy_enabled(resources):
+                resources.configure_worker()
+                held.enter_context(resources.ComputeSlot())
+            else:
+                # Share the controller probe's admission rule when the deployed module has it.
+                require = getattr(resources, "require_admission", None) if resources is not None else None
+                if require is None:
+                    require_memory()
+                else:
+                    require(False)
+        except MemoryError as exc:
+            reason = _admission_reason(exc)
+            if reason is None:
+                raise
+            raise AdmissionRefused(reason, str(exc)) from exc
+        return compute(*args)
 
 
 def _write_worker_marker(manifest_path: Path) -> None:
@@ -222,6 +262,10 @@ def main(argv=None):
         else:
             result = _execute_screen(Path(args.manifest), args.screen_manifest_sha256)
         print(json.dumps({"ok": True, **result}, separators=(",", ":")))
+    except AdmissionRefused as exc:
+        print(json.dumps({"ok": False, "kind": "admission_refused", "reason": exc.reason, "error": str(exc)},
+                         ensure_ascii=True))
+        return 1
     except (Exception, SystemExit) as exc:
         kind = "out_of_memory" if isinstance(exc, MemoryError) else "backtest_failed"
         print(json.dumps({"ok": False, "kind": kind, "error": str(exc)}, ensure_ascii=True))

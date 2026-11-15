@@ -333,3 +333,107 @@ def test_worker_admission_refusal_raises_structured_error_and_cleans_up(tmp_path
     assert admission == [{"worker": "test-worker", "reason": "工作站的計算名額正被其他任務佔用"}]
     timing = [line for line in lines if line.startswith(remote.TIMING_PREFIX)]
     assert len(timing) == 1 and "remote_compute" not in timing[0]
+
+
+def test_explicit_admission_code_is_used_before_text_fallback():
+    explicit = {"ok": False, "kind": "admission_refused", "reason": "slot_busy", "error": "anything"}
+    assert remote.admission_code(explicit) == "slot_busy"
+    assert remote.admission_refusal(explicit) == "工作站的計算名額正被其他任務佔用"
+    commit = {**explicit, "reason": "commit_low",
+              "error": "Windows 可提交記憶體剩餘 900 MiB，調優需要至少 1024 MiB 的餘量。"}
+    assert remote.admission_refusal(commit) == "工作站可提交記憶體剩餘 900 MiB，需要至少 1024 MiB"
+    assert remote.admission_refusal({**explicit, "reason": "physical_low", "error": ""}) == "工作站可用實體記憶體不足"
+    assert remote.admission_code({**explicit, "reason": "made_up"}) is None
+    assert remote.admission_refusal({**explicit, "reason": "made_up"}) is None
+    # Older workers: text fallback still requeues, but carries no machine code.
+    legacy = {"ok": False, "kind": "out_of_memory", "error": "Windows worker compute slot is busy"}
+    assert remote.admission_code(legacy) is None and "計算名額" in remote.admission_refusal(legacy)
+
+
+def _staged_transport(tmp_path, monkeypatch, launch, *, end_use=None, stage=None):
+    """Patch every transport step around the launch; ``launch(script)`` returns its CompletedProcess."""
+    from fx.web import market_cache
+
+    spec = synthetic_spec(tmp_path)
+    host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
+    monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(market_cache, "begin_use", lambda *a, **k: True)
+    monkeypatch.setattr(market_cache, "prepare_workspace", lambda *a, **k: None)
+    monkeypatch.setattr(market_cache, "stage_objects", stage or (lambda *a, **k: None))
+    monkeypatch.setattr(market_cache, "end_use", end_use or (lambda *a, **k: None))
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_record_cancel_uncertain", lambda *a: None)
+    monkeypatch.setattr(optimize_remote, "_clear_cancel_uncertain", lambda *a: None)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable",
+                        lambda argv, **k: subprocess.CompletedProcess(argv, 0, "", ""))
+
+    def powershell(_, script, **options):
+        if "--screen-manifest-sha256" in script:
+            return launch(script)
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    return host, spec
+
+
+def test_failed_lease_release_keeps_verified_result(tmp_path, monkeypatch, capsys):
+    import re
+
+    canned = {"trades": [], "seconds": 0.5, "n_rejects": 0, "n_decisions": 3}
+
+    def launch(script):
+        sha = re.search(r"--screen-manifest-sha256 '([0-9a-f]{64})'", script).group(1)
+        body = {"ok": True, "manifest_sha256": sha, "result_sha256": "a" * 64}
+        return subprocess.CompletedProcess([], 0, json.dumps(body) + "\n", "")
+
+    def end_use(*args, **kwargs):
+        raise RuntimeError("工作站 test-worker 無法處理資料快取（job）：工作站程序紀錄不合法")
+
+    host, spec = _staged_transport(tmp_path, monkeypatch, launch, end_use=end_use)
+    monkeypatch.setattr(remote, "_read_result", lambda *a: dict(canned))
+    assert remote.run_remote(host, spec, cancel_event=threading.Event()) == canned
+    out = capsys.readouterr().out
+    assert "任務租約未能解除" in out and "工作站程序紀錄不合法" in out
+
+
+def _identity(spec):
+    return (spec.code, spec.sheet_sha256, spec.code_sha256)
+
+
+def test_failure_before_launch_is_proof_of_not_started(tmp_path, monkeypatch):
+    def stage(*args, **kwargs):
+        raise RuntimeError("遠端工作站傳檔失敗：OSError")
+
+    host, spec = _staged_transport(tmp_path, monkeypatch, lambda script: pytest.fail("launched"), stage=stage)
+    with pytest.raises(RuntimeError, match="傳檔失敗") as raised:
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    assert remote.not_started_identity(raised.value) == _identity(spec)
+
+
+@pytest.mark.parametrize("stdout,returncode", [
+    ('{"ok":false,"kind":"admission_refused","reason":"slot_busy","error":"Windows worker compute slot is busy"}\n',
+     1),
+    ('{"ok":false,"kind":"out_of_memory","error":"Windows worker compute slot is busy"}\n', 1),
+    ('{"ok":false,"kind":"admission_refused","reason":"slot_busy","error":"x"}\nstray output\n', 1),
+])
+def test_refusal_after_launch_is_requeueable_but_never_proof(tmp_path, monkeypatch, capsys, stdout, returncode):
+    host, spec = _staged_transport(
+        tmp_path, monkeypatch, lambda script: subprocess.CompletedProcess([], returncode, stdout, ""))
+    with pytest.raises(remote.AdmissionRefused) as raised:
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    # Even the explicit, final-line code arrives after launch: the gate-5 marker must stay.
+    assert remote.not_started_identity(raised.value) is None
+    assert raised.value.reason == ("slot_busy" if "admission_refused" in stdout else None)
+    # Still announced to the queue, which may requeue it when no gate-5 marker exists.
+    assert any(line.startswith(remote.ADMISSION_PREFIX) for line in capsys.readouterr().out.splitlines())
+
+
+def test_failure_after_launch_is_never_proof(tmp_path, monkeypatch):
+    def launch(script):
+        raise RuntimeError("遠端工作站通訊失敗：TimeoutExpired")
+
+    host, spec = _staged_transport(tmp_path, monkeypatch, launch)
+    with pytest.raises(RuntimeError, match="通訊失敗") as raised:
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    assert remote.not_started_identity(raised.value) is None

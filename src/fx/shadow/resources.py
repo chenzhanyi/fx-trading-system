@@ -21,10 +21,24 @@ LIGHT_COMMIT_BYTES = 4 * 1024**3
 MINIMUM_COMMIT_BYTES = 1024 * 1024**2
 LIGHT_RESERVE_MESSAGE = ("resource policy requires at least 8 GiB free physical and 4 GiB free commit; "
                          "metrics unavailable or reserve is insufficient")
+SLOT_BUSY_MESSAGE = "Windows worker compute slot is busy"
+# Machine codes for a refusal raised before any compute starts.
+ADMISSION_REASONS = ("slot_busy", "physical_low", "commit_low", "memory_api_failed")
 _job = None
 _policy_enabled = None
 _mutex_handle = None
 _thread_lock = threading.Lock()
+
+
+def admission_refusal(reason: str, message: str) -> MemoryError:
+    """A plain MemoryError (same type and text callers already report) carrying ``reason``.
+
+    ``reason`` is one of ADMISSION_REASONS and marks the refusal as raised before any
+    compute started.
+    """
+    error = MemoryError(message)
+    error.reason = reason
+    return error
 
 
 def runtime_root() -> Path:
@@ -158,12 +172,14 @@ def require_admission(enabled: bool | None = None) -> dict:
     result = admission(enabled)
     if result["ok"]:
         return result
+    reason = result["reason"] if result["reason"] in ADMISSION_REASONS else "memory_api_failed"
     if enabled:
-        raise MemoryError(LIGHT_RESERVE_MESSAGE)
+        raise admission_refusal(reason, LIGHT_RESERVE_MESSAGE)
     commit = result["commit_available_bytes"]
     if commit is None:
-        raise MemoryError("Windows 可提交記憶體無法讀取，調優需要至少 1024 MiB 的餘量。")
-    raise MemoryError(f"Windows 可提交記憶體剩餘 {commit // (1024 * 1024)} MiB，調優需要至少 1024 MiB 的餘量。")
+        raise admission_refusal(reason, "Windows 可提交記憶體無法讀取，調優需要至少 1024 MiB 的餘量。")
+    raise admission_refusal(reason, f"Windows 可提交記憶體剩餘 {commit // (1024 * 1024)} MiB，"
+                                   "調優需要至少 1024 MiB 的餘量。")
 
 
 def _create_job(cpu_percent=DEFAULT_CPU_PERCENT, memory_mib=DEFAULT_MEMORY_MIB):
@@ -250,7 +266,7 @@ class ComputeSlot:
             k.CloseHandle.argtypes = [ctypes.c_void_p]; k.CloseHandle.restype = ctypes.c_int
             k.CloseHandle(self.handle); self.handle = None
             if result == 0x102:
-                raise MemoryError("Windows worker compute slot is busy")
+                raise admission_refusal("slot_busy", SLOT_BUSY_MESSAGE)
             raise ctypes.WinError(ctypes.get_last_error())
         return self
     def __exit__(self, *_):

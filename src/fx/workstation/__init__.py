@@ -312,9 +312,12 @@ def _lease_verdict(root: Path, task_id: str, lease: dict, now: datetime) -> dict
 def _append_lease_log(root: Path, records: list[dict], now: datetime) -> None:
     with (root / LEASE_LOG_FILE).open("a", encoding="utf-8") as stream:
         for record in records:
-            stream.write(json.dumps({"time": now.isoformat(), "lease_id": record["id"], "kind": record["kind"],
-                                     "started_at": record["started_at"], "reason": record["reason"]},
-                                    ensure_ascii=False) + "\n")
+            entry = {"time": now.isoformat(), "lease_id": record["id"], "kind": record["kind"],
+                     "started_at": record["started_at"], "reason": record["reason"]}
+            for key in ("action", "verdict", "forced"):
+                if key in record:
+                    entry[key] = record[key]
+            stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
 
@@ -347,6 +350,60 @@ def sweep_leases(root: Path) -> dict:
         _recover_migration(root, settings)
         result = _sweep_leases(root)
     return {**result, "grace_seconds": LEASE_GRACE_SECONDS}
+
+
+def _marker_process_live(root: Path, task_id: str) -> bool:
+    """Best effort for a damaged worker.pid.json: is a process with its pid + creation time alive?
+
+    Only a marker whose executable and manifest still name this task can match; anything
+    unreadable counts as "no match found" (the operator's --force covers that case).
+    """
+    job = root / _work_dir(task_id)
+    try:
+        marker = _read_json(job / "worker.pid.json", None)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(marker, dict):
+        return False
+    pid, created = marker.get("pid"), marker.get("creation_filetime")
+    if type(pid) is not int or not 0 < pid <= 0xffffffff or not isinstance(created, (str, int)):
+        return False
+    try:
+        if (Path(str(marker.get("executable"))).resolve() != (root / "runtime" / "python.exe").resolve()
+                or Path(str(marker.get("manifest"))).resolve() != (job / "manifest.json").resolve()):
+            return False
+    except (OSError, ValueError):
+        return False
+    return _process_state(pid, str(created)) == "live"
+
+
+def remove_lease(root: Path, task_id: str, force: bool = False) -> dict:
+    """Operator-invoked removal of one lease; never called automatically.
+
+    Refuses while a live worker matching the lease is found. A "stale" lease is removed as
+    the sweep would; "live" (within grace, no worker found) and "unknown" verdicts (e.g. a
+    damaged worker.pid.json) require ``force``. Every removal is logged first.
+    """
+    _check_id(task_id)
+    if type(force) is not bool:
+        raise ValueError("--force 必須為布林值")
+    with _locked(root, timeout=20):
+        leases = _leases(root)
+        lease = leases.get(task_id)
+        if lease is None:
+            raise ValueError(f"工作站沒有任務紀錄 {task_id}")
+        now = _now()
+        judged = _lease_verdict(root, task_id, lease, now)
+        if judged["reason"] == "worker_running" or _marker_process_live(root, task_id):
+            raise RuntimeError(f"工作站任務 {task_id} 仍有執行中的程序，拒絕移除")
+        if judged["verdict"] != "stale" and not force:
+            raise RuntimeError(f"工作站任務 {task_id} 的判定為 {judged['verdict']}（{judged['reason']}），"
+                               "確認沒有程序仍在使用後，加 --force 才會移除")
+        record = {**judged, "action": "operator_remove", "forced": force}
+        _append_lease_log(root, [record], now)
+        del leases[task_id]
+        _write_json(root / LEASE_FILE, leases)
+    return {"removed": task_id, "verdict": judged["verdict"], "reason": judged["reason"], "forced": force}
 
 
 def _active_tasks(root: Path) -> list[dict]:

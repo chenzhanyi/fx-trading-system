@@ -418,6 +418,9 @@ def test_worker_out_of_memory_details_map_to_actionable_pause_messages(detail, e
     message = _memory_error_message({"kind": "out_of_memory", "error": detail})
 
     assert message is not None and expected in message
+    # Current workers send the same text with the explicit pre-start refusal code.
+    explicit = _memory_error_message({"kind": "admission_refused", "reason": "slot_busy", "error": detail})
+    assert explicit == message
 
 
 def test_worker_non_memory_error_is_not_paused_as_resource_failure():

@@ -1,4 +1,5 @@
 import json
+import shutil
 from types import SimpleNamespace
 import ctypes
 import subprocess
@@ -279,3 +280,53 @@ def test_failed_light_ping_still_carries_admission(tmp_path, monkeypatch):
     reply = _ping_main(monkeypatch, {"op": "ping"})
     assert reply["ok"] is False and reply["error"].startswith("MemoryError: resource policy requires")
     assert reply["admission"]["reason"] == "physical_low"
+
+
+def _screen_main(tmp_path, monkeypatch, capsys):
+    manifest = tmp_path / "job" / "manifest.json"
+    manifest.parent.mkdir()
+    manifest.write_text("{}")
+    rc = optimize_worker.main([str(manifest), "--screen-manifest-sha256", "0" * 64])
+    lines = capsys.readouterr().out.strip().splitlines()
+    return rc, json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("memory,enabled,reason,text", [
+    ((16 * GIB, 256 * 1024**2), False, "commit_low", "Windows 可提交記憶體剩餘 256 MiB"),
+    (None, False, "memory_api_failed", "Windows 可提交記憶體無法讀取"),
+    ((7 * GIB, 5 * GIB), True, "physical_low", "resource policy requires at least 8 GiB"),
+])
+def test_worker_reports_explicit_pre_start_refusal_code(tmp_path, monkeypatch, capsys, memory, enabled, reason, text):
+    _windows(monkeypatch, tmp_path, memory, enabled=enabled)
+    monkeypatch.setattr(resources, "_create_job", lambda *a: pytest.fail("job created after refusal"))
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+    monkeypatch.setattr(optimize_worker, "_execute_screen_compute", lambda *a: pytest.fail("computed after refusal"))
+    rc, reply = _screen_main(tmp_path, monkeypatch, capsys)
+    assert rc == 1 and reply["kind"] == "admission_refused" and reply["reason"] == reason
+    assert reply["error"].startswith(text)                    # human message unchanged
+
+
+def test_worker_classifies_older_resources_module_and_keeps_compute_oom(tmp_path, monkeypatch, capsys):
+    class Busy:
+        def __enter__(self):
+            raise MemoryError("Windows worker compute slot is busy")   # older module: no reason attribute
+
+        def __exit__(self, *_):
+            return False
+
+    legacy = SimpleNamespace(load_policy=lambda: {"enabled": True}, configure_worker=lambda: True, ComputeSlot=Busy)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: legacy)
+    monkeypatch.setattr(optimize_worker, "_execute_screen_compute", lambda *a: pytest.fail("computed while busy"))
+    rc, reply = _screen_main(tmp_path, monkeypatch, capsys)
+    assert (rc, reply["kind"], reply["reason"]) == (1, "admission_refused", "slot_busy")
+
+    free = SimpleNamespace(load_policy=lambda: {"enabled": False}, require_admission=lambda enabled: {"ok": True})
+
+    def compute(*args):
+        raise MemoryError("Windows 可提交記憶體剩餘 10 MiB")      # raised by the backtest itself
+
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: free)
+    monkeypatch.setattr(optimize_worker, "_execute_screen_compute", compute)
+    shutil.rmtree(tmp_path / "job")
+    rc, reply = _screen_main(tmp_path, monkeypatch, capsys)
+    assert (rc, reply["kind"]) == (1, "out_of_memory") and "reason" not in reply

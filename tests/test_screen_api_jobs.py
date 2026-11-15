@@ -722,3 +722,129 @@ def test_live_probe_defaults_to_ten_second_spacing(tmp_path):
         assert len(probes) == 1
     finally:
         manager.shutdown()
+
+
+def test_waiting_message_refreshes_from_cached_inventory_without_probing(tmp_path):
+    root = tmp_path / "strategies"
+    make_strategy(root, "first")
+    make_strategy(root, "second")
+    probes, started, release = [], threading.Event(), threading.Event()
+    host = {"id": "office", "state": "ready", "enabled": True}
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        started.set()
+        release.wait(5)
+        return 1, "done"
+
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
+                               dispatch_inventory=lambda: (probes.append(1), [host])[1], runner=runner,
+                               probe_interval=0.05)
+    try:
+        manager.submit("first", 1, "office")
+        assert started.wait(3)
+        count = len(probes)
+        manager.submit("second", 1, "office")    # the only candidate slot is owned: no live probe
+        assert _wait(lambda: manager.get("second")["message"] == "等待工作站 office 空出運算位置")
+        assert manager.get("second")["progress"] == "等待工作站 office 空出運算位置"
+        time.sleep(0.3)
+        assert len(probes) == count
+    finally:
+        release.set()
+        manager.shutdown()
+
+
+def test_busy_workstation_keeps_its_last_known_hostname(tmp_path):
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    rows = [{"id": "office", "host": "127.0.0.1", "state": "ready", "enabled": True,
+             "hostname": "DESKTOP-RF65F5L"}]
+    started, release = threading.Event(), threading.Event()
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        started.set()
+        release.wait(5)
+        return 1, "done"
+
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [dict(row) for row in rows],
+                               runner=runner)
+    try:
+        label = lambda: next(row for row in manager.workers() if row["id"] == "office")["label"]
+        assert label() == "DESKTOP-RF65F5L"
+        manager.submit("sample", 1, "office")
+        assert started.wait(3) and manager.get("sample")["worker_label"] == "DESKTOP-RF65F5L"
+        # Busy: the probe gets no worker reply and falls back to the SSH address, or reports nothing.
+        rows[0] = {"id": "office", "host": "127.0.0.1", "state": "ssh_online", "enabled": True,
+                   "hostname": "127.0.0.1"}
+        assert label() == "DESKTOP-RF65F5L"
+        rows[0] = {"id": "office", "host": "127.0.0.1", "state": "offline", "enabled": True}
+        assert label() == "DESKTOP-RF65F5L"
+    finally:
+        release.set()
+        manager.shutdown()
+
+
+def test_progress_lines_are_persisted_at_most_once_per_second(tmp_path, monkeypatch):
+    from fx.web import screen_jobs
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    emitted, release = threading.Event(), threading.Event()
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        for index in range(50):
+            on_progress(f"    完成：第 {index} 項")
+        emitted.set()
+        release.wait(5)
+        return 1, "fake failure"
+
+    saves = []
+    real_save = screen_jobs.ScreenJobManager._save
+    monkeypatch.setattr(screen_jobs.ScreenJobManager, "_save",
+                        lambda self: (saves.append(time.monotonic()), real_save(self))[1])
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, runner=runner)
+    try:
+        manager.submit("sample", 1, "local")
+        assert emitted.wait(3)
+        assert len(saves) <= 3        # submit + running transition + at most one progress save
+        persisted = lambda: json.loads((state / "jobs.json").read_text())["jobs"][0]
+        # The last line is flushed after the interval, without another progress line.
+        assert _wait(lambda: persisted()["progress"] == "    完成：第 49 項", timeout=3)
+        before = len(saves)
+        release.set()
+        # A state transition is persisted immediately, not throttled.
+        assert _wait(lambda: persisted()["state"] == "error", timeout=3)
+        assert len(saves) == before + 1
+    finally:
+        release.set()
+        manager.shutdown()
+
+
+def test_jobs_file_keeps_active_jobs_and_newest_200_finished(tmp_path):
+    from fx.web.screen_jobs import KEEP_FINISHED
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    state.mkdir()
+    base = {"code": "sample", "name": "sample", "version": 1, "progress": "完成", "progress_detail": None,
+            "worker_requested": "local", "worker": "local", "worker_label": "本機", "started": None,
+            "sheet_sha256": "a" * 64, "code_sha256": "b" * 64}
+    jobs = [{**base, "id": f"{index:012x}", "state": ("done", "error", "cancelled", "interrupted")[index % 4],
+             "message": "x", "created": f"2026-01-01T00:{index // 60:02d}:{index % 60:02d}+00:00",
+             "updated": f"2026-01-01T00:{index // 60:02d}:{index % 60:02d}+00:00",
+             "finished": f"2026-01-01T00:{index // 60:02d}:{index % 60:02d}+00:00"} for index in range(230)]
+    queued = {**base, "id": "f" * 12, "state": "queued", "message": "已排入策略篩選", "progress": "等待啟動",
+              "worker_requested": "office", "worker": None, "worker_label": None,
+              "created": "2025-01-01T00:00:00+00:00", "updated": "2025-01-01T00:00:00+00:00", "finished": None}
+    (state / "jobs.json").write_text(json.dumps({"schema": 1, "jobs": [queued, *jobs]}))
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, worker_inventory=list,
+                               runner=lambda *a, **k: pytest.fail("ran a job"))
+    try:
+        persisted = json.loads((state / "jobs.json").read_text())["jobs"]
+        assert KEEP_FINISHED == 200 and len(persisted) == 201
+        kept = {job["id"] for job in persisted}
+        assert "f" * 12 in kept                                    # the old queued job is never pruned
+        assert kept == {"f" * 12} | {f"{index:012x}" for index in range(30, 230)}
+        assert manager.listing()["summary"]["total"] == 201
+        assert manager.get("sample")["id"] == f"{229:012x}"
+    finally:
+        manager.shutdown()

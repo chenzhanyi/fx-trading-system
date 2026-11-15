@@ -24,6 +24,8 @@ STATES = ("queued", "running", "done", "error", "interrupted", "cancelled")
 MAX_BATCH = 50
 MAX_ACTIVE = 200
 RECENT = 100
+KEEP_FINISHED = 200
+PROGRESS_SAVE_INTERVAL = 1.0
 FINGERPRINT = ("sheet_sha256", "code_sha256")
 PROGRESS_PREFIX = "@screen-progress "
 # Emitted by fx.screen.remote in the CLI child; kept as literals so the queue does not import pandas.
@@ -178,6 +180,10 @@ class ScreenJobManager:
         self._workers: dict[str, threading.Thread] = {}
         self._stopping = False
         self._state_lock = None
+        self._hostnames: dict[str, str] = {}
+        self._last_save = float("-inf")
+        self._progress_dirty = False
+        self._progress_timer: threading.Timer | None = None
         if self.state_path is not None:
             self._load()
         self._worker = threading.Thread(target=self._work, daemon=True, name="screen-jobs")
@@ -212,17 +218,35 @@ class ScreenJobManager:
                     elif job["state"] == "queued":
                         self._clock_start(job, "queue")
                     self._remember(job)
-                if interrupted:
+                if interrupted or self._prune():
                     self._save()
         except BaseException:
             stream.close()
             raise
         self._state_lock = stream
 
+    def _prune(self) -> bool:
+        """Keep every queued/running job and the newest KEEP_FINISHED finished ones (caller holds the lock)."""
+        finished = [job for job in self._jobs.values() if job["state"] not in ACTIVE]
+        if len(finished) <= KEEP_FINISHED:
+            return False
+        finished.sort(key=lambda job: job.get("finished") or job.get("updated") or job.get("created") or "")
+        for job in finished[:len(finished) - KEEP_FINISHED]:
+            jid = job["id"]
+            self._jobs.pop(jid, None)
+            ids = self._latest.get(job["code"], [])
+            if jid in ids:
+                ids.remove(jid)
+            if not ids:
+                self._latest.pop(job["code"], None)
+            self._clock.pop(jid, None)
+        return True
+
     def _save(self):
         path = self.state_path
         if path is None:
             return
+        self._prune()
         fd, temp_path = tempfile.mkstemp(prefix=".jobs-", suffix=".json", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -233,6 +257,36 @@ class ScreenJobManager:
             os.replace(temp_path, path)
         finally:
             Path(temp_path).unlink(missing_ok=True)
+        # Every save writes all jobs, so pending progress is now durable too.
+        self._last_save = time.monotonic()
+        self._progress_dirty = False
+
+    def _save_progress(self):
+        """Persist a progress-only change at most once per PROGRESS_SAVE_INTERVAL (caller holds the lock).
+
+        State transitions call ``_save`` directly and are never delayed; a crash can lose at
+        most the last interval of progress text.
+        """
+        due = self._last_save + PROGRESS_SAVE_INTERVAL - time.monotonic()
+        if due <= 0:
+            self._save()
+            return
+        self._progress_dirty = True
+        if self._progress_timer is None and self.state_path is not None:
+            timer = threading.Timer(due, self._flush_progress)
+            timer.daemon = True
+            self._progress_timer = timer
+            timer.start()
+
+    def _flush_progress(self):
+        with self._condition:
+            self._progress_timer = None
+            if not self._progress_dirty or self._stopping:
+                return
+            try:
+                self._save()
+            except OSError as exc:
+                print(f"無法保存篩選進度：{exc}", file=sys.stderr)
 
     def _remember(self, job):
         jid = job["id"]
@@ -293,9 +347,27 @@ class ScreenJobManager:
 
     def _inventory(self, *, live=False):
         try:
-            return (self.dispatch_inventory if live else self.worker_inventory)()
+            hosts = (self.dispatch_inventory if live else self.worker_inventory)()
         except (OSError, ValueError):
             return []
+        return self._with_hostnames(hosts)
+
+    def _with_hostnames(self, hosts):
+        """Keep the last reported machine name for each workstation.
+
+        A busy workstation's probe can come back without the worker's own reply (the slot
+        is in use, or the probe times out). The probe row then has no ``hostname`` or falls
+        back to the SSH address (``host``), e.g. ``127.0.0.1`` for a tunnelled machine.
+        """
+        rows = []
+        for host in hosts:
+            name, wid = host.get("hostname"), host.get("id")
+            if isinstance(name, str) and name and name != host.get("host"):
+                self._hostnames[wid] = name
+            elif wid in self._hostnames:
+                host = {**host, "hostname": self._hostnames[wid]}
+            rows.append(host)
+        return rows
 
     def workers(self):
         hosts = self._inventory()
@@ -516,12 +588,21 @@ class ScreenJobManager:
         waiting = f"等待工作站 {requested} 空出運算位置" if candidates else f"等待工作站 {requested} 就緒"
         return candidates, waiting
 
+    def _waiting_options(self, requested, hosts):
+        candidates, waiting = self._worker_options(requested, hosts)
+        # A workstation whose slot this console holds is busy, even when its probe could not
+        # get the worker's reply and so does not report it as ready.
+        if (requested not in ("auto", "local") and waiting == f"等待工作站 {requested} 就緒"
+                and requested in self.worker_slots.owners()):
+            waiting = f"等待工作站 {requested} 空出運算位置"
+        return candidates, waiting
+
     def _dispatch_jobs(self, hosts, *, include_remote=True):
         waiting_changed = False
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
                 continue
-            candidates, waiting = self._worker_options(job["worker_requested"], hosts)
+            candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
             for wid, label in candidates:
                 if not self.worker_slots.acquire(wid, "screen"):
                     continue
@@ -555,6 +636,23 @@ class ScreenJobManager:
         if waiting_changed:
             self._save()
 
+    def _refresh_waiting(self, hosts):
+        """Update remote jobs' waiting message from an inventory without dispatching them.
+
+        Used when the live probe is skipped (every candidate slot owned, or the last probe is
+        too recent); dispatch to a workstation still waits for a live probe.
+        """
+        changed = False
+        for job in self._jobs.values():
+            if job["state"] != "queued" or job["worker_requested"] == "local":
+                continue
+            _, waiting = self._waiting_options(job["worker_requested"], hosts)
+            if job["message"] != waiting:
+                self._change(job, message=waiting, progress=waiting)
+                changed = True
+        if changed:
+            self._save()
+
     def _probe_needed(self):
         """Whether a live inventory could change any queued job's dispatch (caller holds the lock)."""
         if self._hosts is None:
@@ -586,6 +684,11 @@ class ScreenJobManager:
                         # No live probe now: every candidate slot is owned, or the last probe is
                         # too recent. Jobs pinned to this machine still dispatch immediately.
                         self._dispatch_jobs([], include_remote=False)
+                        if due is None and needs_worker and self._hosts is not None:
+                            # Probe skipped because every candidate slot is owned: refresh the
+                            # waiting text from the inventory cached by the last live probe.
+                            # (A merely throttled probe runs within PROBE_INTERVAL and updates it.)
+                            self._refresh_waiting(self._hosts)
                         if any(job["state"] == "queued" for job in self._jobs.values()):
                             self._condition.wait(timeout=2 if due is None else min(2, due))
                         continue
@@ -743,7 +846,7 @@ class ScreenJobManager:
             else:
                 return
             try:
-                self._save()
+                self._save_progress()
             except OSError as exc:
                 # Progress is observational. Keep draining the child's output and attempt a
                 # durable terminal transition when the child exits.
@@ -762,6 +865,9 @@ class ScreenJobManager:
                         self._interrupt(job)
                         changed = True
                 self._condition.notify_all()
+                if self._progress_timer is not None:
+                    self._progress_timer.cancel()
+                    self._progress_timer = None
                 terminators = [threading.Thread(target=self._terminate, args=(proc,), daemon=True)
                                for proc in self._procs.values()]
                 for thread in terminators:

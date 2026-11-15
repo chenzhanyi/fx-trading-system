@@ -457,3 +457,100 @@ def test_cli_screen_end_to_end(tmp_path, datasets, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert "五道門全部通過" in text and "相關性之後保留：edge_a" in text
     assert (root / "_篩選總表.json").is_file()
+
+
+def _gate5_remote_failure(monkeypatch, exc_factory):
+    """Fail the first remote gate-5 dispatch with ``exc_factory(spec)``; run everything else locally."""
+    real = core.run_many
+    calls = []
+
+    def run_many(specs, **kwargs):
+        if specs and not specs[0].cacheable:
+            calls.append([s.code for s in specs])
+            if len(calls) == 1:
+                raise exc_factory(specs[0])
+        with monkeypatch.context() as local:
+            local.setenv("FX_SCREEN_WORKER", "local")
+            return real(specs, **kwargs)
+
+    monkeypatch.setattr(core, "run_many", run_many)
+    monkeypatch.setenv("FX_SCREEN_WORKER", "test-host")
+    return calls
+
+
+def _not_started(spec):
+    exc = RuntimeError("遠端工作站傳檔失敗：OSError")      # controller-side, before the launch
+    exc.remote_not_started = (spec.code, spec.sheet_sha256, spec.code_sha256)
+    return exc
+
+
+def test_gate5_marker_removed_only_with_proof_that_remote_never_started(tmp_path, datasets, monkeypatch):
+    calls = _gate5_remote_failure(monkeypatch, _not_started)
+    msgs = []
+    with pytest.raises(RuntimeError, match="傳檔失敗"):
+        run(tmp_path, datasets["edge"], msgs=msgs)
+    target = load_target(tmp_path / "strategies" / "edge_a")
+    marker = core.validation_pending_path(tmp_path / "v.log", target.code, target.sheet_sha256, target.code_sha256)
+    assert not marker.exists() and not log_lines(tmp_path)
+    assert any("確認未開始" in m for m in msgs)
+    # No --rerun needed: the validation segment was never used.
+    result = run(tmp_path, datasets["edge"])
+    assert result["records"]["edge_a"]["gates"]["5"]["status"] == "pass"
+    assert len(calls) == 2 and len(log_lines(tmp_path)) == 1 and not marker.exists()
+
+
+def test_gate5_proof_never_removes_a_marker_this_run_did_not_create(tmp_path, datasets, monkeypatch):
+    target = load_target(make_strategy(tmp_path / "strategies", "edge_a"))
+    marker = core.validation_pending_path(tmp_path / "v.log", target.code, target.sheet_sha256, target.code_sha256)
+    marker.parent.mkdir(parents=True)
+    marker.touch()                                   # an earlier attempt whose outcome is unknown
+    _gate5_remote_failure(monkeypatch, _not_started)
+    with pytest.raises(RuntimeError, match="傳檔失敗"):
+        run(tmp_path, datasets["edge"], rerun=True)
+    assert marker.is_file()
+
+
+def test_gate5_marker_kept_when_proof_names_another_strategy(tmp_path, datasets, monkeypatch):
+    def other(spec):
+        exc = RuntimeError("connection lost after launch")
+        exc.remote_not_started = ("someone_else", spec.sheet_sha256, spec.code_sha256)
+        return exc
+
+    _gate5_remote_failure(monkeypatch, other)
+    with pytest.raises(RuntimeError, match="connection lost"):
+        run(tmp_path, datasets["edge"])
+    target = load_target(tmp_path / "strategies" / "edge_a")
+    assert core.validation_pending_path(tmp_path / "v.log", target.code, target.sheet_sha256,
+                                        target.code_sha256).is_file()
+
+
+def test_gate5_proof_removes_only_the_proven_strategy_in_a_batch(tmp_path, datasets, monkeypatch):
+    def first_not_started(spec):
+        return _not_started(spec)                    # proof names the first target only
+
+    calls = _gate5_remote_failure(monkeypatch, first_not_started)
+    with pytest.raises(RuntimeError, match="傳檔失敗"):
+        run(tmp_path, datasets["edge"], codes=("edge_a", "edge_b"))
+    assert calls == [["edge_a", "edge_b"]]
+    markers = {}
+    for code in ("edge_a", "edge_b"):
+        t = load_target(tmp_path / "strategies" / code)
+        markers[code] = core.validation_pending_path(tmp_path / "v.log", t.code, t.sheet_sha256, t.code_sha256)
+    # The later target was (by run_many's current order) never sent, but its marker is kept anyway.
+    assert not markers["edge_a"].exists() and markers["edge_b"].is_file()
+    assert not log_lines(tmp_path)
+
+
+def test_gate5_marker_kept_after_explicit_refusal_received_after_launch(tmp_path, datasets, monkeypatch):
+    from fx.screen import remote
+
+    def refused_after_launch(spec):
+        error = remote.AdmissionRefused("工作站 test-host 拒絕開始篩選：工作站的計算名額正被其他任務佔用")
+        error.reason = "slot_busy"                   # explicit code, but no pre-launch proof attached
+        return error
+
+    _gate5_remote_failure(monkeypatch, refused_after_launch)
+    with pytest.raises(remote.AdmissionRefused):
+        run(tmp_path, datasets["edge"])
+    t = load_target(tmp_path / "strategies" / "edge_a")
+    assert core.validation_pending_path(tmp_path / "v.log", t.code, t.sheet_sha256, t.code_sha256).is_file()

@@ -254,17 +254,57 @@ def validation_pending_path(path: Path, code: str, sheet_sha256: str, code_sha25
     return path.parent / f".{path.name}.pending" / key
 
 
-def _mark_validation_pending(path: Path, t: Target) -> None:
-    """Reserve a remote use before sending it, including when the controller is killed."""
-    marker = validation_pending_path(path, t.code, t.sheet_sha256, t.code_sha256)
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.touch()
-    for directory in (marker.parent, marker.parent.parent):
+def _fsync_dirs(*directories: Path) -> None:
+    for directory in directories:
         fd = os.open(directory, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+def _mark_validation_pending(path: Path, t: Target) -> bool:
+    """Reserve a remote use before sending it, including when the controller is killed.
+
+    Returns True only when this call created the marker (it did not exist before), so a
+    marker left by an earlier, unconfirmed attempt is never removed on this run's behalf.
+    """
+    marker = validation_pending_path(path, t.code, t.sheet_sha256, t.code_sha256)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+        created = True
+    except FileExistsError:
+        created = False
+    _fsync_dirs(marker.parent, marker.parent.parent)
+    return created
+
+
+def _release_unstarted_markers(path: Path, to_run: list, created: set, exc: BaseException, progress) -> None:
+    """Remove one gate-5 marker, only with positive proof its remote computation never started.
+
+    Proof is the identity ``fx.screen.remote`` attaches to an exception raised in a
+    controller-side phase strictly before the remote launch command. Only the marker of that
+    one target is removed, and only if this run created it; every other target keeps its
+    marker (no reliance on dispatch order). No identity, an unknown target or a duplicated
+    identity keeps every marker.
+    """
+    from .remote import not_started_identity
+
+    identity = not_started_identity(exc)
+    keys = [(t.code, t.sheet_sha256, t.code_sha256) for t in to_run]
+    if identity is None or keys.count(identity) != 1:
+        return
+    t = to_run[keys.index(identity)]
+    if t.code not in created:
+        return
+    marker = validation_pending_path(path, *identity)
+    try:
+        marker.unlink()
+        _fsync_dirs(marker.parent)
+    except OSError:
+        return
+    progress(f"    {t.code}：驗證段計算在送往工作站之前已失敗，確認未開始，已移除這次建立的驗證段保護記錄")
 
 
 def read_record(code_dir: Path) -> dict | None:
@@ -467,11 +507,20 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                 raise ScreenRefused(f"{t.code}：上一次工作站驗證已開始，結果未確認；請先確認工作站狀態，"
                                     "確定要再動用驗證段才使用 --rerun")
             to_run.append(t)
-        if os.environ.get("FX_SCREEN_WORKER", "local") != "local":
+        remote_run = os.environ.get("FX_SCREEN_WORKER", "local") != "local"
+        created = set()
+        if remote_run:
+            # Created before anything is sent, so a killed controller still leaves it behind.
             for t in to_run:
-                _mark_validation_pending(log, t)
-        res = run_many([_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
-                        for t in to_run], workers=ctx.workers, cache_dir=None, progress=P)
+                if _mark_validation_pending(log, t):
+                    created.add(t.code)
+        try:
+            res = run_many([_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
+                            for t in to_run], workers=ctx.workers, cache_dir=None, progress=P)
+        except BaseException as exc:
+            if remote_run and created:
+                _release_unstarted_markers(log, to_run, created, exc, P)
+            raise
         for t, r in zip(to_run, res):
             tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
