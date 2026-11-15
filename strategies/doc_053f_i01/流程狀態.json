@@ -7,8 +7,8 @@
  "source_file": "doc_053f_i01.md",
  "created": "2026-11-15T13:56:37+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，47 筆成交",
- "last_step": "review",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -189,6 +189,68 @@
    "num_turns": null,
    "ai_seconds": 103.0,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T19:21:08+00:00",
+   "finished": "2026-11-15T19:31:07+00:00",
+   "seconds": 599.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "05-review-20261115-192108",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 691495,
+      "cached_input_tokens": 608640,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15594,
+      "reasoning_output_tokens": 2464
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 361.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 564198,
+      "cached_input_tokens": 480384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8870,
+      "reasoning_output_tokens": 108
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 210.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1255693,
+    "cached_input_tokens": 1089024,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 24464,
+    "reasoning_output_tokens": 2572
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 571.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -243,17 +305,43 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261115-140135.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261115-192134.md",
+  "sample": "抽查-v1-20261115-192113.md",
+  "verdicts": [
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "孕線、均線方向、空倉掛單狀態、首次觸發、固定止損、倉位與首次均線平倉均吻合。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "空單各入場條件、掛單延續、倉位及浮盈後首次均線出場均吻合。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "空單入場與掛單狀態吻合，無較早均線出場，首次賣價觸及原止損時平倉。"
+   },
+   {
+    "trade": "39",
+    "verdict": "符合",
+    "reason": "多單入場、倉位及固定止損吻合，無較早均線出場，首次買價觸及止損時平倉。"
+   },
+   {
+    "trade": "47",
+    "verdict": "符合",
+    "reason": "多單各條件與倉位吻合，無止損或均線出場，按最後M1買價收盤強平且截止契約正確。"
+   }
+  ],
+  "overall": "五筆樣本全部符合規則單與引擎慣例，平台各項checks均已核對。觀察中的浮盈限制、舊掛單延續及收盤出場效果不影響合規結論。",
   "calculation": {
-   "state": "error",
-   "sha256": "213e855f918badde3e1bd4960b80b8a6a19705c0adc65d7b2ddc7f8491561eff",
-   "returncode": 1,
-   "duration_s": 0.126,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "bf044ef1fcefecb030b4eed2e7931f80605cea8408d05ff1a208dd529fef8766"
+   "state": "ok",
+   "sha256": "05560fc924a8bf229920a4fca3309044a9fe4678f0255636314e111fc09948f3",
+   "returncode": 0,
+   "duration_s": 0.797,
+   "stdout_sha256": "942f5932d41d963e3143fd4c00387fe3c6ca5e9791a70e8a7a324b2a9329a97d",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -269,10 +357,10 @@
   "plan": "p20261115-133917-184769",
   "title": "日线级别孕线(Inside Bar)动能突破与移动止盈策略"
  },
- "updated": "2026-11-15T19:21:08+00:00",
+ "updated": "2026-11-15T19:31:07+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
