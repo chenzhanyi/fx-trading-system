@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，3 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -369,6 +369,51 @@
    "num_turns": null,
    "ai_seconds": 50.7,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T20:08:56+00:00",
+   "finished": "2026-11-15T20:20:47+00:00",
+   "seconds": 711.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "09-review-20261115-200856",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 591109,
+      "cached_input_tokens": 532608,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 21912,
+      "reasoning_output_tokens": 4711
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 537.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 591109,
+    "cached_input_tokens": 532608,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 21912,
+    "reasoning_output_tokens": 4711
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 537.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -432,7 +477,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261115-201113.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "a27f16636e8c8df18191ab1d83108256ddb09fd5e87679a7e9a7dd14d752b74f",
+   "returncode": 1,
+   "duration_s": 0.334,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "1fd3d56c25758811d34c236280036e7faa51f7cb343b27fded12d4d967a610a9"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -446,11 +504,11 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-11-15T20:08:56+00:00",
+ "updated": "2026-11-15T20:20:47+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 3 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261115-160935.md",
  "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
