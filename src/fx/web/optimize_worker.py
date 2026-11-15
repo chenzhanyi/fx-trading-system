@@ -97,7 +97,12 @@ def _with_resources(compute, *args) -> dict:
         resources.configure_worker()
         with resources.ComputeSlot():
             return compute(*args)
-    require_memory()
+    # Share the controller probe's admission rule when the deployed module has it.
+    require = getattr(resources, "require_admission", None) if resources is not None else None
+    if require is None:
+        require_memory()
+    else:
+        require(False)
     return compute(*args)
 
 

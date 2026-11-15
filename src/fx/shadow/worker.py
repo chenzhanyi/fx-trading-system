@@ -153,14 +153,21 @@ def dispatch(request):
             root = runtime_root()
             if (root / "FxWorker.exe").is_file():
                 client = heartbeat(root)
-        applied = configure_worker()
+        from .resources import admission
+        # Same verdict a computation start would reach; never takes the compute slot.
+        verdict = admission()
+        try:
+            applied = configure_worker()
+        except MemoryError as exc:
+            exc.admission = verdict
+            raise
         from ..stratgen.freeze import deps_sha256
         return {"host": socket.gethostname(), "platform": platform.system(),
                 "deps_sha256": deps_sha256()["combined"], "protocol": 1,
                 "resource_policy": "enabled" if applied else "disabled",
                 "resource_limits_applied": applied,
                 "resource_limits": diagnostics() if applied else None,
-                "client": client}
+                "client": client, "admission": verdict}
     if op == "init":
         return _init(request)
     if op == "advance":
@@ -178,6 +185,8 @@ def main():
             response = {"ok": True, **result}
         except Exception as exc:
             response = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            if isinstance(getattr(exc, "admission", None), dict):
+                response["admission"] = exc.admission
         try:
             sys.stdout.write(json.dumps(response, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
             sys.stdout.flush()

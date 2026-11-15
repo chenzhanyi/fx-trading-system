@@ -79,6 +79,8 @@ class Workstations:
                 row["resource_limits"] = result.get("resource_limits")
             if "client" in result:
                 row["client"] = result["client"]
+            if isinstance(result.get("admission"), dict):
+                row["admission"] = result["admission"]
         except (OSError, ValueError, KeyError):
             row = {"state": "offline", "error": "probe_failed"}
         row["last_checked"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

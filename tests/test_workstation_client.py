@@ -300,3 +300,138 @@ def test_cmd_reports_one_json_record(root):
     status = workstation.status(root)
     assert status["connected"] is True
     assert status["accepting"] is False
+
+
+def _old_lease(root, task_id, *, minutes=60, legacy=False, marker=None):
+    from datetime import timedelta
+    started = (workstation._now() - timedelta(minutes=minutes)).isoformat()
+    leases = json.loads((root / workstation.LEASE_FILE).read_text()) if (root / workstation.LEASE_FILE).exists() else {}
+    entry = {"kind": "screen", "started_at": started}
+    if not legacy:
+        entry["work_dir"] = f"jobs/{task_id}"
+    leases[task_id] = entry
+    (root / workstation.LEASE_FILE).write_text(json.dumps(leases), encoding="utf-8")
+    job = root / "jobs" / task_id
+    if marker is not None:
+        job.mkdir(parents=True, exist_ok=True)
+        (job / "worker.pid.json").write_text(json.dumps({
+            "pid": 4242, "executable": str(root / "runtime" / "python.exe"),
+            "manifest": str(job / "manifest.json"), "creation_filetime": "133000000000000000", **marker}),
+            encoding="utf-8")
+    if job.exists():
+        old = time.time() - minutes * 60
+        for path in (*job.iterdir(), job):
+            os.utime(path, (old, old))
+    return job
+
+
+def _log(root):
+    path = root / workstation.LEASE_LOG_FILE
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def test_fresh_lease_is_kept_even_without_worker(root):
+    workstation.begin_use(root, "screen-new", "screen")
+    lease = json.loads((root / workstation.LEASE_FILE).read_text())["screen-new"]
+    assert lease["work_dir"] == "jobs/screen-new"
+    result = workstation.sweep_leases(root)
+    assert result["removed"] == []
+    assert result["leases"][0]["verdict"] == "live" and result["leases"][0]["reason"] == "within_grace"
+    assert result["grace_seconds"] == 600
+    assert _log(root) == []
+
+
+def test_old_lease_with_live_worker_is_kept(root, monkeypatch):
+    _old_lease(root, "screen-live", marker={})
+    seen = []
+    monkeypatch.setattr(workstation, "_process_state", lambda pid, created: seen.append((pid, created)) or "live")
+    result = workstation.sweep_leases(root)
+    assert result["removed"] == [] and result["leases"][0]["verdict"] == "live"
+    assert seen == [(4242, "133000000000000000")]
+    assert "screen-live" in json.loads((root / workstation.LEASE_FILE).read_text())
+
+
+def test_old_lease_with_exited_worker_is_removed_and_logged(root, monkeypatch):
+    _old_lease(root, "screen-dead", marker={})
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "dead")
+    result = workstation.sweep_leases(root)
+    assert result["removed"] == ["screen-dead"]
+    assert json.loads((root / workstation.LEASE_FILE).read_text()) == {}
+    [entry] = _log(root)
+    assert entry["lease_id"] == "screen-dead" and entry["reason"] == "worker_exited" and entry["time"]
+
+
+@pytest.mark.parametrize("marker,state,reason", [
+    ({}, "unknown", "worker_unverifiable"),
+    ({"creation_filetime": ""}, "dead", "invalid_worker_marker"),
+    ({"pid": "4242"}, "dead", "invalid_worker_marker"),
+    ({"manifest": "C:/elsewhere/manifest.json"}, "dead", "worker_identity_mismatch"),
+])
+def test_unknown_liveness_is_never_removed(root, monkeypatch, marker, state, reason):
+    _old_lease(root, "screen-unsure", marker=marker)
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: state)
+    for _ in range(2):
+        result = workstation.sweep_leases(root)
+        assert result["removed"] == []
+        assert (result["leases"][0]["verdict"], result["leases"][0]["reason"]) == ("unknown", reason)
+    assert list(json.loads((root / workstation.LEASE_FILE).read_text())) == ["screen-unsure"]
+    assert _log(root) == []
+
+
+def test_recent_transfer_activity_keeps_old_lease(root):
+    job = _old_lease(root, "prewarm-busy")
+    job.mkdir(parents=True)
+    (job / "upload.part").write_bytes(b"x")
+    result = workstation.sweep_leases(root)
+    assert result["removed"] == [] and result["leases"][0]["reason"] == "within_grace"
+    os.utime(job / "upload.part", (time.time() - 3600,) * 2)
+    os.utime(job, (time.time() - 3600,) * 2)
+    assert workstation.sweep_leases(root)["removed"] == ["prewarm-busy"]
+    assert _log(root)[0]["reason"] == "no_worker"
+
+
+def test_old_format_lease_is_read_and_swept(root):
+    workstation.begin_use(root, "screen-fresh", "screen")
+    _old_lease(root, "screen-legacy", legacy=True)
+    leases = json.loads((root / workstation.LEASE_FILE).read_text())
+    assert "work_dir" not in leases["screen-legacy"]
+    assert {task["id"] for task in workstation.status(root)["active_tasks"]} == {"screen-fresh"}
+    assert _log(root)[0] == {**_log(root)[0], "lease_id": "screen-legacy", "reason": "work_dir_missing"}
+
+
+def test_configure_succeeds_after_stale_lease_is_swept(root, monkeypatch):
+    _old_lease(root, "screen-orphan", marker={})
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "dead")
+    result = workstation.configure(root, str(root / "cache"), 5, 1024)
+    assert result["active_tasks"] == []
+    assert [entry["lease_id"] for entry in _log(root)] == ["screen-orphan"]
+
+
+def test_refused_end_use_ages_out_after_worker_exits(root, monkeypatch):
+    job = root / "jobs" / "screen-run"
+    workstation.begin_use(root, job.name, "screen")
+    job.mkdir(parents=True)
+    (job / "worker.pid.json").write_text(json.dumps({
+        "pid": 4242, "executable": str(root / "runtime" / "python.exe"),
+        "manifest": str(job / "manifest.json"), "creation_filetime": "1"}), encoding="utf-8")
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "live")
+    with pytest.raises(RuntimeError, match="仍在執行"):
+        workstation.end_use(root, job.name)
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "dead")
+    assert workstation.sweep_leases(root)["removed"] == []  # still within grace
+    from datetime import timedelta
+    later = workstation._now() + timedelta(minutes=11)
+    monkeypatch.setattr(workstation, "_now", lambda: later)
+    assert workstation.sweep_leases(root)["removed"] == [job.name]
+
+
+def test_cli_sweep_leases_reports_one_json_record(root):
+    _old_lease(root, "screen-gone", legacy=True)
+    workstation.begin_use(root, "screen-keep", "screen")
+    command = [sys.executable, "-m", "fx.workstation", "--root", str(root), "sweep-leases"]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=15)
+    assert result.returncode == 0
+    [line] = result.stdout.splitlines()
+    record = json.loads(line)
+    assert record["ok"] is True and record["removed"] == ["screen-gone"]
+    assert {item["id"]: item["verdict"] for item in record["leases"]} == {"screen-gone": "stale", "screen-keep": "live"}

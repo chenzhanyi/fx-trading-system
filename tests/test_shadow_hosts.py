@@ -328,3 +328,64 @@ def test_full_deploy_preserves_installed_client(tmp_path, monkeypatch):
 def test_remote_home_rejects_unsafe_or_non_absolute_values(remote_home):
     with pytest.raises(ValueError, match="remote_home"):
         load_hosts(settings(remote_home=remote_home))
+
+
+_GIB = 1024**3
+
+
+def _admission(ok=True, reason=None, physical=9 * _GIB, commit=5 * _GIB):
+    return {"ok": ok, "reason": reason, "physical_available_bytes": physical,
+            "commit_available_bytes": commit, "required_physical_bytes": 8 * _GIB,
+            "required_commit_bytes": 4 * _GIB}
+
+
+def _probe_with_reply(monkeypatch, reply):
+    import json
+    import subprocess
+    from fx.shadow import hosts as hosts_module, workstations as ws_module
+
+    monkeypatch.setattr(hosts_module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a[0], 0, stdout=json.dumps(reply) + "\n", stderr=""))
+    monkeypatch.setattr(ws_module, "deps_sha256", lambda: {"combined": "a" * 64})
+    return ws_module.Workstations._probe(load_hosts(settings())["win"])
+
+
+def _ready(**extra):
+    return {"ok": True, "protocol": 1, "host": "WIN-1", "platform": "Windows", "deps_sha256": "a" * 64, **extra}
+
+
+@pytest.mark.parametrize("admission", [
+    _admission(),
+    _admission(False, "commit_low", commit=3 * _GIB),
+    _admission(False, "physical_low", physical=2 * _GIB),
+    _admission(False, "memory_api_failed", physical=None, commit=None),
+])
+def test_probe_copies_admission_without_changing_ready(monkeypatch, admission):
+    row = _probe_with_reply(monkeypatch, _ready(admission=admission))
+    assert row["state"] == "ready"
+    assert row["admission"] == admission
+
+
+def test_old_worker_without_admission_still_ready(monkeypatch):
+    row = _probe_with_reply(monkeypatch, _ready())
+    assert row["state"] == "ready" and "admission" not in row
+
+
+def test_failed_ping_keeps_state_and_reports_admission(monkeypatch):
+    admission = _admission(False, "physical_low", physical=2 * _GIB)
+    row = _probe_with_reply(monkeypatch, {"ok": False, "error": "MemoryError: reserve", "admission": admission})
+    assert row["state"] == "ssh_online" and row["error"] == "worker_not_ready"
+    assert row["admission"] == admission
+
+
+@pytest.mark.parametrize("broken", [
+    {**_admission(), "ok": "yes"},
+    {**_admission(), "reason": "commit_low"},
+    _admission(False, None),
+    {**_admission(), "commit_available_bytes": -1},
+    {**_admission(), "required_commit_bytes": True},
+    {**_admission(False, "<b>x</b>")},
+])
+def test_malformed_admission_is_dropped(monkeypatch, broken):
+    row = _probe_with_reply(monkeypatch, _ready(admission=broken))
+    assert row["state"] == "ready" and "admission" not in row

@@ -16,6 +16,11 @@ JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x00000001
 JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x00000004
 IDLE_PRIORITY_CLASS = 0x00000040
+LIGHT_PHYSICAL_BYTES = 8 * 1024**3
+LIGHT_COMMIT_BYTES = 4 * 1024**3
+MINIMUM_COMMIT_BYTES = 1024 * 1024**2
+LIGHT_RESERVE_MESSAGE = ("resource policy requires at least 8 GiB free physical and 4 GiB free commit; "
+                         "metrics unavailable or reserve is insufficient")
 _job = None
 _policy_enabled = None
 _mutex_handle = None
@@ -93,18 +98,72 @@ def check_capacity_if_enabled() -> None:
 
 
 def _check_capacity() -> None:
+    require_admission(True)
+
+
+def memory_status() -> tuple[int, int] | None:
+    """Return (available physical, available commit) bytes, or None if Windows cannot report them."""
     class Status(ctypes.Structure):
         _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
                     ("total_physical", ctypes.c_uint64), ("free_physical", ctypes.c_uint64),
                     ("total_page", ctypes.c_uint64), ("free_page", ctypes.c_uint64),
                     ("total_virtual", ctypes.c_uint64), ("free_virtual", ctypes.c_uint64),
                     ("extended_virtual", ctypes.c_uint64)]
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    fn = kernel.GlobalMemoryStatusEx
-    fn.argtypes = [ctypes.POINTER(Status)]; fn.restype = ctypes.c_int
-    s = Status(); s.length = ctypes.sizeof(s)
-    if not fn(ctypes.byref(s)) or s.free_physical < 8 * 1024**3 or s.free_page < 4 * 1024**3:
-        raise MemoryError("resource policy requires at least 8 GiB free physical and 4 GiB free commit; metrics unavailable or reserve is insufficient")
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        fn = kernel.GlobalMemoryStatusEx
+        fn.argtypes = [ctypes.POINTER(Status)]; fn.restype = ctypes.c_int
+        s = Status(); s.length = ctypes.sizeof(s)
+        if not fn(ctypes.byref(s)):
+            return None
+    except (OSError, AttributeError):
+        return None
+    return int(s.free_physical), int(s.free_page)
+
+
+def _policy_is_enabled() -> bool:
+    enabled = _policy_enabled
+    return bool(load_policy().get("enabled")) if enabled is None else enabled
+
+
+def admission(enabled: bool | None = None) -> dict:
+    """Memory admission verdict shared by compute start and the controller probe.
+
+    ``enabled`` selects the light profile (8 GiB physical + 4 GiB commit); otherwise
+    the general 1 GiB commit reserve applies. Missing metrics fail closed.
+    """
+    if enabled is None:
+        enabled = _policy_is_enabled()
+    result = {"ok": True, "reason": None, "physical_available_bytes": None, "commit_available_bytes": None,
+              "required_physical_bytes": LIGHT_PHYSICAL_BYTES if enabled else 0,
+              "required_commit_bytes": LIGHT_COMMIT_BYTES if enabled else MINIMUM_COMMIT_BYTES}
+    if sys.platform != "win32":
+        return result
+    status = memory_status()
+    if status is None:
+        return {**result, "ok": False, "reason": "memory_api_failed"}
+    physical, commit = status
+    result.update(physical_available_bytes=physical, commit_available_bytes=commit)
+    if physical < result["required_physical_bytes"]:
+        result.update(ok=False, reason="physical_low")
+    elif commit < result["required_commit_bytes"]:
+        result.update(ok=False, reason="commit_low")
+    return result
+
+
+def require_admission(enabled: bool | None = None) -> dict:
+    """Raise MemoryError with the established worker messages when admission fails."""
+    if enabled is None:
+        enabled = _policy_is_enabled()
+    result = admission(enabled)
+    if result["ok"]:
+        return result
+    if enabled:
+        raise MemoryError(LIGHT_RESERVE_MESSAGE)
+    commit = result["commit_available_bytes"]
+    if commit is None:
+        raise MemoryError("Windows 可提交記憶體無法讀取，調優需要至少 1024 MiB 的餘量。")
+    raise MemoryError(f"Windows 可提交記憶體剩餘 {commit // (1024 * 1024)} MiB，調優需要至少 1024 MiB 的餘量。")
 
 
 def _create_job(cpu_percent=DEFAULT_CPU_PERCENT, memory_mib=DEFAULT_MEMORY_MIB):

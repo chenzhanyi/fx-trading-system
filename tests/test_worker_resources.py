@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 import sys
 
+import pytest
+
 from fx.shadow import resources
 from fx.web import optimize_worker
 
@@ -183,3 +185,97 @@ assert pathlib.Path(fx.cli.__file__).resolve() == pathlib.Path(staged_src, "fx",
                              str(runtime_root / "runtime/python.exe"), str(worker_path),
                              str(staged / "src")], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
+
+
+GIB = 1024**3
+
+
+def _windows(monkeypatch, tmp_path, memory, *, enabled=True):
+    (tmp_path / resources.POLICY_NAME).write_text(json.dumps({"enabled": enabled}))
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform="win32", executable="python.exe"))
+    monkeypatch.setattr(resources, "_policy_enabled", None)
+    monkeypatch.setattr(resources, "memory_status", lambda: memory)
+
+
+@pytest.mark.parametrize("memory,ok,reason", [
+    ((9 * GIB, 5 * GIB), True, None),
+    ((9 * GIB, 3 * GIB), False, "commit_low"),
+    ((7 * GIB, 5 * GIB), False, "physical_low"),
+    (None, False, "memory_api_failed"),
+])
+def test_light_profile_admission_matches_compute_start(tmp_path, monkeypatch, memory, ok, reason):
+    _windows(monkeypatch, tmp_path, memory)
+    verdict = resources.admission()
+    assert verdict == {"ok": ok, "reason": reason,
+                       "physical_available_bytes": memory and memory[0],
+                       "commit_available_bytes": memory and memory[1],
+                       "required_physical_bytes": 8 * GIB, "required_commit_bytes": 4 * GIB}
+    if ok:
+        resources._check_capacity()
+    else:
+        with pytest.raises(MemoryError) as raised:
+            resources._check_capacity()
+        # optimize_remote maps this exact prefix to the operator message.
+        assert str(raised.value).startswith("resource policy requires at least 8 GiB free physical and 4 GiB free commit")
+
+
+def test_general_profile_admission_keeps_one_gib_commit(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (0, 2 * GIB), enabled=False)
+    assert resources.admission()["ok"] is True
+    assert resources.admission()["required_commit_bytes"] == 1024**3
+    _windows(monkeypatch, tmp_path, (16 * GIB, 512 * 1024**2), enabled=False)
+    assert resources.admission()["reason"] == "commit_low"
+    with pytest.raises(MemoryError, match="剩餘 512 MiB"):
+        resources.require_admission()
+
+
+def test_memory_status_reports_api_failure(monkeypatch):
+    class Kernel: pass
+    k = Kernel()
+    k.GlobalMemoryStatusEx = FakeFunction(lambda *_: 0)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: k, raising=False)
+    assert resources.memory_status() is None
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("no kernel32")), raising=False)
+    assert resources.memory_status() is None
+
+
+def test_optimization_without_policy_uses_shared_admission(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (16 * GIB, 256 * 1024**2), enabled=False)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+    monkeypatch.setattr(optimize_worker, "require_memory", lambda: pytest.fail("legacy guard used"))
+    monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: pytest.fail("computed without admission"))
+    with pytest.raises(MemoryError, match="剩餘 256 MiB"):
+        optimize_worker.execute(tmp_path / "manifest.json")
+
+
+def _ping_main(monkeypatch, request):
+    import io
+    from fx.shadow import worker
+    stdin = io.TextIOWrapper(io.BytesIO((json.dumps(request) + "\n").encode()), encoding="utf-8")
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    monkeypatch.setattr(worker.sys, "stdin", stdin)
+    monkeypatch.setattr(worker.sys, "stdout", stdout)
+    worker.main()
+    stdout.flush()
+    return json.loads(stdout.buffer.getvalue().decode())
+
+
+def test_ping_reports_admission_without_compute_slot(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (9 * GIB, 3 * GIB), enabled=False)
+    monkeypatch.setattr(resources, "configure_worker", lambda: False)
+    monkeypatch.setattr(resources, "ComputeSlot", lambda: pytest.fail("probe took the compute slot"))
+    from fx.shadow import worker
+    monkeypatch.setattr(worker, "configure_worker", lambda: False)
+    reply = _ping_main(monkeypatch, {"op": "ping"})
+    assert reply["ok"] is True and reply["admission"]["ok"] is True
+    assert reply["admission"]["required_commit_bytes"] == 1024**3
+
+
+def test_failed_light_ping_still_carries_admission(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (2 * GIB, 5 * GIB))
+    from fx.shadow import worker
+    monkeypatch.setattr(worker, "configure_worker", resources._check_capacity)
+    reply = _ping_main(monkeypatch, {"op": "ping"})
+    assert reply["ok"] is False and reply["error"].startswith("MemoryError: resource policy requires")
+    assert reply["admission"]["reason"] == "physical_low"

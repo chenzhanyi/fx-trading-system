@@ -26,6 +26,8 @@ HEARTBEAT_FILE = "controller-seen.json"
 LEASE_FILE = "cache-use.json"
 MIGRATION_FILE = "cache-migration.json"
 LOCK_FILE = "workstation.lock"
+LEASE_LOG_FILE = "lease-sweep.log"
+LEASE_GRACE_SECONDS = 10 * 60
 _TASK_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,127}")
 _TASK_KIND = re.compile(r"[a-z][a-z0-9-]{0,39}")
 _SHARING_ERRORS = {5, 32, 33}
@@ -123,9 +125,15 @@ def _leases(root: Path) -> dict:
     for task_id, entry in records.items():
         _check_id(task_id)
         if (not isinstance(entry, dict) or not isinstance(entry.get("started_at"), str)
-                or not isinstance(entry.get("kind"), str) or not _TASK_KIND.fullmatch(entry["kind"])):
+                or not isinstance(entry.get("kind"), str) or not _TASK_KIND.fullmatch(entry["kind"])
+                or not isinstance(entry.get("work_dir", _work_dir(task_id)), str)
+                or not isinstance(entry.get("touched_at", ""), str)):
             raise ValueError("工作站任務紀錄不合法")
     return records
+
+
+def _work_dir(task_id: str) -> str:
+    return f"jobs/{task_id}"
 
 
 def begin_use(root: Path, task_id: str, kind: str) -> dict:
@@ -142,7 +150,9 @@ def begin_use(root: Path, task_id: str, kind: str) -> dict:
             if existing["kind"] != kind:
                 raise ValueError("相同工作站任務識別碼已用於不同類型")
         else:
-            leases[task_id] = {"kind": kind, "started_at": _now().isoformat()}
+            # The worker later publishes pid + creation time in <work_dir>/worker.pid.json;
+            # together these are the identity the stale-lease sweep checks.
+            leases[task_id] = {"kind": kind, "started_at": _now().isoformat(), "work_dir": _work_dir(task_id)}
             _write_json(root / LEASE_FILE, leases)
     return {"id": task_id}
 
@@ -164,23 +174,32 @@ def cache_put(root: Path, task_id: str, digest: str) -> dict:
     if not cache.DIGEST.fullmatch(digest):
         raise ValueError("工作站行情校驗碼不合法")
     with _locked(root, timeout=20):
-        if task_id not in _leases(root):
+        leases = _leases(root)
+        if task_id not in leases:
             raise RuntimeError("工作站資料傳輸缺少有效的任務紀錄")
         alias = cache.validate_alias(root, load_settings(root))
         source = root / "jobs" / task_id / f"{digest}.parquet"
         cache.publish(source, alias, digest)
+        # Controller activity keeps a long transfer from looking idle to the sweep.
+        leases[task_id] = {**leases[task_id], "touched_at": _now().isoformat()}
+        _write_json(root / LEASE_FILE, leases)
     return {"sha256": digest}
 
 
 def _matches_process(pid: int, created: str) -> bool:
+    return _process_state(pid, created) != "dead"
+
+
+def _process_state(pid: int, created: str) -> str:
+    """Return "live", "dead" or "unknown" for the worker identified by pid + creation time."""
     if os.name != "nt":
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
-            return False
+            return "dead"
         except PermissionError:
-            return True
-        return True
+            return "unknown"
+        return "live"
 
     from ctypes import wintypes
 
@@ -200,13 +219,14 @@ def _matches_process(pid: int, created: str) -> bool:
     close.restype = wintypes.BOOL
     handle = open_process(0x00101000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
-        return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: PID no longer exists.
+        # ERROR_INVALID_PARAMETER: PID no longer exists. Anything else (e.g. access denied) is unknown.
+        return "dead" if ctypes.get_last_error() == 87 else "unknown"
     try:
         creation, exit_time, kernel, user = [wintypes.FILETIME() for _ in range(4)]
         if not get_times(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)):
-            return True
+            return "unknown"
         filetime = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
-        return str(filetime) == created and wait(handle, 0) != 0
+        return "live" if str(filetime) == created and wait(handle, 0) != 0 else "dead"
     finally:
         close(handle)
 
@@ -224,6 +244,109 @@ def _active_pid(root: Path, job: Path) -> int | None:
     if _matches_process(marker["pid"], marker.get("creation_filetime", "")):
         return marker["pid"]
     return None
+
+
+def _parse_time(value) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _lease_verdict(root: Path, task_id: str, lease: dict, now: datetime) -> dict:
+    """Judge one lease as live / stale / unknown. Only "stale" may ever be removed.
+
+    Stale requires both: the lease and its work directory have been idle longer than
+    LEASE_GRACE_SECONDS, and no live worker matches the identity the remote cancel
+    path verifies (worker.pid.json: pid + creation time + manifest + executable).
+    """
+    def verdict(value, reason):
+        return {"id": task_id, "kind": lease.get("kind"), "started_at": lease.get("started_at"),
+                "verdict": value, "reason": reason}
+
+    work_dir = lease.get("work_dir", _work_dir(task_id))
+    if work_dir != _work_dir(task_id):
+        return verdict("unknown", "work_dir_mismatch")
+    started = _parse_time(lease.get("started_at"))
+    if started is None or ("touched_at" in lease and _parse_time(lease["touched_at"]) is None):
+        return verdict("unknown", "invalid_time")
+    last = max(started, _parse_time(lease.get("touched_at")) or started)
+    job = root / work_dir
+    marker_path = job / "worker.pid.json"
+    try:
+        if job.is_dir():
+            # Transfers land in the work directory; recent writes mean a controller is still active.
+            for path in (job, *job.iterdir()):
+                last = max(last, datetime.fromtimestamp(path.stat().st_mtime, timezone.utc))
+        marker = _read_json(marker_path, None)
+    except (OSError, ValueError):
+        return verdict("unknown", "unreadable_work_dir")
+    if marker is not None:
+        if (not isinstance(marker, dict) or type(marker.get("pid")) is not int
+                or not 0 < marker["pid"] <= 0xffffffff
+                or not isinstance(marker.get("executable"), str) or not isinstance(marker.get("manifest"), str)
+                or not isinstance(marker.get("creation_filetime"), str)
+                or not marker["creation_filetime"].isdigit() or int(marker["creation_filetime"]) <= 0):
+            return verdict("unknown", "invalid_worker_marker")
+        try:
+            same = (Path(marker["executable"]).resolve() == (root / "runtime" / "python.exe").resolve()
+                    and Path(marker["manifest"]).resolve() == (job / "manifest.json").resolve())
+        except (OSError, ValueError):
+            same = False
+        if not same:
+            return verdict("unknown", "worker_identity_mismatch")
+        state = _process_state(marker["pid"], marker["creation_filetime"])
+        if state == "live":
+            return verdict("live", "worker_running")
+        if state != "dead":
+            return verdict("unknown", "worker_unverifiable")
+    idle = (now - last).total_seconds()
+    if idle < LEASE_GRACE_SECONDS:
+        return verdict("live", "within_grace")
+    if marker is not None:
+        return verdict("stale", "worker_exited")
+    return verdict("stale", "no_worker" if job.is_dir() else "work_dir_missing")
+
+
+def _append_lease_log(root: Path, records: list[dict], now: datetime) -> None:
+    with (root / LEASE_LOG_FILE).open("a", encoding="utf-8") as stream:
+        for record in records:
+            stream.write(json.dumps({"time": now.isoformat(), "lease_id": record["id"], "kind": record["kind"],
+                                     "started_at": record["started_at"], "reason": record["reason"]},
+                                    ensure_ascii=False) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _sweep_leases(root: Path) -> dict:
+    """Remove stale leases (caller holds the workstation lock); log before removing."""
+    now = _now()
+    leases = _leases(root)
+    verdicts = [_lease_verdict(root, task_id, lease, now) for task_id, lease in leases.items()]
+    stale = [item for item in verdicts if item["verdict"] == "stale"]
+    if stale:
+        _append_lease_log(root, stale, now)
+        for item in stale:
+            del leases[item["id"]]
+        _write_json(root / LEASE_FILE, leases)
+    return {"leases": verdicts, "removed": [item["id"] for item in stale]}
+
+
+def _sweep_quietly(root: Path) -> None:
+    # Automatic sweeps never break status or settings; an unlogged removal never happens.
+    try:
+        _sweep_leases(root)
+    except OSError:
+        pass
+
+
+def sweep_leases(root: Path) -> dict:
+    with _locked(root, timeout=20):
+        settings = load_settings(root)
+        _recover_migration(root, settings)
+        result = _sweep_leases(root)
+    return {**result, "grace_seconds": LEASE_GRACE_SECONDS}
 
 
 def _active_tasks(root: Path) -> list[dict]:
@@ -316,6 +439,7 @@ def status(root: Path) -> dict:
     with _locked(root):
         settings = load_settings(root)
         _recover_migration(root, settings)
+        _sweep_quietly(root)
         return _status(root, settings)
 
 
@@ -329,6 +453,7 @@ def configure(root: Path, data_dir: str, cpu_percent: int, memory_mib: int,
         settings = load_settings(root)
         _recover_migration(root, settings)
         load_policy(root)
+        _sweep_quietly(root)
         if _active_tasks(root):
             raise RuntimeError("工作站仍有研究任務或資料傳輸紀錄，請等任務結束並確認清理後再儲存")
         updated = {**settings, "data_dir": str(destination), "cpu_percent": cpu_percent,
@@ -345,4 +470,5 @@ def set_accepting(root: Path, accepting: bool) -> dict:
         _recover_migration(root, settings)
         updated = {**settings, "accepting": accepting}
         _write_json(root / WORKSTATION_NAME, updated)
+        _sweep_quietly(root)
         return _status(root, updated)

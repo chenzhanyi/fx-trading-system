@@ -275,6 +275,32 @@ def load_hosts(settings: dict) -> dict[str, Host]:
     return result
 
 
+_ADMISSION_REASON_RE = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
+
+
+def _admission(value: Any) -> dict[str, Any] | None:
+    """Validate the worker's memory admission verdict; drop it when malformed."""
+    if not isinstance(value, dict) or type(value.get("ok")) is not bool:
+        return None
+    reason = value.get("reason")
+    if reason is not None and (not isinstance(reason, str) or not _ADMISSION_REASON_RE.fullmatch(reason)):
+        return None
+    if value["ok"] == (reason is not None):
+        return None
+    result: dict[str, Any] = {"ok": value["ok"], "reason": reason}
+    for key in ("physical_available_bytes", "commit_available_bytes"):
+        number = value.get(key)
+        if number is not None and (type(number) is not int or number < 0):
+            return None
+        result[key] = number
+    for key in ("required_physical_bytes", "required_commit_bytes"):
+        number = value.get(key)
+        if type(number) is not int or number < 0:
+            return None
+        result[key] = number
+    return result
+
+
 def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
     """Probe SSH and the worker protocol, returning only non-secret metadata."""
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60:
@@ -300,8 +326,14 @@ def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
         reply = json.loads(completed.stdout.strip().splitlines()[-1])
     except (json.JSONDecodeError, IndexError):
         return {"id": host.id, "status": "ssh_online", "error": "invalid_worker_reply"}
-    if not isinstance(reply, dict) or reply.get("ok") is not True or reply.get("protocol") != 1:
+    if not isinstance(reply, dict):
         return {"id": host.id, "status": "ssh_online", "error": "worker_not_ready"}
+    admission = _admission(reply.get("admission"))
+    if reply.get("ok") is not True or reply.get("protocol") != 1:
+        result = {"id": host.id, "status": "ssh_online", "error": "worker_not_ready"}
+        if admission is not None:
+            result["admission"] = admission
+        return result
     platform = reply.get("platform")
     remote_host = reply.get("host")
     if not isinstance(remote_host, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,253}", remote_host):
@@ -327,6 +359,8 @@ def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
                     and type(memory) is int and 256 * 1024**2 <= memory <= 65536 * 1024**2
                     and memory % 1024**2 == 0):
                 result["resource_limits"] = {"cpu_percent": rate // 100, "memory_mib": memory // 1024**2}
+    if admission is not None:
+        result["admission"] = admission
     client = reply.get("client")
     if isinstance(client, dict) and isinstance(client.get("accepting"), bool):
         result["client"] = {"accepting": client["accepting"]}

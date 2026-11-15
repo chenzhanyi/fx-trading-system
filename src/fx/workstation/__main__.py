@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import sys
 
-from . import begin_use, cache_put, configure, end_use, heartbeat, runtime_root, set_accepting, status
+from . import (begin_use, cache_put, configure, end_use, heartbeat, runtime_root, set_accepting, status,
+               sweep_leases)
 
 
 class Parser(argparse.ArgumentParser):
@@ -42,6 +43,8 @@ def _parse():
     end = commands.add_parser("end-use")
     end.add_argument("task_id")
     end.set_defaults(action=end_use, arguments=("task_id",))
+    # Lists every lease with a live/stale/unknown verdict and removes only stale ones.
+    commands.add_parser("sweep-leases").set_defaults(action=sweep_leases, arguments=())
     put = commands.add_parser("cache-put")
     put.add_argument("task_id")
     put.add_argument("digest")
