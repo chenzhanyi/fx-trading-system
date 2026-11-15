@@ -6,11 +6,73 @@
  "auto_freeze": true,
  "source_file": "yt_o9czls8lv4u_db52_i01.md",
  "created": "2026-11-15T13:46:48+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:46:48+00:00",
+   "finished": "2026-11-15T13:50:29+00:00",
+   "seconds": 221.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261115-134648",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 174006,
+      "cached_input_tokens": 137088,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7202,
+      "reasoning_output_tokens": 1352
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 221.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 174006,
+    "cached_input_tokens": 137088,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7202,
+    "reasoning_output_tokens": 1352
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 221.4,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 27 行（D2）：規則正文有含糊詞「左右」；請給出數字或參數名"
+  ],
+  "n_warnings": 4,
+  "warnings": [
+   "規則單第 94 行：補完記錄「D1、參數 history_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 95 行：補完記錄「D2、參數 swing_span」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 103 行：補完記錄「S2、參數 stop_buffer_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 105 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +89,9 @@
   "plan": "p20261115-133917-184769",
   "title": "顺势高胜率订单块(Order Block)三步过滤法则"
  },
- "updated": "2026-11-15T13:46:48+00:00"
+ "updated": "2026-11-15T13:50:29+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
