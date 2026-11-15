@@ -1,0 +1,31 @@
+{
+ "code": "yt_ztmregh_428_28a4_i01",
+ "title": "六步高胜率公允价值缺口(FVG)综合过滤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ztmregh_428_28a4_i01.md",
+ "created": "2026-11-15T13:55:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ZTMregh_428:I01",
+  "path": "收件/視頻md/ZTMregh_428_v2.7.md.docx",
+  "fingerprint": "9fcb30ebdc5237bbb8ceca3e60801d2b96636f61f7f8f2d1cddf428dd53fcd00",
+  "plan": "p20261115-133917-184769",
+  "title": "六步高胜率公允价值缺口(FVG)综合过滤策略"
+ },
+ "updated": "2026-11-15T13:55:20+00:00"
+}
