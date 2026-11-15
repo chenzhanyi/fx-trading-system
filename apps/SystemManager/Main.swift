@@ -146,6 +146,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
     private func createManagerWindow() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        // This window is retained by Manager and reopened from the status menu.
+        // Keep AppKit from releasing it when the user closes it.
+        window.isReleasedWhenClosed = false
         window.title = "外匯系統管理"; window.minSize = NSSize(width: 560, height: 500); window.center()
         let scroll = NSScrollView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.autoresizingMask = [.width, .height]
@@ -235,6 +238,30 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         snapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
                             dependencies: [Dependency(id: "remote-cancel-uncertain", name: "遠端取消確認", state: "uncertain", detail: "測試說明")])
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        showManagerWindow()
+        rebuildMenu(force: true)
+        // Exercise the same close/reopen lifecycle as the status menu action.
+        // Repeat to catch any accidental release after a subsequent close.
+        for _ in 0..<2 {
+            guard let window = managerWindow, window.isVisible else {
+                fatalError("management window was not visible before close")
+            }
+            guard !window.isReleasedWhenClosed else {
+                fatalError("management window is configured to release when closed")
+            }
+            window.performClose(nil)
+            guard managerWindow === window, !window.isVisible else {
+                fatalError("management window was released or remained visible after close")
+            }
+            guard let item = menu.item(withTitle: "管理視窗…"), let action = item.action,
+                  NSApp.sendAction(action, to: item.target, from: item) else {
+                fatalError("management window menu action could not be dispatched")
+            }
+            guard managerWindow === window, window.isVisible else {
+                fatalError("management window did not reopen")
+            }
+        }
+        print("management window close/reopen: 2 runs passed")
         snapshot = Snapshot(ok: true, message: "layout refresh fixture", overall: "ready", services: firstServices.map { Service(id: $0.id, name: $0.name, state: "ready", detail: "refresh detail", pid: $0.pid) }, busy: Busy(state: "running", action: "restart"), dependencies: [])
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
     }
