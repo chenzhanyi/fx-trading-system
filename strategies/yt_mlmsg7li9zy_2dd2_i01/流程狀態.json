@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mlmsg7li9zy_2dd2_i01.md",
  "created": "2026-11-15T13:44:08+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
- "last_step": "review",
+ "state": "impl_failed",
+ "state_note": "格式檢查有 4 個錯誤",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -189,18 +189,67 @@
    "num_turns": null,
    "ai_seconds": 428.7,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-15T19:18:41+00:00",
+   "finished": "2026-11-15T19:21:13+00:00",
+   "seconds": 152.0,
+   "outcome": "ok",
+   "message": "格式檢查有 4 個錯誤",
+   "log": "05-impl-20261115-191841",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 194507,
+      "cached_input_tokens": 157056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5283,
+      "reasoning_output_tokens": 1307
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 151.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 194507,
+    "cached_input_tokens": 157056,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5283,
+    "reasoning_output_tokens": 1307
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 151.5,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": true,
-  "errors": [],
-  "n_warnings": 5,
+  "ok": false,
+  "errors": [
+   "strategy.py 第 134 行：用了禁用的內置函數 getattr",
+   "strategy.py 第 135 行：用了禁用的內置函數 getattr",
+   "strategy.py 第 146 行：用了禁用的內置函數 getattr",
+   "strategy.py 第 147 行：用了禁用的內置函數 getattr"
+  ],
+  "n_warnings": 4,
   "warnings": [
    "規則單第 52 行（S2）：正文直接寫了數字「0.0001」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 90 行：補完記錄「D2、參數 range_bars、swing_wing」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
    "規則單第 95 行：補完記錄「S2、參數 stop_buffer_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "規則單第 97 行：補完記錄「P1、參數 position_fraction」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
-   "strategy.py 第 18 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
+   "規則單第 97 行：補完記錄「P1、參數 position_fraction」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -273,10 +322,10 @@
   "plan": "p20261115-133917-184769",
   "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略"
  },
- "updated": "2026-11-15T15:10:15+00:00",
+ "updated": "2026-11-15T19:21:13+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 2 個錯誤",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 134 行：用了禁用的內置函數 getattr\n- strategy.py 第 135 行：用了禁用的內置函數 getattr\n- strategy.py 第 146 行：用了禁用的內置函數 getattr\n- strategy.py 第 147 行：用了禁用的內置函數 getattr"
 }
