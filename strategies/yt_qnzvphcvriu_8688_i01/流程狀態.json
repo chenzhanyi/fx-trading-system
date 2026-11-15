@@ -6,11 +6,88 @@
  "auto_freeze": true,
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 2 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:50:30+00:00",
+   "finished": "2026-11-15T13:55:19+00:00",
+   "seconds": 289.0,
+   "outcome": "ok",
+   "message": "規則單有 2 個錯誤",
+   "log": "01-sheet-20261115-135030",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 126893,
+      "cached_input_tokens": 105728,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10371,
+      "reasoning_output_tokens": 1754
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 289.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 126893,
+    "cached_input_tokens": 105728,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10371,
+    "reasoning_output_tokens": 1754
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 289.6,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 12 行：類型只能寫「日內」「波段」或「未指定」，現在是「未指定（交易時段限制入場，持倉可跨日）」",
+   "規則單第 28 行（D1）：規則正文有含糊詞「左右」；請給出數字或參數名"
+  ],
+  "n_warnings": 18,
+  "warnings": [
+   "規則單第 50 行（F2）：F2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 51 行（F3）：F3 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 39 行（E1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E1）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 49 行（F1）：正文直接寫了數字「54」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（F2）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（F2）：正文直接寫了數字「47」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（F3）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（F3）：正文直接寫了數字「37」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 111 行：補完記錄「D1、參數 swing_left、swing_right、history_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 112 行：補完記錄「D2、參數 atr_period」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 114 行：補完記錄「D4、參數 impulse_atr、base_atr」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 120 行：補完記錄「F4、參數 london_start、london_end、newyork_start、newyork_end、friday_cutoff、daily_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 121 行：補完記錄「S2、參數 stop_atr」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 123 行：補完記錄「X3、參數 mone_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 124 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +104,9 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-11-15T13:50:30+00:00"
+ "updated": "2026-11-15T13:55:19+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
