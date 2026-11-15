@@ -7,8 +7,8 @@
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,51 @@
    "num_turns": null,
    "ai_seconds": 41.2,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-15T16:07:43+00:00",
+   "finished": "2026-11-15T16:09:35+00:00",
+   "seconds": 112.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "03-impl-20261115-160743",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 143462,
+      "cached_input_tokens": 113792,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3082,
+      "reasoning_output_tokens": 2322
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 111.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 143462,
+    "cached_input_tokens": 113792,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3082,
+    "reasoning_output_tokens": 2322
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 111.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -131,7 +176,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -146,9 +193,13 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-11-15T16:07:43+00:00",
+ "updated": "2026-11-15T16:09:35+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 2 個錯誤",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261115-160935.md",
+ "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
+ "impl_fill_used": true
 }
