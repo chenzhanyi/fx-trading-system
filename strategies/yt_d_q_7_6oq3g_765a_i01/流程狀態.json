@@ -6,11 +6,76 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:43:06+00:00",
+   "finished": "2026-11-15T13:48:40+00:00",
+   "seconds": 334.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。",
+   "log": "01-sheet-20261115-134306",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 240238,
+      "cached_input_tokens": 196096,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10223,
+      "reasoning_output_tokens": 2200
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 333.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 240238,
+    "cached_input_tokens": 196096,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10223,
+    "reasoning_output_tokens": 2200
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 333.8,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 33 行（D2）：規則正文有含糊詞「較高」「較低」「左右」；請給出數字或參數名",
+   "規則單第 61 行（F2）：規則正文有含糊詞「合理」；請給出數字或參數名"
+  ],
+  "n_warnings": 6,
+  "warnings": [
+   "規則單第 115 行：補完記錄「D1、參數 h4_history、daily_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 116 行：補完記錄「D2、參數 swing_span、major_span」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 123 行：補完記錄「F2、參數 cot_delta_cutoff」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 124 行：補完記錄「S2、參數 stop_buffer_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 126 行：補完記錄「P1、參數 normal_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 127 行：補完記錄「P2、參數 holiday_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +92,12 @@
   "plan": "p20261115-133917-184769",
   "title": "周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382）时同步衍生出日线过度延伸W形态（Daily Overextended W）反手做空回撤日线0.382、EUR COT加空10.7k/平多3.8k与4小时图多转空策略（附圣诞周降仓风控规则）"
  },
- "updated": "2026-11-15T13:43:06+00:00"
+ "updated": "2026-11-15T13:48:40+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。"
+ ]
 }
