@@ -98,7 +98,7 @@
         h("progress", { "aria-label": measured ? "目前階段完成數" : "篩選進行中",
           max: measured ? detail.total : null, value: measured ? detail.completed : null }),
         counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
-      job.message && job.state !== "running" ? h("div.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null,
+      job.message && job.state !== "running" ? h("div.small", null, FX.errorText(job.message, job.state === "error" ? "neg" : "muted")) : null,
       job.state === "queued" && job.id && onCancel ? h("div", null, h("button.btn.ghost", { type: "button",
         "aria-label": `取消 ${job.code} v${job.version} 的排隊`, onclick: (event) => onCancel(job, event.currentTarget) }, "取消")) : null);
   }
@@ -221,7 +221,7 @@
             max: measured ? job.bytes_total : null, value: measured ? job.bytes_completed : null }) : null,
           traffic ? h("span.small.muted", null, traffic) : null,
           measured ? h("span.small.muted", null, `核對 ${sizeText(job.bytes_completed)} / ${sizeText(job.bytes_total)}`) : null,
-          job.message ? h("span.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null);
+          job.message ? h("span.small", null, FX.errorText(job.message, job.state === "error" ? "neg" : "muted")) : null);
       }));
     }
 
@@ -401,9 +401,11 @@
       jobsKey = key;
       const scroll = jobsBox.querySelector(".screen-task-list")?.scrollTop || 0;
       const focused = jobsBox.contains(document.activeElement) && document.activeElement.dataset.screenTask;
+      const opened = new Set(Array.from(jobsBox.querySelectorAll("li.screen-task[data-job] details[open]"))
+        .map((d) => d.closest("li.screen-task").dataset.job));
       const active = jobs.filter(activeJob);
       const recent = jobs.filter((job) => !activeJob(job));
-      const row = (job) => h("li.screen-task", null,
+      const row = (job) => h("li.screen-task", { "data-job": job.id },
         h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id }, job.code),
           h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
         jobIndicator(job, workers, cancelQueued),
@@ -416,6 +418,9 @@
           h("ul.screen-task-rows", null, recent.map(row))) : null);
       FX.fill(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
         jobs.length ? list : h("p.small.muted.screen-task-empty", null, "目前沒有篩選任務。"));
+      for (const li of list.querySelectorAll("li.screen-task[data-job]")) {
+        if (opened.has(li.dataset.job)) li.querySelector("details")?.setAttribute("open", "");
+      }
       list.scrollTop = scroll;
       if (focused) Array.from(list.querySelectorAll("[data-screen-task]"))
         .find((link) => link.dataset.screenTask === focused)?.focus({ preventScroll: true });
@@ -662,7 +667,7 @@
       } else if (job.state === "done" && job.record_state === "stale") {
         panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
       } else if (job.state === "error") {
-        panel.appendChild(h("p.neg", { role: "alert" }, job.message || "上次篩選失敗；修正原因後可重試。"));
+        panel.appendChild(h("p.neg", { role: "alert" }, FX.errorText(job.message || "上次篩選失敗；修正原因後可重試。")));
       } else if (job.state === "interrupted") {
         panel.appendChild(jobIndicator(job, workers));
       } else if (job.state === "cancelled") {

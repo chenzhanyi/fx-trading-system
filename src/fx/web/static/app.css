@@ -140,6 +140,11 @@ input:disabled { color: var(--muted); }
 .error { background: var(--fault-bg); border: 1px solid color-mix(in srgb, var(--fault) 45%, transparent); color: var(--text); padding: 10px 12px; border-radius: var(--r-md); margin: 8px 0; white-space: pre-wrap; display: flex; gap: 10px; align-items: flex-start; }
 .error::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--fault); }
 .error .btn { margin-left: auto; height: 26px; }
+.err-text { display: inline-flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.err-text details { flex: 1 1 260px; min-width: 0; }
+.err-text summary { cursor: pointer; overflow-wrap: anywhere; }
+.err-text .err-copy { flex: none; height: 22px; padding: 0 8px; font-size: var(--fs-xs); }
+.err-text .err-full { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-all; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text-2); font: var(--fs-xs)/1.5 var(--font-mono); }
 div.ok { color: var(--ok); margin-top: 8px; }
 div.warn { background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); color: var(--text); padding: 8px 12px; border-radius: var(--r-md); margin: 8px 0 12px; }
 .loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: var(--sp-4) 0; }

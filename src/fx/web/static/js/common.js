@@ -64,9 +64,45 @@
     for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k);
     return el;
   };
+  /** 長錯誤（Python traceback 等）收成一行摘要＋「複製」，完整原文可展開；短文字原樣顯示。一律 textContent，不走 innerHTML。 */
+  FX.errorText = function (text, cls) {
+    const full = text === null || text === undefined ? "" : String(text);
+    const trace = /Traceback \(most recent call last\)|File "[^"]*", line \d+/.test(full);
+    if (!trace && full.length <= 160) return FX.h("span", { class: cls || null }, full);
+    const lines = full.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    let sum = lines.length ? lines[lines.length - 1] : full.trim();
+    if (trace && lines.length <= 1) {
+      let last = null;
+      const re = /[A-Za-z_][\w.]*(?:Error|Exception)\w*:\s/g;
+      for (let m; (m = re.exec(full));) last = m.index;
+      if (last !== null) sum = full.slice(last).trim();
+    }
+    if (sum.length > 120) sum = sum.slice(0, 120) + "…";
+    const copy = (t) => {
+      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+      return new Promise((ok, no) => {
+        const ta = FX.h("textarea", { readOnly: true, style: { position: "fixed", opacity: "0", top: "0", left: "0" } });
+        ta.value = t; document.body.appendChild(ta); ta.select();
+        let done = false;
+        try { done = document.execCommand("copy"); } catch (e) { done = false; }
+        ta.remove(); done ? ok() : no(new Error("copy failed"));
+      });
+    };
+    const btn = FX.h("button.btn.ghost.err-copy", { type: "button", "aria-label": "複製完整錯誤訊息" }, "複製");
+    let timer = null;
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      const flash = (label) => { btn.textContent = label; clearTimeout(timer); timer = setTimeout(() => { btn.textContent = "複製"; }, 1500); };
+      let p;
+      try { p = copy(full); } catch (e) { p = Promise.reject(e); }
+      p.then(() => flash("已複製"), () => flash("複製失敗"));
+    });
+    return FX.h("span.err-text", { class: cls ? "err-text " + cls : "err-text" },
+      FX.h("details", null, FX.h("summary", { title: "展開完整錯誤訊息" }, sum), FX.h("pre.err-full", null, full)), btn);
+  };
   /** 出錯：說明發生了什麼；給了 retry 就附一個「重試」按鈕。 */
   FX.errorBox = function (msg, retry) {
-    return FX.h("div.error", { role: "alert" }, FX.h("span", null, msg),
+    return FX.h("div.error", { role: "alert" }, FX.errorText(msg),
       retry ? FX.h("button.btn", { onclick: retry }, "重試") : null);
   };
   FX.loading = function (text) { return FX.h("div.loading", { role: "status" }, text || "讀取中…"); };
