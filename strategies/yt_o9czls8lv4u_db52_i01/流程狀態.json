@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_o9czls8lv4u_db52_i01.md",
  "created": "2026-11-15T13:46:48+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -296,6 +296,17 @@
    "outcome": null,
    "message": "校驗區間零成交，已跳過成交抽查",
    "log": "07-review-20261115-224137"
+  },
+  {
+   "n": 8,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-15T22:41:37+00:00",
+   "finished": "2026-11-15T22:41:37+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "08-freeze-20261115-224137"
   }
  ],
  "lint": {
@@ -383,7 +394,7 @@
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 9 個錯誤",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
