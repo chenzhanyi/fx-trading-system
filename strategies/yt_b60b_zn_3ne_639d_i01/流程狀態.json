@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_b60b_zn_3ne_639d_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -54,13 +54,56 @@
    "num_turns": null,
    "ai_seconds": 227.9,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T14:07:40+00:00",
+   "finished": "2026-11-15T14:08:24+00:00",
+   "seconds": 44.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261115-140740",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 110927,
+      "cached_input_tokens": 74368,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 891,
+      "reasoning_output_tokens": 36
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 43.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 110927,
+    "cached_input_tokens": 74368,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 891,
+    "reasoning_output_tokens": 36
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 43.5,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 11 行：判定週期「M1；結構與激活只使用已收盤 H4，M1 用於掛單管理及保本判定〔AI補完〕」不對，可選 M1、M5、M15、H1、H4、D1"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 5,
   "warnings": [
    "規則單第 29 行（D3）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -90,9 +133,9 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金（XAU/USD）4小时图纯机械化主摆动突破策略（MT5 EA全规则+5年逐Tick回测翻4倍）：\"前12根+后8根K线极值定义主摆动高/低点（12-Left / 8-Right Major Swing High/Low）+ 反向回撤至少0.65%激活挂单（Armed Threshold）+ 原摆动极值挂Buy/Sell Stop + 0.50%止损（或前日开盘价0.50%）+ 1:6风险回报比（+6R止盈）+ 浮盈达+1R自动推保本（Break-Even Trail at +1R）\""
  },
- "updated": "2026-11-15T13:43:05+00:00",
+ "updated": "2026-11-15T14:08:24+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤",
+ "running_step": "impl"
 }
