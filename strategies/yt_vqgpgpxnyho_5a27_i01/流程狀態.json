@@ -8,7 +8,7 @@
  "created": "2026-11-15T13:51:34+00:00",
  "state": "running",
  "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "review",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -144,6 +144,17 @@
    "num_turns": null,
    "ai_seconds": 306.5,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T16:42:07+00:00",
+   "finished": "2026-11-15T16:42:07+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "04-review-20261115-164207"
   }
  ],
  "lint": {
@@ -203,7 +214,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -221,6 +236,6 @@
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
