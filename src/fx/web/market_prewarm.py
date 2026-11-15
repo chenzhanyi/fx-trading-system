@@ -1,0 +1,194 @@
+"""Persistent, asynchronous prewarming of registered workstation M1 caches."""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import tempfile
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..data import config
+from ..shadow.hosts import load_hosts
+from . import market_cache, optimize_remote as transport
+from .api import ApiError
+
+_PHASES = ("tune", "validate")
+_ACTIVE = {"queued", "syncing"}
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _windows(settings):
+    return [market_cache.permitted_window(settings["segments"], phase, settings["backtest"]["warmup_days"])
+            for phase in _PHASES]
+
+
+def _objects(data_dir, symbols, windows, stop):
+    objects = {}
+    for symbol in symbols:
+        for window in windows:
+            for item in market_cache.market_objects(data_dir, symbol, *window, window, stop):
+                objects[item.sha256] = item
+    if not objects:
+        raise ValueError("本機沒有選定品種與分段的歷史資料")
+    return list(objects.values())
+
+
+def sync_host(host, objects, stop, *, progress=None):
+    remote = f"jobs/prewarm-{uuid.uuid4().hex[:16]}"
+    client = market_cache.begin_use(host, remote, "prewarm", stop)
+    try:
+        market_cache.prepare_workspace(host, remote, stop, client=client)
+        market_cache.stage_objects(host, remote, objects, stop, progress=progress, client=client)
+    finally:
+        transport._remove_workspace(host, remote)
+        if client:
+            market_cache.end_use(host, remote)
+
+
+class MarketPrewarm:
+    def __init__(self, data_dir: Path, *, state_dir: Path):
+        self.data_dir = Path(data_dir)
+        self.state_file = Path(state_dir) / "jobs.json"
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._threads = {}
+        self._jobs = []
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self._owner = self.state_file.with_suffix(".lock").open("a")
+        try:
+            fcntl.flock(self._owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if self.state_file.is_file():
+                raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+                if raw.get("schema") != 1 or not isinstance(raw.get("jobs"), list):
+                    raise ValueError("工作站歷史資料同步記錄格式不符")
+                self._jobs = raw["jobs"]
+                for job in self._jobs:
+                    if job["state"] in _ACTIVE:
+                        job.update(state="interrupted", message="平台重啟，同步已中斷，可重新提交", updated=_now())
+                self._save()
+        except BlockingIOError:
+            self._owner.close()
+            raise RuntimeError("工作站歷史資料同步已由另一個平台管理") from None
+        except BaseException:
+            self._owner.close()
+            raise
+
+    def _save(self):
+        parent = self.state_file.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"schema": 1, "jobs": self._jobs}, stream, ensure_ascii=False)
+            os.replace(tmp, self.state_file)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+
+    def _changed(self, job, **values):
+        with self._lock:
+            job.update(values, updated=_now())
+            self._save()
+
+    def listing(self):
+        with self._lock:
+            jobs = [dict(job) for job in reversed(self._jobs)]
+        symbols = []
+        value = {"symbols": symbols, "jobs": jobs}
+        try:
+            windows = _windows(config.settings())
+            for symbol in config.symbols():
+                files = {path for window in windows
+                         for _, path in market_cache.source_files(self.data_dir, symbol, *window)}
+                symbols.append({"symbol": symbol, "files": len(files), "bytes": sum(p.stat().st_size for p in files)})
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            value["config_error"] = f"無法讀取工作站歷史資料設定（{type(exc).__name__}）"
+        return value
+
+    def submit(self, body):
+        if not isinstance(body, dict) or set(body) != {"workers", "symbols"}:
+            raise ApiError(400, "請選擇工作站和歷史資料品種")
+        stations, symbols = body["workers"], body["symbols"]
+        for values, limit, label in ((stations, 8, "工作站"), (symbols, 16, "品種")):
+            if (not isinstance(values, list) or not 1 <= len(values) <= limit
+                    or any(not isinstance(item, str) for item in values) or len(set(values)) != len(values)):
+                raise ApiError(400, f"請選擇 1–{limit} 個不同的{label}")
+        try:
+            settings = config.settings()
+            hosts = load_hosts(settings)
+            windows = _windows(settings)
+            configured = config.symbols()
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            raise ApiError(503, f"無法讀取工作站歷史資料設定（{type(exc).__name__}）") from None
+        if any(worker not in hosts or not hosts[worker].enabled for worker in stations):
+            raise ApiError(400, "請選擇已啟用並登記的 Windows 工作站")
+        if any(symbol not in configured for symbol in symbols):
+            raise ApiError(400, "請選擇已設定的歷史資料品種")
+        with self._lock:
+            if self._stop.is_set():
+                raise ApiError(503, "平台正在停止")
+            if any(job["state"] in _ACTIVE and job["worker"] in stations for job in self._jobs):
+                raise ApiError(409, "選擇的工作站已有歷史資料同步任務")
+            now = _now()
+            jobs = [{"id": uuid.uuid4().hex[:12], "worker": worker, "symbols": list(symbols),
+                     "state": "queued", "files_total": 0, "files_completed": 0, "cache_hits": 0,
+                     "bytes_total": 0, "bytes_completed": 0, "bytes_uploaded": 0,
+                     "message": "等待建立行情清單", "created": now, "updated": now} for worker in stations]
+            previous = self._jobs
+            self._jobs = [job for job in previous[:-99] if job["state"] in _ACTIVE] + previous[-99:] + jobs
+            try:
+                self._save()
+            except OSError:
+                self._jobs = previous
+                raise ApiError(503, "歷史資料同步記錄無法寫入") from None
+            for job in jobs:
+                thread = threading.Thread(target=self._run, args=(hosts[job["worker"]], windows, job),
+                                          name=f"prewarm-{job['worker']}", daemon=True)
+                self._threads[job["id"]] = thread
+                try:
+                    thread.start()
+                except RuntimeError:
+                    self._threads.pop(job["id"], None)
+                    self._changed(job, state="error", message="無法啟動工作站歷史資料同步")
+            return {"jobs": [dict(job) for job in jobs]}
+
+    def _run(self, host, windows, job):
+        def count(item, hit):
+            self._changed(job, files_completed=job["files_completed"] + 1,
+                          bytes_completed=job["bytes_completed"] + item.size,
+                          bytes_uploaded=job["bytes_uploaded"] + (0 if hit else item.size),
+                          cache_hits=job["cache_hits"] + int(hit))
+
+        try:
+            self._changed(job, state="syncing", message="正在建立行情清單")
+            objects = _objects(self.data_dir, job["symbols"], windows, self._stop)
+            self._changed(job, files_total=len(objects), bytes_total=sum(item.size for item in objects),
+                          message="正在核對與同步工作站行情")
+            sync_host(host, objects, self._stop, progress=count)
+            self._changed(job, state="done", message="工作站歷史資料已同步")
+        except Exception as exc:
+            state = "interrupted" if self._stop.is_set() else "error"
+            message = "平台停止，同步已中斷，可重新提交" if self._stop.is_set() else (
+                transport._diagnostic_text(str(exc), 500))
+            self._changed(job, state=state, message=message)
+        finally:
+            with self._lock:
+                self._threads.pop(job["id"], None)
+                if self._stop.is_set() and not self._threads:
+                    self._owner.close()
+
+    def shutdown(self):
+        with self._lock:
+            self._stop.set()
+            threads = list(self._threads.values())
+            if not threads:
+                self._owner.close()
+        deadline = time.monotonic() + 5
+        for thread in threads:
+            thread.join(timeout=max(0, deadline - time.monotonic()))

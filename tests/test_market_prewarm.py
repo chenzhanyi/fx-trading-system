@@ -1,0 +1,217 @@
+"""Test historical data prewarm, phase safety, and atomically published cache objects."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from fx.data import config
+from fx.data.cache_files import link_verified
+from fx.shadow.hosts import Host
+from fx.web import market_cache, market_prewarm, optimize_remote
+from fx.web.api import ApiError
+
+from screen_util import EDGE, make_data
+
+
+def _host(tmp, name):
+    return Host(name, f"{name}.example", "worker", tmp / "id", tmp / "known")
+
+
+def _wait(manager, count=2):
+    until = time.monotonic() + 5
+    while time.monotonic() < until:
+        jobs = manager.listing()["jobs"][:count]
+        if len(jobs) == count and all(job["state"] not in {"queued", "syncing"} for job in jobs):
+            return jobs
+        time.sleep(0.01)
+    pytest.fail(f"Jobs did not finish: {manager.listing()['jobs']}")
+
+
+def test_canonical_phase_objects_match_prewarm_and_exclude_holdout(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_cache.config, "ROOT", tmp_path)
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
+    seg = {"tune": ["2020-12-29", "2020-12-31"], "validate": ["2020-12-31", "2021-01-04"],
+           "holdout": ["2021-01-04", None]}
+    stop = threading.Event()
+    windows = [market_cache.permitted_window(seg, phase, 1) for phase in ("tune", "validate")]
+    for window in windows:
+        warm, limit = window
+        narrow = warm + pd.Timedelta(hours=1), limit - pd.Timedelta(hours=1)
+        full = market_cache.market_objects(data, "EURUSD", warm, limit, window, stop)
+        objects = market_cache.market_objects(data, "EURUSD", *narrow, window, stop)
+        assert objects == full
+        for item in objects:
+            times = pd.read_parquet(item.path)["time"]
+            assert times.min() >= warm
+            assert times.max() + pd.Timedelta(minutes=1) <= limit
+    source = data / "m1" / "EURUSD" / "2021.parquet"
+    original = market_cache.market_objects(data, "EURUSD", *windows[1], windows[1], stop)
+    altered = pd.read_parquet(original[1].path)
+    altered["volume"] *= 3
+    altered.to_parquet(original[1].path, index=False)
+    rebuilt = market_cache.market_objects(data, "EURUSD", *windows[1], windows[1], stop)
+    assert rebuilt == original
+    frame = pd.read_parquet(source)
+    frame["volume"] *= 2
+    frame.to_parquet(source, index=False)
+    changed = market_cache.market_objects(data, "EURUSD", *windows[1], windows[1], stop)
+    assert changed[1].sha256 != original[1].sha256
+
+
+def test_prewarm_two_hosts_and_reuses_cache(tmp_path, monkeypatch):
+    hosts = {name: _host(tmp_path, name) for name in ("office", "mt4")}
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
+    segments = {"tune": ["2020-12-29", "2020-12-31"], "validate": ["2020-12-31", "2021-01-04"],
+                "holdout": ["2021-01-04", None]}
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "settings", lambda: {"backtest": {"warmup_days": 1}, "segments": segments})
+    monkeypatch.setattr(config, "symbols", lambda: {"EURUSD": {}})
+    monkeypatch.setattr(market_prewarm, "load_hosts", lambda _: hosts)
+    barrier = threading.Barrier(2)
+    remote_objects = {name: {} for name in hosts}
+    uploads = []
+    workspaces = {}
+
+    def ps(host, command, **options):
+        if "'begin-use'" in command:
+            return subprocess.CompletedProcess([], 0, "legacy-worker\n", "")
+        if "foreach ($digest" in command:
+            barrier.wait(timeout=3)
+            candidates = remote_objects[host.id]
+            return subprocess.CompletedProcess([], 0, "\n".join(candidates), "")
+        if "[IO.File]::Move" in command:
+            # Nothing is visible in the content-addressed cache before publication.
+            name, body = workspaces.pop(host.id)
+            assert hashlib.sha256(body).hexdigest() == name
+            remote_objects[host.id][name] = body
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    def upload(host, path, destination, *args, **kwargs):
+        assert "/jobs/prewarm-" in destination
+        name = Path(destination).stem
+        uploads.append((host.id, name))
+        workspaces[host.id] = name, path.read_bytes()
+
+    monkeypatch.setattr(optimize_remote, "_ps", ps)
+    monkeypatch.setattr(optimize_remote, "_upload", upload)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *_args, **_kwargs: None)
+    manager = market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
+    with pytest.raises(RuntimeError, match="另一個平台"):
+        market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
+    request = {"workers": list(hosts), "symbols": ["EURUSD"]}
+    assert manager.listing()["symbols"][0]["files"] == 2
+    assert len(manager.submit(request)["jobs"]) == 2
+    cold = _wait(manager)
+    assert all(job["state"] == "done" and job["files_completed"] == job["files_total"] == 3
+               and job["cache_hits"] == 0 and job["bytes_uploaded"] > 0 for job in cold), cold
+    assert len(uploads) == 6
+    manager.submit(request)
+    warm = _wait(manager)
+    assert all(job["state"] == "done" and job["cache_hits"] == job["files_total"] == 3
+               and job["bytes_uploaded"] == 0 for job in warm), warm
+    assert len(uploads) == 6
+    manager.shutdown()
+    recovered = market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
+    assert recovered.listing()["jobs"][:2] == warm
+    with pytest.raises(ApiError):
+        recovered.submit({"workers": ["../../tmp"], "symbols": ["EURUSD"]})
+    with pytest.raises(ApiError):
+        recovered.submit({"workers": ["office"], "symbols": ["../../tmp"]})
+    recovered.shutdown()
+
+
+def test_interrupted_job_visible_after_restart(tmp_path):
+    job = {"state": "syncing", "worker": "office"}
+    (tmp_path / "jobs.json").write_text(json.dumps({"schema": 1, "jobs": [job]}))
+    manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=tmp_path)
+    assert manager.listing()["jobs"][0]["state"] == "interrupted"
+    manager.shutdown()
+
+
+def test_worker_links_verified_data_and_refuses_corrupt_cache(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    body = b"m1 object"
+    digest = hashlib.sha256(body).hexdigest()
+    source = cache / f"{digest}.parquet"
+    source.write_bytes(body)
+    target = tmp_path / "job" / "linked.parquet"
+    link_verified(cache, target, digest)
+    assert target.stat().st_ino == source.stat().st_ino
+    target.unlink()
+    monkeypatch.setattr(os, "link", lambda *_: (_ for _ in ()).throw(OSError("links unavailable")))
+    link_verified(cache, target, digest)
+    assert target.read_bytes() == body
+    target.unlink()
+    source.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        link_verified(cache, target, digest)
+    assert not target.exists()
+
+
+def test_cache_checks_bound_windows_powershell_command_length(tmp_path, monkeypatch):
+    import base64
+    import re
+
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    objects = [market_cache.MarketObject("EURUSD", 2015, tmp_path, 0, f"{i:064x}", f"{i:064x}")
+               for i in range(45)]
+    groups = []
+
+    def ps(_, script, **options):
+        argv = base64.b64encode(script.encode("utf-16-le"))
+        assert len(argv) < 8000
+        hashes = re.findall(r"'([a-f0-9]{64})'", script)
+        groups.append(len(hashes))
+        return subprocess.CompletedProcess([], 0, "\n".join(hashes), "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", ps)
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **kw: pytest.fail("cached object uploaded"))
+    market_cache.stage_objects(_host(tmp_path, "office"), "jobs/test", objects, threading.Event())
+    assert groups == [20, 20, 5]
+
+
+def test_installed_client_publishes_under_job_lease(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    host = _host(tmp_path, "office")
+    stop = threading.Event()
+    digest = "f" * 64
+    obj = market_cache.MarketObject("EURUSD", 2020, tmp_path / "source.parquet", 5, digest, digest)
+    steps = []
+
+    def run(_, script, **options):
+        if "'begin-use'" in script:
+            assert "'prewarm-test' 'prewarm'" in script
+            steps.append("lease")
+        elif "New-Item" in script:
+            assert "'cache'" not in script
+            steps.append("workspace")
+        elif "Get-FileHash" in script:
+            return subprocess.CompletedProcess([], 0, "", "")
+        elif "'cache-put'" in script:
+            assert f"'prewarm-test' '{digest}'" in script
+            steps.append("cache-put")
+        elif "'end-use'" in script:
+            steps.append("end")
+        else:
+            pytest.fail(script)
+        return subprocess.CompletedProcess([], 0, '{"ok":true}', "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", run)
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *args, **kwargs: steps.append("upload"))
+    client = market_cache.begin_use(host, "jobs/prewarm-test", "prewarm", stop)
+    assert client
+    market_cache.prepare_workspace(host, "jobs/prewarm-test", stop, client=client)
+    market_cache.stage_objects(host, "jobs/prewarm-test", [obj], stop, client=client)
+    market_cache.end_use(host, "jobs/prewarm-test")
+    assert steps == ["lease", "workspace", "upload", "cache-put", "end"]

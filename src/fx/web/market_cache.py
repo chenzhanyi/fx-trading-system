@@ -1,0 +1,259 @@
+"""Shared content-addressed M1 cache for pinned Windows workstation transfers."""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import os
+import re
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import pandas as pd
+
+from ..backtest.segments import overlaps_holdout, segment_range
+from ..data import config, store
+
+_CHECK_CHUNK = 20
+
+
+@dataclass(frozen=True)
+class MarketObject:
+    symbol: str
+    year: int
+    path: Path
+    size: int
+    sha256: str
+    source_sha256: str
+
+    def manifest_item(self) -> dict:
+        return {"symbol": self.symbol, "year": self.year, "sha256": self.sha256,
+                "source_sha256": self.source_sha256}
+
+
+def _stop_if_requested(stop):
+    if stop.is_set():
+        raise RuntimeError("工作站資料同步已停止")
+
+
+def permitted_window(segments, phase, warmup_days, *, warm=None):
+    if type(warmup_days) is not int or warmup_days < 0:
+        raise ValueError("工作站歷史資料暖機天數不合法")
+    start, end = segment_range(segments, phase)
+    if end is None or not start < end:
+        raise ValueError(f"工作站歷史資料分段 {phase} 的區間不完整")
+    first = start - pd.Timedelta(days=warmup_days)
+    if warm is not None:
+        first = min(first, warm)
+    if overlaps_holdout(segments, first, end):
+        raise ValueError(f"工作站歷史資料分段 {phase} 或暖機觸及保留段")
+    return first, end
+
+
+def source_files(data_dir, symbol, warm, end):
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", symbol):
+        raise ValueError("歷史資料品種代號不合法")
+    directory = store.m1_dir(Path(data_dir), symbol)
+    last = end - pd.Timedelta(minutes=1)
+    return [(year, path) for year in range(warm.year, last.year + 1)
+            if (path := directory / f"{year}.parquet").is_file()]
+
+
+def _identity(path: Path) -> tuple:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@lru_cache(maxsize=256)
+def _digest(path: Path, identity: tuple) -> str:
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(block)
+    if _identity(path) != identity:
+        raise RuntimeError("建立工作站行情清單時，本機行情檔案已變更")
+    return checksum.hexdigest()
+
+
+def _clip(source, target, start, end, stop):
+    import pyarrow.dataset as ds
+    from pyarrow.parquet import ParquetWriter
+
+    data = ds.dataset(source, format="parquet")
+    step = pd.Timedelta(minutes=1)
+    bounds = (ds.field("time") >= start.to_pydatetime()) & (ds.field("time") <= (end - step).to_pydatetime())
+    with ParquetWriter(target, data.schema) as writer:
+        for batch in data.to_batches(filter=bounds, batch_size=65536):
+            _stop_if_requested(stop)
+            writer.write_batch(batch)
+
+
+@contextmanager
+def _exclusive(lock_path, stop):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as stream:
+        while True:
+            _stop_if_requested(stop)
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                stop.wait(0.2)
+        yield
+
+
+def _cached_slice(source, identity, source_sha, lower, upper, stop):
+    key = hashlib.sha256(f"m1-v1/{source_sha}/{lower.isoformat()}/{upper.isoformat()}".encode()).hexdigest()
+    directory = config.ROOT / ".cache" / "workstation-market" / "slices"
+    path = directory / f"{key}.parquet"
+    sidecar = path.with_suffix(".sha256")
+    with _exclusive(path.with_suffix(".lock"), stop):
+        if path.is_file() and sidecar.is_file():
+            chosen = _identity(path)
+            digest = _digest(path, chosen)
+            if sidecar.read_text(encoding="ascii", errors="replace").strip() == digest:
+                return path, chosen[2], digest
+        fd, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
+        os.close(fd)
+        staged = Path(name)
+        staged_sidecar = staged.with_suffix(".sha256")
+        try:
+            _clip(source, staged, lower, upper, stop)
+            if _identity(source) != identity:
+                raise RuntimeError("切分工作站行情時，本機行情檔案已變更")
+            chosen = _identity(staged)
+            digest = _digest(staged, chosen)
+            staged_sidecar.write_text(digest, encoding="ascii")
+            staged.replace(path)
+            staged_sidecar.replace(sidecar)
+            return path, chosen[2], digest
+        finally:
+            staged.unlink(missing_ok=True)
+            staged_sidecar.unlink(missing_ok=True)
+
+
+def market_objects(data_dir, symbol, warm, end, permitted, stop) -> list[MarketObject]:
+    """Choose the same yearly objects for prewarm and narrower assigned jobs."""
+    first, limit = permitted
+    if warm < first or end > limit:
+        raise ValueError("工作站歷史資料區間超出允許範圍")
+    objects = []
+    for year, source in source_files(data_dir, symbol, warm, end):
+        _stop_if_requested(stop)
+        identity = _identity(source)
+        source_sha = _digest(source, identity)
+        year_start = pd.Timestamp(year=year, month=1, day=1, tz="UTC")
+        next_year = year_start + pd.offsets.YearBegin()
+        lower, upper = max(first, year_start), min(limit, next_year)
+        path, size, digest = source, identity[2], source_sha
+        if lower > year_start or upper < next_year:
+            path, size, digest = _cached_slice(source, identity, source_sha, lower, upper, stop)
+        if _identity(source) != identity:
+            raise RuntimeError("建立工作站行情清單時，本機行情檔案已變更")
+        objects.append(MarketObject(symbol, year, path, size, digest, source_sha))
+    return objects
+
+
+def _transfer_lock(host, stop):
+    """Serialize cache publication with jobs started in other CLI processes."""
+    root = config.ROOT / ".cache" / "workstation-market" / "locks"
+    identity = f"{host.destination}/{host.port}/{host.remote_home}/{host.remote_root}"
+    key = hashlib.sha256(identity.casefold().encode()).hexdigest()
+    return _exclusive(root / f"{key}.lock", stop)
+
+
+def _client_command(host, action, remote, *args, stop=None, timeout=30):
+    from . import optimize_remote as transport
+
+    job = remote.removeprefix("jobs/")
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", job) or remote != f"jobs/{job}":
+        raise ValueError("工作站任務目錄格式不合法")
+    if any(not re.fullmatch(r"[A-Za-z0-9-]{1,64}", part) for part in (action, *args)):
+        raise ValueError("工作站快取指令參數格式不合法")
+    command = " ".join(f"'{arg}'" for arg in (action, job, *args))
+    script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; "
+              "if (!(Test-Path -LiteralPath (Join-Path $root 'FxWorker.exe'))) { "
+              "Write-Output 'legacy-worker'; exit 0 }; "
+              "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); "
+              "$py=Join-Path $root 'runtime\\python.exe'; "
+              f"& $py -m fx.workstation --root $root {command}; exit $LASTEXITCODE")
+    result = transport._ps(host, script, check=False, timeout=timeout, cancel_event=stop)
+    if result.returncode == 0 and result.stdout.strip() == "legacy-worker":
+        return False
+    payload = transport._parsed_payload(result.stdout)
+    if result.returncode or not payload or payload.get("ok") is not True:
+        detail = transport._diagnostic_text((payload or {}).get("error", "未收到工作站確認"), 250)
+        raise RuntimeError(f"工作站 {host.id} 無法處理資料快取（{job}）：{detail}")
+    return True
+
+
+def begin_use(host, remote, kind, stop):
+    return _client_command(host, "begin-use", remote, kind, stop=stop)
+
+
+def end_use(host, remote):
+    _client_command(host, "end-use", remote)
+
+
+def prepare_workspace(host, remote, stop, *, client):
+    from . import optimize_remote as transport
+
+    script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; "
+              f"$p=Join-Path $root '{remote.replace('/', chr(92))}'; "
+              "New-Item -ItemType Directory -Force -Path $p | Out-Null; ")
+    if not client:
+        script += ("$c=Join-Path $root 'cache'; if (!(Test-Path -LiteralPath $c -PathType Container)) { "
+                   "New-Item -ItemType Directory -Force -Path $c | Out-Null }")
+    transport._ps(host, script, timeout=30, cancel_event=stop)
+
+
+def _existing(host, objects, stop) -> set[str]:
+    from . import optimize_remote as transport
+
+    names = ",".join(f"'{item.sha256}'" for item in objects)
+    script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; "
+              f"foreach ($digest in @({names})) {{ "
+              "$p=Join-Path $root ('cache\\'+$digest+'.parquet'); "
+              "if ((Test-Path -LiteralPath $p -PathType Leaf) -and "
+              "((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ieq $digest)) { "
+              "Write-Output $digest } }")
+    response = transport._ps(host, script, timeout=120, cancel_event=stop)
+    return {line.strip() for line in response.stdout.splitlines() if re.fullmatch("[a-f0-9]{64}", line.strip())}
+
+
+def stage_objects(host, remote, objects, stop, *, progress=None, client=False):
+    """Check hashes in bounded groups and atomically publish missing objects."""
+    from . import optimize_remote as transport
+
+    unique = list({item.sha256: item for item in objects}.values())
+    if not unique:
+        return
+    with _transfer_lock(host, stop):
+        existing = set()
+        # Windows OpenSSH launches PowerShell through cmd.exe. Its command
+        # length limit also applies to the UTF-16/base64 encoded command.
+        for offset in range(0, len(unique), _CHECK_CHUNK):
+            existing.update(_existing(host, unique[offset:offset + _CHECK_CHUNK], stop))
+        worker_root = host.powershell_worker_root
+        for item in unique:
+            _stop_if_requested(stop)
+            digest = item.sha256
+            hit = digest in existing
+            if not hit:
+                upload = f"{remote}/{digest}.parquet"
+                transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop)
+                if client:
+                    if not _client_command(host, "cache-put", remote, digest, stop=stop, timeout=600):
+                        raise RuntimeError("工作站客戶端在資料同步期間已移除")
+                else:
+                    operation = (f"$ErrorActionPreference='Stop'; $root={worker_root}; "
+                                 f"$s=Join-Path $root '{upload.replace('/', chr(92))}'; "
+                                 f"$p=Join-Path $root 'cache\\{digest}.parquet'; "
+                                 f"if ((Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash -ine '{digest}') {{ exit 4 }}; "
+                                 "if (Test-Path -LiteralPath $p) { [IO.File]::Replace($s,$p,$null) } "
+                                 "else { [IO.File]::Move($s,$p) }")
+                    transport._ps(host, operation, timeout=60, cancel_event=stop)
+            if progress is not None:
+                progress(item, hit)
