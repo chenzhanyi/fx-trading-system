@@ -20,7 +20,7 @@ import pandas as pd
 import yaml
 
 from ..data import config
-from ..shadow.hosts import Host, load_hosts
+from ..shadow.hosts import Host, load_hosts, run_multiplexed
 from ..stratgen.freeze import FREEZE_NAME
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
@@ -290,7 +290,8 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             market_cache.prepare_workspace(host, remote, cancel_event, client=client)
             market_cache.stage_objects(host, remote, files, cancel_event, client=client)
             for path in (bundle, manifest, bootstrap):
-                transport._upload(host, path, f"{remote_relative}/{path.name}", 300, cancel_event=cancel_event)
+                transport._upload(host, path, f"{remote_relative}/{path.name}", 300, cancel_event=cancel_event,
+                                  mux=True)
             start = (f"$ErrorActionPreference='Stop'; $wr={host.powershell_worker_root}; "
                      f"$p=Join-Path $wr '{workspace}'; $py=Join-Path $wr 'runtime\\python.exe'; "
                      "if (!(Test-Path -LiteralPath $py)) { throw 'Screen worker runtime is missing' }; "
@@ -298,6 +299,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                      f"--screen-manifest-sha256 '{manifest_sha}'; exit $LASTEXITCODE")
             laps.lap("remote_upload")
             proof["launched"] = True
+            # The long computation keeps its own, unmultiplexed connection.
             response = transport._ps(host, start, timeout=3600, check=False, cancel_event=cancel_event,
                                      on_cancel=stop_compute)
             remote_call = laps.lap("remote_launch")
@@ -321,10 +323,12 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 raise ValueError("Windows 工作站篩選未回傳結果指紋")
             output = tmp / "result.json"
             laps.lap("remote_verify")
-            download = host.download_command(f"{remote_relative}/result.json", output)
             try:
-                received = transport._communicate_cancelable(download, timeout=120, cancel_event=cancel_event,
-                                                               label="遠端篩選結果下載")
+                received = run_multiplexed(
+                    host, lambda m: host.download_command(f"{remote_relative}/result.json", output, mux=m),
+                    lambda argv: transport._communicate_cancelable(argv, timeout=120, cancel_event=cancel_event,
+                                                                   label="遠端篩選結果下載"),
+                    retry_codes=None)
             except (OSError, subprocess.SubprocessError) as exc:
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（{type(exc).__name__}）") from None
             if received.returncode:

@@ -64,11 +64,11 @@ class Workstations:
         return rows
 
     @staticmethod
-    def _probe(host):
+    def _probe(host, mux=False):
         if not host.enabled:
             return {"id": host.id, "host": host.host, "enabled": False, "state": "disabled"}
         try:
-            result = probe(host)
+            result = probe(host, mux=mux)
             state = result["status"]
             if state == "worker_ready":
                 state = "ready" if (result.get("platform") == "Windows" and
@@ -89,7 +89,7 @@ class Workstations:
     def dispatch_inventory(self, hosts):
         """Check live admission without holding either scheduler's lock."""
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return list(pool.map(self._probe, hosts.values()))
+            return list(pool.map(lambda host: self._probe(host, mux=True), hosts.values()))
 
     def _check(self, host):
         row = self._probe(host)

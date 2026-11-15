@@ -8,13 +8,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
+import time
 from typing import Any
 
 _ID_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\Z")
@@ -82,6 +85,43 @@ def _remote_home(value: Any) -> str | None:
     return normalized.rstrip("/")
 
 
+# Connection reuse (OpenSSH ControlMaster) is opt-in per host and per call.
+# The control sockets live in a private per-user directory under the home
+# directory: macOS temp paths are too long for a Unix domain socket.
+MULTIPLEX_PERSIST_MAX_S = 120
+_MUX_DIR_NAME = ".fxcm"
+_MUX_SOCKET_MAX_LEN = 100  # sun_path is 104 bytes on macOS, 108 on Linux
+_MUX_DIR_RE = re.compile(r"[A-Za-z0-9_./-]+\Z")
+
+
+def _mux_dir() -> Path | None:
+    """Return the private control-socket directory, or None when unusable.
+
+    Never raises: an unusable directory simply disables multiplexing, which
+    yields exactly the argv used without it.
+    """
+    try:
+        directory = Path.home() / _MUX_DIR_NAME
+        text = str(directory)
+        # ssh expands %-tokens and splits on whitespace in -o values.
+        if not _MUX_DIR_RE.fullmatch(text) or len(text) + 1 + 20 > _MUX_SOCKET_MAX_LEN:
+            return None
+        try:
+            directory.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            return None
+        if info.st_mode & 0o077:
+            os.chmod(directory, 0o700)
+            if directory.lstat().st_mode & 0o077:
+                return None
+        return directory
+    except (OSError, RuntimeError):
+        return None
+
+
 def _upload_path(value: str | Path) -> str:
     if not isinstance(value, (str, Path)):
         raise ValueError("local_file 須為本機檔案路徑")
@@ -106,6 +146,7 @@ class Host:
     port: int = 22
     remote_home: str | None = None
     connect_timeout_s: int = 3
+    multiplex_persist_s: int = 0
 
     @property
     def destination(self) -> str:
@@ -135,7 +176,60 @@ class Host:
         relative = _remote_path(relative, "worker path", allow_absolute=False).replace("\\", "/")
         return self.home_path(f"{self.remote_root}/{relative}")
 
-    def _base_command(self, *, batch: bool) -> list[str]:
+    def control_path(self) -> Path | None:
+        """Control socket for this exact host configuration, or None when off/unusable."""
+        if not self.multiplex_persist_s:
+            return None
+        directory = _mux_dir()
+        if directory is None:
+            return None
+        # Every option that shapes the master's authentication is part of the
+        # key, so a master is never shared by two differently pinned entries.
+        identity = "\0".join((self.id, self.user, self.host, str(self.port),
+                               str(self.identity_file), str(self.known_hosts_file)))
+        return directory / hashlib.sha256(identity.encode()).hexdigest()[:20]
+
+    def _mux_options(self, mux: bool) -> list[str]:
+        if not mux:
+            return []
+        path = self.control_path()
+        if path is None:
+            return []
+        return ["-o", "ControlMaster=auto", "-o", f"ControlPath={path}",
+                "-o", f"ControlPersist={self.multiplex_persist_s}"]
+
+    def multiplexing(self) -> bool:
+        """True when a ``mux=True`` request would actually reuse connections."""
+        return bool(self._mux_options(True))
+
+    def reset_master(self) -> None:
+        """Forget a possibly broken control socket; the next call connects afresh.
+
+        Sessions still running on the old master keep running; it exits after
+        its ControlPersist idle time.
+        """
+        path = self.control_path()
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    def close_master(self, *, timeout: float = 5.0) -> bool:
+        """Ask an existing master to exit (``ssh -O exit``); never opens a connection."""
+        path = self.control_path()
+        if path is None or not path.exists():
+            return False
+        ssh = shutil.which("ssh") or "ssh"
+        try:
+            completed = subprocess.run(
+                [ssh, "-o", f"ControlPath={path}", "-p", str(self.port), "-O", "exit", self.destination],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return completed.returncode == 0
+
+    def _base_command(self, *, batch: bool, mux: bool = False) -> list[str]:
         ssh = shutil.which("ssh") or "ssh"
         return [
             ssh,
@@ -155,16 +249,21 @@ class Host:
             "-o", "ConnectionAttempts=1",
             "-i", str(self.identity_file),
             *( ["-o", "BatchMode=yes"] if batch else [] ),
+            *self._mux_options(mux),
             self.destination,
         ]
 
-    def command(self, *remote: str, batch: bool = True) -> list[str]:
-        """Build an SSH argv for a conservative remote command and arguments."""
+    def command(self, *remote: str, batch: bool = True, mux: bool = False) -> list[str]:
+        """Build an SSH argv for a conservative remote command and arguments.
+
+        ``mux=True`` reuses a shared connection when the host enables it; use
+        it only for short control calls, never for long computations.
+        """
         if not remote:
             raise ValueError("SSH 遠端命令不可為空")
-        return [*self._base_command(batch=batch), " ".join(_remote_arg(part) for part in remote)]
+        return [*self._base_command(batch=batch, mux=mux), " ".join(_remote_arg(part) for part in remote)]
 
-    def upload_command(self, local_file: str | Path, remote_relative_file: str) -> list[str]:
+    def upload_command(self, local_file: str | Path, remote_relative_file: str, *, mux: bool = False) -> list[str]:
         """Build a pinned SCP upload into a path relative to the remote home."""
         remote = _remote_path(remote_relative_file, "remote_relative_file", allow_absolute=False).replace("\\", "/")
         if ":" in remote:
@@ -186,12 +285,14 @@ class Host:
             "-o", "ServerAliveInterval=5",
             "-o", "ConnectionAttempts=1",
             "-o", "BatchMode=yes",
+            *self._mux_options(mux),
             "-i", str(self.identity_file),
             _upload_path(local_file),
             f"{self.destination}:{remote}",
         ]
 
-    def download_command(self, remote_relative_file: str, local_file: str | Path) -> list[str]:
+    def download_command(self, remote_relative_file: str, local_file: str | Path, *,
+                         mux: bool = False) -> list[str]:
         """Build a pinned SCP download from a path relative to the remote home."""
         remote = _remote_path(remote_relative_file, "remote_relative_file", allow_absolute=False).replace("\\", "/")
         if ":" in remote:
@@ -213,12 +314,13 @@ class Host:
             "-o", "ServerAliveInterval=5",
             "-o", "ConnectionAttempts=1",
             "-o", "BatchMode=yes",
+            *self._mux_options(mux),
             "-i", str(self.identity_file),
             f"{self.destination}:{remote}",
             _upload_path(local_file),
         ]
 
-    def worker_command(self) -> list[str]:
+    def worker_command(self, *, mux: bool = False) -> list[str]:
         """Build the SSH argv that starts the worker from its private directory."""
         root = _remote_arg(self.remote_root)
         if self.remote_home:
@@ -227,7 +329,33 @@ class Host:
         # OpenSSH for Windows uses cmd.exe as its default remote shell. Keep the
         # only shell operators here, with all configurable tokens validated.
         remote = f"cd /d {root} && {python} -u -m fx.shadow.worker"
-        return [*self._base_command(batch=True), remote]
+        return [*self._base_command(batch=True, mux=mux), remote]
+
+
+def run_multiplexed(host: Host, build, run, *, retry_codes=(255,)):
+    """Run ``build(mux)`` through ``run``, retrying once without reuse on transport failure.
+
+    ``build(True)`` may equal ``build(False)`` (host setting off): then it runs
+    once, exactly as before. Otherwise a multiplexed attempt that exits with a
+    code in ``retry_codes`` (``None`` = any non-zero, for scp, which reports a
+    lost connection as 1) drops the control socket and runs once more without
+    multiplexing. Exceptions (timeouts, cancellation) are never retried.
+    """
+    argv = build(True)
+    if argv == build(False):
+        return run(argv)
+    result = run(argv)
+    code = result.returncode
+    if not code or (retry_codes is not None and code not in retry_codes):
+        return result
+    host.reset_master()
+    return run(build(False))
+
+
+def close_masters(hosts) -> int:
+    """Close every live control master for the given hosts; returns how many closed."""
+    values = hosts.values() if isinstance(hosts, dict) else hosts
+    return sum(1 for host in values if host.close_master())
 
 
 def load_hosts(settings: dict) -> dict[str, Host]:
@@ -266,12 +394,16 @@ def load_hosts(settings: dict) -> dict[str, Host]:
             port = entry.get("port", 22)
             if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
                 raise ValueError("port 須為 1–65535 的整數")
+            multiplex = entry.get("multiplex_persist_s", 0)
+            if (isinstance(multiplex, bool) or not isinstance(multiplex, int)
+                    or not 0 <= multiplex <= MULTIPLEX_PERSIST_MAX_S):
+                raise ValueError(f"multiplex_persist_s 須為 0–{MULTIPLEX_PERSIST_MAX_S} 的整數")
         except KeyError as exc:
             raise ValueError(f"shadow.workers.{host_id} 缺少必要欄位 {exc.args[0]}") from None
         except (TypeError, ValueError) as exc:
             raise ValueError(f"shadow.workers.{host_id}: {exc}") from None
         result[host_id] = Host(host_id, hostname, user, identity, known_hosts, py, root, enabled, port,
-                               remote_home, connect_timeout_s)
+                               remote_home, connect_timeout_s, multiplex)
     return result
 
 
@@ -301,18 +433,33 @@ def _admission(value: Any) -> dict[str, Any] | None:
     return result
 
 
-def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
-    """Probe SSH and the worker protocol, returning only non-secret metadata."""
+def probe(host: Host, *, timeout: float = 5.0, mux: bool = False) -> dict[str, Any]:
+    """Probe SSH and the worker protocol, returning only non-secret metadata.
+
+    ``mux=True`` (dispatch readiness checks) reuses a shared connection when
+    the host enables it, retrying once without it on an SSH failure.
+    """
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60:
         raise ValueError("probe timeout 須介於 0 與 60 秒")
     if not host.enabled:
         return {"id": host.id, "status": "disabled"}
     payload = json.dumps({"op": "ping", "controller": True}, separators=(",", ":")) + "\n"
     try:
-        completed = subprocess.run(
-            host.worker_command(), input=payload, text=True, capture_output=True,
-            timeout=timeout, check=False,
-        )
+        if mux:
+            deadline = time.monotonic() + timeout
+
+            def _run(argv):
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                return subprocess.run(argv, input=payload, text=True, capture_output=True,
+                                      timeout=left, check=False)
+            completed = run_multiplexed(host, lambda m: host.worker_command(mux=m), _run)
+        else:
+            completed = subprocess.run(
+                host.worker_command(), input=payload, text=True, capture_output=True,
+                timeout=timeout, check=False,
+            )
     except subprocess.TimeoutExpired:
         return {"id": host.id, "status": "offline", "error": "timeout"}
     except OSError as exc:

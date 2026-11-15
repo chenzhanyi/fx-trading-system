@@ -121,7 +121,7 @@ def test_queue_resumes_on_assigned_worker_without_local_fallback(tmp_path, monke
     host = SimpleNamespace(enabled=True)
     online = False
     monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": host})
-    monkeypatch.setattr(optimize_manager, "probe", lambda _: {"status": "worker_ready" if online else "offline"})
+    monkeypatch.setattr(optimize_manager, "probe", lambda _, **_k: {"status": "worker_ready" if online else "offline"})
     calls = []
     disconnected = False
 
@@ -381,7 +381,7 @@ def test_memory_error_pauses_batch_and_retry_preserves_other_cases(tmp_path, mon
     queue._write(batch)
     host = object()
     monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": host})
-    monkeypatch.setattr(optimize_manager, "probe", lambda _: {"status": "worker_ready"})
+    monkeypatch.setattr(optimize_manager, "probe", lambda _, **_k: {"status": "worker_ready"})
     monkeypatch.setattr(optimize_manager, "freeze_status", lambda _: {"status": "frozen"})
     dispatched = []
 

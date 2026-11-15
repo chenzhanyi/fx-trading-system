@@ -764,6 +764,20 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     return server
 
 
+def _close_ssh_masters() -> None:
+    """Close shared SSH connections kept for short remote calls (best effort).
+
+    Masters left behind by a crash simply expire after ``multiplex_persist_s``.
+    """
+    try:
+        from ..data.config import settings
+        from ..shadow.hosts import close_masters, load_hosts
+
+        close_masters(load_hosts(settings()))
+    except Exception:  # noqa: BLE001 - shutdown must never fail on this
+        pass
+
+
 def serve(port: int = DEFAULT_PORT) -> None:
     from ..data.config import ROOT
 
@@ -790,4 +804,7 @@ def serve(port: int = DEFAULT_PORT) -> None:
                     # 留時間給 CLI 的取消監控停止子程序並寫入中斷狀態。
                     srv.gen.shutdown(timeout=8)
             finally:
-                backtests.join()
+                try:
+                    backtests.join()
+                finally:
+                    _close_ssh_masters()

@@ -143,6 +143,9 @@ shadow:
       remote_root: .fx-shadow-worker
       python: 'runtime\python.exe'
       connect_timeout_s: 10
+      # 研究路徑的短控制呼叫與傳檔共用 SSH 連線（每次新連線約 3.5 秒）；閒置 30 秒自動關閉。
+      # 長時間的遠端計算與影子 worker 不共用。0 = 關閉；範圍 0–120 秒。
+      multiplex_persist_s: 30
     windows-mt4:
       host: 192.168.1.75
       user: mt4ssh

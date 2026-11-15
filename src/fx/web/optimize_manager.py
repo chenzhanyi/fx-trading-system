@@ -313,7 +313,7 @@ class Optimizer:
         try:
             host = load_hosts(settings()).get(worker) if worker else None
             if worker:
-                readiness = probe(host) if host is not None else {}
+                readiness = probe(host, mux=True) if host is not None else {}
                 waiting = None
                 if readiness.get("status") != "worker_ready":
                     waiting = WAITING_FOR_WORKER
@@ -386,7 +386,7 @@ class Optimizer:
                         with self.lock:
                             self._write(batch)
                         return
-                    if host and probe(host)["status"] != "worker_ready":
+                    if host and probe(host, mux=True)["status"] != "worker_ready":
                         self._wait_for_worker(batch)
                         return
                     case.update(status="failed", message=str(exc)[-500:])

@@ -179,7 +179,7 @@ def _client_command(host, action, remote, *args, stop=None, timeout=30):
               "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); "
               "$py=Join-Path $root 'runtime\\python.exe'; "
               f"& $py -m fx.workstation --root $root {command}; exit $LASTEXITCODE")
-    result = transport._ps(host, script, check=False, timeout=timeout, cancel_event=stop)
+    result = transport._ps(host, script, check=False, timeout=timeout, cancel_event=stop, mux=True)
     if result.returncode == 0 and result.stdout.strip() == "legacy-worker":
         return False
     payload = transport._parsed_payload(result.stdout)
@@ -206,7 +206,7 @@ def prepare_workspace(host, remote, stop, *, client):
     if not client:
         script += ("$c=Join-Path $root 'cache'; if (!(Test-Path -LiteralPath $c -PathType Container)) { "
                    "New-Item -ItemType Directory -Force -Path $c | Out-Null }")
-    transport._ps(host, script, timeout=30, cancel_event=stop)
+    transport._ps(host, script, timeout=30, cancel_event=stop, mux=True)
 
 
 def _existing(host, objects, stop) -> set[str]:
@@ -219,7 +219,7 @@ def _existing(host, objects, stop) -> set[str]:
               "if ((Test-Path -LiteralPath $p -PathType Leaf) -and "
               "((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ieq $digest)) { "
               "Write-Output $digest } }")
-    response = transport._ps(host, script, timeout=120, cancel_event=stop)
+    response = transport._ps(host, script, timeout=120, cancel_event=stop, mux=True)
     return {line.strip() for line in response.stdout.splitlines() if re.fullmatch("[a-f0-9]{64}", line.strip())}
 
 
@@ -243,7 +243,7 @@ def stage_objects(host, remote, objects, stop, *, progress=None, client=False):
             hit = digest in existing
             if not hit:
                 upload = f"{remote}/{digest}.parquet"
-                transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop)
+                transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop, mux=True)
                 if client:
                     if not _client_command(host, "cache-put", remote, digest, stop=stop, timeout=600):
                         raise RuntimeError("工作站客戶端在資料同步期間已移除")
@@ -254,6 +254,6 @@ def stage_objects(host, remote, objects, stop, *, progress=None, client=False):
                                  f"if ((Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash -ine '{digest}') {{ exit 4 }}; "
                                  "if (Test-Path -LiteralPath $p) { [IO.File]::Replace($s,$p,$null) } "
                                  "else { [IO.File]::Move($s,$p) }")
-                    transport._ps(host, operation, timeout=60, cancel_event=stop)
+                    transport._ps(host, operation, timeout=60, cancel_event=stop, mux=True)
             if progress is not None:
                 progress(item, hit)

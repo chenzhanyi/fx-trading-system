@@ -18,7 +18,7 @@ import uuid
 import zipfile
 
 from ..data import config
-from ..shadow.hosts import Host, load_hosts
+from ..shadow.hosts import Host, load_hosts, run_multiplexed
 
 _SAFE = re.compile(r"[A-Za-z0-9-]{1,32}\Z")
 _DIAG_REDACT = re.compile(
@@ -123,15 +123,36 @@ def _parsed_payload(stdout):
 
 
 def _ps(host: Host, script: str, timeout: int = 3600, *, check=True, cancel_event=None,
-        on_cancel=None) -> subprocess.CompletedProcess:
+        on_cancel=None, mux=False) -> subprocess.CompletedProcess:
+    """Run a fixed PowerShell template on the worker.
+
+    ``mux=True`` is only for short control calls (lease, workspace, cache
+    checks, cleanup). The long computation launch must stay unmultiplexed so
+    its connection and cancellation are exactly as before.
+    """
     script = "$ProgressPreference='SilentlyContinue'; " + script
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-    try:
+
+    def build(use_mux):
         # EncodedCommand is generated here from a fixed PowerShell template.
         # Host.command validates normal shell tokens; encoded payloads are
         # appended to its pinned SSH transport, as in shadow.deploy.
-        argv = [*host.command("hostname")[:-1],
-                f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"]
+        command = host.command("hostname", mux=True) if use_mux else host.command("hostname")
+        return [*command[:-1], f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"]
+
+    try:
+        if mux:
+            def once(argv):
+                if cancel_event is not None:
+                    return _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
+                                                   on_cancel=on_cancel, label="遠端工作站指令")
+                return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=timeout, check=False)
+            result = run_multiplexed(host, build, once)
+            if check and result.returncode:
+                raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+            return result
+        argv = build(False)
         if cancel_event is not None:
             result = _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
                                              on_cancel=on_cancel, label="遠端工作站指令")
@@ -188,9 +209,20 @@ def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, labe
             continue
 
 
-def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=None) -> None:
+def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=None, mux=False) -> None:
     try:
-        if cancel_event is None:
+        if mux:
+            def once(argv):
+                if cancel_event is None:
+                    return subprocess.run(argv, check=False, timeout=timeout)
+                return _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
+                                               label="遠端傳檔")
+            # Re-uploading the same file is idempotent: retry any scp failure once.
+            result = run_multiplexed(host, lambda m: host.upload_command(path, remote, mux=m), once,
+                                     retry_codes=None)
+            if result.returncode:
+                raise subprocess.CalledProcessError(result.returncode, result.args)
+        elif cancel_event is None:
             subprocess.run(host.upload_command(path, remote), check=True, timeout=timeout)
         else:
             result = _communicate_cancelable(host.upload_command(path, remote), timeout=timeout,
@@ -212,7 +244,7 @@ def _remove_workspace(host: Host, remote: str, *, keep_cancel_sentinel=False) ->
     else:
         cleanup += "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue"
     try:
-        _ps(host, cleanup, timeout=3)
+        _ps(host, cleanup, timeout=3, mux=True)
     except RuntimeError:
         pass
 
@@ -393,9 +425,10 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         cleanup.callback(cleanup_job)
         market_cache.prepare_workspace(host, remote, cancel_event, client=client)
         market_cache.stage_objects(host, remote, files, cancel_event, client=client)
-        _upload(host, bundle, f"{remote_home_relative}/input.zip", 300, cancel_event=cancel_event)
-        _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event)
-        _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event)
+        _upload(host, bundle, f"{remote_home_relative}/input.zip", 300, cancel_event=cancel_event, mux=True)
+        _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event, mux=True)
+        _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event,
+                mux=True)
         run_script = ("$ErrorActionPreference='Stop'; $workerRoot=" + host.powershell_worker_root + "; $root=Join-Path $workerRoot '" +
                       remote.replace("/", "\\") + "'; $py=Join-Path $workerRoot 'runtime\\python.exe'; "
                       "if (!(Test-Path -LiteralPath $py)) { $py='" + host.python + "' }; "
@@ -425,6 +458,7 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                     pass
             return confirmed
 
+        # The long computation keeps its own, unmultiplexed connection.
         result = _ps(host, run_script, check=False, timeout=3600, cancel_event=cancel_event,
                      on_cancel=cancel_compute if cancel_event is not None else None)
         payload = _parsed_payload(result.stdout)
@@ -452,14 +486,16 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         archive = staged / "result.zip"
         try:
             try:
-                download_argv = host.download_command(f"{remote_home_relative}/result.zip", archive)
-                if cancel_event is None:
-                    subprocess.run(download_argv, check=True, timeout=3600)
-                else:
-                    downloaded = _communicate_cancelable(download_argv, timeout=3600,
-                                                          cancel_event=cancel_event, label="遠端產物下載")
-                    if downloaded.returncode:
-                        raise subprocess.CalledProcessError(downloaded.returncode, download_argv)
+                def download(argv):
+                    if cancel_event is None:
+                        return subprocess.run(argv, check=False, timeout=3600)
+                    return _communicate_cancelable(argv, timeout=3600, cancel_event=cancel_event,
+                                                   label="遠端產物下載")
+                downloaded = run_multiplexed(
+                    host, lambda m: host.download_command(f"{remote_home_relative}/result.zip", archive, mux=m),
+                    download, retry_codes=None)
+                if downloaded.returncode:
+                    raise subprocess.CalledProcessError(downloaded.returncode, downloaded.args)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
                 raise RuntimeError(f"遠端回測產物下載失敗：{type(exc).__name__}") from None
             with zipfile.ZipFile(archive) as zf:
