@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7ju3m9bzasm_7662_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 3 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -54,15 +54,56 @@
    "num_turns": null,
    "ai_seconds": 289.9,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:59:58+00:00",
+   "finished": "2026-11-15T14:01:09+00:00",
+   "seconds": 71.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261115-135958",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 140476,
+      "cached_input_tokens": 104448,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2295,
+      "reasoning_output_tokens": 327
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 70.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 140476,
+    "cached_input_tokens": 104448,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2295,
+    "reasoning_output_tokens": 327
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 70.5,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 28 行（D2）：規則正文有含糊詞「左右」；請給出數字或參數名",
-   "規則單第 48 行（F1）：規則正文有含糊詞「強勢」；請給出數字或參數名",
-   "規則單第 103 行：出現了「point」：全文的點只用基本信息裡定義的「點」，不許用 pip、pips、point、points、小點、微點（模板寫法規定第 11 條）"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 6,
   "warnings": [
    "規則單第 98 行：補完記錄「D2、參數 swing_span、structure_lookback」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
@@ -93,9 +134,9 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-11-15T13:44:07+00:00",
+ "updated": "2026-11-15T14:01:09+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 3 個錯誤",
+ "running_step": "impl"
 }
