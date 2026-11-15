@@ -1,0 +1,31 @@
+{
+ "code": "yt_qnzvphcvriu_8688_i01",
+ "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qnzvphcvriu_8688_i01.md",
+ "created": "2026-11-15T13:50:30+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "QnzVPHcVriU:I01",
+  "path": "收件/視頻md/QnzVPHcVriU_v2.7.md.docx",
+  "fingerprint": "32d1db0a15333cc6c6f71b8e31309079e0a764126373e4c9796ddb24d980587a",
+  "plan": "p20261115-133917-184769",
+  "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
+ },
+ "updated": "2026-11-15T13:50:30+00:00"
+}
