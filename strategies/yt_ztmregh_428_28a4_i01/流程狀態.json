@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_ztmregh_428_28a4_i01.md",
  "created": "2026-11-15T13:55:20+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 2 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:55:20+00:00",
+   "finished": "2026-11-15T13:59:31+00:00",
+   "seconds": 251.0,
+   "outcome": "ok",
+   "message": "規則單有 2 個錯誤",
+   "log": "01-sheet-20261115-135520",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 201403,
+      "cached_input_tokens": 175104,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8442,
+      "reasoning_output_tokens": 1425
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 251.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 201403,
+    "cached_input_tokens": 175104,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 8442,
+    "reasoning_output_tokens": 1425
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 251.2,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 11 行：判定週期「M15〔AI補完〕，固定，不切換週期」不對，可選 M1、M5、M15、H1、H4、D1",
+   "規則單第 12 行：類型只能寫「日內」「波段」或「未指定」，現在是「未指定；可跨日持倉」"
+  ],
+  "n_warnings": 12,
+  "warnings": [
+   "規則單第 36 行（E1）：正文直接寫了數字「42」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 37 行（E2）：正文直接寫了數字「23」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 46 行（F1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 46 行（F1）：正文直接寫了數字「44」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（F5）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（F5）：正文直接寫了數字「51」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 59 行（X1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 59 行（X1）：正文直接寫了數字「39」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 95 行：補完記錄「D2、參數 pivot_span」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 100 行：補完記錄「D7、參數 sr_lookback」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 106 行：補完記錄「S1、參數 stop_buffer」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 109 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +98,9 @@
   "plan": "p20261115-133917-184769",
   "title": "六步高胜率公允价值缺口(FVG)综合过滤策略"
  },
- "updated": "2026-11-15T13:55:20+00:00"
+ "updated": "2026-11-15T13:59:31+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
