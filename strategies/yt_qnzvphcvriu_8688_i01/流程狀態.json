@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 3 個錯誤",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，3 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -324,15 +324,56 @@
    "num_turns": null,
    "ai_seconds": 547.2,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-15T19:47:21+00:00",
+   "finished": "2026-11-15T20:08:56+00:00",
+   "seconds": 1295.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，3 筆成交",
+   "log": "08-impl-20261115-194721",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 151947,
+      "cached_input_tokens": 122752,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1084,
+      "reasoning_output_tokens": 179
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 50.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 151947,
+    "cached_input_tokens": 122752,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1084,
+    "reasoning_output_tokens": 179
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 50.7,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "strategy.py 第 402 行：用了讀寫文件的函數 .read_new",
-   "strategy.py 第 419 行：用了讀寫文件的函數 .read_new",
-   "strategy.py 第 417 行：用了讀寫文件的函數 .read_new"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 11,
   "warnings": [
    "規則單第 52 行（F2）：F2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
@@ -353,16 +394,44 @@
   "version": 1
  },
  "verify": {
-  "passed": false,
-  "n_trades": null,
+  "passed": true,
+  "n_trades": 3,
   "zero_trades": false,
-  "text": "timeout：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.261\n校驗 yt_qnzvphcvriu_8688_i01：XAUUSD M5，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 16 個參數、16 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start",
-  "checks": [],
-  "outcome": "timeout"
+  "text": "PROGRESS phase=truncation cut_index=5 cut_total=13 cut_time=2018-04-04T18:05:00+00:00 event=end elapsed_seconds=55.285 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=13 cut_time=2018-04-17T02:29:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=13 cut_time=2018-04-17T02:29:00+00:00 event=end elapsed_seconds=56.452 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=13 cut_time=2018-05-10T15:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=13 cut_time=2018-05-10T15:11:00+00:00 event=end elapsed_seconds=59.770 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=13 cut_time=2018-05-10T16:35:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=13 cut_time=2018-05-10T16:35:00+00:00 event=end elapsed_seconds=59.804 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=13 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=13 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=75.809 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=13 cut_time=2019-02-22T06:06:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=13 cut_time=2019-02-22T06:06:00+00:00 event=end elapsed_seconds=94.769 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=13 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=13 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=116.194 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=13 cut_time=2019-11-26T17:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=13 cut_time=2019-11-26T17:01:00+00:00 event=end elapsed_seconds=131.211 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=13 cut_time=2019-11-26T17:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=13 cut_time=2019-11-26T17:25:00+00:00 event=end elapsed_seconds=129.869 passed=true\n  通過：截斷測試——13 個截斷點全部一致（其中 3 個切在持倉中、1 個切在入場信號已出而尚未成交時、3 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=953.541\n  通過：試跑成交數——3 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 3 筆成交（多 1、空 2），出場原因：止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_qnzvphcvriu_8688_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 16 個參數、16 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 3 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "13 個截斷點全部一致（其中 3 個切在持倉中、1 個切在入場信號已出而尚未成交時、3 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "3 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
  },
- "blocked_issues": [
-  "D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。"
- ],
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -377,12 +446,12 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-11-15T19:36:03+00:00",
+ "updated": "2026-11-15T20:08:56+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "timeout：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.261\n校驗 yt_qnzvphcvriu_8688_i01：XAUUSD M5，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 16 個參數、16 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 402 行：用了讀寫文件的函數 .read_new\n- strategy.py 第 419 行：用了讀寫文件的函數 .read_new\n- strategy.py 第 417 行：用了讀寫文件的函數 .read_new",
+ "resume_state": "impl_failed",
+ "resume_note": "格式檢查有 3 個錯誤",
+ "running_step": "review",
+ "rerun_note": null,
  "pending_ruling": "裁定-20261115-160935.md",
  "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
  "impl_fill_used": true

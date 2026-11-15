@@ -51,7 +51,7 @@ class Strategy:
         self.clock_key = None
         self.clock = None
 
-    def read_new(self, ctx, tf, count):
+    def collect_new_bars(self, ctx, tf, count):
         # [D1] [D8] 整數時間數組找新增線；沒有新收盤便不轉換或重算價格。
         df = ctx.bars(tf, count)
         state = self.frames[tf]
@@ -399,7 +399,7 @@ class Strategy:
         cancel = (not allowed or direction != order.direction or poi is None
                   or not poi["valid"] or poi["id"] != self.pending)
         # [X2] [X3] 只讀掛單提交後新收盤 M1；已成交時不走撤單分支。
-        for bar in self.read_new(ctx, "M1", self.params["mone_history"]):
+        for bar in self.collect_new_bars(ctx, "M1", self.params["mone_history"]):
             if bar["closed"] <= order.signal_time.value or order.target is None:
                 continue
             target = ctx.round_price(order.target)
@@ -414,9 +414,9 @@ class Strategy:
         p = self.params
         for tf in ("H4", "H1", "D1"):
             count = p["daily_history"] if tf == "D1" else p["history_bars"]
-            for bar in self.read_new(ctx, tf, count):
+            for bar in self.collect_new_bars(ctx, tf, count):
                 self.append(ctx, tf, bar, count)
-        new = self.read_new(ctx, "M5", p["history_bars"])
+        new = self.collect_new_bars(ctx, "M5", p["history_bars"])
         if not new:
             return None
         if not self.initialized:
