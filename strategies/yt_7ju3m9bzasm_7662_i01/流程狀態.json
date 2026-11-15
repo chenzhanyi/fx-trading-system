@@ -6,11 +6,77 @@
  "auto_freeze": true,
  "source_file": "yt_7ju3m9bzasm_7662_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 3 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:39:17+00:00",
+   "finished": "2026-11-15T13:44:07+00:00",
+   "seconds": 290.0,
+   "outcome": "ok",
+   "message": "規則單有 3 個錯誤",
+   "log": "01-sheet-20261115-133917",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 227411,
+      "cached_input_tokens": 199296,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10105,
+      "reasoning_output_tokens": 2227
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 289.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 227411,
+    "cached_input_tokens": 199296,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10105,
+    "reasoning_output_tokens": 2227
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 289.9,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 28 行（D2）：規則正文有含糊詞「左右」；請給出數字或參數名",
+   "規則單第 48 行（F1）：規則正文有含糊詞「強勢」；請給出數字或參數名",
+   "規則單第 103 行：出現了「point」：全文的點只用基本信息裡定義的「點」，不許用 pip、pips、point、points、小點、微點（模板寫法規定第 11 條）"
+  ],
+  "n_warnings": 6,
+  "warnings": [
+   "規則單第 98 行：補完記錄「D2、參數 swing_span、structure_lookback」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 100 行：補完記錄「D4、參數 ob_search、break_wait」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 101 行：補完記錄「D5、參數 max_gap_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 104 行：補完記錄「F1、參數 min_body_fraction」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 107 行：補完記錄「S2、參數 stop_buffer_points」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 109 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +93,9 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-11-15T13:39:17+00:00"
+ "updated": "2026-11-15T13:44:07+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
