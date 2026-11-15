@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_053f_i01.md",
  "created": "2026-11-15T13:56:37+00:00",
- "state": "running",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -251,6 +251,17 @@
    "num_turns": null,
    "ai_seconds": 571.5,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-15T19:31:07+00:00",
+   "finished": "2026-11-15T19:31:07+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261115-193107"
   }
  ],
  "lint": {
@@ -361,6 +372,6 @@
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
