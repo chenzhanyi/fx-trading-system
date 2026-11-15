@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_b60b_zn_3ne_639d_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "running",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -206,6 +206,17 @@
    "num_turns": null,
    "ai_seconds": 437.1,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-15T15:03:34+00:00",
+   "finished": "2026-11-15T15:03:34+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261115-150334"
   }
  ],
  "lint": {
@@ -317,10 +328,10 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金（XAU/USD）4小时图纯机械化主摆动突破策略（MT5 EA全规则+5年逐Tick回测翻4倍）：\"前12根+后8根K线极值定义主摆动高/低点（12-Left / 8-Right Major Swing High/Low）+ 反向回撤至少0.65%激活挂单（Armed Threshold）+ 原摆动极值挂Buy/Sell Stop + 0.50%止损（或前日开盘价0.50%）+ 1:6风险回报比（+6R止盈）+ 浮盈达+1R自动推保本（Break-Even Trail at +1R）\""
  },
- "updated": "2026-11-15T15:03:33+00:00",
+ "updated": "2026-11-15T15:03:34+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
