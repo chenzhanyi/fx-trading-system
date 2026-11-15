@@ -117,26 +117,24 @@ def freeze_status(code_dir: Path) -> dict:
     return {"status": "mismatch", "label": f"與凍結版本 v{v} 不一致", "version": v, **out}
 
 
-def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dict:
-    """條件都滿足就寫凍結.json 並更新規則單的狀態與凍結記錄；否則拋 FreezeRefused（列出全部原因）。"""
+def freeze_eligibility(code_dir: Path, *, lint_report=None) -> dict:
+    """Describe the same ordinary guards enforced by freeze(), without writing files."""
     from .lint import lint
+    from ..genflow import state as gen_state
 
     code_dir = Path(code_dir)
-    # Genflow-managed strategies require its explicit review decision as well as
-    # the ordinary lint/verify checks. Hand-authored strategies have no state file.
-    from ..genflow import state as gen_state
+    reasons = []
     state_path = code_dir / gen_state.STATE_NAME
     if state_path.exists() or state_path.is_symlink():
         if state_path.is_symlink() or not state_path.is_file():
-            raise FreezeRefused(["流程狀態檔不是一般檔案，不能確認抽查結論"])
-        managed_state = gen_state.read(code_dir)
-        if managed_state is None:
-            raise FreezeRefused(["流程狀態檔無法讀取，不能確認抽查結論"])
-        review_issue = gen_state.review_freeze_issue(managed_state)
-        if review_issue:
-            raise FreezeRefused([review_issue])
+            reasons.append("流程狀態檔不是一般檔案，不能確認抽查結論")
+        else:
+            managed_state = gen_state.read(code_dir)
+            if managed_state is None:
+                reasons.append("流程狀態檔無法讀取，不能確認抽查結論")
+            elif (issue := gen_state.review_freeze_issue(managed_state)):
+                reasons.append(issue)
     rep = lint_report or lint(code_dir)
-    reasons = []
     if rep.errors:
         reasons.append(f"lint 有 {len(rep.errors)} 個錯誤，先運行 python -m fx strategy lint {code_dir.name} 改掉")
     if rep.open_questions:
@@ -162,6 +160,24 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
         reasons.append(f"已經凍結為 v{cur.get('version')}，文件沒有改動，不需要重複凍結")
     elif cur and rep.version is not None and rep.version <= int(cur.get("version") or 0):
         reasons.append(f"已凍結過 v{cur.get('version')}；改動後要先把版本號加一")
+    return {"eligible": not reasons, "reasons": reasons, "version": rep.version,
+            "sheet_sha256": sh, "code_sha256": cs}
+
+
+def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dict:
+    """條件都滿足就寫凍結.json 並更新規則單的狀態與凍結記錄；否則拋 FreezeRefused（列出全部原因）。"""
+    from .lint import lint
+
+    code_dir = Path(code_dir)
+    rep = lint_report or lint(code_dir)
+    eligibility = freeze_eligibility(code_dir, lint_report=rep)
+    reasons = eligibility["reasons"]
+    sh, cs = rep.sheet_sha256, rep.code_sha256
+    vr = read_verify(code_dir)
+    fz = read_freeze(code_dir) or {}
+    if fz.get("corrupt"):
+        fz = {}
+    cur = fz.get("current")
     if reasons:
         raise FreezeRefused(reasons)
 

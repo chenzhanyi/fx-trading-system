@@ -484,6 +484,9 @@ class Console:
         gen = None
         gs = gst.read(d)
         if gs:
+            review_issue = gst.review_freeze_issue(gs)
+            invalid_freezable = gs.get("state") == "freezable" and bool(review_issue)
+            effective_gen_state = "review_failed" if invalid_freezable else gs.get("state")
             qn = qr = 0
             if gs.get("state") in ("awaiting_ruling", "engine_gap"):
                 try:
@@ -492,8 +495,13 @@ class Console:
                     qn, qr = len(q), sum(1 for x in q if x["required"])
                 except Exception:
                     pass
-            gen = {"state": gs.get("state"), "label": gst.label(gs), "updated": gs.get("updated"),
-                   "questions": qn, "required": qr}
+            gen = {"state": effective_gen_state,
+                   "label": "抽查待核實" if invalid_freezable else gst.label(gs),
+                   "updated": gs.get("updated"),
+                   "questions": qn, "required": qr, "step": gs.get("running_step") or gs.get("queued_step"),
+                   "queued_step": gs.get("queued_step"),
+                   "state_note": review_issue if invalid_freezable else gs.get("state_note") or "",
+                   "actions": {"freeze": gs.get("state") == "freezable" and review_issue is None}}
             if gs.get("state") == "awaiting_ruling":
                 gen["label"] = f"等裁定（{qn} 題，其中必答 {qr}）"
         runs = runs_by.get(code) or []
@@ -560,7 +568,7 @@ class Console:
         return 200, {"strategies": rows, "lifecycle": [{"key": k, "label": LIFECYCLE[k], "n": counts[k]} for k in LIFECYCLE_ORDER]}
 
     def strategy_detail(self, code: str) -> tuple[int, dict]:
-        from ..stratgen.freeze import read_freeze, read_verify
+        from ..stratgen.freeze import freeze_eligibility, read_freeze, read_verify
         from ..stratgen.sheet import parse
         from ..strategies import BUILTIN
         runs_by = self._runs_by_strategy()
@@ -568,10 +576,22 @@ class Console:
             row = self._builtin_rows(runs_by)
             row = next(r for r in row if r["code"] == code)
             return 200, {**row, "sheet": None, "params": [], "freeze_history": [], "verify_record": None,
+                         "freeze_eligibility": {"eligible": False, "reasons": ["內置策略不支持凍結"], "version": None,
+                                                 "sheet_sha256": None, "code_sha256": None},
                          "screen_record": None, "samples": [], "runs": runs_by.get(code) or [],
                          "lint_detail": None, "commands": _commands(code, builtin=True)}
         d = self.strategy_dir(code)
         row = self._row(d, runs_by)
+        try:
+            freeze_info = freeze_eligibility(d)
+        except Exception as e:
+            freeze_info = {"eligible": False, "reasons": [f"無法確認凍結資格：{type(e).__name__}"],
+                           "version": None, "sheet_sha256": None, "code_sha256": None}
+        if row.get("gen") and not row["gen"].get("actions", {}).get("freeze"):
+            freeze_info["eligible"] = False
+            reason = row["gen"].get("state_note") or "生成任務狀態尚不可凍結"
+            if reason not in freeze_info["reasons"]:
+                freeze_info["reasons"].append(reason)
         sheet_text = None
         params = []
         if row["has_sheet"]:
@@ -619,7 +639,7 @@ class Console:
                 if f.is_file() and SAMPLE_NAME_RE.fullmatch(f.name):
                     st = f.stat()
                     samples.append({"name": f.name, "size": st.st_size, "mtime": _iso(st.st_mtime)})
-        return 200, {**row, "sheet": sheet_text, "params": params, "freeze_history": hist,
+        return 200, {**row, "freeze_eligibility": freeze_info, "sheet": sheet_text, "params": params, "freeze_history": hist,
                      "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
                      "runs": runs_by.get(code) or [], "lint_detail": self._lint(d),
                      "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"))}
