@@ -1,4 +1,4 @@
-/* 策略篩選：列表與單個策略的五道門明細。只讀命令行篩選寫下的記錄，不在這裡觸發篩選。 */
+/* 策略篩選：任務中心、批次排隊、單策略結果。 */
 (function () {
   "use strict";
   const FX = window.FX, h = FX.h;
@@ -26,31 +26,454 @@
     return r.record_state === "stale" ? h("div.small.neg", null, `記錄是 v${r.record_version} 的，與現在的策略不符，需重新篩選`) : null;
   }
 
-  FX.views.screenList = function (main) {
+  const QUEUE_PATH = "/api/screen/jobs";
+  const CACHE_PATH = "/api/screen/cache";
+  const QUEUE_LINK = "#/screen?view=tasks";
+  const WORKER_HELP = "自動將不同策略分派到空閒工作站並行執行。工作站全忙或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
+  const JOB_STATE = {
+    queued: ["排隊中", "idle"], running: ["進行中", "run"], done: ["已完成", "ok"],
+    error: ["失敗", "fault"], interrupted: ["已中斷", "warn"],
+  };
+  const WORKER_STATE = {
+    local: "可用", ready: "空閒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
+    incompatible: "待更新", offline: "離線", disabled: "停用", paused: "暫停接收",
+  };
+  const activeJob = (job) => job?.state === "queued" || job?.state === "running";
+  const strategyLink = (code) => "#/screen/" + encodeURIComponent(code);
+  const workerState = (worker) => WORKER_STATE[worker.state] || (worker.available ? "可用" : "待確認");
+
+  function syncWorkers(select, workers) {
+    const key = JSON.stringify(workers);
+    if (select.dataset.workers === key) return;
+    if (document.activeElement === select && select.options.length) return;
+    const selected = select.value;
+    FX.fill(select, workers.map((w) => h("option", { value: w.id, disabled: w.enabled === false },
+      w.label + (WORKER_STATE[w.state] ? " · " + WORKER_STATE[w.state] : ""))));
+    if (workers.some((w) => w.id === selected && w.enabled !== false)) select.value = selected;
+    select.dataset.workers = key;
+  }
+
+  function jobIndicator(job, workers) {
+    const [label, tone] = JOB_STATE[job.state] || [job.state, "idle"];
+    const workerId = job.worker || job.progress_detail?.worker || job.worker_requested;
+    const worker = job.worker_label || workers.find((w) => w.id === workerId)?.label || workerId;
+    const detail = job.progress_detail;
+    const counted = Number.isInteger(detail?.completed) && Number.isInteger(detail?.total)
+      && detail.total > 0 && detail.completed >= 0 && detail.completed <= detail.total;
+    const measured = counted && (detail.total > 1 || detail.completed > 0);
+    const started = FX.toSec(job.started);
+    return h("div.screen-job-indicator", null,
+      h("div.screen-job-line", null, h("span.badge." + tone, null, label),
+        worker ? h("span.small.muted", null, (job.worker || job.progress_detail?.worker ? "執行工作站：" : "工作站偏好：") + worker) : null,
+        job.state === "running" && started !== null ? h("span.small.muted.screen-elapsed", { "data-started": started }, elapsedText(started)) : null),
+      job.state === "running" ? h("div.screen-job-progress", null,
+        h("span.small", null, job.progress || "正在執行五道門"),
+        h("progress", { "aria-label": measured ? "目前階段完成數" : "篩選進行中",
+          max: measured ? detail.total : null, value: measured ? detail.completed : null }),
+        counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
+      job.message && job.state !== "running" ? h("div.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null);
+  }
+  function elapsedText(started) {
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - started));
+    const minutes = Math.floor(seconds / 60);
+    return "已執行 " + (minutes ? minutes + " 分 " : "") + seconds % 60 + " 秒";
+  }
+  function updateElapsed(container) {
+    for (const elapsed of container.querySelectorAll(".screen-elapsed")) {
+      elapsed.textContent = elapsedText(Number(elapsed.dataset.started));
+    }
+  }
+
+  function workerOccupancy(workers, jobs) {
+    const stations = workers.filter((worker) => worker.id !== "auto");
+    if (!stations.length) return null;
+    const running = new Map(jobs.filter((job) => job.state === "running" && job.worker)
+      .map((job) => [job.worker, job]));
+    return h("ul.screen-worker-slots", { "aria-label": "工作站使用狀態" }, stations.map((worker) => {
+      const job = running.get(worker.id);
+      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中" : workerState(worker);
+      const tone = job || worker.state === "busy" ? "run" : worker.available ? "ok" : "idle";
+      return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
+        h("span.badge." + tone, null, label)), job
+        ? h("a.small", { href: strategyLink(job.code) }, `${job.code} v${job.version}`)
+        : null);
+    }));
+  }
+
+  function sizeText(bytes) {
+    for (const [scale, suffix] of [[2 ** 30, "GiB"], [2 ** 20, "MiB"], [2 ** 10, "KiB"]]) {
+      if (bytes >= scale) return FX.num(bytes / scale, 1) + " " + suffix;
+    }
+    return FX.num(bytes, 0) + " B";
+  }
+
+  const cacheActive = (job) => job.state === "queued" || job.state === "syncing";
+
+  function historicalDataPanel() {
+    const heading = h("h3#screen-cache-title", null, "工作站歷史資料");
+    const stationChoices = h("div.screen-cache-choices");
+    const symbolChoices = h("div.screen-cache-choices");
+    const available = h("p.small.muted", { role: "status" });
+    const feedback = h("div.screen-batch-feedback");
+    const status = h("div");
+    const jobs = h("ul.screen-cache-jobs", { "aria-label": "歷史資料同步進度" });
+    const submit = h("button.btn", { type: "button", onclick: submitSync }, "預先同步歷史資料");
+    const section = h("section.panel.screen-job-panel.screen-cache", { hidden: true, "aria-labelledby": "screen-cache-title" },
+      heading, h("p.small.muted", null, "預先將調參段、驗證段及所需暖機資料同步到工作站磁碟。範圍排除保留段，同步不執行回測。"),
+      h("div.screen-cache-controls", null,
+        h("fieldset", null, h("legend", null, "工作站"), stationChoices),
+        h("fieldset", null, h("legend", null, "品種"), symbolChoices)),
+      h("div.toolbar", null, submit, available), feedback, status, jobs);
+
+    const selectedStations = new Set(), selectedSymbols = new Set();
+    let workers = [], manifest = [], syncJobs = [];
+    let disposed = false, reading = false, ready = false, sending = false, configError = "", timer = null;
+
+    function fillChoices(container, items, selected, limit, empty) {
+      const key = JSON.stringify(items);
+      if (container.dataset.choices !== key) {
+        const focused = document.activeElement?.parentElement?.parentElement === container ? document.activeElement.value : null;
+        FX.fill(container, items.length ? items.map(({ id, label, description }) => {
+          const input = h("input", { type: "checkbox", value: id, onchange: () => {
+            if (input.checked) selected.add(id); else selected.delete(id);
+            updateForm();
+          } });
+          return h("label", null, input, h("span", null, label, description ? h("small.muted", null, description) : null));
+        }) : h("p.small.muted", null, empty));
+        container.dataset.choices = key;
+        if (focused) Array.from(container.querySelectorAll("input")).find((input) => input.value === focused)?.focus({ preventScroll: true });
+      }
+      const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
+      for (const input of container.querySelectorAll("input")) {
+        input.checked = selected.has(input.value);
+        const busy = selected === selectedStations && busyStations.has(input.value);
+        input.disabled = sending || (!input.checked && (busy || selected.size >= limit));
+        input.parentElement.title = busy ? "已有同步任務排隊或進行中" : "";
+        input.parentElement.classList.toggle("sync-pending", busy);
+      }
+    }
+
+    function updateForm() {
+      const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
+      const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id));
+      for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
+      for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+      fillChoices(stationChoices, stations.map(({ id, label }) => ({ id, label })), selectedStations, 8, "尚無啟用的 Windows 工作站。");
+      const symbols = manifest.filter((item) => item.files > 0);
+      fillChoices(symbolChoices, symbols.map((item) => ({ id: item.symbol, label: item.symbol,
+        description: `${item.files} 個來源檔 · 約 ${sizeText(item.bytes)}` })), selectedSymbols, 16, "目前沒有可同步的品種。");
+      const selectedFiles = symbols.filter((item) => selectedSymbols.has(item.symbol));
+      const files = selectedFiles.reduce((n, item) => n + item.files, 0);
+      const bytes = selectedFiles.reduce((n, item) => n + item.bytes, 0);
+      const selectedBusy = [...selectedStations].some((id) => busyStations.has(id));
+      const text = selectedBusy ? "所選工作站已有同步任務，請等候或取消該站勾選。" : selectedStations.size && selectedSymbols.size
+        ? `${selectedStations.size} 台工作站 · ${selectedSymbols.size} 個品種 · 每台約 ${files} 個來源檔（${sizeText(bytes)}）`
+        : "請勾選工作站及要同步的品種。";
+      if (available.textContent !== text) available.textContent = text;
+      submit.disabled = !ready || sending || Boolean(configError) || !selectedStations.size || !selectedSymbols.size
+        || selectedBusy;
+    }
+
+    function renderJobs() {
+      const key = JSON.stringify([syncJobs, workers.map(({ id, label }) => [id, label])]);
+      if (jobs.dataset.sync === key) return;
+      jobs.dataset.sync = key;
+      const rows = syncJobs.filter(cacheActive);
+      rows.push(...syncJobs.filter((job) => !cacheActive(job)).slice(0, 5));
+      FX.fill(jobs, rows.map((job) => {
+        const worker = workers.find((w) => w.id === job.worker)?.label || job.worker;
+        const [label, tone] = job.state === "syncing" ? ["同步中", "run"] : JOB_STATE[job.state] || [job.state, "idle"];
+        const measured = job.bytes_total > 0 && job.bytes_completed >= 0 && job.bytes_completed <= job.bytes_total;
+        const traffic = job.files_total > 0 ? `${job.files_completed} / ${job.files_total} 檔已核對 · ${job.cache_hits} 檔沿用 · 已傳送 ${sizeText(job.bytes_uploaded)}` : "";
+        return h("li", null, h("div.screen-job-line", null, h("strong", null, worker), h("span.badge." + tone, null, label),
+          h("span.small.muted", null, job.symbols.join("、"))),
+          job.state === "syncing" ? h("progress", { "aria-label": `${worker} 已核對的歷史資料`,
+            max: measured ? job.bytes_total : null, value: measured ? job.bytes_completed : null }) : null,
+          traffic ? h("span.small.muted", null, traffic) : null,
+          measured ? h("span.small.muted", null, `核對 ${sizeText(job.bytes_completed)} / ${sizeText(job.bytes_total)}`) : null,
+          job.message ? h("span.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null);
+      }));
+    }
+
+    async function load() {
+      if (disposed || reading) return;
+      clearTimeout(timer);
+      reading = true;
+      try {
+        const data = await FX.get(CACHE_PATH);
+        if (disposed || sending) return;
+        ready = true;
+        section.hidden = false;
+        configError = data.config_error || "";
+        manifest = data.symbols;
+        syncJobs = data.jobs;
+        FX.fill(status, configError ? h("p.small.neg", { role: "alert" }, configError) : null);
+        updateForm();
+        renderJobs();
+      } catch (error) {
+        if (disposed) return;
+        ready = false;
+        section.hidden = error.status === 404;
+        if (!section.hidden) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
+        updateForm();
+      } finally {
+        reading = false;
+        if (!disposed) timer = setTimeout(load, syncJobs.some(cacheActive) ? 2500 : 10000);
+      }
+    }
+
+    async function submitSync() {
+      if (submit.disabled || disposed) return;
+      const request = { workers: [...selectedStations], symbols: [...selectedSymbols] };
+      sending = true;
+      updateForm();
+      FX.fill(feedback, h("p.small.muted", { role: "status" }, "正在建立同步任務…"));
+      try {
+        const result = await FX.post(CACHE_PATH, request);
+        if (disposed) return;
+        syncJobs = [...result.jobs, ...syncJobs.filter((job) => !result.jobs.some((added) => added.id === job.id))];
+        selectedStations.clear();
+        renderJobs();
+        FX.fill(feedback, h("p.small", { role: "status" }, `已加入 ${result.jobs.length} 台工作站的同步任務。`));
+      } catch (error) {
+        if (!disposed) FX.fill(feedback, h("p.small.neg", { role: "alert" }, error.message));
+      } finally {
+        sending = false;
+        if (!disposed) {
+          updateForm();
+          load();
+        }
+      }
+    }
+
+    load();
+    return { section, setWorkers(rows) {
+      workers = rows;
+      updateForm();
+      renderJobs();
+    }, destroy() {
+      disposed = true;
+      clearTimeout(timer);
+    } };
+  }
+
+  FX.views.screenList = function (main, query) {
     FX.setTitle("策略篩選");
+    const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
+    const jobsError = h("div");
+    const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
+    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, jobsBox);
+    const historical = historicalDataPanel();
+    const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
-    main.append(h("div.page-head", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "已凍結的策略依次過五道門，前一道不過就停下；五道都過的，再在同一品種裡去掉收益走勢高度相關的。篩選在命令行運行，這裡只看結果。")), box);
-    const load = () => FX.get("/api/screen").then((d) => {
-      FX.clear(box);
-      if (!d.strategies.length) { box.appendChild(FX.empty("還沒有策略", "策略凍結之後才能篩選；篩選在終端機運行。", "python -m fx screen --all")); return; }
+    main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
+      h("div.sub.muted", null, "每個策略依序檢查五道門，任一道未通過就停止。"))), center, historical.section, batch, box);
+    if (query?.get("view") === "tasks") requestAnimationFrame(() => {
+      if (!center.isConnected) return;
+      heading.focus({ preventScroll: true });
+      center.scrollIntoView({ block: "start" });
+    });
+
+    const selected = new Map();
+    const eligibility = new Map();
+    const checks = new Map();
+    const count = h("span.small.muted.screen-selected", { role: "status" });
+    const worker = h("select", { "aria-label": "執行工作站" });
+    const result = h("div.screen-batch-feedback");
+    const removed = h("div.screen-batch-feedback.small.muted", { role: "status" });
+    const submit = h("button.btn.primary", { type: "button", onclick: runBatch }, "加入篩選隊列");
+    const clear = h("button.btn.ghost", { type: "button", onclick: () => { selected.clear(); updateSelection(); } }, "清除勾選");
+    batch.append(h("h3", null, "批次篩選"),
+      h("p.small.muted", null, "在下方勾選要篩選的凍結策略。" + WORKER_HELP),
+      h("div.toolbar.screen-dispatch", null, h("label", null, "執行工作站", worker), count, submit, clear), removed, result);
+    let destroyed = false, timer = null, loadingQueue = false, queueReady = false, submitting = false;
+    let jobsKey = "", terminalKey = null, tableKey = null;
+    let table = null, sort = { sortKey: "code", asc: true };
+
+    function updateSelection() {
+      const size = selected.size;
+      const label = `已勾選 ${size} 項（每批最多 50 項）`;
+      if (count.textContent !== label) count.textContent = label;
+      submit.disabled = !queueReady || submitting || size === 0;
+      clear.disabled = submitting || size === 0;
+      worker.disabled = !queueReady || submitting;
+      for (const [code, { input, label: pick, version }] of checks) {
+        const s = eligibility.get(code);
+        const valid = s?.eligible && s.version === version;
+        input.checked = selected.get(code) === version;
+        input.disabled = submitting || (!input.checked && (!queueReady || !valid || size >= 50));
+        const why = !valid ? s?.reasons?.join("、") || "請先凍結目前版本" : size >= 50 && !input.checked ? "每批最多 50 項" : "";
+        pick.title = why || `勾選 ${code} v${version}`;
+        input.setAttribute("aria-label", `勾選 ${code}` + (why ? "，" + why : ""));
+      }
+    }
+
+    function renderStrategies(d) {
+      const key = JSON.stringify(d);
+      if (key === tableKey) return;
+      tableKey = key;
+      const scroll = table?.scrollLeft || 0;
+      const focus = document.activeElement?.dataset?.screenCode;
+      checks.clear();
+      if (!d.strategies.length) {
+        table = null;
+        FX.fill(box, FX.empty("還沒有策略", "凍結策略後可啟動五道門篩選。"));
+        return;
+      }
       const cols = [
-        { key: "code", label: "代號" },
+        { key: "selected", label: "勾選", sortable: false, fmt: (_, r) => {
+          const version = r.freeze.version;
+          const input = h("input", { type: "checkbox", "data-screen-code": r.code, onchange: () => {
+            if (input.checked) selected.set(r.code, version); else selected.delete(r.code);
+            updateSelection();
+          } });
+          const label = h("label.pick", { onclick: (e) => e.stopPropagation() }, input);
+          checks.set(r.code, { input, label, version });
+          return label;
+        } },
+        { key: "code", label: "代號", fmt: (v) => h("a", { href: strategyLink(v), onclick: (e) => e.stopPropagation() }, v) },
         { key: "name", label: "名稱", fmt: (v) => v || "—", cls: () => "clip", optional: true },
         { key: "symbol", label: "品種", fmt: (v) => v || "—" },
         { key: "timeframe", label: "週期", fmt: (v) => v || "—", optional: true },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },
         ...GATES.map((g, i) => ({ key: "g" + g.id, label: `門${g.id}`, title: `門 ${g.id}：${g.name}——${g.tip}`, get: (r) => r.gates[i],
-          cls: () => "nowrap", fmt: (v, r) => h("span", { title: g.tip }, stCell(v)) })),
+          cls: () => "nowrap", fmt: (v) => h("span", { title: g.tip }, stCell(v)) })),
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.fmtTime(v) : "未篩選", stale(r)) },
       ];
-      box.appendChild(FX.sortableTable(cols, d.strategies, { sortKey: "code", onRow: (r) => FX.go("#/screen/" + encodeURIComponent(r.code)) }));
-      box.appendChild(h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
-        + (d.summary_time ? `相關性比較於 ${FX.fmtTime(d.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")));
-      box.appendChild(h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。"));
-    }).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message, () => { FX.clear(box).appendChild(FX.loading()); load(); })));
-    load();
+      table = FX.sortableTable(cols, d.strategies, { ...sort, tableClass: "screen-strategy-table",
+        onSort: (next) => { sort = next; queueMicrotask(updateSelection); },
+        onRow: (r) => FX.go(strategyLink(r.code)) });
+      FX.fill(box, table, h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
+        + (d.summary_time ? `相關性比較於 ${FX.fmtTime(d.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")),
+      h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。"));
+      table.scrollLeft = scroll;
+      updateSelection();
+      if (focus) checks.get(focus)?.input.focus({ preventScroll: true });
+    }
+
+    async function loadStrategies() {
+      try {
+        const data = await FX.get("/api/screen");
+        if (!destroyed) renderStrategies(data);
+      } catch (e) {
+        if (!destroyed && !table) {
+          tableKey = null;
+          FX.fill(box, FX.errorBox(e.message, loadStrategies));
+        }
+      }
+    }
+
+    function renderJobs(jobs, summary, workers) {
+      const key = JSON.stringify([jobs, summary, workers]);
+      if (jobsKey === key) { updateElapsed(jobsBox); return; }
+      jobsKey = key;
+      const scroll = jobsBox.querySelector(".screen-task-list")?.scrollTop || 0;
+      const focused = jobsBox.contains(document.activeElement) && document.activeElement.dataset.screenTask;
+      const active = jobs.filter(activeJob);
+      const recent = jobs.filter((job) => !activeJob(job));
+      const row = (job) => h("li.screen-task", null,
+        h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id }, job.code),
+          h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
+        jobIndicator(job, workers),
+        h("time.small.muted.screen-task-time", null, FX.fmtTime(job.finished || job.started || job.created)));
+      const counts = Object.entries(JOB_STATE).filter(([state]) => state !== "interrupted" || summary.interrupted)
+        .map(([state, [label, tone]]) => h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, summary[state] || 0)));
+      const list = h("div.screen-task-list", null,
+        active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
+        recent.length ? h("div.screen-task-recent", null, h("h4", null, "最近任務"),
+          h("ul.screen-task-rows", null, recent.map(row))) : null);
+      FX.fill(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
+        jobs.length ? list : h("p.small.muted.screen-task-empty", null, "目前沒有篩選任務。"));
+      list.scrollTop = scroll;
+      if (focused) Array.from(list.querySelectorAll("[data-screen-task]"))
+        .find((link) => link.dataset.screenTask === focused)?.focus({ preventScroll: true });
+    }
+
+    async function loadQueue() {
+      if (destroyed || loadingQueue) return;
+      loadingQueue = true;
+      clearTimeout(timer);
+      try {
+        const d = await FX.get(QUEUE_PATH);
+        if (destroyed || submitting) return;
+        queueReady = true;
+        FX.clear(jobsError);
+        eligibility.clear();
+        for (const s of d.strategies) eligibility.set(s.code, s);
+        const changed = [];
+        for (const [code, version] of selected) {
+          const strategy = eligibility.get(code);
+          if (!strategy?.eligible || strategy.version !== version) {
+            selected.delete(code);
+            changed.push(code);
+          }
+        }
+        if (changed.length) removed.textContent = "可篩選狀態已更新，已取消勾選 " + changed.join("、") + "。";
+        batch.hidden = false;
+        syncWorkers(worker, d.workers);
+        historical.setWorkers(d.workers);
+        updateSelection();
+        renderJobs(d.jobs, d.summary, d.workers);
+        const finished = JSON.stringify([
+          d.jobs.filter((j) => !activeJob(j)).map((j) => j.id),
+          d.strategies.map((s) => [s.code, s.version, s.record_state]),
+        ]);
+        if (terminalKey !== null && terminalKey !== finished) loadStrategies();
+        terminalKey = finished;
+      } catch (e) {
+        if (destroyed || submitting) return;
+        queueReady = false;
+        updateSelection();
+        if (e.status === 404) {
+          center.hidden = true;
+          batch.hidden = true;
+          box.classList.add("screen-no-batch");
+          return;
+        }
+        if (!jobsKey) FX.clear(jobsBox);
+        FX.fill(jobsError, FX.errorBox("暫時無法更新篩選任務：" + e.message, loadQueue));
+      } finally {
+        loadingQueue = false;
+        if (!destroyed) timer = setTimeout(loadQueue, center.hidden ? 15000 : 2500);
+        if (queueReady && center.hidden) {
+          center.hidden = false;
+          box.classList.remove("screen-no-batch");
+        }
+      }
+    }
+
+    async function runBatch() {
+      if (!queueReady || submitting || !selected.size || destroyed) return;
+      const items = Array.from(selected, ([code, version]) => ({ code, version }));
+      const target = worker.value;
+      if (!window.confirm(`將 ${items.length} 項策略加入篩選隊列，由「${worker.selectedOptions[0].textContent}」執行？各策略通過前四道門後才會檢查驗證段，符合條件的既有結果可能重用。`)) return;
+      submitting = true;
+      FX.clear(removed);
+      updateSelection();
+      FX.fill(result, h("p.small.muted", { role: "status" }, "正在送出篩選任務…"));
+      try {
+        const d = await FX.post(QUEUE_PATH, { items, worker: target });
+        if (destroyed) { FX.refreshStatus(); return; }
+        for (const job of d.jobs) selected.delete(job.code);
+        FX.fill(result, h("p.small", { role: "status" }, `已加入 ${d.jobs.length} 項` + (d.rejected.length ? `，${d.rejected.length} 項未加入。` : "。")),
+          d.rejected.length ? h("ul.screen-gate-reasons", { role: "alert" },
+            d.rejected.map((item) => h("li.small", null, `${item.code}${item.version ? " v" + item.version : ""}：${item.reason}`))) : null);
+        FX.refreshStatus();
+      } catch (e) {
+        if (!destroyed) FX.fill(result, h("p.small.neg", { role: "alert" }, e.message));
+      } finally {
+        submitting = false;
+        if (!destroyed) {
+          updateSelection();
+          loadQueue();
+        }
+      }
+    }
+
+    loadStrategies();
+    loadQueue();
+    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); } };
   };
 
   function metricLine(m) {
@@ -111,18 +534,56 @@
   FX.views.screen = function (main, code) {
     FX.setTitle(code, "策略篩選");
     const box = h("div", null, FX.loading());
-    main.append(h("div.page-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"))), box);
-    FX.get("/api/screen/" + encodeURIComponent(code)).then((d) => {
+    const taskLink = h("a.btn", { href: QUEUE_LINK, hidden: true }, "篩選任務");
+    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), box);
+    box.classList.add("screen-detail-body");
+    const jobPath = "/api/screen/" + encodeURIComponent(code) + "/job";
+    let timer = null, destroyed = false, submitting = false, loading = false;
+    let flash = "", flashError = "";
+    let lastDetail = null, workers = [], workersLoaded = false, workerChoice = "auto", detailKey = "";
+    async function load() {
+      if (destroyed || loading) return;
+      clearTimeout(timer);
+      loading = true;
+      let job = null, jobError = "", detailError = "";
+      try {
+        const [jobResult, detailResult, workerResult] = await Promise.allSettled([
+          FX.get(jobPath), FX.get("/api/screen/" + encodeURIComponent(code)),
+          workersLoaded ? Promise.resolve(null) : FX.get(QUEUE_PATH),
+        ]);
+        if (destroyed) return;
+        if (jobResult.status === "fulfilled") job = jobResult.value;
+        else jobError = jobResult.reason.message;
+        if (detailResult.status === "fulfilled") lastDetail = detailResult.value;
+        else detailError = detailResult.reason.message;
+        if (workerResult.status === "fulfilled" && workerResult.value) {
+          workers = workerResult.value.workers;
+          workersLoaded = true;
+          taskLink.hidden = false;
+        } else if (workerResult.reason?.status === 404) workersLoaded = true;
+        if (lastDetail) {
+          render(lastDetail, job, jobError || detailError);
+        } else FX.fill(box, FX.errorBox(detailError, load));
+      } finally {
+        loading = false;
+        if (!destroyed && (activeJob(job) || jobError || detailError)) timer = setTimeout(load, 2500);
+      }
+    }
+    function render(d, job, jobError) {
+      const key = JSON.stringify([d, job, jobError, workers, flash, flashError]);
+      if (key === detailKey) { updateElapsed(box); return; }
+      detailKey = key;
       FX.clear(box);
-      box.appendChild(h("dl.kv", null,
+      box.appendChild(h("dl.kv.screen-detail-meta", null,
         h("dt", null, "名稱"), h("dd", null, d.name || "—"),
         h("dt", null, "品種／週期"), h("dd", null, `${d.symbol || "—"} ${d.timeframe || ""}`),
         h("dt", null, "凍結"), h("dd", null, freezeBadge(d.freeze))));
+      box.appendChild(jobPanel(d, job, jobError));
       const rec = d.record;
-      if (!rec) { box.appendChild(h("p.muted", null, "這個策略還沒有篩選過。篩選只能在命令行運行。")); return; }
+      if (!rec) { box.appendChild(h("p.muted", null, "目前沒有篩選結果。")); return; }
       if (d.record_state === "stale") box.appendChild(h("div.warn", null, `下面是 v${rec.version} 的篩選結果，策略已經改過，需要重新篩選。`));
       const verdict = rec.passed ? "五道門全部通過" : `停在門 ${rec.stopped_at}「${GATES[rec.stopped_at - 1].name}」`;
-      box.appendChild(h("div.cards", null,
+      box.appendChild(h("div.cards#screen-results", null,
         h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: rec.passed ? "pos" : "neg" }, verdict)),
         h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, !rec.passed ? "沒有參加（五道門沒有全過）" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
         h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.fmtTime(rec.screened_at))),
@@ -133,6 +594,71 @@
       box.appendChild(h("p.small.muted", null, `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。` +
         (rec.ranges && rec.ranges.tune ? `調參段 ${FX.rangeText(rec.ranges.tune[0], rec.ranges.tune[1])}。` : "")));
       for (const id of ["1", "2", "3", "4", "5"]) box.appendChild(gateBlock(rec.gates[id], rec));
-    }).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message)));
+    }
+    function jobPanel(d, job, jobError) {
+      const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略的五道門"));
+      const current = Boolean(d.record && d.record_state === "current");
+      const active = activeJob(job);
+      const canRun = Boolean(job?.eligible) && !current && !active;
+      if (active || job?.state === "done" || job?.state === "error" || current) flash = "";
+      panel.appendChild(h("p.small.muted", null,
+        "依序檢查五道門；通過前四道後才會動用驗證段。符合條件的既有計算可能重用，門 5 會標示是否重用，不會因按此按鈕而強制重跑。"));
+      if (jobError) {
+        panel.appendChild(h("p.neg.small", { role: "alert" }, "篩選操作狀態暫時無法取得：" + jobError));
+        panel.appendChild(h("button.btn", { type: "button", onclick: load }, "重試讀取狀態"));
+        return panel;
+      }
+      if (active) {
+        panel.appendChild(jobIndicator(job, workers));
+      } else if (current) {
+        panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
+      } else if (job.state === "done" && job.record_state === "stale") {
+        panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
+      } else if (job.state === "error") {
+        panel.appendChild(h("p.neg", { role: "alert" }, job.message || "上次篩選失敗；修正原因後可重試。"));
+      } else if (job.state === "interrupted") {
+        panel.appendChild(jobIndicator(job, workers));
+      } else if (job.reasons?.length) {
+        panel.appendChild(h("ul.screen-gate-reasons", null, job.reasons.map((reason) => h("li", null, reason))));
+      }
+      if (job?.state === "done" || current) flashError = "";
+      if (flash) panel.appendChild(h("p.small", { role: "status" }, flash));
+      if (flashError) panel.appendChild(h("p.neg.small", { role: "alert" }, flashError));
+      if (current) {
+        panel.appendChild(h("button.btn", { type: "button", onclick: () => box.querySelector("#screen-results")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "查看下方結果"));
+      } else if (canRun) {
+        const help = h("p.small.muted", { id: "screen-job-help" }, `本次會篩選凍結版本 v${job.version}；完成後結果會顯示在本頁。`);
+        const worker = h("select", { "aria-label": "執行工作站", onchange: () => { workerChoice = worker.value; } });
+        syncWorkers(worker, workers);
+        if (workers.some((w) => w.id === workerChoice && w.enabled !== false)) worker.value = workerChoice;
+        const button = h("button.btn.primary", { type: "button", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "執行五道門篩選");
+        panel.append(help, h("div.toolbar.screen-dispatch", null, workers.length ? h("label", null, "執行工作站", worker) : null, button));
+        if (workers.length) panel.appendChild(h("p.small.muted", null, WORKER_HELP));
+      } else if (!active && !job.eligible && !current && !job.reasons?.length) {
+        panel.appendChild(h("p.muted", null, "此版本目前不可篩選。請先在策略庫檢查凍結狀態。"));
+      }
+      return panel;
+    }
+    async function run(job, worker, button) {
+      if (submitting || destroyed) return;
+      const target = worker.value;
+      const destination = worker.selectedOptions[0]?.textContent;
+      if (!window.confirm(`開始篩選 ${code} v${job.version}${destination ? "，由「" + destination + "」執行" : ""}？前四道門通過後才會檢查驗證段，符合條件的既有計算可能重用。`)) return;
+      submitting = true; button.disabled = true; worker.disabled = true; button.setAttribute("aria-busy", "true");
+      flash = "已送出篩選請求；正在確認隊列狀態。"; flashError = "";
+      try {
+        await FX.post(jobPath, target ? { version: job.version, worker: target } : { version: job.version });
+        flash = "已排入篩選隊列。結果完成後會自動更新。";
+        FX.refreshStatus();
+      } catch (e) {
+        flash = ""; flashError = e.message;
+      } finally {
+        submitting = false;
+        button.disabled = false; worker.disabled = false; button.removeAttribute("aria-busy");
+        await load();
+      }
+    }
+    load();
+    return { destroy() { destroyed = true; if (timer) clearTimeout(timer); } };
   };
 })();

@@ -11,6 +11,7 @@ import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import api
@@ -53,7 +54,8 @@ def render_index(token: str = "") -> bytes:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None):
+    def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
+                 screen_runner=None, workstation_checks=False):
         self.app = app
         self.jobs = jobs
         self.gen = gen
@@ -62,19 +64,90 @@ class Server(ThreadingHTTPServer):
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
         from .optimize_manager import Optimizer
-        self.optimizer = Optimizer(jobs)
+        from .worker_slots import WorkerSlots
+        worker_slots = WorkerSlots()
+        self.optimizer = Optimizer(jobs, worker_slots=worker_slots)
         # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
         # （防跨站請求觸發本機代理運行或耗時計算）
         self.token = token or secrets.token_urlsafe(32)
         super().__init__((HOST, port), Handler)
+        from .screen_jobs import ScreenJobManager
+        from .market_prewarm import MarketPrewarm
+        try:
+            self.screen_jobs = ScreenJobManager(
+                app.strategies_dir, app.data_dir, state_dir=app.runs_dir / "_screen",
+                worker_inventory=self.screen_worker_inventory, worker_slots=worker_slots,
+                dispatch_inventory=self.screen_dispatch_inventory if workstation_checks else None,
+                **({"runner": screen_runner} if screen_runner is not None else {}),
+            )
+            self.market_prewarm = MarketPrewarm(app.data_dir, state_dir=app.runs_dir / "_screen" / "market-prewarm")
+        except BaseException:
+            try:
+                if hasattr(self, "screen_jobs"):
+                    self.screen_jobs.shutdown()
+            finally:
+                super().server_close()
+            raise
+        self._workstation_stop = Event()
+        self._workstation_thread = None
+        if workstation_checks:
+            self._workstation_thread = Thread(target=self._workstation_heartbeat, daemon=True,
+                                              name="workstation-heartbeat")
+            self._workstation_thread.start()
         if console is not None:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
 
+    def _workstation_heartbeat(self):
+        while not self._workstation_stop.is_set():
+            try:
+                self.screen_worker_inventory()
+            except (OSError, ValueError):
+                pass
+            self._workstation_stop.wait(10)
+
+    @staticmethod
+    def _configured_workers():
+        from ..data.config import settings
+        from ..shadow.hosts import load_hosts
+
+        return load_hosts(settings())
+
+    @staticmethod
+    def _screen_inventory(rows):
+        return [dict(row, state="paused")
+                if row["state"] == "ready" and (row.get("client") or {}).get("accepting") is False
+                else row for row in rows]
+
+    def screen_worker_inventory(self):
+        return self._screen_inventory(self.shadow_workers.list(self._configured_workers()))
+
+    def screen_dispatch_inventory(self):
+        return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
+
     def server_close(self):
-        self.optimizer.close()
-        if self.inbox is not None:
-            self.inbox.shutdown()
-        super().server_close()
+        self._workstation_stop.set()
+        if self._workstation_thread is not None:
+            self._workstation_thread.join()
+        self.optimizer.stop.set()
+        self.optimizer.wake.set()
+        prewarm = Thread(target=self.market_prewarm.shutdown, daemon=True, name="screen-cache-shutdown")
+        optimizer = Thread(target=self.optimizer.close, daemon=True, name="optimizer-shutdown")
+        prewarm.start()
+        optimizer.start()
+        try:
+            if self.inbox is None:
+                self.screen_jobs.shutdown()
+            else:
+                screen = Thread(target=self.screen_jobs.shutdown, daemon=True, name="screen-shutdown")
+                screen.start()
+                try:
+                    self.inbox.shutdown()
+                finally:
+                    screen.join()
+        finally:
+            prewarm.join()
+            optimizer.join()
+            super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -185,6 +258,31 @@ class Handler(BaseHTTPRequestHandler):
         if con is None:
             raise ApiError(404, "沒有這個接口")
         if method == "POST":
+            m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE + r"/freeze", path)
+            if m:
+                from ..genflow import state as gen_state
+                from ..stratgen.freeze import FreezeRefused, freeze
+                self._check_token()
+                body = self._read_json(4096)
+                if not isinstance(body, dict):
+                    raise ApiError(400, "請求格式不對")
+                raw_dir = self.server.app.strategies_dir / m.group(1)
+                if raw_dir.is_symlink():
+                    raise ApiError(400, "策略目錄不能是符號鏈結")
+                d = con.strategy_dir(m.group(1))
+                if (d / gen_state.STATE_NAME).exists() or (d / gen_state.STATE_NAME).is_symlink():
+                    raise ApiError(409, "生成任務請使用策略生成頁面的凍結操作")
+                if any((d / n).is_symlink() for n in ("規則單.md", "strategy.py", "凍結.json", "校驗記錄.json")):
+                    raise ApiError(400, "策略凍結相關文件不能是符號鏈結")
+                try:
+                    with gen_state.lock_for(d):
+                        if (d / gen_state.STATE_NAME).exists() or (d / gen_state.STATE_NAME).is_symlink():
+                            raise ApiError(409, "生成任務請使用策略生成頁面的凍結操作")
+                        return 200, {"ok": True, "freeze": freeze(d)}
+                except FreezeRefused as e:
+                    raise ApiError(409, "；".join(e.args[0])) from None
+                except (OSError, ValueError) as e:
+                    raise ApiError(400, str(e)) from None
             if path != "/api/data/quality":
                 raise ApiError(405, "不支持的請求")
             self._check_token()
@@ -193,7 +291,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "請求格式不對")
             return con.quality_trigger()
         if path == "/api/status":
-            return con.status()
+            status, result = con.status()
+            tasks = self.server.screen_jobs.listing()
+            return status, {**result, "screen": {**tasks["summary"], "active": [
+                job for job in tasks["jobs"] if job["state"] in ("queued", "running")
+            ]}}
         if path == "/api/overview":
             return con.overview()
         if path == "/api/data":
@@ -308,6 +410,35 @@ class Handler(BaseHTTPRequestHandler):
 
     def _api(self, method: str, path: str, q: dict):
         app, jobs = self.server.app, self.server.jobs
+        if path == "/api/screen/cache":
+            if method == "GET":
+                return 200, self.server.market_prewarm.listing()
+            if method == "POST":
+                self._check_token()
+                return 202, self.server.market_prewarm.submit(self._read_json(8192))
+            raise ApiError(405, "不支持的請求")
+        if path == "/api/screen/jobs":
+            if method == "GET":
+                return 200, self._screen_jobs()
+            if method == "POST":
+                self._check_token()
+                body = self._read_json(8192)
+                if not isinstance(body, dict) or "items" not in body or set(body) - {"items", "worker"}:
+                    raise ApiError(400, "請提供要篩選的策略列表")
+                return 202, self.server.screen_jobs.submit_batch(body["items"], body.get("worker", "auto"))
+            raise ApiError(405, "不支持的請求")
+        screen_job = re.fullmatch(r"/api/screen/" + GEN_CODE_RE + r"/job", path)
+        if screen_job:
+            code = screen_job.group(1)
+            if method == "GET":
+                return 200, self._screen_job_detail(code)
+            if method == "POST":
+                self._check_token()
+                body = self._read_json(4096)
+                if not isinstance(body, dict) or "version" not in body or set(body) - {"version", "worker"}:
+                    raise ApiError(400, "請提供當前凍結版本")
+                return 202, self.server.screen_jobs.submit(code, body["version"], body.get("worker", "auto"))
+            raise ApiError(405, "不支持的請求")
         opt = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"(?:/([0-9a-f]{12}))?", path)
         if opt:
             code, batch_id = opt.groups()
@@ -326,6 +457,54 @@ class Handler(BaseHTTPRequestHandler):
                 self._read_json(1024)
                 return 202, self.server.optimizer.retry_memory(code, batch_id)
             raise ApiError(405, "不支持的請求")
+        if path == "/api/shadow/add" and method == "POST":
+            self._check_token()
+            body = self._read_json(8192)
+            required = {"name", "strategy", "source", "version"}
+            if not isinstance(body, dict) or set(body) != required:
+                raise ApiError(400, "請提供管道代號、策略、行情來源和凍結版本")
+            name, strategy, source, version = (body.get(k) for k in ("name", "strategy", "source", "version"))
+            from ..shadow.runner import ID_RE, register, journal_root
+            from ..bridge.livestore import SOURCE_RE
+            from ..strategies.loader import CODE_RE
+            from ..backtest import CostModel, Sizing
+            from ..data import config
+            if not isinstance(name, str) or not ID_RE.fullmatch(name):
+                raise ApiError(400, "管道代號須為 1–48 個小寫英數字、底線或連字號，且以英數字開頭")
+            if not isinstance(strategy, str) or not CODE_RE.fullmatch(strategy):
+                raise ApiError(400, "策略代號不合法")
+            if not isinstance(source, str) or not SOURCE_RE.fullmatch(source):
+                raise ApiError(400, "行情來源代號不合法")
+            if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+                raise ApiError(400, "凍結版本須為正整數")
+            cfg = config.settings()
+            symbols = config.symbols()
+            code_dir = self.server.console.strategy_dir(strategy) if self.server.console else self.server.app.strategies_dir / strategy
+            from ..stratgen.freeze import read_freeze
+            frozen = read_freeze(code_dir)
+            current = (frozen or {}).get("current") if isinstance(frozen, dict) else None
+            if not isinstance(current, dict) or current.get("version") != version:
+                raise ApiError(409, "策略目前的凍結版本已變更，請刷新後重試")
+            try:
+                from ..stratgen.sheet import parse
+                symbol = parse(code_dir / "規則單.md").info_value("品種")
+                bridge = self.server.console.bridge_view() if self.server.console else {"sources": []}
+                src = next((s for s in bridge.get("sources", []) if s.get("id") == source), None)
+                if src is None or not any(s.get("symbol") == symbol and s.get("last_bar") for s in src.get("symbols", [])):
+                    raise ApiError(400, "所選來源目前沒有這個品種的實時行情")
+                bt = cfg["backtest"]
+                journal = register(journal_root(cfg), name, code_dir, source, symbols=symbols,
+                                   cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0)),
+                                   sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
+                                   initial_balance=bt["initial_balance"], warmup_days=bt["warmup_days"],
+                                   source_digits=(cfg.get("shadow") or {}).get("source_digits", {}),
+                                   expected_version=version)
+                saved, status = journal.info()
+                return 201, {"id": saved["id"], "config": saved, "status": status}
+            except ApiError:
+                raise
+            except (ValueError, OSError, KeyError) as e:
+                raise ApiError(409, str(e)) from None
         if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy"):
             from ..data.config import settings
             from ..shadow.assignments import assign, read_assignments
@@ -420,6 +599,63 @@ class Handler(BaseHTTPRequestHandler):
             return 202, jobs.submit(form)
         raise ApiError(405, "不支持的請求")
 
+    def _screen_job_detail(self, code: str, *, snapshot=None) -> dict:
+        from ..screen.core import validation_log_path
+        from .screen_jobs import strategy_snapshot
+
+        manager = self.server.screen_jobs
+        name, fz, record, reasons = snapshot or strategy_snapshot(
+            self.server.app.strategies_dir, code, validation_log=validation_log_path())
+        version = fz.get("version")
+        job = manager.get(code, version)
+        if manager.active_for(code):
+            reasons.append("篩選任務已在排隊或運行")
+        record_state = api._record_state(record, fz)
+        if job is None:
+            job = {"id": None, "state": "done" if record_state == "current" else "idle",
+                   "message": "此凍結版本已有篩選記錄" if record_state == "current" else "",
+                   **dict.fromkeys(("progress", "progress_detail", "worker_requested", "worker", "worker_label",
+                                    "created", "updated", "started", "finished"))}
+        return {**job, "name": name, "code": code, "eligible": not reasons, "reasons": reasons, "version": version,
+                "record_state": record_state, "record_version": record.get("version") if record else None,
+                "record_sheet_sha256": record.get("sheet_sha256") if record else None,
+                "record_code_sha256": record.get("code_sha256") if record else None}
+
+    def _screen_jobs(self) -> dict:
+        from ..screen.core import validation_log_path
+        from .screen_jobs import RECENT, strategy_snapshot
+
+        manager = self.server.screen_jobs
+        result = manager.listing()
+        strategies, history = [], []
+        validation_log = validation_log_path()
+        for d in api._strategy_dirs(self.server.app):
+            try:
+                snapshot = strategy_snapshot(self.server.app.strategies_dir, d.name, validation_log=validation_log)
+                detail = self._screen_job_detail(d.name, snapshot=snapshot)
+            except ApiError as exc:
+                strategies.append({"code": d.name, "name": d.name, "version": None, "eligible": False,
+                                   "reasons": [exc.message], "state": "idle", "record_state": "none"})
+                continue
+            strategies.append({k: detail[k] for k in ("code", "name", "version", "eligible", "reasons",
+                                                       "state", "record_state")})
+            record = snapshot[2]
+            if detail["record_version"] is None or manager.get(d.name, detail["record_version"]):
+                continue
+            if isinstance(record, dict) and isinstance(record.get("screened_at"), str):
+                finished = record["screened_at"]
+                jid = "record-" + _fingerprint(f"{d.name}:{record['version']}:{finished}".encode())
+                history.append({"id": jid, "code": d.name, "name": record.get("name") or detail["name"],
+                                "version": record["version"], "state": "done", "source": "record",
+                                "message": "既有篩選記錄", "progress": "完成", "finished": finished, "updated": finished,
+                                **dict.fromkeys(("progress_detail", "worker_requested", "worker", "worker_label",
+                                                 "created", "started"))})
+        active = [job for job in result["jobs"] if job["state"] in ("queued", "running")]
+        recent = [job for job in result["jobs"] if job["state"] not in ("queued", "running")]
+        result["jobs"] = active + sorted(recent + history, key=lambda row: row["finished"] or "", reverse=True)[:RECENT]
+        result["summary"]["done"] += len(history)
+        result["summary"]["total"] += len(history)
+        return {**result, "workers": manager.workers(), "strategies": strategies}
     def _static(self, path: str):
         if path in ("/", "/index.html"):
             rel = "index.html"
@@ -438,8 +674,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
-                symbols=None, registry=None, runner=None, env=None, strategies_dir=None, gen=None,
-                token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None) -> Server:
+                symbols=None, registry=None, runner=None, screen_runner=None, env=None, strategies_dir=None, gen=None,
+                token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
+                workstation_checks=False) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -457,7 +694,8 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
         gen = Flow(app.strategies_dir, symbols=app.symbols, data_dir=app.data_dir, reserved=set(BUILTIN))
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
-    server = Server(port, app, jobs, gen=gen, token=token, console=console)
+    server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
+                    workstation_checks=workstation_checks)
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
@@ -468,7 +706,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
 def serve(port: int = DEFAULT_PORT) -> None:
     from ..data.config import ROOT
 
-    srv = make_server(port, inbox_opts={"directory": ROOT / "收件",
+    srv = make_server(port, workstation_checks=True, inbox_opts={"directory": ROOT / "收件",
                                       "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
@@ -484,12 +722,11 @@ def serve(port: int = DEFAULT_PORT) -> None:
         try:
             srv.server_close()
         finally:
+            backtests = Thread(target=srv.jobs.shutdown, daemon=True, name="backtest-shutdown")
+            backtests.start()
             try:
-                srv.optimizer.close()
+                if srv.gen is not None:
+                    # 留時間給 CLI 的取消監控停止子程序並寫入中斷狀態。
+                    srv.gen.shutdown(timeout=8)
             finally:
-                try:
-                    srv.jobs.shutdown()
-                finally:
-                    if srv.gen is not None:
-                        # 留時間給 CLI 的取消監控停止子程序並寫入中斷狀態。
-                        srv.gen.shutdown(timeout=8)
+                backtests.join()

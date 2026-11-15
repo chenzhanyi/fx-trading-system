@@ -7,7 +7,10 @@
 
   function lifeBadge(r) {
     const lv = { passed: "ok", eliminated: "idle", frozen: "run", unfrozen: "", sheet_only: "idle", mismatch: "fault", load_error: "fault", builtin: "idle" }[r.lifecycle];
-    return h("span.badge" + (lv ? "." + lv : ""), { title: r.load_error || "" },
+    const meaning = r.lifecycle === "unfrozen" ? "策略程式已寫好，但還沒固定版本；通過檢查後可凍結，再進入策略篩選。"
+      : r.lifecycle === "frozen" ? "已有固定版本，尚未進入策略篩選。"
+      : r.lifecycle === "sheet_only" ? "目前只有規則單，尚無策略實現。" : "";
+    return h("span.badge" + (lv ? "." + lv : ""), { title: r.load_error || meaning },
       h("span.seg-key", { style: { background: `var(${FX.LIFECYCLE_COLOR[r.lifecycle]})`, margin: 0 } }), r.lifecycle_label);
   }
   function freezeBadge(f) {
@@ -62,7 +65,7 @@
         { key: "code", label: "策略", fmt: (v, r) => h("div", { style: { maxWidth: "260px" } }, h("b.mono", null, v),
           h("div.small.muted.clip", { title: r.name || "" }, r.name || "—")) },
         { key: "symbol", label: "品種／週期", get: (r) => (r.symbol || "") + (r.timeframe || ""), fmt: (_, r) => h("span.mono.nowrap", null, r.symbol ? `${r.symbol} ${r.timeframe || ""}` : "—") },
-        { key: "lifecycle", label: "現在", get: (r) => FX.LIFECYCLE_ORDER.indexOf(r.lifecycle), fmt: (_, r) => lifeBadge(r) },
+        { key: "lifecycle", label: "策略進度", get: (r) => FX.LIFECYCLE_ORDER.indexOf(r.lifecycle), fmt: (_, r) => lifeBadge(r) },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status + (r.freeze.version || ""), fmt: (_, r) => freezeBadge(r.freeze) },
         { key: "lint", label: "格式檢查", get: (r) => (r.lint ? (r.lint.ok ? 0 : 1) : 2), fmt: (_, r) => lintCell(r.lint), optional: true },
         { key: "verify", label: "校驗", get: (r) => (r.verify ? r.verify.time : null), fmt: (_, r) => verifyCell(r.verify), optional: true },
@@ -71,7 +74,7 @@
         { key: "last_run", label: "最近回測", get: (r) => (r.last_run ? FX.toSec(r.last_run.ran_at) : null),
           fmt: (_, r) => r.last_run ? h("span.small.nowrap", { title: r.last_run.run_id }, FX.ago(r.last_run.ran_at), h("span.muted", null, `（共 ${r.n_runs}）`)) : h("span.muted", null, "—") },
       ], rows, { sortKey: "code", onRow: (r) => FX.go("#/strategies/" + encodeURIComponent(r.code)) }));
-      box.appendChild(h("p.small.muted", null, "生命週期：只有規則單 → 有實現未凍結 → 已凍結未篩選 → 篩選通過／停在某道門。「與凍結版本不一致」是凍結後文件被改過，要升版本重新校驗、凍結。"));
+      box.appendChild(h("p.small.muted", null, "策略進度：只有規則單 → 有實現未凍結 → 已凍結、尚未篩選 → 篩選通過／停在某道門。凍結會記錄規則與程式版本；凍結後改過內容，須升版本並重新檢查、凍結。"));
     }
     function setF(k) {
       filter = k;
@@ -94,8 +97,14 @@
       h("div.toolbar", null, h("a.btn", { href: "#/strategies" }, "返回策略庫")));
     const box = h("div");
     let optimize = null;
+    let detailTimer = null, destroyed = false, freezeBusy = false, freezeFlash = "";
     main.append(head, box);
-    FX.load(box, "/api/strategies/" + encodeURIComponent(code), (d) => {
+    FX.load(box, "/api/strategies/" + encodeURIComponent(code), renderDetail);
+    function renderDetail(d) {
+      if (destroyed) return;
+      if (optimize && optimize.destroy) optimize.destroy();
+      optimize = null;
+      FX.clear(box);
       FX.setTitle(d.name ? `${d.code} · ${d.name}` : d.code, "策略庫");
       FX.clear(head.firstChild.lastChild).append(d.name || "（規則單沒寫名稱）");
       const tb = head.lastChild;
@@ -111,10 +120,11 @@
       if (d.freeze.deps_changed && d.freeze.deps_changed.length) box.appendChild(h("div.warn", null, "凍結之後系統代碼改過（" + d.freeze.deps_changed.join("、") + "）：跑一次 verify 確認成交不變。"));
 
       box.appendChild(h("div.cards", { style: { marginBottom: "16px" } },
-        card("現在", lifeBadge(d)), card("品種／週期", `${d.symbol || "—"} ${d.timeframe || ""}`),
+        card("策略進度", lifeBadge(d)), card("品種／週期", `${d.symbol || "—"} ${d.timeframe || ""}`),
         card("規則單版本", d.version ? "v" + d.version : "—"), card("凍結", freezeBadge(d.freeze), d.freeze.label),
         card("格式檢查", lintCell(d.lint)), card("最近校驗", verifyCell(d.verify)),
         card("篩選", screenCell(d.screen)), card("生成流程", genCell(d.gen))));
+      box.appendChild(nextAction(d));
 
       if (d.sheet) box.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
         h("summary", { style: { cursor: "pointer" } }, h("span.plate", { style: { display: "inline-flex", margin: 0 } }, "規則單（點開預覽）")),
@@ -202,9 +212,146 @@
         : h("p.muted", null, "還沒有這個策略的回測。")));
 
       box.appendChild(section("在終端機運行", h("div.cmds", null, d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
-        h("p.small.muted", null, "這些命令都在項目根目錄運行。平台不觸發篩選和凍結。")));
-    });
-    return { destroy() { if (optimize && optimize.destroy) optimize.destroy(); } };
+        h("p.small.muted", null, "這些命令都在項目根目錄運行。")));
+    }
+    return { destroy() { destroyed = true; if (detailTimer) clearTimeout(detailTimer); if (optimize && optimize.destroy) optimize.destroy(); } };
+
+    function nextAction(d) {
+      const body = h("div.strategy-next-action");
+      const title = h("div.strategy-next-head", null, h("div.plate", null, "下一步"));
+      body.appendChild(title);
+      const frozen = d.freeze?.status === "frozen" && !(d.freeze.deps_changed || []).length && d.freeze.status !== "mismatch";
+      const mismatched = d.freeze?.status === "mismatch";
+      if (frozen) freezeFlash = "";
+      else if (freezeFlash) body.appendChild(h("p.warn", { role: "status" }, freezeFlash));
+      if (frozen) {
+        body.appendChild(h("div", null, h("p", null, h("span.badge.ok", null, `目前固定版本 v${d.freeze.version}`), "　選擇行情來源建立模擬管道。")));
+        body.appendChild(h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, d.screen?.state === "current" ? "查看篩選結果" : "前往策略篩選"));
+        shadowForm(body, d);
+      } else {
+        const eligibility = d.freeze_eligibility;
+        const genActions = d.gen?.actions || {};
+        const canFreeze = eligibility ? eligibility.eligible : Boolean(genActions.freeze);
+        const reasons = (eligibility?.reasons || []).filter(Boolean);
+        if (mismatched) reasons.unshift("策略文件與已凍結版本不一致，需建立新版本並重新檢查。");
+        if (!reasons.length) {
+          if (d.load_error) reasons.push("策略實現無法載入：" + d.load_error);
+          if (!d.has_sheet && !d.builtin) reasons.push("缺少規則單。");
+          if (!d.has_code && !d.builtin) reasons.push("尚無策略實現。");
+          if (d.lint && !d.lint.ok) reasons.push("格式檢查未通過。");
+          if (d.verify && (!d.verify.passed || !d.verify.current)) reasons.push(d.verify.current ? "實現校驗未通過。" : "目前校驗記錄已過期，需重新校驗。");
+          if (d.gen?.state === "review_failed" || d.gen?.state === "review_mismatch") reasons.push("抽查尚未通過，請到生成流程重新抽查。");
+          if (d.gen?.state === "engine_gap") reasons.push("目前有未支援的引擎能力。");
+          if (d.gen?.state === "impl_blocked") reasons.push("實現校驗未通過。");
+          if (d.gen?.state === "freezable") reasons.push("抽查或凍結條件尚未完成。");
+        }
+        if (d.gen?.state_note && !reasons.includes(d.gen.state_note)) reasons.unshift(d.gen.state_note);
+        const freezeStep = d.gen?.live?.step === "freeze" || d.gen?.step === "freeze" || d.gen?.current_phase === "freeze";
+        if ((d.gen?.state === "queued" && (d.gen?.queued_step === "freeze" || d.gen?.step === "freeze")) || (d.gen?.state === "running" && freezeStep)) {
+          freezeBusy = true;
+          body.appendChild(h("p", { role: "status" }, "凍結任務進行中；完成後此處會自動更新。"));
+          if (!detailTimer) detailTimer = setTimeout(refreshDetail, 2500);
+        } else if (d.gen?.state === "queued" || d.gen?.state === "running") {
+          body.appendChild(h("p", { role: "status" }, "生成流程任務正在排隊或執行；請先完成該步驟，再依最新條件凍結。"));
+          if (d.gen?.state === "queued" && !detailTimer) detailTimer = setTimeout(refreshDetail, 4000);
+        } else if (canFreeze && !freezeBusy) {
+          if (reasons.length) body.appendChild(h("ul.strategy-gate-reasons", null, reasons.map((r) => h("li", null, r))));
+          const status = h("p.small.muted", { id: "strategy-freeze-help" }, "凍結會保存當前規則單、實現和版本指紋；完成後即可加入影子運行。");
+          const button = h("button.btn.primary", { type: "button", "aria-describedby": "strategy-freeze-help", onclick: async () => {
+            if (freezeBusy) return;
+            freezeBusy = true; button.disabled = true; button.textContent = "正在排入凍結…";
+            const path = d.gen ? `/api/gen/${encodeURIComponent(d.code)}/freeze` : `/api/strategies/${encodeURIComponent(d.code)}/freeze`;
+            let result;
+            try { result = await FX.post(path, {}); }
+            catch (e) { status.textContent = "凍結未能開始：" + e.message; button.disabled = false; button.textContent = "凍結版本"; freezeBusy = false; return; }
+            if (!d.gen && result.freeze) {
+              status.textContent = `已凍結 v${result.freeze.version}。正在更新策略狀態…`;
+              freezeBusy = false;
+              try { const fresh = await FX.get("/api/strategies/" + encodeURIComponent(code)); if (!destroyed) renderDetail(fresh); }
+              catch (e) { status.textContent = `已凍結 v${result.freeze.version}，但狀態更新失敗：${e.message}。`; status.appendChild(h("button.btn", { type: "button", onclick: async () => { try { renderDetail(await FX.get("/api/strategies/" + encodeURIComponent(code))); } catch (err) { status.textContent = "更新失敗：" + err.message; } } }, "重新整理")); }
+            } else { freezeFlash = "已排入凍結任務，等待後端完成凍結。"; status.textContent = freezeFlash; refreshDetail(); }
+          } }, "凍結版本");
+          body.append(button, status);
+        } else {
+          body.appendChild(h("p", null, mismatched ? "目前版本與凍結記錄不一致。" : "尚未符合凍結條件。"));
+          if (reasons.length) body.appendChild(h("ul.strategy-gate-reasons", null, reasons.map((r) => h("li", null, r))));
+          if (d.gen) body.appendChild(h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "前往生成流程處理"));
+          else if (!d.has_sheet || !d.has_code) body.appendChild(h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "前往策略生成"));
+        }
+        if (frozen === false && d.freeze?.status === "frozen" && (d.freeze.deps_changed || []).length)
+          body.appendChild(h("p.warn", null, "凍結後相依系統代碼有變更，重新校驗前不能加入影子運行。"));
+      }
+      return h("section.panel.strategy-next-panel", null, body);
+    }
+
+    async function refreshDetail() {
+      if (detailTimer) clearTimeout(detailTimer); detailTimer = null;
+      if (destroyed) return;
+      try {
+        const fresh = await FX.get("/api/strategies/" + encodeURIComponent(code));
+        if (destroyed) return;
+        const gen = fresh.gen || {};
+        const freezing = gen.step === "freeze" || gen.queued_step === "freeze" || gen.live?.step === "freeze";
+        if (freezeBusy && ["queued", "running"].includes(gen.state) && freezing) {
+          detailTimer = setTimeout(refreshDetail, 2500);
+          return;
+        }
+        const watchedFreeze = freezeBusy;
+        freezeBusy = false;
+        if (watchedFreeze && fresh.freeze?.status !== "frozen" && gen.state_note) freezeFlash = "凍結未完成：" + gen.state_note;
+        else if (watchedFreeze && fresh.freeze?.status !== "frozen" && freezeFlash) freezeFlash = "凍結任務已結束，但策略仍未凍結；請檢查生成流程後重試。";
+        renderDetail(fresh);
+      } catch (e) {
+        if (!destroyed) {
+          const action = box.querySelector(".strategy-next-action");
+          if (action && !action.querySelector("[data-freeze-refresh-error]")) { const err = h("p.neg.small", { "data-freeze-refresh-error": "" }, "無法更新凍結狀態：" + e.message + "。", h("button.btn", { type: "button", onclick: refreshDetail }, "重試")); action.appendChild(err); }
+        }
+      }
+    }
+
+    async function shadowForm(panel, d) {
+      const form = h("form.shadow-add-form", { "aria-label": "加入影子運行" });
+      panel.appendChild(form);
+      const note = h("div.small.muted", { role: "status", "aria-live": "polite" }, "讀取行情來源…");
+      form.appendChild(note);
+      try {
+        const [live, pipelines] = await Promise.all([FX.get("/api/live"), FX.get("/api/shadow")]);
+        if (destroyed || !form.isConnected) return;
+        const used = new Set((pipelines || []).map((x) => x.config?.id).filter(Boolean));
+        const sources = (live.sources || []).flatMap((s) => (s.symbols || []).filter((x) => x.symbol === d.symbol && x.last_bar).map((x) => ({ s, x })));
+        const name = h("input", { type: "text", required: true, maxlength: 48, pattern: "[a-z0-9][a-z0-9_\\-]{0,47}", autocomplete: "off", "aria-label": "影子管道名稱", placeholder: `${String(d.symbol || "strategy").toLowerCase()}_${d.code.slice(0, 16)}` });
+        const statusText = (s, x) => {
+          const sourceState = { offline: "來源離線", broker_down: "MT4 未連上券商", stopped: "接收端未啟動" }[s.state];
+          const state = x.note || (x.session_status === "closed" ? "休市" : sourceState || "行情可用");
+          return ` · ${state}`;
+        };
+        const source = h("select", { required: true, "aria-label": "行情來源" }, sources.map(({ s, x }) =>
+          h("option", { value: s.id }, `${s.server || s.id}${s.server && s.server !== s.id ? ` · ${s.id}` : ""} · ${x.symbol}${statusText(s, x)}`)));
+        const submit = h("button.btn.primary", { type: "submit" }, "加入影子運行");
+        const err = h("div.small.neg", { role: "alert" });
+        FX.fill(form, h("div.strategy-shadow-meta", null, h("b", null, `${d.code} v${d.freeze.version}`), h("span.muted", null, ` · ${d.symbol} ${d.timeframe || ""}`)),
+          sources.length ? h("div.strategy-shadow-fields", null,
+            h("label", null, "管道名稱", name), h("label", null, "行情來源", source))
+            : h("p.warn", null, `目前沒有含有最近 K 線的 ${d.symbol} 行情來源；請先讓來源收到行情。`),
+          h("p.small.muted", null, "僅記錄模擬成交；收到新 K 線後開始處理。休市或停更來源仍可選。"), err,
+          sources.length ? submit : null);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault(); err.textContent = "";
+          if (submit.disabled) return;
+          const id = name.value.trim(); name.value = id;
+          if (!form.reportValidity()) return;
+          if (used.has(id)) { err.textContent = "這個管道名稱已存在，請換一個名稱。"; name.focus(); return; }
+          submit.disabled = true; submit.setAttribute("aria-busy", "true");
+          try {
+            const result = await FX.post("/api/shadow/add", { name: id, strategy: d.code, source: source.value, version: d.freeze.version });
+            FX.fill(form, h("p.ok", { role: "status" }, `影子管道「${result.id || id}」已建立。`), h("a.btn.primary", { href: "#/shadow/" + encodeURIComponent(result.id || id) }, "查看影子管道"));
+          } catch (e) { err.textContent = e.message; submit.disabled = false; submit.removeAttribute("aria-busy"); }
+        });
+      } catch (e) {
+        note.className = "small neg";
+        FX.fill(note, "無法讀取行情來源或管道：" + e.message + " ", h("button.btn", { type: "button", onclick: () => { form.remove(); shadowForm(panel, d); } }, "重試"));
+      }
+    }
   };
 
   function card(label, value, title) {

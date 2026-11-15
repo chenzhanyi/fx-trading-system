@@ -1,0 +1,277 @@
+"""Screen workers and transport, using a synthetic strategy and M1 series."""
+from __future__ import annotations
+
+from dataclasses import replace
+from functools import partial
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+
+import pandas as pd
+import pytest
+
+from fx.data import config
+from fx.screen import core, remote, runs
+from fx.shadow.hosts import Host
+from fx.stratgen.sheet import file_sha256, sheet_sha256
+from fx.web import optimize_remote
+
+from screen_util import EDGE, freeze_now, make_data, make_strategy
+
+
+def synthetic_spec(tmp_path, *, boundary=False):
+    code_dir = make_strategy(tmp_path / "strategies", "screen_probe")
+    (code_dir / "strategy.py").write_text(
+        """from fx.backtest.strategy import Close, Open
+
+DEFAULTS = {}
+
+class Strategy:
+    def __init__(self):
+        self.params = {}
+
+    def on_bar(self, ctx):
+        hour = ctx.now.hour
+        if ctx.position is None and hour == 8:
+            return Open("long", stop=0.5, size_factor=0.5)
+        if ctx.position is not None and hour == 9:
+            return Close(fraction=0.5)
+        if ctx.position is not None and hour == 10:
+            return Close()
+""", encoding="utf-8")
+    freeze_now(code_dir)
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-29", end="2021-01-07")
+    segments = config.settings()["segments"] if not boundary else {
+        "tune": ["2020-12-29", "2020-12-31"], "validate": ["2020-12-31", "2021-01-04"],
+        "holdout": ["2021-01-04", None]}
+    system = core.system_sha256()
+    return runs.RunSpec(
+        code=code_dir.name, code_dir=str(code_dir), symbol="EURUSD", spec=config.symbol("EURUSD"),
+        deps_combined=system["deps_combined"], system_combined=system["combined"], timeframe="H1",
+        start="2020-12-30T00:00:00+00:00", end="2021-01-01T00:00:00+00:00", params={},
+        cost_mode="fixed", spread_pips=1.2, slippage_pips=0.2, lots=1.0, warmup_days=1,
+        data_dir=str(data), segments=segments, initial_balance=10000, label="synthetic",
+        sheet_sha256=sheet_sha256(code_dir / "規則單.md"), code_sha256=file_sha256(code_dir / "strategy.py"),
+    )
+
+
+def _report(result):
+    return {k: v for k, v in result.items() if k != "seconds"}
+
+
+def assert_real_roundtrip(tmp_path, host_id):
+    """Manually invoked over registered pinned SSH on disposable synthetic data."""
+    spec = synthetic_spec(tmp_path)
+    expected = runs.execute(spec)
+    assert expected["trades"]
+    result = remote.run_remote(remote.assigned_host(host_id), spec, cancel_event=threading.Event())
+    assert _report(result) == _report(expected)
+    return {"trades": len(result["trades"]), "decisions": result["n_decisions"],
+            "scaled_partial": sum(trade["size_factor"] == 0.5 and trade["n_partials"] == 1
+                                  for trade in result["trades"])}
+
+
+def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch):
+    spec = synthetic_spec(tmp_path, boundary=True)
+    spec = replace(spec, start="2020-12-31T00:00:00+00:00", end="2021-01-04T00:00:00+00:00",
+                   cacheable=False)
+    monkeypatch.setattr(remote.config, "settings", lambda: {"segments": spec.segments})
+    host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
+    monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    worker_root = tmp_path / host.remote_root
+    cache = worker_root / "cache"
+    cache.mkdir(parents=True)
+    copied = []
+    cleaned = []
+    context = {}
+
+    def ps(_host, command, **options):
+        if "'begin-use'" in command:
+            return subprocess.CompletedProcess([], 0, "legacy-worker\n", "")
+        if "New-Item -ItemType Directory" in command:
+            import re
+            relative = re.search(r"jobs\\([a-z0-9-]+)", command).group(1)
+            job = worker_root / "jobs" / relative
+            job.mkdir(parents=True)
+            context["job"] = job
+        if "[IO.File]::Move" in command:
+            for path in context["job"].glob("*.parquet"):
+                path.replace(cache / path.name)
+        elif "Get-FileHash" in command:
+            import re
+            digests = re.findall(r"'([a-f0-9]{64})'", command)
+            hits = "\n".join(digest for digest in digests if (cache / f"{digest}.parquet").is_file())
+            return subprocess.CompletedProcess([], 0, hits, "")
+        if "--screen-manifest-sha256" in command:
+            job = context["job"]
+            manifest = job / "manifest.json"
+            return subprocess.run([sys.executable, str(job / "optimize_worker.py"), str(manifest),
+                                   "--screen-manifest-sha256", file_sha256(manifest)],
+                                  capture_output=True, encoding="utf-8", timeout=20)
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    def upload(_host, path, remote_path, *args, **kwargs):
+        copied.append(remote_path)
+        shutil.copyfile(path, tmp_path / remote_path)
+
+    def download(argv, **kwargs):
+        shutil.copyfile(context["job"] / "result.json", argv[-1])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", ps)
+    monkeypatch.setattr(optimize_remote, "_upload", upload)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", download)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace",
+                        lambda _host, path, **kwargs: (cleaned.append(kwargs), shutil.rmtree(worker_root / path)))
+
+    result = remote.run_remote(host, spec, cancel_event=threading.Event())
+    assert _report(result) == _report(runs.execute(spec))
+    assert result["trades"]
+    assert all(trade["size_factor"] == 0.5 and trade["n_partials"] == 1 for trade in result["trades"])
+    assert sum(path.endswith(".parquet") for path in copied) == 2
+    assert cleaned == [{"keep_cancel_sentinel": False}]
+    assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
+    copied.clear()
+    result = remote.run_remote(host, spec, cancel_event=threading.Event())
+    assert result["trades"]
+    assert not any(path.endswith(".parquet") for path in copied)
+
+
+def test_worker_rejects_bad_manifest_hash_and_cancel_sentinel(tmp_path):
+    bootstrap = Path(optimize_remote.__file__).with_name("optimize_worker.py")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text("{}")
+    isolated = partial(subprocess.run, capture_output=True, encoding="utf-8", timeout=10)
+    argv = [sys.executable, str(bootstrap), str(manifest), "--screen-manifest-sha256", "wrong"]
+    rejected = isolated(argv)
+    assert rejected.returncode and "checksum mismatch" in rejected.stdout
+    (tmp_path / "cancel.requested").touch()
+    cancelled = isolated(argv)
+    assert cancelled.returncode and "checksum mismatch" not in cancelled.stdout
+    assert json.loads((tmp_path / "worker.pid.json").read_text())["manifest"] == str(manifest)
+
+
+def test_remote_holdout_guard_before_ssh(tmp_path, monkeypatch):
+    spec = synthetic_spec(tmp_path)
+    host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
+    monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(optimize_remote, "_ps", lambda *a, **kw: pytest.fail("unexpected SSH"))
+    held_out = replace(spec, start="2024-01-01T00:00:00+00:00", end="2024-01-02T00:00:00+00:00")
+    with pytest.raises(ValueError, match="tune"):
+        remote.run_remote(host, held_out, cancel_event=threading.Event())
+    mismatched = replace(spec, cacheable=False)
+    with pytest.raises(ValueError, match="validate"):
+        remote.run_remote(host, mismatched, cancel_event=threading.Event())
+
+
+def test_assignment_reports_actual_cache_and_dispatch_progress(tmp_path, monkeypatch):
+    spec = synthetic_spec(tmp_path)
+    calls = []
+    events = []
+    result = {"trades": [], "seconds": 1, "n_rejects": 0, "n_decisions": 0}
+    cache = tmp_path / "result-cache"
+    runs.cache_put(cache, spec, result)
+    missing = replace(spec, slippage_pips=1.0)
+    monkeypatch.setenv("FX_SCREEN_WORKER", "office")
+    monkeypatch.setattr(remote, "assigned_host", lambda worker: worker)
+    monkeypatch.setattr(remote, "run_remote", lambda host, s, **kwargs: (calls.append((host, s)) or result))
+    monkeypatch.setattr(runs, "execute", lambda *_: pytest.fail("unexpected local execution"))
+    outputs = runs.run_many([spec, missing], cache_dir=cache, progress=events.append)
+    progress = [json.loads(line.removeprefix("@screen-progress ")) for line in events
+                if line.startswith("@screen-progress ")]
+    assert progress == [{"completed": completed, "total": 2, "worker": "office"} for completed in range(3)]
+    assert calls == [("office", missing)]
+    assert [item["cached"] for item in outputs] == [True, False]
+
+
+def test_remote_failure_does_not_retry_or_fall_back(tmp_path, monkeypatch):
+    spec = replace(synthetic_spec(tmp_path), cacheable=False)
+    calls = []
+    monkeypatch.setenv("FX_SCREEN_WORKER", "office")
+    monkeypatch.setattr(remote, "assigned_host", lambda worker: worker)
+
+    def fail(*args, **kwargs):
+        calls.append(args)
+        raise RuntimeError("remote failure")
+
+    monkeypatch.setattr(remote, "run_remote", fail)
+    monkeypatch.setattr(runs, "execute", lambda *_: pytest.fail("unexpected local execution"))
+    with pytest.raises(RuntimeError, match="remote failure"):
+        runs.run_many([spec], cache_dir=tmp_path / "result-cache", progress=lambda _: None)
+    assert len(calls) == 1
+
+
+def test_changed_local_data_identity_cannot_cache_remote_result(tmp_path, monkeypatch):
+    spec = synthetic_spec(tmp_path)
+    cache = tmp_path / "result-cache"
+    monkeypatch.setenv("FX_SCREEN_WORKER", "office")
+    monkeypatch.setattr(remote, "assigned_host", lambda worker: worker)
+
+    def execute_remote(*args, **kwargs):
+        source = Path(spec.data_dir) / "m1" / spec.symbol / "2020.parquet"
+        source.unlink()
+        return {"trades": [], "seconds": 1}
+
+    monkeypatch.setattr(remote, "run_remote", execute_remote)
+    with pytest.raises(RuntimeError, match="行情資料已變更"):
+        runs.run_many([spec], cache_dir=cache, progress=lambda _: None)
+    assert not cache.exists()
+
+
+def test_coordinator_signal_requests_bounded_transport_cleanup():
+    import os
+    previous = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(RuntimeError, match="取消"):
+        with remote.cancellation() as stop:
+            os.kill(os.getpid(), signal.SIGTERM)
+            assert stop.is_set()
+    assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def test_cancelled_start_preserves_tombstone_before_pid_exists(tmp_path, monkeypatch):
+    spec = synthetic_spec(tmp_path)
+    stop = threading.Event()
+    host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
+    monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *args, **kwargs: None)
+    monkeypatch.setattr(optimize_remote, "_record_cancel_uncertain", lambda *args: None)
+    monkeypatch.setattr(optimize_remote, "_clear_cancel_uncertain", lambda *args: None)
+    calls = []
+
+    def powershell(_, script, **options):
+        if "'begin-use'" in script:
+            return subprocess.CompletedProcess([], 0, "legacy-worker\n", "")
+        if "--screen-manifest-sha256" in script:
+            stop.set()
+            assert options["on_cancel"]() is True
+            raise RuntimeError("cancelled transport")
+        if "Stop-Process" in script:
+            calls.append("cancel")
+            assert script.index("cancel.requested") < script.index("Test-Path -LiteralPath $f")
+            assert options["timeout"] == 12
+        if "Remove-Item" in script:
+            calls.append("cleanup")
+            assert "$_.Name -ne 'cancel.requested'" in script
+            assert options["timeout"] == 3
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    with pytest.raises(RuntimeError, match="cancelled transport"):
+        remote.run_remote(host, spec, cancel_event=stop)
+    assert calls == ["cancel", "cleanup"]
+
+
+def test_result_payload_verifies_transfer_checksum(tmp_path):
+    path = tmp_path / "result.json"
+    path.write_text('{"manifest_sha256":"test","result":{}}')
+    with pytest.raises(ValueError, match="指紋"):
+        remote._read_result(path, {"result_sha256": "wrong"}, "test")
+    correct_transfer = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="派發"):
+        remote._read_result(path, {"result_sha256": correct_transfer}, "different-manifest")

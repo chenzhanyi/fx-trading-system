@@ -55,7 +55,8 @@ def journals(root: Path):
 
 
 def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cost: CostModel, sizing: Sizing,
-             initial_balance: float, warmup_days: int, simulated: bool = False, now=None, source_digits=None):
+             initial_balance: float, warmup_days: int, simulated: bool = False, now=None, source_digits=None,
+             expected_version: int | None = None):
     from ..strategies.loader import CODE_RE
 
     journal = journal_for(root, name)
@@ -79,6 +80,8 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
     if frozen.get("deps_changed"):
         raise ValueError(f"{code_dir.name} 凍結後引擎有變更，請先執行 strategy verify 確認成交一致")
     current = read_freeze(code_dir)["current"]
+    if expected_version is not None and current.get("version") != expected_version:
+        raise ValueError("策略目前的凍結版本已變更，請刷新後重試")
     sheet = parse(code_dir / SHEET_NAME)
     symbol = sheet.info.get("品種", (0, ""))[1]
     timeframe = sheet.info.get("判定週期", (0, ""))[1]

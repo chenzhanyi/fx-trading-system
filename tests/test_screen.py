@@ -5,6 +5,9 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
+from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -205,6 +208,105 @@ def test_validation_log_without_record_needs_rerun(tmp_path, datasets):
     with pytest.raises(ScreenRefused, match="--rerun"):
         run(tmp_path, datasets["edge"])
     assert len(log_lines(tmp_path)) == 1
+
+
+def test_lost_remote_gate5_blocks_repeat_until_explicit_rerun(tmp_path, datasets, monkeypatch):
+    remote_calls = []
+    real = core.run_many
+
+    def run_many(specs, **kwargs):
+        if specs and not specs[0].cacheable:
+            remote_calls.append(specs[0].code)
+            if len(remote_calls) == 1:
+                raise RuntimeError("workstation result was lost")
+        with monkeypatch.context() as local:
+            local.setenv("FX_SCREEN_WORKER", "local")
+            return real(specs, **kwargs)
+
+    monkeypatch.setattr(core, "run_many", run_many)
+    monkeypatch.setenv("FX_SCREEN_WORKER", "test-host")
+    with pytest.raises(RuntimeError, match="workstation result was lost"):
+        run(tmp_path, datasets["edge"])
+    target = load_target(tmp_path / "strategies" / "edge_a")
+    marker = core.validation_pending_path(tmp_path / "v.log", target.code, target.sheet_sha256, target.code_sha256)
+    assert marker.is_file()
+    assert not log_lines(tmp_path)
+    monkeypatch.setenv("FX_SCREEN_WORKER", "local")
+    with pytest.raises(ScreenRefused, match="結果未確認"):
+        run(tmp_path, datasets["edge"])
+    assert remote_calls == ["edge_a"]
+    result = run(tmp_path, datasets["edge"], rerun=True)
+    assert result["records"]["edge_a"]["gates"]["5"]["status"] == "pass"
+    assert remote_calls == ["edge_a", "edge_a"] and len(log_lines(tmp_path)) == 1 and not marker.exists()
+
+
+def test_screen_checks_expected_fingerprint_before_any_gate(tmp_path, monkeypatch):
+    directory = make_strategy(tmp_path, "expected")
+    target = load_target(directory)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("queued fingerprint mismatch entered backtesting")
+
+    monkeypatch.setattr(core, "run_many", unexpected)
+    ctx = make_ctx(cfg=CFG, segments=SEGS, data_dir=tmp_path)
+    result = screen([directory], ctx=ctx, validation_log=tmp_path / "v.log", expected_version=1,
+                    expected_fingerprint=("a" * 64, target.code_sha256))
+    assert not result["records"] and "策略指紋已改變" in result["refused"]["expected"]
+
+
+def _screen_lock_process(log_path, code, ready, entered, release):
+    def fake_locked(code_dirs, *, validation_log, **kwargs):
+        target = SimpleNamespace(code=code, version=1, sheet_sha256="a" * 64,
+                                 code_sha256="b" * 64, symbol="EURUSD", timeframe="H1")
+        uses = core._log_uses(validation_log, target)
+        entered.set()
+        if not release.wait(10):
+            raise RuntimeError("timed out waiting to release lock")
+        if uses == 0:
+            core._append_log(validation_log, target, ("a", "b"), True)
+
+    core._screen_locked = fake_locked
+    ready.set()
+    core.screen([Path(code)], ctx=None, validation_log=log_path)
+
+
+def test_screen_processes_overlap_for_different_codes_and_serialize_same_code(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    log_path = tmp_path / "v.log"
+    children = []
+
+    def launch(code):
+        ready, entered, release = context.Event(), context.Event(), context.Event()
+        process = context.Process(target=_screen_lock_process, args=(log_path, code, ready, entered, release))
+        process.start()
+        children.append((process, release))
+        assert ready.wait(10)
+        return entered, release
+
+    try:
+        first, release_first = launch("alpha")
+        assert first.wait(3)
+        second, release_second = launch("beta")
+        assert second.wait(3)
+        duplicate, release_duplicate = launch("alpha")
+        assert not duplicate.wait(0.3)
+        release_first.set()
+        release_second.set()
+        assert duplicate.wait(3)
+        release_duplicate.set()
+        for process, _ in children:
+            process.join(5)
+            assert process.exitcode == 0
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 3 and lines[0].startswith("#")
+        assert {line.split("\t")[1] for line in lines[1:]} == {"alpha", "beta"}
+        assert all(len(line.split("\t")) == 10 for line in lines[1:])
+    finally:
+        for process, release in children:
+            release.set()
+            if process.is_alive():
+                process.kill()
+            process.join()
 
 
 def test_default_validation_log_is_redirected_in_tests(tmp_path):

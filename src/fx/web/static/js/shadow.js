@@ -20,8 +20,9 @@
   }
 
   function summary(rows) {
-    if (!rows.length) return FX.empty("尚未建立影子管道", "選定行情來源和已凍結策略後，可從命令行啟用管道。",
-      "python -m fx shadow add --help");
+    if (!rows.length) return h("div.empty", null, h("b", null, "尚未建立影子管道"),
+      h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
+      h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
       rows.map(({ config, status }) => [
         h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
@@ -37,6 +38,7 @@
     const labels = { offline: "離線", ssh_online: "SSH 已連線", ready: "就緒", incompatible: "不相容", checking: "檢查中", disabled: "停用" };
     function install(w) {
       const state = w.deployment?.state;
+      if (w.client) return h("span.small.muted", null, "已安裝桌面客戶端 · 從 Mac 原地更新");
       if (!payload.deploy_supported || !w.enabled) return null;
       if (state === "installing") return "安裝中";
       const msg = h("span.small.muted", null, state === "failed" ? "上次安裝失敗" : null);
@@ -73,7 +75,10 @@
             h("span.worker-monitor", { "aria-hidden": "true" }, h("span", null)),
             h("div.worker-identity", null, h("strong", null, w.hostname || w.host || w.id),
               h("div.small.muted", null, w.id + (w.host && w.host !== w.hostname ? " · " + w.host : "")),
-              w.resource_profile === "light" ? h("div.small.muted", null, "低用量 · CPU ≤5% · 記憶體 ≤1 GiB · 單任務") : null),
+              w.client?.accepting === false ? h("div.small.muted", null, "暫停接收研究任務") : null,
+              w.resource_profile === "light" ? h("div.small.muted", null, w.resource_limits
+                ? `CPU ≤${w.resource_limits.cpu_percent}% · 記憶體 ≤${w.resource_limits.memory_mib} MiB · 單任務`
+                : "低用量 · 單任務") : null),
             h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
               h("span", null, stateLabel))),
           h("div.worker-meta", null, h("span", null, "最近檢查"), h("time", null, FX.fmtTime(w.last_checked))),

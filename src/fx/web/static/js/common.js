@@ -8,7 +8,11 @@
     const r = await fetch(path, { headers: { Accept: "application/json" } });
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
-    if (!r.ok) throw new Error((body && body.error) || "讀取失敗（" + r.status + "）");
+    if (!r.ok) {
+      const error = new Error((body && body.error) || "讀取失敗（" + r.status + "）");
+      error.status = r.status;
+      throw error;
+    }
     return body;
   };
   FX.token = function () {
@@ -261,7 +265,11 @@
         FX.h("th", {
           class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") + (sortKey === c.key ? (asc ? " asc" : " desc") : ""),
           title: c.title || null,
-          onclick: c.sortable === false ? null : () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; } render(); },
+          onclick: c.sortable === false ? null : () => {
+            if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; }
+            if (opts.onSort) opts.onSort({ sortKey, asc });
+            render();
+          },
         }, c.label))));
       const tbody = FX.h("tbody", null, data.map((r) => {
         const tr = FX.h("tr", { class: opts.rowClass ? opts.rowClass(r) : "" }, cols.map((c) => {
@@ -379,7 +387,7 @@
     if (!e) return;
     e.count.hidden = !n;
     e.count.textContent = n ? String(n) : "";
-    e.count.className = "nav-count" + (level === "fault" ? " fault" : "");
+    e.count.className = "nav-count" + (level === "fault" || level === "run" ? " " + level : "");
   };
   const THEME_KEY = "fx.theme", SIDE_KEY = "fx.side";
   FX.theme = function () { return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; };
@@ -411,15 +419,18 @@
     document.title = title + (crumb ? " · " + crumb : "") + " · 後台控制台";
   };
 
-  // 頂欄狀態燈：生成隊列、質量統計。輪詢 /api/status。
+  // 頂欄狀態燈：生成與篩選隊列、質量統計。輪詢 /api/status。
   let statusTimer = null;
+  let statusRequest = null;
   FX.status = null;
   function lamp(level, label, n, href, title) {
-    return FX.h("a.lamp-chip", { href, title }, FX.dot(level), n !== null && n !== undefined ? FX.h("span.n", null, String(n)) : null, FX.h("span.lbl", null, label));
+    return FX.h("a.lamp-chip", { href, title, "aria-label": title || label },
+      FX.dot(level), n !== null && n !== undefined ? FX.h("span.n", null, String(n)) : null, FX.h("span.lbl", null, label));
   }
   FX.refreshStatus = function () {
+    if (statusRequest) return statusRequest;
     clearTimeout(statusTimer);
-    return FX.get("/api/status").then(async (s) => {
+    statusRequest = FX.get("/api/status").then(async (s) => {
       // A page refreshed during an active batch can still be served by the previous backend.
       const bridge = s.bridge;
       if (bridge && bridge.running && bridge.sources?.some((source) => !source.session_status)) {
@@ -436,12 +447,29 @@
       const g = s.gen || {};
       const kids = [];
       if (g.enabled) {
-        if (g.paused) kids.push(lamp("fault", "隊列暫停", null, "#/gen", "生成隊列已暫停：" + (g.pause_reason || "額度用盡")));
+        if (g.paused) kids.push(lamp("fault", "生成暫停", null, "#/gen", "生成隊列已暫停：" + (g.pause_reason || "額度用盡")));
         if (g.running) kids.push(lamp("run", "生成中", g.running, "#/gen", `${g.running} 條生成任務在運行` + (g.queued ? `，${g.queued} 條排隊` : "")));
-        else if (g.queued) kids.push(lamp("idle", "排隊", g.queued, "#/gen", `${g.queued} 條生成任務排隊`));
+        else if (g.queued) kids.push(lamp("idle", "生成排隊", g.queued, "#/gen", `${g.queued} 條生成任務排隊`));
         if (g.awaiting) kids.push(lamp("warn", "等裁定", g.awaiting, "#/gen", `${g.awaiting} 個策略等你裁定（${g.awaiting_questions} 題）`));
-        if (!g.paused && !g.running && !g.queued && !g.awaiting) kids.push(lamp("ok", "隊列空閒", null, "#/gen", "沒有生成任務在跑"));
+        if (!g.paused && !g.running && !g.queued && !g.awaiting) kids.push(lamp("ok", "生成空閒", null, "#/gen", "沒有生成任務在跑"));
         FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn");
+      }
+      const sc = s.screen;
+      const screenActive = (sc?.running || 0) + (sc?.queued || 0);
+      if (sc) {
+        const chip = lamp(sc.running ? "run" : sc.queued ? "warn" : "idle",
+          sc.running ? "篩選中" : sc.queued ? "篩選排隊" : "篩選任務",
+          screenActive || null, "#/screen?view=tasks",
+          `篩選任務：${sc.running || 0} 項執行中，${sc.queued || 0} 項排隊。點開查看最近任務。`);
+        chip.classList.add("screen-status-chip");
+        if (screenActive) chip.classList.add("active");
+        chip.addEventListener("click", () => {
+          if (location.hash !== "#/screen?view=tasks") return;
+          document.getElementById("screen-tasks-title")?.focus({ preventScroll: true });
+          document.getElementById("screen-tasks")?.scrollIntoView({ block: "start" });
+        });
+        kids.push(chip);
+        FX.navCount("screen", screenActive, "run");
       }
       if (s.quality && s.quality.state === "running") kids.push(lamp("run", "統計中", null, "#/data", "正在重新計算數據質量統計"));
       const b = s.bridge;
@@ -458,13 +486,14 @@
         FX.navCount("live", b.level === "warn" ? 1 : 0, "fault");
       }
       if (box) FX.clear(box).append(...kids);
-      statusTimer = setTimeout(FX.refreshStatus, g.running || g.queued || (s.quality && s.quality.state === "running") ? 5000 : 20000);
+      statusTimer = setTimeout(FX.refreshStatus, screenActive || g.running || g.queued || (s.quality && s.quality.state === "running") ? 5000 : 20000);
       document.dispatchEvent(new CustomEvent("fx-status", { detail: s }));
     }).catch(() => {
       const box = document.getElementById("lamps");
       if (box) FX.clear(box).appendChild(lamp("fault", "連不上平台", null, location.hash || "#/", "讀不到平台狀態：平台可能已停止"));
       statusTimer = setTimeout(FX.refreshStatus, 10000);
-    });
+    }).finally(() => { statusRequest = null; });
+    return statusRequest;
   };
 
   // ── 路由 ────────────────────────────────────────────
@@ -491,7 +520,7 @@
       if (!seg.length) v = FX.views.overview(main);
       else if (seg[0] === "runs") v = FX.views.list(main, q);
       else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
-      else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main);
+      else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main, q);
       else if (seg[0] === "gen") v = seg[1] ? FX.views.gen(main, seg[1]) : FX.views.genList(main);
       else if (seg[0] === "inbox") v = FX.views.inbox(main);
       else if (seg[0] === "shadow") v = FX.views.shadow(main, seg[1]);

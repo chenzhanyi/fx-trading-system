@@ -47,6 +47,7 @@ class RunSpec:
     initial_balance: float
     cacheable: bool = True
     label: str = field(default="", compare=False)
+    system_combined: str | None = None
 
     def data_years(self) -> list[int]:
         warm = pd.Timestamp(self.start) - pd.Timedelta(days=self.warmup_days)
@@ -83,7 +84,7 @@ def _read_m1(spec: RunSpec) -> pd.DataFrame:
     return _M1_CACHE[k]
 
 
-def execute(spec: RunSpec) -> dict:
+def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
     """跑一次回測，返回精簡結果。策略文件的指紋與任務不符（篩選途中被改）⟹ 拋錯。"""
     from ..backtest import CostModel, Sizing, run_backtest
     from ..stratgen.sheet import file_sha256
@@ -94,17 +95,22 @@ def execute(spec: RunSpec) -> dict:
         raise RuntimeError(f"{spec.code}：strategy.py 在篩選途中被改動，結果作廢")
     cls = load_class(code_dir)
     t0 = time.perf_counter()
-    m1 = _read_m1(spec)
     start, end = pd.Timestamp(spec.start), pd.Timestamp(spec.end)
     warm = start - pd.Timedelta(days=spec.warmup_days)
-    m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
-    if m1.empty:
-        raise RuntimeError(f"{spec.symbol} 在 {spec.start} ~ {spec.end} 沒有 M1 數據")
-    res = run_backtest(m1, cls(**spec.params), symbol=spec.symbol, spec=spec.spec, timeframe=spec.timeframe,
-                       start=start, end=end,
-                       cost=CostModel(spec.cost_mode, spec.spread_pips, spec.slippage_pips),
-                       sizing=Sizing("fixed", lots=spec.lots), initial_balance=spec.initial_balance,
-                       segments=spec.segments, holdout=None)        # 從不放行保留段
+    options = dict(symbol=spec.symbol, spec=spec.spec, timeframe=spec.timeframe, start=start, end=end,
+                   cost=CostModel(spec.cost_mode, spec.spread_pips, spec.slippage_pips),
+                   sizing=Sizing("fixed", lots=spec.lots), initial_balance=spec.initial_balance,
+                   segments=spec.segments)
+    if market_workspace is None:
+        m1 = _read_m1(spec)
+        m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
+        if m1.empty:
+            raise RuntimeError(f"{spec.symbol} 在 {spec.start} ~ {spec.end} 沒有 M1 數據")
+        res = run_backtest(m1, cls(**spec.params), holdout=None, **options)
+    else:
+        from ..backtest.disk_market import run_disk_backtest
+        res, _ = run_disk_backtest(market_workspace, Path(spec.data_dir), cls(**spec.params),
+                                   warm=warm, **options)
     trades = [{"entry_time": pd.Timestamp(t["entry_time"]).isoformat(),
                "exit_time": pd.Timestamp(t["exit_time"]).isoformat(),
                "direction": t["direction"], "lots": float(t["lots"]),
@@ -132,10 +138,10 @@ def cache_get(cache_dir: Path | None, spec: RunSpec) -> dict | None:
         return None
 
 
-def cache_put(cache_dir: Path | None, spec: RunSpec, result: dict) -> None:
+def cache_put(cache_dir: Path | None, spec: RunSpec, result: dict, *, key: str | None = None) -> None:
     if cache_dir is None or not spec.cacheable:
         return
-    f = _cache_file(cache_dir, spec.key())
+    f = _cache_file(cache_dir, spec.key() if key is None else key)
     f.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps({"spec": {k: v for k, v in asdict(spec).items() if k != "spec"}, "result": result},
                       ensure_ascii=False, default=str)
@@ -148,7 +154,18 @@ def cache_put(cache_dir: Path | None, spec: RunSpec, result: dict) -> None:
 # ── 批量 ────────────────────────────────────────────────
 def run_many(specs: list[RunSpec], *, workers: int = 1, cache_dir: Path | None = None,
              progress=print) -> list[dict]:
-    """按順序返回結果；每個結果另帶 cached（是否命中緩存）。workers ≤ 1 ⟹ 在本進程串行。"""
+    """按順序返回結果。指定 Windows 工作站時逐項派發；本機沿用 workers 併行。"""
+    worker = os.environ.get("FX_SCREEN_WORKER", "local")
+    completed = 0
+    assigned = "FX_SCREEN_WORKER" in os.environ
+
+    def report():
+        if assigned:
+            event = {"completed": completed, "total": len(specs), "worker": worker}
+            progress("@screen-progress " + json.dumps(event, separators=(",", ":")))
+
+    if specs:
+        report()
     out: list[dict | None] = [None] * len(specs)
     todo = []
     for i, s in enumerate(specs):
@@ -156,22 +173,38 @@ def run_many(specs: list[RunSpec], *, workers: int = 1, cache_dir: Path | None =
         if hit is not None:
             out[i] = {**hit, "cached": True}
             progress(f"    緩存命中：{s.label}")
+            completed += 1
+            report()
         else:
             todo.append(i)
     if not todo:
         return out
 
-    def done(i, r):
-        cache_put(cache_dir, specs[i], r)
+    def done(i, r, *, key=None):
+        nonlocal completed
+        cache_put(cache_dir, specs[i], r, key=key)
         out[i] = {**r, "cached": False}
         progress(f"    完成：{specs[i].label}（{r['seconds']:.0f} 秒，{len(r['trades'])} 筆）")
+        completed += 1
+        report()
 
-    if workers <= 1 or len(todo) == 1:
+    if worker != "local":
+        from .remote import assigned_host, cancellation, run_remote
+        host = assigned_host(worker)
+        with cancellation() as stop:
+            for i in todo:
+                spec = specs[i]
+                key = spec.key() if spec.cacheable and cache_dir is not None else None
+                result = run_remote(host, spec, cancel_event=stop)
+                if key is not None and spec.key() != key:
+                    raise RuntimeError("篩選期間本機行情資料已變更")
+                done(i, result, key=key)
+    elif workers <= 1 or len(todo) == 1:
         for i in todo:
             done(i, execute(specs[i]))
-        return out
-    with ProcessPoolExecutor(max_workers=min(workers, len(todo)), mp_context=get_context("spawn")) as ex:
-        futs = {ex.submit(execute, specs[i]): i for i in todo}
-        for f in as_completed(futs):
-            done(futs[f], f.result())
+    else:
+        with ProcessPoolExecutor(max_workers=min(workers, len(todo)), mp_context=get_context("spawn")) as ex:
+            futs = {ex.submit(execute, specs[i]): i for i in todo}
+            for f in as_completed(futs):
+                done(futs[f], f.result())
     return out

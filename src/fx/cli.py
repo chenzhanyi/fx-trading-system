@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 
@@ -243,8 +244,24 @@ def cmd_screen(args):
         dirs = [_strategy_dir(args.code)]
     try:
         ctx = make_ctx(workers=args.workers)
+        expected = os.environ.get("FX_SCREEN_EXPECTED_VERSION")
+        try:
+            expected_version = int(expected) if expected is not None else None
+        except ValueError:
+            sys.exit("內部篩選版本限制格式錯誤")
+        if expected_version is not None and (expected_version < 1 or args.all or args.rerun or args.tune_only):
+            sys.exit("內部篩選版本限制格式錯誤")
+        sheet_hash = os.environ.get("FX_SCREEN_EXPECTED_SHEET_SHA256")
+        code_hash = os.environ.get("FX_SCREEN_EXPECTED_CODE_SHA256")
+        expected_fingerprint = None
+        if sheet_hash is not None or code_hash is not None:
+            if expected_version is None or not all(re.fullmatch(r"[0-9a-f]{64}", value or "")
+                                                    for value in (sheet_hash, code_hash)):
+                sys.exit("內部篩選指紋格式錯誤")
+            expected_fingerprint = (sheet_hash, code_hash)
         out = screen(dirs, ctx=ctx, rerun=args.rerun, tune_only=args.tune_only,
-                     summary_path=(root / "_篩選總表.json") if args.all else None)
+                     summary_path=(root / "_篩選總表.json") if args.all else None,
+                     expected_version=expected_version, expected_fingerprint=expected_fingerprint)
     except ScreenRefused as e:
         sys.exit(f"篩選沒有運行：{e}")
     for code, why in sorted(out["refused"].items()):

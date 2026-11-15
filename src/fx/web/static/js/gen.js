@@ -128,7 +128,8 @@
     const importBox = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略生成"),
       h("div.sub", null, "導入別人寫的交易思路說明，勾選後批量交給 AI：先整理成規則單，有含糊之處停下來等你裁定；之後寫實現、校驗、抽查，全過了再由你決定凍結。"))),
-      h("div.toolbar", null, h("label", { for: "gen-provider" }, "策略生成工具"), provider,
+      h("div.gen-role-toolbar", null,
+        h("label", { for: "gen-provider" }, "策略生成工具", provider),
         ...roles.map((role) => h("label", null, roleNames[role], roleSelects[role]))),
       banner, msg, importBox, h("h3", null, "生成任務"), listBox);
 
@@ -337,7 +338,7 @@
     return h("details.gen-import", { open: !data.tasks.length }, h("summary", null, "導入思路說明"),
       h("p.small.muted", null, `每份一條任務。只收文本（.md / .markdown / .txt），每份不超過 ${st.upload_max_kb} KB，一次最多 ${st.upload_max_files} 份。代號用小寫英文、數字、底線，不能和已有的重名。`),
       drop, paste, h("div.toolbar", null, addPaste), rows,
-      h("div.toolbar", null, h("label", null, auto, " 抽查全過後自動凍結（默認不自動，由你在詳情頁點「凍結」）"), go), out);
+      h("div.toolbar", null, h("label", null, auto, " 抽查通過後自動凍結版本（校驗通過且零成交時可略過抽查；預設關閉，由你在詳情頁決定）"), go), out);
   }
 
   // ── 詳情 ────────────────────────────────────────────
@@ -371,10 +372,15 @@
       const btns = [];
       if (a.start) btns.push(h("button.btn.primary", { onclick: () => post("/api/gen/start", { codes: [code] }, "已加入隊列") }, "繼續：" + a.start_label));
       if (a.cancel) btns.push(h("button.btn", { onclick: () => post("/api/gen/cancel", { codes: [code] }, "已取消") }, "取消"));
-      if (a.freeze) btns.push(h("button.btn.primary", { onclick: () => post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新") }, "凍結"));
+      if (a.freeze) btns.push(h("button.btn.primary", { "aria-describedby": "freeze-help", onclick: () => post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新") }, "凍結"));
       for (const s of a.rerun || []) btns.push(h("button.btn", { onclick: () => { if (confirm(`重新「${STEP[s]}」？之前這一步的產出會被覆蓋。`)) post(`/api/gen/${code}/rerun`, { step: s }, "已加入隊列"); } }, "重新" + STEP[s]));
+      if (a.freeze) box.appendChild(h("p.small.muted", { id: "freeze-help" },
+        "凍結會固定目前版本並保留歷史；之後可另行啟動篩選，篩選以這個版本為準。生成流程須先通過校驗和抽查；校驗通過且零成交時可略過抽查。點「凍結」會排入凍結步驟，完成後狀態才更新。"));
       if (btns.length) box.appendChild(h("div.toolbar", { style: { margin: "10px 0" } }, btns));
-      if (a.screen_hint) box.appendChild(h("div.warn", null, "已凍結。要加入篩選，請在命令行運行：", h("code", null, a.screen_hint), "（篩選耗時長、會動用驗證段，只從命令行跑）"));
+      if (a.screen_hint) box.appendChild(h("div.group.gen-screen-next", null,
+        h("h3", null, "下一步：策略篩選"),
+        h("p.small.muted", null, "策略已凍結。前四道門通過後才會檢查驗證段；符合條件的先前計算結果可能重用，詳情會標示。"),
+        h("a.btn.primary", { href: "#/screen/" + encodeURIComponent(code) }, "前往策略篩選")));
 
       if (d.live) box.appendChild(h("div.group", null, h("h3", null,
         `正在${phaseLabel(d.current_phase) || STEP[d.live.step] || ""}（開始於 ${FX.fmtTime(d.current_phase_started || d.live.since)}）`),

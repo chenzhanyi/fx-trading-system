@@ -17,7 +17,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import tempfile
 import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +32,9 @@ from .runs import RunSpec, run_many
 RECORD_NAME = "篩選記錄.json"
 SUMMARY_NAME = "_篩選總表.json"
 GATE_NAMES = {1: "筆數", 2: "基準為正", 3: "成本壓力", 4: "參數鄰域", 5: "驗證段"}
-SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen/corr.py"]
+SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen/corr.py",
+                "src/fx/screen/remote.py", "src/fx/screen/remote_worker.py", "src/fx/backtest/disk_market.py",
+                "src/fx/web/market_cache.py", "src/fx/data/cache_files.py"]
 
 
 class ScreenRefused(Exception):
@@ -81,7 +86,8 @@ class Target:
     defaults: dict
 
 
-def load_target(code_dir: Path, symbols: dict | None = None) -> Target:
+def load_target(code_dir: Path, symbols: dict | None = None, *, expected_version: int | None = None,
+                expected_fingerprint: tuple[str, str] | None = None) -> Target:
     """只接受已凍結、與凍結版本一致、凍結後系統代碼沒改過（或已經 verify 確認）的策略。"""
     from ..data import config
     from ..stratgen.freeze import freeze_status
@@ -104,6 +110,10 @@ def load_target(code_dir: Path, symbols: dict | None = None) -> Target:
     if st.get("deps_changed"):
         raise ScreenRefused(f"{code}：凍結後系統代碼改過（{'、'.join(st['deps_changed'])}），成交還沒經過確認；"
                             f"先運行 python -m fx strategy verify {code}")
+    if expected_version is not None and st["version"] != expected_version:
+        raise ScreenRefused(f"{code}：凍結版本已改變，請刷新後重試")
+    if expected_fingerprint is not None and (st["sheet_sha256"], st["code_sha256"]) != expected_fingerprint:
+        raise ScreenRefused(f"{code}：策略指紋已改變，請刷新後重新提交")
     sh = parse(code_dir / SHEET_NAME)
     symbol, tf = sh.info_value("品種"), sh.info_value("判定週期")
     syms = config.symbols() if symbols is None else symbols
@@ -198,11 +208,28 @@ def validation_log_path(override=None) -> Path:
     return config.path("validation_log")
 
 
+def _validation_lock_dir(path: Path) -> Path:
+    from ..data import config
+
+    key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+    return config.ROOT / ".cache" / "screen" / "locks" / f"validation-{key}"
+
+
+@contextmanager
+def _file_lock(path: Path, *, shared: bool = False):
+    import fcntl
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield
+
+
 def _log_uses(path: Path, t: Target) -> int:
-    if not path.is_file():
-        return 0
+    with _file_lock(_validation_lock_dir(path) / "ledger.lock", shared=True):
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     n = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in lines:
         f = line.split("\t")
         if len(f) >= 5 and f[1] == t.code and f[3] == t.sheet_sha256 and f[4] == t.code_sha256:
             n += 1
@@ -211,13 +238,33 @@ def _log_uses(path: Path, t: Target) -> int:
 
 def _append_log(path: Path, t: Target, rng, passed: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    with open(path, "a", encoding="utf-8") as f:
-        if new:
+    with _file_lock(_validation_lock_dir(path) / "ledger.lock"), path.open("a", encoding="utf-8") as f:
+        if f.tell() == 0:
             f.write("# 驗證段使用記錄（自動追加，入庫）：UTC 時間\t策略\t版本\t規則單指紋\tstrategy.py 指紋\t"
                     "品種\t判定週期\t起\t止\t結果\n")
         f.write("\t".join([_now(), t.code, f"v{t.version}", t.sheet_sha256, t.code_sha256, t.symbol, t.timeframe,
                            str(rng[0]), str(rng[1]), "通過" if passed else "不通過"]) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def validation_pending_path(path: Path, code: str, sheet_sha256: str, code_sha256: str) -> Path:
+    path = path.resolve()
+    key = hashlib.sha256(f"{code}\t{sheet_sha256}\t{code_sha256}".encode()).hexdigest()
+    return path.parent / f".{path.name}.pending" / key
+
+
+def _mark_validation_pending(path: Path, t: Target) -> None:
+    """Reserve a remote use before sending it, including when the controller is killed."""
+    marker = validation_pending_path(path, t.code, t.sheet_sha256, t.code_sha256)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    for directory in (marker.parent, marker.parent.parent):
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def read_record(code_dir: Path) -> dict | None:
@@ -276,7 +323,7 @@ def _spec(ctx: Ctx, t: Target, seg: str, params: dict, mode: str, spread, slip, 
                    cost_mode=mode, spread_pips=None if spread is None else float(spread),
                    slippage_pips=float(slip), lots=float(ctx.cfg["lots"]), warmup_days=int(ctx.warmup_days),
                    data_dir=str(ctx.data_dir), segments=ctx.segments, initial_balance=float(ctx.initial_balance),
-                   cacheable=cacheable, label=f"{t.code} {label}")
+                   cacheable=cacheable, label=f"{t.code} {label}", system_combined=ctx.system["combined"])
 
 
 def _tiers(ctx: Ctx, t: Target) -> list[dict]:
@@ -416,7 +463,13 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
             if uses and not rerun:
                 raise ScreenRefused(f"{t.code}：驗證段使用記錄裡已有這個版本的 {uses} 次使用，但篩選記錄裡沒有對應結果；"
                                     "為免重複動用驗證段，要再用一次請加 --rerun")
+            if not rerun and validation_pending_path(log, t.code, t.sheet_sha256, t.code_sha256).is_file():
+                raise ScreenRefused(f"{t.code}：上一次工作站驗證已開始，結果未確認；請先確認工作站狀態，"
+                                    "確定要再動用驗證段才使用 --rerun")
             to_run.append(t)
+        if os.environ.get("FX_SCREEN_WORKER", "local") != "local":
+            for t in to_run:
+                _mark_validation_pending(log, t)
         res = run_many([_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
                         for t in to_run], workers=ctx.workers, cache_dir=None, progress=P)
         for t, r in zip(to_run, res):
@@ -456,7 +509,17 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
 def write_record(code_dir: Path, rec: dict) -> Path:
     from ..backtest.ledger import _jsonable
     p = Path(code_dir) / RECORD_NAME
-    p.write_text(json.dumps(_jsonable(rec), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=p.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(_jsonable(rec), ensure_ascii=False, indent=1) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return p
 
 
@@ -478,8 +541,9 @@ def make_ctx(*, cfg=None, segments=None, symbols=None, data_dir=None, cache_dir=
                progress=progress)
 
 
-def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
-           tune_only: bool = False) -> dict:
+def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
+                   tune_only: bool = False, expected_version: int | None = None,
+                   expected_fingerprint: tuple[str, str] | None = None) -> dict:
     """篩選一批策略並寫各自的篩選記錄；給 summary_path 時另做相關性並寫總表。
 
     返回 {"records": {代號: 記錄}, "refused": {代號: 原因}, "summary": 總表或 None}。
@@ -488,7 +552,19 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
     targets, refused = [], {}
     for d in code_dirs:
         try:
-            targets.append(load_target(d, ctx.symbols))
+            if expected_fingerprint is not None and (d.is_symlink() or any(
+                    (d / name).is_symlink() for name in ("規則單.md", "strategy.py", "凍結.json", RECORD_NAME))):
+                raise ScreenRefused(f"{d.name}：策略篩選文件不能是符號鏈結")
+            target = load_target(d, ctx.symbols, expected_version=expected_version,
+                                 expected_fingerprint=expected_fingerprint)
+            if expected_version is not None:
+                current = read_record(target.dir)
+                same = (current and current.get("version") == target.version
+                        and current.get("sheet_sha256") == target.sheet_sha256
+                        and current.get("code_sha256") == target.code_sha256)
+                if same:
+                    return {"records": {target.code: current}, "refused": {}, "summary": None}
+            targets.append(target)
         except ScreenRefused as e:
             refused[Path(d).name] = str(e)
     snap = {t.code: dict(t.defaults) for t in targets}
@@ -503,7 +579,11 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
     for code, (rec, _) in out.items():
         records[code] = rec
         if not tune_only:
-            write_record(next(t.dir for t in targets if t.code == code), rec)
+            t = next(t for t in targets if t.code == code)
+            write_record(t.dir, rec)
+            if rec["gates"]["5"]["status"] in ("pass", "fail"):
+                log = validation_log_path(validation_log)
+                validation_pending_path(log, t.code, t.sheet_sha256, t.code_sha256).unlink(missing_ok=True)
     summary = None
     if summary_path is not None and not tune_only:
         summary = correlation_summary(targets, out, refused, ctx)
@@ -514,6 +594,36 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
             rec["correlation"] = summary["strategies"][code].get("correlation")
             write_record(next(t.dir for t in targets if t.code == code), rec)
     return {"records": records, "refused": refused, "summary": summary}
+
+
+def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
+           tune_only: bool = False, expected_version: int | None = None,
+           expected_fingerprint: tuple[str, str] | None = None) -> dict:
+    """Run and persist screening under cross-process locks per strategy.
+
+    Lock codes in a consistent order for overlapping multi-strategy CLI runs.
+    Separate short ledger locks let distinct strategies run independently.
+    Tune-only runs never inspect or lock the validation ledger.
+    """
+    if tune_only:
+        return _screen_locked(code_dirs, ctx=ctx, rerun=rerun, validation_log=validation_log,
+                              summary_path=summary_path, tune_only=True, expected_version=expected_version,
+                              expected_fingerprint=expected_fingerprint)
+    log_path = validation_log_path(validation_log).resolve()
+    lock_dir = _validation_lock_dir(log_path)
+    codes = sorted({Path(d).name for d in code_dirs})
+    with ExitStack() as locks:
+        # Older controllers still take this lock exclusively for the whole run.
+        locks.enter_context(_file_lock(lock_dir.with_suffix(".lock"), shared=True))
+        for code in codes:
+            key = hashlib.sha256(code.encode()).hexdigest()
+            locks.enter_context(_file_lock(lock_dir / f"strategy-{key}.lock"))
+        if summary_path is not None:
+            key = hashlib.sha256(str(Path(summary_path).resolve()).encode()).hexdigest()
+            locks.enter_context(_file_lock(lock_dir / f"summary-{key}.lock"))
+        return _screen_locked(code_dirs, ctx=ctx, rerun=rerun, validation_log=log_path,
+                              summary_path=summary_path, tune_only=False,
+                              expected_version=expected_version, expected_fingerprint=expected_fingerprint)
 
 
 # ── 輸出 ────────────────────────────────────────────────

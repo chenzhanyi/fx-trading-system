@@ -29,7 +29,7 @@
         Object.entries(v.settings.symbol_map || {}).map(([a, b]) => `${a} → ${b}`).join("，") || "（空）", "。"));
   }
 
-  function sourcePanel(s, v) {
+  function sourcePanel(s, v, tablePref) {
     const pipOf = (sym) => (v.pip || {})[sym];
     const symbols = s.symbols.map((symbol) => ({
       ...symbol, session_status: symbol.session_status || (symbol.market_open ? "open" : "closed"),
@@ -65,17 +65,19 @@
       { key: "med", label: "今日收盤點差 中位 / 最大", num: true, get: (r) => pips((r.today || {}).spread_close_median, r, r._pip),
         fmt: (p, r) => h("span.nowrap", { title: `${(r.today || {}).spread_n || 0} 根實時根；P95 ${pipText(pips((r.today || {}).spread_close_p95, r, r._pip))}` },
           pipText(p), h("span.muted", null, " / "), pipText(pips((r.today || {}).spread_close_max, r, r._pip))) },
-      { key: "digits_ea", label: "小數位", num: true, optional: true, fmt: (d, r) => r.digits_mismatch
-        ? h("span.badge", { title: `歷史回測規格為 ${r.digits_cfg} 位；此即時來源為 ${d} 位，分開保存。` }, d ?? "—") : h("span.mono", null, d ?? "—") },
+      { key: "digits_ea", label: "報價小數位", num: true, fmt: (d, r) => h("span.digits-cell", null,
+        h("span.mono", { "aria-label": `${d ?? "未知"} 位小數` }, d ?? "—"),
+        r.digits_mismatch ? h("span.digits-note", { title: `此即時來源為 ${d ?? "未知"} 位小數；與歷史回測規格分開保存。` }, `歷史 ${r.digits_cfg ?? "未知"} 位`) : null) },
       { key: "uncertain", label: "時間不確定", num: true, optional: true, get: (r) => (r.counts || {}).uncertain,
         fmt: (n, r) => n ? h("span.badge.warn", { title: (r.uncertain_last || {}).reason || "" }, FX.num(n, 0) + " 根") : h("span.muted", null, "0"),
         title: "補發根跨越了券商時差變化，換算不了 UTC：留檔在 m1_uncertain/，沒寫進正式數據" },
-    ], rows, { tableClass: "small" });
+    ], rows, { tableClass: "small", sortKey: tablePref.sortKey, asc: tablePref.asc,
+      onSort: ({ sortKey, asc }) => { tablePref.sortKey = sortKey; tablePref.asc = asc; } });
 
     const off = s.offset || {};
     const segs = (off.segments || []).slice(-6).reverse();
     const rj = s.rejects || { count: 0, recent: [] };
-    return h("section.panel", { style: { marginBottom: "16px" } },
+    return h("section.panel.live-source-panel", { "data-source-id": s.id, style: { marginBottom: "16px" } },
       h("div.plate", null, `來源 · ${s.server || s.id}${s.instance ? ` · ${s.instance}` : ""}`,
         closed ? h("span.badge.idle", null, "休市") : null,
         h("span.badge." + (linkLevel || "idle"), { style: { letterSpacing: 0 } }, FX.dot(linkLevel), linkLabel)),
@@ -87,7 +89,7 @@
         rd(FX.num(rj.count || 0, 0), "拒收包數", "格式或時間不合格、整包拒收的次數")),
       h("div.small.muted", { style: { marginBottom: "6px" } }, `${s.company || ""} · EA ${s.ea || "—"} · 來源標識 `, h("span.mono", null, s.id),
         " · 首次連上 ", FX.fmtTime(s.first_seen)),
-      h("div.table-wrap", null, table),
+      table,
       h("div.grid-2", { style: { marginTop: "12px" } },
         h("div", null, h("h4", { style: { marginTop: 0 } }, "時差歷史"),
           segs.length ? h("ul.feed", null, segs.map((g) => h("li", null, h("span.t.mono", null, fmtOff(g.off)),
@@ -111,11 +113,16 @@
     const chartPanel = h("section.panel", { hidden: true });
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "實時數據"), sub)), statusBox, chartPanel);
     let timer = null, dead = false, chart = null, candles = null, spreadSeries = null, sel = null, chartTimer = null;
+    const sourceTablePrefs = Object.create(null);
     const pickBox = h("div.seg-btns"), chartNote = h("span.small.muted"), chartHost = h("div.live-chart");
     chartPanel.append(h("div.plate", null, "最近 2 小時（買價 M1，到最後一根為止）"), h("div.toolbar", { style: { marginBottom: "8px" } }, pickBox, h("span.grow"), chartNote), chartHost,
       h("p.small.muted", { style: { marginBottom: 0 } }, "灰色的是補發根（沒有分鐘內點差）；下方柱子是每根的收盤點差（point）。實時數據不是回測數據，只在這頁畫。"));
 
     function render(v) {
+      statusBox.querySelectorAll(".live-source-panel").forEach((panel) => {
+        const pref = sourceTablePrefs[panel.dataset.sourceId];
+        pref.scrollLeft = panel.querySelector(".table-wrap").scrollLeft;
+      });
       FX.clear(statusBox);
       if (!v.running) { statusBox.appendChild(notRunning(v)); chartPanel.hidden = !v.sources.length; }
       else {
@@ -127,7 +134,12 @@
           v.sources.length ? null : h("p.muted", { style: { marginBottom: 0 } }, "接收端在等 EA 連上。EA 裝好後會先發一個 hello，再補發歷史、按分鐘推送。")));
         chartPanel.hidden = !v.sources.length;
       }
-      for (const s of v.sources) statusBox.appendChild(sourcePanel(s, v));
+      for (const s of v.sources) {
+        const pref = sourceTablePrefs[s.id] || (sourceTablePrefs[s.id] = { sortKey: null, asc: true, scrollLeft: 0 });
+        const panel = sourcePanel(s, v, pref);
+        statusBox.appendChild(panel);
+        panel.querySelector(".table-wrap").scrollLeft = pref.scrollLeft;
+      }
       // 圖表選擇：只在選項變了時重建按鈕
       const opts = [];
       for (const s of v.sources) for (const x of s.symbols) opts.push({ source: s.id, symbol: x.symbol, label: `${x.symbol}` + (v.sources.length > 1 ? ` · ${s.server || s.id}` : "") });
@@ -164,7 +176,7 @@
           ...(b.backfill ? { color: muted, wickColor: muted } : {}) })));
         spreadSeries.setData(d.bars.filter((b) => b.spread !== null).map((b) => ({ time: b.time, value: b.spread })));
         if (fit) chart.timeScale().fitContent();
-        chartNote.textContent = d.bars.length ? `${d.bars.length} 根，最後 ${FX.fmtTime(d.bars[d.bars.length - 1].time)}（${FX.tzLabel()}）` : "最近 3 天沒有數據";
+        chartNote.textContent = d.bars.length ? `${d.bars.length} 根，最後 ${FX.fmtTime(d.bars[d.bars.length - 1].time)}（${FX.tzLabel()}）` : "找不到可繪製的 K 線（最多往回查 3 天）";
       }).catch((e) => { chartNote.textContent = e.message; })
         .finally(() => { if (!dead) chartTimer = setTimeout(() => loadBars(false), 30000); });
     }
