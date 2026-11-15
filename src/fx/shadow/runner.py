@@ -54,6 +54,31 @@ def journals(root: Path):
                 yield Journal(path)
 
 
+def check_registrable(code_dir: Path, symbols, *, expected_version: int | None = None):
+    """The freeze/engine/spec rules a strategy must meet before any shadow pipeline is created.
+
+    Shared by manual registration and automatic enrolment; raises ValueError with the reason.
+    Returns (freeze_status, current freeze entry, symbol, timeframe).
+    """
+    frozen = freeze_status(code_dir)
+    if frozen["status"] != "frozen" or not frozen["code_sha256"] or not frozen["sheet_sha256"]:
+        raise ValueError(f"{code_dir.name} 須有與凍結版本一致的規則單及程式")
+    if frozen.get("deps_changed"):
+        raise ValueError(f"{code_dir.name} 凍結後引擎有變更，請先執行 strategy verify 確認成交一致")
+    current = read_freeze(code_dir)["current"]
+    if expected_version is not None and current.get("version") != expected_version:
+        raise ValueError("策略目前的凍結版本已變更，請刷新後重試")
+    sheet = parse(code_dir / SHEET_NAME)
+    symbol = sheet.info.get("品種", (0, ""))[1]
+    timeframe = sheet.info.get("判定週期", (0, ""))[1]
+    if symbol not in symbols or timeframe not in TIMEFRAMES:
+        raise ValueError("凍結規則單的品種或判定週期未受支援")
+    check_spec(symbol, symbols[symbol])
+    if not symbols[symbol].get("session"):
+        raise ValueError(f"{symbol} 缺少交易時段")
+    return frozen, current, symbol, timeframe
+
+
 def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cost: CostModel, sizing: Sizing,
              initial_balance: float, warmup_days: int, simulated: bool = False, now=None, source_digits=None,
              expected_version: int | None = None):
@@ -74,22 +99,7 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
     if not math.isfinite(sizing_value) or sizing_value <= 0 or any(not math.isfinite(v) for v in costs):
         raise ValueError("手數或風險比例須為正數，成本須為有限數值")
 
-    frozen = freeze_status(code_dir)
-    if frozen["status"] != "frozen" or not frozen["code_sha256"] or not frozen["sheet_sha256"]:
-        raise ValueError(f"{code_dir.name} 須有與凍結版本一致的規則單及程式")
-    if frozen.get("deps_changed"):
-        raise ValueError(f"{code_dir.name} 凍結後引擎有變更，請先執行 strategy verify 確認成交一致")
-    current = read_freeze(code_dir)["current"]
-    if expected_version is not None and current.get("version") != expected_version:
-        raise ValueError("策略目前的凍結版本已變更，請刷新後重試")
-    sheet = parse(code_dir / SHEET_NAME)
-    symbol = sheet.info.get("品種", (0, ""))[1]
-    timeframe = sheet.info.get("判定週期", (0, ""))[1]
-    if symbol not in symbols or timeframe not in TIMEFRAMES:
-        raise ValueError("凍結規則單的品種或判定週期未受支援")
-    check_spec(symbol, symbols[symbol])
-    if not symbols[symbol].get("session"):
-        raise ValueError(f"{symbol} 缺少交易時段")
+    frozen, current, symbol, timeframe = check_registrable(code_dir, symbols, expected_version=expected_version)
     strategy_bytes = (code_dir / "strategy.py").read_bytes()
     if hashlib.sha256(strategy_bytes).hexdigest() != frozen["code_sha256"]:
         raise ValueError("註冊時策略檔案有變更，請重試")

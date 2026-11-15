@@ -157,3 +157,16 @@ shadow:
     fxcm-usddemo02:
       XAUUSD: 2              # 券商實際報價精度；只影響此來源新建的影子管道
   closures: []               # 券商特殊休市，填 source、symbol、start、end；時間帶時區，左閉右開
+  # 自動加入：通過篩選（且相關性去重後保留）的已凍結策略，自動建立影子管道並分配到工作站。
+  # 只建模擬管道，與手動「加入影子運行」同一路徑、同一套預設；已有管道不改不刪；上限只由這裡改。
+  auto_enroll:
+    enabled: true
+    interval_s: 60           # 掃描間隔（秒），只讀文件，不跑回測
+    max_pipelines: 12        # 管道總數上限（含手動加入的）
+    max_per_worker:          # 各執行位置上限；local 是 Mac
+      local: 6
+      windows-mt4: 4
+      windows-office: 2
+    sources:                 # 品種 → 行情來源；沒列的品種不自動加入
+      EURUSD: fxcm-usddemo02
+      XAUUSD: fxcm-usddemo02

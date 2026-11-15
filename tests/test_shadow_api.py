@@ -117,3 +117,37 @@ def test_shadow_add_creates_isolated_pipeline(site, tmp_path):
     assert saved["strategy"] == "sample" and saved["source"] == "broker-demo" and saved["version"] == 1
     assert (tmp_path / "shadow" / "ui-test" / "ledger.sqlite3").is_file()
     assert not list((tmp_path / "shadow").glob("ui-test/*live*"))
+
+
+def _passed_record(strategy_dir: Path):
+    cur = json.loads((strategy_dir / "凍結.json").read_text())["current"]
+    (strategy_dir / "篩選記錄.json").write_text(json.dumps({
+        "code": strategy_dir.name, "version": cur["version"], "sheet_sha256": cur["sheet_sha256"],
+        "code_sha256": cur["code_sha256"], "passed": True}))
+
+
+def test_auto_enroll_endpoint_scans_and_listing_tags(site, tmp_path, monkeypatch):
+    import copy
+
+    real = config.settings()
+
+    def fake_settings():
+        cfg = copy.deepcopy(real)
+        cfg["shadow"]["auto_enroll"] = {"enabled": True, "max_pipelines": 5, "sources": {"EURUSD": "broker-demo"},
+                                        "max_per_worker": {"local": 2}}
+        return cfg
+
+    monkeypatch.setattr(config, "settings", fake_settings)
+    site.auto_enroll_inventory = lambda: []          # no workstation probes in tests
+    assert site.auto_enroller is None                # test servers never start the background scan
+    status, out = _request(site, "POST", "/api/shadow/_auto", {})
+    assert status == 403
+    status, out = _request(site, "GET", "/api/shadow/_auto")
+    assert status == 200 and out["enabled"] is True and out["total"] == {"count": 0, "cap": 5}
+    _passed_record(site.app.strategies_dir / "sample")
+    status, out = _request(site, "POST", "/api/shadow/_auto", {}, "test-token")
+    assert status == 200 and out["auto"] == ["auto-sample-v1-eurusd"] and out["workers"]["local"]["count"] == 1
+    status, rows = _request(site, "GET", "/api/shadow")
+    assert status == 200 and rows[0]["auto"] is True and rows[0]["newer_version"] is None
+    log = (tmp_path / "shadow" / "_auto_enroll.log.jsonl").read_text().splitlines()
+    assert [json.loads(line)["event"] for line in log] == ["enrolled"]

@@ -39,6 +39,7 @@ def add_args(parser):
     status.add_argument("name", nargs="?")
     compare = commands.add_parser("compare", help="重放已記錄行情，逐筆對照影子賬本")
     compare.add_argument("name")
+    commands.add_parser("auto-enroll", help="立即掃描一次：把通過篩選的已凍結策略自動加入影子運行")
     deploy = commands.add_parser("deploy-worker", help="經 SSH 安裝 Windows 影子工作程式")
     deploy.add_argument("worker")
     deploy.add_argument("--runtime", required=True, type=Path, help="Python 3.14 Windows 嵌入版 ZIP")
@@ -119,6 +120,22 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None):
                 worker.close()
 
 
+def _auto_enroll(root, settings):
+    from ..bridge.status import load_view
+    from ..strategies.loader import STRATEGIES_DIR
+    from .enroll import scan
+    from .workstations import Workstations
+
+    hosts = load_hosts(settings)
+    symbols = config.symbols()
+    _, state_file = paths_from_settings(settings, config.ROOT)
+    inventory = lambda: [dict(row, state="paused") if row["state"] == "ready"
+                         and (row.get("client") or {}).get("accepting") is False else row
+                         for row in Workstations().dispatch_inventory(hosts)]
+    return scan(root, STRATEGIES_DIR, settings, symbols, inventory=inventory, hosts=hosts,
+                bridge_view=lambda: load_view(state_file, symbols))
+
+
 def command(args):
     settings = config.settings()
     root = journal_root(settings)
@@ -135,6 +152,8 @@ def command(args):
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings))
             if rc:
                 sys.exit(rc)
+        elif args.shadow_action == "auto-enroll":
+            print(json.dumps(_auto_enroll(root, settings), ensure_ascii=False, indent=2))
         elif args.shadow_action == "compare":
             result = reconcile(journal_for(root, args.name))
             print(json.dumps(result, ensure_ascii=False, indent=2))

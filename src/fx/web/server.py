@@ -55,7 +55,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
-                 screen_runner=None, workstation_checks=False):
+                 screen_runner=None, workstation_checks=False, auto_enroll=False):
         self.app = app
         self.jobs = jobs
         self.gen = gen
@@ -96,6 +96,37 @@ class Server(ThreadingHTTPServer):
             self._workstation_thread.start()
         if console is not None:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
+        # 自動把通過篩選的策略加入影子運行；只在正式控制台啟動（測試用的 make_server 預設不啟動）
+        self.auto_enroll_inventory = self.screen_worker_inventory
+        self.auto_enroller = None
+        if auto_enroll:
+            from ..shadow.enroll import AutoEnroller
+            self.auto_enroller = AutoEnroller(self.auto_enroll_scan, self._auto_enroll_interval)
+            self.auto_enroller.start()
+
+    @staticmethod
+    def _auto_enroll_interval():
+        from ..data.config import settings
+        from ..shadow.enroll import DEFAULTS, auto_settings
+        try:
+            return auto_settings(settings())["interval_s"]
+        except ValueError:
+            return DEFAULTS["interval_s"]
+
+    def auto_enroll_scan(self):
+        from ..data import config
+        from ..shadow.enroll import scan
+        from ..shadow.hosts import load_hosts
+        from ..shadow.runner import journal_root
+
+        cfg = config.settings()
+        try:
+            hosts = load_hosts(cfg)
+        except ValueError:
+            hosts = {}
+        return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
+                    inventory=self.auto_enroll_inventory, hosts=hosts,
+                    bridge_view=self.console.bridge_view if self.console is not None else None)
 
     def _workstation_heartbeat(self):
         while not self._workstation_stop.is_set():
@@ -125,6 +156,8 @@ class Server(ThreadingHTTPServer):
         return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
 
     def server_close(self):
+        if getattr(self, "auto_enroller", None) is not None:
+            self.auto_enroller.stop()
         self._workstation_stop.set()
         if self._workstation_thread is not None:
             self._workstation_thread.join()
@@ -472,10 +505,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or set(body) != required:
                 raise ApiError(400, "請提供管道代號、策略、行情來源和凍結版本")
             name, strategy, source, version = (body.get(k) for k in ("name", "strategy", "source", "version"))
-            from ..shadow.runner import ID_RE, register, journal_root
+            from ..shadow.runner import ID_RE, journal_root
             from ..bridge.livestore import SOURCE_RE
             from ..strategies.loader import CODE_RE
-            from ..backtest import CostModel, Sizing
             from ..data import config
             if not isinstance(name, str) or not ID_RE.fullmatch(name):
                 raise ApiError(400, "管道代號須為 1–48 個小寫英數字、底線或連字號，且以英數字開頭")
@@ -495,24 +527,44 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, "策略目前的凍結版本已變更，請刷新後重試")
             try:
                 from ..stratgen.sheet import parse
+                from ..shadow.enroll import live_symbol_ok, register_default
                 symbol = parse(code_dir / "規則單.md").info_value("品種")
                 bridge = self.server.console.bridge_view() if self.server.console else {"sources": []}
-                src = next((s for s in bridge.get("sources", []) if s.get("id") == source), None)
-                if src is None or not any(s.get("symbol") == symbol and s.get("last_bar") for s in src.get("symbols", [])):
+                if not live_symbol_ok(bridge, source, symbol):
                     raise ApiError(400, "所選來源目前沒有這個品種的實時行情")
-                bt = cfg["backtest"]
-                journal = register(journal_root(cfg), name, code_dir, source, symbols=symbols,
-                                   cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0)),
-                                   sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
-                                   initial_balance=bt["initial_balance"], warmup_days=bt["warmup_days"],
-                                   source_digits=(cfg.get("shadow") or {}).get("source_digits", {}),
-                                   expected_version=version)
+                journal = register_default(journal_root(cfg), name, code_dir, source, cfg, symbols,
+                                           expected_version=version)
                 saved, status = journal.info()
                 return 201, {"id": saved["id"], "config": saved, "status": status}
             except ApiError:
                 raise
             except (ValueError, OSError, KeyError) as e:
                 raise ApiError(409, str(e)) from None
+        if path == "/api/shadow/_auto":
+            from ..data.config import settings
+            from ..shadow.enroll import view
+            from ..shadow.hosts import load_hosts
+            from ..shadow.runner import journal_root
+
+            if method == "POST":
+                self._check_token()
+                if not isinstance(self._read_json(1024), dict):
+                    raise ApiError(400, "請求格式不對")
+                try:
+                    return 200, self.server.auto_enroll_scan()
+                except ValueError as e:
+                    raise ApiError(409, str(e)) from None
+            if method == "GET":
+                cfg = settings()
+                try:
+                    hosts = load_hosts(cfg)
+                except ValueError:
+                    hosts = {}
+                out = view(journal_root(cfg), cfg, hosts=hosts)
+                if self.server.auto_enroller is not None and self.server.auto_enroller.last_error:
+                    out["scan_error"] = self.server.auto_enroller.last_error
+                return 200, out
+            raise ApiError(405, "不支持的請求")
         if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy"):
             from ..data.config import settings
             from ..shadow.assignments import assign, read_assignments
@@ -551,8 +603,9 @@ class Handler(BaseHTTPRequestHandler):
 
             root = journal_root()
             if path == "/api/shadow":
+                from ..shadow.enroll import annotate
                 rows = [{"config": cfg, "status": state} for cfg, state in (j.info() for j in journals(root))]
-                return 200, rows
+                return 200, annotate(rows, root, self.server.app.strategies_dir)
             try:
                 journal = journal_for(root, path.removeprefix("/api/shadow/"))
             except ValueError as e:
@@ -684,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, screen_runner=None, env=None, strategies_dir=None, gen=None,
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
-                workstation_checks=False) -> Server:
+                workstation_checks=False, auto_enroll=False) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -703,7 +756,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
     server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
-                    workstation_checks=workstation_checks)
+                    workstation_checks=workstation_checks, auto_enroll=auto_enroll)
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
@@ -714,7 +767,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
 def serve(port: int = DEFAULT_PORT) -> None:
     from ..data.config import ROOT
 
-    srv = make_server(port, workstation_checks=True, inbox_opts={"directory": ROOT / "收件",
+    srv = make_server(port, workstation_checks=True, auto_enroll=True, inbox_opts={"directory": ROOT / "收件",
                                       "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾

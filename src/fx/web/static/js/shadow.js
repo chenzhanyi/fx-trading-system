@@ -24,12 +24,36 @@
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
-      rows.map(({ config, status }) => [
-        h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
-        config.strategy + " v" + config.version, config.symbol + " · " + config.timeframe,
+      rows.map(({ config, status, auto, newer_version }) => [
+        h("span", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
+          auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
+        h("span", null, config.strategy + " v" + config.version,
+          newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), config.symbol + " · " + config.timeframe,
         config.source + (config.simulated ? "（模擬）" : ""), statusView(status), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
+  }
+
+  const WORKER_NAMES = { local: "Mac" };
+
+  function autoPanel(auto) {
+    if (!auto) return null;
+    const caps = Object.entries(auto.workers || {}).map(([id, w]) => `${WORKER_NAMES[id] || id} ${w.count}／${w.cap}`);
+    const pending = auto.pending || [];
+    const skipped = auto.skipped || [];
+    return h("section.panel.shadow-auto-section", null, h("h3", null, "自動加入"),
+      h("p", null, h(auto.enabled ? "span.badge" : "span.badge.warn", null, auto.enabled ? "已開啟" : "已關閉"),
+        " 管道 " + auto.total.count + "／" + auto.total.cap,
+        caps.length ? " · " + caps.join(" · ") : "",
+        auto.last_scan ? h("span.small.muted", null, " · 最近掃描 " + FX.fmtTime(auto.last_scan)) : null),
+      auto.error ? h("p.small.neg", null, "設定有誤：" + auto.error) : null,
+      auto.scan_error ? h("p.small.neg", null, "最近一次掃描失敗：" + auto.scan_error) : null,
+      pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
+        [p.strategy, p.version ? "v" + p.version : null, p.symbol, p.reason, FX.fmtTime(p.since)]))
+        : h("p.small.muted", null, "沒有等候中的策略。"),
+      skipped.length ? h("details", null, h("summary.small.muted", null, `未加入的已篩選策略 · ${skipped.length}`),
+        table(["策略", "版本", "原因"], skipped.map((p) => [p.strategy, p.version ? "v" + p.version : null, p.reason]))) : null,
+      h("p.small.muted", null, "只有通過篩選、且凍結版本與指紋都一致的策略才會自動加入；每個策略版本只建一條管道，優先分配到就緒的 Windows 工作站，達上限時留在等候。上限在 config/settings.yaml 的 shadow.auto_enroll 調整，系統不會自動放寬。"));
   }
 
   function workerPanel(payload, rows) {
@@ -143,7 +167,7 @@
     const box = h("div", null, FX.loading());
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head", null, h("div", null, h("h2", null, name || "影子運行"),
-      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。策略庫中的策略不會因此自動全部執行。")), back), box);
+      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。")), back), box);
     let timer, active = true;
     async function refresh() {
       try {
@@ -151,13 +175,14 @@
         if (active) {
           if (!name) {
             const canRender = () => active && inFlight === 0;
-            const workers = await FX.get("/api/shadow/workers").catch(() => null);
+            const [workers, auto] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
+              FX.get("/api/shadow/_auto").catch(() => null)]);
             if (canRender()) {
               const focused = box.querySelector("[data-focus-key]:focus")?.getAttribute("data-focus-key");
               const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
                 .filter((select) => select.value !== select.getAttribute("data-original"))
                 .map((select) => [select.getAttribute("data-focus-key"), select.value]);
-              FX.fill(box, h("div", null, workers ? workerPanel(workers, data) : null,
+              FX.fill(box, h("div", null, autoPanel(auto), workers ? workerPanel(workers, data) : null,
                 h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
                   h("p.small.muted", null, "以下列出已建立影子管道的處理狀態與模擬賬本摘要。"), summary(data)), workers ? null
               : h("p.small.neg", null, "工作站狀態暫時無法取得；管道狀態仍會更新。")));
