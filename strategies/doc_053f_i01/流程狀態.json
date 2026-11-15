@@ -1,0 +1,31 @@
+{
+ "code": "doc_053f_i01",
+ "title": "日线级别孕线(Inside Bar)动能突破与移动止盈策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "doc_053f_i01.md",
+ "created": "2026-11-15T13:56:37+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-053fdadcb5:I01",
+  "path": "收件/視頻md/gemini-code-1793816030744.md",
+  "fingerprint": "fc7cb768e09b7e89a14acced2d064ce364fa2a311747f9a2849920fcf18cc36f",
+  "plan": "p20261115-133917-184769",
+  "title": "日线级别孕线(Inside Bar)动能突破与移动止盈策略"
+ },
+ "updated": "2026-11-15T13:56:37+00:00"
+}
