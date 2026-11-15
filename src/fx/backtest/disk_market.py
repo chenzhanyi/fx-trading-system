@@ -15,6 +15,13 @@ from .gate import Gate, M1_STEP, m1_as_bars
 from .segments import check_run
 
 
+# M1 window bounds (rows). Window = largest cached lookback + rows ahead of the request,
+# so at most 100_000 + 50_000 rows (~15 MB as a frame, ~100 B per row); requests
+# longer than M1_WINDOW_LOOKBACK bypass the window and are assembled per call.
+M1_WINDOW_AHEAD = 50_000
+M1_WINDOW_LOOKBACK = 100_000
+
+
 class DiskMarket(Gate):
     def __init__(self, work, data, symbol, warm, end, cost, pip):
         self._bars, self._close_ns, self._now = {}, {}, None
@@ -62,19 +69,29 @@ class DiskMarket(Gate):
                 self.rows += len(frame)
         if not self.rows:
             raise ValueError("回測區間內沒有 M1 數據")
-        self.columns = {col: np.memmap(self.work / col, dtype=dtype, mode="r", shape=(self.rows,))
+        # Plain ndarray views of the read-only maps: same memory and dtype, no copy; the
+        # view keeps the map alive. Element reads give the same NumPy scalars as the
+        # memmap did, and the engine never relies on the memmap subclass.
+        self.columns = {col: np.asarray(np.memmap(self.work / col, dtype=dtype, mode="r", shape=(self.rows,)))
                         for col, dtype in dtypes.items()}
+        # M1 window: a prebuilt bars frame for rows [lo, hi) of the maps (see bars()).
+        self._m1_window, self._m1_span, self._m1_lookback = None, (0, 0), 0
 
     def frames(self):
         directory = m1_dir(self.data, self.symbol)
+        years = {}  # each year's file is decoded once per pass, not once per window
         for start, end in self.windows:
             last = end - M1_STEP if end == self.end else end
-            files = [p for year in range(start.year, last.year + 1)
-                     if (p := directory / f"{year}.parquet").is_file()]
-            relation = "<=" if end == self.end else "<"
-            frames = [pd.read_parquet(path, columns=M1_COLS,
-                                     filters=[("time", ">=", start), ("time", relation, last)])
-                      for path in files]
+            for year in [y for y in years if y < start.year]:
+                del years[year]
+            for year in range(start.year, last.year + 1):
+                if year not in years and (path := directory / f"{year}.parquet").is_file():
+                    years[year] = pd.read_parquet(path, columns=M1_COLS)
+            # Same rows as the former per-window filtered read: ">= start" and "< end"
+            # ("<= last" for the final window); concat below drops the index either way.
+            frames = [frame[(frame["time"] >= start)
+                            & ((frame["time"] <= last) if end == self.end else (frame["time"] < last))]
+                      for year, frame in years.items() if start.year <= year <= last.year]
             if frames and any(len(frame) for frame in frames):
                 yield self.cost.apply(pd.concat(frames, ignore_index=True), self.pip)
 
@@ -85,17 +102,31 @@ class DiskMarket(Gate):
             self._close_ns[tf] = bars["close_time"].dt.as_unit("ns").astype("int64").to_numpy()
         return self._bars[tf], self._close_ns[tf]
 
+    def _m1_frame(self, section):
+        """M1 rows of `section` in the gate's bars format (the reference assembly)."""
+        values = {col: np.asarray(self.columns[col][section]) for col in (*PX, "volume")}
+        values["time"] = pd.to_datetime(self.columns["time"][section], utc=True)
+        values["source"] = [self.sources[i] for i in self.columns["source"][section]]
+        return m1_as_bars(pd.DataFrame(values))[OUT_COLS]
+
     def bars(self, tf, n):
         if tf != "M1":
             return super().bars(tf, n)
         if int(n) < 1:
             raise ValueError("n 必須 ≥ 1")
         end = int(self.columns["time"].searchsorted(self.now.value - M1_STEP.value, side="right"))
-        section = slice(max(0, end - int(n)), end)
-        values = {col: np.asarray(self.columns[col][section]) for col in (*PX, "volume")}
-        values["time"] = pd.to_datetime(self.columns["time"][section], utc=True)
-        values["source"] = [self.sources[i] for i in self.columns["source"][section]]
-        return m1_as_bars(pd.DataFrame(values))[OUT_COLS]
+        start = max(0, end - int(n))
+        if start == end or end - start > M1_WINDOW_LOOKBACK:
+            return self._m1_frame(slice(start, end))
+        lo, hi = self._m1_span
+        if not lo <= start < end <= hi:
+            # Rebuild the window with the reference assembly. Every column is computed
+            # row by row, so a slice of the window equals assembling that slice directly.
+            self._m1_lookback = max(self._m1_lookback, end - start)
+            lo, hi = max(0, end - self._m1_lookback), min(self.rows, end + M1_WINDOW_AHEAD)
+            self._m1_window = None
+            self._m1_window, self._m1_span = self._m1_frame(slice(lo, hi)), (lo, hi)
+        return self._m1_window.iloc[start - lo:end - lo].copy().reset_index(drop=True)
 
     def decisions(self, tf, start, end):
         if tf == "M1":
