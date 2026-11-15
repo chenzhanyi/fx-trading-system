@@ -1,5 +1,26 @@
 {
  "ideas": {
+  "7JU3m9BZASM:I01": {
+   "code": "yt_7ju3m9bzasm_7662_i01",
+   "fingerprint": "fe19ac3d1c7c7c329d33aef2c2b8a79ff9acd0dc26bc859d89fb53b6b77513f0",
+   "imported_at": "2026-11-15T13:39:17+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/7JU3m9BZASM_v2.7.md.docx"
+  },
+  "B60b_zN-3nE:I01": {
+   "code": "yt_b60b_zn_3ne_639d_i01",
+   "fingerprint": "56b1bcdaa21e7adc6142aec0e1ab238c11a4aae8ac4bb7196db2df803cc9c48e",
+   "imported_at": "2026-11-15T13:39:17+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/待上传/B60b_zN-3nE_v2.8.md.docx"
+  },
+  "D_Q-7_6oQ3g:I01": {
+   "code": "yt_d_q_7_6oq3g_765a_i01",
+   "fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+   "imported_at": "2026-11-15T13:43:06+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/待上传/D_Q-7_6oQ3g_v2.8.md.docx"
+  },
   "Macxr4jOJJQ:I01": {
    "code": "yt_macxr4jojjq_8023_i01",
    "fingerprint": "93d0c00a1e5d14155ef33224c816a08e32f9f63fbf0588e566ece029ebd8c33c",
@@ -7,12 +28,54 @@
    "plan": "p20261112-105922-627391",
    "source_file": "收件/視頻md/Macxr4jOJJQ_v2.7.md(1).docx"
   },
+  "MlMsG7li9zY:I01": {
+   "code": "yt_mlmsg7li9zy_2dd2_i01",
+   "fingerprint": "bdfa5b58a92d692e1655f7bf9e073e1dc2e57f45d39b8638dccd1c007be7028f",
+   "imported_at": "2026-11-15T13:44:08+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/MlMsG7li9zY_v2.7.md.docx"
+  },
+  "O9czLS8lv4U:I01": {
+   "code": "yt_o9czls8lv4u_db52_i01",
+   "fingerprint": "c039f4874c9a39be3ebfe218d59231294222e7d8e3009145b6011970cac7cf78",
+   "imported_at": "2026-11-15T13:46:48+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/O9czLS8lv4U_v2.7.md.docx"
+  },
+  "PBWBkaUlMsg:I01": {
+   "code": "yt_pbwbkaulmsg_597b_i01",
+   "fingerprint": "8675308e220f50429eb8285633cc6178c5f82a93e7199d69cc41acf2ac016c58",
+   "imported_at": "2026-11-15T13:48:42+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/PBWBkaUlMsg_v2.7.md.docx"
+  },
+  "QnzVPHcVriU:I01": {
+   "code": "yt_qnzvphcvriu_8688_i01",
+   "fingerprint": "32d1db0a15333cc6c6f71b8e31309079e0a764126373e4c9796ddb24d980587a",
+   "imported_at": "2026-11-15T13:50:30+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/QnzVPHcVriU_v2.7.md.docx"
+  },
+  "VqgPgpxNyho:I01": {
+   "code": "yt_vqgpgpxnyho_5a27_i01",
+   "fingerprint": "cbe603d1333390cc7b00cb8e748c54eb793658e435fe774bbc714021ea6e2e6d",
+   "imported_at": "2026-11-15T13:51:34+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/待上传/VqgPgpxNyho_v2.8.md.docx"
+  },
   "XBcMiYK7qYY:I01": {
    "code": "yt_xbcmiyk7qyy_b9bc_i01",
    "fingerprint": "76f471285d158ecdfcf9dcb86957c327bac60c1477ab2de7ca9c0c3ceb31da34",
    "imported_at": "2026-11-12T11:24:14+00:00",
    "plan": "p20261112-105922-627391",
    "source_file": "收件/視頻md/01_XBcMiYK7qYY_v2.7.md.docx"
+  },
+  "ZTMregh_428:I01": {
+   "code": "yt_ztmregh_428_28a4_i01",
+   "fingerprint": "9fcb30ebdc5237bbb8ceca3e60801d2b96636f61f7f8f2d1cddf428dd53fcd00",
+   "imported_at": "2026-11-15T13:55:20+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/ZTMregh_428_v2.7.md.docx"
   },
   "bbmacd4h106:I01": {
    "code": "yt_bbmacd4h106_0805_i01",
@@ -27,6 +90,13 @@
    "imported_at": "2026-11-13T17:36:02+00:00",
    "plan": "p20261113-173325-340607",
    "source_file": "收件/視頻md/gemini-code-1793818920993.md"
+  },
+  "doc-053fdadcb5:I01": {
+   "code": "doc_053f_i01",
+   "fingerprint": "fc7cb768e09b7e89a14acced2d064ce364fa2a311747f9a2849920fcf18cc36f",
+   "imported_at": "2026-11-15T13:56:37+00:00",
+   "plan": "p20261115-133917-184769",
+   "source_file": "收件/視頻md/gemini-code-1793816030744.md"
   },
   "doc-2f0b5c760d:I01": {
    "code": "doc_2f0b_i01",
@@ -96,7 +166,10 @@
   "yt_hx89wqj2_xa_5630_i01",
   "yt_k3hrqqszqx4_d903_i02",
   "yt_k3hrqqszqx4_d903_i01",
-  "doc_e450_i01"
+  "doc_e450_i01",
+  "yt_7ju3m9bzasm_7662_i01",
+  "yt_b60b_zn_3ne_639d_i01",
+  "yt_vqgpgpxnyho_5a27_i01"
  ],
  "version": 1
 }
