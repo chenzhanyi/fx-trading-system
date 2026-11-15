@@ -7,8 +7,8 @@
  "source_file": "yt_mlmsg7li9zy_2dd2_i01.md",
  "created": "2026-11-15T13:44:08+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，1446 筆成交",
- "last_step": "review",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -279,6 +279,68 @@
    "num_turns": null,
    "ai_seconds": 54.1,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T19:52:36+00:00",
+   "finished": "2026-11-15T20:01:59+00:00",
+   "seconds": 563.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "07-review-20261115-195236",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 662606,
+      "cached_input_tokens": 593792,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14448,
+      "reasoning_output_tokens": 1980
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 345.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 764958,
+      "cached_input_tokens": 682240,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5446,
+      "reasoning_output_tokens": 1165
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 160.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1427564,
+    "cached_input_tokens": 1276032,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 19894,
+    "reasoning_output_tokens": 3145
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 505.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -336,17 +398,58 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261115-150237.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261115-195330.md",
+  "sample": "抽查-v1-20261115-195302.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "折價看漲FVG、回撤成交、固定保護價、手數及首次止損均一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "邊界分形與折價FVG成立，掛單保留、回撤成交及止損均一致。"
+   },
+   {
+    "trade": "585",
+    "verdict": "符合",
+    "reason": "折價看漲FVG、回撤成交、固定保護價、手數及首次止盈均一致。"
+   },
+   {
+    "trade": "989",
+    "verdict": "符合",
+    "reason": "延伸範圍後溢價看跌FVG成立，回撤成交及止盈均一致。"
+   },
+   {
+    "trade": "1053",
+    "verdict": "符合",
+    "reason": "溢價看跌FVG及保護價成立，同根雙觸及依引擎止損優先。"
+   },
+   {
+    "trade": "1229",
+    "verdict": "符合",
+    "reason": "溢價看跌FVG、回撤成交、跨週末固定保護價及首次止損均一致。"
+   },
+   {
+    "trade": "1304",
+    "verdict": "符合",
+    "reason": "邊界分形與折價看漲FVG成立，回撤成交、手數及止損均一致。"
+   },
+   {
+    "trade": "1446",
+    "verdict": "符合",
+    "reason": "入場及固定保護價一致，按最後M1收盤強平且截止契約成立。"
+   }
+  ],
+  "overall": "8筆樣本全部符合規則單及引擎統一行為；各筆適用條件與平台全部checks均已核對。",
   "calculation": {
-   "state": "error",
-   "sha256": "257a83743b918ca0ed052e848aa20ed44e7b5281cd9dc71f342d9ade4c0d0fb8",
-   "returncode": 1,
-   "duration_s": 0.37,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "d5e89806ec70c18483dd6874cda10387800df9c8f1b882a83e2708ff7a3e3143"
+   "state": "ok",
+   "sha256": "f0969a73240037b202e1c69ed73c6f52e738f3efad11f5d4c834b0daee2e73e3",
+   "returncode": 0,
+   "duration_s": 2.458,
+   "stdout_sha256": "fce765aeb42e018ba8cc753cc319307c7eb6f0d8b3380c1f535f28f70037e26e",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -362,10 +465,10 @@
   "plan": "p20261115-133917-184769",
   "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略"
  },
- "updated": "2026-11-15T19:52:36+00:00",
+ "updated": "2026-11-15T20:01:59+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 4 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
