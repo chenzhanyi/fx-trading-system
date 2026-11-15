@@ -84,6 +84,35 @@ def lint_literal_rules() -> str:
 """
 
 
+def code_check_rules() -> str:
+    """strategy.py 靜態檢查（lint C03–C09）會擋的寫法：各清單直接取自 stratgen/codecheck.py 的常量，與檢查器同一份，不會各說各話。"""
+    from ..stratgen import codecheck as cc
+
+    def j(xs):
+        return "、".join(f"`{x}`" for x in sorted(xs, key=str))
+
+    nums = "、".join(str(x) for x in sorted(cc.ALLOWED_NUMBERS))
+    return f"""
+strategy.py 的靜態檢查（lint）只看名字、逐字比對，不看用途，也不管這個名字是不是你自己定義的。交付前按下面自查（各清單取自檢查器本身）：
+- 禁用名字：{j(cc.BANNED_NAMES)}。它們在代碼裡不能以任何形式出現（調用、賦值、當變量名都算），不只是不調用內置函數。
+  例如方向不要叫 `dir`、開盤價不要叫 `open`，改用 `direction`、`open_px` 這類名字。
+- 不許出現以雙底線開頭的名字（例如 `__name__`、`__class__`）；`def __init__` 這個定義本身可以。
+- 屬性和方法名（`.` 後面的名字，包括你自己在策略類上定義、再用 `self.名字` 調用的輔助方法）：
+  - 不許以底線開頭：不要寫 `self._state`、`self._helper()`、`super().__init__()`；狀態屬性和輔助方法一律用不帶底線的名字。
+  - 不許是讀寫文件的名字 {j(cc.FILE_ATTRS)}，也不許以 `read_` 開頭（所以輔助方法不要叫 `read_new`、`read_bars`，改叫 `scan_new`、`collect_new` 這類名字）。
+  - 不許是按字符串求值的 {j(cc.STRING_EVAL_ATTRS)}，不許是隨機數相關的 {j(cc.RANDOM_ATTRS)}，不許是運行時內省屬性 {j(cc.INTROSPECTION_ATTRS)}。
+  - 以方法調用的形式寫 {j(cc.CLOCK_CALL_ATTRS)}（`.名字(…)`）算用了系統時間；當前時刻只用 `ctx.now`（是屬性，不加括號）。
+- `ctx.` 後面只能是：{j(cc.CTX_ATTRS)}。
+- import 白名單：{j(cc.ALLOWED_IMPORTS)}；另外 `numpy.` 之下的子模塊可以（`numpy.random` 除外）。不許 import `time`、`datetime`、`random`，不許 `from … import *`。
+- 字面數字只許 {nums}；其他數字要進 `DEFAULTS`（否則報警告）。
+
+跨 K 線的增量狀態怎麼寫：策略類沒有基類（`src/fx/backtest/strategy.py` 裡的 `Strategy` 只是協議，只要求 `on_bar`），唯一的初始化鉤子就是你自己寫的構造函數 `__init__(self, **params)`。
+每一個狀態屬性都在 `__init__` 裡、檢查完參數之後逐個顯式賦初值（例如 `self.last_close_time = None`、`self.swings = []`、`self.n_seen = 0`），`on_bar` 裡直接讀寫。
+不要用 `getattr`、`hasattr`、`setattr` 做懶初始化或判斷屬性在不在（它們都是禁用名字），也不要調用 `super().__init__()`。
+平台每次回測（包括截斷測試的每一段）都會新建一個策略對象，`__init__` 給的初值就是每次回測的起點。
+"""
+
+
 BATCH_HEADING = "批量授權模式"
 
 
@@ -183,7 +212,7 @@ def task_impl(code: str, start: str, end: str, rerun_note: str | None = None) ->
 - 寫完依次運行（逐字照寫）：
   - `python -m fx strategy lint {code}`
   - `python -m fx strategy verify {code} --start {start} --end {end}`
-{extra}
+{extra}{code_check_rules()}
 規則單有歧義、或引擎做不到規則單的要求時，停下來，不要自己選一種理解寫下去。
 
 交付：最後的回覆末尾必須附一個機器可讀的結論代碼塊，代碼塊語言標記寫 `{RESULT_FENCE}`，內容是 JSON：

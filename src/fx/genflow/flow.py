@@ -27,6 +27,11 @@ from . import agents, prompts, questions as qs, sandbox, state as stt, review_ca
 from .tools import ProcTools, git_commit
 
 COPY_MAX = 1_000_000
+# 新規則單取代舊實現時的封存位置：strategies/<代號>/.versions/superseded/<那一步的日誌目錄名>/
+#（.versions/v<N>/ 是凍結版本的封存，見 repair_archive.py；兩者並列、互不覆蓋）
+SUPERSEDED_DIR = "superseded"
+SUPERSEDED_NOTE = "封存說明.json"
+REVIEW_DIR = "抽查"
 DEMO_DIR = ROOT / "strategies" / "ma_cross_demo"
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}")
 EFFORTS = ("low", "medium", "high")
@@ -1206,10 +1211,24 @@ class Flow:
             ai = (stt.read(d) or {}).get("ruling_mode") == "ai"
             block = prompts.parse_result_block(res.result_text) or {}
             engine_gap = ai and block.get("status") == "engine_gap"
-            if not _safe_copy_text(wd / "規則單.md", d / "規則單.md") and not engine_gap:
+            wrote_sheet = _safe_copy_text(wd / "規則單.md", d / "規則單.md")
+            if not wrote_sheet and not engine_gap:
                 self._finish_step(d, rec, state="sheet_failed", note="沒有產出規則單（或文件不是文本）",
                                   last_step="sheet" if step == "sheet" else step)
                 return None
+            if wrote_sheet:
+                # 新規則單落盤後，舊的 strategy.py 和它的校驗、抽查都是按舊規則單做的：先封存，
+                # 規則單只按規則單本身的規則判；代碼與規則單的對照留給下一步寫實現之後的 lint。
+                try:
+                    moved = self._supersede_impl(d, rec, step)
+                except (OSError, ValueError) as e:
+                    self._finish_step(d, rec, state="error", note=f"新規則單已寫入，但封存舊實現失敗：{e}",
+                                      last_step=step)
+                    return None
+                if moved:
+                    rec["superseded"] = moved
+                    notes.append(f"舊實現（{'、'.join(moved['files'])}）是按舊規則單寫的，已封存到 {moved['dir']}，"
+                                 "接下來重新寫實現")
             src_ws = wd / stt.SOURCE_DIR
             if src_ws.is_dir():
                 for p in sorted(src_ws.iterdir()):
@@ -1226,6 +1245,45 @@ class Flow:
             return self._judge_sheet(d, rec, step, notes, block)
         finally:
             self._cleanup(base)
+
+    def _supersede_impl(self, d: Path, rec: dict, step: str) -> dict | None:
+        """把按舊規則單做的實現產物整體移到 `.versions/superseded/<這一步的日誌目錄名>/`（移動，不刪；之後照常入 git）。
+
+        移走的是 strategy.py、校驗記錄.json、抽查/（存在哪個移哪個）；凍結.json 屬於凍結歷史，不動。
+        流程狀態裡依附舊實現的校驗、抽查結論和重寫提示一併清掉，免得它們跟新規則單一起走到凍結。
+        """
+        from ..stratgen.freeze import VERIFY_NAME
+        from ..stratgen.sheet import CODE_NAME
+        code = d / CODE_NAME
+        if not (code.exists() or code.is_symlink()):
+            return None                     # 還沒有實現（第一次寫規則單）：什麼都不動，與以前一樣
+        names = [n for n in (CODE_NAME, VERIFY_NAME, REVIEW_DIR) if (d / n).exists() or (d / n).is_symlink()]
+        versions = d / ".versions"
+        parent = versions / SUPERSEDED_DIR
+        for p in (versions, parent):
+            if p.is_symlink() or (p.exists() and not p.is_dir()):
+                raise ValueError(f"封存目錄 {p.relative_to(d)} 不是一般目錄")
+        parent.mkdir(parents=True, exist_ok=True)
+        dest = parent / rec["log"]
+        k = 1
+        while dest.exists() or dest.is_symlink():
+            k += 1
+            dest = parent / f"{rec['log']}-{k}"
+        st = stt.read(d) or {}
+        info = {"dir": str(dest.relative_to(d)), "files": names}
+        temp = Path(tempfile.mkdtemp(prefix=f".{dest.name}.tmp-", dir=parent))
+        (temp / SUPERSEDED_NOTE).write_text(json.dumps({
+            "reason": f"「{stt.STEPS.get(step, step)}」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+            "step": step, "step_n": rec.get("n"), "time": stt.now_iso(), "files": names,
+            "verify_before": st.get("verify"), "review_before": st.get("review"),
+        }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        # 逐個 rename（同一文件系統，原子）；中途失敗的話已移的文件留在臨時目錄裡，仍可找回。
+        for n in names:
+            os.replace(d / n, temp / n)
+        os.replace(temp, dest)
+        stt.update(d, verify=None, review=None, rerun_note=None, repair_pending_verify=False,
+                   repair_pending_impl=False, repair_verify_range=None)
+        return info
 
     def _judge_sheet(self, d: Path, rec: dict, step: str, notes: list[str], block: dict) -> str | None:
         lint = self.tools.lint(d)
@@ -1270,6 +1328,9 @@ class Flow:
         st = stt.read(d) or {}
         st_lint = st.get("lint") or {}
         errs = st_lint.get("errors") if (d / "規則單.md").is_file() and st_lint and not st_lint.get("ok") else None
+        # 只把規則單自己的錯誤交給寫規則單的人；strategy.py 的錯誤（舊實現與規則單對不上）不是規則單要改的，
+        # 舊實現在這一步產出新規則單後會被封存、重寫。
+        errs = [e for e in errs if not str(e).startswith("strategy.py")] or None if errs else None
         ai = st.get("ruling_mode") == "ai"
         return self._role1(d, "sheet", lambda srcs: prompts.task_sheet(d.name, st.get("symbol") or "EURUSD",
                                                                          st.get("tf_hint"), srcs, errs, ai_fill=ai,

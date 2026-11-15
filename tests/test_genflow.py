@@ -69,6 +69,9 @@ class FakeTools:
 
 FILES = {"sheet_ok": gu.base_sheet(), "sheet_q": gu.sheet_with(gu.QUESTIONS), "sheet_gap": gu.sheet_with(gu.QUESTIONS + gu.GAP),
          "sheet_bad": gu.bad_sheet(), "sheet_ruled": gu.ruled_sheet(), "code_ok": gu.demo_code(),
+         # 重寫規則單時參數改了名：規則單本身合格，但與按舊規則單寫的 code_ok 對不上
+         "sheet_renamed": gu.base_sheet().replace("`fast`", "`fast_len`").replace("| fast |", "| fast_len |"),
+         "code_renamed": gu.demo_code().replace('"fast"', '"fast_len"'),
          "report_ok": gu.report(["符合", "符合", "符合"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
          "report_unknown": gu.report(["符合", "符合", "算不出來"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
          "report_bad": gu.report(["符合", "不符合", "符合"]).replace('"trade": "1"', '"trade": "101"').replace('"trade": "2"', '"trade": "102"').replace('"trade": "3"', '"trade": "103"'),
@@ -489,6 +492,146 @@ def test_sheet_lint_fails_then_rerun_gets_errors(env):
     assert st["state"] == "freezable"
     second = env.calls("sheet")[1]["argv"][1]
     assert "校驗工具報了下面這些錯誤" in second and "缺段落「## 入場」" in second
+
+
+def _superseded(d):
+    root = d / ".versions" / "superseded"
+    return sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+
+
+def _write_verify_record(d):
+    from fx.stratgen.freeze import current_hashes
+    sh, cs = current_hashes(d)
+    (d / "校驗記錄.json").write_text(json.dumps({"passed": True, "sheet_sha256": sh, "code_sha256": cs, "checks": []}),
+                                   encoding="utf-8")
+
+
+def test_sheet_rerun_supersedes_stale_impl_and_continues_to_impl(env):
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_ok"}}, {"write": {SHEET: "sheet_renamed"}}],
+              "impl": [OK["impl"][0], {**OK["impl"][0], "write": {CODE: "code_renamed"}}]})
+    d = env.imp("resheet")
+    st = env.run("resheet")
+    assert st["state"] == "freezable"
+    assert "superseded" not in st["steps"][0] and not (d / ".versions").exists()      # 第一次寫規則單照舊
+    old_code = (d / "strategy.py").read_bytes()
+    _write_verify_record(d)
+    old_samples = sorted(p.name for p in (d / "抽查").iterdir())
+    assert old_samples
+    assert "sheet" in env.flow.rerun_steps(st)
+    env.flow.rerun("resheet", "sheet")
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == "freezable", st["state_note"]
+    assert [s["step"] for s in st["steps"]] == ["sheet", "impl", "review", "sheet", "impl", "review"]
+    sheet_rec = st["steps"][3]
+    assert "已封存" in sheet_rec["message"] and "規則單通過" in sheet_rec["message"]
+    (arch,) = _superseded(d)
+    assert arch.name == sheet_rec["log"] and sheet_rec["superseded"]["dir"] == f".versions/superseded/{arch.name}"
+    assert sheet_rec["superseded"]["files"] == ["strategy.py", "校驗記錄.json", "抽查"]
+    assert (arch / "strategy.py").read_bytes() == old_code
+    assert (arch / "校驗記錄.json").is_file() and sorted(p.name for p in (arch / "抽查").iterdir()) == old_samples
+    note = json.loads((arch / "封存說明.json").read_text(encoding="utf-8"))
+    assert note["step"] == "sheet" and note["files"] == sheet_rec["superseded"]["files"] and note["review_before"]["verdicts"]
+    # 新實現從零寫：寫實現的工作目錄裡沒有舊 strategy.py；之後的 lint 照常對照代碼與新規則單
+    impl2 = env.calls("impl")[1]
+    assert "strategies/resheet/strategy.py" not in impl2["files"]
+    assert (d / "strategy.py").read_text(encoding="utf-8") == FILES["code_renamed"]
+    assert st["lint"]["ok"] and st["lint"]["has_code"]
+    assert not (d / "校驗記錄.json").exists()            # 新校驗記錄要由真的 verify 寫，舊的不留在原地
+
+
+def test_impl_lint_still_checks_code_against_new_sheet(env):
+    """封存只發生在寫規則單這一步；寫實現交回對不上新規則單的代碼，照樣按代碼錯誤失敗。"""
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_ok"}}, {"write": {SHEET: "sheet_renamed"}}]})
+    d = env.imp("resheet_bad_impl")
+    assert env.run(d.name)["state"] == "freezable"
+    env.flow.rerun(d.name, "sheet")
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == "impl_failed" and [s["step"] for s in st["steps"]][-2:] == ["sheet", "impl"]
+    assert any("DEFAULTS 有 fast，參數表沒有" in e for e in st["lint"]["errors"])
+    assert st["verify"] is None and st["review"] is None
+    assert env.flow.actions(st)["freeze"] is False
+
+
+def test_stuck_sheet_failed_by_stale_impl_recovers_with_sheet_rerun(env):
+    """重現 yt_o9czls8lv4u_db52_i01：新規則單被拿去對舊 strategy.py，卡在 sheet_failed；再跑一次寫規則單就能出來。"""
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_ok"}}, {"write": {SHEET: "sheet_renamed"}}],
+              "impl": [OK["impl"][0], {**OK["impl"][0], "write": {CODE: "code_renamed"}}]})
+    d = env.imp("stuck", ruling_mode="ai")
+    assert env.run("stuck")["state"] == "freezable"
+    # 造出卡住時的樣子：規則單已換成改了參數名的新版，舊 strategy.py 還在，校驗逾時
+    (d / "規則單.md").write_text(FILES["sheet_renamed"].replace("__CODE__", "stuck"), encoding="utf-8")
+    lint = env.tools.lint(d)
+    assert not lint["ok"] and all(e.startswith("strategy.py") for e in lint["errors"])
+    stt.update(d, state="sheet_failed", last_step="sheet", lint=lint, review=None,
+               verify={"passed": False, "outcome": "timeout", "checks": []},
+               rerun_note="上次交付的 strategy.py 校驗沒有通過：\n- timeout", state_note=f"規則單有 {len(lint['errors'])} 個錯誤")
+    st = stt.read(d)
+    assert env.flow.rerun_steps(st) == ["sheet"] and env.flow.next_step(st) == "sheet"
+    env.flow.rerun("stuck", "sheet")
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == "freezable", st["state_note"]
+    assert [s["step"] for s in st["steps"]][-3:] == ["sheet", "impl", "review"]
+    # 代碼的錯誤不交給寫規則單的人（否則會把參數名改回去遷就舊代碼）
+    task = env.calls("sheet")[1]["argv"][1]
+    assert "DEFAULTS" not in task and "校驗工具報了下面這些錯誤" not in task
+    # 舊的逾時提示不再交給新實現
+    assert "timeout" not in env.calls("impl")[1]["argv"][1]
+    (arch,) = _superseded(d)
+    assert (arch / "strategy.py").read_text(encoding="utf-8") == FILES["code_ok"]
+
+
+@pytest.mark.parametrize(("sheet", "state"), [("sheet_bad", "sheet_failed"), ("sheet_q", "awaiting_ruling")])
+def test_resheet_without_new_impl_cannot_reach_freeze(env, sheet, state):
+    from fx.stratgen.freeze import freeze_eligibility
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_ok"}}, {"write": {SHEET: sheet}}]})
+    d = env.imp("resheet_" + state)
+    assert env.run(d.name)["state"] == "freezable"
+    _write_verify_record(d)
+    env.flow.rerun(d.name, "sheet")
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == state
+    assert not any(e.startswith("strategy.py") for e in st["lint"]["errors"])       # 只按規則單判
+    if sheet == "sheet_bad":
+        assert st["lint"]["errors"]                                                  # 真壞的規則單照樣不過
+    assert not (d / "strategy.py").exists() and not (d / "校驗記錄.json").exists() and len(_superseded(d)) == 1
+    assert st["verify"] is None and st["review"] is None and not st.get("rerun_note")
+    assert env.flow.actions(st)["freeze"] is False and "impl" not in env.flow.rerun_steps(st)
+    assert stt.review_freeze_issue(st) is not None
+    assert freeze_eligibility(d)["eligible"] is False
+    with pytest.raises(FlowError):
+        env.flow.request_freeze(d.name)
+    assert [c for c in env.tools.calls if c[0] == "freeze"] == []
+
+
+def test_frozen_strategy_cannot_rerun_sheet(env):
+    env.flow.import_items([{"filename": "f.md", "text": "思路", "code": "frozen_one", "auto_freeze": True}])
+    d = env.root / "frozen_one"
+    st = env.run("frozen_one")
+    assert st["state"] == "frozen" and env.flow.rerun_steps(st) == []
+    before = {n: (d / n).read_bytes() for n in ("規則單.md", "strategy.py", "凍結.json")}
+    with pytest.raises(FlowError, match="現在不能重跑這一步"):
+        env.flow.rerun("frozen_one", "sheet")
+    assert {n: (d / n).read_bytes() for n in before} == before and not (d / ".versions").exists()
+    assert len(env.calls("sheet")) == 1
+
+
+def test_ruling_after_blocked_impl_also_supersedes_old_impl(env):
+    blocked = {"result": "停下。\n```結論JSON\n{\"status\": \"blocked\", \"issues\": [\"E1 用哪個價？\"]}\n```"}
+    env.plan({**OK, "impl": [OK["impl"][0], blocked, OK["impl"][0]]})
+    d = env.imp("rule_old")
+    assert env.run("rule_old")["state"] == "freezable"
+    env.flow.rerun("rule_old", "impl")
+    assert env.flow.wait_idle(60)
+    assert stt.read(d)["state"] == "impl_blocked" and (d / "strategy.py").exists()
+    env.flow.submit_ruling("rule_old", {"supplement": "用收盤價。"})
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == "freezable" and [s["step"] for s in st["steps"]][-3:] == ["ruling", "impl", "review"]
+    assert st["steps"][-3]["superseded"]["files"][0] == "strategy.py" and len(_superseded(d)) == 1
 
 
 def test_impl_blocked_then_supplement(env):
@@ -1506,6 +1649,33 @@ def test_impl_prompt_speed_rules_cover_all_timeframes():
     from fx.genflow import codex as cx
     instructions, _ = cx._platform_validation_prompts("impl", sp, prompts.task_impl("alpha", "2017-01-01", "2020-01-01"))
     assert "240 秒" in instructions and "python -m fx strategy" not in instructions
+
+
+def test_impl_task_lists_every_static_check_name(monkeypatch):
+    """寫實現的任務說明逐項列出 strategy.py 靜態檢查擋的名字；清單取自檢查器常量，檢查器加名字說明就跟著變。"""
+    from fx.genflow import codex as cx
+    from fx.stratgen import codecheck as cc
+    task = prompts.task_impl("alpha", "2017-01-01", "2020-01-01")
+    _, codex_task = cx._platform_validation_prompts("impl", prompts.system_prompt("impl"), task)
+    groups = (cc.BANNED_NAMES, cc.FILE_ATTRS, cc.STRING_EVAL_ATTRS, cc.RANDOM_ATTRS, cc.INTROSPECTION_ATTRS,
+              cc.CLOCK_CALL_ATTRS, cc.CTX_ATTRS, cc.ALLOWED_IMPORTS)
+    for text in (task, codex_task):
+        missing = [x for g in groups for x in sorted(g) if f"`{x}`" not in text]
+        assert not missing, missing
+        assert "`read_`" in text and "`numpy.random` 除外" in text and "以底線開頭" in text and "雙底線" in text
+        assert "`__init__(self, **params)`" in text and "`super().__init__()`" in text
+        for name in ("getattr", "hasattr", "setattr"):
+            assert f"`{name}`" in text and name in cc.BANNED_NAMES
+    sp = prompts.system_prompt("impl")
+    assert "`__init__`" in sp and "`getattr`／`hasattr`／`setattr`" in sp and "白名單為" not in sp   # 清單不在文檔裡另抄
+    # 兩個實際踩到的坑：輔助方法名 read_new、懶初始化用 getattr，檢查器確實都擋
+    found = cc.check_code("class Strategy:\n    def on_bar(self, ctx):\n        getattr(self, 'x', None)\n        self.read_new()\n",
+                          sheet_ids=set(), deleted_ids=set(), params=None)
+    assert {f.check for f in found} >= {"C04", "C07"}
+    monkeypatch.setattr(cc, "BANNED_NAMES", cc.BANNED_NAMES | {"zz_new_banned"})
+    monkeypatch.setattr(cc, "FILE_ATTRS", cc.FILE_ATTRS | {"zz_new_file"})
+    task = prompts.task_impl("alpha", "2017-01-01", "2020-01-01")
+    assert "`zz_new_banned`" in task and "`zz_new_file`" in task
 
 
 def test_sheet_prompts_explain_literal_lint_matching():
