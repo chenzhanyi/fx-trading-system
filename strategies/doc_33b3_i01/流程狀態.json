@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_33b3_i01.md",
  "created": "2026-11-13T17:41:02+00:00",
- "state": "freezable",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -124,6 +124,17 @@
    "num_turns": null,
    "ai_seconds": 163.7,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-15T09:36:53+00:00",
+   "finished": "2026-11-15T09:36:53+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261115-093653"
   }
  ],
  "lint": {
@@ -240,10 +251,10 @@
   "plan": "p20261113-173325-340607",
   "title": "日线唐奇安通道(Donchian)突破与 3x ATR 追踪止损策略"
  },
- "updated": "2026-11-14T02:45:53+00:00",
+ "updated": "2026-11-15T09:36:53+00:00",
  "queued_step": null,
  "resume_state": "freezable",
- "resume_note": "7 筆抽查沒有不符合（7 筆算不出來）；已取消排隊",
+ "resume_note": "7 筆抽查均符合規則單",
  "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
