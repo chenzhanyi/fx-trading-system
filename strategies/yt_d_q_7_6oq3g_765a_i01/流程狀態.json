@@ -1,0 +1,31 @@
+{
+ "code": "yt_d_q_7_6oq3g_765a_i01",
+ "title": "周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
+ "created": "2026-11-15T13:43:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "D_Q-7_6oQ3g:I01",
+  "path": "收件/視頻md/待上传/D_Q-7_6oQ3g_v2.8.md.docx",
+  "fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+  "plan": "p20261115-133917-184769",
+  "title": "周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382）时同步衍生出日线过度延伸W形态（Daily Overextended W）反手做空回撤日线0.382、EUR COT加空10.7k/平多3.8k与4小时图多转空策略（附圣诞周降仓风控规则）"
+ },
+ "updated": "2026-11-15T13:43:06+00:00"
+}
