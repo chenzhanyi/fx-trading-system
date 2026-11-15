@@ -7,8 +7,8 @@
  "source_file": "yt_7ju3m9bzasm_7662_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，199 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -144,6 +144,68 @@
    "num_turns": null,
    "ai_seconds": 150.5,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T14:30:23+00:00",
+   "finished": "2026-11-15T14:46:56+00:00",
+   "seconds": 993.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261115-143023",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1082908,
+      "cached_input_tokens": 1002112,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 20519,
+      "reasoning_output_tokens": 3737
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 497.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 479778,
+      "cached_input_tokens": 413056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12992,
+      "reasoning_output_tokens": 1084
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 296.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1562686,
+    "cached_input_tokens": 1415168,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 33511,
+    "reasoning_output_tokens": 4821
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 793.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -203,7 +265,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261115-143341.md",
+  "sample": "抽查-v1-20261115-143318.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "全部適用條件與平台逐項結果相符，按固定目標止盈。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "全部適用條件相符，買價恰觸原始止損，出場時間與價格一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "全部適用條件相符，生效當根中途成交，之後按固定目標止盈。"
+   },
+   {
+    "trade": "20",
+    "verdict": "符合",
+    "reason": "全部適用條件相符，三次掛單檢查均保留，之後按原始止損出場。"
+   },
+   {
+    "trade": "89",
+    "verdict": "符合",
+    "reason": "全部做空適用條件相符，賣價觸及固定目標止盈。"
+   },
+   {
+    "trade": "159",
+    "verdict": "符合",
+    "reason": "全部做空適用條件相符，賣價觸及原始止損，出場記錄一致。"
+   },
+   {
+    "trade": "199",
+    "verdict": "符合",
+    "reason": "全部適用條件相符，依引擎第5條按最後M1賣價收盤強平。"
+   }
+  ],
+  "overall": "七筆均符合規則單及引擎統一行為，平台147條checks已逐項核對。第199筆為資料結束強平，本批樣本未觸發F3撤單分支。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "7669a28be8b0c13036752258a0eecf7ff436f784924387d1e92c073599e50099",
+   "returncode": 0,
+   "duration_s": 1.468,
+   "stdout_sha256": "72d58feee1558ba2a59a80c805a2345ea69af1d82e1a5245dee5be3541f32586",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -217,10 +328,10 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-11-15T14:30:22+00:00",
+ "updated": "2026-11-15T14:46:56+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 3 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
