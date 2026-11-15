@@ -1,7 +1,9 @@
 """Persistent queue for version-bound strategy screening."""
 from __future__ import annotations
 
+import copy
 import json
+import math
 import os
 import re
 import signal
@@ -18,16 +20,80 @@ from .api import ApiError, CODE_RE, _record_state, _sheet_info
 from .worker_slots import WorkerSlots
 
 ACTIVE = {"queued", "running"}
-STATES = ("queued", "running", "done", "error", "interrupted")
+STATES = ("queued", "running", "done", "error", "interrupted", "cancelled")
 MAX_BATCH = 50
 MAX_ACTIVE = 200
 RECENT = 100
 FINGERPRINT = ("sheet_sha256", "code_sha256")
 PROGRESS_PREFIX = "@screen-progress "
+# Emitted by fx.screen.remote in the CLI child; kept as literals so the queue does not import pandas.
+TIMING_PREFIX = "@screen-timing "
+ADMISSION_PREFIX = "@screen-admission "
+STRUCTURED_PREFIX = "@screen-"
+MAX_ADMISSION_REQUEUES = 3
+PROBE_INTERVAL = 10.0
+MAX_GATE_TIMINGS = 20
+_TIMING_KEY = re.compile(r"remote_[a-z_]{1,30}")
+_GATE_LABEL = re.compile(r"門 [0-9][0-9–-]*")
+_GIB = 1024 ** 3
 
 
 def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _bytes(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+def _gib(value):
+    return f"{value / _GIB:.1f} GiB"
+
+
+def admissible(host) -> bool:
+    """A worker without an ``admission`` report is treated as admissible (older workers)."""
+    admission = host.get("admission")
+    return not isinstance(admission, dict) or admission.get("ok") is not False
+
+
+def admission_text(admission) -> str | None:
+    if not isinstance(admission, dict) or type(admission.get("ok")) is not bool:
+        return None
+    physical, commit = admission.get("physical_available_bytes"), admission.get("commit_available_bytes")
+    need_physical, need_commit = admission.get("required_physical_bytes"), admission.get("required_commit_bytes")
+    if admission["ok"]:
+        figures = (([f"可用實體記憶體 {_gib(physical)}"] if _bytes(physical) else [])
+                   + ([f"可提交 {_gib(commit)}"] if _bytes(commit) else []))
+        return "記憶體餘量足夠" + ("：" + "，".join(figures) if figures else "")
+    physical_text = (f"可用實體記憶體 {_gib(physical)}，需要 {_gib(need_physical)}"
+                     if _bytes(physical) and _bytes(need_physical) else None)
+    commit_text = (f"可提交 {_gib(commit)}，需要 {_gib(need_commit)}"
+                   if _bytes(commit) and _bytes(need_commit) else None)
+    raw = admission.get("reason")
+    reason = raw.lower() if isinstance(raw, str) else ""
+    if "commit" in reason and commit_text:
+        figures = [commit_text]
+    elif "physical" in reason and physical_text:
+        figures = [physical_text]
+    else:
+        figures = [text for text, short in (
+            (physical_text, physical_text and physical < need_physical),
+            (commit_text, commit_text and commit < need_commit)) if short]
+    if figures:
+        return "記憶體餘量不足：" + "；".join(figures)
+    if physical is None and commit is None:
+        return "記憶體餘量不足（無法取得記憶體指標）"
+    return "記憶體餘量不足" + (f"（{raw[:200]}）" if isinstance(raw, str) and raw else "")
+
+
+def _low_memory(host):
+    return f"工作站 {host['id']} 已連線但{admission_text(host['admission'])}"
+
+
+class _Requeue(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def strategy_snapshot(strategies_dir: Path, code: str, *,
@@ -79,7 +145,7 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
         for line in proc.stdout:
             line = line.rstrip()
             if line:
-                if not line.startswith(PROGRESS_PREFIX):
+                if not line.startswith(STRUCTURED_PREFIX):
                     tail.append(line)
                     del tail[:-30]
                 on_progress(line[-1000:])
@@ -89,11 +155,19 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
 class ScreenJobManager:
     def __init__(self, strategies_dir: Path, data_dir: Path, *, state_dir: Path | None = None,
                  worker_inventory=None, dispatch_inventory=None, worker_slots=None, runner=_run_screen, python=sys.executable,
-                 cwd: Path | None = None):
+                 cwd: Path | None = None, probe_interval: float | None = None):
         self.strategies_dir, self.data_dir = Path(strategies_dir), Path(data_dir)
         self.state_path = Path(state_dir) / "jobs.json" if state_dir is not None else None
         self.worker_inventory = worker_inventory or list
         self.dispatch_inventory = dispatch_inventory or self.worker_inventory
+        # Only a separate live inventory (an SSH probe of every host) is throttled; the cached
+        # inventory is cheap and keeps the previous 2-second dispatch cadence.
+        self.probe_interval = (probe_interval if probe_interval is not None
+                               else PROBE_INTERVAL if dispatch_inventory is not None else 0.0)
+        self._hosts: list | None = None
+        self._last_probe: float | None = None
+        self._clock: dict[str, tuple[str, float]] = {}
+        self._runinfo: dict[str, dict] = {}
         self.worker_slots = worker_slots if worker_slots is not None else WorkerSlots()
         self.runner, self.python = runner, python
         self.cwd = Path(cwd) if cwd else Path(__file__).resolve().parents[3]
@@ -129,9 +203,14 @@ class ScreenJobManager:
                             or job["state"] not in STATES or job["id"] in self._jobs
                             or any(not re.fullmatch(r"[0-9a-f]{64}", job[k]) for k in FINGERPRINT)):
                         raise ValueError("篩選任務格式錯誤")
+                    job.setdefault("timings", {})
+                    job.setdefault("timings_by_gate", [])
+                    job.setdefault("admission_requeues", 0)
                     if job["state"] == "running":
                         self._interrupt(job)
                         interrupted = True
+                    elif job["state"] == "queued":
+                        self._clock_start(job, "queue")
                     self._remember(job)
                 if interrupted:
                     self._save()
@@ -162,13 +241,48 @@ class ScreenJobManager:
 
     @staticmethod
     def _view(job):
-        return {k: v.copy() if isinstance(v, dict) else v for k, v in job.items() if k not in FINGERPRINT}
+        return {k: copy.deepcopy(v) if isinstance(v, (dict, list)) else v
+                for k, v in job.items() if k not in FINGERPRINT}
+
+    def _clock_start(self, job, phase):
+        self._clock[job["id"]] = (phase, time.monotonic())
+
+    def _clock_stop(self, job):
+        entry = self._clock.pop(job["id"], None)
+        if entry is None:
+            return
+        phase, started = entry
+        elapsed = time.monotonic() - started
+        timings = job.setdefault("timings", {})
+        if phase == "queue":
+            timings["queue_wait"] = round(timings.get("queue_wait", 0.0) + elapsed, 3)
+        timings["total"] = round(timings.get("total", 0.0) + elapsed, 3)
+        named = sum(value for key, value in timings.items() if key not in ("total", "other"))
+        timings["other"] = round(max(0.0, timings["total"] - named), 3)
+
+    def _record_phases(self, job, phases):
+        info = self._runinfo.get(job["id"])
+        timings = job.setdefault("timings", {})
+        gates = job.setdefault("timings_by_gate", [])
+        gate = (info or {}).get("gate") or "門 ?"
+        if not gates or gates[-1]["gate"] != gate:
+            if len(gates) >= MAX_GATE_TIMINGS:
+                return self._accumulate(timings, phases)
+            gates.append({"gate": gate, "phases": {}})
+        self._accumulate(gates[-1]["phases"], phases)
+        self._accumulate(timings, phases)
+
+    @staticmethod
+    def _accumulate(target, phases):
+        for key, value in phases.items():
+            target[key] = round(target.get(key, 0.0) + value, 3)
 
     @staticmethod
     def _change(job, **fields):
         job.update(updated=_now(), **fields)
 
     def _finish(self, job, state, message, progress):
+        self._clock_stop(job)
         self._change(job, state=state, message=message, progress=progress, progress_detail=None, finished=_now())
 
     def _interrupt(self, job):
@@ -197,9 +311,11 @@ class ScreenJobManager:
                 continue
             enabled = host.get("enabled", True)
             state = "busy" if worker in owners and enabled else host["state"]
+            admission = host.get("admission") if isinstance(host.get("admission"), dict) else None
             rows.append({"id": worker, "label": host.get("hostname") or worker, "state": state,
-                         "enabled": enabled, "available": enabled and state == "ready",
-                         "occupancy": owners.get(worker)})
+                         "enabled": enabled, "available": enabled and state == "ready" and admissible(host),
+                         "occupancy": owners.get(worker), "admission": copy.deepcopy(admission),
+                         "admission_text": admission_text(admission)})
         return rows
 
     def submit(self, code: str, version: int, worker="auto") -> dict:
@@ -264,6 +380,7 @@ class ScreenJobManager:
                        "state": "queued", "message": "已排入策略篩選", "progress": "等待啟動",
                        "progress_detail": None, "worker_requested": worker, "worker": None, "worker_label": None,
                        "created": now, "updated": now, "started": None, "finished": None,
+                       "timings": {}, "timings_by_gate": [], "admission_requeues": 0,
                        **{k: fz[k] for k in FINGERPRINT}}
                 accepted.append(job)
                 accepted_codes.add(code)
@@ -277,8 +394,35 @@ class ScreenJobManager:
                         self._latest[job["code"]].pop()
                         self._jobs.pop(job["id"])
                     raise ApiError(503, "無法寫入篩選佇列，請檢查平台儲存空間") from None
+                for job in accepted:
+                    self._clock_start(job, "queue")
                 self._condition.notify_all()
             return [self._view(job) for job in accepted], rejected
+
+    def cancel(self, job_id: str) -> dict:
+        """Cancel a queued job. Running jobs are refused: stopping a remote run is not a queue edit."""
+        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{12}", job_id):
+            raise ApiError(404, "找不到這個篩選任務")
+        with self._condition:
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise ApiError(404, "找不到這個篩選任務")
+            if job["state"] == "running":
+                raise ApiError(409, "篩選已在運行，不能取消；只能取消排隊中的任務")
+            if job["state"] != "queued":
+                raise ApiError(409, "這個篩選任務已結束，不需要取消")
+            previous, clock = copy.deepcopy(job), self._clock.get(job_id)
+            self._finish(job, "cancelled", "已取消排隊，沒有執行篩選", "已取消")
+            try:
+                self._save()
+            except OSError:
+                job.clear()
+                job.update(previous)
+                if clock is not None:
+                    self._clock[job_id] = clock
+                raise ApiError(503, "無法寫入篩選佇列，請檢查平台儲存空間") from None
+            self._condition.notify_all()
+            return self._view(job)
 
     def get(self, code: str, version: int | None = None) -> dict | None:
         with self._condition:
@@ -349,10 +493,15 @@ class ScreenJobManager:
         if requested == "local":
             return [("local", "本機")], "等待本機空出運算位置"
         enabled = [h for h in hosts if h.get("enabled", True) and h["id"] not in ("auto", "local")]
-        ready = [(h["id"], h.get("hostname") or h["id"]) for h in enabled if h["state"] == "ready"]
+        connected = [h for h in enabled if h["state"] == "ready"]
+        low_memory = [h for h in connected if not admissible(h)]
+        ready = [(h["id"], h.get("hostname") or h["id"]) for h in connected if admissible(h)]
         if requested == "auto":
             if ready:
                 return ready, "等待已就緒的工作站空出運算位置"
+            if low_memory:
+                # A connected workstation is only short of memory: wait for it rather than run locally.
+                return [], "；".join(_low_memory(h) for h in low_memory)
             if any(h["state"] == "checking" for h in enabled):
                 return [], "正在檢查已登記的工作站"
             if any(h["state"] == "paused" for h in enabled):
@@ -361,6 +510,9 @@ class ScreenJobManager:
         candidates = [(wid, label) for wid, label in ready if wid == requested]
         if any(h["id"] == requested and h["state"] == "paused" for h in enabled):
             return [], f"工作站 {requested} 暫停接收研究任務"
+        blocked = next((h for h in low_memory if h["id"] == requested), None)
+        if blocked is not None:
+            return [], _low_memory(blocked)
         waiting = f"等待工作站 {requested} 空出運算位置" if candidates else f"等待工作站 {requested} 就緒"
         return candidates, waiting
 
@@ -373,18 +525,25 @@ class ScreenJobManager:
             for wid, label in candidates:
                 if not self.worker_slots.acquire(wid, "screen"):
                     continue
-                previous = job.copy()
+                previous, clock = copy.deepcopy(job), self._clock.get(job["id"])
                 description = f"{label}，目前沒有可用工作站" if wid == "local" and job["worker_requested"] == "auto" else label
                 self._change(job, state="running", message=f"篩選正在運行（{description}）",
                              started=_now(), progress="檢查凍結版本", worker=wid, worker_label=label)
                 thread = threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"screen-{job['id']}")
                 try:
                     self._save()
+                    self._clock_stop(job)
+                    self._clock_start(job, "run")
+                    self._runinfo[job["id"]] = {"admission": None, "gate": None}
                     self._workers[job["id"]] = thread
                     thread.start()
                 except (OSError, RuntimeError):
                     self._workers.pop(job["id"], None)
+                    self._runinfo.pop(job["id"], None)
+                    job.clear()
                     job.update(previous)
+                    if clock is not None:
+                        self._clock[job["id"]] = clock
                     self.worker_slots.release(wid, "screen")
                     raise
                 break
@@ -396,6 +555,19 @@ class ScreenJobManager:
         if waiting_changed:
             self._save()
 
+    def _probe_needed(self):
+        """Whether a live inventory could change any queued job's dispatch (caller holds the lock)."""
+        if self._hosts is None:
+            return True
+        owners = self.worker_slots.owners()
+        for job in self._jobs.values():
+            if job["state"] != "queued" or job["worker_requested"] == "local":
+                continue
+            candidates, _ = self._worker_options(job["worker_requested"], self._hosts)
+            if not candidates or any(wid not in owners for wid, _ in candidates):
+                return True
+        return False
+
     def _work(self):
         try:
             while True:
@@ -406,11 +578,24 @@ class ScreenJobManager:
                         return
                     needs_worker = any(job["state"] == "queued" and job["worker_requested"] != "local"
                                        for job in self._jobs.values())
-                hosts = self._inventory(live=True) if needs_worker else []
+                    due = None
+                    if needs_worker and self._probe_needed():
+                        due = (0.0 if self._last_probe is None
+                               else self._last_probe + self.probe_interval - time.monotonic())
+                    if due is None or due > 0:
+                        # No live probe now: every candidate slot is owned, or the last probe is
+                        # too recent. Jobs pinned to this machine still dispatch immediately.
+                        self._dispatch_jobs([], include_remote=False)
+                        if any(job["state"] == "queued" for job in self._jobs.values()):
+                            self._condition.wait(timeout=2 if due is None else min(2, due))
+                        continue
+                    self._last_probe = time.monotonic()
+                hosts = self._inventory(live=True)
                 with self._condition:
                     if self._stopping:
                         return
-                    self._dispatch_jobs(hosts, include_remote=needs_worker)
+                    self._hosts = hosts
+                    self._dispatch_jobs(hosts)
                     if any(job["state"] == "queued" for job in self._jobs.values()):
                         self._condition.wait(timeout=2)
         except (OSError, RuntimeError) as exc:
@@ -420,8 +605,9 @@ class ScreenJobManager:
                 self._stopping = True
 
     def _run_job(self, job):
+        wid, requeue = job["worker"], None
         try:
-            self._execute(job)
+            requeue = self._execute(job)
         except OSError as exc:
             print(f"無法保存篩選結果：{exc}", file=sys.stderr)
             with self._condition:
@@ -430,11 +616,28 @@ class ScreenJobManager:
             with self._condition:
                 self._procs.pop(job["id"], None)
                 self._workers.pop(job["id"], None)
-                self.worker_slots.release(job["worker"], "screen")
+                self._runinfo.pop(job["id"], None)
+                self.worker_slots.release(wid, "screen")
+                # Requeue only after the slot is released, so the job cannot be dispatched
+                # again while this thread still owns its worker slot.
+                if requeue is not None and job["state"] == "running" and not self._stopping:
+                    self._clock_stop(job)
+                    count = job.get("admission_requeues", 0) + 1
+                    self._change(job, state="queued", admission_requeues=count, worker=None, worker_label=None,
+                                 started=None, progress_detail=None, progress="等待工作站記憶體餘量恢復",
+                                 message=f"工作站 {wid} 未能開始篩選：{requeue}；"
+                                         f"已重新排隊（第 {count}/{MAX_ADMISSION_REQUEUES} 次）")
+                    self._clock_start(job, "queue")
+                    try:
+                        self._save()
+                    except OSError as exc:
+                        print(f"無法保存篩選佇列：{exc}", file=sys.stderr)
+                        self._stopping = True
                 self._condition.notify_all()
 
     def _execute(self, job):
-        from ..screen.core import validation_log_path
+        """Run one job; return a reason when it should go back to the queue, else None."""
+        from ..screen.core import validation_log_path, validation_pending_path
 
         code, jid = job["code"], job["id"]
         try:
@@ -457,11 +660,30 @@ class ScreenJobManager:
                                          on_start=lambda proc: self._start_proc(jid, proc),
                                          on_progress=lambda value: self._progress(jid, value))
                 if rc != 0:
+                    with self._condition:
+                        refused = (self._runinfo.get(jid) or {}).get("admission")
+                    if refused and job["worker"] != "local":
+                        raise _Requeue(refused)
                     raise RuntimeError((output or f"篩選失敗（返回碼 {rc}）")[-3000:])
                 _, fz, record, _ = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
                 if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
                         or _record_state(record, fz) != "current"):
                     raise RuntimeError("篩選命令已結束，但沒有產生請求版本的篩選記錄")
+        except _Requeue as refused:
+            try:
+                marked = validation_pending_path(validation_log, code, job["sheet_sha256"],
+                                                 job["code_sha256"]).is_file()
+            except OSError:
+                marked = True
+            if marked:
+                # The run reached the validation segment: never resend it automatically.
+                result = ("error", f"工作站未能開始門 5 驗證段：{refused.reason}。驗證段保護記錄已建立，"
+                                   "為免重複動用驗證段，沒有自動重新排隊；請先確認工作站狀態", "發生錯誤")
+            elif job.get("admission_requeues", 0) >= MAX_ADMISSION_REQUEUES:
+                result = ("error", f"工作站記憶體餘量不足，已自動重新排隊 {MAX_ADMISSION_REQUEUES} 次仍未能開始："
+                                   f"{refused.reason}。請待工作站資源恢復後重新提交", "發生錯誤")
+            else:
+                return refused.reason
         except Exception as exc:
             result = ("error", str(exc) or type(exc).__name__, "發生錯誤")
         else:
@@ -470,6 +692,7 @@ class ScreenJobManager:
             if job["state"] == "running":
                 self._finish(job, *result)
                 self._save()
+        return None
 
     def _progress(self, jid, value):
         value = str(value)
@@ -477,7 +700,30 @@ class ScreenJobManager:
             job = self._jobs.get(jid)
             if self._stopping or not job or job["state"] != "running":
                 return
-            if value.startswith(PROGRESS_PREFIX):
+            if value.startswith(TIMING_PREFIX):
+                try:
+                    phases = json.loads(value[len(TIMING_PREFIX):])["phases"]
+                    phases = {k: float(v) for k, v in phases.items()
+                              if _TIMING_KEY.fullmatch(k) and type(v) in (int, float) and math.isfinite(v) and v >= 0}
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    return
+                if not phases:
+                    return
+                self._record_phases(job, phases)
+            elif value.startswith(ADMISSION_PREFIX):
+                try:
+                    detail = json.loads(value[len(ADMISSION_PREFIX):])
+                    reason = detail["reason"]
+                    if detail["worker"] != job["worker"] or not isinstance(reason, str) or not reason:
+                        return
+                except (ValueError, TypeError, KeyError):
+                    return
+                if jid in self._runinfo:
+                    self._runinfo[jid]["admission"] = reason[:300]
+                return
+            elif value.startswith(STRUCTURED_PREFIX) and not value.startswith(PROGRESS_PREFIX):
+                return
+            elif value.startswith(PROGRESS_PREFIX):
                 try:
                     detail = json.loads(value[len(PROGRESS_PREFIX):])
                     completed, total = detail["completed"], detail["total"]
@@ -488,6 +734,9 @@ class ScreenJobManager:
                 except (ValueError, TypeError, KeyError):
                     return
             elif value.startswith("門 "):
+                gate = _GATE_LABEL.match(value)
+                if gate and jid in self._runinfo:
+                    self._runinfo[jid]["gate"] = gate.group()
                 self._change(job, progress=value[-1000:], progress_detail=None)
             elif job["progress_detail"] is None and not job["progress"].startswith("門 "):
                 self._change(job, progress=value[-1000:])

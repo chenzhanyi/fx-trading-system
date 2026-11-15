@@ -32,7 +32,12 @@
   const WORKER_HELP = "自動將不同策略分派到空閒工作站並行執行。工作站全忙或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
   const JOB_STATE = {
     queued: ["排隊中", "idle"], running: ["進行中", "run"], done: ["已完成", "ok"],
-    error: ["失敗", "fault"], interrupted: ["已中斷", "warn"],
+    error: ["失敗", "fault"], interrupted: ["已中斷", "warn"], cancelled: ["已取消", "idle"],
+  };
+  const TIMING_LABEL = {
+    queue_wait: "排隊", remote_prepare: "本機核對", remote_pack: "打包", remote_upload: "上傳",
+    remote_launch: "遠端啟動與等候", remote_compute: "遠端計算", remote_download: "下載",
+    remote_verify: "結果核對", remote_cleanup: "清理", other: "其他（含本機計算）",
   };
   const WORKER_STATE = {
     local: "可用", ready: "空閒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
@@ -41,6 +46,28 @@
   const activeJob = (job) => job?.state === "queued" || job?.state === "running";
   const strategyLink = (code) => "#/screen/" + encodeURIComponent(code);
   const workerState = (worker) => WORKER_STATE[worker.state] || (worker.available ? "可用" : "待確認");
+  const lowMemory = (worker) => worker.admission?.ok === false;
+  const jobCancelPath = (job) => QUEUE_PATH + "/" + encodeURIComponent(job.id) + "/cancel";
+
+  function secondsText(value) {
+    const seconds = Math.max(0, Math.round(value));
+    const minutes = Math.floor(seconds / 60);
+    return minutes ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+  }
+  function phaseList(phases) {
+    return Object.keys(TIMING_LABEL).filter((key) => Number.isFinite(phases?.[key]) && phases[key] >= 0.5)
+      .map((key) => `${TIMING_LABEL[key]} ${secondsText(phases[key])}`).join(" · ");
+  }
+  function timingBlock(job) {
+    const timings = job?.timings;
+    if (!timings || !Number.isFinite(timings.total)) return null;
+    const parts = phaseList(timings);
+    const gates = (job.timings_by_gate || []).filter((gate) => phaseList(gate.phases));
+    return h("div.small.muted.screen-timings", null,
+      h("span", null, `耗時 ${secondsText(timings.total)}` + (parts ? `：${parts}` : "")),
+      gates.length ? h("details", null, h("summary", null, "各門耗時"),
+        h("ul", null, gates.map((gate) => h("li", null, `${gate.gate}：${phaseList(gate.phases)}`)))) : null);
+  }
 
   function syncWorkers(select, workers) {
     const key = JSON.stringify(workers);
@@ -48,12 +75,12 @@
     if (document.activeElement === select && select.options.length) return;
     const selected = select.value;
     FX.fill(select, workers.map((w) => h("option", { value: w.id, disabled: w.enabled === false },
-      w.label + (WORKER_STATE[w.state] ? " · " + WORKER_STATE[w.state] : ""))));
+      w.label + (WORKER_STATE[w.state] ? " · " + WORKER_STATE[w.state] : "") + (lowMemory(w) ? " · 記憶體不足" : ""))));
     if (workers.some((w) => w.id === selected && w.enabled !== false)) select.value = selected;
     select.dataset.workers = key;
   }
 
-  function jobIndicator(job, workers) {
+  function jobIndicator(job, workers, onCancel) {
     const [label, tone] = JOB_STATE[job.state] || [job.state, "idle"];
     const workerId = job.worker || job.progress_detail?.worker || job.worker_requested;
     const worker = job.worker_label || workers.find((w) => w.id === workerId)?.label || workerId;
@@ -71,7 +98,9 @@
         h("progress", { "aria-label": measured ? "目前階段完成數" : "篩選進行中",
           max: measured ? detail.total : null, value: measured ? detail.completed : null }),
         counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
-      job.message && job.state !== "running" ? h("div.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null);
+      job.message && job.state !== "running" ? h("div.small", { class: job.state === "error" ? "neg" : "muted" }, job.message) : null,
+      job.state === "queued" && job.id && onCancel ? h("div", null, h("button.btn.ghost", { type: "button",
+        "aria-label": `取消 ${job.code} v${job.version} 的排隊`, onclick: (event) => onCancel(job, event.currentTarget) }, "取消")) : null);
   }
   function elapsedText(started) {
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - started));
@@ -91,12 +120,13 @@
       .map((job) => [job.worker, job]));
     return h("ul.screen-worker-slots", { "aria-label": "工作站使用狀態" }, stations.map((worker) => {
       const job = running.get(worker.id);
-      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中" : workerState(worker);
-      const tone = job || worker.state === "busy" ? "run" : worker.available ? "ok" : "idle";
+      const low = !job && worker.state === "ready" && lowMemory(worker);
+      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中" : low ? "記憶體不足" : workerState(worker);
+      const tone = job || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
       return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
         h("span.badge." + tone, null, label)), job
         ? h("a.small", { href: strategyLink(job.code) }, `${job.code} v${job.version}`)
-        : null);
+        : low && worker.admission_text ? h("span.small.muted", null, worker.admission_text) : null);
     }));
   }
 
@@ -262,7 +292,8 @@
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
     const jobsError = h("div");
     const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
-    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, jobsBox);
+    const taskFeedback = h("div.screen-batch-feedback");
+    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
@@ -375,9 +406,9 @@
       const row = (job) => h("li.screen-task", null,
         h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id }, job.code),
           h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
-        jobIndicator(job, workers),
+        jobIndicator(job, workers, cancelQueued),
         h("time.small.muted.screen-task-time", null, FX.fmtTime(job.finished || job.started || job.created)));
-      const counts = Object.entries(JOB_STATE).filter(([state]) => state !== "interrupted" || summary.interrupted)
+      const counts = Object.entries(JOB_STATE).filter(([state]) => !["interrupted", "cancelled"].includes(state) || summary[state])
         .map(([state, [label, tone]]) => h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, summary[state] || 0)));
       const list = h("div.screen-task-list", null,
         active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
@@ -440,6 +471,22 @@
           center.hidden = false;
           box.classList.remove("screen-no-batch");
         }
+      }
+    }
+
+    async function cancelQueued(job, button) {
+      if (destroyed || !window.confirm(`取消 ${job.code} v${job.version} 的排隊？取消後可重新加入篩選隊列。`)) return;
+      button.disabled = true;
+      FX.clear(taskFeedback);
+      try {
+        await FX.post(jobCancelPath(job), {});
+        if (!destroyed) FX.fill(taskFeedback, h("p.small", { role: "status" }, `已取消 ${job.code} v${job.version} 的排隊。`));
+        FX.refreshStatus();
+      } catch (e) {
+        if (!destroyed) FX.fill(taskFeedback, h("p.small.neg", { role: "alert" }, e.message));
+        button.disabled = false;
+      } finally {
+        if (!destroyed) loadQueue();
       }
     }
 
@@ -600,7 +647,7 @@
       const current = Boolean(d.record && d.record_state === "current");
       const active = activeJob(job);
       const canRun = Boolean(job?.eligible) && !current && !active;
-      if (active || job?.state === "done" || job?.state === "error" || current) flash = "";
+      if (active || job?.state === "done" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
       panel.appendChild(h("p.small.muted", null,
         "依序檢查五道門；通過前四道後才會動用驗證段。符合條件的既有計算可能重用，門 5 會標示是否重用，不會因按此按鈕而強制重跑。"));
       if (jobError) {
@@ -609,7 +656,7 @@
         return panel;
       }
       if (active) {
-        panel.appendChild(jobIndicator(job, workers));
+        panel.appendChild(jobIndicator(job, workers, cancel));
       } else if (current) {
         panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
       } else if (job.state === "done" && job.record_state === "stale") {
@@ -618,10 +665,14 @@
         panel.appendChild(h("p.neg", { role: "alert" }, job.message || "上次篩選失敗；修正原因後可重試。"));
       } else if (job.state === "interrupted") {
         panel.appendChild(jobIndicator(job, workers));
+      } else if (job.state === "cancelled") {
+        panel.appendChild(h("p.small.muted", { role: "status" }, job.message || "上次排隊已取消，沒有執行篩選。"));
       } else if (job.reasons?.length) {
         panel.appendChild(h("ul.screen-gate-reasons", null, job.reasons.map((reason) => h("li", null, reason))));
       }
       if (job?.state === "done" || current) flashError = "";
+      const timing = active ? null : timingBlock(job);
+      if (timing) panel.appendChild(timing);
       if (flash) panel.appendChild(h("p.small", { role: "status" }, flash));
       if (flashError) panel.appendChild(h("p.neg.small", { role: "alert" }, flashError));
       if (current) {
@@ -638,6 +689,23 @@
         panel.appendChild(h("p.muted", null, "此版本目前不可篩選。請先在策略庫檢查凍結狀態。"));
       }
       return panel;
+    }
+    async function cancel(job, button) {
+      if (submitting || destroyed) return;
+      if (!window.confirm(`取消 ${code} v${job.version} 的排隊？取消後可再次執行篩選。`)) return;
+      submitting = true; button.disabled = true;
+      flash = ""; flashError = "";
+      try {
+        await FX.post(jobCancelPath(job), {});
+        flash = "已取消排隊。";
+        FX.refreshStatus();
+      } catch (e) {
+        flashError = e.message;
+      } finally {
+        submitting = false;
+        button.disabled = false;
+        await load();
+      }
     }
     async function run(job, worker, button) {
       if (submitting || destroyed) return;

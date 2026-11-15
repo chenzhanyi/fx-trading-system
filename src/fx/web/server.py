@@ -427,6 +427,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "請提供要篩選的策略列表")
                 return 202, self.server.screen_jobs.submit_batch(body["items"], body.get("worker", "auto"))
             raise ApiError(405, "不支持的請求")
+        screen_cancel = re.fullmatch(r"/api/screen/jobs/([0-9a-f]{12})/cancel", path)
+        if screen_cancel:
+            if method != "POST":
+                raise ApiError(405, "不支持的請求")
+            self._check_token()
+            if not isinstance(self._read_json(1024), dict):
+                raise ApiError(400, "請求格式不對")
+            return 200, self.server.screen_jobs.cancel(screen_cancel.group(1))
         screen_job = re.fullmatch(r"/api/screen/" + GEN_CODE_RE + r"/job", path)
         if screen_job:
             code = screen_job.group(1)

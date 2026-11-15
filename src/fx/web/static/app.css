@@ -208,6 +208,8 @@ dl.kv.screen-detail-meta { margin-bottom: 16px; }
 .screen-task-recent h4 { color: var(--muted); margin: 10px 0 5px; font-size: var(--fs-sm); }
 p.screen-task-empty { margin-top: 10px; }
 .screen-job-indicator { display: grid; gap: 5px; }
+.screen-timings { display: grid; gap: 2px; }
+.screen-timings ul { margin: 2px 0 0; padding-inline-start: 18px; }
 .screen-job-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
 .screen-job-progress > span:first-child { grid-column: 1 / -1; }
 .screen-job-progress progress { width: 100%; min-width: 0; height: 8px; accent-color: var(--run); }

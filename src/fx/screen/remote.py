@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 import zipfile
 
@@ -25,6 +26,58 @@ from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
 from .remote_worker import frozen_identity, json_bytes, validate_spec
 from .runs import RunSpec
+
+
+TIMING_PREFIX = "@screen-timing "
+ADMISSION_PREFIX = "@screen-admission "
+
+
+class AdmissionRefused(RuntimeError):
+    """The worker refused this run before its backtest started (memory reserve or compute slot)."""
+
+
+def admission_refusal(payload: dict) -> str | None:
+    """Return a screening message for the worker's pre-compute ``out_of_memory`` refusals.
+
+    The worker reports every MemoryError with ``kind == "out_of_memory"``. Only the
+    admission checks that run before the compute starts are listed here; a MemoryError
+    raised by the backtest itself is a real failure and is not requeued.
+    """
+    if not isinstance(payload, dict) or payload.get("kind") != "out_of_memory":
+        return None
+    detail = payload.get("error")
+    if not isinstance(detail, str):
+        return None
+    if detail == "Windows worker compute slot is busy":
+        return "工作站的計算名額正被其他任務佔用"
+    if detail.startswith("resource policy requires at least 8 GiB free physical and 4 GiB free commit"):
+        return "工作站可用實體記憶體低於 8 GiB，或可提交記憶體低於 4 GiB"
+    if detail.startswith("Windows 可提交記憶體"):
+        found = re.search(r"剩餘 (\d+) MiB", detail)
+        if found:
+            return f"工作站可提交記憶體剩餘 {found.group(1)} MiB，需要至少 1024 MiB"
+        return "工作站可提交記憶體無法讀取（需要至少 1024 MiB）"
+    return None
+
+
+def _emit(prefix: str, value: dict) -> None:
+    # Structured lines for the web queue; the CLI child streams stdout to the controller.
+    print(prefix + json.dumps(value, ensure_ascii=False, separators=(",", ":")), flush=True)
+
+
+class _Laps:
+    """Consecutive wall-clock phases measured with the monotonic clock."""
+
+    def __init__(self):
+        self.phases: dict[str, float] = {}
+        self._mark = time.monotonic()
+
+    def lap(self, name: str) -> float:
+        now = time.monotonic()
+        elapsed = now - self._mark
+        self._mark = now
+        self.phases[name] = self.phases.get(name, 0.0) + elapsed
+        return elapsed
 
 
 def assigned_host(worker: str) -> Host:
@@ -118,6 +171,15 @@ def _read_result(path: Path, payload: dict, manifest_sha: str) -> dict:
 
 def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> dict:
     """Return verified compact results for exactly the supplied RunSpec."""
+    laps = _Laps()
+    try:
+        return _run_remote(host, spec, cancel_event, laps)
+    finally:
+        laps.lap("remote_cleanup")
+        _emit(TIMING_PREFIX, {"phases": {k: round(v, 3) for k, v in laps.phases.items()}})
+
+
+def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps) -> dict:
     _check_cancelled(cancel_event)
     if not isinstance(host, Host) or assigned_host(host.id) != host:
         raise ValueError("遠端篩選工作站未啟用或未登記")
@@ -133,6 +195,7 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
     tag, attempt = "screen-" + uuid.uuid4().hex[:12], uuid.uuid4().hex[:8]
     remote = f"jobs/{tag}-{attempt}"
     remote_relative = f"{host.remote_root}/{remote}"
+    laps.lap("remote_prepare")
     with tempfile.TemporaryDirectory(prefix="fx-screen-remote-") as tmp_dir:
         tmp = Path(tmp_dir)
         files = market_cache.market_objects(spec.data_dir, spec.symbol, warm, end, permitted, cancel_event)
@@ -158,6 +221,7 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
             return remove_job
 
         _check_cancelled(cancel_event)
+        laps.lap("remote_pack")
         client = market_cache.begin_use(host, remote, "screen", cancel_event)
         try:
             market_cache.prepare_workspace(host, remote, cancel_event, client=client)
@@ -169,12 +233,18 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
                      "if (!(Test-Path -LiteralPath $py)) { throw 'Screen worker runtime is missing' }; "
                      "& $py (Join-Path $p 'optimize_worker.py') (Join-Path $p 'manifest.json') "
                      f"--screen-manifest-sha256 '{manifest_sha}'; exit $LASTEXITCODE")
+            laps.lap("remote_upload")
             response = transport._ps(host, start, timeout=3600, check=False, cancel_event=cancel_event,
                                      on_cancel=stop_compute)
+            remote_call = laps.lap("remote_launch")
             payload = transport._parsed_payload(response.stdout)
             if payload is None:
                 stop_compute()
                 payload = transport._worker_payload(response, tag=tag, attempt=attempt, host_id=host.id)
+            refused = admission_refusal(payload)
+            if refused:
+                _emit(ADMISSION_PREFIX, {"worker": host.id, "reason": refused})
+                raise AdmissionRefused(f"工作站 {host.id} 拒絕開始篩選：{refused}")
             if payload.get("ok") is not True or response.returncode:
                 raise RuntimeError(str(payload.get("error") or "Windows 工作站篩選失敗")[:500])
             if payload.get("manifest_sha256") != manifest_sha:
@@ -182,6 +252,7 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
             if not isinstance(payload.get("result_sha256"), str) or not re.fullmatch("[0-9a-f]{64}", payload["result_sha256"]):
                 raise ValueError("Windows 工作站篩選未回傳結果指紋")
             output = tmp / "result.json"
+            laps.lap("remote_verify")
             download = host.download_command(f"{remote_relative}/result.json", output)
             try:
                 received = transport._communicate_cancelable(download, timeout=120, cancel_event=cancel_event,
@@ -190,10 +261,17 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（{type(exc).__name__}）") from None
             if received.returncode:
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（返回碼 {received.returncode}）")
+            laps.lap("remote_download")
             result = _read_result(output, payload, manifest_sha)
+            # Split the blocking remote call into the worker-reported compute time and the rest
+            # (SSH launch, interpreter start, staging checks); no extra round trip is made.
+            compute = min(float(result["seconds"]), remote_call)
+            laps.phases["remote_launch"] -= compute
+            laps.phases["remote_compute"] = laps.phases.get("remote_compute", 0.0) + compute
             if spec.data_fingerprint() != initial_data or frozen_identity(spec) != freeze:
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
+            laps.lap("remote_verify")
             return result
         finally:
             if remove_job:

@@ -277,9 +277,11 @@ def test_screen_admission_checks_live_pause_instead_of_cached_ready(tmp_path):
         started.set()
         return 1, "test finished"
 
+    # The live probe is throttled to every 10 s by default; shorten it so the resume is seen quickly.
     manager = ScreenJobManager(
         root, tmp_path / "data", worker_inventory=lambda: [ready],
-        dispatch_inventory=lambda: [ready if resumed.is_set() else dict(ready, state="paused")], runner=runner)
+        dispatch_inventory=lambda: [ready if resumed.is_set() else dict(ready, state="paused")], runner=runner,
+        probe_interval=0.05)
     try:
         manager.submit("paused", 1, "auto")
         deadline = time.monotonic() + 3
@@ -381,3 +383,342 @@ def test_screen_shutdown_signals_running_workers_together(tmp_path, monkeypatch)
     assert all(event.is_set() for event in cancelled.values())
     payload = json.loads((state_dir / "jobs.json").read_text())
     assert [job["state"] for job in payload["jobs"]] == ["interrupted", "interrupted"]
+
+
+GIB = 1024 ** 3
+
+
+def _wait(predicate, timeout=3.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+def _admission(ok, *, commit=1.1, physical=16.0, reason="commit_low"):
+    return {"ok": ok, "reason": None if ok else reason,
+            "physical_available_bytes": int(physical * GIB), "commit_available_bytes": int(commit * GIB),
+            "required_physical_bytes": 8 * GIB, "required_commit_bytes": 4 * GIB}
+
+
+@pytest.mark.parametrize("requested", ["auto", "office"])
+def test_low_memory_ready_worker_keeps_job_queued_until_admission_recovers(tmp_path, requested):
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    host = {"id": "office", "state": "ready", "enabled": True, "hostname": "辦公室", "admission": _admission(False)}
+    started, dispatched = threading.Event(), []
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        dispatched.append(env["FX_SCREEN_WORKER"])
+        started.set()
+        return 1, "test finished"
+
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [dict(host)],
+                               dispatch_inventory=lambda: [dict(host)], runner=runner, probe_interval=0.05)
+    try:
+        manager.submit("sample", 1, requested)
+        expected = "工作站 office 已連線但記憶體餘量不足：可提交 1.1 GiB，需要 4.0 GiB"
+        assert _wait(lambda: manager.get("sample")["message"] == expected)
+        assert manager.get("sample")["state"] == "queued"
+        # Neither an auto job nor an explicitly assigned one falls back to this machine.
+        assert not started.wait(0.3) and not dispatched
+        row = next(row for row in manager.workers() if row["id"] == "office")
+        assert row["admission"]["ok"] is False and row["available"] is False
+        assert row["admission_text"] == "記憶體餘量不足：可提交 1.1 GiB，需要 4.0 GiB"
+        assert not next(row for row in manager.workers() if row["id"] == "auto")["available"]
+        host["admission"] = _admission(True, commit=6.0)
+        assert started.wait(3)
+        assert dispatched == ["office"]
+        assert manager.workers()[2]["admission_text"] == "記憶體餘量足夠：可用實體記憶體 16.0 GiB，可提交 6.0 GiB"
+    finally:
+        manager.shutdown()
+
+
+def test_admission_text_follows_reason_and_missing_report_is_admissible(tmp_path):
+    from fx.web.screen_jobs import admission_text
+
+    physical = _admission(False, physical=3.5, commit=10.0, reason="physical_low")
+    assert admission_text(physical) == "記憶體餘量不足：可用實體記憶體 3.5 GiB，需要 8.0 GiB"
+    unknown = {**_admission(False), "physical_available_bytes": None, "commit_available_bytes": None,
+               "reason": "memory_api_failed"}
+    assert admission_text(unknown) == "記憶體餘量不足（無法取得記憶體指標）"
+    assert admission_text(None) is None
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    started = threading.Event()
+    host = {"id": "office", "state": "ready", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
+                               runner=lambda *a, **k: (started.set(), (1, "done"))[1])
+    try:
+        row = next(row for row in manager.workers() if row["id"] == "office")
+        assert row["admission"] is None and row["admission_text"] is None and row["available"] is True
+        manager.submit("sample", 1, "office")
+        assert started.wait(3)
+    finally:
+        manager.shutdown()
+
+
+def _refusing_runner(calls, *, before=None):
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        calls.append(env["FX_SCREEN_WORKER"])
+        if before:
+            before()
+        on_progress("門 1–2：調參段基準回測")
+        on_progress('@screen-admission {"worker":"%s","reason":"工作站可用實體記憶體低於 8 GiB"}'
+                    % env["FX_SCREEN_WORKER"])
+        on_progress('@screen-timing {"phases":{"remote_upload":0.01,"remote_launch":0.01}}')
+        return 1, "Traceback: AdmissionRefused"
+    return runner
+
+
+def test_admission_refusal_requeues_at_most_three_times(tmp_path, monkeypatch):
+    from fx.screen import core
+
+    monkeypatch.setattr(core, "validation_log_path", lambda override=None: tmp_path / "validation.log")
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    calls = []
+    host = {"id": "office", "state": "ready", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, worker_inventory=lambda: [host],
+                               dispatch_inventory=lambda: [host], runner=_refusing_runner(calls),
+                               probe_interval=0.05)
+    try:
+        manager.submit("sample", 1, "office")
+        assert _wait(lambda: manager.get("sample")["state"] == "error", timeout=5)
+        job = manager.get("sample")
+        assert calls == ["office"] * 4
+        assert job["admission_requeues"] == 3
+        assert "重新排隊 3 次" in job["message"] and "實體記憶體低於 8 GiB" in job["message"]
+        persisted = json.loads((state / "jobs.json").read_text())["jobs"][0]
+        assert persisted["admission_requeues"] == 3 and persisted["state"] == "error"
+        assert persisted["timings"]["remote_upload"] == pytest.approx(0.04)
+    finally:
+        manager.shutdown()
+
+
+def test_admission_refusal_requeue_message_and_success_after_recovery(tmp_path, monkeypatch):
+    from fx.screen import core
+
+    monkeypatch.setattr(core, "validation_log_path", lambda override=None: tmp_path / "validation.log")
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    calls, release = [], threading.Event()
+    refuse = _refusing_runner(calls)
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        if not calls:
+            return refuse(argv, env, cwd, on_start=on_start, on_progress=on_progress)
+        calls.append(env["FX_SCREEN_WORKER"])
+        release.wait(5)
+        return 1, "second attempt finished"
+
+    host = {"id": "office", "state": "ready", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
+                               dispatch_inventory=lambda: [host], runner=runner, probe_interval=0.3)
+    try:
+        manager.submit("sample", 1, "office")
+        assert _wait(lambda: manager.get("sample")["admission_requeues"] == 1)
+        job = manager.get("sample")
+        assert job["state"] == "queued" and job["worker"] is None
+        assert "已重新排隊（第 1/3 次）" in job["message"]
+        assert _wait(lambda: len(calls) == 2)
+        assert manager.get("sample")["state"] == "running" and calls == ["office", "office"]
+    finally:
+        release.set()
+        manager.shutdown()
+
+
+def test_admission_refusal_after_validation_marker_is_not_requeued(tmp_path, monkeypatch):
+    from fx.screen import core
+
+    log = tmp_path / "validation.log"
+    monkeypatch.setattr(core, "validation_log_path", lambda override=None: log)
+    root = tmp_path / "strategies"
+    d = make_strategy(root, "sample")
+    hashes = json.loads((d / "凍結.json").read_text())["current"]
+    marker = core.validation_pending_path(log, "sample", hashes["sheet_sha256"], hashes["code_sha256"])
+
+    def mark():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+
+    calls = []
+    host = {"id": "office", "state": "ready", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
+                               dispatch_inventory=lambda: [host], runner=_refusing_runner(calls, before=mark),
+                               probe_interval=0.05)
+    try:
+        manager.submit("sample", 1, "office")
+        assert _wait(lambda: manager.get("sample")["state"] == "error")
+        job = manager.get("sample")
+        assert calls == ["office"] and job["admission_requeues"] == 0
+        assert "驗證段保護記錄已建立" in job["message"]
+        assert marker.is_file()
+    finally:
+        manager.shutdown()
+
+
+def test_admission_line_from_local_run_is_ignored(tmp_path):
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    calls = []
+    manager = ScreenJobManager(root, tmp_path / "data", runner=_refusing_runner(calls))
+    try:
+        manager.submit("sample", 1, "local")
+        assert _wait(lambda: manager.get("sample")["state"] == "error")
+        assert calls == ["local"] and manager.get("sample")["admission_requeues"] == 0
+    finally:
+        manager.shutdown()
+
+
+def test_cancel_queued_refuse_running_and_resubmit(screen_site):
+    server, started, release = screen_site
+    make_strategy(server.app.strategies_dir, "other")
+    status, _ = _request(server, "POST", "/api/screen/sample/job", {"version": 1, "worker": "local"}, "screen-token")
+    assert status == 202 and started.wait(3)
+    status, queued = _request(server, "POST", "/api/screen/other/job", {"version": 1, "worker": "local"}, "screen-token")
+    assert status == 202 and queued["state"] == "queued"
+    running_id = _request(server, "GET", "/api/screen/sample/job")[1]["id"]
+    cancel = "/api/screen/jobs/{}/cancel"
+    assert _request(server, "POST", cancel.format(queued["id"]), {})[0] == 403
+    status, refused = _request(server, "POST", cancel.format(running_id), {}, "screen-token")
+    assert status == 409 and "運行" in refused["error"]
+    assert _request(server, "POST", cancel.format("0" * 12), {}, "screen-token")[0] == 404
+    status, cancelled = _request(server, "POST", cancel.format(queued["id"]), {}, "screen-token")
+    assert status == 200 and cancelled["state"] == "cancelled" and cancelled["finished"]
+    assert _request(server, "POST", cancel.format(queued["id"]), {}, "screen-token")[0] == 409
+    status, listing = _request(server, "GET", "/api/screen/jobs")
+    assert listing["summary"]["cancelled"] == 1 and listing["summary"]["queued"] == 0
+    detail = _request(server, "GET", "/api/screen/other/job")[1]
+    assert detail["state"] == "cancelled" and detail["eligible"] is True
+    status, again = _request(server, "POST", "/api/screen/other/job", {"version": 1, "worker": "local"}, "screen-token")
+    assert status == 202 and again["state"] == "queued" and again["id"] != queued["id"]
+    assert server.screen_jobs.worker_slots.owners() == {"local": "screen"}
+
+
+def test_cancelled_job_survives_restart_and_holds_no_slot(tmp_path):
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "waiting")
+    host = {"id": "laptop", "state": "offline", "enabled": True}
+    slots = WorkerSlots()
+
+    def manager():
+        return ScreenJobManager(root, tmp_path / "data", state_dir=state, worker_inventory=lambda: [dict(host)],
+                                worker_slots=slots, runner=lambda *a, **k: pytest.fail("cancelled job ran"))
+
+    first = manager()
+    try:
+        job = first.submit("waiting", 1, "laptop")
+        assert first.cancel(job["id"])["state"] == "cancelled"
+        assert not first.active_for("waiting") and not slots.owners()
+    finally:
+        first.shutdown()
+    host["state"] = "ready"
+    second = manager()
+    try:
+        restored = second.get("waiting")
+        assert restored["state"] == "cancelled" and restored["id"] == job["id"]
+        assert second.listing()["summary"]["cancelled"] == 1
+        assert not second.active_for("waiting")
+        time.sleep(0.2)
+        assert not slots.owners()
+    finally:
+        second.shutdown()
+
+
+def _assert_consistent(timings):
+    assert timings["total"] >= 0 and "queue_wait" in timings
+    parts = sum(value for key, value in timings.items() if key != "total")
+    assert abs(parts - timings["total"]) <= 1.0
+
+
+def test_timings_recorded_for_local_and_remote_runs(tmp_path, monkeypatch):
+    from fx.screen import core
+
+    monkeypatch.setattr(core, "validation_log_path", lambda override=None: tmp_path / "validation.log")
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "here")
+    make_strategy(root, "there")
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        on_progress("門 1–2：調參段基準回測")
+        if env["FX_SCREEN_WORKER"] != "local":
+            on_progress('@screen-timing {"phases":{"remote_pack":0.01,"remote_upload":0.02,"remote_compute":0.03}}')
+            on_progress("門 3：成本加重")
+            on_progress('@screen-timing {"phases":{"remote_upload":0.01,"remote_compute":0.02,"bogus":5}}')
+        time.sleep(0.1)
+        return 1, "finished"
+
+    host = {"id": "office", "state": "ready", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, worker_inventory=lambda: [host],
+                               runner=runner)
+    try:
+        manager.submit("here", 1, "local")
+        manager.submit("there", 1, "office")
+        assert _wait(lambda: all(manager.get(code)["state"] == "error" for code in ("here", "there")))
+        local, remote_job = manager.get("here")["timings"], manager.get("there")
+        _assert_consistent(local)
+        assert local["total"] >= 0.1 and local["other"] >= 0.09
+        timings = remote_job["timings"]
+        _assert_consistent(timings)
+        assert timings["remote_upload"] == pytest.approx(0.03) and timings["remote_compute"] == pytest.approx(0.05)
+        assert "bogus" not in timings
+        assert remote_job["timings_by_gate"] == [
+            {"gate": "門 1–2", "phases": {"remote_pack": 0.01, "remote_upload": 0.02, "remote_compute": 0.03}},
+            {"gate": "門 3", "phases": {"remote_upload": 0.01, "remote_compute": 0.02}}]
+        persisted = {job["code"]: job for job in json.loads((state / "jobs.json").read_text())["jobs"]}
+        assert persisted["there"]["timings"] == timings
+    finally:
+        manager.shutdown()
+
+
+def test_live_probe_is_skipped_while_slots_are_owned_and_throttled(tmp_path):
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    slots = WorkerSlots()
+    assert slots.acquire("office", "optimize")
+    probes, started = [], threading.Event()
+    host = {"id": "office", "state": "ready", "enabled": True}
+
+    def probe():
+        probes.append(time.monotonic())
+        return [host]
+
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host], dispatch_inventory=probe,
+                               worker_slots=slots, runner=lambda *a, **k: (started.set(), (1, "done"))[1],
+                               probe_interval=0.2)
+    try:
+        manager.submit("sample", 1, "office")
+        assert _wait(lambda: "空出" in manager.get("sample")["message"])
+        time.sleep(0.8)
+        assert len(probes) == 1          # the only candidate stays owned: no further SSH probes
+        slots.release("office", "optimize")
+        with manager._condition:
+            manager._condition.notify_all()
+        assert started.wait(2)
+        assert len(probes) == 2
+    finally:
+        manager.shutdown()
+
+
+def test_live_probe_defaults_to_ten_second_spacing(tmp_path):
+    from fx.web.screen_jobs import PROBE_INTERVAL
+
+    assert PROBE_INTERVAL == 10.0
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    probes = []
+    host = {"id": "office", "state": "offline", "enabled": True}
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
+                               dispatch_inventory=lambda: (probes.append(1), [host])[1],
+                               runner=lambda *a, **k: pytest.fail("offline worker dispatched"))
+    try:
+        assert manager.probe_interval == PROBE_INTERVAL
+        manager.submit("sample", 1, "office")
+        assert _wait(lambda: probes)
+        time.sleep(2.5)                  # the old loop probed every ~2 s
+        assert len(probes) == 1
+    finally:
+        manager.shutdown()

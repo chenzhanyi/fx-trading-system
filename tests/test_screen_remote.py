@@ -77,7 +77,7 @@ def assert_real_roundtrip(tmp_path, host_id):
                                   for trade in result["trades"])}
 
 
-def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch):
+def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
     spec = synthetic_spec(tmp_path, boundary=True)
     spec = replace(spec, start="2020-12-31T00:00:00+00:00", end="2021-01-04T00:00:00+00:00",
                    cacheable=False)
@@ -131,6 +131,13 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch):
                         lambda _host, path, **kwargs: (cleaned.append(kwargs), shutil.rmtree(worker_root / path)))
 
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
+    timing = [json.loads(line.removeprefix(remote.TIMING_PREFIX))["phases"]
+              for line in capsys.readouterr().out.splitlines() if line.startswith(remote.TIMING_PREFIX)]
+    assert len(timing) == 1
+    assert {"remote_prepare", "remote_pack", "remote_upload", "remote_launch", "remote_compute",
+            "remote_download", "remote_verify", "remote_cleanup"} <= set(timing[0])
+    assert all(value >= 0 for value in timing[0].values())
+    assert timing[0]["remote_compute"] <= result["seconds"] + 0.001
     assert _report(result) == _report(runs.execute(spec))
     assert result["trades"]
     assert all(trade["size_factor"] == 0.5 and trade["n_partials"] == 1 for trade in result["trades"])
@@ -275,3 +282,54 @@ def test_result_payload_verifies_transfer_checksum(tmp_path):
     correct_transfer = hashlib.sha256(path.read_bytes()).hexdigest()
     with pytest.raises(ValueError, match="派發"):
         remote._read_result(path, {"result_sha256": correct_transfer}, "different-manifest")
+
+
+def test_admission_refusal_recognises_only_pre_compute_worker_codes():
+    from fx.web import screen_jobs
+
+    assert screen_jobs.TIMING_PREFIX == remote.TIMING_PREFIX
+    assert screen_jobs.ADMISSION_PREFIX == remote.ADMISSION_PREFIX
+    oom = {"ok": False, "kind": "out_of_memory"}
+    assert "8 GiB" in remote.admission_refusal({**oom, "error": (
+        "resource policy requires at least 8 GiB free physical and 4 GiB free commit; "
+        "metrics unavailable or reserve is insufficient")})
+    assert "計算名額" in remote.admission_refusal({**oom, "error": "Windows worker compute slot is busy"})
+    assert remote.admission_refusal({**oom, "error": "Windows 可提交記憶體剩餘 900 MiB，調優需要至少 1024 MiB 的餘量。"}) \
+        == "工作站可提交記憶體剩餘 900 MiB，需要至少 1024 MiB"
+    assert "無法讀取" in remote.admission_refusal({**oom, "error": "Windows 可提交記憶體無法讀取，調優需要至少 1024 MiB 的餘量。"})
+    # A MemoryError raised by the backtest itself, or any other failure, is not an admission refusal.
+    assert remote.admission_refusal({**oom, "error": "Unable to allocate 2.00 GiB for an array"}) is None
+    assert remote.admission_refusal({**oom, "error": ""}) is None
+    assert remote.admission_refusal({"ok": False, "kind": "backtest_failed",
+                                     "error": "Windows worker compute slot is busy"}) is None
+    assert remote.admission_refusal({"ok": True}) is None
+
+
+def test_worker_admission_refusal_raises_structured_error_and_cleans_up(tmp_path, monkeypatch, capsys):
+    spec = synthetic_spec(tmp_path)
+    host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
+    monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *args, **kwargs: None)
+    cleaned = []
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *args, **kwargs: cleaned.append(kwargs))
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable",
+                        lambda *a, **k: pytest.fail("refused run must not download a result"))
+
+    def powershell(_, script, **options):
+        if "'begin-use'" in script:
+            return subprocess.CompletedProcess([], 0, "legacy-worker\n", "")
+        if "--screen-manifest-sha256" in script:
+            payload = {"ok": False, "kind": "out_of_memory", "error": "Windows worker compute slot is busy"}
+            return subprocess.CompletedProcess([], 1, json.dumps(payload) + "\n", "")
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    with pytest.raises(remote.AdmissionRefused, match="計算名額"):
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    assert cleaned == [{"keep_cancel_sentinel": False}]
+    lines = capsys.readouterr().out.splitlines()
+    admission = [json.loads(line.removeprefix(remote.ADMISSION_PREFIX)) for line in lines
+                 if line.startswith(remote.ADMISSION_PREFIX)]
+    assert admission == [{"worker": "test-worker", "reason": "工作站的計算名額正被其他任務佔用"}]
+    timing = [line for line in lines if line.startswith(remote.TIMING_PREFIX)]
+    assert len(timing) == 1 and "remote_compute" not in timing[0]
