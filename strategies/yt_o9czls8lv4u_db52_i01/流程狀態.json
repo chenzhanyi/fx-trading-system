@@ -1,0 +1,31 @@
+{
+ "code": "yt_o9czls8lv4u_db52_i01",
+ "title": "顺势高胜率订单块(Order Block)三步过滤法则",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_o9czls8lv4u_db52_i01.md",
+ "created": "2026-11-15T13:46:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "O9czLS8lv4U:I01",
+  "path": "收件/視頻md/O9czLS8lv4U_v2.7.md.docx",
+  "fingerprint": "c039f4874c9a39be3ebfe218d59231294222e7d8e3009145b6011970cac7cf78",
+  "plan": "p20261115-133917-184769",
+  "title": "顺势高胜率订单块(Order Block)三步过滤法则"
+ },
+ "updated": "2026-11-15T13:46:48+00:00"
+}
