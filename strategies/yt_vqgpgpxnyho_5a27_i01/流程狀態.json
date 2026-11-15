@@ -6,11 +6,76 @@
  "auto_freeze": true,
  "source_file": "yt_vqgpgpxnyho_5a27_i01.md",
  "created": "2026-11-15T13:51:34+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:51:34+00:00",
+   "finished": "2026-11-15T13:56:35+00:00",
+   "seconds": 301.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261115-135134",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 284756,
+      "cached_input_tokens": 250368,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12058,
+      "reasoning_output_tokens": 1921
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 300.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 284756,
+    "cached_input_tokens": 250368,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 12058,
+    "reasoning_output_tokens": 1921
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 300.5,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 57 行（S2）：規則正文有含糊詞「較大」「較小」；請給出數字或參數名"
+  ],
+  "n_warnings": 7,
+  "warnings": [
+   "規則單第 108 行：補完記錄「D1、參數 h4_history、daily_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 109 行：補完記錄「D2、參數 pivot_span」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 112 行：補完記錄「D5、參數 liquidity_count」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 116 行：補完記錄「D9、參數 macro_liquidity_count」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 121 行：補完記錄「S2、參數 stop_buffer、price_per_point」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 123 行：補完記錄「X2、參數 reward_multiple」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 124 行：補完記錄「P2、參數 position_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +92,9 @@
   "plan": "p20261115-133917-184769",
   "title": "4小时图双重结构突破（Double BOS）后0.5溢价/折价区内部路障流动性（Bumps in the Road）清扫叠加4H CHoCH与供需区Limit挂单策略（SMC 4H主策略）"
  },
- "updated": "2026-11-15T13:51:34+00:00"
+ "updated": "2026-11-15T13:56:35+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
