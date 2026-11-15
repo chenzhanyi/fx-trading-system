@@ -130,9 +130,12 @@ class Strategy:
         for row, suffix in ((self.recent[-1], ""),
                             (self.recent[-2], "_prev"),
                             (self.recent[-(2 + 1)], "_a")):
-            for name in ("high", "low", "close"):
-                snap[f"{name}{suffix}"] = getattr(row, name)
-                snap[f"{name}{suffix}_r"] = getattr(row, f"{name}_r")
+            for name, value, value_r in (
+                    ("high", row.high, row.high_r),
+                    ("low", row.low, row.low_r),
+                    ("close", row.close, row.close_r)):
+                snap[f"{name}{suffix}"] = value
+                snap[f"{name}{suffix}_r"] = value_r
         for name, value in (("ZL", zone_low), ("ZH", zone_high)):
             snap[name] = value
             snap[f"{name}_r"] = ctx.round_price(value)
@@ -140,11 +143,14 @@ class Strategy:
         for name, swing in (("swing_high", self.swing_high),
                             ("swing_low", self.swing_low)):
             snap[f"{name}_time"] = str(swing["center"].time)
-            field = "high" if name == "swing_high" else "low"
             for offset, row in enumerate(swing["witnesses"]):
                 key = f"{name}_wing_{offset}"
-                snap[key] = getattr(row, field)
-                snap[f"{key}_r"] = getattr(row, f"{field}_r")
+                if name == "swing_high":
+                    snap[key] = row.high
+                    snap[f"{key}_r"] = row.high_r
+                else:
+                    snap[key] = row.low
+                    snap[f"{key}_r"] = row.low_r
         return snap
 
     def on_bar(self, ctx):

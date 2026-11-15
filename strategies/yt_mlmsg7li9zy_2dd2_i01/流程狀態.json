@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mlmsg7li9zy_2dd2_i01.md",
  "created": "2026-11-15T13:44:08+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 4 個錯誤",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，1446 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -234,16 +234,56 @@
    "num_turns": null,
    "ai_seconds": 151.5,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-15T19:47:21+00:00",
+   "finished": "2026-11-15T19:52:36+00:00",
+   "seconds": 315.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，1446 筆成交",
+   "log": "06-impl-20261115-194721",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 158346,
+      "cached_input_tokens": 121984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1156,
+      "reasoning_output_tokens": 231
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 54.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 158346,
+    "cached_input_tokens": 121984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1156,
+    "reasoning_output_tokens": 231
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 54.1,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "strategy.py 第 134 行：用了禁用的內置函數 getattr",
-   "strategy.py 第 135 行：用了禁用的內置函數 getattr",
-   "strategy.py 第 146 行：用了禁用的內置函數 getattr",
-   "strategy.py 第 147 行：用了禁用的內置函數 getattr"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 4,
   "warnings": [
    "規則單第 52 行（S2）：正文直接寫了數字「0.0001」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -260,7 +300,7 @@
   "passed": true,
   "n_trades": 1446,
   "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=end elapsed_seconds=31.637 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-31T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-31T05:00:00+00:00 event=end elapsed_seconds=35.642 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=42.468 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=end elapsed_seconds=51.615 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=55.902 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-07-29T20:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-07-29T20:16:00+00:00 event=end elapsed_seconds=56.222 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-11-27T08:30:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-11-27T08:30:00+00:00 event=end elapsed_seconds=62.527 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-11-29T19:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-11-29T19:01:00+00:00 event=end elapsed_seconds=62.957 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-02T17:30:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-02T17:30:00+00:00 event=end elapsed_seconds=64.874 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=566.045\n  通過：試跑成交數——1446 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 1446 筆成交（多 725、空 721），出場原因：同根止損止盈都碰到（按止損）、數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_mlmsg7li9zy_2dd2_i01/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=end elapsed_seconds=10.618 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-31T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-31T05:00:00+00:00 event=end elapsed_seconds=11.712 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=14.232 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=end elapsed_seconds=17.901 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=21.718 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-07-29T20:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-07-29T20:16:00+00:00 event=end elapsed_seconds=21.437 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-11-27T08:30:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-11-27T08:30:00+00:00 event=end elapsed_seconds=24.207 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-11-29T19:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-11-29T19:01:00+00:00 event=end elapsed_seconds=24.118 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-02T17:30:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-02T17:30:00+00:00 event=end elapsed_seconds=24.430 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=204.548\n  通過：試跑成交數——1446 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 1446 筆成交（多 725、空 721），出場原因：同根止損止盈都碰到（按止損）、數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_mlmsg7li9zy_2dd2_i01/校驗記錄.json",
   "outcome": "completed",
   "checks": [
    {
@@ -322,10 +362,10 @@
   "plan": "p20261115-133917-184769",
   "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略"
  },
- "updated": "2026-11-15T19:21:13+00:00",
+ "updated": "2026-11-15T19:52:36+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 134 行：用了禁用的內置函數 getattr\n- strategy.py 第 135 行：用了禁用的內置函數 getattr\n- strategy.py 第 146 行：用了禁用的內置函數 getattr\n- strategy.py 第 147 行：用了禁用的內置函數 getattr"
+ "resume_state": "impl_failed",
+ "resume_note": "格式檢查有 4 個錯誤",
+ "running_step": "review",
+ "rerun_note": null
 }
