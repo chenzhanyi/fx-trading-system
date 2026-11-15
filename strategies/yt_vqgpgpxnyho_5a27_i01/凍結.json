@@ -1,0 +1,109 @@
+{
+ "code": "yt_vqgpgpxnyho_5a27_i01",
+ "current": {
+  "version": 1,
+  "date": "2026-11-15",
+  "frozen_at": "2026-11-15T16:42:07+00:00",
+  "sheet_sha256": "42fb3e12ab9c5a95f6a6870311b3df19c5404199fd9cd6c81b1f94619c3a0df7",
+  "code_sha256": "b5d102576e27e5c63ee3f9a0e469b134c15bb2e5ce6741ab31ba86e8e72fce38",
+  "rule_ids": [
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "E1",
+   "E2",
+   "E3",
+   "F1",
+   "F2",
+   "F3",
+   "F4",
+   "P1",
+   "P2",
+   "S1",
+   "S2",
+   "S3",
+   "S4",
+   "X1",
+   "X2"
+  ],
+  "verify_time": "2026-11-15T16:42:07+00:00",
+  "deps": {
+   "files": {
+    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+    "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+   },
+   "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+  },
+  "trades_sha256": "2219e06a924cf303cc09b6a0792ee47d71871258fee03071c8e678e82f396c6e",
+  "data_range": {
+   "start": "2017-01-01T00:00:00+00:00",
+   "end": "2020-01-01T00:00:00+00:00",
+   "warmup_from": "2016-12-02T00:00:00+00:00",
+   "m1_rows": 1149782
+  }
+ },
+ "history": [
+  {
+   "version": 1,
+   "date": "2026-11-15",
+   "frozen_at": "2026-11-15T16:42:07+00:00",
+   "sheet_sha256": "42fb3e12ab9c5a95f6a6870311b3df19c5404199fd9cd6c81b1f94619c3a0df7",
+   "code_sha256": "b5d102576e27e5c63ee3f9a0e469b134c15bb2e5ce6741ab31ba86e8e72fce38",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "D8",
+    "D9",
+    "E1",
+    "E2",
+    "E3",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "P1",
+    "P2",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "X1",
+    "X2"
+   ],
+   "verify_time": "2026-11-15T16:42:07+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+   },
+   "trades_sha256": "2219e06a924cf303cc09b6a0792ee47d71871258fee03071c8e678e82f396c6e",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   }
+  }
+ ]
+}
