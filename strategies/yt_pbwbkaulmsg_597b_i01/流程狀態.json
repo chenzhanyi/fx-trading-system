@@ -6,11 +6,86 @@
  "auto_freeze": true,
  "source_file": "yt_pbwbkaulmsg_597b_i01.md",
  "created": "2026-11-15T13:48:42+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T13:48:42+00:00",
+   "finished": "2026-11-15T13:51:32+00:00",
+   "seconds": 170.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261115-134842",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 88129,
+      "cached_input_tokens": 66048,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5676,
+      "reasoning_output_tokens": 670
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 170.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 88129,
+    "cached_input_tokens": 66048,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5676,
+    "reasoning_output_tokens": 670
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 170.2,
+   "denials": 0
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 54 行（S2）：規則正文有含糊詞「較大」「較小」；請給出數字或參數名"
+  ],
+  "n_warnings": 17,
+  "warnings": [
+   "規則單第 36 行（E1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 37 行（E2）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 37 行（E2）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E4）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E4）：正文直接寫了數字「26」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 47 行（F1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 47 行（F1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 53 行（S1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 53 行（S1）：正文直接寫了數字「26」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 58 行（X1）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 58 行（X1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 96 行：補完記錄「D2、參數 intraday_history」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 97 行：補完記錄「D3、參數 trend_days」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 99 行：補完記錄「D5、參數 structure_bars」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 103 行：補完記錄「S2、參數 stop_buffer」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）",
+   "規則單第 105 行：補完記錄「P1、參數 size_factor」提到了參數，參數的補完記錄要以「參數」開頭（例如「- **參數 fast、slow**（日期）…」）"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -27,5 +102,9 @@
   "plan": "p20261115-133917-184769",
   "title": "日线开盘清扫与吞没突破机械策略"
  },
- "updated": "2026-11-15T13:48:42+00:00"
+ "updated": "2026-11-15T13:51:32+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
