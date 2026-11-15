@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_pbwbkaulmsg_597b_i01.md",
  "created": "2026-11-15T13:48:42+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，1344 筆成交",
+ "state": "review_failed",
+ "state_note": "2 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -144,6 +144,68 @@
    "num_turns": null,
    "ai_seconds": 115.4,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T15:57:21+00:00",
+   "finished": "2026-11-15T16:16:41+00:00",
+   "seconds": 1160.0,
+   "outcome": "ok",
+   "message": "2 筆成交算不出來，需完成核實後才能凍結",
+   "log": "04-review-20261115-155721",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 689073,
+      "cached_input_tokens": 627328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15530,
+      "reasoning_output_tokens": 2194
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 360.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 851855,
+      "cached_input_tokens": 780800,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 19273,
+      "reasoning_output_tokens": 574
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 425.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1540928,
+    "cached_input_tokens": 1408128,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 34803,
+    "reasoning_output_tokens": 2768
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 786.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -214,7 +276,61 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261115-160329.md",
+  "sample": "抽查-v1-20261115-160307.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "全部適用入場、過濾、止損止盈、倉位及出場檢查吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "同日重入符合規則，全部適用檢查及成交數字吻合。"
+   },
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "全部適用檢查吻合，同一M1雙觸依引擎按止損。"
+   },
+   {
+    "trade": "43",
+    "verdict": "符合",
+    "reason": "休市後首根日開盤及全部適用檢查吻合，止盈正確。"
+   },
+   {
+    "trade": "78",
+    "verdict": "符合",
+    "reason": "空頭入場、過濾、固定止損止盈、倉位及止損出場均吻合。"
+   },
+   {
+    "trade": "82",
+    "verdict": "符合",
+    "reason": "全部適用檢查吻合，空單雙觸依引擎按止損。"
+   },
+   {
+    "trade": "227",
+    "verdict": "算不出來",
+    "reason": "當筆核算吻合，但歷史重放227筆對記錄226筆，缺少釐清分歧的計算結果。"
+   },
+   {
+    "trade": "910",
+    "verdict": "算不出來",
+    "reason": "當筆核算吻合，但歷史重放910筆對記錄909筆，缺少釐清分歧的計算結果。"
+   }
+  ],
+  "overall": "6筆符合、2筆算不出來；平台執行完成，但兩筆歷史分歧未釐清，不能宣告全部符合。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "1e030f00e86e79cc782bf8c55b90e98f3831e32bb286a66e6bdc28cf3d17dbb1",
+   "returncode": 0,
+   "duration_s": 5.666,
+   "stdout_sha256": "e7c610c80d686791a0c2a5e7699e5ae9cf1691b8e3d31553a87cff57efe656bb",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -228,10 +344,10 @@
   "plan": "p20261115-133917-184769",
   "title": "日线开盘清扫与吞没突破机械策略"
  },
- "updated": "2026-11-15T15:57:21+00:00",
+ "updated": "2026-11-15T16:16:41+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
