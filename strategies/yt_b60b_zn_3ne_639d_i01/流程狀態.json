@@ -7,8 +7,8 @@
  "source_file": "yt_b60b_zn_3ne_639d_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，93 筆成交",
- "last_step": "review",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -144,6 +144,68 @@
    "num_turns": null,
    "ai_seconds": 134.2,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T14:51:17+00:00",
+   "finished": "2026-11-15T15:03:33+00:00",
+   "seconds": 736.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "04-review-20261115-145117",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 483824,
+      "cached_input_tokens": 425472,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10278,
+      "reasoning_output_tokens": 712
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 263.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 401496,
+      "cached_input_tokens": 336768,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7086,
+      "reasoning_output_tokens": 271
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 173.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 885320,
+    "cached_input_tokens": 762240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 17364,
+    "reasoning_output_tokens": 983
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 437.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -202,7 +264,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261115-145613.md",
+  "sample": "抽查-v1-20261115-145600.md",
+  "verdicts": [
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "空頭分型、激活、掛單、倉位、保本及止盈均與規則和樣本一致。"
+   },
+   {
+    "trade": "18",
+    "verdict": "符合",
+    "reason": "多頭入場與倉位成立，未達收盤保本門檻，初始止損出場一致。"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "多頭分型與激活成立，掛單成交、倉位及未保本止損均一致。"
+   },
+   {
+    "trade": "27",
+    "verdict": "符合",
+    "reason": "空頭入場、倉位及首次收盤達標保本正確，於保本止損價出場一致。"
+   },
+   {
+    "trade": "93",
+    "verdict": "符合",
+    "reason": "多頭掛單按下一根可用M1生效，成交、倉位、保本與6R止盈一致。"
+   }
+  ],
+  "overall": "5筆抽樣成交的全部適用規則及平台checks均已核對，結論均為符合；觀察無。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "d153975c7ae605db278457cfc5ad841ed0a66ccb3ccfe829c453ae9ee62e91c2",
+   "returncode": 0,
+   "duration_s": 3.641,
+   "stdout_sha256": "18e633e26733cb8e8d56eefd828154751393a88fa762d2383493552fcaab50bf",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -216,10 +317,10 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金（XAU/USD）4小时图纯机械化主摆动突破策略（MT5 EA全规则+5年逐Tick回测翻4倍）：\"前12根+后8根K线极值定义主摆动高/低点（12-Left / 8-Right Major Swing High/Low）+ 反向回撤至少0.65%激活挂单（Armed Threshold）+ 原摆动极值挂Buy/Sell Stop + 0.50%止损（或前日开盘价0.50%）+ 1:6风险回报比（+6R止盈）+ 浮盈达+1R自动推保本（Break-Even Trail at +1R）\""
  },
- "updated": "2026-11-15T14:51:17+00:00",
+ "updated": "2026-11-15T15:03:33+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 1 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
