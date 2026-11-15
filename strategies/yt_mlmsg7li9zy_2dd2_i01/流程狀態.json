@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mlmsg7li9zy_2dd2_i01.md",
  "created": "2026-11-15T13:44:08+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 2 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -54,14 +54,56 @@
    "num_turns": null,
    "ai_seconds": 158.6,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-15T14:46:56+00:00",
+   "finished": "2026-11-15T14:47:44+00:00",
+   "seconds": 48.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261115-144656",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 88763,
+      "cached_input_tokens": 61952,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1471,
+      "reasoning_output_tokens": 105
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 48.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 88763,
+    "cached_input_tokens": 61952,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1471,
+    "reasoning_output_tokens": 105
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 48.0,
+   "denials": 0
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 12 行：類型只能寫「日內」「波段」或「未指定」，現在是「未指定；不強制日內平倉」",
-   "規則單第 29 行（D2）：規則正文有含糊詞「左右」；請給出數字或參數名"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 4,
   "warnings": [
    "規則單第 52 行（S2）：正文直接寫了數字「0.0001」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -90,9 +132,9 @@
   "plan": "p20261115-133917-184769",
   "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略"
  },
- "updated": "2026-11-15T13:46:47+00:00",
+ "updated": "2026-11-15T14:47:44+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 2 個錯誤",
+ "running_step": "impl"
 }
