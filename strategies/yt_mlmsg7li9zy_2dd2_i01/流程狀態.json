@@ -1,0 +1,31 @@
+{
+ "code": "yt_mlmsg7li9zy_2dd2_i01",
+ "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_mlmsg7li9zy_2dd2_i01.md",
+ "created": "2026-11-15T13:44:08+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "MlMsG7li9zY:I01",
+  "path": "收件/視頻md/MlMsG7li9zY_v2.7.md.docx",
+  "fingerprint": "bdfa5b58a92d692e1655f7bf9e073e1dc2e57f45d39b8638dccd1c007be7028f",
+  "plan": "p20261115-133917-184769",
+  "title": "PD Array折价/溢价(Discount/Premium)空间过滤策略"
+ },
+ "updated": "2026-11-15T13:44:08+00:00"
+}
