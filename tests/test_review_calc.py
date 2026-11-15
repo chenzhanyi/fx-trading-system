@@ -49,6 +49,38 @@ def test_codex_review_prompts_follow_platform_calculation_contract():
     assert "不得截斷" in dynamic_review
 
 
+def test_syntax_check_compiles_without_executing_and_keeps_attempts(tmp_path):
+    work, logs = tmp_path / "ws", tmp_path / "logs"
+    (work / "calc").mkdir(parents=True)
+    marker = tmp_path / "executed"
+    script = work / "calc" / "audit.py"
+    script.write_text(f"open({str(marker)!r}, 'w').write('x')\n")
+    assert review_calc.syntax_check(work, logs, 1) is None
+    assert not marker.exists()                                  # 只編譯，不執行
+    assert json.loads((logs / "calc-syntax-attempt1.json").read_text())["compiled"] is True
+    script.write_text("for x in range(3):\n    y = x\n      print(y)\n")
+    err = review_calc.syntax_check(work, logs, 2)
+    assert "IndentationError" in err and "calc/audit.py" in err and "line 3" in err
+    assert (logs / "calc-audit-attempt2.py").read_text() == script.read_text()
+    assert json.loads((logs / "calc-syntax-attempt2.json").read_text())["error"] == err
+    script.write_bytes(b"x = 1\x00\n")
+    assert review_calc.syntax_check(work, logs, 3)              # NUL 字節也算語法錯
+    script.unlink()
+    assert review_calc.syntax_check(work, logs, 4) is None      # 缺腳本仍交給 run_script 判 invalid
+
+
+def test_prepare_task_correction_round_and_cutoff_contract():
+    plain = review_calc.prepare_task("alpha", "sample.md")
+    assert "last_m1_open_time" in plain and "cutoff_contract" in plain
+    assert "數據結束強平" in plain and "不得斷言 `最後一根開盤 + 1 分鐘 == cutoff_exclusive`" in plain
+    assert "修正機會只有這一次" not in plain
+    fixed = review_calc.prepare_task("alpha", "sample.md",
+                                     correction=review_calc.correction_note("IndentationError: unexpected indent (line 117)"))
+    assert fixed.startswith("# __CALC_PREPARE__") and "line 117" in fixed
+    assert "修正機會只有這一次" in fixed and "不得執行腳本" in fixed and "原有時間與輸出上限" in fixed
+    assert "cutoff_exclusive` 會比最後一根 M1 的收盤晚至多 1 分鐘" in prompts.system_prompt("review")
+
+
 def test_result_parser_requires_literal_conclusion_fence():
     generic = '```json\n{"trades": [], "overall": "done"}\n```'
     required = '```結論JSON\n{"trades": [], "overall": "done"}\n```'

@@ -46,6 +46,29 @@ def test_evidence_writes_raw_and_resampled_ohlc_with_cutoff(tmp_path):
     assert manifest["size_bytes"] == npz.stat().st_size
 
 
+@pytest.mark.parametrize(("reason", "cutoff", "gap"), [
+    ("stop", "2020-01-01T00:30Z", 0.0),             # 普通出場：截止 = 出場那根的收盤 = 最後一根收盤
+    ("end_of_data", "2020-01-01T00:31Z", 60.0),     # 數據結束強平：出場時刻已是最後一根收盤，截止再晚一分鐘
+])
+def test_manifest_states_last_m1_bar_and_cutoff_contract(tmp_path, reason, cutoff, gap):
+    frame = _m1()                                   # 最後一根 M1 開盤 00:29，收盤 00:30
+    npz, manifest_path = write_ohlc_evidence(
+        frame, tmp_path / "s.npz", symbol="EURUSD", tuning_start="2020-01-01T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2019-12-01T00:00Z",
+        cutoff_exclusive=cutoff, last_exit_reason=reason,
+    )
+    m = json.loads(manifest_path.read_text())
+    with np.load(npz, allow_pickle=False) as z:
+        assert len(z["time"]) == len(frame)          # 兩種截止下附件的行完全相同
+        assert pd.Timestamp(int(z["time"][-1]), tz="UTC") == pd.Timestamp(m["last_m1_open_time"])
+    assert m["last_m1_open_time"] == "2020-01-01T00:29:00+00:00"
+    assert m["last_m1_close_time"] == "2020-01-01T00:30:00+00:00"
+    c = m["cutoff_contract"]
+    assert c["data_end_forced_exit"] is (reason == "end_of_data") and c["last_sampled_exit_reason"] == reason
+    assert c["cutoff_minus_last_m1_close_seconds"] == gap
+    assert "do not assert last_m1_open_time + 1 minute == cutoff_exclusive" in c["note"]
+
+
 def test_evidence_refuses_to_silently_omit_rows_over_size_limit(tmp_path):
     path = tmp_path / "sample.npz"
     with pytest.raises(ValueError, match="refusing to truncate"):

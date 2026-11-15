@@ -189,6 +189,13 @@ def test_verify_refuses_lint_errors_and_holdout(d, m1):
 def test_sample_writes_md_with_bars_before_exit_only(d, m1):
     path = sample(d, 5, START, END, m1=m1, segments=SYNTH_TUNE, spec=SPEC)
     assert path.parent == d / "抽查" and path.suffix == ".md"
+    import json as _json
+    man = _json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert man["last_m1_open_time"] and man["cutoff_contract"]["last_sampled_exit_reason"]
+    assert 0 <= man["cutoff_contract"]["cutoff_minus_last_m1_close_seconds"] <= 60
+    # 截止晚於最後一根收盤只會發生在最後一筆是數據結束強平時
+    assert man["cutoff_contract"]["cutoff_minus_last_m1_close_seconds"] == 0 or man["cutoff_contract"]["data_end_forced_exit"]
+    assert "last_m1_open_time" in path.read_text(encoding="utf-8")
     text = path.read_text(encoding="utf-8")
     assert re.search(r"全區間成交 \d+ 筆；本次抽查 \d+ 筆", text)
     sections = re.split(r"\n## 第 \d+ 筆", text)[1:]

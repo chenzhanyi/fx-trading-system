@@ -25,12 +25,27 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def prepare_task(code: str, sample_file: str) -> str:
+def correction_note(error: str) -> str:
+    """One syntax-correction round: the platform compiled (did not run) the script and it failed."""
+    return f"""
+## 上一次的情況：核算腳本沒有通過平台的語法檢查（修正機會只有這一次）
+
+平台用 Python `compile()` 編譯了你寫的 `calc/audit.py`（只編譯、沒有執行），得到下面的錯誤：
+
+```
+{error[:4000]}
+```
+
+請先讀現有的 `calc/audit.py`，就地修正語法／縮排錯誤，並通讀全文確認沒有同類錯誤；核算邏輯、輸出規約和下面的全部要求不變。仍然只能修改 `calc/audit.py`，仍然不得執行腳本或任何 Python 命令。修正後平台會再編譯一次，通過了才在沙盒裡按原有時間與輸出上限完整執行；仍不通過，這次抽查判為失敗。
+"""
+
+
+def prepare_task(code: str, sample_file: str, correction: str | None = None) -> str:
     return f"""# __CALC_PREPARE__ 任務：準備成交核算腳本（策略代號 {code}）
-逐份閱讀允許的材料：{_review_materials(code, sample_file)}再讀引擎統一行為。可用只讀 shell 命令（如 cat/sed）閱讀工作目錄中的上述材料。只能建立 `calc/audit.py`，不得修改其他文件。先讀 `strategies/{code}/抽查/{Path(sample_file).stem}.json`，核對 manifest 的 SHA256、schema 和 rows。你必須在 `calc/audit.py` 腳本中使用 `numpy.load(npz, allow_pickle=False)` 載入同 stem `.npz`；準備階段只寫腳本，不可執行它。欄位與時間契約以 manifest 為準：M1 的 `time` 是開盤時間（UTC epoch ns），該 bar 收盤時間是 `time + 60秒`；M1欄名是 `time` 與 bid/ask OHLC，不能假設有 `M1_close_time`；較高週期有 `<tf>_open_time` / `<tf>_close_time` 及對應 OHLC。不可載入策略快照或使用當前指標/P&L。從 `tuning_start` 起才重放決策；`warmup_start` 以前史只用於指標暖機，不可在暖機期持倉。對每筆成交要按規則單完整檢查全部適用的入場條件、成交觸發與狀態前史、止損/止盈、持倉更新及出場條件。指標/訊號只能用在訊號時間已收盤的 bars，不能前視；成交觸發按引擎統一行為使用觸發 M1 bar 的開高低價，不能使用觸發之後的 bars。同一根 bar 內多事件次序按引擎明定慣例處理（例如 both_stop 是止損優先，缺口開盤依開盤價成交）；只有規則與引擎皆未定，且不同順序確實改變結論時，才標記無法核實，不要要求引擎規則之外的 tick 證據。
+逐份閱讀允許的材料：{_review_materials(code, sample_file)}再讀引擎統一行為。可用只讀 shell 命令（如 cat/sed）閱讀工作目錄中的上述材料。只能建立 `calc/audit.py`，不得修改其他文件。先讀 `strategies/{code}/抽查/{Path(sample_file).stem}.json`，核對 manifest 的 SHA256、schema 和 rows。你必須在 `calc/audit.py` 腳本中使用 `numpy.load(npz, allow_pickle=False)` 載入同 stem `.npz`；準備階段只寫腳本，不可執行它。欄位與時間契約以 manifest 為準：M1 的 `time` 是開盤時間（UTC epoch ns），該 bar 收盤時間是 `time + 60秒`；M1欄名是 `time` 與 bid/ask OHLC，不能假設有 `M1_close_time`；較高週期有 `<tf>_open_time` / `<tf>_close_time` 及對應 OHLC。截止契約：`cutoff_exclusive` = min(抽樣成交最後出場時刻 + 1 分鐘, `end_exclusive`)，附件只含開盤時間早於它的 M1；附件最後一根 M1 的開盤時間見 manifest 的 `last_m1_open_time`（收盤 `last_m1_close_time`），兩者與截止的關係見 `cutoff_contract`。最後一筆抽樣成交是「數據結束強平」（end_of_data）時，它的出場時刻就是最後一根 M1 的收盤時刻，所以 `cutoff_exclusive` 可以比最後一根 M1 的收盤晚至多 1 分鐘；腳本不得斷言 `最後一根開盤 + 1 分鐘 == cutoff_exclusive`，要用 `last_m1_open_time` 定位最後一根，並接受 `cutoff_exclusive - last_m1_close_time` 在 0 到 60 秒之間（以 `cutoff_contract.cutoff_minus_last_m1_close_seconds` 為準）。不可載入策略快照或使用當前指標/P&L。從 `tuning_start` 起才重放決策；`warmup_start` 以前史只用於指標暖機，不可在暖機期持倉。對每筆成交要按規則單完整檢查全部適用的入場條件、成交觸發與狀態前史、止損/止盈、持倉更新及出場條件。指標/訊號只能用在訊號時間已收盤的 bars，不能前視；成交觸發按引擎統一行為使用觸發 M1 bar 的開高低價，不能使用觸發之後的 bars。同一根 bar 內多事件次序按引擎明定慣例處理（例如 both_stop 是止損優先，缺口開盤依開盤價成交）；只有規則與引擎皆未定，且不同順序確實改變結論時，才標記無法核實，不要要求引擎規則之外的 tick 證據。
 
 stdout 必須是 JSON Lines，每筆成交一個物件：`{{"trade":"成交編號","checks":[{{"rule":"E1","inputs":"使用的數據及時間","calculation":"計算步驟/缺少數據原因","result":"數值或無法計算原因"}}]}}`。涵蓋每個 sample trade ID 一次且僅一次；checks 應逐項列出所有適用規則，不能因只有一項 check 就表示通過；每項 rule/calculation/result 都是非空字串。完整計算可在腳本內使用數組/歷史，但 stdout 只保留判定所需摘要數值、時間、條件結果和最短推導；不可輸出完整 OHLC/指標陣列、整個窗口、240根列表、完整候選/狀態history或 holding_decisions 等巢狀全量資料。每筆只輸出該成交逐條規則核對所需的有限字段，務必保留成交ID、可複核的關鍵輸入和比較值；不要把大對象序列化進 check.result。全部樣本的stdout總量必須低於平台 512 KiB 上限，目標每筆不超過 8 KiB；若過大，縮減重複/非決定性細節，不可省略任何成交、適用規則或把資料分多次輸出。這些只是計算紀錄，不能輸出符合/不符合 verdict。腳本須包含 SHA/schema 驗證和清楚錯誤。可用只讀 shell 命令閱讀允許的workspace材料；不得執行計算腳本、任何Python計算命令或替代解譯器，不得聲稱腳本已執行，不得產生 verdict，不得使用其他路徑。
-"""
+{correction or ''}"""
 
 
 def evidence_task(code: str, sample_file: str, report_file: str, stdout: str, stderr: str,
@@ -68,6 +83,33 @@ def validate_script(work: Path) -> tuple[bytes | None, str | None]:
         return script.read_bytes(), None
     except OSError as e:
         return None, f"無法讀取計算腳本：{e}"
+
+
+def syntax_check(work: Path, log_dir: Path, attempt: int) -> str | None:
+    """Compile (never execute) calc/audit.py before the sandbox run; keep every attempt on disk.
+
+    Returns the compiler traceback when the script does not compile, else None. Path/size problems
+    are left to run_script, which records them as an invalid script exactly as before.
+    """
+    log_dir = Path(log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    script, invalid = validate_script(work)
+    if invalid:
+        return None
+    (log_dir / f"calc-audit-attempt{attempt}.py").write_bytes(script)
+    error = None
+    try:
+        compile(script, str(SCRIPT_REL), "exec", dont_inherit=True)
+    except (SyntaxError, ValueError) as e:            # IndentationError/TabError are SyntaxError; ValueError = NUL bytes
+        import traceback
+        error = "".join(traceback.format_exception_only(type(e), e)).strip()
+    except (RecursionError, MemoryError) as e:
+        error = f"{type(e).__name__}: 編譯時超出解譯器限制（腳本巢狀過深或過大）"
+    record = {"attempt": attempt, "sha256": hashlib.sha256(script).hexdigest(), "compiled": error is None,
+              "error": error, "note": "平台只編譯、不執行腳本"}
+    (log_dir / f"calc-syntax-attempt{attempt}.json").write_text(
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return error
 
 
 def snapshot_inputs(work: Path, code: str, sample_file: str) -> dict:

@@ -44,6 +44,52 @@ def lint_summary(code_dir: Path) -> dict:
             "has_code": d["has_code"], "version": d["version"]}
 
 
+_PROGRESS_RE = re.compile(r"PROGRESS phase=verify stage=([a-z0-9_]+) event=(start|end)(?: elapsed_seconds=([0-9.]+))?")
+STAGE_LABEL = {"lint": "格式檢查", "prepare": "準備數據", "parameter_checks": "參數檢查",
+               "full_run_1": "第一次完整回測", "cut_points": "選截斷點", "full_run_2": "第二次完整回測（兼截斷基線）",
+               "truncation": "截斷測試", "write_record": "寫校驗記錄"}
+
+
+def verify_stage_timings(output: str, *, wall_seconds: float | None = None) -> dict:
+    """從 verify 的 PROGRESS 行讀出：已完成各階段耗時（秒）、停在哪個階段、該階段大約已進行多久。"""
+    done: dict[str, float] = {}
+    running = None
+    for m in _PROGRESS_RE.finditer(output or ""):
+        stage, event, secs = m.groups()
+        if event == "start":
+            running = stage
+        else:
+            done[stage] = float(secs) if secs else 0.0
+            if running == stage:
+                running = None
+    running_s = None
+    if running is not None and wall_seconds is not None:
+        running_s = max(0.0, wall_seconds - sum(done.values()))
+    return {"completed": done, "running": running, "running_seconds": running_s}
+
+
+def verify_stage_summary(stages: dict, *, outcome: str, limit_s: float | None = None) -> str:
+    """逾時等非正常結束時放在最前面的一段：停在哪個階段、各已完成階段的耗時。"""
+    what = {"timeout": "校驗逾時" + (f"（上限 {limit_s / 60:g} 分鐘，上限不變）" if limit_s else ""),
+            "cancelled": "校驗已取消", "output_limit": "校驗輸出超過上限",
+            "unexpected_child": "校驗子程序異常結束", "launch_error": "校驗子程序無法啟動"}.get(outcome, f"校驗未完成（{outcome}）")
+    run = stages.get("running")
+    lines = [what + "：" + (f"停在「{STAGE_LABEL.get(run, run)}」（{run}）階段" if run else "沒有讀到正在進行的階段")
+             + (f"，該階段已進行約 {stages['running_seconds']:.0f} 秒" if run and stages.get("running_seconds") is not None else "")
+             + "。"]
+    done = stages.get("completed") or {}
+    if done:
+        lines.append("已完成階段耗時：" + "；".join(f"{STAGE_LABEL.get(k, k)}（{k}）{v:.1f} 秒" for k, v in done.items()) + "。")
+    if outcome == "timeout" and limit_s:
+        full = done.get("full_run_1")
+        lines.append("校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，"
+                     "通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內"
+                     f"（約 {limit_s / 15 / 60:.0f} 分鐘）"
+                     + (f"；這次第一次完整回測用了 {full:.0f} 秒，約為上限的 {full / limit_s:.0%}" if full is not None else "")
+                     + "。")
+    return "\n".join(lines)
+
+
 class ProcTools:
     """默認實現：verify / sample 在子進程裡跑 `python -m fx strategy …`，外面套沙盒（只准寫這個策略的目錄）。"""
 
@@ -304,11 +350,16 @@ class ProcTools:
             return
 
     def verify(self, code_dir: Path, start: str, end: str) -> dict:
+        started = time.monotonic()
         rc, out, outcome = self._run(code_dir, ["verify", Path(code_dir).name, "--start", start, "--end", end],
                                      timeout_s=self.verify_timeout_s)
         if outcome != "completed":
+            stages = verify_stage_timings(out, wall_seconds=time.monotonic() - started)
+            tail = "\n".join(out.strip().splitlines()[-25:])
+            head = verify_stage_summary(stages, outcome=outcome, limit_s=self.verify_timeout_s)
             return {"passed": False, "n_trades": None, "zero_trades": False,
-                    "text": "\n".join(out.strip().splitlines()[-25:]), "checks": [], "outcome": outcome}
+                    "text": head + "\n輸出尾段：\n" + tail, "checks": [], "outcome": outcome,
+                    "stage_timings": stages}
         rec = None
         f = Path(code_dir) / "校驗記錄.json"
         if f.is_file():

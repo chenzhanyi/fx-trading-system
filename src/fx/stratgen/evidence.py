@@ -21,6 +21,13 @@ OHLC_COLUMNS = tuple(
 SCHEMA_VERSION = 1
 MAX_ATTACHMENT_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
+CUTOFF_RULE = ("cutoff_exclusive = min(last sampled trade exit_time + 1 minute, end_exclusive); "
+               "the NPZ holds every M1 row with open time < cutoff_exclusive")
+CUTOFF_NOTE = ("A normal exit fills at an M1 open T, so cutoff_exclusive = T + 1 minute = that bar's close and "
+               "cutoff_minus_last_m1_close_seconds is 0. When the last sampled trade is a data-end forced exit "
+               "(end_of_data), its exit_time is already the CLOSE of the last M1 bar, so cutoff_exclusive may exceed "
+               "last_m1_close_time by up to 60 seconds (capped by end_exclusive). Locate the last bar with "
+               "last_m1_open_time; do not assert last_m1_open_time + 1 minute == cutoff_exclusive.")
 
 
 def _utc_ns(values) -> np.ndarray:
@@ -159,6 +166,24 @@ def build_rounding_contract(digits: int) -> dict:
     }
 
 
+def _cutoff_contract(ns: np.ndarray, cutoff: pd.Timestamp, last_exit_reason: str | None):
+    """Explicit relation between cutoff_exclusive and the last M1 row actually in the NPZ.
+
+    Only describes the attachment; it does not change which rows are written.
+    """
+    if not len(ns):
+        return {"rule": CUTOFF_RULE, "last_sampled_exit_reason": last_exit_reason,
+                "data_end_forced_exit": last_exit_reason == "end_of_data",
+                "cutoff_minus_last_m1_close_seconds": None, "note": CUTOFF_NOTE}, None, None
+    last_open = pd.Timestamp(int(ns[-1]), tz="UTC")
+    last_close = last_open + pd.Timedelta(minutes=1)
+    cut = _as_utc(cutoff)
+    return {"rule": CUTOFF_RULE, "last_sampled_exit_reason": last_exit_reason,
+            "data_end_forced_exit": last_exit_reason == "end_of_data",
+            "cutoff_minus_last_m1_close_seconds": (cut - last_close).total_seconds(),
+            "note": CUTOFF_NOTE}, last_open.isoformat(), last_close.isoformat()
+
+
 def write_ohlc_evidence(
     frame: pd.DataFrame,
     path: Path,
@@ -171,6 +196,7 @@ def write_ohlc_evidence(
     timeframes: tuple[str, ...] = (),
     platform_context: dict | None = None,
     rounding_contract: dict | None = None,
+    last_exit_reason: str | None = None,
     max_bytes: int = MAX_ATTACHMENT_BYTES,
 ) -> tuple[Path, Path]:
     """Write contiguous, source M1 bid/ask OHLC through cutoff (exclusive)."""
@@ -219,6 +245,7 @@ def write_ohlc_evidence(
         raise ValueError(f"OHLC evidence attachment exceeds {max_bytes} bytes ({size_bytes}); refusing to truncate")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     sidecar = path.with_suffix(".json")
+    cutoff_contract, last_open, last_close = _cutoff_contract(ns, cutoff, last_exit_reason)
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "format": "numpy.npz",
@@ -239,6 +266,9 @@ def write_ohlc_evidence(
         "end_exclusive": pd.Timestamp(tuning_end).isoformat(),
         "warmup_start": pd.Timestamp(warmup_start).isoformat(),
         "cutoff_exclusive": cutoff.isoformat(),
+        "last_m1_open_time": last_open,
+        "last_m1_close_time": last_close,
+        "cutoff_contract": cutoff_contract,
         "rows": len(ns),
         "sha256": digest,
         "platform_context": platform_context,

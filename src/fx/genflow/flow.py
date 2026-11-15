@@ -1355,8 +1355,7 @@ class Flow:
                 tool_state = "error" if tool_outcome in ("timeout", "output_limit", "launch_error", "unexpected_child") else "impl_failed"
                 tool_note = ver.get("text") or "校驗沒有通過"
                 self._finish_step(d, rec, state=tool_state, note=tool_note, lint=lint, verify=ver,
-                                  last_step="impl", rerun_note="上次交付的 strategy.py 校驗沒有通過：\n"
-                                  + "\n".join(f"- {x}" for x in (bad or [tool_note]))[:6000])
+                                  last_step="impl", rerun_note=_verify_rerun_note("上次交付的 strategy.py", ver, bad, tool_note))
                 return None
             note = "校驗區間零成交，已跳過成交抽查" if ver.get("n_trades") == 0 else \
                 f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交"
@@ -1397,8 +1396,7 @@ class Flow:
             tool_state = "error" if tool_outcome in ("timeout", "output_limit", "launch_error", "unexpected_child") else "impl_failed"
             tool_note = ver.get("text") or "校驗沒有通過"
             self._finish_step(d, rec, state=tool_state, note=tool_note, lint=lint, verify=ver,
-                              last_step="impl", rerun_note="手動修改後的 strategy.py 校驗沒有通過：\n"
-                              + "\n".join(f"- {x}" for x in (bad or [tool_note]))[:6000])
+                              last_step="impl", rerun_note=_verify_rerun_note("手動修改後的 strategy.py", ver, bad, tool_note))
             return None
         note = "校驗區間零成交，已跳過成交抽查" if ver.get("n_trades") == 0 else \
             f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交"
@@ -1516,6 +1514,36 @@ class Flow:
                     self._finish_step(d, rec, state="review_failed", note="抽查輸入在核算前被修改",
                                       review=info, last_step="review")
                     return None
+                # 沙盒執行前先編譯（不執行）；語法錯誤給準備腳本的代理一次修正機會，每次的腳本和錯誤都留在 calc-evidence/。
+                syntax_error = review_calc.syntax_check(ws, evidence_dir, 1)
+                if syntax_error:
+                    fix_log = log_dir / "review-prepare-fix"
+                    fix_log.mkdir(parents=True, exist_ok=True)
+                    fix_task = review_calc.prepare_task(code, sample.name,
+                                                        correction=review_calc.correction_note(syntax_error))
+                    self._set_phase(d, "review_prepare")
+                    try:
+                        res = self._call(d, "review", "review", fix_task, base, ws, fix_log, allow, prof, isolated=True)
+                    finally:
+                        self._set_phase(d, None)
+                    self._usage(rec, res)
+                    if res.outcome != "ok":
+                        return self._fail_provider(d, rec, res, "review")
+                    if not inputs_unchanged():
+                        info = {"sample": sample.name, "verdicts": [], "overall": "語法修正階段改動了核算輸入"}
+                        self._finish_step(d, rec, state="review_failed", note="抽查輸入在核算前被修改",
+                                          review=info, last_step="review")
+                        return None
+                    syntax_error = review_calc.syntax_check(ws, evidence_dir, 2)
+                    if syntax_error:
+                        calculation = {"state": "syntax_error", "error": syntax_error, "attempts": 2}
+                        info = {"sample": sample.name, "verdicts": [], "overall": "核算腳本兩次都沒有通過語法檢查，無法形成抽查結論",
+                                "calculation": calculation}
+                        self._finish_step(d, rec, state="review_failed",
+                                          note=f"核算腳本語法錯誤（已給一次修正機會）：{syntax_error.splitlines()[-1][:300]}",
+                                          review=info, last_step="review")
+                        return None
+
                 def calc_start(proc):
                     with self._lock:
                         if code in self._running:
@@ -1671,6 +1699,21 @@ def prompts_ai_fill_doc(n: int, issues: list[str] | None = None) -> str:
         L += ["寫實現的人停下來報告的問題：", ""] + [f"- {x}" for x in issues] + [""]
     L.append("這份文件由平台自動生成，不是用戶的原話。")
     return "\n".join(L) + "\n"
+
+
+def _verify_rerun_note(who: str, ver: dict, bad: list[str], tool_note: str) -> str:
+    """給下一次寫實現的說明。逾時：開頭是停在哪個階段和各階段耗時（不被截掉），再提醒速度要求。"""
+    if ver.get("outcome") == "timeout":
+        stages = ver.get("stage_timings") or {}
+        done = stages.get("completed") or {}
+        timing = "；".join(f"{k} {v:.1f} 秒" for k, v in done.items()) or "沒有讀到"
+        head = (f"{who}校驗逾時（校驗上限不變）。各階段耗時：{timing}"
+                + (f"；逾時時停在 {stages['running']}" if stages.get("running") else "")
+                + (f"（已進行約 {stages['running_seconds']:.0f} 秒）" if stages.get("running_seconds") is not None else "")
+                + "。\n請按系統 prompt「寫實現」裡的執行速度要求改寫（增量狀態、NumPy、不每根重算整個窗口），"
+                  "不要改規則或參數。\n")
+        return (head + tool_note)[:6000]
+    return (f"{who}校驗沒有通過：\n" + "\n".join(f"- {x}" for x in (bad or [tool_note])))[:6000]
 
 
 def _is_ai_fill_file(p: Path) -> bool:

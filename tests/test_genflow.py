@@ -1388,3 +1388,156 @@ def test_import_can_retry_after_interrupted_initial_write(env, monkeypatch):
     assert not (env.root / "retry_import").exists()
     monkeypatch.setattr(stt, "write", write)
     assert stt.read(env.imp("retry_import"))["state"] == "imported"
+
+
+# ── 核算腳本語法預檢：沙盒執行前只編譯，語法錯誤給一次修正機會 ─────────────
+def _fake_codex(env):
+    codex_bin = env.bin.with_name("codex")
+    codex_bin.write_text(f"""#!{sys.executable}
+import json
+import sys
+sys.path.insert(0, {str(FIXTURES)!r})
+import fake_claude
+
+emit = fake_claude.emit
+def codex_event(event):
+    if event["type"] == "system":
+        emit({{"type": "thread.started"}})
+    if event["type"] == "result":
+        emit({{"type": "item.completed", "item": {{"type": "agent_message", "text": event["result"]}}}})
+        emit({{"type": "turn.completed", "usage": event["usage"]}})
+
+task = sys.argv[-1]
+instructions = next(json.loads(arg.split("=", 1)[1]) for arg in sys.argv if arg.startswith("developer_instructions="))
+sys.argv[1:] = ["-p", task, "--append-system-prompt", instructions]
+fake_claude.emit = codex_event
+sys.exit(fake_claude.main({str(env.scenario)!r}))
+""", encoding="utf-8")
+    codex_bin.chmod(0o755)
+    env.cfg.codex_bin = str(codex_bin)
+
+
+def _sample_sidecars(env, code):
+    import hashlib
+    import numpy as np
+    sample = env.root / code / "抽查" / "抽查-v1-20261111-000000.md"
+    sample.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(sample.with_suffix(".npz"), time=np.array([1], dtype=np.int64))
+    npz_bytes = sample.with_suffix(".npz").read_bytes()
+    sample.with_suffix(".json").write_text(json.dumps({
+        "schema_version": 1, "format": "numpy.npz", "symbol": "EURUSD", "timeframe": "M1",
+        "tuning_start": "2020-01-01", "end_exclusive": "2021-01-01", "warmup_start": "2019-12-01",
+        "cutoff_exclusive": "2021-01-01", "rows_by_timeframe": {"M1": 1},
+        "columns_by_timeframe": {"M1": ["time"]}, "sha256": hashlib.sha256(npz_bytes).hexdigest(),
+        "size_bytes": len(npz_bytes),
+    }), encoding="utf-8")
+
+
+_GOOD_AUDIT = """import json
+for trade in ('101', '102', '103'):
+    print(json.dumps({'trade': trade, 'checks': [{'rule': 'E1', 'inputs': 'rows', 'calculation': 'sum', 'result': '3'}]}))
+"""
+# 第 3 行縮排錯：IndentationError，與 doc_053f_i01 同類
+_BAD_AUDIT = "import json\nfor trade in ('101',):\n    x = 1\n      print(x)\n"
+
+
+@pytest.mark.skipif(not sandbox.available(), reason="平台核算需要 macOS sandbox-exec")
+@pytest.mark.parametrize("second", ["fixed", "still_bad"])
+def test_calc_syntax_error_gets_one_correction_round(env, monkeypatch, second):
+    monkeypatch.delenv("CODEX_API_KEY", raising=False)
+    _fake_codex(env)
+    env.flow.select_provider("codex")
+    code = f"calcfix_{second}"
+    env.imp(code)
+    _sample_sidecars(env, code)
+    FILES["audit_bad"] = _BAD_AUDIT
+    FILES["audit_good"] = _GOOD_AUDIT
+    bad = {"write": {"calc/audit.py": "audit_bad"}}
+    env.plan({**OK, "review": [bad, {"write": {"calc/audit.py": "audit_good"}},
+                               {"write": {"strategies/__CODE__/抽查/REPORT": "report_ok"}}]
+              if second == "fixed" else [bad]})
+    state = env.run(code)
+    calls = env.calls("review")
+    step = state["steps"][-1]
+    evidence = env.tmp / "logs" / code / step["log"] / "calc-evidence"
+    # 每次嘗試的腳本和編譯結果都留檔
+    first = json.loads((evidence / "calc-syntax-attempt1.json").read_text(encoding="utf-8"))
+    assert not first["compiled"] and "IndentationError" in first["error"] and "line 4" in first["error"]
+    assert (evidence / "calc-audit-attempt1.py").read_text() == _BAD_AUDIT
+    # 修正任務：同一個準備標記、帶回錯誤原文
+    assert "__CALC_PREPARE__" in calls[1]["argv"][1] and "IndentationError" in calls[1]["argv"][1]
+    assert "修正機會只有這一次" in calls[1]["argv"][1]
+    if second == "fixed":
+        assert state["state"] == "freezable", (state.get("state_note"), step)
+        assert len(calls) == 3 and len(step["calls"]) == 3            # 修正那次也計入用量
+        assert json.loads((evidence / "calc-syntax-attempt2.json").read_text(encoding="utf-8"))["compiled"]
+        assert '"trade": "101"' in (evidence / "calc-stdout.txt").read_text()   # 修正後仍完整跑沙盒
+        assert state["review"]["calculation"]["state"] == "ok"
+    else:
+        # 自動重試會重跑整個抽查一次；每一輪都只給一次修正，兩次都壞 ⟹ 失敗
+        assert state["state"] == "review_failed" and "語法錯誤" in state["state_note"]
+        assert state["review"]["calculation"]["state"] == "syntax_error"
+        assert not (evidence / "calc-stdout.txt").exists()               # 沒進沙盒
+        assert (evidence / "calc-audit-attempt2.py").read_text() == _BAD_AUDIT
+
+
+def test_verify_timeout_rerun_note_leads_with_stage_timings():
+    from fx.genflow.flow import _verify_rerun_note
+    ver = {"outcome": "timeout", "stage_timings": {"completed": {"prepare": 0.2, "full_run_1": 2510.751},
+                                                  "running": "full_run_2", "running_seconds": 1089.0},
+           "text": "校驗逾時……"}
+    note = _verify_rerun_note("上次交付的 strategy.py", ver, [], "校驗逾時\n" + "x\n" * 10000)
+    assert note.startswith("上次交付的 strategy.py校驗逾時")
+    assert "full_run_1 2510.8 秒" in note and "停在 full_run_2" in note and "執行速度要求" in note
+    assert len(note) <= 6000
+    plain = _verify_rerun_note("上次交付的 strategy.py", {"outcome": "completed"}, ["截斷測試：不一致"], "")
+    assert plain == "上次交付的 strategy.py校驗沒有通過：\n- 截斷測試：不一致"
+
+
+def test_impl_prompt_speed_rules_cover_all_timeframes():
+    sp = prompts.system_prompt("impl")
+    assert "所有判定週期都適用，不只 M1" in sp
+    assert "一次完整三年回測要控制在約 4 分鐘（240 秒）以內" in sp
+    assert "M1 約 0.2 毫秒" in sp and "M5 約 1 毫秒" in sp
+    assert "禁止在每次判定裡用 pandas 的 `.iloc`" in sp and "O(n²)" in sp
+    assert "`self.…`" in sp and "NumPy" in sp
+    assert "不許為了提速去預先讀取或預算整段歷史" in sp            # 不偷看紀律不變
+    # Codex 改寫寫實現的運行說明時，速度段原樣保留
+    from fx.genflow import codex as cx
+    instructions, _ = cx._platform_validation_prompts("impl", sp, prompts.task_impl("alpha", "2017-01-01", "2020-01-01"))
+    assert "240 秒" in instructions and "python -m fx strategy" not in instructions
+
+
+def test_sheet_prompts_explain_literal_lint_matching():
+    from fx.stratgen.lint import vague_words
+    sp = prompts.system_prompt("sheet")
+    assert "逐字比對字串" in sp and "左側與右側各 N 根" in sp and "取兩者中的最大值／最小值" in sp
+    assert "不要把含糊詞放進引號裡再解釋" in sp
+    assert "- **參數 fast_period、E2**（2026-01-31）" in sp and "**E2、參數 fast_period**（" not in sp
+    assert "這兩格不許加括號、出處標記、來源說明或備註" in sp
+    for task in (prompts.task_sheet("alpha", "EURUSD", None, []), prompts.task_ruling("alpha", "r.md"),
+                 prompts.task_ai_fill("alpha", "r.md", None, "2026-11-15")):
+        assert all(w in task for w in vague_words())                    # 含糊詞表全文
+        assert "左側與右側各 N 根" in task and "point" in task and "「類型」只填" in task
+    tpl = prompts.TEMPLATE_DOC.read_text(encoding="utf-8")
+    assert "13. **基本信息逐字填**" in tpl and "左側與右側各 N 根" in tpl
+    assert "| 判定週期 | M15 |" in tpl                                   # 模板表格本身沒改
+
+
+def test_ai_fill_record_example_in_system_prompt_passes_lint(tmp_path):
+    """系統 prompt 給的補完記錄寫法，lint 不再警告「參數的補完記錄要以參數開頭」。"""
+    import re as _re
+    from fx.stratgen.lint import lint
+    d = tmp_path / "alpha"
+    (d / "來源").mkdir(parents=True)
+    (d / "來源" / "a.md").write_text("x", encoding="utf-8")
+    sheet = gu.base_sheet().replace("__CODE__", "alpha")
+    pname = _re.search(r"^\| `?([a-z_]+)`? \|", sheet.split("## 參數表", 1)[1], _re.M).group(1)
+    example = f"- **參數 {pname}、E1**（2026-01-31）補完內容。"
+    assert "## AI 補完記錄\n\n" in sheet
+    sheet = sheet.replace("## AI 補完記錄\n\n", "## AI 補完記錄\n\n" + example + "\n", 1)
+    (d / "規則單.md").write_text(sheet, encoding="utf-8")
+    msgs = [i.msg for i in lint(d).issues if i.check == "S15"]
+    assert not any("要以「參數」開頭" in m for m in msgs), msgs
+    (d / "規則單.md").write_text(sheet.replace(example, f"- **E1、參數 {pname}**（2026-01-31）補完內容。"), encoding="utf-8")
+    assert any("要以「參數」開頭" in i.msg for i in lint(d).issues if i.check == "S15")

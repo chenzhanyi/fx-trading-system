@@ -109,3 +109,31 @@ def test_gitignore_targets_only_strategy_audit_npz():
                              capture_output=True, text=True)
     assert ignored.returncode == 0
     assert generic.returncode == 1
+
+
+class FixedScriptProcTools(ProcTools):
+    script = ""
+
+    def _argv(self, code_dir, args):
+        return [sys.executable, "-u", "-c", self.script]
+
+
+def test_verify_timeout_note_leads_with_running_stage_and_stage_timings(tmp_path):
+    tools = FixedScriptProcTools(use_sandbox=False, verify_timeout_s=1.5)
+    noise = "\n".join(f"truncation detail {i}" for i in range(60))
+    tools.script = (
+        "import time\n"
+        "for s, e in (('lint', 0.0), ('prepare', 0.222), ('full_run_1', 2510.751), ('cut_points', 0.068)):\n"
+        "    print(f'PROGRESS phase=verify stage={s} event=start', flush=True)\n"
+        "    print(f'PROGRESS phase=verify stage={s} event=end elapsed_seconds={e}', flush=True)\n"
+        "print('PROGRESS phase=verify stage=full_run_2 event=start', flush=True)\n"
+        f"print({noise!r}, flush=True)\n"
+        "time.sleep(30)\n")
+    ver = tools.verify(tmp_path, "2017-01-01", "2020-01-01")
+    assert ver["outcome"] == "timeout" and not ver["passed"]
+    first = ver["text"].splitlines()[0]
+    assert first.startswith("校驗逾時") and "full_run_2" in first and "已進行約" in first
+    assert "第一次完整回測（full_run_1）2510.8 秒" in ver["text"].splitlines()[1]
+    assert ver["text"].rstrip().endswith("truncation detail 59")          # 保留的是尾段
+    assert ver["stage_timings"]["completed"]["full_run_1"] == pytest.approx(2510.751)
+    assert ver["stage_timings"]["running"] == "full_run_2"

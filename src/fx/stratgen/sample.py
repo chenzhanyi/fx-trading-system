@@ -387,11 +387,14 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
             cutoff_exclusive=cutoff, timeframes=tuple({d.tf for d in sh.data_rows} | {rs.timeframe}),
             platform_context=platform_context,
             rounding_contract=build_rounding_contract(digits),
+            last_exit_reason=max(allp, key=lambda t: (pd.Timestamp(t["exit_time"]), t["trade_id"]))["exit_reason"],
         )
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         L += ["## 獨立核對用 OHLC 附件", "",
               f"原始連續 M1 bid/ask OHLC 與規則單所需週期的已收盤 OHLC：`{npz_path.name}`；資料說明、取整契約及 SHA-256：`{manifest_path.name}`。",
               f"附件從暖機起點 {_fmt_t(rs.warm)} 起，僅含調參區間，截止 {_fmt_t(cutoff)}（不含）；共 {manifest['rows_by_timeframe'].get('M1', 0)} 根 M1。",
+              f"附件最後一根 M1 開盤於 {_fmt_t(manifest.get('last_m1_open_time'))}（manifest 的 `last_m1_open_time`）；"
+              "最後一筆抽樣成交是「數據結束強平」時，截止時刻可比最後一根 M1 的收盤晚至多 1 分鐘（見 manifest 的 `cutoff_contract`）。",
               "高週期 OHLC 由同一段 M1 按平台時間分桶規則合成，不包含策略指標或交易結果；超過 128 MiB 時抽查會拒絕輸出，不會截斷資料。", ""]
     path.write_text("\n".join(L), encoding="utf-8")
     return path
