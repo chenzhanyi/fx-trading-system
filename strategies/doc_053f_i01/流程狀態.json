@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "doc_053f_i01.md",
  "created": "2026-11-15T13:56:37+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，47 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -99,6 +99,51 @@
    "num_turns": null,
    "ai_seconds": 73.2,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-15T14:01:30+00:00",
+   "finished": "2026-11-15T14:07:40+00:00",
+   "seconds": 370.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "03-review-20261115-140130",
+   "provider": "codex",
+   "model": null,
+   "effort": "medium",
+   "agent": null,
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 567826,
+      "cached_input_tokens": 490240,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13743,
+      "reasoning_output_tokens": 2297
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 343.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 567826,
+    "cached_input_tokens": 490240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13743,
+    "reasoning_output_tokens": 2297
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 343.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -152,7 +197,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261115-140135.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "213e855f918badde3e1bd4960b80b8a6a19705c0adc65d7b2ddc7f8491561eff",
+   "returncode": 1,
+   "duration_s": 0.126,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "bf044ef1fcefecb030b4eed2e7931f80605cea8408d05ff1a208dd529fef8766"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
@@ -166,10 +224,10 @@
   "plan": "p20261115-133917-184769",
   "title": "日线级别孕线(Inside Bar)动能突破与移动止盈策略"
  },
- "updated": "2026-11-15T14:01:30+00:00",
+ "updated": "2026-11-15T14:07:40+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
