@@ -1,6 +1,7 @@
 """Console view of configured workstations and their last SSH probe."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock, Thread
@@ -30,6 +31,8 @@ class Workstations:
         if not host.enabled or not runtime.is_file() or not wheels.is_dir():
             raise ValueError("工作站未啟用或本機未準備 Windows 安裝包")
         with self._lock:
+            if self._entries.get(host, ({},))[0].get("client"):
+                raise ValueError("工作站已安裝桌面客戶端，請使用 deploy_windows_client.py 原地更新")
             if any(row["state"] == "installing" for row in self._deployments.values()):
                 raise ValueError("已有工作站正在安裝")
             self._deployments[host.id] = {"state": "installing"}
@@ -60,7 +63,10 @@ class Workstations:
                              "deployment": self._deployments.get(name)})
         return rows
 
-    def _check(self, host):
+    @staticmethod
+    def _probe(host):
+        if not host.enabled:
+            return {"id": host.id, "host": host.host, "enabled": False, "state": "disabled"}
         try:
             result = probe(host)
             state = result["status"]
@@ -70,8 +76,20 @@ class Workstations:
             row = {"state": state, "hostname": result.get("host") or host.host, "error": result.get("error")}
             if result.get("resource_profile") == "light":
                 row["resource_profile"] = "light"
+                row["resource_limits"] = result.get("resource_limits")
+            if "client" in result:
+                row["client"] = result["client"]
         except (OSError, ValueError, KeyError):
             row = {"state": "offline", "error": "probe_failed"}
         row["last_checked"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return {"id": host.id, "host": host.host, "enabled": True, **row}
+
+    def dispatch_inventory(self, hosts):
+        """Check live admission without holding either scheduler's lock."""
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(self._probe, hosts.values()))
+
+    def _check(self, host):
+        row = self._probe(host)
         with self._lock:
             self._entries[host] = row, monotonic() + 15, False

@@ -1,7 +1,4 @@
-"""Local-only resource guard for Windows worker processes.
-
-An absent resource-policy.json deliberately preserves legacy behavior.
-"""
+"""Local Windows worker resource guard and effective resource settings."""
 from __future__ import annotations
 
 import ctypes
@@ -12,11 +9,15 @@ import sys
 import threading
 
 POLICY_NAME = "resource-policy.json"
+WORKSTATION_NAME = "workstation.json"
+DEFAULT_CPU_PERCENT = 5
+DEFAULT_MEMORY_MIB = 1024
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x00000001
 JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x00000004
 IDLE_PRIORITY_CLASS = 0x00000040
 _job = None
+_policy_enabled = None
 _mutex_handle = None
 _thread_lock = threading.Lock()
 
@@ -25,34 +26,69 @@ def runtime_root() -> Path:
     return Path(sys.executable).resolve().parent.parent
 
 
+def validate_limits(cpu_percent: int, memory_mib: int) -> None:
+    if type(cpu_percent) is not int or not 1 <= cpu_percent <= 100:
+        raise ValueError("CPU 上限須為 1 至 100 的整數百分比")
+    if type(memory_mib) is not int or not 256 <= memory_mib <= 65536:
+        raise ValueError("記憶體上限須為 256 至 65536 MiB 的整數")
+
+
+def load_settings(root: Path) -> dict:
+    try:
+        settings = json.loads((root / WORKSTATION_NAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(settings, dict) or type(settings.get("accepting", True)) is not bool:
+        raise ValueError("workstation.json 含有無效的接收狀態")
+    if "data_dir" in settings and (not isinstance(settings["data_dir"], str) or not Path(settings["data_dir"]).is_absolute()):
+        raise ValueError("workstation.json 的資料目錄須為絕對路徑")
+    if "limits_enabled" in settings and type(settings["limits_enabled"]) is not bool:
+        raise ValueError("workstation.json 含有無效的資源上限啟用狀態")
+    if "cpu_percent" in settings or "memory_mib" in settings:
+        validate_limits(settings.get("cpu_percent"), settings.get("memory_mib"))
+    return settings
+
+
 def load_policy(root: Path | None = None) -> dict:
-    path = (root or runtime_root()) / POLICY_NAME
-    if not path.exists():
-        return {"enabled": False}
-    policy = json.loads(path.read_text(encoding="utf-8"))
+    root = root or runtime_root()
+    try:
+        policy = json.loads((root / POLICY_NAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        policy = {"enabled": False}
     if not isinstance(policy, dict) or not isinstance(policy.get("enabled"), bool):
         raise ValueError("resource-policy.json must contain an enabled boolean")
-    return policy
+    settings = load_settings(root)
+    if "cpu_percent" in settings:
+        policy = {**policy, "enabled": True, "cpu_percent": settings["cpu_percent"],
+                  "memory_mib": settings["memory_mib"]}
+    return {**policy, "enabled": settings.get("limits_enabled", policy["enabled"])}
 
 
 def configure_worker() -> bool:
     """Set numerical thread caps and configure Windows limits if policy is enabled."""
-    global _job
-    policy = load_policy()
-    if not policy.get("enabled") or sys.platform != "win32":
-        return False
-    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS"):
-        os.environ[name] = "1"
+    global _job, _policy_enabled
     with _thread_lock:
         if _job is not None:
             return True
+        if _policy_enabled is False:
+            return False
+        policy = load_policy()
+        if not policy.get("enabled") or sys.platform != "win32":
+            if sys.platform == "win32":
+                _policy_enabled = False
+            return False
+        for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS"):
+            os.environ[name] = "1"
         _check_capacity()
-        _job = _create_job()
+        _job = _create_job(policy.get("cpu_percent", DEFAULT_CPU_PERCENT),
+                           policy.get("memory_mib", DEFAULT_MEMORY_MIB))
+        _policy_enabled = True
         return True
 
 
 def check_capacity_if_enabled() -> None:
-    if sys.platform == "win32" and load_policy().get("enabled"):
+    enabled = _policy_enabled
+    if sys.platform == "win32" and (load_policy().get("enabled") if enabled is None else enabled):
         _check_capacity()
 
 
@@ -71,7 +107,10 @@ def _check_capacity() -> None:
         raise MemoryError("resource policy requires at least 8 GiB free physical and 4 GiB free commit; metrics unavailable or reserve is insufficient")
 
 
-def _create_job():
+def _create_job(cpu_percent=DEFAULT_CPU_PERCENT, memory_mib=DEFAULT_MEMORY_MIB):
+    validate_limits(cpu_percent, memory_mib)
+    cpu_rate = cpu_percent * 100
+    memory_limit = memory_mib * 1024**2
     class Basic(ctypes.Structure):
         _fields_ = [("per_process_user_time_limit", ctypes.c_int64), ("per_job_user_time_limit", ctypes.c_int64),
                     ("limit_flags", ctypes.c_uint32), ("minimum_working_set_size", ctypes.c_size_t),
@@ -95,8 +134,10 @@ def _create_job():
     h = create(None, None)
     if not h: raise ctypes.WinError(ctypes.get_last_error())
     try:
-        ext = Extended(); ext.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_JOB_MEMORY; ext.job_memory_limit = 1024**3
-        cpu = Cpu(JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, 500)
+        ext = Extended()
+        ext.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_JOB_MEMORY
+        ext.job_memory_limit = memory_limit
+        cpu = Cpu(JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, cpu_rate)
         if not setinfo(h, 9, ctypes.byref(ext), ctypes.sizeof(ext)) or not setinfo(h, 15, ctypes.byref(cpu), ctypes.sizeof(cpu)) or not assign(h, getcur()):
             raise ctypes.WinError(ctypes.get_last_error())
         if not setpriority(getcur(), IDLE_PRIORITY_CLASS):
@@ -108,10 +149,10 @@ def _create_job():
         _job_diagnostics.update(cpu_rate=actual_cpu.cpu_rate, cpu_flags=actual_cpu.control_flags,
                                 job_limit_flags=actual_ext.basic_limit_information.limit_flags,
                                 job_memory_limit=actual_ext.job_memory_limit, priority_class=priority)
-        if (actual_cpu.cpu_rate != 500 or actual_cpu.control_flags & 0x5 != 0x5
+        if (actual_cpu.cpu_rate != cpu_rate or actual_cpu.control_flags & 0x5 != 0x5
                 or actual_ext.basic_limit_information.limit_flags & JOB_OBJECT_LIMIT_JOB_MEMORY != JOB_OBJECT_LIMIT_JOB_MEMORY
-                or actual_ext.job_memory_limit != 1024**3 or priority != 0x40):
-            raise RuntimeError("Windows worker idle priority class could not be verified")
+                or actual_ext.job_memory_limit != memory_limit or priority != IDLE_PRIORITY_CLASS):
+            raise RuntimeError("Windows worker resource limits or idle priority could not be verified")
         return h
     except Exception:
         close(h); raise
@@ -133,8 +174,9 @@ class ComputeSlot:
     def __init__(self): self.handle = None
     def __enter__(self):
         configure_worker()
-        policy = load_policy()
-        if not policy.get("enabled") or sys.platform != "win32": return self
+        enabled = _policy_enabled
+        if sys.platform != "win32" or not (load_policy().get("enabled") if enabled is None else enabled):
+            return self
         check_capacity_if_enabled()
         import hashlib
         root = str(runtime_root()).casefold().encode()

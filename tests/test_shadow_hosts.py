@@ -299,6 +299,27 @@ def test_deploy_hash_failure_does_not_probe_or_install(tmp_path, monkeypatch):
     assert not probed
 
 
+def test_full_deploy_preserves_installed_client(tmp_path, monkeypatch):
+    import base64
+    import subprocess
+
+    module, host, runtime, wheels = _deploy_fixture(tmp_path, monkeypatch)
+
+    def run(argv, **kwargs):
+        command = argv[-1]
+        if "EncodedCommand" in command:
+            script = base64.b64decode(command.split()[-1]).decode("utf-16-le")
+            if "$stage =" in script:
+                assert script.index("'FxWorker.exe'") < script.index("Move-Item -LiteralPath $root")
+                assert "exit 69" in script
+                raise subprocess.CalledProcessError(69, argv)
+        return subprocess.CompletedProcess(argv, 0, "[]", "")
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    with pytest.raises(ValueError, match="原地更新"):
+        module.deploy(host, runtime, wheels)
+
+
 @pytest.mark.parametrize("remote_home", [
     r"C:\Users\fxoffice\..\other", r"C:\Users\fx office", r"C:\Users\fxoffice;whoami",
     "\\server\\share\\worker", "C:relative", "C:\\Users\\fxoffice\\$env:USERPROFILE",

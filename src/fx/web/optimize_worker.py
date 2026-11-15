@@ -11,6 +11,9 @@ import importlib.util
 import hashlib
 import json
 import os
+from pathlib import Path
+import sys
+import zipfile
 
 
 def _process_creation_time():
@@ -31,12 +34,6 @@ def _process_creation_time():
                                     ctypes.byref(kernel), ctypes.byref(user)):
         raise OSError("cannot read worker process creation time")
     return (creation.high << 32) | creation.low
-from pathlib import Path
-import shutil
-import sys
-import os
-import zipfile
-
 def _load_resource_controls():
     """Load only the tiny side module without pre-importing installed ``fx``."""
     path = Path(sys.executable).resolve().parent.parent / "src" / "fx" / "shadow" / "resources.py"
@@ -71,36 +68,42 @@ def require_memory() -> None:
             raise MemoryError(f"Windows 可提交記憶體剩餘 {available_mib} MiB，調優需要至少 1024 MiB 的餘量。")
 
 
-def _resource_policy_enabled() -> bool:
-    path = Path(sys.executable).resolve().parent.parent / "resource-policy.json"
-    if not path.exists():
-        return False
-    policy = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(policy, dict) or not isinstance(policy.get("enabled"), bool):
-        raise ValueError("resource-policy.json must contain an enabled boolean")
-    return policy["enabled"]
-
-
 def execute(manifest_path: Path) -> dict:
-    enabled = _resource_policy_enabled()
-    if enabled:
-        resources = _load_resource_controls()
-        if resources is None:
-            raise RuntimeError("resource policy is enabled but worker resource module is unavailable")
+    _write_worker_marker(manifest_path)
+    if manifest_path.resolve().with_name("cancel.requested").exists():
+        raise RuntimeError("調優工作已取消")
+    return _with_resources(_execute_compute, manifest_path)
+
+
+def _resource_policy_enabled(resources) -> bool:
+    if resources is not None:
+        return resources.load_policy()["enabled"]
+    root = Path(sys.executable).resolve().parent.parent
+    path = root / "resource-policy.json"
+    if path.is_file():
+        policy = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(policy, dict) or type(policy.get("enabled")) is not bool:
+            raise ValueError("resource-policy.json must contain an enabled boolean")
+        if policy["enabled"]:
+            raise RuntimeError("worker resource module is unavailable")
+    if (root / "workstation.json").exists():
+        raise RuntimeError("worker resource module is unavailable")
+    return False
+
+
+def _with_resources(compute, *args) -> dict:
+    resources = _load_resource_controls()
+    if _resource_policy_enabled(resources):
         resources.configure_worker()
         with resources.ComputeSlot():
-            return _execute_compute(manifest_path)
+            return compute(*args)
     require_memory()
-    return _execute_compute(manifest_path)
+    return compute(*args)
 
 
-def _execute_compute(manifest_path: Path) -> dict:
-    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    # Manifest and bundle live in a unique per-job directory. The path comes
-    # from the invoking process, so it does not need environment expansion.
-    root = Path(manifest_path).resolve().parent
+def _write_worker_marker(manifest_path: Path) -> None:
     # The coordinator uses this identity to stop only this worker process.
-    marker = root / "worker.pid.json"
+    marker = manifest_path.resolve().with_name("worker.pid.json")
     marker_tmp = marker.with_suffix(".tmp")
     marker_tmp.write_text(json.dumps({
         "pid": os.getpid(), "manifest": str(Path(manifest_path).resolve()),
@@ -110,22 +113,15 @@ def _execute_compute(manifest_path: Path) -> dict:
         "creation_filetime": str(_process_creation_time())
     }), encoding="utf-8")
     os.replace(marker_tmp, marker)
+
+
+def _execute_compute(manifest_path: Path) -> dict:
+    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    root = Path(manifest_path).resolve().parent
     bundle = root / "input.zip"
     with zipfile.ZipFile(bundle) as zf:
         zf.extractall(root / "project")
     project = root / "project"
-    for item in manifest.get("data_files", []):
-        source = Path.home() / manifest["cache_root"] / item["name"]
-        digest = hashlib.sha256()
-        with source.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-        if digest.hexdigest() != item["sha256"]:
-            raise ValueError("cached market file checksum mismatch")
-        target = project / "data" / "m1" / item["symbol"] / f"{item['year']}.parquet"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with source.open("rb") as src, target.open("wb") as dst:
-            shutil.copyfileobj(src, dst, length=1024 * 1024)
     os.environ["FX_DATA_DIR"] = str(project / "data")
     os.environ["FX_RUNS_DIR"] = str(project / "runs")
     os.environ["FX_STRATEGIES_DIR"] = str(project / "strategies")
@@ -135,7 +131,22 @@ def _execute_compute(manifest_path: Path) -> dict:
     # resolve relative to the same source tree used by the coordinator.
     from fx.cli import cmd_backtest
     from types import SimpleNamespace
+    from fx.backtest.segments import _ts, overlaps_holdout, segment_range
+    from fx.data.config import settings
+    from fx.data.cache_files import link_verified
+
     req = manifest["request"]
+    segments = settings()["segments"]
+    first, limit = segment_range(segments, "tune")
+    start, end = _ts(req["start"]), _ts(req["end"])
+    if (req.get("segment") is not None or req.get("holdout") or limit is None
+            or start is None or end is None or not first <= start < end <= limit
+            or overlaps_holdout(segments, start, end)):
+        raise ValueError("遠端優化只允許調參段日期")
+    cache = root.parent.parent / "cache"
+    for item in manifest.get("data_files", []):
+        target = project / "data" / "m1" / item["symbol"] / f"{item['year']}.parquet"
+        link_verified(cache, target, item["sha256"])
     market_workspace = root / "market"
     market_workspace.mkdir()
     args = SimpleNamespace(strategy=req["strategy"], symbol=req["symbol"], tf=req["tf"],
@@ -161,12 +172,50 @@ def _execute_compute(manifest_path: Path) -> dict:
     return {"run_id": run_dir.name}
 
 
+def _execute_screen(manifest_path: Path, manifest_sha256: str) -> dict:
+    root = manifest_path.resolve().parent
+    # Publish ownership before testing the cancellation sentinel so an
+    # identity-checked stop works even during startup and resource checks.
+    _write_worker_marker(manifest_path)
+    if (root / "cancel.requested").exists():
+        raise RuntimeError("篩選工作已取消")
+    return _with_resources(_execute_screen_compute, root, manifest_path, manifest_sha256)
+
+
+def _execute_screen_compute(root: Path, manifest_path: Path, manifest_sha256: str) -> dict:
+    body = manifest_path.read_bytes()
+    if hashlib.sha256(body).hexdigest() != manifest_sha256:
+        raise ValueError("screen manifest checksum mismatch")
+    manifest = json.loads(body)
+    bundle = root / "input.zip"
+    with bundle.open("rb") as stream:
+        digest = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+        if digest.hexdigest() != manifest.get("bundle_sha256"):
+            raise ValueError("screen input bundle checksum mismatch")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as zf:
+            zf.extractall(root / "project")
+    project = root / "project"
+    os.environ["FX_STRATEGIES_DIR"] = str(project / "strategies")
+    os.environ["FX_DATA_DIR"] = str(project / "data")
+    os.environ["FX_RUNS_DIR"] = str(project / "runs")
+    sys.path.insert(0, str(project / "src"))
+    from fx.screen.remote_worker import compute
+    return compute(root, manifest, manifest_sha256)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest")
+    parser.add_argument("--screen-manifest-sha256")
     args = parser.parse_args(argv)
     try:
-        result = execute(Path(args.manifest))
+        if args.screen_manifest_sha256 is None:
+            result = execute(Path(args.manifest))
+        else:
+            result = _execute_screen(Path(args.manifest), args.screen_manifest_sha256)
         print(json.dumps({"ok": True, **result}, separators=(",", ":")))
     except (Exception, SystemExit) as exc:
         kind = "out_of_memory" if isinstance(exc, MemoryError) else "backtest_failed"

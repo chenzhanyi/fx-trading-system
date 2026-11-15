@@ -149,7 +149,7 @@ def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, labe
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("平台已停止，遠端計算尚未啟動")
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            encoding="utf-8", errors="replace")
+                            encoding="utf-8", errors="replace", start_new_session=True)
     deadline = time.monotonic() + timeout
     while True:
         if cancel_event is not None and cancel_event.is_set():
@@ -199,10 +199,16 @@ def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=N
         raise RuntimeError(f"遠端工作站傳檔失敗：{type(exc).__name__}") from None
 
 
-def _remove_workspace(host: Host, remote: str) -> None:
+def _remove_workspace(host: Host, remote: str, *, keep_cancel_sentinel=False) -> None:
     relative = remote.replace("/", "\\")
-    cleanup = (f"$p=Join-Path {host.powershell_worker_root} '{relative}'; "
-               "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue")
+    cleanup = f"$p=Join-Path {host.powershell_worker_root} '{relative}'; "
+    if keep_cancel_sentinel:
+        cleanup += ("Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | "
+                    "Where-Object { $_.Name -ne 'cancel.requested' } | "
+                    "ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force "
+                    "-ErrorAction SilentlyContinue }")
+    else:
+        cleanup += "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue"
     try:
         _ps(host, cleanup, timeout=3)
     except RuntimeError:
@@ -248,14 +254,19 @@ def _clear_cancel_uncertain(tag):
         os.replace(tmp, _CANCEL_DIAGNOSTIC)
 
 
-def _cancel_remote(host, remote, manifest_path, expected_python):
+def _cancel_remote(host, remote, manifest_path, expected_python, *, prevent_start=False):
     # PowerShell validates all three identities before stopping anything.
     esc = lambda s: str(s).replace("'", "''")
     rel = remote.replace("/", "\\")
+    # The screen worker publishes its owner marker before checking this
+    # sentinel. Even when no PID has appeared, it cannot start a backtest.
+    before_marker = ("New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.requested') | Out-Null; "
+                     "if (!(Test-Path -LiteralPath $f)) { exit 0 }; " if prevent_start else
+                     "if (!(Test-Path -LiteralPath $f)) { exit 3 }; ")
     script = ("$ErrorActionPreference='Stop'; $wr=" + host.powershell_worker_root + "; $job=Join-Path $wr '" + esc(rel) + "'; "
               "$f=Join-Path $job 'worker.pid.json'; $manifest=[IO.Path]::GetFullPath((Join-Path $job 'manifest.json')); "
               "$exe=[IO.Path]::GetFullPath((Join-Path $wr 'runtime\\python.exe')); "
-              "if (!(Test-Path -LiteralPath $f)) { exit 3 }; $r=Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; "
+              + before_marker + "$r=Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; "
               "if ([IO.Path]::GetFullPath($r.manifest) -ine $manifest -or [IO.Path]::GetFullPath($r.executable) -ine $exe) { exit 4 }; "
               "if (!$r.creation_filetime) { exit 4 }; [Int64]$created=0; if (![Int64]::TryParse([string]$r.creation_filetime,[ref]$created) -or $created -le 0) { exit 4 }; "
               "$gp=Get-Process -Id ([int]$r.pid) -ErrorAction SilentlyContinue; if (!$gp) { exit 0 }; "
@@ -298,6 +309,8 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         raise ValueError("回測品種不在設定中")
     if request.get("holdout"):
         raise ValueError("遠端優化不允許使用保留段")
+    if request.get("segment") is not None:
+        raise ValueError("遠端優化須使用調參段內的明確區間")
     code_dir = Path(strategy_root).resolve() / strategy
     if not code_dir.is_dir() or not (code_dir / "strategy.py").is_file():
         raise ValueError("找不到已凍結策略快照")
@@ -307,7 +320,7 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
     # tables. This keeps the Mac from materializing historical price frames.
     import pandas as pd
     from ..backtest.segments import segment_range
-    from ..data.store import m1_dir
+    from . import market_cache
     start, end = request.get("start"), request.get("end")
     if start is None or end is None:
         raise ValueError("遠端回測須指定完整區間")
@@ -322,19 +335,17 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
     if not tune_start <= start < end <= tune_end:
         raise ValueError("遠端優化只允許調參段日期")
     warm_days = request.get("warmup_days", 30)
-    years = range((start - pd.Timedelta(days=warm_days)).year, (end - pd.Timedelta(minutes=1)).year + 1)
-    files = []
-    for year in years:
-        path = m1_dir(app.data_dir, symbol) / f"{year}.parquet"
-        if not path.is_file():
-            # Match store.read_m1: a missing warmup-year file is simply absent.
-            continue
-        files.append((path, f"data/m1/{symbol}/{year}.parquet", _hash_file(path)))
+    if type(warm_days) is not int or warm_days < 0:
+        raise ValueError("遠端優化暖機天數不合法")
+    warm = start - pd.Timedelta(days=warm_days)
+    configured_days = config.settings()["backtest"]["warmup_days"]
+    permitted = market_cache.permitted_window(app.segments, "tune", configured_days, warm=warm)
+    files = market_cache.market_objects(app.data_dir, symbol, warm, end, permitted, cancel_event)
     if not files:
         raise ValueError(f"本機沒有 {symbol} 回測區間所需的 M1 數據")
 
     with tempfile.TemporaryDirectory(prefix="fx-opt-remote-") as td, ExitStack() as cleanup:
-        cancel_state = {"uncertain": False, "setup_attempted": False}
+        cancel_state = {"uncertain": False, "requested": False}
         bundle = Path(td) / "input.zip"
         manifest = Path(td) / "manifest.json"
         settings = {"segments": app.segments, "backtest": {
@@ -357,48 +368,29 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                 if path.is_symlink():
                     raise ValueError("遠端回測快照須使用一般檔案")
                 zf.write(path, f"strategies/{strategy}/{name}")
-        cache_root = "cache"
-        data_files = [{"name": f"{digest}.parquet", "symbol": symbol,
-                       "year": int(Path(arc).stem), "sha256": digest}
-                      for _, arc, digest in files]
+        data_files = [item.manifest_item() for item in files]
         # Each attempt has its own remote workspace. The case tag is stable so
         # the queue can recover a result that was already promoted locally.
         attempt = uuid.uuid4().hex[:8]
         manifest.write_text(json.dumps({"tag": tag, "request": request,
-                           "cache_root": host.worker_path(cache_root), "data_files": data_files},
+                           "data_files": data_files},
                            ensure_ascii=False, allow_nan=False), encoding="utf-8")
         worker = Path(__file__).with_name("optimize_worker.py")
         remote = f"jobs/{tag}-{attempt}"
         remote_home_relative = f"{host.remote_root}/{remote}"
-        cleanup.callback(lambda: None if cancel_state["uncertain"] or not cancel_state["setup_attempted"]
-                          else _remove_workspace(host, remote))
         if cancel_event.is_set():
             raise RuntimeError("平台已停止，遠端計算尚未啟動")
-        cancel_state["setup_attempted"] = True
-        _ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; $p=Join-Path $root '{remote.replace('/', chr(92))}'; New-Item -ItemType Directory -Force -Path $p | Out-Null; $c=Join-Path $root '{cache_root.replace('/', chr(92))}'; New-Item -ItemType Directory -Force -Path $c | Out-Null",
-            timeout=30, cancel_event=cancel_event)
-        # Content-addressed remote cache means repeated optimization cases only
-        # transfer missing yearly files; hashing above streams raw bytes.
-        for path, _, digest in files:
-            relative = f"{cache_root}/{digest}.parquet"
-            check_script = ("$p=Join-Path " + host.powershell_worker_root + " '" + relative.replace("/", "\\") +
-                            "'; if ((Test-Path -LiteralPath $p) -and "
-                            "((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq '" +
-                            digest + "')) { exit 0 } else { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit 4 }")
-            check_encoded = base64.b64encode(check_script.encode("utf-16-le")).decode("ascii")
-            try:
-                check_argv = [*host.command("hostname")[:-1],
-                              f"powershell -NoProfile -NonInteractive -EncodedCommand {check_encoded}"]
-                check = (_communicate_cancelable(check_argv, timeout=30, cancel_event=cancel_event,
-                                                  label="遠端快取檢查") if cancel_event is not None else
-                         subprocess.run(check_argv, capture_output=True, text=True, encoding="utf-8",
-                                        errors="replace", timeout=30, check=False))
-            except (subprocess.TimeoutExpired, OSError) as exc:
-                raise RuntimeError(f"遠端工作站快取檢查失敗：{type(exc).__name__}") from None
-            if check.returncode not in (0, 4):
-                raise RuntimeError("遠端工作站快取檢查失敗")
-            if check.returncode == 4:
-                _upload(host, path, f"{host.remote_root}/{relative}", 600, cancel_event=cancel_event)
+        client = market_cache.begin_use(host, remote, "optimize", cancel_event)
+
+        def cleanup_job():
+            if not cancel_state["uncertain"]:
+                _remove_workspace(host, remote, keep_cancel_sentinel=cancel_state["requested"])
+                if client:
+                    market_cache.end_use(host, remote)
+
+        cleanup.callback(cleanup_job)
+        market_cache.prepare_workspace(host, remote, cancel_event, client=client)
+        market_cache.stage_objects(host, remote, files, cancel_event, client=client)
         _upload(host, bundle, f"{remote_home_relative}/input.zip", 300, cancel_event=cancel_event)
         _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event)
         _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event)
@@ -408,6 +400,7 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                       "& $py (Join-Path $root 'optimize_worker.py') (Join-Path $root 'manifest.json'); exit $LASTEXITCODE")
         def cancel_compute():
             py_expected = str(Path(host.worker_path("runtime/python.exe"))).replace("/", "\\")
+            cancel_state["requested"] = True
             cancel_state["uncertain"] = True
             try:
                 _record_cancel_uncertain(host, tag, remote, "cancel_in_progress")
@@ -415,7 +408,8 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                 # Attempt the bounded remote cancellation even if diagnostics
                 # cannot be persisted; never let a local disk error strand it.
                 pass
-            confirmed = _cancel_remote(host, remote, host.worker_path(f"{remote}/manifest.json"), py_expected)
+            confirmed = _cancel_remote(host, remote, host.worker_path(f"{remote}/manifest.json"), py_expected,
+                                       prevent_start=True)
             if confirmed:
                 cancel_state["uncertain"] = False
                 try:

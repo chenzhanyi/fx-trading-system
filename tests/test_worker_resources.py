@@ -117,7 +117,7 @@ def test_deploy_script_preserves_local_policy():
 
 
 def test_optimization_without_policy_keeps_legacy_memory_guard(tmp_path, monkeypatch):
-    monkeypatch.setattr(optimize_worker, "_resource_policy_enabled", lambda: False)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: None)
     called = []
     monkeypatch.setattr(optimize_worker, "require_memory", lambda: called.append("legacy"))
     monkeypatch.setattr(optimize_worker, "_execute_compute", lambda path: {"manifest": str(path)})
@@ -131,11 +131,26 @@ def test_optimization_rejects_malformed_local_policy(tmp_path, monkeypatch):
     (tmp_path / resources.POLICY_NAME).write_text('{"enabled":"yes"}')
     monkeypatch.setattr(optimize_worker, "sys", SimpleNamespace(platform="win32", executable=str(runtime / "python.exe")))
     try:
-        optimize_worker._resource_policy_enabled()
+        optimize_worker._resource_policy_enabled(None)
     except ValueError as exc:
         assert "enabled boolean" in str(exc)
     else:
         raise AssertionError("malformed local policy bypassed")
+
+
+def test_optimization_uses_effective_client_limits(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+
+    (tmp_path / resources.POLICY_NAME).write_text('{"enabled":false}')
+    (tmp_path / resources.WORKSTATION_NAME).write_text('{"cpu_percent":7,"memory_mib":1536}')
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+    applied = []
+    monkeypatch.setattr(resources, "configure_worker", lambda: applied.append(resources.load_policy()))
+    monkeypatch.setattr(resources, "ComputeSlot", nullcontext)
+    monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: {"run_id": "custom"})
+    assert optimize_worker.execute(tmp_path / "manifest.json") == {"run_id": "custom"}
+    assert applied == [{"enabled": True, "cpu_percent": 7, "memory_mib": 1536}]
 
 
 def test_optimization_resource_load_does_not_preimport_installed_fx(tmp_path):

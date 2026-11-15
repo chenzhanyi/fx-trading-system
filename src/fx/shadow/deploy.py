@@ -107,6 +107,9 @@ ConvertTo-Json -Compress -InputObject @($ok)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = {host.powershell_worker_root}
+foreach ($name in @('FxWorker.exe','workstation.json','cache-use.json')) {{
+    if (Test-Path -LiteralPath (Join-Path $root $name)) {{ exit 69 }}
+}}
 $zip = Join-Path {host.powershell_home} '{remote_zip}'
 $chunkDir = Join-Path {host.powershell_home} '{remote_dir}'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $chunkDir 'manifest.json') | ConvertFrom-Json
@@ -129,8 +132,13 @@ Remove-Item -LiteralPath $zip
 Remove-Item -LiteralPath $chunkDir -Recurse -Force
 """
         command = "powershell -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-        subprocess.run([*host.command("hostname")[:-1], command], check=True, timeout=180, capture_output=True,
-                       encoding="utf-8", errors="replace")
+        try:
+            subprocess.run([*host.command("hostname")[:-1], command], check=True, timeout=180, capture_output=True,
+                           encoding="utf-8", errors="replace")
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 69:
+                raise ValueError("工作站已安裝桌面客戶端，請使用 deploy_windows_client.py 原地更新以保留快取及設定") from None
+            raise
     result = probe(host, timeout=12)
     from ..stratgen.freeze import deps_sha256
     if (result["status"] != "worker_ready" or result.get("platform") != "Windows"

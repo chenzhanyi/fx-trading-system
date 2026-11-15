@@ -7,6 +7,7 @@ password or host-key prompts.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import ipaddress
 import json
 import os
@@ -280,7 +281,7 @@ def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
         raise ValueError("probe timeout 須介於 0 與 60 秒")
     if not host.enabled:
         return {"id": host.id, "status": "disabled"}
-    payload = json.dumps({"op": "ping"}, separators=(",", ":")) + "\n"
+    payload = json.dumps({"op": "ping", "controller": True}, separators=(",", ":")) + "\n"
     try:
         completed = subprocess.run(
             host.worker_command(), input=payload, text=True, capture_output=True,
@@ -319,4 +320,22 @@ def probe(host: Host, *, timeout: float = 5.0) -> dict[str, Any]:
     }
     if reply.get("resource_policy") == "enabled" and reply.get("resource_limits_applied") is True:
         result["resource_profile"] = "light"
+        limits = reply.get("resource_limits")
+        if isinstance(limits, dict):
+            rate, memory = limits.get("cpu_rate"), limits.get("job_memory_limit")
+            if (type(rate) is int and 100 <= rate <= 10000 and rate % 100 == 0
+                    and type(memory) is int and 256 * 1024**2 <= memory <= 65536 * 1024**2
+                    and memory % 1024**2 == 0):
+                result["resource_limits"] = {"cpu_percent": rate // 100, "memory_mib": memory // 1024**2}
+    client = reply.get("client")
+    if isinstance(client, dict) and isinstance(client.get("accepting"), bool):
+        result["client"] = {"accepting": client["accepting"]}
+        seen = client.get("controller_last_seen")
+        if isinstance(seen, str) and len(seen) <= 40:
+            try:
+                timestamp = datetime.fromisoformat(seen)
+                if timestamp.tzinfo is not None:
+                    result["client"]["controller_last_seen"] = timestamp.isoformat()
+            except ValueError:
+                pass
     return result

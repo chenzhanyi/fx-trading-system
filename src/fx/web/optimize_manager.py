@@ -31,11 +31,15 @@ BATCH_RE = re.compile(r"[a-f0-9]{12}")
 STRATEGY_FILES = ("規則單.md", "strategy.py", "凍結.json")
 METRICS = ("n_trades", "net_pnl_usd", "max_drawdown_pct", "expectancy_usd", "win_rate")
 WAITING_FOR_WORKER = "等待 Windows 工作站就緒"
+WAITING_FOR_ACCEPTANCE = "Windows 工作站暫停接收研究任務"
 
 
 class Optimizer:
-    def __init__(self, jobs):
+    def __init__(self, jobs, *, worker_slots=None):
+        from .worker_slots import WorkerSlots
+
         self.jobs, self.app = jobs, jobs.app
+        self.worker_slots = worker_slots if worker_slots is not None else WorkerSlots()
         self.root = self.app.runs_dir / "_optimization"
         self.lock = threading.RLock()
         self.wake = threading.Event()
@@ -287,12 +291,18 @@ class Optimizer:
                 batches = sorted(self._batches(), key=lambda b: b["created"])
                 for batch in batches:
                     worker = batch["worker"]
-                    if batch["status"] in ("queued", "running") and worker not in self.active:
+                    if (batch["status"] in ("queued", "running") and worker not in self.active
+                            and self.worker_slots.acquire(worker or "local", "optimize")):
                         self.active.add(worker)
                         thread = threading.Thread(target=self._run_batch, args=(batch,), daemon=True)
-                        with self.lock:
-                            self.batch_threads.add(thread)
-                        thread.start()
+                        self.batch_threads.add(thread)
+                        try:
+                            thread.start()
+                        except RuntimeError:
+                            self.active.discard(worker)
+                            self.batch_threads.discard(thread)
+                            self.worker_slots.release(worker or "local", "optimize")
+                            raise
             self.wake.wait(5)
             self.wake.clear()
 
@@ -302,10 +312,17 @@ class Optimizer:
         worker = batch["worker"]
         try:
             host = load_hosts(settings()).get(worker) if worker else None
-            if worker and (host is None or probe(host)["status"] != "worker_ready"):
-                if batch["message"] != WAITING_FOR_WORKER or batch["status"] != "queued":
-                    self._wait_for_worker(batch)
-                return
+            if worker:
+                readiness = probe(host) if host is not None else {}
+                waiting = None
+                if readiness.get("status") != "worker_ready":
+                    waiting = WAITING_FOR_WORKER
+                elif (readiness.get("client") or {}).get("accepting") is False:
+                    waiting = WAITING_FOR_ACCEPTANCE
+                if waiting:
+                    if batch["message"] != waiting or batch["status"] != "queued":
+                        self._wait_for_worker(batch, waiting)
+                    return
             batch.update(status="running", message="")
             for case in batch["cases"]:
                 if self.stop.is_set() or case["status"] in ("done", "failed"):
@@ -381,12 +398,14 @@ class Optimizer:
                     self._write(batch)
         finally:
             with self.lock:
-                self.active.discard(worker)
+                if worker in self.active:
+                    self.active.remove(worker)
+                    self.worker_slots.release(worker or "local", "optimize")
                 self.batch_threads.discard(threading.current_thread())
 
-    def _wait_for_worker(self, batch):
+    def _wait_for_worker(self, batch, message=WAITING_FOR_WORKER):
         with self.lock:
-            batch.update(status="queued", message=WAITING_FOR_WORKER)
+            batch.update(status="queued", message=message)
             for case in batch["cases"]:
                 if case["status"] == "running":
                     case["status"] = "queued"

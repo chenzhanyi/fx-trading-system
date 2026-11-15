@@ -146,13 +146,21 @@ def dispatch(request):
         raise ValueError("request must be a JSON object")
     op = request.get("op")
     if op == "ping":
+        client = None
+        if sys.platform == "win32" and request.get("controller") is True:
+            from .resources import runtime_root
+            from ..workstation import heartbeat
+            root = runtime_root()
+            if (root / "FxWorker.exe").is_file():
+                client = heartbeat(root)
         applied = configure_worker()
         from ..stratgen.freeze import deps_sha256
         return {"host": socket.gethostname(), "platform": platform.system(),
                 "deps_sha256": deps_sha256()["combined"], "protocol": 1,
                 "resource_policy": "enabled" if applied else "disabled",
                 "resource_limits_applied": applied,
-                "resource_limits": diagnostics() if applied else None}
+                "resource_limits": diagnostics() if applied else None,
+                "client": client}
     if op == "init":
         return _init(request)
     if op == "advance":

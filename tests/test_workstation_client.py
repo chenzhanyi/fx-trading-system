@@ -1,0 +1,302 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+from fx import workstation
+from fx.shadow import resources
+
+
+@pytest.fixture
+def root(tmp_path):
+    result = tmp_path / "worker"
+    result.mkdir()
+    return result
+
+
+def _put_fixture(directory, data=b"market data"):
+    directory.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha256(data).hexdigest() + ".parquet"
+    (directory / name).write_bytes(data)
+    return name
+
+
+def test_default_and_explicit_resource_settings(root):
+    initial = workstation.status(root)
+    assert initial["resource_limits_enabled"] is False
+    assert initial["data_dir"] == str(root / "cache")
+    assert (initial["cpu_percent"], initial["memory_mib"]) == (5, 1024)
+    assert not (root / resources.POLICY_NAME).exists()
+    assert not (root / resources.WORKSTATION_NAME).exists()
+
+    policy = root / resources.POLICY_NAME
+    policy.write_text('{"enabled":false}', encoding="utf-8")
+    config = workstation.configure(root, initial["data_dir"], 12, 3072)
+    assert config["resource_limits_enabled"] is True
+    assert resources.load_policy(root) == {"enabled": True, "cpu_percent": 12, "memory_mib": 3072}
+    assert policy.read_text(encoding="utf-8") == '{"enabled":false}'
+
+
+def test_move_preserves_disabled_resource_limits_with_explicit_flag(root):
+    original = _put_fixture(root / "cache")
+    target = root.parent / "外部測試資料 2"
+    arguments = [sys.executable, "-m", "fx.workstation", "--root", str(root), "configure", "--data-dir", str(target),
+                 "--cpu-percent", "7", "--memory-mib", "1536", "--limits-enabled", "false"]
+    result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", timeout=15)
+    assert result.returncode == 0, result.stderr
+    status = json.loads(result.stdout)
+    assert status["resource_limits_enabled"] is False
+    assert (status["cpu_percent"], status["memory_mib"]) == (7, 1536)
+    assert (target / original).read_bytes() == b"market data"
+    assert resources.load_policy(root) == {"enabled": False, "cpu_percent": 7, "memory_mib": 1536}
+
+
+def test_legacy_saved_values_still_enable_resource_limits(root):
+    (root / resources.WORKSTATION_NAME).write_text('{"cpu_percent":7,"memory_mib":1536}', encoding="utf-8")
+    assert resources.load_policy(root) == {"enabled": True, "cpu_percent": 7, "memory_mib": 1536}
+    config = workstation.configure(root, str(root / "cache"), 7, 1536, limits_enabled=False)
+    assert config["resource_limits_enabled"] is False
+
+
+def test_explicit_disable_overrides_enabled_legacy_policy(root):
+    (root / resources.POLICY_NAME).write_text('{"enabled":true}', encoding="utf-8")
+    config = workstation.configure(root, str(root / "cache"), 7, 1536, limits_enabled=False)
+    assert config["resource_limits_enabled"] is False
+    assert resources.load_policy(root)["enabled"] is False
+
+
+@pytest.mark.parametrize("cpu, memory", [(0, 1024), (101, 1024), (5, 10), (5, 65537), (True, 1024)])
+def test_invalid_resource_settings(root, cpu, memory):
+    with pytest.raises(ValueError):
+        workstation.configure(root, str(root / "cache"), cpu, memory)
+    assert not (root / resources.WORKSTATION_NAME).exists()
+
+
+def test_invalid_or_recursive_data_directories(root):
+    for invalid in ("relative", str(root), str(root / "jobs"), str(root.parent)):
+        with pytest.raises(ValueError):
+            workstation.configure(root, invalid, 5, 1024)
+    target = root.parent / "external" / "市場資料"
+    workstation.configure(root, str(target), 5, 1024)
+    for invalid in (target.parent, target / "child"):
+        with pytest.raises(ValueError, match="上層或下層"):
+            workstation.configure(root, str(invalid), 5, 1024)
+    assert workstation.status(root)["data_dir"] == str(target)
+
+
+def test_directory_migration_preserves_cache_and_allows_return_to_default(root):
+    name = _put_fixture(root / "cache")
+    target = root.parent / "市場 資料"
+    config = workstation.configure(root, str(target), 8, 1524)
+    assert config["data_dir"] == str(target)
+    assert config["cache_files"] == 1
+    assert config["cache_bytes"] == len(b"market data")
+    assert (root / "cache").resolve() == target
+    assert (target / name).read_bytes() == b"market data"
+    assert len(list(root.glob(f"cache-preserved-*/{name}"))) == 1
+
+    newer = _put_fixture(target, b"more data")
+    config = workstation.configure(root, str(root / "cache"), 5, 1024)
+    assert config["data_dir"] == str(root / "cache")
+    assert config["cache_files"] == 2
+    assert (root / "cache" / newer).read_bytes() == b"more data"
+    assert (target / newer).read_bytes() == b"more data"
+
+
+def test_directory_migration_rolls_back_on_settings_write_failure(root, monkeypatch):
+    name = _put_fixture(root / "cache")
+    target = root.parent / "new"
+    write = workstation._write_json
+
+    def fail_settings(path, obj):
+        if path.name == resources.WORKSTATION_NAME:
+            raise OSError("failed settings commit")
+        return write(path, obj)
+
+    monkeypatch.setattr(workstation, "_write_json", fail_settings)
+    with pytest.raises(OSError, match="failed settings commit"):
+        workstation.configure(root, str(target), 8, 1024)
+    assert (root / "cache" / name).read_bytes() == b"market data"
+    assert not (root / workstation.MIGRATION_FILE).exists()
+    assert (root / "cache").resolve() == root / "cache"
+    assert workstation.status(root)["cpu_percent"] == 5
+
+
+def test_directory_migration_rejects_existing_different_file(root):
+    name = _put_fixture(root / "cache")
+    target = root.parent / "new"
+    target.mkdir()
+    (target / name).write_bytes(b"existing target")
+    with pytest.raises(ValueError, match="內容不同"):
+        workstation.configure(root, str(target), 8, 1024)
+    assert (root / "cache" / name).read_bytes() == b"market data"
+    assert (target / name).read_bytes() == b"existing target"
+    assert not (root / resources.WORKSTATION_NAME).exists()
+
+
+@pytest.mark.parametrize("existing", ["personal-data", "bad-digest", "subdirectory"])
+def test_external_cache_acl_rejects_unrelated_existing_items(root, existing, monkeypatch):
+    target = root.parent / "external cache"
+    target.mkdir()
+    expected_digest = hashlib.sha256(b"content").hexdigest()
+    if existing == "subdirectory":
+        (target / "unrelated").mkdir()
+    else:
+        name = "personal.txt" if existing == "personal-data" else f"{expected_digest}.parquet"
+        (target / name).write_bytes(b"other content")
+    monkeypatch.setattr(workstation.cache, "os", SimpleNamespace(name="nt", path=os.path))
+    monkeypatch.setattr(workstation.cache, "_cache_acl", lambda *_a, **_kw: pytest.fail("unexpected ACL change"))
+    with pytest.raises(ValueError, match="專用的空資料夾"):
+        with workstation.cache.prepare_external_cache(root, root / "cache", target):
+            pytest.fail("accepted unrelated files in cache destination")
+
+
+def test_external_cache_acl_restores_previous_access_on_migration_failure(root, monkeypatch):
+    target = root.parent / "external cache"
+    old_name = _put_fixture(target)
+    new_name = _put_fixture(root / "cache", b"new market data")
+    calls = []
+    monkeypatch.setattr(workstation.cache, "os", SimpleNamespace(name="nt", path=os.path, fsync=os.fsync))
+
+    def acl(script, worker_root, directory, **fields):
+        assert worker_root == root
+        assert directory == target
+        calls.append(fields)
+        return "D:PAI(A;OICI;FA;;;SY)"
+
+    monkeypatch.setattr(workstation.cache, "_cache_acl", acl)
+    with pytest.raises(OSError, match="configuration write failed"):
+        with workstation.cache.prepare_external_cache(root, root / "cache", target):
+            assert (target / new_name).read_bytes() == b"new market data"
+            raise OSError("configuration write failed")
+    assert calls == [{}, {"FX_CACHE_DACL": "D:PAI(A;OICI;FA;;;SY)"}]
+    assert {file.name for file in target.iterdir()} == {old_name}
+
+
+def test_denied_external_cache_acl_does_not_move_live_cache(root, monkeypatch):
+    name = _put_fixture(root / "cache")
+    target = root.parent / "external cache"
+
+    def denied(*_):
+        raise OSError("worker account access denied")
+
+    monkeypatch.setattr(workstation.cache, "prepare_external_cache", denied)
+    with pytest.raises(OSError, match="worker account access denied"):
+        workstation.configure(root, str(target), 8, 1024)
+    assert (root / "cache" / name).read_bytes() == b"market data"
+    assert not (root / resources.WORKSTATION_NAME).exists()
+    assert not (root / workstation.MIGRATION_FILE).exists()
+
+
+def test_publication_requires_lease_and_matching_content(root):
+    target = root.parent / "unified cache"
+    workstation.configure(root, str(target), 5, 1024)
+    task = root / "jobs" / "screen-abc"
+    filename = _put_fixture(task)
+    digest = Path(filename).stem
+    with pytest.raises(RuntimeError, match="缺少有效"):
+        workstation.cache_put(root, task.name, digest)
+    workstation.begin_use(root, task.name, "screen")
+    (task / filename).write_bytes(b"corrupted upload")
+    with pytest.raises(ValueError, match="校驗碼不符"):
+        workstation.cache_put(root, task.name, digest)
+    assert list(target.iterdir()) == []
+
+    (task / filename).write_bytes(b"market data")
+    workstation.cache_put(root, task.name, digest)
+    assert list(target.iterdir()) == [target / filename]
+    assert (target / filename).read_bytes() == b"market data"
+
+
+def test_pause_does_not_interrupt_admitted_work_and_lease_blocks_configuration(root):
+    workstation.begin_use(root, "screen-abc", "screen")
+    paused = workstation.set_accepting(root, False)
+    assert paused["accepting"] is False
+    assert paused["active_tasks"][0]["id"] == "screen-abc"
+    assert workstation.heartbeat(root)["accepting"] is False
+    workstation.begin_use(root, "screen-abc", "screen")
+    assert len(workstation.status(root)["active_tasks"]) == 1
+    with pytest.raises(RuntimeError, match="仍有研究任務"):
+        workstation.configure(root, str(root.parent / "new"), 8, 1024)
+    workstation.end_use(root, "screen-abc")
+    workstation.end_use(root, "screen-abc")
+    assert workstation.status(root)["active_tasks"] == []
+    assert workstation.status(root)["accepting"] is False
+
+
+def test_task_lease_waits_for_in_progress_publication(root):
+    task = root / "jobs" / "screen-abc"
+    filename = _put_fixture(task)
+    workstation.begin_use(root, task.name, "screen")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = threading.Event()
+
+        def finish():
+            waiting.set()
+            return workstation.end_use(root, task.name)
+
+        with workstation._locked(root):
+            released = pool.submit(finish)
+            assert waiting.wait(1)
+            time.sleep(0.1)
+            assert not released.done()
+            workstation.cache.publish(task / filename, root / "cache", Path(filename).stem)
+        assert released.result(timeout=3) == {"id": task.name}
+    assert workstation.status(root)["active_tasks"] == []
+
+
+def test_configured_limits_apply_to_new_workers(root, monkeypatch):
+    monkeypatch.setattr(resources, "sys", type("Sys", (), {"platform": "win32"})())
+    monkeypatch.setattr(resources, "runtime_root", lambda: root)
+    monkeypatch.setattr(resources, "_job", None)
+    monkeypatch.setattr(resources, "_policy_enabled", None)
+    monkeypatch.setattr(resources, "_check_capacity", lambda: None)
+    monkeypatch.setattr(resources, "_create_job", lambda cpu, memory: (cpu, memory))
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+                 "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS"):
+        monkeypatch.setenv(name, "2")
+    assert resources.configure_worker() is False
+    workstation.configure(root, str(root / "cache"), 7, 1536, limits_enabled=True)
+    assert resources.configure_worker() is False
+    monkeypatch.setattr(resources, "_policy_enabled", None)
+    assert resources.configure_worker() is True
+    assert resources._job == (7, 1536)
+    workstation.configure(root, str(root / "cache"), 7, 1536, limits_enabled=False)
+    assert resources.configure_worker() is True
+    monkeypatch.setattr(resources, "_policy_enabled", None)
+    monkeypatch.setattr(resources, "_job", None)
+    assert resources.configure_worker() is False
+
+
+def test_process_marker_distinguishes_live_worker(root, monkeypatch):
+    job = root / "jobs" / "legacy-abc"
+    job.mkdir(parents=True)
+    marker = {"pid": os.getpid(), "executable": str(root / "runtime" / "python.exe"),
+              "manifest": str(job / "manifest.json"), "creation_filetime": "123456"}
+    (job / "worker.pid.json").write_text(json.dumps(marker), encoding="utf-8")
+    monkeypatch.setattr(workstation, "_matches_process", lambda pid, created: (pid, created) == (os.getpid(), "123456"))
+    assert workstation.status(root)["active_tasks"] == [
+        {"id": job.name, "kind": "research", "state": "running", "pid": os.getpid()}
+    ]
+    monkeypatch.setattr(workstation, "_matches_process", lambda *_: False)
+    assert workstation.status(root)["active_tasks"] == []
+
+
+def test_cmd_reports_one_json_record(root):
+    command = [sys.executable, "-m", "fx.workstation", "--root", str(root)]
+    for args, success in [("status", True), ("heartbeat", True), ("set-accepting false", True),
+                          ("set-accepting maybe", False)]:
+        result = subprocess.run(command + args.split(), capture_output=True, text=True, encoding="utf-8", timeout=15)
+        assert json.loads(result.stdout)["ok"] is success
+        assert (result.returncode == 0) is success
+    status = workstation.status(root)
+    assert status["connected"] is True
+    assert status["accepting"] is False
