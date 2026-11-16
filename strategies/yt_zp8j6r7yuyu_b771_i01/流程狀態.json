@@ -1,0 +1,31 @@
+{
+ "code": "yt_zp8j6r7yuyu_b771_i01",
+ "title": "日线趋势与MACD偏见叠加4小时图多次测试支阻转换区与50 EMA共振、1小时图微观趋势突破回踩（Break & Ret",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zp8j6r7yuyu_b771_i01.md",
+ "created": "2026-11-16T09:50:10+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Zp8J6r7yuyU:I01",
+  "path": "收件/視頻md/待上传/Zp8J6r7yuyU_v2.8.md.docx",
+  "fingerprint": "a6b558d706dc3d85455607b08b0ee206fc169d03fdff67e99d3e339d8588a800",
+  "plan": "p20261116-063416-037343",
+  "title": "日线趋势与MACD偏见叠加4小时图多次测试支阻转换区与50 EMA共振、1小时图微观趋势突破回踩（Break & Retest）及4小时摆动低点分步移动止损策略"
+ },
+ "updated": "2026-11-16T09:50:10+00:00"
+}
