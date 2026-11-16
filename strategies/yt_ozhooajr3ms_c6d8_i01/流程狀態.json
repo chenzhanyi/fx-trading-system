@@ -1,0 +1,31 @@
+{
+ "code": "yt_ozhooajr3ms_c6d8_i01",
+ "title": "RSI动量反转与周极值挂单突破策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ozhooajr3ms_c6d8_i01.md",
+ "created": "2026-11-16T08:12:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "oZHOOAjR3ms:I01",
+  "path": "收件/視頻md/oZHOOAjR3ms_v2.7.md.docx",
+  "fingerprint": "e5d5b1d823c40848887394416ca03b877a46b2b7a2d6f695b24620468ad29a54",
+  "plan": "p20261116-063416-037343",
+  "title": "RSI动量反转与周极值挂单突破策略"
+ },
+ "updated": "2026-11-16T08:12:48+00:00"
+}
