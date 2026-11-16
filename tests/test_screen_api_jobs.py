@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
+import tempfile
 import threading
 import time
 
@@ -848,3 +850,169 @@ def test_jobs_file_keeps_active_jobs_and_newest_200_finished(tmp_path):
         assert manager.get("sample")["id"] == f"{229:012x}"
     finally:
         manager.shutdown()
+
+
+def test_screen_failure_keeps_full_remote_traceback_in_diagnostic(screen_site, monkeypatch):
+    from fx.web import screen_jobs
+
+    server, _, _ = screen_site
+    lines = ['Traceback (most recent call last):', '  File "worker.py", line 12, in run']
+    lines.extend(f"diagnostic line {index:03d} payload={'x' * 100}" for index in range(45))
+    lines.append("RuntimeError: remote failure token=supersecret")
+    full_output = "\n".join(lines) + "\n"
+
+    class FakeProcess:
+        pid = 4321
+        stdout = io.StringIO(full_output)
+
+        @staticmethod
+        def wait():
+            return 1
+
+    monkeypatch.setattr(screen_jobs.subprocess, "Popen", lambda *args, **kwargs: FakeProcess())
+    captured = []
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        result = screen_jobs._run_screen(argv, env, cwd, on_start=on_start, on_progress=on_progress)
+        captured.append(result[1])
+        return result
+
+    server.screen_jobs.runner = runner
+    submitted = server.screen_jobs.submit("sample", 1, "local")
+    assert _wait(lambda: server.screen_jobs.get("sample")["state"] == "error")
+    detail = server.screen_jobs.get("sample")
+    listed = server.screen_jobs.listing()["jobs"]
+    failed = next(job for job in listed if job["id"] == submitted["id"])
+    assert "Traceback" not in detail["message"] and "supersecret" not in detail["message"]
+    assert detail["diagnostic"] and detail["diagnostic"] == failed["diagnostic"]
+    diagnostic = config.ROOT / detail["diagnostic"]
+    saved = diagnostic.read_text(encoding="utf-8")
+    assert saved.startswith(lines[0] + "\n" + lines[1])
+    assert lines[-2] in saved and "RuntimeError: remote failure" in saved
+    assert "token=<redacted>" in saved and "supersecret" not in saved
+    assert len(saved.splitlines()) > 30 and len(saved) > 3000
+    assert captured[0].spool.closed
+
+
+def test_screen_ordinary_exception_is_readable_and_historical_stack_is_migrated(tmp_path):
+    from fx.web.screen_jobs import ScreenJobManager
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    state.mkdir()
+    stack = 'Traceback (most recent call last):\n  File "old.py", line 1\nValueError: old failure\n'
+    old = {"code": "sample", "name": "sample", "version": 1, "progress": "發生錯誤",
+           "progress_detail": None, "worker_requested": "local", "worker": "local", "worker_label": "本機",
+           "started": None, "sheet_sha256": "a" * 64, "code_sha256": "b" * 64, "id": "a" * 12,
+           "state": "error", "message": stack, "created": "2026-11-16T00:00:00+00:00",
+           "updated": "2026-11-16T00:00:00+00:00", "finished": "2026-11-16T00:00:00+00:00"}
+    (state / "jobs.json").write_text(json.dumps({"schema": 1, "jobs": [old]}))
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state,
+                               cwd=tmp_path,
+                               runner=lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("ordinary failure")))
+    try:
+        migrated = manager.get("sample")
+        assert "Traceback" not in migrated["message"] and migrated["diagnostic"]
+        assert (tmp_path / migrated["diagnostic"]).read_text(encoding="utf-8") == stack
+        submitted = manager.submit("sample", 1, "local")
+        assert _wait(lambda: manager.get("sample")["state"] == "error")
+        failed = manager.get("sample")
+        assert "ValueError: ordinary failure" in (tmp_path / failed["diagnostic"]).read_text(encoding="utf-8")
+        assert "Traceback" not in failed["message"] and "ordinary failure" in failed["message"]
+    finally:
+        manager.shutdown()
+
+
+def test_screen_diagnostic_write_failure_does_not_hide_readable_error(tmp_path, monkeypatch):
+    from fx.web.screen_jobs import ScreenJobManager
+
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=tmp_path / "_screen", cwd=tmp_path,
+                               runner=lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("known failure")))
+    monkeypatch.setattr(manager, "_save_diagnostic", lambda *args: (_ for _ in ()).throw(OSError("disk full")))
+    try:
+        manager.submit("sample", 1, "local")
+        assert _wait(lambda: manager.get("sample")["state"] == "error")
+        failed = manager.get("sample")
+        assert "known failure" in failed["message"] and failed.get("diagnostic") is None
+        assert "Traceback" not in failed["message"]
+    finally:
+        manager.shutdown()
+
+
+def test_historical_stack_survives_failed_migration_and_retries(tmp_path, monkeypatch):
+    from fx.web.screen_jobs import ScreenJobManager
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    state.mkdir()
+    original = 'Traceback (most recent call last):\n  File "historic.py", line 4\nValueError: preserve me\n'
+    entry = {"code": "sample", "name": "sample", "version": 1, "progress": "發生錯誤",
+             "progress_detail": None, "worker_requested": "local", "worker": "local", "worker_label": "本機",
+             "started": None, "sheet_sha256": "a" * 64, "code_sha256": "b" * 64, "id": "b" * 12,
+             "state": "error", "message": original, "created": "2026-11-16T00:00:00+00:00",
+             "updated": "2026-11-16T00:00:00+00:00", "finished": "2026-11-16T00:00:00+00:00"}
+    jobs_file = state / "jobs.json"
+    jobs_file.write_text(json.dumps({"schema": 1, "jobs": [entry]}))
+    monkeypatch.setattr(ScreenJobManager, "_save_diagnostic", lambda *args: (_ for _ in ()).throw(OSError("disk full")))
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, cwd=tmp_path,
+                               runner=lambda *args, **kwargs: pytest.fail("historical job must not run"))
+    try:
+        public = manager.get("sample")
+        assert "Traceback" not in public["message"] and public.get("diagnostic") is None
+        assert json.loads(jobs_file.read_text())["jobs"][0]["message"] == original
+    finally:
+        manager.shutdown()
+
+    monkeypatch.undo()
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, cwd=tmp_path,
+                               runner=lambda *args, **kwargs: pytest.fail("historical job must not run"))
+    try:
+        public = manager.get("sample")
+        assert public["diagnostic"]
+        assert (tmp_path / public["diagnostic"]).read_text(encoding="utf-8") == original
+        assert "Traceback" not in json.loads(jobs_file.read_text())["jobs"][0]["message"]
+    finally:
+        manager.shutdown()
+
+
+def test_screen_spool_closes_after_success_and_remote_requeue(tmp_path, monkeypatch):
+    from fx.web import screen_jobs
+    from fx.web.screen_jobs import ScreenJobManager
+
+    make_strategy(tmp_path / "strategies", "sample")
+    fz = {"version": 1, "sheet_sha256": "a" * 64, "code_sha256": "b" * 64}
+    monkeypatch.setattr(screen_jobs, "strategy_snapshot", lambda *args, **kwargs: ("sample", fz, {}, []))
+    states = iter(("stale", "current"))
+    monkeypatch.setattr(screen_jobs, "_record_state", lambda *args: next(states))
+    manager = ScreenJobManager(tmp_path / "strategies", tmp_path / "data", cwd=tmp_path,
+                               runner=lambda *args, **kwargs: pytest.fail("direct _execute runner expected"))
+    try:
+        def job(worker):
+            return {"id": "c" * 12, "code": "sample", "version": 1,
+                    "sheet_sha256": "a" * 64, "code_sha256": "b" * 64, "worker": worker,
+                    "state": "running", "admission_requeues": 0}
+
+        success_output = screen_jobs._ScreenOutput("ok", tempfile.SpooledTemporaryFile(mode="w+t"))
+        success_output.spool.write("ok\n")
+        manager.runner = lambda *args, **kwargs: (0, success_output)
+        manager._execute(job("local"))
+        assert success_output.spool.closed
+
+        retry_output = screen_jobs._ScreenOutput("worker busy", tempfile.SpooledTemporaryFile(mode="w+t"))
+        retry_output.spool.write("worker busy\n")
+        monkeypatch.setattr(screen_jobs, "_record_state", lambda *args: "stale")
+        manager._runinfo["c" * 12] = {"admission": "busy"}
+        manager.runner = lambda *args, **kwargs: (1, retry_output)
+        assert manager._execute(job("office")) == "busy"
+        assert retry_output.spool.closed
+    finally:
+        manager.shutdown()
+
+
+def test_screen_failure_summary_redacts_sensitive_fields():
+    from fx.web.screen_jobs import _failure_message
+
+    assert "supersecret" not in _failure_message("RuntimeError: token=supersecret")
+    assert "open-sesame" not in _failure_message("Traceback (most recent call last):\nValueError: password=open-sesame")

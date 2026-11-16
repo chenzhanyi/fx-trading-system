@@ -392,7 +392,10 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         L += ["## 獨立核對用 OHLC 附件", "",
               f"原始連續 M1 bid/ask OHLC 與規則單所需週期的已收盤 OHLC：`{npz_path.name}`；資料說明、取整契約及 SHA-256：`{manifest_path.name}`。",
-              f"附件從暖機起點 {_fmt_t(rs.warm)} 起，僅含調參區間，截止 {_fmt_t(cutoff)}（不含）；共 {manifest['rows_by_timeframe'].get('M1', 0)} 根 M1。",
+              f"暖機請求下界 {_fmt_t(rs.warm)}；實際首根 M1、各週期首末根與行數見 manifest 的 `timeframe_bounds`。",
+              f"M1 僅含開盤早於截止 {_fmt_t(cutoff)}（不含）的來源列；附件保留來源缺口，不保證首根恰落在暖機下界。",
+              "高週期首根可能是跨越暖機下界的部分 bar；manifest 標示實際邊界，不表示已濾除更早來源列。bar 只有在名義收盤時間不晚於判定時間時才可作歷史；判定 bar 還須開盤時間不早於調參起點。",
+              "附件時間均為 UTC。平台 M5/M15/H1 以 UTC 分桶，H4/D1 使用紐約 17:00 交易日界（DST 自動換算）；策略自定義日界依規則單，不能假設與平台分桶日界相同。",
               f"附件最後一根 M1 開盤於 {_fmt_t(manifest.get('last_m1_open_time'))}（manifest 的 `last_m1_open_time`）；"
               "最後一筆抽樣成交是「數據結束強平」時，截止時刻可比最後一根 M1 的收盤晚至多 1 分鐘（見 manifest 的 `cutoff_contract`）。",
               "高週期 OHLC 由同一段 M1 按平台時間分桶規則合成，不包含策略指標或交易結果；超過 128 MiB 時抽查會拒絕輸出，不會截斷資料。", ""]

@@ -7,6 +7,7 @@ import math
 import os
 import re
 import signal
+import traceback
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,59 @@ MAX_ACTIVE = 200
 RECENT = 100
 KEEP_FINISHED = 200
 PROGRESS_SAVE_INTERVAL = 1.0
+
+
+def _looks_like_traceback(value):
+    return isinstance(value, str) and ("Traceback (most recent call last):" in value or "\n  File \"" in value)
+
+
+def _failure_message(detail, readable=None):
+    raw = "" if hasattr(detail, "read") else str(detail or "")
+    text = " ".join((raw + " " + str(readable or "")).split())
+    from .optimize_remote import _diagnostic_text
+    text = _diagnostic_text(text, max(1, len(text.encode("utf-8", errors="replace")) + 1))
+    def summary(value):
+        value = " ".join(str(value or "").split())
+        return _diagnostic_text(value, max(1, len(value.encode("utf-8", errors="replace")) + 1))[:280]
+    low = text.lower()
+    if "timeout" in low or "timed out" in low or "逾時" in text or "超時" in text:
+        return "篩選執行逾時，請確認工作站狀態後重試"
+    if "memoryerror" in low or "out of memory" in low or "記憶體不足" in text:
+        return "篩選執行時記憶體不足，請確認工作站資源後重試"
+    if readable and not _looks_like_traceback(readable):
+        line = " ".join(str(readable).split())
+        if line and len(line) < 300:
+            return summary(line)
+    if _looks_like_traceback(raw) or _looks_like_traceback(str(readable or "")):
+        trace = raw if _looks_like_traceback(raw) else str(readable)
+        last = next((line.strip() for line in reversed(trace.splitlines())
+                     if line.strip() and not re.match(r"\s*(File |at |\^+|raise )", line)), "")
+        if last and len(last) < 180:
+            return summary(f"篩選失敗：{last}")
+        return "篩選失敗，請查看診斷檔"
+    return summary(text) if text and len(text) < 300 else "篩選失敗，請查看診斷檔"
+
+
+class _ScreenOutput(str):
+    """Bounded in-memory tail backed by a spooled full output stream."""
+    def __new__(cls, tail, spool):
+        value = super().__new__(cls, tail)
+        value.spool = spool
+        return value
+
+    def diagnostic_text(self):
+        self.spool.flush()
+        self.spool.seek(0)
+        return self.spool
+
+    def close(self):
+        self.spool.close()
+
+
+class _ScreenFailure(RuntimeError):
+    def __init__(self, output):
+        super().__init__(str(output))
+        self.detail = output.diagnostic_text() if isinstance(output, _ScreenOutput) else str(output)
 FINGERPRINT = ("sheet_sha256", "code_sha256")
 PROGRESS_PREFIX = "@screen-progress "
 # Emitted by fx.screen.remote in the CLI child; kept as literals so the queue does not import pandas.
@@ -141,6 +195,7 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
     on_start(proc)
+    spool = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+t", encoding="utf-8")
     tail = []
     assert proc.stdout is not None
     with proc.stdout:
@@ -148,10 +203,12 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
             line = line.rstrip()
             if line:
                 if not line.startswith(STRUCTURED_PREFIX):
-                    tail.append(line)
+                    spool.write(line + "\n")
+                    tail.append(line[-1000:])
                     del tail[:-30]
                 on_progress(line[-1000:])
-    return proc.wait(), "\n".join(tail)
+    spool.flush()
+    return proc.wait(), _ScreenOutput("\n".join(tail)[-12000:], spool)
 
 
 class ScreenJobManager:
@@ -204,6 +261,7 @@ class ScreenJobManager:
                 if payload.get("schema") != 1 or not isinstance(payload.get("jobs"), list):
                     raise ValueError("篩選佇列檔案格式錯誤")
                 interrupted = False
+                migrated = False
                 for job in payload["jobs"]:
                     if (not CODE_RE.fullmatch(job["code"]) or not re.fullmatch(r"[0-9a-f]{12}", job["id"])
                             or job["state"] not in STATES or job["id"] in self._jobs
@@ -212,13 +270,21 @@ class ScreenJobManager:
                     job.setdefault("timings", {})
                     job.setdefault("timings_by_gate", [])
                     job.setdefault("admission_requeues", 0)
+                    if job["state"] == "error" and _looks_like_traceback(job.get("message", "")):
+                        if not job.get("diagnostic"):
+                            try:
+                                job["diagnostic"] = self._save_diagnostic(job, job["message"])
+                                job["message"] = _failure_message(job["message"])
+                                migrated = True
+                            except OSError:
+                                pass
                     if job["state"] == "running":
                         self._interrupt(job)
                         interrupted = True
                     elif job["state"] == "queued":
                         self._clock_start(job, "queue")
                     self._remember(job)
-                if interrupted or self._prune():
+                if interrupted or migrated or self._prune():
                     self._save()
         except BaseException:
             stream.close()
@@ -295,8 +361,44 @@ class ScreenJobManager:
 
     @staticmethod
     def _view(job):
-        return {k: copy.deepcopy(v) if isinstance(v, (dict, list)) else v
-                for k, v in job.items() if k not in FINGERPRINT}
+        value = {k: copy.deepcopy(v) if isinstance(v, (dict, list)) else v
+                 for k, v in job.items() if k not in FINGERPRINT}
+        if job.get("state") == "error" and _looks_like_traceback(job.get("message", "")):
+            value["message"] = _failure_message(job["message"])
+            if not job.get("diagnostic"):
+                value["message"] = "篩選失敗，診斷檔無法寫入"
+        return value
+
+    def _save_diagnostic(self, job, detail):
+        directory = self.cwd / ".cache" / "screen-diagnostics"
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+        path = directory / f"{job['id']}.txt"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            from .optimize_remote import _diagnostic_text
+            source = detail.diagnostic_text() if isinstance(detail, _ScreenOutput) else detail
+            if hasattr(source, "read"):
+                last = ""
+                for line in source:
+                    safe = _diagnostic_text(line, max(1, len(line.encode("utf-8", errors="replace")) + 1))
+                    stream.write(safe)
+                    last = safe
+                if last and not last.endswith("\n"):
+                    stream.write("\n")
+            else:
+                source = str(source)
+                safe = _diagnostic_text(source, max(1, len(source.encode("utf-8", errors="replace")) + 1))
+                stream.write(safe)
+            if not hasattr(source, "read") and not safe.endswith("\n"):
+                stream.write("\n")
+        try:
+            return path.relative_to(self.cwd).as_posix()
+        except ValueError:
+            return str(path)
 
     def _clock_start(self, job, phase):
         self._clock[job["id"]] = (phase, time.monotonic())
@@ -753,6 +855,7 @@ class ScreenJobManager:
         from ..screen.core import validation_log_path, validation_pending_path
 
         code, jid = job["code"], job["id"]
+        output = None
         try:
             validation_log = validation_log_path()
             _, fz, record, reasons = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
@@ -777,12 +880,14 @@ class ScreenJobManager:
                         refused = (self._runinfo.get(jid) or {}).get("admission")
                     if refused and job["worker"] != "local":
                         raise _Requeue(refused)
-                    raise RuntimeError((output or f"篩選失敗（返回碼 {rc}）")[-3000:])
+                    raise _ScreenFailure(output or f"篩選失敗（返回碼 {rc}）")
                 _, fz, record, _ = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
                 if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
                         or _record_state(record, fz) != "current"):
                     raise RuntimeError("篩選命令已結束，但沒有產生請求版本的篩選記錄")
         except _Requeue as refused:
+            if isinstance(output, _ScreenOutput):
+                output.close()
             try:
                 marked = validation_pending_path(validation_log, code, job["sheet_sha256"],
                                                  job["code_sha256"]).is_file()
@@ -798,14 +903,28 @@ class ScreenJobManager:
             else:
                 return refused.reason
         except Exception as exc:
-            result = ("error", str(exc) or type(exc).__name__, "發生錯誤")
+            detail = exc.detail if isinstance(exc, _ScreenFailure) else traceback.format_exc()
+            result = self._error_result(job, detail, str(exc) or type(exc).__name__)
         else:
             result = ("done", "策略篩選已完成", "完成")
+        if isinstance(output, _ScreenOutput):
+            output.close()
         with self._condition:
             if job["state"] == "running":
                 self._finish(job, *result)
                 self._save()
         return None
+
+    def _error_result(self, job, detail, readable=None):
+        try:
+            diagnostic = self._save_diagnostic(job, detail)
+        except OSError:
+            diagnostic = None
+        message = _failure_message(detail, readable)
+        if not diagnostic and message == "篩選失敗，請查看診斷檔":
+            message = "篩選失敗，診斷檔無法寫入"
+        job["diagnostic"] = diagnostic
+        return "error", message, "發生錯誤"
 
     def _progress(self, jid, value):
         value = str(value)

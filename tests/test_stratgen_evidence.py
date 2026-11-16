@@ -46,6 +46,82 @@ def test_evidence_writes_raw_and_resampled_ohlc_with_cutoff(tmp_path):
     assert manifest["size_bytes"] == npz.stat().st_size
 
 
+def test_manifest_distinguishes_requested_warmup_from_actual_source_start_and_partial_d1(tmp_path):
+    frame = _m1(30)
+    frame["time"] = pd.date_range("2020-01-02T00:07Z", periods=30, freq="min")
+    npz, manifest_path = write_ohlc_evidence(
+        frame, tmp_path / "bounds.npz", symbol="EURUSD", tuning_start="2020-01-02T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2020-01-02T00:00Z",
+        cutoff_exclusive="2020-01-03T00:00Z", timeframes=("D1",),
+    )
+    manifest = json.loads(manifest_path.read_text())
+    bounds = manifest["timeframe_bounds"]
+    assert manifest["warmup_start"] == "2020-01-02T00:00:00+00:00"
+    assert bounds["M1"]["first_open_time"] == "2020-01-02T00:07:00+00:00"
+    assert bounds["M1"]["first_bar_crosses_warmup"] is False
+    assert bounds["D1"]["first_open_time"] == "2020-01-01T22:00:00+00:00"
+    assert bounds["D1"]["first_close_time"] == "2020-01-02T22:00:00+00:00"
+    assert bounds["D1"]["first_bar_crosses_warmup"] is True
+    assert pd.Timestamp(bounds["D1"]["first_open_time"]) < pd.Timestamp(manifest["tuning_start"])
+    assert pd.Timestamp(bounds["D1"]["first_close_time"]) > pd.Timestamp(manifest["tuning_start"])
+    assert bounds["D1"]["rows"] == manifest["rows_by_timeframe"]["D1"]
+    assert "not a claim" in manifest["warmup_contract"]
+    assert "open_time >= tuning_start" in manifest["time_contract"]["decision_window"]
+    assert "history only" in manifest["time_contract"]["decision_window"]
+    with np.load(npz, allow_pickle=False) as archive:
+        assert archive["time"][0] == pd.Timestamp("2020-01-02T00:07Z").value
+        assert archive["D1_open_time"][0] < pd.Timestamp(manifest["warmup_start"]).value
+        assert archive["D1_close_time"][0] > pd.Timestamp(manifest["warmup_start"]).value
+
+
+def test_manifest_time_contract_states_platform_dst_boundary_and_not_strategy_clock(tmp_path):
+    frame = _m1(2)
+    frame["time"] = pd.to_datetime(["2020-03-08T20:59Z", "2020-03-08T21:00Z"], utc=True)
+    npz, manifest_path = write_ohlc_evidence(
+        frame, tmp_path / "dst.npz", symbol="EURUSD", tuning_start="2020-03-08T20:00Z",
+        tuning_end="2020-04-01T00:00Z", warmup_start="2020-03-08T20:00Z",
+        cutoff_exclusive="2020-03-10T00:00Z", timeframes=("D1",),
+    )
+    manifest = json.loads(manifest_path.read_text())
+    with np.load(npz, allow_pickle=False) as archive:
+        assert archive["D1_open_time"].tolist() == [
+            pd.Timestamp("2020-03-07T22:00Z").value,
+            pd.Timestamp("2020-03-08T21:00Z").value,
+        ]
+        assert archive["D1_close_time"].tolist() == [
+            pd.Timestamp("2020-03-08T21:00Z").value,
+            pd.Timestamp("2020-03-09T21:00Z").value,
+        ]
+    contract = manifest["time_contract"]
+    assert "America/New_York" in contract["higher_timeframes"]
+    assert "strategy-specific" in contract["strategy_clock"]
+    assert contract["decision_availability"] == "A timeframe bar may be used only when its close_time <= decision_time."
+
+
+def test_manifest_empty_timeframe_bounds_are_explicit(tmp_path):
+    frame = _m1(2)
+    npz, manifest_path = write_ohlc_evidence(
+        frame, tmp_path / "empty.npz", symbol="EURUSD", tuning_start="2020-01-01T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2019-12-01T00:00Z",
+        cutoff_exclusive="2019-12-31T00:00Z", timeframes=("D1",),
+    )
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["rows_by_timeframe"] == {"M1": 0, "D1": 0}
+    for tf in ("M1", "D1"):
+        assert manifest["timeframe_bounds"][tf] == {
+            "rows": 0,
+            "first_open_time": None,
+            "first_close_time": None,
+            "last_open_time": None,
+            "last_close_time": None,
+            "first_bar_crosses_warmup": False,
+        }
+    assert manifest["last_m1_open_time"] is None
+    assert manifest["cutoff_contract"]["cutoff_minus_last_m1_close_seconds"] is None
+    with np.load(npz, allow_pickle=False) as archive:
+        assert archive["time"].size == archive["D1_open_time"].size == 0
+
+
 @pytest.mark.parametrize(("reason", "cutoff", "gap"), [
     ("stop", "2020-01-01T00:30Z", 0.0),             # 普通出場：截止 = 出場那根的收盤 = 最後一根收盤
     ("end_of_data", "2020-01-01T00:31Z", 60.0),     # 數據結束強平：出場時刻已是最後一根收盤，截止再晚一分鐘

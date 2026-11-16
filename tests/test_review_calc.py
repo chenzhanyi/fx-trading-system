@@ -36,6 +36,11 @@ def test_codex_review_prompts_follow_platform_calculation_contract():
     assert "每筆不超過 8 KiB" in prepare and "512 KiB 上限" in prepare
     assert "不可輸出完整 OHLC/指標陣列" in prepare
     assert "不可省略任何成交、適用規則" in prepare
+    assert "partial edge bar" in prepare
+    assert "open_time >= tuning_start" in prepare
+    assert "`warmup_start` 是請求下界" in prepare
+    assert "America/New_York" in prepare
+    assert "首差兩側候選時間/週期/bar index" in prepare
     conclusion = review_calc.evidence_task("alpha", "sample.md", "report.md", "", "", 0)
     assert "同一 bar 內多事件依引擎明定慣例處理" in conclusion
     assert "不得要求更細 tick 證據" in conclusion

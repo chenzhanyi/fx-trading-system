@@ -423,6 +423,13 @@ def test_codex_review_prompt_does_not_claim_python_execution():
     assert "不得聲稱腳本已執行" in task
     assert "策略自身快照當成獨立核算證據" in task
     assert "運行 `python calc/腳本名.py`" not in task
+    assert "timeframe_bounds" in task
+    assert "不保證等於附件實際首根 M1" in task
+    assert "America/New_York" in task
+    assert "策略自身日界" in task
+    assert "open_time >= tuning_start" in task
+    assert "跨越 tuning_start 的高週期 bar 僅供歷史" in task
+    assert "首差前後必要的可複核證據" in task
 
     argv = cx.build_argv("codex", instructions=instructions, task=task, writable=[], model=None,
                          effort="medium", role="review")

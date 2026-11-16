@@ -159,9 +159,13 @@
         h("progress", { "aria-label": measured ? "目前階段完成數" : "篩選進行中",
           max: measured ? detail.total : null, value: measured ? detail.completed : null }),
         counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
-      job.message && job.state !== "running" ? h("div.small", null, FX.errorText(job.message, job.state === "error" ? "neg" : "muted")) : null,
+      job.message && job.state !== "running" ? jobMessage(job) : null,
       job.state === "queued" && job.id && onCancel ? h("div", null, h("button.btn.ghost", { type: "button",
         "aria-label": `取消 ${job.code} v${job.version} 的排隊`, onclick: (event) => onCancel(job, event.currentTarget) }, "取消")) : null);
+  }
+  function jobMessage(job, attrs = {}) {
+    return h("div.small", attrs, FX.errorText(job.message, job.state === "error" ? "neg" : "muted"),
+      job.diagnostic ? h("div.small.muted", null, "診斷檔：" + job.diagnostic) : null);
   }
   function elapsedText(started) {
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - started));
@@ -842,7 +846,7 @@
       } else if (job.state === "done" && job.record_state === "stale") {
         panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
       } else if (job.state === "error") {
-        panel.appendChild(h("p.neg", { role: "alert" }, FX.errorText(job.message || "上次篩選失敗；修正原因後可重試。")));
+        panel.appendChild(jobMessage({ ...job, message: job.message || "上次篩選失敗；修正原因後可重試。" }, { role: "alert" }));
       } else if (job.state === "interrupted") {
         panel.appendChild(jobIndicator(job, workers));
       } else if (job.state === "cancelled") {

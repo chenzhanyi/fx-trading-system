@@ -184,6 +184,31 @@ def _cutoff_contract(ns: np.ndarray, cutoff: pd.Timestamp, last_exit_reason: str
             "note": CUTOFF_NOTE}, last_open.isoformat(), last_close.isoformat()
 
 
+def _timeframe_bounds(open_ns: np.ndarray, close_ns: np.ndarray, warmup_ns: int) -> dict:
+    """Describe actual attachment bounds without implying rows were clipped to warmup."""
+    if not len(open_ns):
+        return {
+            "rows": 0,
+            "first_open_time": None,
+            "first_close_time": None,
+            "last_open_time": None,
+            "last_close_time": None,
+            "first_bar_crosses_warmup": False,
+        }
+    first_open = pd.Timestamp(int(open_ns[0]), tz="UTC")
+    first_close = pd.Timestamp(int(close_ns[0]), tz="UTC")
+    last_open = pd.Timestamp(int(open_ns[-1]), tz="UTC")
+    last_close = pd.Timestamp(int(close_ns[-1]), tz="UTC")
+    return {
+        "rows": int(len(open_ns)),
+        "first_open_time": first_open.isoformat(),
+        "first_close_time": first_close.isoformat(),
+        "last_open_time": last_open.isoformat(),
+        "last_close_time": last_close.isoformat(),
+        "first_bar_crosses_warmup": bool(int(open_ns[0]) < warmup_ns < int(close_ns[0])),
+    }
+
+
 def write_ohlc_evidence(
     frame: pd.DataFrame,
     path: Path,
@@ -219,6 +244,10 @@ def write_ohlc_evidence(
     arrays["time"] = ns
     row_counts = {"M1": len(ns)}
     columns_by_timeframe = {"M1": ["time", *OHLC_COLUMNS]}
+    warmup_ns = _as_utc(warmup_start).value
+    timeframe_bounds = {
+        "M1": _timeframe_bounds(ns, ns + 60_000_000_000, warmup_ns),
+    }
     for tf in sorted(set(timeframes) - {"M1"}):
         source_columns = ["time", *OHLC_COLUMNS]
         if "volume" in frame:
@@ -235,6 +264,7 @@ def write_ohlc_evidence(
         for name in OHLC_COLUMNS:
             arrays[f"{tf}_{name}"] = bars[name].to_numpy(dtype=np.float64, copy=True)
         row_counts[tf] = len(close_ns)
+        timeframe_bounds[tf] = _timeframe_bounds(open_ns, close_ns, warmup_ns)
         columns_by_timeframe[tf] = [f"{tf}_open_time", f"{tf}_close_time", *(f"{tf}_{name}" for name in OHLC_COLUMNS)]
 
     np.savez_compressed(path, **arrays)
@@ -255,6 +285,7 @@ def write_ohlc_evidence(
         "columns": ["time", *OHLC_COLUMNS],
         "timeframes": sorted(row_counts),
         "rows_by_timeframe": row_counts,
+        "timeframe_bounds": timeframe_bounds,
         "columns_by_timeframe": columns_by_timeframe,
         "higher_timeframe_gap_policy": (
             "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; "
@@ -265,6 +296,33 @@ def write_ohlc_evidence(
         "tuning_start": pd.Timestamp(tuning_start).isoformat(),
         "end_exclusive": pd.Timestamp(tuning_end).isoformat(),
         "warmup_start": pd.Timestamp(warmup_start).isoformat(),
+        "warmup_contract": (
+            "warmup_start is the requested lower bound, not a claim that every timeframe has a row at that instant; "
+            "source M1 rows supplied to this writer are retained through cutoff_exclusive without lower-bound clipping. "
+            "Higher-timeframe bars are resampled directly from available source M1 rows, so a first bar may open before "
+            "warmup_start and close after it; it is a partial edge bar, not evidence that earlier source rows were filtered. "
+            "A bar is available to a decision only when close_time <= decision_time."
+        ),
+        "time_contract": {
+            "encoding": "All attachment timestamps are UTC; M1 time is bar open and its close is open + 60 seconds.",
+            "decision_window": (
+                "A platform decision bar must have open_time >= tuning_start and close_time <= end_exclusive; the decision "
+                "occurs at that bar's close_time. A higher-timeframe bar whose open_time < tuning_start is history only, "
+                "even if it closes after tuning_start; it is not a decision bar. Do not emit decisions or hold positions "
+                "before tuning_start. warmup_start is the requested history lower bound and is separate from actual starts."
+            ),
+            "source_m1": "Every supplied source M1 row with open_time < cutoff_exclusive is included; source gaps are preserved.",
+            "higher_timeframes": (
+                "M5/M15/H1 buckets align to UTC; H4/D1 use America/New_York trading-day boundaries at 17:00 local "
+                "with daylight-saving conversion. These platform resampling boundaries do not define any strategy-specific clock."
+            ),
+            "strategy_clock": (
+                "Not inferred or exported: strategy-specific session/day boundaries must be read from its explicit rules; "
+                "do not assume they equal platform resampling boundaries."
+            ),
+            "decision_availability": "A timeframe bar may be used only when its close_time <= decision_time.",
+            "cutoff_exclusive": "M1 rows have open_time < cutoff_exclusive; higher-timeframe rows have close_time <= cutoff_exclusive.",
+        },
         "cutoff_exclusive": cutoff.isoformat(),
         "last_m1_open_time": last_open,
         "last_m1_close_time": last_close,

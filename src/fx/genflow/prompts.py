@@ -233,10 +233,12 @@ def task_review(code: str, sample_file: str, report_file: str) -> str:
 - 規則單：`strategies/{code}/規則單.md`
 - 抽樣的成交記錄（含前後 K 線）：`strategies/{code}/抽查/{sample_file}`
 - 引擎統一行為（所有策略共用的成交規則）：`引擎統一行為.md`
+- 抽查邊界：manifest 的 `warmup_start` 是請求的暖機下界，不保證等於附件實際首根 M1；按 `timeframe_bounds` 讀取每週期實際首末開盤/收盤與行數。M1 只收開盤時間 `< cutoff_exclusive` 的來源列，來源缺口保留；高週期由可用 M1 直接重採樣，首根可在 warmup_start 前開盤、其後收盤，這不代表來源列已按 warmup_start 過濾。所有時間為 UTC；平台 M5/M15/H1 按 UTC 分桶，H4/D1 用 `America/New_York` 17:00 交易日界及 DST 換算；策略自身日界只依規則單判讀，不能假設等於平台分桶日界。歷史 bar 只在 `close_time <= decision_time` 時可用；引擎決策 bar 還必須 `open_time >= tuning_start` 且 `close_time <= end_exclusive`，決策發生於收盤，因此跨越 tuning_start 的高週期 bar 僅供歷史，不是決策 bar。附件截止及最後一根 M1 例外依 manifest `cutoff_contract`。
 - 需要計算時，可以把 Python 腳本寫在 `calc/` 目錄下，然後運行 `python calc/腳本名.py`（只有標準庫和 numpy；運行環境不能聯網，只讀當前工作目錄提供的材料及標準庫/numpy，只能寫 `calc/`）。
   工作目錄提供規則單、成交抽樣、引擎統一行為；若 sample 工具產出同 stem 的 `.json` manifest 和 `.npz` 原始行情附件，也一併提供。不得讀取工作目錄以外的文件。
 - 產出：抽查報告 `strategies/{code}/抽查/{report_file}`（Markdown）。逐筆寫結論與理由，不符合的寫明哪一條規則、你算出來的數和記錄裡的數；
   算不出來的指出規則單哪一句不夠明確。
+- 若獨立重放的成交序列與記錄首次分歧，輸出首差前後必要的可複核證據：兩側候選時間/週期與 bar index、UTC 開收盤、適用日界（明列時區/offset）、warmup/startup 狀態、入場條件、持倉/掛單及狀態消耗原因；不得只列成交 ordinal/時間或以序列計數差直接歸責平台/策略。不能釐清時如實標「算不出來」，不放寬核對條件。
 
 交付：報告末尾和你最後的回覆末尾都附同一個機器可讀的結論代碼塊，語言標記寫 `{RESULT_FENCE}`，內容是 JSON：
 

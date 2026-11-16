@@ -70,6 +70,7 @@ def test_not_running(site):
 def test_running_with_data(site, monkeypatch):
     now = int(pd.Timestamp("2026-11-13 12:00", tz="UTC").timestamp())
     monkeypatch.setattr("fx.bridge.status.time", type("Clock", (), {"time": staticmethod(lambda: now)}))
+    monkeypatch.setattr("fx.web.console._now", lambda: pd.Timestamp(now, unit="s", tz="UTC").to_pydatetime())
     rec = Receiver(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False), SYMS,
                    site["live"], site["state"], now=lambda: now)
     st, out = rec.handle("/bridge/v1/bars", json.dumps(_pkt(now, [_bar(now - 600 + 60 * i, i) for i in range(9)])).encode())
