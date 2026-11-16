@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib.util
+import importlib.metadata
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import sys
 import zipfile
@@ -46,6 +48,41 @@ def _load_resource_controls():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def runtime_context(resources=None, workspace: Path | None = None) -> dict:
+    """Stable deployed runtime and configured resource identity (no process identifiers)."""
+    resources = resources or _load_resource_controls()
+    if resources is None:
+        raise RuntimeError("worker resource module is unavailable")
+    root = resources.runtime_root()
+    policy = resources.load_policy(root)
+    module_path = Path(resources.__file__).resolve()
+    digest = hashlib.sha256(module_path.read_bytes()).hexdigest()
+    settings = resources.load_settings(root)
+    if workspace is None:
+        first = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+        workspace = first.parent.parent.parent if first and first.is_file() else first.parent.parent if first else root
+    cache_path = workspace / "cache"
+    versions = {}
+    for package in ("numpy", "pandas", "pyarrow", "PyYAML"):
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            versions[package] = None
+    enabled = bool(policy.get("enabled"))
+    cpu_percent = policy.get("cpu_percent", getattr(resources, "DEFAULT_CPU_PERCENT", 5)) if enabled else None
+    memory_mib = policy.get("memory_mib", getattr(resources, "DEFAULT_MEMORY_MIB", 1024)) if enabled else None
+    process_memory_mib = policy.get("process_memory_mib", getattr(resources, "DEFAULT_PROCESS_MEMORY_MIB", 2048))
+    return {"python": platform.python_version(), "implementation": platform.python_implementation(),
+            "platform": platform.platform(), "runtime_sha256": digest,
+            "executable": str(Path(sys.executable).resolve()), "package_versions": versions,
+            "data_path": settings.get("data_dir"), "cache_path": str(cache_path.resolve()),
+            "resource_policy": {"enabled": enabled,
+                "cpu_percent": cpu_percent, "memory_mib": memory_mib,
+                "process_memory_mib": process_memory_mib},
+            "resource_applied": bool(getattr(resources, "_job", None) is not None
+                                      or getattr(resources, "_process_cap_job", None) is not None)}
 
 
 def require_memory() -> None:
@@ -148,7 +185,20 @@ def _with_resources(compute, *args) -> dict:
             if reason is None:
                 raise
             raise AdmissionRefused(reason, str(exc)) from exc
-        return compute(*args)
+        context = None
+        try:
+            workspace_arg = Path(args[0]).resolve() if args else None
+            if workspace_arg is not None and workspace_arg.is_file():
+                workspace_arg = workspace_arg.parent.parent.parent
+            elif workspace_arg is not None and workspace_arg.name != "jobs":
+                workspace_arg = workspace_arg.parent.parent
+            context = runtime_context(resources, workspace_arg)
+        except Exception:
+            pass
+        result = compute(*args)
+        if isinstance(result, dict) and context is not None:
+            result["worker_context"] = context
+        return result
 
 
 def _write_worker_marker(manifest_path: Path) -> None:
@@ -258,10 +308,19 @@ def _execute_screen_compute(root: Path, manifest_path: Path, manifest_sha256: st
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("manifest")
+    parser.add_argument("manifest", nargs="?")
     parser.add_argument("--screen-manifest-sha256")
+    parser.add_argument("--context", action="store_true")
+    parser.add_argument("--workspace-root")
     args = parser.parse_args(argv)
     try:
+        if args.context:
+            print(json.dumps({"ok": True, "context": runtime_context(
+                workspace=Path(args.workspace_root).resolve() if args.workspace_root else None)},
+                separators=(",", ":")))
+            return 0
+        if args.manifest is None:
+            raise ValueError("manifest is required")
         if args.screen_manifest_sha256 is None:
             result = execute(Path(args.manifest))
         else:

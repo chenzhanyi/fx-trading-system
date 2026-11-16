@@ -152,7 +152,10 @@ def test_optimization_uses_effective_client_limits(tmp_path, monkeypatch):
     monkeypatch.setattr(resources, "configure_worker", lambda: applied.append(resources.load_policy()))
     monkeypatch.setattr(resources, "ComputeSlot", nullcontext)
     monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: {"run_id": "custom"})
-    assert optimize_worker.execute(tmp_path / "manifest.json") == {"run_id": "custom"}
+    result = optimize_worker.execute(tmp_path / "manifest.json")
+    assert result["run_id"] == "custom"
+    assert result["worker_context"]["resource_policy"] == {
+        "enabled": True, "cpu_percent": 7, "memory_mib": 1536, "process_memory_mib": 2048}
     assert applied == [{"enabled": True, "cpu_percent": 7, "memory_mib": 1536}]
 
 
@@ -437,7 +440,10 @@ def test_optimization_general_profile_applies_process_cap_after_admission(tmp_pa
     monkeypatch.setattr(resources, "configure_process_cap", lambda: order.append("cap"))
     monkeypatch.setattr(resources, "ComputeSlot", lambda: pytest.fail("slot taken in general profile"))
     monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: order.append("compute") or {"ok": 1})
-    assert optimize_worker.execute(tmp_path / "manifest.json") == {"ok": 1}
+    result = optimize_worker.execute(tmp_path / "manifest.json")
+    assert result["ok"] == 1
+    assert result["worker_context"]["resource_policy"] == {
+        "enabled": False, "cpu_percent": None, "memory_mib": None, "process_memory_mib": 2048}
     assert order == ["cap", "compute"]
 
 

@@ -261,6 +261,143 @@ def test_cancelled_remote_operation_before_launch_does_not_spawn(tmp_path, monke
         optimize_remote._communicate_cancelable(["ssh"], timeout=10, cancel_event=event)
 
 
+def test_remote_deadline_runs_identity_checked_cancel_and_is_classified(tmp_path, monkeypatch):
+    import threading
+    from fx.web import optimize_remote
+
+    event = threading.Event()
+    checks = []
+
+    class Proc:
+        returncode = -9
+        def communicate(self, timeout=None):
+            if timeout is not None:
+                raise subprocess.TimeoutExpired("ssh", timeout)
+            return "", ""
+        def kill(self):
+            checks.append("killed-local-transport")
+
+    moments = iter((0.0, 2.0))
+    monkeypatch.setattr(optimize_remote.subprocess, "Popen", lambda *a, **k: Proc())
+    monkeypatch.setattr(optimize_remote.time, "monotonic", lambda: next(moments))
+
+    def cancel():
+        checks.append("identity-checked-cancel")
+        return False
+
+    with pytest.raises(optimize_remote.RemoteSSHTimeout, match="停止未確認"):
+        optimize_remote._communicate_cancelable(["ssh"], timeout=1, cancel_event=event,
+                                                on_cancel=cancel, label="run")
+    assert checks == ["identity-checked-cancel", "killed-local-transport"]
+
+
+def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(tmp_path, monkeypatch):
+    import hashlib
+    import subprocess
+    import zipfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from fx import remote_timeout
+    from fx.shadow.hosts import Host
+    from fx.web import market_cache, optimize_remote
+    from screen_util import freeze_now, make_strategy
+    from stratgen_util import SYNTH_TUNE
+
+    strategy_root = tmp_path / "strategies"
+    strategy = make_strategy(strategy_root, "opt_probe")
+    freeze_now(strategy)
+    freeze = json.loads((strategy / "凍結.json").read_text())["current"]
+    request = {"strategy": "opt_probe", "symbol": "EURUSD", "tf": "H1",
+               "start": "2024-02-01T00:00:00+00:00", "end": "2024-02-02T00:00:00+00:00",
+               "params": {}, "cost": "fixed", "spread": 1.0, "slippage": 0.0,
+               "sizing": "risk", "size": 1.0, "balance": 10000.0, "warmup_days": 0}
+    app = SimpleNamespace(symbols={"EURUSD": config.symbol("EURUSD")}, segments=SYNTH_TUNE,
+                          data_dir=tmp_path / "data", runs_dir=tmp_path / "runs")
+    app.data_dir.mkdir()
+    host = Host(id="test-worker", host="worker.example", user="fxworker",
+                identity_file=tmp_path / "id", known_hosts_file=tmp_path / "known")
+    object_file = tmp_path / "EURUSD-2024.parquet"
+    object_file.write_bytes(b"synthetic")
+    from fx.web.market_cache import MarketObject
+    market_object = MarketObject("EURUSD", 2024, object_file, object_file.stat().st_size,
+                                 hashlib.sha256(b"synthetic").hexdigest(), "b" * 64)
+    context = {"python": "3.12.1", "implementation": "CPython", "platform": "Windows-11",
+               "runtime_sha256": "a" * 64, "executable": "C:/worker/runtime/python.exe",
+               "package_versions": {"numpy": "2.0", "pandas": "2.2", "pyarrow": "18.0", "PyYAML": "6.0"},
+               "data_path": "D:/fx/data", "cache_path": "D:/fx/cache",
+               "resource_policy": {"enabled": True, "cpu_percent": 5, "memory_mib": 1024,
+                                   "process_memory_mib": 2048}, "resource_applied": True}
+    monkeypatch.setattr(optimize_remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(market_cache, "market_objects", lambda *a, **k: [market_object])
+    monkeypatch.setattr(market_cache, "begin_use", lambda *a, **k: True)
+    monkeypatch.setattr(market_cache, "end_use", lambda *a, **k: None)
+    monkeypatch.setattr(market_cache, "prepare_workspace", lambda *a, **k: None)
+    monkeypatch.setattr(market_cache, "stage_objects", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_worker_context", lambda *a, **k: context)
+    monkeypatch.setattr(optimize_remote, "_record_cancel_uncertain", lambda *a, **k: None)
+    monkeypatch.setattr(optimize_remote, "_clear_cancel_uncertain", lambda *a, **k: None)
+
+    run_id = "20261116-opt_probe-EURUSD-H1_opt-timeout"
+    freeze_record = {"version": freeze["version"], "sheet_sha256": freeze["sheet_sha256"],
+                     "code_sha256": freeze["code_sha256"]}
+    params = {"run_id": run_id, "strategy_key": "opt_probe", "symbol": "EURUSD", "timeframe": "H1",
+              "start": request["start"], "end": request["end"], "tag": "opt-timeout", "segment": None,
+              "strategy_params": {"entry_hour": 8, "stop_pips": 20.0, "hold": 1},
+              "cost_model": "fixed", "spread_pips": 1.0, "slippage_pips": 0.0,
+              "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
+              "strategy_freeze": freeze_record, "load_seconds": 1.0, "run_seconds": 2.0}
+    artifact = tmp_path / "fake-result.zip"
+    with zipfile.ZipFile(artifact, "w") as archive:
+        archive.writestr(f"{run_id}/params.json", json.dumps(params))
+        archive.writestr(f"{run_id}/summary.json", json.dumps({"n_decisions": 100}))
+        archive.writestr(f"{run_id}/trades.json", "[]")
+        archive.writestr(f"{run_id}/rejects.json", "[]")
+    observed_timeouts = []
+
+    def powershell(_host, _script, **options):
+        observed_timeouts.append(options["timeout"])
+        payload = {"ok": True, "run_id": run_id, "worker_context": context}
+        return subprocess.CompletedProcess([], 0, json.dumps(payload), "")
+
+    def download(argv, **_kwargs):
+        import shutil
+        shutil.copyfile(artifact, argv[-1])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", download)
+    monkeypatch.setattr(optimize_remote, "run_multiplexed",
+                        lambda _h, build, once, **kw: once(build(False)))
+    original_estimate = remote_timeout.estimated_decisions
+    seeded = set()
+
+    def seed_baseline(path, identity, workload):
+        if identity and workload and (identity, workload) not in seeded:
+            seeded.add((identity, workload))
+            for i in range(3):
+                d = {"timeout_seconds": 3600, "reason": "seed", "capped": False,
+                     "identity_match": True}
+                remote_timeout.append_row(path, remote_timeout.make_row(
+                    run_id=f"opt-baseline-{i}", identity=identity, workload=workload, decision=d,
+                    status="success", stage="complete", n_decisions=100,
+                    compute_seconds=2000, launch_seconds=30))
+        return original_estimate(path, identity, workload)
+
+    monkeypatch.setattr(remote_timeout, "estimated_decisions", seed_baseline)
+    result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+    assert result == run_id
+    assert observed_timeouts == [4150]
+    records = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+    run = next(row for row in records if row["run_id"] == "opt-timeout")
+    assert run["status"] == "success" and run["identity_match"] is True
+    assert run["n_decisions"] == 100 and run["compute_seconds"] == 3.0
+    assert run["details"]["strategy_key"] == "opt_probe"
+    assert run["details"]["resource_policy"]["cpu_percent"] == 5
+
+
 def test_clear_cancel_diagnostic_is_noop_when_parent_directory_is_missing(tmp_path, monkeypatch):
     from fx.web import optimize_remote
 

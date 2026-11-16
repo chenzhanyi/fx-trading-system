@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from fx.data import config
+from fx import remote_timeout
 from fx.screen import core, remote, runs
 from fx.shadow.hosts import Host
 from fx.stratgen.sheet import file_sha256, sheet_sha256
@@ -65,6 +66,15 @@ def _report(result):
     return {k: v for k, v in result.items() if k != "seconds"}
 
 
+def _timeout_worker_context():
+    return {"python": "3.12.1", "implementation": "CPython", "platform": "Windows-11",
+            "runtime_sha256": "a" * 64, "executable": "C:/worker/runtime/python.exe",
+            "package_versions": {"numpy": "2.0", "pandas": "2.2", "pyarrow": "18.0", "PyYAML": "6.0"},
+            "data_path": "D:/fx/data", "cache_path": "D:/fx/cache",
+            "resource_policy": {"enabled": True, "cpu_percent": 5, "memory_mib": 1024,
+                                "process_memory_mib": 2048}, "resource_applied": False}
+
+
 def assert_real_roundtrip(tmp_path, host_id):
     """Manually invoked over registered pinned SSH on disposable synthetic data."""
     spec = synthetic_spec(tmp_path)
@@ -90,8 +100,28 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
     copied = []
     cleaned = []
     context = {}
+    observed_timeouts = []
+    original_estimate = remote_timeout.estimated_decisions
+    seeded = set()
+
+    def seed_baseline(path, identity, workload):
+        if identity and workload and (identity, workload) not in seeded:
+            seeded.add((identity, workload))
+            for index in range(3):
+                decision = {"timeout_seconds": 3600, "sample_count": 0, "estimated_decisions": None,
+                            "estimated_compute": None, "estimated_launch": None, "reason": "seed",
+                            "capped": False, "identity_match": True}
+                remote_timeout.append_row(path, remote_timeout.make_row(
+                    run_id=f"baseline-{index}", identity=identity, workload=workload, decision=decision,
+                    status="success", stage="verified", n_decisions=100, compute_seconds=8000,
+                    launch_seconds=30))
+        return original_estimate(path, identity, workload)
+
+    monkeypatch.setattr(remote_timeout, "estimated_decisions", seed_baseline)
 
     def ps(_host, command, **options):
+        if "--context" in command:
+            return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "context": _timeout_worker_context()}), "")
         if "'begin-use'" in command:
             return subprocess.CompletedProcess([], 0, "legacy-worker\n", "")
         if "New-Item -ItemType Directory" in command:
@@ -109,6 +139,7 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
             hits = "\n".join(digest for digest in digests if (cache / f"{digest}.parquet").is_file())
             return subprocess.CompletedProcess([], 0, hits, "")
         if "--screen-manifest-sha256" in command:
+            observed_timeouts.append(options["timeout"])
             job = context["job"]
             manifest = job / "manifest.json"
             return subprocess.run([sys.executable, str(job / "optimize_worker.py"), str(manifest),
@@ -144,10 +175,14 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
     assert sum(path.endswith(".parquet") for path in copied) == 2
     assert cleaned == [{"keep_cancel_sentinel": False}]
     assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
+    assert observed_timeouts == [14400]
     copied.clear()
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
     assert result["trades"]
     assert not any(path.endswith(".parquet") for path in copied)
+    assert observed_timeouts == [14400, 14400]
+    rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+    assert sum(row["status"] == "success" and row["identity_match"] is False for row in rows) == 2
 
 
 def test_worker_rejects_bad_manifest_hash_and_cancel_sentinel(tmp_path):
@@ -333,6 +368,25 @@ def test_worker_admission_refusal_raises_structured_error_and_cleans_up(tmp_path
     assert admission == [{"worker": "test-worker", "reason": "工作站的計算名額正被其他任務佔用"}]
     timing = [line for line in lines if line.startswith(remote.TIMING_PREFIX)]
     assert len(timing) == 1 and "remote_compute" not in timing[0]
+
+
+@pytest.mark.parametrize("payload,expected_error,expected_stage", [
+    ({"ok": False, "kind": "out_of_memory", "error": "Unable to allocate 2 GiB"}, "memory_error", "worker"),
+    ({"ok": False, "kind": "backtest_failed", "error": "private detail"}, "failed", "worker"),
+])
+def test_screen_worker_failure_telemetry_preserves_kind_and_failure_stage(
+        tmp_path, monkeypatch, payload, expected_error, expected_stage):
+    from fx import remote_timeout
+
+    host, spec = _staged_transport(tmp_path, monkeypatch,
+        lambda _script: subprocess.CompletedProcess([], 1, json.dumps(payload), ""))
+    with pytest.raises(RuntimeError):
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    row, = [item for item in remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+            if item.get("status") != "success"]
+    assert row["error_kind"] == expected_error
+    assert row["stage"] == expected_stage
+    assert "private detail" not in json.dumps(row)
 
 
 def test_explicit_admission_code_is_used_before_text_fallback():

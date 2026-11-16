@@ -18,6 +18,7 @@ import uuid
 import zipfile
 
 from ..data import config
+from .. import remote_timeout as timeout_policy
 from ..shadow.hosts import Host, load_hosts, run_multiplexed
 
 _SAFE = re.compile(r"[A-Za-z0-9-]{1,32}\Z")
@@ -30,7 +31,13 @@ _ENCODED_COMMAND_RE = re.compile(r"(?i)(-EncodedCommand\s+)\S+")
 
 
 class WorkerMemoryError(RuntimeError):
-    pass
+    def __init__(self, message: str, worker_kind: str = "out_of_memory"):
+        super().__init__(message)
+        self.worker_kind = worker_kind
+
+
+class RemoteSSHTimeout(RuntimeError):
+    """Existing transport timeout surfaced as a classifiable RuntimeError."""
 
 
 def _memory_error_message(payload: dict) -> str | None:
@@ -122,6 +129,21 @@ def _parsed_payload(stdout):
     return None
 
 
+def _worker_context(host: Host, remote: str) -> dict:
+    """Short read-only identity query against the deployed runtime and uploaded worker."""
+    root = remote.replace("/", "\\")
+    script = ("$ErrorActionPreference='Stop'; $workerRoot=" + host.powershell_worker_root + "; "
+              f"$root=Join-Path $workerRoot '{root}'; $py=Join-Path $workerRoot 'runtime\\python.exe'; "
+              "$reply=& $py (Join-Path $root 'optimize_worker.py') --context --workspace-root $workerRoot; "
+              "if ($LASTEXITCODE -ne 0) { throw 'worker context query failed' }; $reply")
+    result = _ps(host, script, check=False, timeout=20, mux=True)
+    payload = _parsed_payload(result.stdout)
+    context = payload.get("context") if result.returncode == 0 and isinstance(payload, dict) and payload.get("ok") is True else None
+    if timeout_policy.context_identity(host.id, context) is None:
+        raise RuntimeError("worker context query failed")
+    return context
+
+
 def _ps(host: Host, script: str, timeout: int = 3600, *, check=True, cancel_event=None,
         on_cancel=None, mux=False) -> subprocess.CompletedProcess:
     """Run a fixed PowerShell template on the worker.
@@ -163,7 +185,9 @@ def _ps(host: Host, script: str, timeout: int = 3600, *, check=True, cancel_even
                               errors="replace", timeout=timeout, check=check)
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(f"遠端工作站指令失敗（返回碼 {exc.returncode}）") from None
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except subprocess.TimeoutExpired as exc:
+        raise RemoteSSHTimeout(f"遠端工作站通訊失敗：{type(exc).__name__}") from None
+    except OSError as exc:
         raise RuntimeError(f"遠端工作站通訊失敗：{type(exc).__name__}") from None
 
 
@@ -201,7 +225,7 @@ def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, labe
             out, err = proc.communicate()
             state = ("遠端已確認停止" if confirmed is True else
                      "遠端停止未確認" if confirmed is False else "遠端計算狀態未知")
-            raise RuntimeError(f"{label}逾時（{state}）")
+            raise RemoteSSHTimeout(f"{label}逾時（{state}）")
         try:
             out, err = proc.communicate(timeout=min(0.25, left))
             return subprocess.CompletedProcess(argv, proc.returncode, out, err)
@@ -318,6 +342,42 @@ def _cancel_remote(host, remote, manifest_path, expected_python, *, prevent_star
 
 
 def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *, cancel_event=None) -> str:
+    telemetry = {"run_id": tag, "decision": {"timeout_seconds": 3600, "reason": "preflight_failed"},
+                 "stage": "preflight", "status": "failed", "error_kind": "failed"}
+    try:
+        result = _run_remote(host, request, strategy_root, app, tag, cancel_event=cancel_event,
+                             telemetry=telemetry)
+        telemetry["status"] = "success"
+        telemetry["error_kind"] = None
+        telemetry["stage"] = "complete"
+        return result
+    except BaseException as exc:
+        if isinstance(exc, WorkerMemoryError):
+            telemetry["error_kind"] = ("admission_refused" if exc.worker_kind == "admission_refused"
+                                        else "memory_error")
+        elif cancel_event is not None and cancel_event.is_set():
+            telemetry["error_kind"] = "cancelled"
+        elif isinstance(exc, (RemoteSSHTimeout, subprocess.TimeoutExpired, TimeoutError)):
+            telemetry["error_kind"] = "ssh_timeout"
+        elif isinstance(exc, MemoryError):
+            telemetry["error_kind"] = "memory_error"
+        else:
+            telemetry["error_kind"] = telemetry.get("error_kind") or "failed"
+        if telemetry["status"] != "success":
+            telemetry["status"] = telemetry["error_kind"]
+        raise
+    finally:
+        decision = telemetry.get("decision") or {"timeout_seconds": 3600, "reason": "identity_missing"}
+        timeout_policy.append_run(timeout_policy.telemetry_path(config.ROOT),
+            run_id=tag, identity=telemetry.get("identity"), workload=telemetry.get("workload"),
+            decision=decision, status=telemetry.get("status", "failed"), stage=telemetry.get("stage", "preflight"),
+            n_decisions=telemetry.get("n_decisions"), compute_seconds=telemetry.get("compute_seconds"),
+            launch_seconds=telemetry.get("launch_seconds"), error_kind=telemetry.get("error_kind"),
+            details=telemetry.get("details"))
+
+
+def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *, cancel_event=None,
+                telemetry: dict) -> str:
     """Stage only the assigned M1 years and frozen strategy, execute, verify and promote.
 
     The host must be the Host object loaded from the application's registered
@@ -418,9 +478,13 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
 
         def cleanup_job():
             if not cancel_state["uncertain"]:
-                _remove_workspace(host, remote, keep_cancel_sentinel=cancel_state["requested"])
-                if client:
-                    market_cache.end_use(host, remote)
+                try:
+                    _remove_workspace(host, remote, keep_cancel_sentinel=cancel_state["requested"])
+                    if client:
+                        market_cache.end_use(host, remote)
+                except Exception:
+                    telemetry["stage"] = "cleanup"
+                    raise
 
         cleanup.callback(cleanup_job)
         market_cache.prepare_workspace(host, remote, cancel_event, client=client)
@@ -429,6 +493,35 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event, mux=True)
         _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event,
                 mux=True)
+        try:
+            context = _worker_context(host, remote)
+        except Exception:
+            context = None
+        identity = timeout_policy.context_identity(host.id, context)
+        strategy_identity = {}
+        for name in ("strategy.py", "規則單.md", "凍結.json"):
+            path = code_dir / name
+            if not path.is_file() or path.is_symlink():
+                identity = None
+                break
+            strategy_identity[name] = _hash_file(path)
+        bundle_entries = timeout_policy.zip_fingerprint(bundle)
+        workload = timeout_policy.fingerprint({"request": request, "data_files": data_files,
+            "data_layout": "m1/<symbol>/<year>.parquet", "local_data_path": str(Path(app.data_dir).resolve()),
+            "bundle_entries": bundle_entries})
+        store = timeout_policy.telemetry_path(config.ROOT)
+        expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
+        decision = timeout_policy.decide(store, identity, workload, expected_decisions)
+        layout_hash = timeout_policy.fingerprint({"data_files": data_files,
+            "remote_data_path": context.get("data_path") if context else None,
+            "cache_path": context.get("cache_path") if context else None})
+        telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker", error_kind="failed",
+            details={"worker_id": host.id, "strategy_key": strategy,
+                     "strategy_sha256": strategy_identity.get("strategy.py"),
+                     "freeze_sha256": strategy_identity.get("凍結.json"),
+                     "timeframe": request.get("tf"), "start": request.get("start"), "end": request.get("end"),
+                     "resource_policy": context.get("resource_policy") if context else None,
+                     "data_layout_sha256": layout_hash})
         run_script = ("$ErrorActionPreference='Stop'; $workerRoot=" + host.powershell_worker_root + "; $root=Join-Path $workerRoot '" +
                       remote.replace("/", "\\") + "'; $py=Join-Path $workerRoot 'runtime\\python.exe'; "
                       "if (!(Test-Path -LiteralPath $py)) { $py='" + host.python + "' }; "
@@ -459,8 +552,11 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
             return confirmed
 
         # The long computation keeps its own, unmultiplexed connection.
-        result = _ps(host, run_script, check=False, timeout=3600, cancel_event=cancel_event,
+        remote_started = time.monotonic()
+        result = _ps(host, run_script, check=False, timeout=decision["timeout_seconds"], cancel_event=cancel_event,
                      on_cancel=cancel_compute if cancel_event is not None else None)
+        remote_call = time.monotonic() - remote_started
+        telemetry["stage"] = "verify"
         payload = _parsed_payload(result.stdout)
         if result.returncode and payload is None:
             # SSH can disappear while the Windows process keeps running. Ask
@@ -471,10 +567,15 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
             payload = _worker_payload(result, tag=tag, attempt=attempt, host_id=host.id)
         memory_error = _memory_error_message(payload)
         if memory_error:
-            raise WorkerMemoryError(memory_error)
+            raise WorkerMemoryError(memory_error, payload.get("kind", "out_of_memory"))
         if payload.get("ok") is not True or result.returncode:
             raise RuntimeError(str(payload.get("error") or "Windows 工作站回測執行失敗")[:500])
         run_id = payload.get("run_id")
+        actual_context = payload.get("worker_context")
+        actual_identity = timeout_policy.context_identity(host.id, actual_context)
+        telemetry["identity_match"] = (actual_identity is not None and actual_identity == identity
+                                        and actual_context.get("resource_applied") is True)
+        telemetry["details"]["admission_status"] = "admitted" if actual_context and actual_context.get("resource_applied") else "unknown"
         if (not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", run_id)
                 or ".." in run_id):
             raise ValueError("Windows worker 回傳的 run_id 格式不正確")
@@ -484,6 +585,7 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         runs_root.mkdir(parents=True, exist_ok=True)
         staged = Path(tempfile.mkdtemp(prefix=".remote-transfer-", dir=runs_root))
         archive = staged / "result.zip"
+        telemetry["stage"] = "download"
         try:
             try:
                 def download(argv):
@@ -504,11 +606,13 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                     if name.is_absolute() or not name.parts or name.parts[0] != run_id or ".." in name.parts or "\\" in info.filename:
                         raise ValueError("回測產物含有不安全路徑")
                 zf.extractall(staged)
+            telemetry["stage"] = "verify"
             artifact = staged / run_id
             required = ("params.json", "summary.json", "trades.json", "rejects.json")
             if not artifact.is_dir() or any(not (artifact / f).is_file() for f in required):
                 raise ValueError("遠端回測產物缺少必要檔案")
             params = json.loads((artifact / "params.json").read_text(encoding="utf-8"))
+            summary = json.loads((artifact / "summary.json").read_text(encoding="utf-8"))
             actual_start = pd.Timestamp(params.get("start"))
             actual_end = pd.Timestamp(params.get("end"))
             freeze = json.loads((code_dir / "凍結.json").read_text(encoding="utf-8"))
@@ -533,6 +637,15 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
                     or recorded_freeze.get("sheet_sha256") != expected_hashes["sheet_sha256"]
                     or recorded_freeze.get("code_sha256") != expected_hashes["code_sha256"]):
                 raise ValueError("遠端回測產物與派發工作不符")
+            n_decisions = summary.get("n_decisions")
+            load_seconds, run_seconds = params.get("load_seconds"), params.get("run_seconds")
+            if (type(n_decisions) is not int or n_decisions < 0
+                    or any(type(x) not in (int, float) or not __import__("math").isfinite(x) or x < 0
+                           for x in (load_seconds, run_seconds))):
+                raise ValueError("遠端回測計時或判定數無效")
+            compute_seconds = float(load_seconds + run_seconds)
+            telemetry.update(n_decisions=n_decisions, compute_seconds=compute_seconds,
+                             launch_seconds=max(0.001, remote_call - compute_seconds), stage="promote")
             destination = runs_root / run_id
             if destination.exists():
                 raise FileExistsError(f"本機已有相同回測編號 {run_id}")
@@ -540,4 +653,9 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         finally:
             shutil.rmtree(staged, ignore_errors=True)
         _clear_cancel_uncertain(tag)
+        if decision.get("capped"):
+            telemetry["error_kind"] = "predicted_over_cap"
+        elif not telemetry.get("identity_match"):
+            telemetry["identity_match"] = False
+        decision["identity_match"] = telemetry.get("identity_match", False)
         return run_id

@@ -21,6 +21,13 @@ def _never_touch_real_holdout_log(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _remote_timeout_telemetry_is_temporary(monkeypatch, tmp_path):
+    """Remote backtest tests write calibration records only under pytest's temporary directory."""
+    from fx import remote_timeout
+    monkeypatch.setattr(remote_timeout, "telemetry_path", lambda _root: tmp_path / "remote-timeouts.jsonl")
+
+
+@pytest.fixture(autouse=True)
 def _never_run_genflow_on_real_strategies(monkeypatch):
     """策略生成隊列一建起來就會把真 strategies/ 下「運行中」的任務標成中斷：測試裡一律不許指向它。"""
     from fx.data import config

@@ -24,6 +24,7 @@ from ..shadow.hosts import Host, load_hosts, run_multiplexed
 from ..stratgen.freeze import FREEZE_NAME
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
+from .. import remote_timeout as timeout_policy
 from .remote_worker import frozen_identity, json_bytes, validate_spec
 from .runs import RunSpec
 
@@ -215,19 +216,42 @@ def _read_result(path: Path, payload: dict, manifest_sha: str) -> dict:
 def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> dict:
     """Return verified compact results for exactly the supplied RunSpec."""
     laps = _Laps()
+    telemetry = {"run_id": uuid.uuid4().hex, "decision": {"timeout_seconds": 3600, "reason": "preflight_failed"},
+                 "status": "failed", "stage": "prepare", "error_kind": "failed"}
     # ``launched`` turns True immediately before the only command that can start the worker.
     # Only a failure strictly before that point proves the remote computation never started;
     # nothing the worker replies after launch counts (strategy code shares its process and
     # could forge the reply), not even an explicit pre-start refusal code.
     proof = {"launched": False}
     try:
-        return _run_remote(host, spec, cancel_event, laps, proof)
+        result = _run_remote(host, spec, cancel_event, laps, proof, telemetry)
+        telemetry["status"] = "success"
+        telemetry["error_kind"] = "predicted_over_cap" if telemetry["decision"].get("capped") else None
+        telemetry["stage"] = "complete"
+        return result
     except BaseException as exc:
+        if isinstance(exc, AdmissionRefused):
+            telemetry["error_kind"] = "admission_refused"
+        elif cancel_event.is_set():
+            telemetry["error_kind"] = "cancelled"
+        elif isinstance(exc, (transport.RemoteSSHTimeout, subprocess.TimeoutExpired, TimeoutError)):
+            telemetry["error_kind"] = "ssh_timeout"
+        elif isinstance(exc, MemoryError):
+            telemetry["error_kind"] = "memory_error"
+        if telemetry["status"] != "success" and telemetry["error_kind"] != "predicted_over_cap":
+            telemetry["status"] = telemetry["error_kind"]
         if not proof["launched"]:
             _tag_not_started(exc, spec)
         raise
     finally:
         laps.lap("remote_cleanup")
+        d = telemetry.get("decision") or {"timeout_seconds": 3600, "reason": "identity_missing"}
+        timeout_policy.append_run(timeout_policy.telemetry_path(config.ROOT),
+            run_id=telemetry["run_id"], identity=telemetry.get("identity"), workload=telemetry.get("workload"),
+            decision=d, status=telemetry.get("status", "failed"), stage=telemetry.get("stage", "prepare"),
+            n_decisions=telemetry.get("n_decisions"), compute_seconds=telemetry.get("compute_seconds"),
+            launch_seconds=telemetry.get("launch_seconds"), error_kind=telemetry.get("error_kind"),
+            details=telemetry.get("details"))
         _emit(TIMING_PREFIX, {"phases": {k: round(v, 3) for k, v in laps.phases.items()}})
 
 
@@ -242,7 +266,8 @@ def _end_use(host: Host, remote: str) -> None:
               "不影響本次結果，工作站會稍後自動清理過期租約", flush=True)
 
 
-def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps, proof: dict) -> dict:
+def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps, proof: dict,
+                telemetry: dict) -> dict:
     _check_cancelled(cancel_event)
     if not isinstance(host, Host) or assigned_host(host.id) != host:
         raise ValueError("遠端篩選工作站未啟用或未登記")
@@ -292,6 +317,28 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             for path in (bundle, manifest, bootstrap):
                 transport._upload(host, path, f"{remote_relative}/{path.name}", 300, cancel_event=cancel_event,
                                   mux=True)
+            telemetry["stage"] = "preflight"
+            try:
+                context = transport._worker_context(host, remote)
+            except Exception:
+                context = None
+            identity = timeout_policy.context_identity(host.id, context)
+            workload = timeout_policy.fingerprint({"request": request,
+                "freeze": freeze, "data_files": [item.manifest_item() for item in files],
+                "data_layout": "m1/<symbol>/<year>.parquet", "local_data_path": str(Path(spec.data_dir).resolve()),
+                "bundle_entries": timeout_policy.zip_fingerprint(bundle)})
+            store = timeout_policy.telemetry_path(config.ROOT)
+            expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
+            decision = timeout_policy.decide(store, identity, workload, expected_decisions)
+            layout_hash = timeout_policy.fingerprint({"data_files": [item.manifest_item() for item in files],
+                "remote_data_path": context.get("data_path") if context else None,
+                "cache_path": context.get("cache_path") if context else None})
+            telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker",
+                details={"worker_id": host.id, "strategy_key": spec.code,
+                         "strategy_sha256": freeze.get("code_sha256"), "freeze_sha256": freeze.get("freeze_sha256"),
+                         "timeframe": spec.timeframe, "start": spec.start, "end": spec.end,
+                         "resource_policy": context.get("resource_policy") if context else None,
+                         "data_layout_sha256": layout_hash})
             start = (f"$ErrorActionPreference='Stop'; $wr={host.powershell_worker_root}; "
                      f"$p=Join-Path $wr '{workspace}'; $py=Join-Path $wr 'runtime\\python.exe'; "
                      "if (!(Test-Path -LiteralPath $py)) { throw 'Screen worker runtime is missing' }; "
@@ -300,7 +347,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             laps.lap("remote_upload")
             proof["launched"] = True
             # The long computation keeps its own, unmultiplexed connection.
-            response = transport._ps(host, start, timeout=3600, check=False, cancel_event=cancel_event,
+            response = transport._ps(host, start, timeout=decision["timeout_seconds"], check=False, cancel_event=cancel_event,
                                      on_cancel=stop_compute)
             remote_call = laps.lap("remote_launch")
             payload = transport._parsed_payload(response.stdout)
@@ -316,6 +363,8 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 error.reason = admission_code(payload)
                 raise error
             if payload.get("ok") is not True or response.returncode:
+                if payload.get("kind") == "out_of_memory":
+                    telemetry["error_kind"] = "memory_error"
                 raise RuntimeError(str(payload.get("error") or "Windows 工作站篩選失敗")[:500])
             if payload.get("manifest_sha256") != manifest_sha:
                 raise ValueError("Windows 工作站篩選回覆與派發工作不符")
@@ -323,6 +372,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 raise ValueError("Windows 工作站篩選未回傳結果指紋")
             output = tmp / "result.json"
             laps.lap("remote_verify")
+            telemetry["stage"] = "download"
             try:
                 received = run_multiplexed(
                     host, lambda m: host.download_command(f"{remote_relative}/result.json", output, mux=m),
@@ -334,6 +384,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             if received.returncode:
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（返回碼 {received.returncode}）")
             laps.lap("remote_download")
+            telemetry["stage"] = "verify"
             result = _read_result(output, payload, manifest_sha)
             # Split the blocking remote call into the worker-reported compute time and the rest
             # (SSH launch, interpreter start, staging checks); no extra round trip is made.
@@ -343,10 +394,23 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             if spec.data_fingerprint() != initial_data or frozen_identity(spec) != freeze:
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
+            actual_context = payload.get("worker_context")
+            actual_identity = timeout_policy.context_identity(host.id, actual_context)
+            identity_match = (identity is not None and actual_identity == identity
+                              and actual_context.get("resource_applied") is True)
+            telemetry["identity_match"] = identity_match
+            telemetry["details"]["admission_status"] = "admitted" if actual_context and actual_context.get("resource_applied") else "unknown"
+            telemetry.update(n_decisions=result["n_decisions"], compute_seconds=compute,
+                             launch_seconds=max(0.001, remote_call - compute), stage="verified")
+            decision["identity_match"] = identity_match
             laps.lap("remote_verify")
             return result
         finally:
             if remove_job:
-                transport._remove_workspace(host, remote, keep_cancel_sentinel=cancel_requested)
-                if client:
-                    _end_use(host, remote)
+                try:
+                    transport._remove_workspace(host, remote, keep_cancel_sentinel=cancel_requested)
+                    if client:
+                        _end_use(host, remote)
+                except Exception:
+                    telemetry["stage"] = "cleanup"
+                    raise
