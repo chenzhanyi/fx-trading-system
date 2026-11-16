@@ -1,0 +1,31 @@
+{
+ "code": "yt_li9orz0m5fa_b927_i01",
+ "title": "4小时图四要素共振（BOS脉冲+0.5折价/溢价+未清扫弱高低点流动性+双点分级入场：第1点等CHoCH/最深点直接挂L",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_li9orz0m5fa_b927_i01.md",
+ "created": "2026-11-16T12:50:57+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "lI9ORz0M5fA:I01",
+  "path": "收件/視頻md/待上传/lI9ORz0M5fA_v2.8.md.docx",
+  "fingerprint": "a367e0e279a2fb9c1cb4f7cc80a6683bd735f0502fc8d1e29b272c4634231629",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时图四要素共振（BOS脉冲+0.5折价/溢价+未清扫弱高低点流动性+双点分级入场：第1点等CHoCH/最深点直接挂Limit配强极值宽止损）与1:1.5—1:2止盈策略"
+ },
+ "updated": "2026-11-16T12:50:57+00:00"
+}
