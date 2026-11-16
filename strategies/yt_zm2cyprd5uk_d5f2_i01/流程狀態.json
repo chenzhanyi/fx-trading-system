@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，25 筆成交",
+ "state": "review_failed",
+ "state_note": "1 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -189,6 +189,68 @@
    "num_turns": null,
    "ai_seconds": 673.7,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T15:30:39+00:00",
+   "finished": "2026-11-16T15:56:01+00:00",
+   "seconds": 1522.0,
+   "outcome": "ok",
+   "message": "1 筆成交算不出來，需完成核實後才能凍結",
+   "log": "05-review-20261116-153039",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1182791,
+      "cached_input_tokens": 1046400,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 35705,
+      "reasoning_output_tokens": 12511
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 865.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1491298,
+      "cached_input_tokens": 1372672,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 22904,
+      "reasoning_output_tokens": 5823
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 526.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2674089,
+    "cached_input_tokens": 2419072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 58609,
+    "reasoning_output_tokens": 18334
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1392.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -253,7 +315,61 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-153244.md",
+  "sample": "抽查-v1-20261116-153216.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "入場順序、掛單、止損、倉位及出場均核實相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "入場條件相符，分批手數、下一次判定保本及餘倉止損均符合規則。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "入場條件、原值初始止損及止損出場均核實相符。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "入場與止損相符，固定最終止盈先成交且未達分批條件。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "入場條件相符，分批2.16手、保本改單及同根M1止損符合規則與引擎時序。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "觸區、收盤交叉、掛單、止損、倉位及出場均核實相符。"
+   },
+   {
+    "trade": "19",
+    "verdict": "符合",
+    "reason": "入場與止損相符，固定最終止盈先於分批成交符合X4。"
+   },
+   {
+    "trade": "23",
+    "verdict": "算不出來",
+    "reason": "STATE獨立重放序號22與樣本23不一致，缺少差異成交的核算，歷史狀態無法完整核實。"
+   }
+  ],
+  "overall": "8筆中7筆符合、1筆算不出來；成交23的歷史重放差異未獲解釋，不能列為符合。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "78fc1baec79f979fc05594f64b1cab13a3414183a4ab80b31a4bfcafa5242b5b",
+   "returncode": 0,
+   "duration_s": 5.069,
+   "stdout_sha256": "f53d4eaeffe62bea85fc8ecff49258617fdcc175fb26c2e794971d28dfedeb38",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -267,11 +383,11 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-11-16T15:30:39+00:00",
+ "updated": "2026-11-16T15:56:01+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
  "pending_extra": "- X3：「若按品種手數步長向下取整後的分批手數低於最小手，改為市價全平。」目前 ctx 不提供最小手數及手數步長，Close 的既定行為則是不足最小手時拒單，無法忠實實現。需明定採用哪種方案：在規則單及參數表提供固定的最小手數與步長；或擴充引擎，支援分批不足最小手時自動全平。若改成拒單後下一次判定才全平，則須修改 X3，因為平倉時間與價格會不同。",
