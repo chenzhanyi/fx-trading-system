@@ -121,7 +121,8 @@
     return h("ul.screen-worker-slots", { "aria-label": "工作站使用狀態" }, stations.map((worker) => {
       const job = running.get(worker.id);
       const low = !job && worker.state === "ready" && lowMemory(worker);
-      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中" : low ? "記憶體不足" : workerState(worker);
+      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中"
+        : worker.occupancy === "shadow" ? "影子運行占滿" : low ? "記憶體不足" : workerState(worker);
       const tone = job || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
       return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
         h("span.badge." + tone, null, label)), job

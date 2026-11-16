@@ -31,7 +31,9 @@ LOCK_NAME = ".auto-enroll.lock"
 RECORD_NAME = "篩選記錄.json"
 SUMMARY_NAME = "_篩選總表.json"
 LOCAL = "local"
-DEFAULT_CAPS = {LOCAL: 6, "windows-mt4": 4, "windows-office": 2}
+# Optional extra hard caps per station (shadow.auto_enroll.max_per_worker). The real constraint is the
+# compute ledger (fx.compute_pool): memory budget per station, light stations hold one item.
+DEFAULT_CAPS: dict = {}
 DEFAULTS = {"enabled": True, "interval_s": 60, "max_pipelines": 12}
 
 _thread_lock = Lock()
@@ -48,7 +50,7 @@ def _int(value, name, low):
 
 
 def auto_settings(cfg: dict) -> dict:
-    """Validated ``shadow.auto_enroll`` with defaults. Caps are never raised automatically."""
+    """Validated ``shadow.auto_enroll`` with defaults. ``max_per_worker`` is an optional extra cap."""
     raw = ((cfg.get("shadow") or {}).get("auto_enroll")) or {}
     if not isinstance(raw, dict):
         raise ValueError("shadow.auto_enroll 須為映射")
@@ -242,31 +244,21 @@ def _counts(ids, assignments, hosts) -> dict:
     return counts
 
 
-def _usable(row: dict) -> bool:
-    return (row.get("state") == "ready" and (row.get("client") or {}).get("accepting") is not False
-            and (row.get("admission") or {}).get("ok") is not False)
+def place(inventory, hosts: dict, load: dict, cfg: dict, caps: dict | None = None, *, bursts=None,
+          local_total=None, local_free=None, pending=None) -> tuple[str | None, str]:
+    """Pick a station through the compute ledger: a usable Windows workstation with room, else the
+    Mac with room, else None and the reason. ``load`` maps station → pipelines running there;
+    ``pending`` maps station → MiB placed earlier in this scan (not yet in its live free memory)."""
+    from ..compute_pool import choose_shadow_station, pool_settings
 
-
-def place(inventory, hosts: dict, counts: dict, caps: dict) -> tuple[str | None, str]:
-    """Pick a usable Windows workstation below its cap, else the Mac below its cap, else None."""
-    options = []
-    for row in inventory or []:
-        wid = row.get("id")
-        host = hosts.get(wid)
-        cap = caps.get(wid, 0)
-        if host is None or not host.enabled or not _usable(row) or counts.get(wid, 0) >= cap:
-            continue
-        options.append((counts.get(wid, 0) / cap, -cap, wid))
-    if options:
-        return min(options)[2], ""
-    if counts.get(LOCAL, 0) < caps.get(LOCAL, 0):
-        return LOCAL, ""
-    return None, "Windows 工作站不可用或已達上限，Mac 也已達上限"
+    extra = {} if local_free is None else {"local_free": local_free()}
+    return choose_shadow_station(inventory, hosts, load, pool_settings(cfg), caps=caps, bursts=bursts,
+                                 local_total=local_total, pending=pending, **extra)
 
 
 # ── scan ────────────────────────────────────────────────────────────────────────
 def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventory=None, hosts=None,
-         bridge_view=None, screen_lock_dir="auto") -> dict:
+         bridge_view=None, screen_lock_dir="auto", bursts=None, local_total=None, local_free=None) -> dict:
     """Run one enrolment pass and return the current view. Safe to call concurrently / after restarts."""
     from .assignments import assign, read_assignments
 
@@ -285,7 +277,8 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
             existing[(config["strategy"], config["version"], config["symbol"])] = config["id"]
         ids = list(existing.values())
         assignments = read_assignments(root)
-        counts = _counts(ids, assignments, hosts)
+        load = None      # station → pipelines actually running there; computed with the first inventory
+        pending = {}     # station → MiB placed in this scan (live free memory does not include it yet)
         summary = _read_json(strategies_dir / SUMMARY_NAME)
         old = state["decisions"]
         decisions = {}
@@ -362,7 +355,11 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
                 if any(r.get("state") == "checking" and hosts.get(r.get("id")) is not None for r in rows):
                     decide(key, "pending", **base, reason="工作站狀態檢查中，稍後再分配")
                     continue
-                worker, why = place(rows, hosts, counts, settings["max_per_worker"])
+                if load is None:
+                    from ..compute_pool import shadow_load
+                    load = shadow_load(ids, assignments, hosts, rows)
+                worker, why = place(rows, hosts, load, cfg, settings["max_per_worker"], bursts=bursts,
+                                    local_total=local_total, local_free=local_free, pending=pending)
                 if worker is None:
                     decide(key, "pending", **base, reason=why)
                     continue
@@ -378,7 +375,9 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
                     except ValueError as exc:
                         worker, note = LOCAL, f"{note}；指派 {worker} 失敗，改由 Mac 運行：{exc}"
                 ids.append(pid)
-                counts[worker] = counts.get(worker, 0) + 1
+                load.setdefault(worker, []).append(pid)
+                from ..compute_pool import pool_settings
+                pending[worker] = pending.get(worker, 0) + pool_settings(cfg)["cost_mib"]["shadow_pipeline"]
                 existing[(code, version, symbol)] = pid
                 state["enrolled"][pid] = {**base, "pipeline": pid, "source": source, "worker": worker,
                                           "at": _now(), "note": note}
@@ -406,10 +405,11 @@ def view(root: Path, cfg: dict, *, hosts=None, state=None) -> dict:
     except ValueError:
         assignments = {}
     counts = _counts(ids, assignments, hosts)
-    workers = {w: {"count": counts.get(w, 0), "cap": cap} for w, cap in settings["max_per_worker"].items()
-               if w == LOCAL or w in hosts}
+    caps = settings["max_per_worker"]
+    workers = {w: {"count": counts.get(w, 0), "cap": cap} for w, cap in caps.items() if w == LOCAL or w in hosts}
     for w, n in counts.items():
-        workers.setdefault(w, {"count": n, "cap": settings["max_per_worker"].get(w, 0)})
+        workers.setdefault(w, {"count": n, "cap": caps.get(w)})
+    workers.setdefault(LOCAL, {"count": 0, "cap": caps.get(LOCAL)})
     decisions = state.get("decisions", {})
     pick = lambda status: [dict(v, key=k) for k, v in sorted(decisions.items()) if v.get("status") == status]
     return {"enabled": settings["enabled"], "error": error, "interval_s": settings["interval_s"],

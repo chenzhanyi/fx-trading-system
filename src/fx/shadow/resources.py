@@ -12,6 +12,8 @@ POLICY_NAME = "resource-policy.json"
 WORKSTATION_NAME = "workstation.json"
 DEFAULT_CPU_PERCENT = 5
 DEFAULT_MEMORY_MIB = 1024
+DEFAULT_PROCESS_MEMORY_MIB = 2048
+JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x00000001
 JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x00000004
@@ -25,6 +27,8 @@ SLOT_BUSY_MESSAGE = "Windows worker compute slot is busy"
 # Machine codes for a refusal raised before any compute starts.
 ADMISSION_REASONS = ("slot_busy", "physical_low", "commit_low", "memory_api_failed")
 _job = None
+_process_cap_job = None
+_process_cap_bytes = None
 _policy_enabled = None
 _mutex_handle = None
 _thread_lock = threading.Lock()
@@ -52,6 +56,12 @@ def validate_limits(cpu_percent: int, memory_mib: int) -> None:
         raise ValueError("記憶體上限須為 256 至 65536 MiB 的整數")
 
 
+def validate_process_memory_mib(value) -> int:
+    if type(value) is not int or not 256 <= value <= 65536:
+        raise ValueError("單進程記憶體上限（process_memory_mib）須為 256 至 65536 MiB 的整數")
+    return value
+
+
 def load_settings(root: Path) -> dict:
     try:
         settings = json.loads((root / WORKSTATION_NAME).read_text(encoding="utf-8"))
@@ -65,6 +75,8 @@ def load_settings(root: Path) -> dict:
         raise ValueError("workstation.json 含有無效的資源上限啟用狀態")
     if "cpu_percent" in settings or "memory_mib" in settings:
         validate_limits(settings.get("cpu_percent"), settings.get("memory_mib"))
+    if "process_memory_mib" in settings:
+        validate_process_memory_mib(settings["process_memory_mib"])
     return settings
 
 
@@ -77,6 +89,10 @@ def load_policy(root: Path | None = None) -> dict:
     if not isinstance(policy, dict) or not isinstance(policy.get("enabled"), bool):
         raise ValueError("resource-policy.json must contain an enabled boolean")
     settings = load_settings(root)
+    if "process_memory_mib" in policy:
+        validate_process_memory_mib(policy["process_memory_mib"])
+    if "process_memory_mib" in settings:
+        policy = {**policy, "process_memory_mib": settings["process_memory_mib"]}
     if "cpu_percent" in settings:
         policy = {**policy, "enabled": True, "cpu_percent": settings["cpu_percent"],
                   "memory_mib": settings["memory_mib"]}
@@ -90,11 +106,13 @@ def configure_worker() -> bool:
         if _job is not None:
             return True
         if _policy_enabled is False:
+            _apply_process_cap()
             return False
         policy = load_policy()
         if not policy.get("enabled") or sys.platform != "win32":
             if sys.platform == "win32":
                 _policy_enabled = False
+                _apply_process_cap(policy)
             return False
         for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS"):
             os.environ[name] = "1"
@@ -103,6 +121,38 @@ def configure_worker() -> bool:
                            policy.get("memory_mib", DEFAULT_MEMORY_MIB))
         _policy_enabled = True
         return True
+
+
+def configure_process_cap() -> int | None:
+    """General profile: cap this process's memory (no CPU cap, no slot, no priority change).
+
+    Returns the effective limit in bytes, or None when not on Windows. The light profile
+    already has its own job limit, so it is left alone (returns None). Fail-closed like the
+    light path: if the Job object cannot be created, assigned or verified the error
+    propagates and the worker refuses to compute. Idempotent per process.
+    """
+    with _thread_lock:
+        if sys.platform != "win32" or _job is not None:
+            return None
+        policy = load_policy()
+        if policy.get("enabled"):
+            return None
+        return _apply_process_cap(policy)
+
+
+def _apply_process_cap(policy: dict | None = None) -> int | None:
+    # Caller may hold _thread_lock; this function never takes it.
+    global _process_cap_job, _process_cap_bytes
+    if sys.platform != "win32" or _job is not None:
+        return None
+    if _process_cap_job is not None:
+        return _process_cap_bytes
+    if policy is None:
+        policy = load_policy()
+    mib = policy.get("process_memory_mib", DEFAULT_PROCESS_MEMORY_MIB)
+    _process_cap_job = _create_process_cap_job(mib)
+    _process_cap_bytes = mib * 1024**2
+    return _process_cap_bytes
 
 
 def check_capacity_if_enabled() -> None:
@@ -133,6 +183,27 @@ def memory_status() -> tuple[int, int] | None:
     except (OSError, AttributeError):
         return None
     return int(s.free_physical), int(s.free_page)
+
+
+def total_physical_bytes() -> int | None:
+    """Installed physical memory (GlobalMemoryStatusEx ullTotalPhys); None off Windows or on failure."""
+    if sys.platform != "win32":
+        return None
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                    ("total_physical", ctypes.c_uint64), ("free_physical", ctypes.c_uint64),
+                    ("total_page", ctypes.c_uint64), ("free_page", ctypes.c_uint64),
+                    ("total_virtual", ctypes.c_uint64), ("free_virtual", ctypes.c_uint64),
+                    ("extended_virtual", ctypes.c_uint64)]
+    try:
+        fn = ctypes.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx
+        fn.argtypes = [ctypes.POINTER(Status)]; fn.restype = ctypes.c_int
+        s = Status(); s.length = ctypes.sizeof(s)
+        if not fn(ctypes.byref(s)):
+            return None
+    except (OSError, AttributeError):
+        return None
+    return int(s.total_physical)
 
 
 def _policy_is_enabled() -> bool:
@@ -233,7 +304,47 @@ def _create_job(cpu_percent=DEFAULT_CPU_PERCENT, memory_mib=DEFAULT_MEMORY_MIB):
         close(h); raise
 
 
-_job_diagnostics = {"cpu_rate": None, "cpu_flags": None, "job_limit_flags": None, "job_memory_limit": None, "priority_class": None}
+def _create_process_cap_job(memory_mib=DEFAULT_PROCESS_MEMORY_MIB):
+    """Job holding only this process with a per-process memory limit (no CPU rate, no priority)."""
+    validate_process_memory_mib(memory_mib)
+    limit = memory_mib * 1024**2
+    class Basic(ctypes.Structure):
+        _fields_ = [("per_process_user_time_limit", ctypes.c_int64), ("per_job_user_time_limit", ctypes.c_int64),
+                    ("limit_flags", ctypes.c_uint32), ("minimum_working_set_size", ctypes.c_size_t),
+                    ("maximum_working_set_size", ctypes.c_size_t), ("active_process_limit", ctypes.c_uint32),
+                    ("affinity", ctypes.c_size_t), ("priority_class", ctypes.c_uint32), ("scheduling_class", ctypes.c_uint32)]
+    class Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("read_operation_count", "write_operation_count", "other_operation_count", "read_transfer_count", "write_transfer_count", "other_transfer_count")]
+    class Extended(ctypes.Structure):
+        _fields_ = [("basic_limit_information", Basic), ("io_info", Io), ("process_memory_limit", ctypes.c_size_t), ("job_memory_limit", ctypes.c_size_t), ("peak_process_memory_used", ctypes.c_size_t), ("peak_job_memory_used", ctypes.c_size_t)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = k.CreateJobObjectW; create.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]; create.restype = ctypes.c_void_p
+    setinfo = k.SetInformationJobObject; setinfo.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]; setinfo.restype = ctypes.c_int
+    query = k.QueryInformationJobObject; query.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]; query.restype = ctypes.c_int
+    assign = k.AssignProcessToJobObject; assign.argtypes = [ctypes.c_void_p, ctypes.c_void_p]; assign.restype = ctypes.c_int
+    getcur = k.GetCurrentProcess; getcur.argtypes = []; getcur.restype = ctypes.c_void_p
+    close = k.CloseHandle; close.argtypes = [ctypes.c_void_p]; close.restype = ctypes.c_int
+    h = create(None, None)
+    if not h: raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        ext = Extended()
+        ext.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        ext.process_memory_limit = limit
+        if not setinfo(h, 9, ctypes.byref(ext), ctypes.sizeof(ext)) or not assign(h, getcur()):
+            raise ctypes.WinError(ctypes.get_last_error())
+        actual = Extended()
+        if not query(h, 9, ctypes.byref(actual), ctypes.sizeof(actual), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if (actual.basic_limit_information.limit_flags & JOB_OBJECT_LIMIT_PROCESS_MEMORY != JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                or actual.process_memory_limit != limit):
+            raise RuntimeError("Windows worker per-process memory limit could not be verified")
+        _job_diagnostics.update(process_memory_limit=actual.process_memory_limit)
+        return h
+    except Exception:
+        close(h); raise
+
+
+_job_diagnostics = {"process_memory_limit": None, "cpu_rate": None, "cpu_flags": None, "job_limit_flags": None, "job_memory_limit": None, "priority_class": None}
 
 
 def diagnostics() -> dict:
@@ -241,7 +352,15 @@ def diagnostics() -> dict:
             "cpu_flags": _job_diagnostics["cpu_flags"],
             "job_limit_flags": _job_diagnostics["job_limit_flags"],
             "job_memory_limit": _job_diagnostics["job_memory_limit"],
-            "priority_class": _job_diagnostics["priority_class"]}
+            "priority_class": _job_diagnostics["priority_class"],
+            "process_memory_limit": _job_diagnostics["process_memory_limit"]}
+
+
+def process_memory_limit_bytes() -> int | None:
+    """Effective memory ceiling of this worker process: general per-process cap, else the light job limit."""
+    if _process_cap_bytes is not None:
+        return _process_cap_bytes
+    return _job_diagnostics["job_memory_limit"] if _job is not None else None
 
 
 class ComputeSlot:

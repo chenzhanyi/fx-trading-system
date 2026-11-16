@@ -260,6 +260,9 @@ def test_configured_limits_apply_to_new_workers(root, monkeypatch):
     monkeypatch.setattr(resources, "_policy_enabled", None)
     monkeypatch.setattr(resources, "_check_capacity", lambda: None)
     monkeypatch.setattr(resources, "_create_job", lambda cpu, memory: (cpu, memory))
+    monkeypatch.setattr(resources, "_process_cap_job", None)
+    monkeypatch.setattr(resources, "_process_cap_bytes", None)
+    monkeypatch.setattr(resources, "_create_process_cap_job", lambda mib: ("cap", mib))
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
                  "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS"):
         monkeypatch.setenv(name, "2")

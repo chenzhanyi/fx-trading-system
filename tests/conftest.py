@@ -36,6 +36,14 @@ def _never_run_genflow_on_real_strategies(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_mac_free_memory(monkeypatch):
+    """算力池讀本機實際可用記憶體會讓結果隨機器忙閒浮動：測試裡一律當作「沒有這個讀數」（只看靜態預算）；
+    要測這一項的測試自行注入數字。"""
+    from fx import compute_pool
+    monkeypatch.setattr(compute_pool, "local_available_mib", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _never_touch_real_bridge_state(monkeypatch, tmp_path_factory):
     """接收端的狀態文件、實時數據目錄、令牌：測試裡一律指向臨時位置，不讀真的 .cache/bridge、data/live、FX_BRIDGE_TOKEN。"""
     tmp = tmp_path_factory.mktemp("bridge_env")

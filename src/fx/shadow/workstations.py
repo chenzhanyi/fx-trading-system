@@ -63,6 +63,18 @@ class Workstations:
                              "deployment": self._deployments.get(name)})
         return rows
 
+    def cached(self, hosts) -> list[dict]:
+        """The last probe result of each host, without starting any probe (for the compute ledger)."""
+        rows = []
+        with self._lock:
+            for name, host in hosts.items():
+                if not host.enabled:
+                    rows.append({"id": name, "host": host.host, "enabled": False, "state": "disabled"})
+                    continue
+                previous = self._entries.get(host, ({},))[0]
+                rows.append({"id": name, "host": host.host, "enabled": True, "state": "checking", **previous})
+        return rows
+
     @staticmethod
     def _probe(host, mux=False):
         if not host.enabled:
@@ -79,6 +91,9 @@ class Workstations:
                 row["resource_limits"] = result.get("resource_limits")
             if "client" in result:
                 row["client"] = result["client"]
+            for key in ("total_physical_bytes", "process_memory_limit_bytes"):
+                if key in result:
+                    row[key] = result[key]
             if isinstance(result.get("admission"), dict):
                 row["admission"] = result["admission"]
         except (OSError, ValueError, KeyError):

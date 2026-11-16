@@ -138,6 +138,11 @@ def _with_resources(compute, *args) -> dict:
                     require_memory()
                 else:
                     require(False)
+                # General profile: per-process memory cap only (no CPU cap/slot/priority).
+                # Fail-closed like the light path; an older deployed module simply lacks it.
+                cap = getattr(resources, "configure_process_cap", None) if resources is not None else None
+                if cap is not None:
+                    cap()
         except MemoryError as exc:
             reason = _admission_reason(exc)
             if reason is None:

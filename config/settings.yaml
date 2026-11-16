@@ -166,10 +166,32 @@ shadow:
     enabled: true
     interval_s: 60           # 掃描間隔（秒），只讀文件，不跑回測
     max_pipelines: 12        # 管道總數上限（含手動加入的）
-    max_per_worker:          # 各執行位置上限；local 是 Mac
-      local: 6
-      windows-mt4: 4
-      windows-office: 2
+    # 各執行位置的條數上限已改由下方 compute_pool（算力池）按記憶體預算決定。
+    # 仍可另加 max_per_worker: {local: 6, windows-mt4: 4} 這樣的硬上限（可選，兩者取嚴）。
     sources:                 # 品種 → 行情來源；沒列的品種不自動加入
       EURUSD: fxcm-usddemo02
       XAUUSD: fxcm-usddemo02
+
+# 算力池：Mac 與各 Windows 工作站的統一記憶體賬本。影子管道自動加入／「自動委派」與篩選、調優派發都經它判斷。
+# 每台預算（MiB）= 總記憶體 − 保留量。總記憶體：Windows 優先用工作站回報的實體記憶體，沒有回報時用 hosts.<id>.memory_mib，
+# 再沒有用 default_memory_mib；Mac 讀本機（hosts.local.memory_mib 可覆蓋）。
+# 影子管道優先（長期、實時）；篩選／調優只用剩餘額度，放不下就排隊等候，不搶佔影子、不中止運行中的任務。每台同時最多一項篩選或調優。
+# light: true（或工作站回報低用量模式）= 整台只有一個運算位置：一條影子管道或一項篩選／調優，二擇一（與工作站端的互斥鎖一致）。
+compute_pool:
+  reserve_mib: 4096          # 預設保留給系統與其他程式（MiB）
+  free_floor_mib: 1536       # 新放上去的工作還須落在「目前實際可用記憶體 − 此值」以內（工作站有回報可用記憶體時；可按台覆蓋）
+  default_memory_mib: 8192   # 工作站未回報、也沒設定 memory_mib 時的總記憶體（保守估計）
+  cost_mib:                  # 估算值，按實測再調
+    shadow_pipeline: 400     # 每條影子管道（Windows 上一條一個工作程式；Mac 上合在影子運行程序內）
+    screen_process: 1024     # 每個篩選回測進程；Mac 上一項篩選 = screen.workers × 此值，工作站上逐項派發 = 1 個
+    optimize_job: 1024       # 一項調優（逐組合單進程）
+  hosts:
+    local:
+      reserve_mib: 5120      # Mac 另跑控制台、接收端、影子運行程序與日常程式
+      live_check: false      # Mac 的「可用記憶體」低估可回收快取，且記憶體不足時是換頁而非崩潰：只按靜態預算判斷
+    windows-mt4:
+      memory_mib: 8192       # 估計值；實際以工作站回報為準
+      reserve_mib: 4096      # MT4 終端常駐
+    windows-office:
+      memory_mib: 16384      # 未回報時的估計值
+      light: true            # 低用量辦公室工作站：單一運算位置

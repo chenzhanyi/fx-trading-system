@@ -151,3 +151,53 @@ def test_auto_enroll_endpoint_scans_and_listing_tags(site, tmp_path, monkeypatch
     assert status == 200 and rows[0]["auto"] is True and rows[0]["newer_version"] is None
     log = (tmp_path / "shadow" / "_auto_enroll.log.jsonl").read_text().splitlines()
     assert [json.loads(line)["event"] for line in log] == ["enrolled"]
+
+
+def test_rebalance_preview_apply_and_stale_plan(site, tmp_path, monkeypatch):
+    import copy
+
+    from fx.shadow.assignments import read_assignments
+    from fx.shadow.journal import Journal
+
+    real = config.settings()
+    worker = {"host": "192.0.2.10", "user": "shadow", "identity_file": str(tmp_path / "private"),
+              "known_hosts_file": str(tmp_path / "known"), "enabled": True}
+
+    def fake_settings():
+        cfg = copy.deepcopy(real)
+        cfg["shadow"]["workers"] = {"w1": dict(worker), "w2": dict(worker, host="192.0.2.11")}
+        cfg["compute_pool"] = {"reserve_mib": 0, "cost_mib": {"shadow_pipeline": 500},
+                               "hosts": {"local": {"memory_mib": 4000}, "w1": {"memory_mib": 4000},
+                                         "w2": {"memory_mib": 4000}}}
+        return cfg
+
+    monkeypatch.setattr(config, "settings", fake_settings)
+    rows = [{"id": "w1", "state": "offline"}, {"id": "w2", "state": "ready"}]
+    site.screen_worker_inventory = lambda: rows
+    site.compute_pool._inventory = lambda: rows
+    root = tmp_path / "shadow"
+    for name in ("pa", "pb"):
+        Journal(root / name).create({"id": name}, b"")
+    (root / "_assignments.json").write_text(json.dumps({"pa": "w1", "pb": "w1"}))
+    status, _ = _request(site, "POST", "/api/shadow/rebalance", {"apply": False})
+    assert status == 403
+    status, plan = _request(site, "POST", "/api/shadow/rebalance", {"apply": False}, "test-token")
+    assert status == 200 and plan["applied"] is False
+    assert [(m["pipeline"], m["from"], m["to"]) for m in plan["moves"]] == [("pa", "w1", "w2"), ("pb", "w1", "w2")]
+    assert {s["id"]: s["shadow"] for s in plan["stations"]} == {"local": 0, "w1": 0, "w2": 2}
+    assert read_assignments(root) == {"pa": "w1", "pb": "w1"}           # preview changes nothing
+    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": "0" * 16}, "test-token")
+    assert status == 409 and read_assignments(root) == {"pa": "w1", "pb": "w1"}
+    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": plan["plan_id"]},
+                           "test-token")
+    assert status == 200 and out["applied"] is True
+    assert read_assignments(root) == {"pa": "w2", "pb": "w2"}
+    status, again = _request(site, "POST", "/api/shadow/rebalance", {"apply": False}, "test-token")
+    assert status == 200 and again["moves"] == []
+    status, _ = _request(site, "POST", "/api/shadow/rebalance", {"apply": True}, "test-token")
+    assert status == 400
+    monkeypatch.setattr(site.shadow_workers, "list", lambda hosts: rows)
+    status, workers = _request(site, "GET", "/api/shadow/workers")
+    pool = {s["id"]: s for s in workers["pool"]}
+    assert status == 200 and pool["w2"]["shadow"] == 2 and pool["w2"]["budget_mib"] == 4000
+    assert workers["pool_error"] is None

@@ -32,6 +32,7 @@ STRATEGY_FILES = ("規則單.md", "strategy.py", "凍結.json")
 METRICS = ("n_trades", "net_pnl_usd", "max_drawdown_pct", "expectancy_usd", "win_rate")
 WAITING_FOR_WORKER = "等待 Windows 工作站就緒"
 WAITING_FOR_ACCEPTANCE = "Windows 工作站暫停接收研究任務"
+WAITING_FOR_CAPACITY = "等待工作站空出運算位置（影子運行優先）"
 
 
 class Optimizer:
@@ -291,18 +292,29 @@ class Optimizer:
                 batches = sorted(self._batches(), key=lambda b: b["created"])
                 for batch in batches:
                     worker = batch["worker"]
-                    if (batch["status"] in ("queued", "running") and worker not in self.active
-                            and self.worker_slots.acquire(worker or "local", "optimize")):
-                        self.active.add(worker)
-                        thread = threading.Thread(target=self._run_batch, args=(batch,), daemon=True)
-                        self.batch_threads.add(thread)
-                        try:
-                            thread.start()
-                        except RuntimeError:
-                            self.active.discard(worker)
-                            self.batch_threads.discard(thread)
-                            self.worker_slots.release(worker or "local", "optimize")
-                            raise
+                    if batch["status"] not in ("queued", "running") or worker in self.active:
+                        continue
+                    if not self.worker_slots.acquire(worker or "local", "optimize"):
+                        # Held by another burst job, or the shadow pipelines there leave no room.
+                        if (batch["status"] == "queued" and "id" in batch
+                                and (worker or "local") not in self.worker_slots.owners()
+                                and batch.get("message") != WAITING_FOR_CAPACITY):
+                            batch["message"] = WAITING_FOR_CAPACITY
+                            try:
+                                self._write(batch)
+                            except OSError:
+                                pass
+                        continue
+                    self.active.add(worker)
+                    thread = threading.Thread(target=self._run_batch, args=(batch,), daemon=True)
+                    self.batch_threads.add(thread)
+                    try:
+                        thread.start()
+                    except RuntimeError:
+                        self.active.discard(worker)
+                        self.batch_threads.discard(thread)
+                        self.worker_slots.release(worker or "local", "optimize")
+                        raise
             self.wake.wait(5)
             self.wake.clear()
 

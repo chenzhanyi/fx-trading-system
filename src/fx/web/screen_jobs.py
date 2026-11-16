@@ -371,12 +371,19 @@ class ScreenJobManager:
 
     def workers(self):
         hosts = self._inventory()
-        owners = self.worker_slots.owners()
+        pool = self.worker_slots
+        owners = pool.owners()
         candidates, _ = self._worker_options("auto", hosts)
+
+        def occupancy(wid):
+            # A station held by a burst job reports its owner; one whose shadow pipelines leave
+            # no room for screening reports "shadow".
+            return owners.get(wid) or ("shadow" if not pool.can_start(wid, "screen") else None)
+        local_occupancy = occupancy("local")
         rows = [{"id": "auto", "label": "自動選擇", "state": "auto", "enabled": True, "occupancy": None,
-                 "available": any(wid not in owners for wid, _ in candidates)},
+                 "available": any(pool.can_start(wid, "screen") for wid, _ in candidates)},
                 {"id": "local", "label": "本機", "state": "busy" if "local" in owners else "local",
-                 "enabled": True, "available": "local" not in owners, "occupancy": owners.get("local")}]
+                 "enabled": True, "available": local_occupancy is None, "occupancy": local_occupancy}]
         for host in hosts:
             worker = host["id"]
             if worker in ("auto", "local"):
@@ -384,9 +391,11 @@ class ScreenJobManager:
             enabled = host.get("enabled", True)
             state = "busy" if worker in owners and enabled else host["state"]
             admission = host.get("admission") if isinstance(host.get("admission"), dict) else None
+            held = occupancy(worker) if enabled else None
             rows.append({"id": worker, "label": host.get("hostname") or worker, "state": state,
-                         "enabled": enabled, "available": enabled and state == "ready" and admissible(host),
-                         "occupancy": owners.get(worker), "admission": copy.deepcopy(admission),
+                         "enabled": enabled,
+                         "available": enabled and state == "ready" and admissible(host) and held is None,
+                         "occupancy": held, "admission": copy.deepcopy(admission),
                          "admission_text": admission_text(admission)})
         return rows
 
@@ -657,12 +666,13 @@ class ScreenJobManager:
         """Whether a live inventory could change any queued job's dispatch (caller holds the lock)."""
         if self._hosts is None:
             return True
-        owners = self.worker_slots.owners()
         for job in self._jobs.values():
             if job["state"] != "queued" or job["worker_requested"] == "local":
                 continue
             candidates, _ = self._worker_options(job["worker_requested"], self._hosts)
-            if not candidates or any(wid not in owners for wid, _ in candidates):
+            # Probe again only when some candidate could take the job now (not held by another
+            # burst job and not filled by shadow pipelines).
+            if not candidates or any(self.worker_slots.can_start(wid, "screen") for wid, _ in candidates):
                 return True
         return False
 

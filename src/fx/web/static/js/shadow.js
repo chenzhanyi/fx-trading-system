@@ -2,6 +2,8 @@
   "use strict";
   const FX = window.FX, h = FX.h;
   let inFlight = 0;
+  let rebalance = null;   // 「自動委派」預覽：{ plan } 或 { error }；跨刷新保留，直到套用或取消
+  let rerender = null;
   const LABELS = { waiting: "等候行情", current: "已處理", closed: "休市", stale: "行情停更",
     gap: "等待補發", error: "處理失敗" };
 
@@ -42,7 +44,8 @@
 
   function autoPanel(auto) {
     if (!auto) return null;
-    const caps = Object.entries(auto.workers || {}).map(([id, w]) => `${WORKER_NAMES[id] || id} ${w.count}／${w.cap}`);
+    const caps = Object.entries(auto.workers || {}).map(([id, w]) =>
+      `${WORKER_NAMES[id] || id} ${w.count}` + (w.cap == null ? "" : `／${w.cap}`));
     const pending = auto.pending || [];
     const skipped = auto.skipped || [];
     return h("section.panel.shadow-auto-section", null, h("h3", null, "自動加入"),
@@ -57,7 +60,64 @@
         : h("p.small.muted", null, "沒有等候中的策略。"),
       skipped.length ? h("details", null, h("summary.small.muted", null, `未加入的已篩選策略 · ${skipped.length}`),
         table(["策略", "版本", "原因"], skipped.map((p) => [p.strategy, p.version ? "v" + p.version : null, p.reason]))) : null,
-      h("p.small.muted", null, "只有通過篩選、且凍結版本與指紋都一致的策略才會自動加入；每個策略版本只建一條管道，優先分配到就緒的 Windows 工作站，達上限時留在等候。上限在 config/settings.yaml 的 shadow.auto_enroll 調整，系統不會自動放寬。"));
+      h("p.small.muted", null, "只有通過篩選、且凍結版本與指紋都一致的策略才會自動加入；每個策略版本只建一條管道，優先分配到就緒且記憶體有餘量的 Windows 工作站，其次是 Mac；低用量工作站只放一項。都放不下時留在等候，系統不會自動放寬額度。"));
+  }
+
+  const gib = (mib) => FX.num((mib || 0) / 1024, 1);
+  const BURST_NAMES = { screen: "篩選", optimize: "調優" };
+
+  function stationName(id, workers) {
+    if (id === "local") return "Mac";
+    const w = workers.find((x) => x.id === id);
+    return w ? w.hostname || w.host || w.id : id;
+  }
+
+  function usageText(st) {
+    if (!st) return null;
+    const parts = [`已用 ${gib(st.used_mib)} / ${gib(st.budget_mib)} GiB`];
+    if (st.live_free_mib != null) parts.push(`可用 ${gib(st.live_free_mib)} GiB`);
+    parts.push(`影子 ${st.shadow}`);
+    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || st.burst} 1`);
+    if (st.light) parts.push("單一運算位置");
+    return parts.join(" · ");
+  }
+
+  function rebalanceView(workers) {
+    if (!rebalance) return null;
+    const close = () => { rebalance = null; rerender?.(); };
+    if (rebalance.error || rebalance.done != null) return h("div.rebalance-preview", null,
+      rebalance.error ? h("p.small.neg", null, rebalance.error)
+        : h("p.small", null, rebalance.done ? `已改派 ${rebalance.done} 條管道。` : "無需改派。"),
+      h("button.btn", { onclick: close }, "關閉"));
+    const plan = rebalance.plan;
+    const msg = h("span.small.muted");
+    const apply = h("button.btn.primary", { disabled: !plan.moves.length, onclick: async () => {
+      apply.disabled = true;
+      inFlight++;
+      msg.textContent = "套用中…";
+      try {
+        const out = await FX.post("/api/shadow/rebalance", { apply: true, plan_id: plan.plan_id });
+        rebalance = { done: out.moves.length };
+      } catch (e) {
+        rebalance = { error: e.message };
+      } finally {
+        inFlight--;
+        rerender?.();
+      }
+    } }, "確認套用");
+    const name = (id) => stationName(id, workers);
+    return h("div.rebalance-preview", null,
+      plan.moves.length ? table(["管道", "原工作站", "改派到", "原因"],
+        plan.moves.map((m) => [m.pipeline, name(m.from), name(m.to), m.reason]))
+        : h("p.small.muted", null, "目前的指派已經合適，無需改派。"),
+      plan.unplaced?.length ? h("p.small.neg", null, "沒有工作站能容納：" +
+        plan.unplaced.map((u) => `${u.pipeline}（${u.reason}）`).join("、")) : null,
+      plan.note ? h("p.small.muted", null, plan.note) : null,
+      h("div.small.muted", null, "套用後各執行位置："),
+      h("ul.small", null, plan.stations.map((st) => h("li", null,
+        `${name(st.id)}：${usageText(st)}` + (st.before !== st.shadow ? `（原 ${st.before} 條）` : "") +
+        (st.usable ? "" : " · 目前不接收新管道")))),
+      h("div.toolbar", null, apply, h("button.btn", { onclick: close }, "取消"), msg));
   }
 
   function workerPanel(payload, rows) {
@@ -92,6 +152,20 @@
       if (["ssh_online", "checking"].includes(state)) return "run";
       return "";
     }
+    const pool = Object.fromEntries((payload.pool || []).map((st) => [st.id, st]));
+    const mac = pool.local;
+    const auto = h("button.btn", { "data-focus-key": "rebalance", onclick: async () => {
+      auto.disabled = true;
+      inFlight++;
+      try {
+        rebalance = { plan: await FX.post("/api/shadow/rebalance", { apply: false }) };
+      } catch (e) {
+        rebalance = { error: e.message };
+      } finally {
+        inFlight--;
+        rerender?.();
+      }
+    } }, "自動委派");
     return h("div.worker-panel-stack", null,
       h("section.panel.worker-panel", null, h("h3", null, "工作站"),
       workers.length ? h("div.worker-grid", null, workers.map((w) => {
@@ -110,6 +184,7 @@
             h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
               h("span", null, stateLabel))),
           h("div.worker-meta", null, h("span", null, "最近檢查"), h("time", null, FX.fmtTime(w.last_checked))),
+          pool[w.id] ? h("div.small.muted.worker-usage", null, usageText(pool[w.id])) : null,
           h("div.worker-assignments", null, h("div.small.muted", null, "指派管道 · " + assigned.length),
             assigned.length ? h("div.worker-links", null, assigned.map(({ config, status }) => {
               const fallback = status.executor === "mac";
@@ -120,6 +195,10 @@
       })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
       h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。標有「低用量」的辦公室工作站受 CPU、記憶體與單任務限制；指派是期望執行位置，實際執行器以狀態欄為準。")),
       h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
+      h("div.toolbar", null, auto, mac ? h("span.small.muted", null, "Mac " + usageText(mac)) : null),
+      h("p.small.muted", null, "自動委派會按各執行位置的記憶體預算與目前實際可用記憶體重新分配管道：優先保留現有指派，只在工作站離線、超出預算或有空閒工作站時改派；先預覽，確認後才生效。"),
+      payload.pool_error ? h("p.small.neg", null, "算力設定有誤，暫用預設值：" + payload.pool_error) : null,
+      rebalanceView(workers),
       Array.isArray(rows) && rows.length ?
       table(["管道", "期望工作站", "實際執行器", "工作站狀態", "檢查時間", "操作"], rows.map(({config,status}) => {
         const assigned = payload.assignments?.[config.id] || "";
@@ -172,8 +251,10 @@
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head", null, h("div", null, h("h2", null, name || "影子運行"),
       name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。")), back), box);
-    let timer, active = true;
+    let timer, active = true, busy = false, again = false;
     async function refresh() {
+      if (busy) { again = true; return; }
+      busy = true;
       try {
         const data = await FX.get("/api/shadow" + (name ? "/" + encodeURIComponent(name) : ""));
         if (active) {
@@ -201,10 +282,13 @@
       } catch (e) {
         if (active) FX.fill(box, FX.errorBox(e.message));
       } finally {
-        if (active) timer = setTimeout(refresh, 5000);
+        busy = false;
+        if (active && again) { again = false; refresh(); }
+        else if (active) timer = setTimeout(refresh, 5000);
       }
     }
+    rerender = () => { if (active) { clearTimeout(timer); refresh(); } };
     refresh();
-    return { destroy() { active = false; clearTimeout(timer); } };
+    return { destroy() { active = false; clearTimeout(timer); rerender = null; rebalance = null; } };
   };
 })();

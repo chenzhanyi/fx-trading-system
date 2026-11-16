@@ -330,3 +330,125 @@ def test_worker_classifies_older_resources_module_and_keeps_compute_oom(tmp_path
     shutil.rmtree(tmp_path / "job")
     rc, reply = _screen_main(tmp_path, monkeypatch, capsys)
     assert (rc, reply["kind"]) == (1, "out_of_memory") and "reason" not in reply
+
+
+def _fake_cap_kernel(seen, *, assign_ok=1, stored_limit=None):
+    class Kernel: pass
+    k = Kernel()
+    k.CreateJobObjectW = FakeFunction(lambda *_: 321)
+    def setinfo(_h, kind, ptr, size):
+        seen.setdefault("set", []).append((kind, ctypes.string_at(ptr, size)))
+        return 1
+    k.SetInformationJobObject = FakeFunction(setinfo)
+    def query(_h, kind, ptr, _size, _needed):
+        base = ctypes.cast(ptr, ctypes.c_void_p).value
+        ctypes.c_uint32.from_address(base + 16).value = resources.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        ctypes.c_size_t.from_address(base + 64 + 48).value = stored_limit or 2048 * 1024**2
+        return 1
+    k.QueryInformationJobObject = FakeFunction(query)
+    k.AssignProcessToJobObject = FakeFunction(lambda *_: assign_ok)
+    k.GetCurrentProcess = FakeFunction(lambda: 456)
+    k.SetPriorityClass = FakeFunction(lambda *_: pytest.fail("priority changed in general profile"))
+    k.CloseHandle = FakeFunction(lambda h: seen.setdefault("closed", []).append(h) or 1)
+    return k
+
+
+def _general_win(monkeypatch, tmp_path, settings=None):
+    (tmp_path / resources.POLICY_NAME).write_text('{"enabled":false}')
+    if settings is not None:
+        (tmp_path / resources.WORKSTATION_NAME).write_text(json.dumps(settings))
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform="win32", executable="python.exe"))
+    for name, value in (("_policy_enabled", None), ("_job", None), ("_process_cap_job", None), ("_process_cap_bytes", None)):
+        monkeypatch.setattr(resources, name, value)
+
+
+def test_general_profile_gets_process_memory_cap_without_cpu_cap_or_slot(tmp_path, monkeypatch):
+    _general_win(monkeypatch, tmp_path)
+    seen = {}
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: _fake_cap_kernel(seen), raising=False)
+    monkeypatch.setattr(resources, "_job_diagnostics", dict(resources._job_diagnostics))
+    assert resources.configure_worker() is False  # light profile not applied
+    kinds = [kind for kind, _ in seen["set"]]
+    assert kinds == [9]  # extended limits only; no CPU rate control (15)
+    blob = seen["set"][0][1]
+    assert int.from_bytes(blob[16:20], "little") == resources.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+    assert resources.process_memory_limit_bytes() == 2048 * 1024**2
+    assert resources.diagnostics()["process_memory_limit"] == 2048 * 1024**2
+    assert resources.configure_worker() is False and len(seen["set"]) == 1  # idempotent
+    slot = resources.ComputeSlot()
+    slot.__enter__()
+    assert slot.handle is None  # no single-slot mutex
+
+
+def test_process_memory_cap_value_comes_from_workstation_settings(tmp_path, monkeypatch):
+    _general_win(monkeypatch, tmp_path, {"process_memory_mib": 3072})
+    seen = {}
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: _fake_cap_kernel(seen, stored_limit=3072 * 1024**2), raising=False)
+    monkeypatch.setattr(resources, "_job_diagnostics", dict(resources._job_diagnostics))
+    assert resources.configure_process_cap() == 3072 * 1024**2
+
+
+@pytest.mark.parametrize("value", [100, 70000, "2048", True, 2048.0])
+def test_process_memory_cap_value_is_validated(tmp_path, value):
+    (tmp_path / resources.WORKSTATION_NAME).write_text(json.dumps({"process_memory_mib": value}))
+    with pytest.raises(ValueError, match="process_memory_mib"):
+        resources.load_settings(tmp_path)
+
+
+def test_process_memory_cap_failure_is_fail_closed(tmp_path, monkeypatch):
+    _general_win(monkeypatch, tmp_path)
+    seen = {}
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: _fake_cap_kernel(seen, assign_ok=0), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    monkeypatch.setattr(ctypes, "WinError", lambda code=0: OSError("assign failed"), raising=False)
+    with pytest.raises(OSError, match="assign failed"):
+        resources.configure_worker()
+    assert seen["closed"] == [321] and resources._process_cap_job is None
+
+
+def test_process_memory_cap_is_noop_off_windows_and_in_light_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(resources, "_process_cap_job", None)
+    monkeypatch.setattr(resources, "_create_process_cap_job", lambda *_: pytest.fail("job created"))
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform="linux", executable="python"))
+    assert resources.configure_process_cap() is None and resources.total_physical_bytes() is None
+    (tmp_path / resources.POLICY_NAME).write_text('{"enabled":true}')
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform="win32", executable="python.exe"))
+    assert resources.configure_process_cap() is None
+
+
+def test_total_physical_bytes_reads_global_memory_status(monkeypatch):
+    class Fn:
+        argtypes = restype = None
+        def __call__(self, ref):
+            ref._obj.total_physical = 16 * GIB
+            return 1
+    k = SimpleNamespace(GlobalMemoryStatusEx=Fn())
+    monkeypatch.setattr(resources, "sys", SimpleNamespace(platform="win32", executable="python.exe"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: k, raising=False)
+    assert resources.total_physical_bytes() == 16 * GIB
+
+
+def test_optimization_general_profile_applies_process_cap_after_admission(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (16 * GIB, 8 * GIB), enabled=False)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+    order = []
+    monkeypatch.setattr(resources, "configure_process_cap", lambda: order.append("cap"))
+    monkeypatch.setattr(resources, "ComputeSlot", lambda: pytest.fail("slot taken in general profile"))
+    monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: order.append("compute") or {"ok": 1})
+    assert optimize_worker.execute(tmp_path / "manifest.json") == {"ok": 1}
+    assert order == ["cap", "compute"]
+
+
+def test_ping_reports_total_physical_and_process_limit(tmp_path, monkeypatch):
+    _windows(monkeypatch, tmp_path, (9 * GIB, 3 * GIB), enabled=False)
+    monkeypatch.setattr(resources, "total_physical_bytes", lambda: 16 * GIB)
+    monkeypatch.setattr(resources, "_process_cap_bytes", 2048 * 1024**2)
+    from fx.shadow import worker
+    monkeypatch.setattr(worker, "configure_worker", lambda: False)
+    reply = _ping_main(monkeypatch, {"op": "ping"})
+    assert reply["total_physical_bytes"] == 16 * GIB
+    assert reply["process_memory_limit_bytes"] == 2048 * 1024**2
+    assert reply["admission"]["physical_available_bytes"] == 9 * GIB
+    assert reply["admission"]["commit_available_bytes"] == 3 * GIB

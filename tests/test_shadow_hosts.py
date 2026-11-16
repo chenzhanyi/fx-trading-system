@@ -389,3 +389,22 @@ def test_failed_ping_keeps_state_and_reports_admission(monkeypatch):
 def test_malformed_admission_is_dropped(monkeypatch, broken):
     row = _probe_with_reply(monkeypatch, _ready(admission=broken))
     assert row["state"] == "ready" and "admission" not in row
+
+
+def test_probe_passes_total_physical_and_process_limit_through(monkeypatch):
+    row = _probe_with_reply(monkeypatch, _ready(total_physical_bytes=16 * _GIB,
+                                                process_memory_limit_bytes=2048 * 1024**2))
+    assert row["state"] == "ready"
+    assert row["total_physical_bytes"] == 16 * _GIB
+    assert row["process_memory_limit_bytes"] == 2048 * 1024**2
+
+
+@pytest.mark.parametrize("bad", [None, -1, True, "16", 1.5])
+def test_probe_drops_missing_or_malformed_total_physical(monkeypatch, bad):
+    row = _probe_with_reply(monkeypatch, _ready(total_physical_bytes=bad))
+    assert row["state"] == "ready" and "total_physical_bytes" not in row
+
+
+def test_old_worker_without_total_physical_has_no_key(monkeypatch):
+    row = _probe_with_reply(monkeypatch, _ready())
+    assert "total_physical_bytes" not in row and "process_memory_limit_bytes" not in row

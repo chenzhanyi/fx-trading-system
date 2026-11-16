@@ -1,0 +1,511 @@
+"""Compute ledger (算力池): budgets, light slots, shadow priority, placement and the rebalance planner."""
+from __future__ import annotations
+
+import copy
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from fx import compute_pool as cp
+from fx.compute_pool import LOCAL, ComputePool, plan_rebalance, pool_settings
+
+GIB = 1024 ** 3
+
+
+def _host(wid, enabled=True):
+    return SimpleNamespace(id=wid, enabled=enabled)
+
+
+def _cfg(**pool):
+    base = {"reserve_mib": 1000, "default_memory_mib": 3000,
+            "cost_mib": {"shadow_pipeline": 500, "screen_process": 1000, "optimize_job": 1000},
+            "hosts": {LOCAL: {"memory_mib": 5000}}}
+    for key, value in pool.items():
+        if key == "hosts":
+            base["hosts"] = {**base["hosts"], **value}
+        else:
+            base[key] = value
+    return {"compute_pool": base, "screen": {"workers": 2}}
+
+
+def _row(wid, state="ready", **extra):
+    return {"id": wid, "state": state, **extra}
+
+
+def _pool(cfg=None, rows=(), ids=(), assignments=None, hosts=None):
+    state = {"ids": list(ids), "assignments": dict(assignments or {}), "rows": list(rows)}
+    hosts = hosts if hosts is not None else {r["id"]: _host(r["id"]) for r in rows}
+    pool = ComputePool(settings=lambda: cfg or _cfg(), inventory=lambda: state["rows"],
+                       shadow=lambda: (state["ids"], state["assignments"], hosts))
+    return pool, state
+
+
+# ── budgets ────────────────────────────────────────────────────────────────────
+def test_budget_from_probe_then_config_then_default():
+    ps = pool_settings(_cfg(hosts={"win": {"memory_mib": 9000, "reserve_mib": 2000}}))
+    top = cp.station("win", _row("win", total_physical_bytes=16 * GIB), ps)
+    assert (top["total_mib"], top["budget_mib"], top["memory_source"]) == (16384, 14384, "probe")
+    nested = cp.station("win", _row("win", admission={"ok": True, "total_physical_bytes": 8 * GIB}), ps)
+    assert nested["total_mib"] == 8192 and nested["memory_source"] == "probe"
+    bad = cp.station("win", _row("win", total_physical_bytes="lots"), ps)
+    assert (bad["total_mib"], bad["budget_mib"], bad["memory_source"]) == (9000, 7000, "config")
+    other = cp.station("other", None, ps)
+    assert (other["total_mib"], other["budget_mib"], other["memory_source"]) == (3000, 2000, "default")
+
+
+def test_local_memory_override_and_detection():
+    ps = pool_settings(_cfg())
+    assert cp.station(LOCAL, None, ps)["budget_mib"] == 4000            # configured override wins
+    ps = pool_settings(_cfg(hosts={LOCAL: {}}))
+    detected = cp.station(LOCAL, None, ps, local_total=12000)
+    assert (detected["budget_mib"], detected["memory_source"]) == (11000, "local")
+    assert cp.local_memory_mib() > 0
+
+
+def test_settings_validation_and_screen_cost():
+    with pytest.raises(ValueError):
+        pool_settings({"compute_pool": {"cost_mib": {"nope": 1}}})
+    with pytest.raises(ValueError):
+        pool_settings({"compute_pool": {"hosts": {"w": {"light": "yes"}}}})
+    with pytest.raises(ValueError):
+        pool_settings({"compute_pool": {"reserve_mib": -1}})
+    ps = pool_settings(_cfg())
+    assert cp.burst_cost("screen", LOCAL, ps) == 2000                  # screen.workers × per process
+    assert cp.burst_cost("screen", "win", ps) == 1000                  # remote dispatches one at a time
+    assert cp.burst_cost("optimize", "win", ps) == 1000
+    assert pool_settings({})["cost_mib"] == cp.DEFAULTS["cost_mib"]
+
+
+def test_invalid_config_falls_back_to_defaults_and_reports():
+    pool = ComputePool(settings=lambda: {"compute_pool": {"reserve_mib": "x"}})
+    assert pool.acquire("w", "screen") and pool.config_error and "reserve_mib" in pool.config_error
+
+
+# ── ledger: bursts vs shadow ───────────────────────────────────────────────────
+def test_one_burst_per_station_and_release():
+    pool, _ = _pool(rows=[_row("win")])
+    assert pool.acquire("win", "screen")
+    assert not pool.acquire("win", "optimize") and pool.owners() == {"win": "screen"}
+    pool.release("win", "optimize")                       # wrong owner: no effect
+    assert pool.owners() == {"win": "screen"}
+    pool.release("win", "screen")
+    assert pool.owners() == {} and pool.acquire("win", "optimize")
+
+
+def test_shadow_has_priority_burst_queues_until_room():
+    # win: default 3000 − 1000 = 2000 MiB; two pipelines use 1000, a remote screen needs 1000 → fits.
+    pool, state = _pool(rows=[_row("win")], ids=["p1", "p2"], assignments={"p1": "win", "p2": "win"})
+    assert pool.can_start("win", "screen")
+    state["ids"].append("p3")
+    state["assignments"]["p3"] = "win"                    # 1500 + 1000 > 2000
+    assert not pool.can_start("win", "screen") and not pool.acquire("win", "screen")
+    assert pool.owners() == {} and pool.shadow_full("win")
+    state["ids"].remove("p3")
+    assert pool.acquire("win", "screen")
+
+
+def test_light_station_is_one_exclusive_slot():
+    pool, state = _pool(rows=[_row("office", resource_profile="light", total_physical_bytes=64 * GIB)])
+    assert pool.acquire("office", "screen")
+    pool.release("office", "screen")
+    state["ids"].append("p1")
+    state["assignments"]["p1"] = "office"
+    assert not pool.acquire("office", "screen")           # its shadow pipeline holds the slot
+    snap = {s["id"]: s for s in pool.snapshot()}
+    assert snap["office"]["light"] and snap["office"]["shadow"] == 1 and snap["office"]["pipelines"] == ["p1"]
+
+
+def test_configured_light_without_probe_profile():
+    ps = pool_settings(_cfg(hosts={"office": {"light": True}}))
+    st = cp.station("office", _row("office", state="offline"), ps)
+    assert st["light"] and not cp.fits_shadow(st, 1, ps) and cp.fits_shadow(st, 0, ps)
+    assert not cp.fits_shadow(st, 0, ps, burst=True)
+
+
+def test_down_or_disabled_station_counts_on_mac():
+    rows = [_row("win", state="offline"), _row("ok")]
+    hosts = {"win": _host("win"), "ok": _host("ok"), "off": _host("off", enabled=False)}
+    load = cp.shadow_load(["a", "b", "c", "d", "e"],
+                          {"a": "win", "b": "ok", "c": "off", "d": "gone"}, hosts, rows)
+    assert load == {LOCAL: ["a", "c", "d", "e"], "ok": ["b"]}
+    pool, _ = _pool(cfg=_cfg(hosts={LOCAL: {"memory_mib": 3500}}), rows=rows, ids=["a", "c", "d", "e"],
+                    assignments={"a": "win"}, hosts=hosts)
+    # Mac: 2500 MiB budget, four fallback pipelines use 2000, local screen needs 2000 → queued.
+    assert not pool.acquire(LOCAL, "screen")
+
+
+def test_pool_is_thread_safe_one_winner():
+    pool, _ = _pool(rows=[_row("win")])
+    wins = []
+    barrier = threading.Barrier(8)
+
+    def grab(i):
+        barrier.wait()
+        if pool.acquire("win", f"screen{i}" if i else "screen"):
+            wins.append(i)
+    threads = [threading.Thread(target=grab, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(wins) == 1
+
+
+def test_plain_pool_behaves_like_old_slots():
+    pool = ComputePool()
+    assert pool.acquire("office", "screen") and not pool.acquire("office", "optimize")
+    assert pool.acquire(LOCAL, "optimize") and pool.owners() == {"office": "screen", LOCAL: "optimize"}
+
+
+# ── shadow placement ───────────────────────────────────────────────────────────
+def test_choose_station_prefers_windows_spreads_then_mac_then_none():
+    ps = pool_settings(_cfg(hosts={"office": {"light": True}}))
+    rows = [_row("big", total_physical_bytes=4000 * 1024 ** 2), _row("office")]   # big: 3000 MiB → 6 pipelines
+    hosts = {"big": _host("big"), "office": _host("office")}
+    load, placed = {}, []
+    for _ in range(16):
+        wid, why = cp.choose_shadow_station(rows, hosts, load, ps)
+        if wid is None:
+            break
+        load.setdefault(wid, []).append(len(placed))
+        placed.append(wid)
+    # big first (tie on count, lower share), office's single slot second, then big fills, then Mac (4000/500 = 8).
+    assert placed[:2] == ["big", "office"]
+    assert placed.count("big") == 6 and placed.count("office") == 1 and placed.count(LOCAL) == 8
+    assert "Mac" in why
+
+
+def test_choose_station_skips_unusable_and_light_with_burst():
+    ps = pool_settings(_cfg(hosts={"office": {"light": True}}))
+    hosts = {w: _host(w) for w in ("paused", "nomem", "office")}
+    rows = [_row("paused", client={"accepting": False}), _row("nomem", admission={"ok": False}), _row("office")]
+    assert cp.choose_shadow_station(rows, hosts, {}, ps, bursts={"office": ("screen", 1000)})[0] == LOCAL
+    assert cp.choose_shadow_station(rows, hosts, {}, ps)[0] == "office"
+
+
+def test_shadow_placement_ignores_burst_on_normal_station():
+    ps = pool_settings(_cfg())
+    rows = [_row("win")]
+    wid, _ = cp.choose_shadow_station(rows, {"win": _host("win")}, {"win": ["a", "b", "c"]}, ps,
+                                      bursts={"win": ("screen", 1000)})
+    assert wid == "win"                                   # 4 × 500 ≤ 2000 even with a screening job there
+
+
+# ── rebalance planner ──────────────────────────────────────────────────────────
+def _plan(ids, assignments, rows, hosts=None, cfg=None, **kw):
+    hosts = hosts if hosts is not None else {r["id"]: _host(r["id"]) for r in rows}
+    return plan_rebalance(ids, assignments, hosts, rows, pool_settings(cfg or _cfg()), **kw)
+
+
+def test_plan_sticky_when_balanced():
+    rows = [_row("w1"), _row("w2")]
+    plan = _plan(["a", "b", "c"], {"a": "w1", "b": "w2", "c": "w1"}, rows)
+    assert plan["moves"] == [] and plan["unplaced"] == []
+    assert {s["id"]: s["shadow"] for s in plan["stations"]} == {LOCAL: 0, "w1": 2, "w2": 1}
+
+
+def test_plan_evacuates_offline_station():
+    rows = [_row("w1", state="offline"), _row("w2")]
+    plan = _plan(["a", "b"], {"a": "w1", "b": "w2"}, rows)
+    assert plan["moves"] == [{"pipeline": "a", "from": "w1", "to": "w2", "reason": "工作站離線或未就緒"}]
+
+
+def test_plan_evacuates_to_mac_when_no_windows_room_and_reports_unplaced():
+    rows = [_row("w1", state="offline")]
+    plan = _plan(["a"], {"a": "w1"}, rows)
+    assert plan["moves"] == [{"pipeline": "a", "from": "w1", "to": LOCAL, "reason": "工作站離線或未就緒"}]
+    full = _cfg(hosts={LOCAL: {"memory_mib": 1000}})                      # Mac budget 0
+    plan = _plan(["a"], {"a": "w1"}, rows, cfg=full)
+    assert plan["moves"] == [] and plan["unplaced"][0]["pipeline"] == "a"
+
+
+def test_plan_new_empty_station_gets_load_with_minimal_moves():
+    rows = [_row("w1", total_physical_bytes=8000 * 1024 ** 2), _row("w2", total_physical_bytes=8000 * 1024 ** 2)]
+    ids = [f"p{i}" for i in range(6)]
+    plan = _plan(ids, {p: "w1" for p in ids}, rows)
+    assert len(plan["moves"]) == 3 and {m["to"] for m in plan["moves"]} == {"w2"}
+    assert all(m["reason"].startswith("分散負載") for m in plan["moves"])
+    assert {s["id"]: s["shadow"] for s in plan["stations"]} == {LOCAL: 0, "w1": 3, "w2": 3}
+
+
+def test_plan_moves_mac_load_to_windows_but_not_back():
+    rows = [_row("w1")]
+    plan = _plan(["a", "b", "c"], {}, rows)                            # all on the Mac
+    assert [m["to"] for m in plan["moves"]] == ["w1"]                  # 3/0 → 2/1
+    plan = _plan(["a", "b", "c"], {p: "w1" for p in "abc"}, rows)
+    assert plan["moves"] == []                                         # never moved to the Mac for balance
+
+
+def test_plan_never_moves_onto_unusable_station():
+    rows = [_row("w1", total_physical_bytes=8000 * 1024 ** 2), _row("paused", client={"accepting": False}),
+            _row("nomem", admission={"ok": False}), _row("checking", state="checking"),
+            _row("down", state="offline")]
+    ids = [f"p{i}" for i in range(6)]
+    plan = _plan(ids, {p: "w1" for p in ids}, rows)
+    assert plan["moves"] == []
+    assert {s["id"]: s["usable"] for s in plan["stations"]}["paused"] is False
+
+
+def test_plan_over_budget_and_light_eviction():
+    cfg = _cfg(hosts={"office": {"light": True}})
+    rows = [_row("w1"), _row("office")]                               # w1: 2000 MiB → 4 pipelines
+    ids = ["a", "b", "c", "d", "e", "f"]
+    assignments = {**{p: "w1" for p in "abcde"}, "f": "office"}
+    plan = _plan(ids, assignments, rows, cfg=cfg)
+    assert plan["moves"] == [{"pipeline": "e", "from": "w1", "to": LOCAL, "reason": "工作站記憶體預算不足"}]
+    plan = _plan(["a", "b"], {"a": "office", "b": "office"}, rows, cfg=cfg)
+    assert plan["moves"] == [{"pipeline": "b", "from": "office", "to": "w1",
+                              "reason": "低用量工作站同時只能運行一項"}]
+
+
+def test_plan_respects_optional_caps_and_light_burst():
+    cfg = _cfg(hosts={"office": {"light": True}})
+    rows = [_row("w1"), _row("office")]
+    plan = _plan(["a", "b", "c"], {}, rows, cfg=cfg, caps={"w1": 1}, bursts={"office": ("screen", 1000)})
+    assert [m["to"] for m in plan["moves"]] == ["w1"]                 # office busy with a burst, w1 capped at 1
+
+
+def test_plan_is_deterministic_and_id_tracks_inputs():
+    rows = [_row("w2"), _row("w1")]
+    ids = ["c", "a", "b", "d"]
+    one = _plan(ids, {}, rows)
+    two = _plan(list(reversed(ids)), {}, list(reversed(rows)))
+    assert one == two and one["moves"]
+    assert _plan(ids, {"a": "w1"}, rows)["plan_id"] != one["plan_id"]
+
+
+def test_plan_removed_or_disabled_station():
+    rows = [_row("w1")]
+    hosts = {"w1": _host("w1"), "off": _host("off", enabled=False)}
+    plan = _plan(["a", "b"], {"a": "off", "b": "gone"}, rows, hosts=hosts)
+    assert {m["pipeline"]: (m["to"], m["reason"]) for m in plan["moves"]} == {
+        "a": ("w1", "工作站已停用"), "b": ("w1", "工作站已不在設定中")}
+
+
+# ── screening and optimisation through the ledger ──────────────────────────────
+def test_screen_job_waits_while_shadow_fills_station(tmp_path):
+    from screen_util import make_strategy
+    from fx.web.screen_jobs import ScreenJobManager
+
+    root = tmp_path / "strategies"
+    make_strategy(root, "sample")
+    host = {"id": "win", "state": "ready", "enabled": True}
+    pool, state = _pool(rows=[_row("win")], ids=["p1", "p2", "p3"],
+                        assignments={"p1": "win", "p2": "win", "p3": "win"})
+    started = threading.Event()
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host], worker_slots=pool,
+                               runner=lambda *a, **k: (started.set(), (1, "done"))[1])
+    try:
+        rows = {w["id"]: w for w in manager.workers()}
+        assert rows["win"]["occupancy"] == "shadow" and rows["win"]["available"] is False
+        assert rows["auto"]["available"] is False
+        manager.submit("sample", 1, "win")
+        assert not started.wait(0.5)
+        assert manager.get("sample", 1)["state"] == "queued"
+        state["ids"].remove("p3")                              # a pipeline leaves the station
+        with manager._condition:
+            manager._condition.notify_all()
+        assert started.wait(5)
+    finally:
+        manager.shutdown()
+
+
+def test_optimizer_waits_with_message_when_shadow_fills_station(tmp_path, monkeypatch):
+    from fx.web.optimize_manager import WAITING_FOR_CAPACITY, Optimizer
+
+    pool, state = _pool(rows=[_row("win")], ids=["p1", "p2", "p3"],
+                        assignments={"p1": "win", "p2": "win", "p3": "win"})
+    jobs = SimpleNamespace(app=SimpleNamespace(runs_dir=tmp_path / "runs"))
+    optimizer = Optimizer(jobs, worker_slots=pool)
+    batch = {"id": "b1", "created": "2026-11-14", "worker": "win", "status": "queued", "message": ""}
+    written, ran = [], threading.Event()
+    monkeypatch.setattr(optimizer, "_batches", lambda: [copy.deepcopy(batch)])
+    monkeypatch.setattr(optimizer, "_write", lambda b: written.append(b["message"]))
+    monkeypatch.setattr(optimizer, "_run_batch", lambda b: ran.set())
+    try:
+        with optimizer.lock:
+            optimizer._ensure_thread()
+        for _ in range(100):
+            if written:
+                break
+            time.sleep(0.01)
+        assert written == [WAITING_FOR_CAPACITY] and not ran.is_set() and pool.owners() == {}
+        state["ids"].remove("p3")
+        optimizer.wake.set()
+        assert ran.wait(5) and pool.owners() == {"win": "optimize"}
+    finally:
+        optimizer.close()
+
+
+# ── shadow page: 「自動委派」 preview and confirm ───────────────────────────────
+def test_shadow_page_auto_assign_preview_and_apply(tmp_path):
+    import shutil
+    import subprocess
+
+    from test_console import DOM_SHIM, STATIC_DIR
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("沒有 node")
+    data = {
+        "/api/shadow": [{"config": {"id": "pa", "strategy": "s", "version": 1, "symbol": "EURUSD", "timeframe": "M15",
+                                    "source": "demo", "initial_balance": 1000}, "status": {"state": "current"}}],
+        "/api/shadow/workers": {"workers": [{"id": "w2", "hostname": "MT4-PC", "state": "ready", "enabled": True}],
+                                "assignments": {"pa": "w1"}, "deploy_supported": False, "pool_error": None,
+                                "pool": [{"id": "local", "used_mib": 1229, "budget_mib": 6144, "shadow": 3,
+                                          "burst": "screen", "light": False},
+                                         {"id": "w2", "used_mib": 0, "budget_mib": 10240, "shadow": 0,
+                                          "burst": None, "light": False, "live_free_mib": 3482}]},
+        "/api/shadow/_auto": None,
+    }
+    plan = {"plan_id": "abc", "applied": False, "unplaced": [],
+            "moves": [{"pipeline": "pa", "from": "w1", "to": "w2", "reason": "工作站離線或未就緒"}],
+            "stations": [{"id": "local", "used_mib": 0, "budget_mib": 6144, "shadow": 0, "before": 0, "usable": True},
+                         {"id": "w2", "used_mib": 400, "budget_mib": 10240, "shadow": 1, "before": 0, "usable": True}]}
+    script = DOM_SHIM + r"""
+const handlers = new Map();
+El_.prototype.addEventListener = function (type, fn) { handlers.set(this, Object.assign(handlers.get(this) || {}, { [type]: fn })); };
+Node.prototype.querySelector = () => null; Node.prototype.querySelectorAll = () => [];
+""" + (STATIC_DIR / "js" / "common.js").read_text(encoding="utf-8") + (STATIC_DIR / "js" / "shadow.js").read_text(
+        encoding="utf-8") + f"""
+const DATA = {json.dumps(data, ensure_ascii=False)}, PLAN = {json.dumps(plan, ensure_ascii=False)};
+const posts = [];
+FX.get = async (path) => DATA[path];
+FX.post = async (path, body) => {{ posts.push([path, body]); return body.apply ? {{ ...PLAN, applied: true }} : PLAN; }};
+FX.setTitle = () => {{}};
+const text = (n) => n.nodeType === 3 ? n.data : (n.childNodes || []).map(text).join("|");
+const find = (n, label) => {{ if (n.tagName === "button" && text(n) === label) return n;
+  for (const c of n.childNodes || []) {{ const f = find(c, label); if (f) return f; }} return null; }};
+const tick = () => new Promise((r) => setTimeout(r, 20));
+(async () => {{
+  const main = document.createElement("main");
+  const view = FX.views.shadow(main);
+  await tick();
+  const out = {{ first: text(main) }};
+  await handlers.get(find(main, "自動委派")).click();
+  await tick();
+  out.preview = text(main);
+  await handlers.get(find(main, "確認套用")).click();
+  await tick();
+  out.applied = text(main);
+  out.posts = posts;
+  view.destroy();
+  console.log(JSON.stringify(out));
+}})();
+"""
+    p = tmp_path / "t.js"
+    p.write_text(script, encoding="utf-8")
+    r = subprocess.run([node, str(p)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert "自動委派" in out["first"] and "Mac 已用 1.2 / 6.0 GiB · 影子 3 · 篩選 1" in out["first"]
+    assert "已用 0.0 / 10.0 GiB · 可用 3.4 GiB · 影子 0" in out["first"]
+    assert all(word in out["preview"] for word in ("改派到", "MT4-PC", "工作站離線或未就緒", "確認套用", "取消"))
+    assert "已改派 1 條管道" in out["applied"]
+    assert out["posts"] == [["/api/shadow/rebalance", {"apply": False}],
+                            ["/api/shadow/rebalance", {"apply": True, "plan_id": "abc"}]]
+    for page in (out["first"], out["preview"]):                # copy rules: no request paths shown to users
+        assert "/api/" not in page
+
+
+# ── live free memory (headroom for new work) ───────────────────────────────────
+MT4_FREE = int(3.4 * GIB)          # what windows-mt4 actually reported: 3481 MiB free physical
+
+
+def _live_cfg(**hosts):
+    hosts = {"mt4": {"memory_mib": 65536}, **hosts}                       # static budget alone would allow ~160
+    hosts.setdefault(LOCAL, {"memory_mib": 5000})["live_check"] = True
+    cfg = _cfg(hosts=hosts)
+    cfg["compute_pool"]["cost_mib"]["shadow_pipeline"] = 400
+    cfg["compute_pool"]["free_floor_mib"] = 1536
+    return cfg
+
+
+def _mt4(free=MT4_FREE, **extra):
+    admission = {"ok": True, "reason": None, "required_physical_bytes": 0, "required_commit_bytes": 0}
+    if free is not None:
+        admission["physical_available_bytes"] = free
+    return _row("mt4", admission=admission, **extra)
+
+
+def test_station_reports_live_free_and_floor():
+    ps = pool_settings(_live_cfg(mt4={"memory_mib": 8192, "free_floor_mib": 2048}))
+    st = cp.station("mt4", _mt4(), ps)
+    assert (st["live_free_mib"], st["free_floor_mib"]) == (3481, 2048)
+    assert cp.station("mt4", _mt4(free=None), ps)["live_free_mib"] is None
+    assert cp.station(LOCAL, None, ps, local_free=2500)["live_free_mib"] == 2500
+
+
+def test_live_headroom_limits_new_placements_within_one_pass():
+    ps = pool_settings(_live_cfg())
+    rows, hosts = [_mt4()], {"mt4": _host("mt4")}
+    load, pending, placed = {"mt4": ["running1"]}, {}, []    # running work is already inside the free figure
+    for _ in range(8):
+        wid, _ = cp.choose_shadow_station(rows, hosts, load, ps, local_free=None, pending=pending)
+        load.setdefault(wid, []).append(len(placed))
+        pending[wid] = pending.get(wid, 0) + 400
+        placed.append(wid)
+    # (3481 − 1536) // 400 = 4 new pipelines on mt4, the rest overflow to the Mac.
+    assert placed == ["mt4"] * 4 + [LOCAL] * 4
+
+
+def test_missing_live_metric_falls_back_to_static_budget():
+    ps = pool_settings(_live_cfg(mt4={"memory_mib": 2600}))           # static: 1600 MiB → 4 pipelines
+    rows, hosts = [_mt4(free=None)], {"mt4": _host("mt4")}
+    load = {"mt4": [1, 2, 3]}
+    assert cp.choose_shadow_station(rows, hosts, load, ps, local_free=None)[0] == "mt4"
+    load["mt4"].append(4)
+    assert cp.choose_shadow_station(rows, hosts, load, ps, local_free=None)[0] == LOCAL
+
+
+def test_planner_respects_live_headroom_for_balance():
+    ids = [f"p{i:02}" for i in range(10)]
+    plan = _plan(ids, {}, [_mt4()], cfg=_live_cfg(), local_free=None)    # all ten on the Mac
+    assert len(plan["moves"]) == 4 and {m["to"] for m in plan["moves"]} == {"mt4"}   # count rule alone: 5
+
+
+def test_planner_charges_only_new_work_and_never_double_counts():
+    # Six pipelines of an offline station already run on the Mac (fallback). mt4 can take four new ones;
+    # the other two stay on the Mac even though the Mac reports almost no free memory, because they
+    # already run there. Six pipelines running on mt4 itself would not reduce its headroom either.
+    rows = [_mt4(), _row("down", state="offline")]
+    ids = [f"p{i}" for i in range(6)]
+    plan = _plan(ids, {p: "down" for p in ids}, rows, cfg=_live_cfg(down={"memory_mib": 65536}), local_free=10)
+    targets = [m["to"] for m in plan["moves"]]
+    assert targets.count("mt4") == 4 and targets.count(LOCAL) == 2 and plan["unplaced"] == []
+    on_mt4 = [f"q{i}" for i in range(6)]
+    plan = _plan(on_mt4 + ["new"], {**{q: "mt4" for q in on_mt4}, "new": "down"}, rows,
+                 cfg=_live_cfg(down={"memory_mib": 65536}), local_free=10)
+    assert {m["pipeline"]: m["to"] for m in plan["moves"]} == {"new": "mt4"}
+
+
+def test_burst_refused_when_live_free_below_cost_plus_floor():
+    pool, state = _pool(cfg=_live_cfg(), rows=[_mt4(free=2000 * 1024 ** 2)])
+    assert not pool.can_start("mt4", "screen") and not pool.acquire("mt4", "screen")   # 1000 + 1536 > 2000
+    state["rows"][:] = [_mt4(free=3000 * 1024 ** 2)]
+    assert pool.acquire("mt4", "screen")
+    mac = ComputePool(settings=lambda: _live_cfg(), local_free=lambda: 3000)
+    assert not mac.acquire(LOCAL, "screen")                                          # 2 × 1000 + 1536 > 3000
+    mac = ComputePool(settings=lambda: _live_cfg(), local_free=lambda: None)
+    assert mac.acquire(LOCAL, "screen")
+    snap = {s["id"]: s for s in pool.snapshot()}
+    assert snap["mt4"]["live_free_mib"] == 3000
+
+
+def test_vm_stat_parsing(monkeypatch):
+    sample = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:      100.\n"
+              "Pages active:    5000.\nPages inactive:  200.\nPages speculative:  20.\n")
+    monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=sample))
+    assert cp._vm_stat_available_mib() == 320 * 16384 // 1024 ** 2
+    monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="garbage"))
+    assert cp._vm_stat_available_mib() is None
+
+
+def test_mac_live_check_is_off_by_default():
+    ps = pool_settings(_cfg())
+    assert cp.station(LOCAL, None, ps, local_free=10)["live_free_mib"] is None
+    mac = ComputePool(settings=lambda: _cfg(), local_free=lambda: 10)
+    assert mac.acquire(LOCAL, "screen")

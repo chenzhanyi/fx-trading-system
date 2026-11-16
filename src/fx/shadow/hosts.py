@@ -508,6 +508,11 @@ def probe(host: Host, *, timeout: float = 5.0, mux: bool = False) -> dict[str, A
                 result["resource_limits"] = {"cpu_percent": rate // 100, "memory_mib": memory // 1024**2}
     if admission is not None:
         result["admission"] = admission
+    # Optional numbers from newer workers; absent or malformed (old worker) means no key.
+    for key, floor in (("total_physical_bytes", 1), ("process_memory_limit_bytes", 1)):
+        number = reply.get(key)
+        if type(number) is int and floor <= number < 1 << 50:
+            result[key] = number
     client = reply.get("client")
     if isinstance(client, dict) and isinstance(client.get("accepting"), bool):
         result["client"] = {"accepting": client["accepting"]}

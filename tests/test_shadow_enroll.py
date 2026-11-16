@@ -195,8 +195,12 @@ def test_per_worker_caps_and_placement_preference(env):
     assert len(_pipelines(env.root)) == 4 and [p["strategy"] for p in out["pending"]] == ["a5"]
     assert "上限" in out["pending"][0]["reason"]
     # Caps are never exceeded; raising one later lets the pending item through.
+    # windows-office is a light station (one compute slot): raising its cap does not add room.
     env.run(_cfg(max_per_worker={**caps, "windows-office": 2}), inventory=READY)
-    assert sorted(read_assignments(env.root).values()).count("windows-office") == 2
+    assert sorted(read_assignments(env.root).values()).count("windows-office") == 1
+    assert len(_pipelines(env.root)) == 4
+    env.run(_cfg(max_per_worker={**caps, "windows-mt4": 3}), inventory=READY)
+    assert sorted(read_assignments(env.root).values()).count("windows-mt4") == 3
 
 
 def test_manual_pipelines_count_against_caps(env):
@@ -344,3 +348,46 @@ def test_runner_picks_up_new_pipeline_without_restart(env, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         cli._run(env.root, None, once=False, poll_seconds=1, closures={}, delay_s=180, hosts=None)
     assert seen == [enroll.pipeline_id("alpha", 1, "EURUSD")]
+
+
+def test_placement_uses_compute_ledger_budgets_and_light_slot(env):
+    """Station memory budgets and the light single slot decide placement; no per-worker caps needed."""
+    for code in ("b1", "b2", "b3", "b4", "b5"):
+        _strategy(env.strategies, code)
+    cfg = _cfg(max_per_worker={})
+    cfg["compute_pool"] = {"reserve_mib": 0, "cost_mib": {"shadow_pipeline": 500},
+                           "hosts": {"local": {"memory_mib": 500}, "windows-mt4": {"memory_mib": 1000}}}
+    inv = _inv(("windows-mt4", "ready", {}), ("windows-office", "ready", {"resource_profile": "light"}))
+    out = env.run(cfg, inventory=inv)
+    assert sorted(read_assignments(env.root).values()) == ["windows-mt4", "windows-mt4", "windows-office"]
+    assert len(_pipelines(env.root)) == 4 and out["workers"]["local"] == {"count": 1, "cap": None}
+    assert [p["strategy"] for p in out["pending"]] == ["b5"] and "Mac" in out["pending"][0]["reason"]
+
+
+def test_pipelines_on_offline_station_count_against_the_mac(env):
+    """The runner executes a pipeline of a down workstation on the Mac, so the ledger counts it there."""
+    _strategy(env.strategies, "c1")
+    cfg = _cfg(max_per_worker={})
+    cfg["compute_pool"] = {"reserve_mib": 0, "cost_mib": {"shadow_pipeline": 500},
+                           "hosts": {"local": {"memory_mib": 500}, "windows-mt4": {"memory_mib": 1000}}}
+    env.run(cfg, inventory=_inv(("windows-mt4", "ready", {}), ("windows-office", "offline", {})))
+    (pid,) = _pipelines(env.root)
+    assert read_assignments(env.root) == {pid: "windows-mt4"}
+    _strategy(env.strategies, "c2")
+    out = env.run(cfg, inventory=OFFLINE)                  # c1 now runs on the Mac and fills it
+    assert [p["strategy"] for p in out["pending"]] == ["c2"]
+
+
+def test_live_free_memory_limits_one_scan(env):
+    """A station reporting little free memory only takes what fits above the floor, within one scan."""
+    for code in ("d1", "d2", "d3", "d4", "d5", "d6"):
+        _strategy(env.strategies, code)
+    cfg = _cfg(max_per_worker={})
+    cfg["compute_pool"] = {"reserve_mib": 0, "free_floor_mib": 1536, "cost_mib": {"shadow_pipeline": 400},
+                           "hosts": {"local": {"memory_mib": 800}, "windows-mt4": {"memory_mib": 65536}}}
+    admission = {"ok": True, "reason": None, "physical_available_bytes": int(3.4 * 1024 ** 3),
+                 "required_physical_bytes": 0, "required_commit_bytes": 0}
+    inv = _inv(("windows-mt4", "ready", {"admission": admission}), ("windows-office", "offline", {}))
+    out = env.run(cfg, inventory=inv)
+    assert list(read_assignments(env.root).values()) == ["windows-mt4"] * 4
+    assert len(_pipelines(env.root)) == 6 and out["workers"]["local"]["count"] == 2

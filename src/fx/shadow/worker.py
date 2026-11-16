@@ -153,7 +153,7 @@ def dispatch(request):
             root = runtime_root()
             if (root / "FxWorker.exe").is_file():
                 client = heartbeat(root)
-        from .resources import admission
+        from .resources import admission, process_memory_limit_bytes, total_physical_bytes
         # Same verdict a computation start would reach; never takes the compute slot.
         verdict = admission()
         try:
@@ -167,7 +167,9 @@ def dispatch(request):
                 "resource_policy": "enabled" if applied else "disabled",
                 "resource_limits_applied": applied,
                 "resource_limits": diagnostics() if applied else None,
-                "client": client, "admission": verdict}
+                "client": client, "admission": verdict,
+                "total_physical_bytes": total_physical_bytes(),
+                "process_memory_limit_bytes": process_memory_limit_bytes()}
     if op == "init":
         return _init(request)
     if op == "advance":

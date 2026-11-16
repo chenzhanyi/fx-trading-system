@@ -64,8 +64,9 @@ class Server(ThreadingHTTPServer):
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
         from .optimize_manager import Optimizer
-        from .worker_slots import WorkerSlots
-        worker_slots = WorkerSlots()
+        from ..compute_pool import ComputePool
+        # 算力池：影子管道的落點與篩選／調優的派發共用同一本賬（每台工作站的記憶體預算）
+        worker_slots = self.compute_pool = ComputePool(inventory=self._pool_inventory, shadow=self._pool_shadow)
         self.optimizer = Optimizer(jobs, worker_slots=worker_slots)
         # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
         # （防跨站請求觸發本機代理運行或耗時計算）
@@ -126,7 +127,35 @@ class Server(ThreadingHTTPServer):
             hosts = {}
         return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
                     inventory=self.auto_enroll_inventory, hosts=hosts,
-                    bridge_view=self.console.bridge_view if self.console is not None else None)
+                    bridge_view=self.console.bridge_view if self.console is not None else None,
+                    bursts=self.compute_pool.bursts(), local_free=self.compute_pool.local_free)
+
+    def _pool_inventory(self):
+        """Last probe rows (never starts an SSH probe) for the compute ledger."""
+        try:
+            return self.shadow_workers.cached(self._configured_workers())
+        except ValueError:
+            return []
+
+    @staticmethod
+    def _pool_shadow():
+        """Current shadow pipelines, their workstation assignments and the configured hosts."""
+        from ..data.config import settings
+        from ..shadow.assignments import read_assignments
+        from ..shadow.hosts import load_hosts
+        from ..shadow.runner import journal_root, journals
+
+        cfg = settings()
+        root = journal_root(cfg)
+        try:
+            hosts = load_hosts(cfg)
+        except ValueError:
+            hosts = {}
+        try:
+            assignments = read_assignments(root)
+        except ValueError:
+            assignments = {}
+        return [j.directory.name for j in journals(root)], assignments, hosts
 
     def _workstation_heartbeat(self):
         while not self._workstation_stop.is_set():
@@ -565,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
                     out["scan_error"] = self.server.auto_enroller.last_error
                 return 200, out
             raise ApiError(405, "不支持的請求")
-        if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy"):
+        if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy", "/api/shadow/rebalance"):
             from ..data.config import settings
             from ..shadow.assignments import assign, read_assignments
             from ..shadow.hosts import load_hosts
@@ -575,8 +604,19 @@ class Handler(BaseHTTPRequestHandler):
             root, hosts = journal_root(cfg), load_hosts(cfg)
             if path.endswith("/workers") and method == "GET":
                 runtime, wheels = self.server.shadow_workers.package(cfg)
+                pool = self.server.compute_pool
                 return 200, {"workers": self.server.shadow_workers.list(hosts), "assignments": read_assignments(root),
-                             "deploy_supported": runtime.is_file() and wheels.is_dir()}
+                             "deploy_supported": runtime.is_file() and wheels.is_dir(),
+                             "pool": pool.snapshot(), "pool_error": pool.config_error}
+            if path.endswith("/rebalance") and method == "POST":
+                self._check_token()
+                body = self._read_json(4096)
+                if (not isinstance(body, dict) or not set(body) <= {"apply", "plan_id"}
+                        or not isinstance(body.get("apply", False), bool)
+                        or (body.get("apply") and not isinstance(body.get("plan_id"), str))):
+                    raise ApiError(400, "請求格式不對")
+                return 200, self._rebalance(cfg, root, hosts, apply=body.get("apply", False),
+                                            plan_id=body.get("plan_id"))
             if path.endswith("/deploy") and method == "POST":
                 self._check_token()
                 body = self._read_json(4096)
@@ -659,6 +699,39 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "請求內容不是有效的 JSON") from None
             return 202, jobs.submit(form)
         raise ApiError(405, "不支持的請求")
+
+    def _rebalance(self, cfg, root, hosts, *, apply: bool, plan_id=None) -> dict:
+        """Plan (and on confirmation apply) automatic pipeline placement through the compute ledger."""
+        from ..shadow.assignments import assign, read_assignments
+        from ..shadow.enroll import auto_settings
+        from ..shadow.runner import journals
+
+        try:
+            caps = auto_settings(cfg)["max_per_worker"]
+        except ValueError:
+            caps = {}
+        try:
+            assignments = read_assignments(root)
+        except ValueError as e:
+            raise ApiError(409, str(e)) from None
+        ids = [j.directory.name for j in journals(root)]
+        rows = self.server.screen_worker_inventory()
+        plan = self.server.compute_pool.plan(ids, assignments, hosts, rows, caps=caps)
+        if any(r.get("state") == "checking" for r in rows if hosts.get(r.get("id")) is not None
+               and hosts[r["id"]].enabled):
+            plan["note"] = "部分工作站仍在檢查中，暫不把管道移到這些工作站"
+        if not apply:
+            return {**plan, "applied": False}
+        if plan_id != plan["plan_id"]:
+            raise ApiError(409, "管道或工作站狀態已變更，請重新預覽")
+        done = []
+        for move in plan["moves"]:
+            try:
+                assign(root, hosts, move["pipeline"], None if move["to"] == "local" else move["to"])
+            except ValueError as e:
+                raise ApiError(409, f"已套用 {len(done)} 項，{move['pipeline']} 未能改派：{e}") from None
+            done.append(move)
+        return {**plan, "applied": True}
 
     def _screen_job_detail(self, code: str, *, snapshot=None) -> dict:
         from ..screen.core import validation_log_path
