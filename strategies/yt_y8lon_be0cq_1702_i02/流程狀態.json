@@ -8,7 +8,7 @@
  "created": "2026-11-16T12:34:38+00:00",
  "state": "running",
  "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "review",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,17 @@
    "num_turns": null,
    "ai_seconds": 484.4,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T12:55:27+00:00",
+   "finished": "2026-11-16T12:55:27+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "03-review-20261116-125527"
   }
  ],
  "lint": {
@@ -154,7 +165,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -168,10 +183,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时图方向偏见（FVG破局+流动性清扫）锁定单向做空/做多目标3:1固定盈亏比变体"
  },
- "updated": "2026-11-16T12:55:26+00:00",
+ "updated": "2026-11-16T12:55:27+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
