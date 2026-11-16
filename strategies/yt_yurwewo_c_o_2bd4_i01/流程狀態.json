@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_yurwewo_c_o_2bd4_i01.md",
  "created": "2026-11-16T09:33:12+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "state": "review_mismatch",
+ "state_note": "2 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -175,6 +175,82 @@
    "ai_seconds": 0.9,
    "denials": 0,
    "claude_seconds": 0.9
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:40:47+00:00",
+   "finished": "2026-11-16T10:43:05+00:00",
+   "seconds": 138.0,
+   "outcome": "ok",
+   "message": "2 筆不符合規則單",
+   "log": "04-review-20261116-104047",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 59312,
+      "cache_read_input_tokens": 158627,
+      "output_tokens": 10617,
+      "output_tokens_details": {
+       "thinking_tokens": 5135
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 59312,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.3593007,
+     "num_turns": 8,
+     "ai_seconds": 84.7,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 59312,
+    "cache_read_input_tokens": 158627,
+    "output_tokens": 10617,
+    "output_tokens_details": {
+     "thinking_tokens": 5135
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 59312,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.3593007,
+   "num_turns": 8,
+   "ai_seconds": 84.7,
+   "denials": 1,
+   "claude_seconds": 84.7
   }
  ],
  "lint": {
@@ -234,7 +310,23 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-104140.md",
+  "sample": "抽查-v1-20261116-104111.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "入場、止損 1327.97918、止損出場均符合；P2 要求 0.5% 風險約 0.09 手，記錄 0.18 手（平台用 1.0%）"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "入場、止損 1511.56313、止損出場均符合；P2 要求 0.5% 風險約 0.13 手，記錄 0.26 手（平台用 1.0%）"
+   }
+  ],
+  "overall": "兩筆的信號、止損與出場邏輯手工核對均符合規則單，但手數都是 P2 要求 0.5% 風險的兩倍，因平台設為 1.0%。ATR、波動基準與 D1 分型因無法運行腳本和讀取原始附件，未獨立驗證。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -248,10 +340,10 @@
   "plan": "p20261116-063416-037343",
   "title": "日线/4小时图突破回踩支阻转换区叠加1小时图执行、结构极值紧止损与\"果断收盘突破前高后移至新支撑下方\"阶梯式结构移动止损策略（纯价格行为核心版）"
  },
- "updated": "2026-11-16T10:01:39+00:00",
+ "updated": "2026-11-16T10:43:05+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：入場、止損 1327.97918、止損出場均符合；P2 要求 0.5% 風險約 0.09 手，記錄 0.18 手（平台用 1.0%）\n- 第 2 筆：入場、止損 1511.56313、止損出場均符合；P2 要求 0.5% 風險約 0.13 手，記錄 0.26 手（平台用 1.0%）"
 }
