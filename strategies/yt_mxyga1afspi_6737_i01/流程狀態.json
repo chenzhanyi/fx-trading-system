@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mxyga1afspi_6737_i01.md",
  "created": "2026-11-16T13:33:38+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -161,6 +161,17 @@
    "num_turns": null,
    "ai_seconds": 2360.5,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-16T14:44:17+00:00",
+   "finished": "2026-11-16T14:44:17+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261116-144417"
   }
  ],
  "lint": {
@@ -289,6 +300,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
