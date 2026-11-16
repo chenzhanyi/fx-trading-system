@@ -1,0 +1,31 @@
+{
+ "code": "yt_y8lon_be0cq_1702_i01",
+ "title": "4小时图多空FVG尊重/击穿破局判定叠加双高/双低点影线清扫（Liquidity Sweep）与回补FVG/成交量失衡（",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_y8lon_be0cq_1702_i01.md",
+ "created": "2026-11-16T12:55:27+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Y8lOn-Be0cQ:I01",
+  "path": "收件/視頻md/待上传/Y8lOn-Be0cQ_v2.8.md.docx",
+  "fingerprint": "6a1a02f71acabe69224509428014a60b9d5f045ccafe1ca4e36ae7c81ede87f4",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时图多空FVG尊重/击穿破局判定叠加双高/双低点影线清扫（Liquidity Sweep）与回补FVG/成交量失衡（Volume Imbalance）波段策略"
+ },
+ "updated": "2026-11-16T12:55:27+00:00"
+}
