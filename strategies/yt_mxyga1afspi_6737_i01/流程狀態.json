@@ -1,0 +1,31 @@
+{
+ "code": "yt_mxyga1afspi_6737_i01",
+ "title": "大小周期OB与Market Shift狙击入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_mxyga1afspi_6737_i01.md",
+ "created": "2026-11-16T13:33:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "MxygA1AFspI:I01",
+  "path": "收件/視頻md/MxygA1AFspI_v2.7.md.docx",
+  "fingerprint": "599afa6bc0682719c7566bc61e418e57d19ad87b77eafb8674be69b6fd03a4b8",
+  "plan": "p20261116-063416-037343",
+  "title": "大小周期OB与Market Shift狙击入场策略"
+ },
+ "updated": "2026-11-16T13:33:38+00:00"
+}
