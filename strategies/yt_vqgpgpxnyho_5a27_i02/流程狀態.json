@@ -1,0 +1,31 @@
+{
+ "code": "yt_vqgpgpxnyho_5a27_i02",
+ "title": "4小时图最终流动性点（或月度开盘价Monthly Open）清扫后4H CHoCH分型极值突破Stop挂单变体",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_vqgpgpxnyho_5a27_i02.md",
+ "created": "2026-11-16T06:34:16+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "VqgPgpxNyho:I02",
+  "path": "收件/視頻md/待上传/VqgPgpxNyho_v2.8.md.docx",
+  "fingerprint": "7440dfe77b90e0460261aea5edf22027d985a89845b32ec948a41ae697337888",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时图最终流动性点（或月度开盘价Monthly Open）清扫后4H CHoCH分型极值突破Stop挂单变体"
+ },
+ "updated": "2026-11-16T06:34:16+00:00"
+}
