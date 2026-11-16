@@ -1,0 +1,31 @@
+{
+ "code": "yt_dvwlbwgflr4_22ce_i01",
+ "title": "XAUUSD 前日 K 线极值 Fib 突破策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
+ "created": "2026-11-16T10:45:09+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "DVWlbwGFlR4:I01",
+  "path": "收件/視頻md/DVWlbwGFlR4_v2.7.md.docx",
+  "fingerprint": "4245adf8bee5afafbd7a8da21248be0cdc0dada70ffd5291acc54cd9ed6dfb79",
+  "plan": "p20261116-063416-037343",
+  "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
+ },
+ "updated": "2026-11-16T10:45:09+00:00"
+}
