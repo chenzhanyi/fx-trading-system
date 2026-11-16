@@ -27,24 +27,73 @@ MAX_ACTIVE = 200
 RECENT = 100
 KEEP_FINISHED = 200
 PROGRESS_SAVE_INTERVAL = 1.0
+MAX_DIAGNOSTIC_BYTES = 256 * 1024
+_DIAGNOSTIC_TRUNCATION = b"\n...[diagnostic truncated; head and tail retained]...\n"
 
 
 def _looks_like_traceback(value):
     return isinstance(value, str) and ("Traceback (most recent call last):" in value or "\n  File \"" in value)
 
 
+def _needs_diagnostic_migration(value):
+    return isinstance(value, str) and (_looks_like_traceback(value) or "\n" in value or len(value) > 300)
+
+
+class _BoundedBytes:
+    """Retain a bounded head and tail while consuming an arbitrarily long stream."""
+    def __init__(self, limit=MAX_DIAGNOSTIC_BYTES):
+        self.limit = limit
+        self.half = max(0, (limit - len(_DIAGNOSTIC_TRUNCATION)) // 2)
+        self.full = bytearray()
+        self.head = bytearray()
+        self.tail = bytearray()
+        self.total = 0
+        self.overflowed = False
+
+    def add(self, value: bytes):
+        self.total += len(value)
+        if not self.overflowed:
+            self.full.extend(value)
+            if len(self.full) > self.limit:
+                overflow = bytes(self.full)
+                self.head.extend(overflow[:self.half])
+                self.tail.extend(overflow[-self.half:])
+                self.full.clear()
+                self.overflowed = True
+            return
+        if self.overflowed:
+            self.tail.extend(value)
+            if len(self.tail) > self.half:
+                del self.tail[:-self.half]
+
+    def value(self) -> bytes:
+        if self.total <= self.limit:
+            return bytes(self.full)
+        head = bytes(self.head).decode("utf-8", errors="ignore").encode("utf-8")
+        tail = bytes(self.tail).decode("utf-8", errors="ignore").encode("utf-8")
+        return head + _DIAGNOSTIC_TRUNCATION + tail
+
+
+def _redact(value):
+    from .optimize_remote import _diagnostic_text
+    # Redaction can expand short secrets; use ample room before taking any bounded slice.
+    size = len(value.encode("utf-8", errors="replace"))
+    return _diagnostic_text(value, max(1, size * 20 + 1024))
+
+
 def _failure_message(detail, readable=None):
     raw = "" if hasattr(detail, "read") else str(detail or "")
-    text = " ".join((raw + " " + str(readable or "")).split())
-    from .optimize_remote import _diagnostic_text
-    text = _diagnostic_text(text, max(1, len(text.encode("utf-8", errors="replace")) + 1))
+    source = raw or str(readable or "")
+    exception_line = next((line.strip() for line in reversed(source.splitlines())
+                          if line.strip() and not line.lstrip().startswith(("File ", "at ", "^", "raise "))), "")
+    text = " ".join(_redact(raw + " " + str(readable or "")).split())
     def summary(value):
         value = " ".join(str(value or "").split())
-        return _diagnostic_text(value, max(1, len(value.encode("utf-8", errors="replace")) + 1))[:280]
-    low = text.lower()
-    if "timeout" in low or "timed out" in low or "逾時" in text or "超時" in text:
+        return _redact(value)[:280]
+    low = exception_line.lower()
+    if "timeout" in low or "timed out" in low or "逾時" in exception_line or "超時" in exception_line:
         return "篩選執行逾時，請確認工作站狀態後重試"
-    if "memoryerror" in low or "out of memory" in low or "記憶體不足" in text:
+    if "memoryerror" in low or "out of memory" in low or "記憶體不足" in exception_line:
         return "篩選執行時記憶體不足，請確認工作站資源後重試"
     if readable and not _looks_like_traceback(readable):
         line = " ".join(str(readable).split())
@@ -61,7 +110,7 @@ def _failure_message(detail, readable=None):
 
 
 class _ScreenOutput(str):
-    """Bounded in-memory tail backed by a spooled full output stream."""
+    """Bounded in-memory tail backed by a spooled diagnostic excerpt."""
     def __new__(cls, tail, spool):
         value = super().__new__(cls, tail)
         value.spool = spool
@@ -195,7 +244,8 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
     on_start(proc)
-    spool = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+t", encoding="utf-8")
+    spool = tempfile.SpooledTemporaryFile(max_size=MAX_DIAGNOSTIC_BYTES, mode="w+t", encoding="utf-8")
+    diagnostic = _BoundedBytes()
     tail = []
     assert proc.stdout is not None
     with proc.stdout:
@@ -203,10 +253,13 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
             line = line.rstrip()
             if line:
                 if not line.startswith(STRUCTURED_PREFIX):
-                    spool.write(line + "\n")
-                    tail.append(line[-1000:])
+                    safe_line = _redact(line)
+                    diagnostic.add((safe_line + "\n").encode("utf-8", errors="replace"))
+                    tail.append(safe_line[-1000:])
                     del tail[:-30]
                 on_progress(line[-1000:])
+    spool.flush()
+    spool.write(diagnostic.value().decode("utf-8", errors="replace"))
     spool.flush()
     return proc.wait(), _ScreenOutput("\n".join(tail)[-12000:], spool)
 
@@ -270,14 +323,14 @@ class ScreenJobManager:
                     job.setdefault("timings", {})
                     job.setdefault("timings_by_gate", [])
                     job.setdefault("admission_requeues", 0)
-                    if job["state"] == "error" and _looks_like_traceback(job.get("message", "")):
-                        if not job.get("diagnostic"):
-                            try:
+                    if job["state"] == "error" and _needs_diagnostic_migration(job.get("message", "")):
+                        try:
+                            if not job.get("diagnostic"):
                                 job["diagnostic"] = self._save_diagnostic(job, job["message"])
-                                job["message"] = _failure_message(job["message"])
-                                migrated = True
-                            except OSError:
-                                pass
+                            job["message"] = _failure_message(job["message"])
+                            migrated = True
+                        except OSError:
+                            pass
                     if job["state"] == "running":
                         self._interrupt(job)
                         interrupted = True
@@ -299,6 +352,7 @@ class ScreenJobManager:
         finished.sort(key=lambda job: job.get("finished") or job.get("updated") or job.get("created") or "")
         for job in finished[:len(finished) - KEEP_FINISHED]:
             jid = job["id"]
+            self._delete_diagnostic(job)
             self._jobs.pop(jid, None)
             ids = self._latest.get(job["code"], [])
             if jid in ids:
@@ -363,11 +417,27 @@ class ScreenJobManager:
     def _view(job):
         value = {k: copy.deepcopy(v) if isinstance(v, (dict, list)) else v
                  for k, v in job.items() if k not in FINGERPRINT}
-        if job.get("state") == "error" and _looks_like_traceback(job.get("message", "")):
+        if job.get("state") == "error" and _needs_diagnostic_migration(job.get("message", "")):
             value["message"] = _failure_message(job["message"])
             if not job.get("diagnostic"):
                 value["message"] = "篩選失敗，診斷檔無法寫入"
         return value
+
+    def _delete_diagnostic(self, job):
+        expected = f".cache/screen-diagnostics/{job.get('id', '')}.txt"
+        if job.get("diagnostic") != expected or not re.fullmatch(r"[0-9a-f]{12}", str(job.get("id", ""))):
+            return
+        cache = self.cwd / ".cache"
+        directory = cache / "screen-diagnostics"
+        if cache.is_symlink() or directory.is_symlink():
+            return
+        try:
+            root = self.cwd.resolve()
+            if cache.resolve() != root / ".cache" or directory.resolve() != root / ".cache" / "screen-diagnostics":
+                return
+            (directory / f"{job['id']}.txt").unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def _save_diagnostic(self, job, detail):
         directory = self.cwd / ".cache" / "screen-diagnostics"
@@ -379,22 +449,15 @@ class ScreenJobManager:
         path = directory / f"{job['id']}.txt"
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            from .optimize_remote import _diagnostic_text
             source = detail.diagnostic_text() if isinstance(detail, _ScreenOutput) else detail
-            if hasattr(source, "read"):
-                last = ""
-                for line in source:
-                    safe = _diagnostic_text(line, max(1, len(line.encode("utf-8", errors="replace")) + 1))
-                    stream.write(safe)
-                    last = safe
-                if last and not last.endswith("\n"):
-                    stream.write("\n")
-            else:
-                source = str(source)
-                safe = _diagnostic_text(source, max(1, len(source.encode("utf-8", errors="replace")) + 1))
-                stream.write(safe)
-            if not hasattr(source, "read") and not safe.endswith("\n"):
-                stream.write("\n")
+            bounded = _BoundedBytes()
+            chunks = source if hasattr(source, "read") else [str(source)]
+            for chunk in chunks:
+                safe = _redact(chunk)
+                bounded.add(safe.encode("utf-8", errors="replace"))
+            content = bounded.value()
+            content = content.decode("utf-8", errors="ignore").encode("utf-8")
+            stream.buffer.write(content)
         try:
             return path.relative_to(self.cwd).as_posix()
         except ValueError:
@@ -911,7 +974,10 @@ class ScreenJobManager:
             output.close()
         with self._condition:
             if job["state"] == "running":
-                self._finish(job, *result)
+                diagnostic = result[3] if len(result) > 3 else None
+                if diagnostic is not None:
+                    job["diagnostic"] = diagnostic
+                self._finish(job, *result[:3])
                 self._save()
         return None
 
@@ -923,8 +989,7 @@ class ScreenJobManager:
         message = _failure_message(detail, readable)
         if not diagnostic and message == "篩選失敗，請查看診斷檔":
             message = "篩選失敗，診斷檔無法寫入"
-        job["diagnostic"] = diagnostic
-        return "error", message, "發生錯誤"
+        return "error", message, "發生錯誤", diagnostic
 
     def _progress(self, jid, value):
         value = str(value)

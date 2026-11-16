@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -246,12 +247,16 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
     finally:
         laps.lap("remote_cleanup")
         d = telemetry.get("decision") or {"timeout_seconds": 3600, "reason": "identity_missing"}
-        timeout_policy.append_run(timeout_policy.telemetry_path(config.ROOT),
-            run_id=telemetry["run_id"], identity=telemetry.get("identity"), workload=telemetry.get("workload"),
-            decision=d, status=telemetry.get("status", "failed"), stage=telemetry.get("stage", "prepare"),
-            n_decisions=telemetry.get("n_decisions"), compute_seconds=telemetry.get("compute_seconds"),
-            launch_seconds=telemetry.get("launch_seconds"), error_kind=telemetry.get("error_kind"),
-            details=telemetry.get("details"))
+        try:
+            timeout_policy.append_run(timeout_policy.telemetry_path(config.ROOT),
+                run_id=telemetry["run_id"], identity=telemetry.get("identity"), workload=telemetry.get("workload"),
+                decision=d, status=telemetry.get("status", "failed"), stage=telemetry.get("stage", "prepare"),
+                n_decisions=telemetry.get("n_decisions"), compute_seconds=telemetry.get("compute_seconds"),
+                launch_seconds=telemetry.get("launch_seconds"), error_kind=telemetry.get("error_kind"),
+                details=telemetry.get("details"), cleanup_failed=telemetry.get("cleanup_failed", False),
+                approval_id=telemetry.get("approval_id"))
+        except Exception:
+            pass
         _emit(TIMING_PREFIX, {"phases": {k: round(v, 3) for k, v in laps.phases.items()}})
 
 
@@ -322,22 +327,30 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 context = transport._worker_context(host, remote)
             except Exception:
                 context = None
-            identity = timeout_policy.context_identity(host.id, context)
-            workload = timeout_policy.fingerprint({"request": request,
-                "freeze": freeze, "data_files": [item.manifest_item() for item in files],
-                "data_layout": "m1/<symbol>/<year>.parquet", "local_data_path": str(Path(spec.data_dir).resolve()),
-                "bundle_entries": timeout_policy.zip_fingerprint(bundle)})
-            store = timeout_policy.telemetry_path(config.ROOT)
-            expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
-            decision = timeout_policy.decide(store, identity, workload, expected_decisions)
-            layout_hash = timeout_policy.fingerprint({"data_files": [item.manifest_item() for item in files],
-                "remote_data_path": context.get("data_path") if context else None,
-                "cache_path": context.get("cache_path") if context else None})
+            identity, workload, layout_hash = None, None, None
+            decision = {"timeout_seconds": 3600, "reason": "preparation_failed"}
+            try:
+                identity = timeout_policy.context_identity(host.id, context)
+                workload = timeout_policy.fingerprint({"request": request,
+                    "freeze": freeze, "data_files": [item.manifest_item() for item in files],
+                    "data_layout": "m1/<symbol>/<year>.parquet", "local_data_path": str(Path(spec.data_dir).resolve()),
+                    "bundle_entries": timeout_policy.zip_fingerprint(bundle)})
+                store = timeout_policy.telemetry_path(config.ROOT)
+                expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
+                decision = timeout_policy.decide(store, identity, workload, expected_decisions)
+                layout_hash = timeout_policy.fingerprint({"data_files": [item.manifest_item() for item in files],
+                    "remote_data_path": context.get("data_path") if context else None,
+                    "cache_path": context.get("cache_path") if context else None})
+            except Exception as exc:
+                identity = workload = None
+                decision = {"timeout_seconds": 3600, "reason": "preparation_failed"}
+                print(f"遠端逾時校準不可用，使用 3600 秒預設值（{type(exc).__name__}）", flush=True)
+            context_info = context if isinstance(context, dict) else {}
             telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker",
                 details={"worker_id": host.id, "strategy_key": spec.code,
                          "strategy_sha256": freeze.get("code_sha256"), "freeze_sha256": freeze.get("freeze_sha256"),
                          "timeframe": spec.timeframe, "start": spec.start, "end": spec.end,
-                         "resource_policy": context.get("resource_policy") if context else None,
+                         "resource_policy": context_info.get("resource_policy"),
                          "data_layout_sha256": layout_hash})
             start = (f"$ErrorActionPreference='Stop'; $wr={host.powershell_worker_root}; "
                      f"$p=Join-Path $wr '{workspace}'; $py=Join-Path $wr 'runtime\\python.exe'; "
@@ -345,6 +358,11 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                      "& $py (Join-Path $p 'optimize_worker.py') (Join-Path $p 'manifest.json') "
                      f"--screen-manifest-sha256 '{manifest_sha}'; exit $LASTEXITCODE")
             laps.lap("remote_upload")
+            _check_cancelled(cancel_event)
+            decision = timeout_policy.consume_approval(timeout_policy.telemetry_path(config.ROOT),
+                                                       identity, workload, telemetry["run_id"], decision)
+            telemetry["decision"] = decision
+            telemetry["approval_id"] = decision.get("approval_id")
             proof["launched"] = True
             # The long computation keeps its own, unmultiplexed connection.
             response = transport._ps(host, start, timeout=decision["timeout_seconds"], check=False, cancel_event=cancel_event,
@@ -395,11 +413,15 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
             actual_context = payload.get("worker_context")
-            actual_identity = timeout_policy.context_identity(host.id, actual_context)
+            try:
+                actual_identity = timeout_policy.context_identity(host.id, actual_context)
+            except Exception:
+                actual_identity = None
+            actual_info = actual_context if isinstance(actual_context, dict) else {}
             identity_match = (identity is not None and actual_identity == identity
-                              and actual_context.get("resource_applied") is True)
+                              and actual_info.get("resource_applied") is True)
             telemetry["identity_match"] = identity_match
-            telemetry["details"]["admission_status"] = "admitted" if actual_context and actual_context.get("resource_applied") else "unknown"
+            telemetry["details"]["admission_status"] = "admitted" if actual_info.get("resource_applied") else "unknown"
             telemetry.update(n_decisions=result["n_decisions"], compute_seconds=compute,
                              launch_seconds=max(0.001, remote_call - compute), stage="verified")
             decision["identity_match"] = identity_match
@@ -407,10 +429,15 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             return result
         finally:
             if remove_job:
+                active_exception = sys.exc_info()[0] is not None
                 try:
                     transport._remove_workspace(host, remote, keep_cancel_sentinel=cancel_requested)
                     if client:
                         _end_use(host, remote)
-                except Exception:
-                    telemetry["stage"] = "cleanup"
-                    raise
+                except Exception as exc:
+                    if active_exception:
+                        telemetry["cleanup_failed"] = True
+                        print(f"遠端工作清理失敗（{type(exc).__name__}），保留原始結果", flush=True)
+                    else:
+                        telemetry["stage"] = "cleanup"
+                        raise

@@ -178,13 +178,15 @@ def append_row(path: Path, row: dict) -> None:
 
 def append_run(path: Path, *, run_id: str, identity: str | None, workload: str | None,
                decision: dict, status: str, stage: str, n_decisions=None, compute_seconds=None,
-               launch_seconds=None, error_kind=None, details=None) -> None:
+               launch_seconds=None, error_kind=None, details=None, cleanup_failed=False,
+               approval_id=None) -> None:
     """Record telemetry without allowing diagnostics to affect the run outcome."""
     try:
         append_row(path, make_row(run_id=run_id, identity=identity, workload=workload,
             decision=decision, status=status, stage=stage, n_decisions=n_decisions,
             compute_seconds=compute_seconds, launch_seconds=launch_seconds,
-            error_kind=error_kind, details=details))
+            error_kind=error_kind, details=details, cleanup_failed=cleanup_failed,
+            approval_id=approval_id))
     except Exception:
         return
 
@@ -240,6 +242,24 @@ def telemetry_path(root: Path) -> Path:
     return Path(root) / ".cache" / "remote-timeouts.jsonl"
 
 
+def consume_approval(store: Path, identity: str | None, workload: str | None, run_id: str,
+                     decision: dict) -> dict:
+    """Apply a matching one-shot approval best-effort; never block dispatch on its store."""
+    try:
+        from .remote_timeout_approval import consume
+        approval_store = Path(store).with_name("remote-timeouts.approvals.json")
+        approved = consume(approval_store, identity, workload, run_id)
+        if (isinstance(approved, dict) and type(approved.get("timeout_seconds")) is int
+                and FALLBACK_TIMEOUT <= approved["timeout_seconds"] <= MAX_TIMEOUT
+                and isinstance(approved.get("approval_id"), str)):
+            decision = dict(decision)
+            decision.update(timeout_seconds=approved["timeout_seconds"], reason="approved_once",
+                            capped=False, approval_id=approved["approval_id"])
+    except Exception as exc:
+        print(f"遠端逾時核准讀取失敗，沿用原逾時（{type(exc).__name__}）", flush=True)
+    return decision
+
+
 def estimated_decisions(path: Path, identity: str | None, workload: str | None) -> int | None:
     """Reuse a decision count only when exact-workload samples agree unanimously."""
     if not identity or not workload:
@@ -256,7 +276,8 @@ def estimated_decisions(path: Path, identity: str | None, workload: str | None) 
 
 def make_row(*, run_id: str, identity: str | None, workload: str | None, decision: dict,
              status: str, stage: str, n_decisions=None, compute_seconds=None,
-             launch_seconds=None, error_kind=None, details: dict | None = None) -> dict:
+             launch_seconds=None, error_kind=None, details: dict | None = None,
+             cleanup_failed=False, approval_id=None) -> dict:
     actual_valid = (type(n_decisions) is int and n_decisions > 0 and _positive(compute_seconds)
                     and _positive(launch_seconds))
     ratio = None
@@ -282,6 +303,8 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
             "timeout_seconds": decision.get("timeout_seconds", FALLBACK_TIMEOUT),
             "reason": decision.get("reason"), "capped": decision.get("capped", False),
             "identity_match": decision.get("identity_match", identity is not None), "status": status, "stage": stage,
+            "cleanup_failed": bool(cleanup_failed),
+            "approval_id": (approval_id if isinstance(approval_id, str) and len(approval_id) <= 100 else None),
             "n_decisions": n_decisions if type(n_decisions) is int else None,
             "compute_seconds": compute_seconds if _positive(compute_seconds) else None,
             "launch_seconds": launch_seconds if _positive(launch_seconds) else None,

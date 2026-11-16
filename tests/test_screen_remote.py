@@ -87,7 +87,8 @@ def assert_real_roundtrip(tmp_path, host_id):
                                   for trade in result["trades"])}
 
 
-def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("calibration_fails", [False, True])
+def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calibration_fails):
     spec = synthetic_spec(tmp_path, boundary=True)
     spec = replace(spec, start="2020-12-31T00:00:00+00:00", end="2021-01-04T00:00:00+00:00",
                    cacheable=False)
@@ -103,6 +104,9 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
     observed_timeouts = []
     original_estimate = remote_timeout.estimated_decisions
     seeded = set()
+    if calibration_fails:
+        monkeypatch.setattr(remote_timeout, "fingerprint",
+                            lambda *_a, **_k: (_ for _ in ()).throw(OSError("fingerprint failure")))
 
     def seed_baseline(path, identity, workload):
         if identity and workload and (identity, workload) not in seeded:
@@ -175,12 +179,35 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys):
     assert sum(path.endswith(".parquet") for path in copied) == 2
     assert cleaned == [{"keep_cancel_sentinel": False}]
     assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
-    assert observed_timeouts == [14400]
+    assert observed_timeouts == ([3600] if calibration_fails else [14400])
+    if not calibration_fails:
+        from fx import remote_timeout_approval
+        telemetry_path = tmp_path / "remote-timeouts.jsonl"
+        successful = next(row for row in remote_timeout.read_rows(telemetry_path)
+                          if row.get("run_id") == remote_timeout.read_rows(telemetry_path)[-1].get("run_id"))
+        failed_decision = {"timeout_seconds": 3600, "reason": "ssh_timeout_source", "capped": False,
+                           "identity_match": True}
+        failed_source = remote_timeout.make_row(run_id="source-timeout", identity=successful["identity"],
+            workload=successful["workload"], decision=failed_decision, status="ssh_timeout", stage="worker",
+            error_kind="ssh_timeout", details={"worker_id": host.id, "strategy_key": spec.code,
+                "timeframe": spec.timeframe, "start": spec.start, "end": spec.end})
+        telemetry_path.write_text(json.dumps({"schema": remote_timeout.SCHEMA, **failed_source}) + "\n",
+                                  encoding="utf-8")
+        remote_timeout_approval.approve(tmp_path, run_id="source-timeout", timeout_seconds=14400,
+                                        reason="integration regression grant")
     copied.clear()
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
     assert result["trades"]
     assert not any(path.endswith(".parquet") for path in copied)
-    assert observed_timeouts == [14400, 14400]
+    assert observed_timeouts == ([3600, 3600] if calibration_fails else [14400, 14400])
+    if not calibration_fails:
+        rows_after_approval = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+        consumed, = [row for row in rows_after_approval if row.get("approval_id")]
+        assert consumed["approval_id"] and consumed["reason"] == "approved_once"
+        assert consumed["timeout_seconds"] == 14400
+        copied.clear()
+        result = remote.run_remote(host, spec, cancel_event=threading.Event())
+        assert result["trades"] and observed_timeouts[-1] == 3600
     rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
     assert sum(row["status"] == "success" and row["identity_match"] is False for row in rows) == 2
 
@@ -377,6 +404,7 @@ def test_worker_admission_refusal_raises_structured_error_and_cleans_up(tmp_path
 def test_screen_worker_failure_telemetry_preserves_kind_and_failure_stage(
         tmp_path, monkeypatch, payload, expected_error, expected_stage):
     from fx import remote_timeout
+    monkeypatch.setattr(remote_timeout, "telemetry_path", lambda _root: tmp_path / "remote-timeouts.jsonl")
 
     host, spec = _staged_transport(tmp_path, monkeypatch,
         lambda _script: subprocess.CompletedProcess([], 1, json.dumps(payload), ""))
@@ -429,6 +457,35 @@ def _staged_transport(tmp_path, monkeypatch, launch, *, end_use=None, stage=None
 
     monkeypatch.setattr(optimize_remote, "_ps", powershell)
     return host, spec
+
+
+def test_screen_cleanup_failure_preserves_timeout_telemetry(tmp_path, monkeypatch):
+    from fx import remote_timeout
+
+    def timeout(_script):
+        raise remote.transport.RemoteSSHTimeout("compute deadline")
+
+    host, spec = _staged_transport(tmp_path, monkeypatch, timeout)
+    monkeypatch.setattr(remote.transport, "_remove_workspace",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("cleanup unavailable")))
+    with pytest.raises(remote.transport.RemoteSSHTimeout, match="compute deadline"):
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    row, = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+    assert row["status"] == "ssh_timeout" and row["stage"] == "worker"
+    assert row["cleanup_failed"] is True
+
+
+def test_timeout_decision_fingerprint_failure_falls_back_without_failing_run(tmp_path, monkeypatch):
+    from fx import remote_timeout
+
+    host, spec = _staged_transport(tmp_path, monkeypatch,
+        lambda _script: subprocess.CompletedProcess([], 1, json.dumps({"ok": False, "error": "worker error"}), ""))
+    monkeypatch.setattr(remote_timeout, "fingerprint", lambda *_a, **_k: (_ for _ in ()).throw(OSError("fingerprint")))
+    with pytest.raises(RuntimeError, match="worker error"):
+        remote.run_remote(host, spec, cancel_event=threading.Event())
+    row, = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+    assert row["identity"] is None and row["workload"] is None
+    assert row["timeout_seconds"] == 3600 and row["stage"] == "worker"
 
 
 def test_failed_lease_release_keeps_verified_result(tmp_path, monkeypatch, capsys):

@@ -291,7 +291,17 @@ def test_remote_deadline_runs_identity_checked_cancel_and_is_classified(tmp_path
     assert checks == ["identity-checked-cancel", "killed-local-transport"]
 
 
-def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("bad_telemetry", "cleanup_failure", "calibration_failure", "approval_flow"), [
+    (False, "none", False, False), (True, "none", False, False),
+    (False, "timeout", False, False), (True, "timeout", False, False),
+    (False, "only", False, False), (True, "only", False, False),
+    (False, "none", True, False), (True, "none", True, False),
+    (False, "timeout", True, False), (True, "timeout", True, False),
+    (False, "only", True, False), (True, "only", True, False),
+    (False, "none", False, True),
+])
+def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(
+        tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow):
     import hashlib
     import subprocess
     import zipfile
@@ -303,6 +313,10 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
     from fx.web import market_cache, optimize_remote
     from screen_util import freeze_now, make_strategy
     from stratgen_util import SYNTH_TUNE
+
+    if calibration_failure:
+        monkeypatch.setattr(remote_timeout, "fingerprint",
+                            lambda *_a, **_k: (_ for _ in ()).throw(OSError("fingerprint failure")))
 
     strategy_root = tmp_path / "strategies"
     strategy = make_strategy(strategy_root, "opt_probe")
@@ -343,23 +357,33 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
     run_id = "20261116-opt_probe-EURUSD-H1_opt-timeout"
     freeze_record = {"version": freeze["version"], "sheet_sha256": freeze["sheet_sha256"],
                      "code_sha256": freeze["code_sha256"]}
-    params = {"run_id": run_id, "strategy_key": "opt_probe", "symbol": "EURUSD", "timeframe": "H1",
-              "start": request["start"], "end": request["end"], "tag": "opt-timeout", "segment": None,
-              "strategy_params": {"entry_hour": 8, "stop_pips": 20.0, "hold": 1},
-              "cost_model": "fixed", "spread_pips": 1.0, "slippage_pips": 0.0,
-              "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
-              "strategy_freeze": freeze_record, "load_seconds": 1.0, "run_seconds": 2.0}
     artifact = tmp_path / "fake-result.zip"
-    with zipfile.ZipFile(artifact, "w") as archive:
-        archive.writestr(f"{run_id}/params.json", json.dumps(params))
-        archive.writestr(f"{run_id}/summary.json", json.dumps({"n_decisions": 100}))
-        archive.writestr(f"{run_id}/trades.json", "[]")
-        archive.writestr(f"{run_id}/rejects.json", "[]")
+    active = {"tag": "opt-timeout", "run_id": run_id, "fail": False}
+
+    def build_artifact(tag):
+        active["tag"] = tag
+        active["run_id"] = f"20261116-opt_probe-EURUSD-H1_{tag}"
+        params = {"run_id": active["run_id"], "strategy_key": "opt_probe", "symbol": "EURUSD", "timeframe": "H1",
+                  "start": request["start"], "end": request["end"], "tag": tag, "segment": None,
+                  "strategy_params": {"entry_hour": 8, "stop_pips": 20.0, "hold": 1},
+                  "cost_model": "fixed", "spread_pips": 1.0, "slippage_pips": 0.0,
+                  "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
+                  "strategy_freeze": freeze_record,
+                  "load_seconds": (None if bad_telemetry else 1.0), "run_seconds": 2.0}
+        with zipfile.ZipFile(artifact, "w") as archive:
+            archive.writestr(f"{active['run_id']}/params.json", json.dumps(params))
+            archive.writestr(f"{active['run_id']}/summary.json", json.dumps({"n_decisions": ("unknown" if bad_telemetry else 100)}))
+            archive.writestr(f"{active['run_id']}/trades.json", "[]")
+            archive.writestr(f"{active['run_id']}/rejects.json", "[]")
+
+    build_artifact("opt-timeout")
     observed_timeouts = []
 
     def powershell(_host, _script, **options):
         observed_timeouts.append(options["timeout"])
-        payload = {"ok": True, "run_id": run_id, "worker_context": context}
+        if active["fail"]:
+            raise optimize_remote.RemoteSSHTimeout("seed timeout")
+        payload = {"ok": True, "run_id": active["run_id"], "worker_context": context}
         return subprocess.CompletedProcess([], 0, json.dumps(payload), "")
 
     def download(argv, **_kwargs):
@@ -368,6 +392,12 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    if cleanup_failure == "timeout":
+        monkeypatch.setattr(optimize_remote, "_ps", lambda *a, **k:
+                            (_ for _ in ()).throw(optimize_remote.RemoteSSHTimeout("compute deadline")))
+    if cleanup_failure in ("timeout", "only"):
+        monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *a, **k:
+                            (_ for _ in ()).throw(OSError("cleanup unavailable")))
     monkeypatch.setattr(optimize_remote, "_communicate_cancelable", download)
     monkeypatch.setattr(optimize_remote, "run_multiplexed",
                         lambda _h, build, once, **kw: once(build(False)))
@@ -386,14 +416,57 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                     compute_seconds=2000, launch_seconds=30))
         return original_estimate(path, identity, workload)
 
-    monkeypatch.setattr(remote_timeout, "estimated_decisions", seed_baseline)
+    monkeypatch.setattr(remote_timeout, "estimated_decisions",
+                        original_estimate if approval_flow else seed_baseline)
+    if approval_flow:
+        # First invocation supplies an actual failed telemetry source. The approval is
+        # issued against that source, then consumed by a distinct invocation tag.
+        active["fail"] = True
+        with pytest.raises(optimize_remote.RemoteSSHTimeout, match="seed timeout"):
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-source")
+        from fx import remote_timeout_approval
+        remote_timeout_approval.approve(tmp_path, run_id="opt-source", timeout_seconds=14400,
+                                        reason="optimize dispatch regression")
+        active["fail"] = False
+        for tag, expected_timeout in (("opt-approved", 14400), ("opt-next", 3600)):
+            build_artifact(tag)
+            result = optimize_remote.run_remote(host, request, strategy_root, app, tag)
+            assert result == active["run_id"]
+            assert observed_timeouts[-1] == expected_timeout
+        rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+        approved_row, = [row for row in rows if row.get("run_id") == "opt-approved"]
+        assert approved_row["reason"] == "approved_once"
+        assert approved_row["timeout_seconds"] == 14400 and approved_row["approval_id"]
+        assert next(row for row in rows if row.get("run_id") == "opt-next")["timeout_seconds"] == 3600
+        return
+    if cleanup_failure == "timeout":
+        with pytest.raises(optimize_remote.RemoteSSHTimeout, match="compute deadline"):
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+        row, = [item for item in remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+                if item.get("run_id") == "opt-timeout"]
+        assert row["status"] == "ssh_timeout" and row["stage"] == "worker"
+        assert row["cleanup_failed"] is True
+        return
+    if cleanup_failure == "only":
+        with pytest.raises(OSError, match="cleanup unavailable"):
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+        row, = [item for item in remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
+                if item.get("run_id") == "opt-timeout"]
+        assert row["status"] == "failed" and row["stage"] == "cleanup"
+        assert row["cleanup_failed"] is False
+        return
     result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
     assert result == run_id
-    assert observed_timeouts == [4150]
+    assert observed_timeouts == ([3600] if calibration_failure else [4150])
     records = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
     run = next(row for row in records if row["run_id"] == "opt-timeout")
-    assert run["status"] == "success" and run["identity_match"] is True
-    assert run["n_decisions"] == 100 and run["compute_seconds"] == 3.0
+    assert run["status"] == "success" and run["identity_match"] is (not calibration_failure)
+    if calibration_failure:
+        assert run["identity"] is None and run["workload"] is None
+    if bad_telemetry:
+        assert run["n_decisions"] is None and run["compute_seconds"] is None
+    else:
+        assert run["n_decisions"] == 100 and run["compute_seconds"] == 3.0
     assert run["details"]["strategy_key"] == "opt_probe"
     assert run["details"]["resource_policy"]["cpu_percent"] == 5
 

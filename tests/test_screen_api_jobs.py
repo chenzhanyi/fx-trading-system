@@ -4,6 +4,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import os
 import tempfile
 import threading
 import time
@@ -1016,3 +1017,125 @@ def test_screen_failure_summary_redacts_sensitive_fields():
 
     assert "supersecret" not in _failure_message("RuntimeError: token=supersecret")
     assert "open-sesame" not in _failure_message("Traceback (most recent call last):\nValueError: password=open-sesame")
+
+
+def test_screen_failure_summary_preserves_start_after_redaction():
+    from fx.web.screen_jobs import _failure_message
+
+    message = _failure_message("", "ValueError: bad password=x x")
+    assert message.startswith("ValueError: bad")
+    assert "password=<redacted>" in message
+
+
+def test_screen_failure_summary_does_not_misclassify_timeout_in_traceback_source():
+    from fx.web.screen_jobs import _failure_message
+
+    trace = ('Traceback (most recent call last):\n'
+             '  File "transport.py", line 10, in _ps\n'
+             '    run(command, timeout=3)\n'
+             'ConnectionRefusedError: refused')
+    message = _failure_message(trace)
+    assert message.startswith("篩選失敗：ConnectionRefusedError: refused")
+    assert "逾時" not in message
+
+
+def test_screen_output_tail_redacts_secret_before_tail_truncation(monkeypatch):
+    from fx.web import screen_jobs
+
+    class FakeProcess:
+        pid = 4323
+        stdout = io.StringIO("ValueError: password=" + ("z" * 2000) + "\n")
+
+        @staticmethod
+        def wait():
+            return 1
+
+    monkeypatch.setattr(screen_jobs.subprocess, "Popen", lambda *args, **kwargs: FakeProcess())
+    _, output = screen_jobs._run_screen([], {}, ".", on_start=lambda proc: None,
+                                        on_progress=lambda value: None)
+    try:
+        assert "password=<redacted>" in str(output)
+        assert "z" * 20 not in str(output)
+    finally:
+        output.close()
+
+
+def test_old_multiline_plain_error_is_migrated_and_redacted(tmp_path):
+    from fx.web.screen_jobs import ScreenJobManager
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    state.mkdir()
+    original = "legacy command output password=x x\n" + ("details " * 50)
+    old = {"code": "sample", "name": "sample", "version": 1, "progress": "發生錯誤",
+           "progress_detail": None, "worker_requested": "local", "worker": "local", "worker_label": "本機",
+           "started": None, "sheet_sha256": "a" * 64, "code_sha256": "b" * 64, "id": "c" * 12,
+           "state": "error", "message": original, "created": "2026-11-16T00:00:00+00:00",
+           "updated": "2026-11-16T00:00:00+00:00", "finished": "2026-11-16T00:00:00+00:00"}
+    (state / "jobs.json").write_text(json.dumps({"schema": 1, "jobs": [old]}))
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, cwd=tmp_path,
+                               runner=lambda *args, **kwargs: pytest.fail("historical job must not run"))
+    try:
+        job = manager.get("sample")
+        assert job["diagnostic"]
+        assert "\n" not in job["message"] and len(job["message"]) <= 280
+        assert "x x" not in job["message"]
+        assert "password=<redacted>" in (tmp_path / job["diagnostic"]).read_text(encoding="utf-8")
+        persisted = json.loads((state / "jobs.json").read_text())["jobs"][0]
+        assert "\n" not in persisted["message"] and "x x" not in persisted["message"]
+    finally:
+        manager.shutdown()
+
+
+def test_screen_diagnostics_are_bounded_and_pruned_with_job(tmp_path):
+    from fx.web.screen_jobs import KEEP_FINISHED, ScreenJobManager, _run_screen
+
+    root, state = tmp_path / "strategies", tmp_path / "_screen"
+    make_strategy(root, "sample")
+    state.mkdir()
+    manager = ScreenJobManager(root, tmp_path / "data", state_dir=state, cwd=tmp_path,
+                               runner=lambda *args, **kwargs: pytest.fail("must not run"))
+    try:
+        class FakeProcess:
+            pid = 4322
+            stdout = io.StringIO("head marker\n" + ("中" * (2 * 1024 * 1024 // 3))
+                                 + " password=hunter2\ntail marker\n")
+
+            @staticmethod
+            def wait():
+                return 1
+
+        from fx.web import screen_jobs
+        original_popen = screen_jobs.subprocess.Popen
+        screen_jobs.subprocess.Popen = lambda *args, **kwargs: FakeProcess()
+        try:
+            _, output = _run_screen([], {}, str(tmp_path), on_start=lambda proc: None, on_progress=lambda value: None)
+        finally:
+            screen_jobs.subprocess.Popen = original_popen
+        assert output.spool.seek(0, os.SEEK_END) <= screen_jobs.MAX_DIAGNOSTIC_BYTES
+        assert output.spool.seek(0, os.SEEK_SET) == 0
+        job = {"id": "d" * 12}
+        relative = manager._save_diagnostic(job, output)
+        path = tmp_path / relative
+        assert path.stat().st_size <= screen_jobs.MAX_DIAGNOSTIC_BYTES
+        saved = path.read_bytes().decode("utf-8", errors="strict")
+        assert "head marker" in saved and "tail marker" in saved
+        assert "...[diagnostic truncated; head and tail retained]..." in saved
+        assert "hunter2" not in saved and "password=<redacted>" in saved
+        output.close()
+
+        # Seed the persisted history beyond its retention window; only our exact owned file is removed.
+        for index in range(KEEP_FINISHED + 1):
+            jid = f"{index:012x}"
+            entry = {"id": jid, "code": "sample", "state": "done", "finished": f"2026-01-01T00:{index:03d}:00+00:00",
+                     "created": "2026-01-01T00:00:00+00:00", "updated": "2026-01-01T00:00:00+00:00",
+                     "message": "done", "diagnostic": f".cache/screen-diagnostics/{jid}.txt"}
+            manager._remember(entry)
+            owned = tmp_path / entry["diagnostic"]
+            owned.parent.mkdir(parents=True, exist_ok=True)
+            owned.write_text("diagnostic")
+        assert manager._prune()
+        assert not (tmp_path / ".cache/screen-diagnostics/000000000000.txt").exists()
+        assert (tmp_path / ".cache/screen-diagnostics/000000000001.txt").exists()
+    finally:
+        manager.shutdown()
