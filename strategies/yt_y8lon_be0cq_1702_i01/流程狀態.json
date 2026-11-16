@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_y8lon_be0cq_1702_i01.md",
  "created": "2026-11-16T12:55:27+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，4 筆成交",
+ "state": "error",
+ "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
  "last_step": "review",
  "steps": [
   {
@@ -99,6 +99,82 @@
    "num_turns": null,
    "ai_seconds": 662.0,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T13:24:08+00:00",
+   "finished": "2026-11-16T13:24:38+00:00",
+   "seconds": 30.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
+   "log": "03-review-20261116-132408",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "error",
+     "usage": {
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0,
+     "num_turns": 1,
+     "ai_seconds": 1.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0,
+   "num_turns": 1,
+   "ai_seconds": 1.8,
+   "denials": 0,
+   "claude_seconds": 1.8
   }
  ],
  "lint": {
@@ -164,10 +240,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时图多空FVG尊重/击穿破局判定叠加双高/双低点影线清扫（Liquidity Sweep）与回补FVG/成交量失衡（Volume Imbalance）波段策略"
  },
- "updated": "2026-11-16T13:24:07+00:00",
+ "updated": "2026-11-16T13:24:38+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
