@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_syrczsbvopq_818b_i01.md",
  "created": "2026-11-16T06:48:11+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，86 筆成交",
+ "state": "error",
+ "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
  "last_step": "review",
  "steps": [
   {
@@ -99,6 +99,82 @@
    "num_turns": null,
    "ai_seconds": 159.2,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T06:56:42+00:00",
+   "finished": "2026-11-16T06:57:07+00:00",
+   "seconds": 25.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+   "log": "03-review-20261116-065642",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "error",
+     "usage": {
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0,
+     "num_turns": 1,
+     "ai_seconds": 0.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0,
+   "num_turns": 1,
+   "ai_seconds": 0.4,
+   "denials": 0,
+   "claude_seconds": 0.4
   }
  ],
  "lint": {
@@ -179,10 +255,10 @@
   "plan": "p20261116-063416-037343",
   "title": "8/25 SMA 日线回调均值回归策略"
  },
- "updated": "2026-11-16T06:56:42+00:00",
+ "updated": "2026-11-16T06:57:07+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
