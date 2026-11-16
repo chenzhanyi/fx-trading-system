@@ -224,6 +224,10 @@ p.screen-task-empty { margin-top: 10px; }
 .screen-dispatch select { max-width: 100%; }
 .screen-batch-feedback:empty { display: none; }
 .screen-batch-feedback ul { margin-top: 4px; }
+.screen-filters { margin-bottom: 10px; align-items: flex-end; }
+.screen-filters label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.screen-filters select, .screen-filters input[type="search"] { max-width: 100%; }
+.screen-filter-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 4px; }
 .screen-strategy-table { min-width: 600px; }
 .screen-no-batch .screen-strategy-table :is(th, td):first-child { display: none; }
 .screen-strategy-table label.pick:has(input:disabled) { cursor: default; }

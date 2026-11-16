@@ -26,6 +26,67 @@
     return r.record_state === "stale" ? h("div.small.neg", null, `記錄是 v${r.record_version} 的，與現在的策略不符，需重新篩選`) : null;
   }
 
+  // ── 批次篩選表：篩選、排序預設、全選（純函數，便於單獨驗證） ──
+  const BATCH_CAP = 50;
+  const STATUS_FILTERS = [
+    ["all", "全部", () => true],
+    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none"],
+    ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
+    ["failed", "已篩選・未通過", (r) => r.record_state === "current" && !r.passed],
+    ["passed", "通過五門", (r) => r.record_state === "current" && Boolean(r.passed)],
+    ["unfrozen", "未凍結", (r) => r.freeze?.status !== "frozen"],
+  ];
+  const SORT_PRESETS = [
+    ["code", "代號", { sortKey: "code", asc: true }],
+    ["newest", "最後篩選（新→舊）", { sortKey: "screened_at", asc: false }],
+    ["oldest", "最後篩選（舊→新）", { sortKey: "screened_at", asc: true }],
+    ["gates", "通過門數（多→少）", { sortKey: "passed_gates", asc: false }],
+  ];
+  const passedGates = (r) => (r.gates || []).filter((g) => g === "pass").length;
+  function matchesBase(r, f) {
+    if (f.symbol && r.symbol !== f.symbol) return false;
+    if (f.timeframe && r.timeframe !== f.timeframe) return false;
+    const q = (f.q || "").trim().toLowerCase();
+    return !q || `${r.code} ${r.name || ""}`.toLowerCase().includes(q);
+  }
+  /** 各狀態選項的數量：只受品種、週期、搜尋影響，不受狀態本身影響。 */
+  function statusCounts(rows, f) {
+    const base = rows.filter((r) => matchesBase(r, f));
+    return Object.fromEntries(STATUS_FILTERS.map(([key, , test]) => [key, base.filter(test).length]));
+  }
+  function filterRows(rows, f) {
+    const test = (STATUS_FILTERS.find(([key]) => key === f.status) || STATUS_FILTERS[0])[2];
+    return rows.filter((r) => matchesBase(r, f) && test(r));
+  }
+  /** 全選：items 是目前可見的行（依顯示順序）{code, version, valid}。 */
+  function planSelectAll(items, selected, cap) {
+    const valid = items.filter((i) => i.valid);
+    const picked = (i) => selected.get(i.code) === i.version;
+    const have = valid.filter(picked);
+    if (valid.length && have.length === valid.length) return { action: "clear", codes: valid.map((i) => i.code), skipped: 0 };
+    const add = [];
+    let size = selected.size;
+    for (const i of valid) if (!picked(i) && size + add.length < cap) add.push(i);
+    if (!add.length && have.length) return { action: "clear", codes: have.map((i) => i.code), skipped: 0 };
+    return { action: "select", add: add.map((i) => [i.code, i.version]), skipped: valid.length - have.length - add.length };
+  }
+  FX.screenTable = { BATCH_CAP, STATUS_FILTERS, SORT_PRESETS, passedGates, statusCounts, filterRows, planSelectAll };
+  const VIEW_KEY = "fx.screen.view";
+  function loadView() {
+    const out = { status: "all", symbol: "", timeframe: "", q: "", sort: { sortKey: "code", asc: true } };
+    try {
+      const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null") || {};
+      if (STATUS_FILTERS.some(([k]) => k === v.status)) out.status = v.status;
+      for (const k of ["symbol", "timeframe", "q"]) if (typeof v[k] === "string") out[k] = v[k];
+      if (typeof v.sortKey === "string" && typeof v.asc === "boolean") out.sort = { sortKey: v.sortKey, asc: v.asc };
+    } catch (e) { /* 沒有儲存或無痕模式 */ }
+    return out;
+  }
+  function saveView(f, sort) {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify({ status: f.status, symbol: f.symbol, timeframe: f.timeframe, q: f.q, ...sort })); }
+    catch (e) { /* 無痕模式 */ }
+  }
+
   const QUEUE_PATH = "/api/screen/jobs";
   const CACHE_PATH = "/api/screen/cache";
   const QUEUE_LINK = "#/screen?view=tasks";
@@ -314,17 +375,48 @@
     const result = h("div.screen-batch-feedback");
     const removed = h("div.screen-batch-feedback.small.muted", { role: "status" });
     const submit = h("button.btn.primary", { type: "button", onclick: runBatch }, "加入篩選隊列");
-    const clear = h("button.btn.ghost", { type: "button", onclick: () => { selected.clear(); updateSelection(); } }, "清除勾選");
+    const clear = h("button.btn.ghost", { type: "button", onclick: () => { selected.clear(); capNote = ""; updateSelection(); } }, "清除勾選");
     batch.append(h("h3", null, "批次篩選"),
       h("p.small.muted", null, "在下方勾選要篩選的凍結策略。" + WORKER_HELP),
       h("div.toolbar.screen-dispatch", null, h("label", null, "執行工作站", worker), count, submit, clear), removed, result);
     let destroyed = false, timer = null, loadingQueue = false, queueReady = false, submitting = false;
     let jobsKey = "", terminalKey = null, tableKey = null;
-    let table = null, sort = { sortKey: "code", asc: true };
+    let table = null, data = null, capNote = "";
+    const view = loadView();
+    let sort = view.sort;
+    const filter = { status: view.status, symbol: view.symbol, timeframe: view.timeframe, q: view.q };
+    const allBox = h("input", { type: "checkbox", "aria-label": "全選目前列表中可勾選的策略", onchange: toggleAll });
+    const allPick = h("label.pick", { title: "全選目前列表中可勾選的策略", onclick: (e) => e.stopPropagation() }, allBox);
+    const statusSel = h("select", { "aria-label": "狀態", onchange: () => { filter.status = statusSel.value; changed(); } });
+    const symbolSel = h("select", { "aria-label": "品種", onchange: () => { filter.symbol = symbolSel.value; changed(); } });
+    const tfSel = h("select", { "aria-label": "週期", onchange: () => { filter.timeframe = tfSel.value; changed(); } });
+    const search = h("input", { type: "search", placeholder: "搜尋代號或名稱", "aria-label": "搜尋代號或名稱", value: filter.q,
+      oninput: () => { filter.q = search.value; changed(); } });
+    const sortSel = h("select", { "aria-label": "排序", onchange: () => {
+      const preset = SORT_PRESETS.find(([k]) => k === sortSel.value);
+      if (!preset) return;
+      sort = { ...preset[2] };
+      saveView(filter, sort);
+      draw();
+    } });
+    const filterBar = h("div.toolbar.screen-filters", null,
+      h("label", null, "狀態", statusSel), h("label", null, "品種", symbolSel), h("label", null, "週期", tfSel),
+      h("label", null, "搜尋", search), h("label", null, "排序", sortSel));
+    const tableBox = h("div");
+    const notes = h("div");
+    const strategyView = h("div", null, filterBar, tableBox, notes);
+
+    function changed() {
+      capNote = "";
+      saveView(filter, sort);
+      draw();
+    }
 
     function updateSelection() {
       const size = selected.size;
-      const label = `已勾選 ${size} 項（每批最多 50 項）`;
+      let hidden = 0;
+      for (const code of selected.keys()) if (!checks.has(code)) hidden++;
+      const label = `已勾選 ${size} 項` + (hidden ? `（其中 ${hidden} 項不在目前篩選中）` : "") + "（每批最多 50 項）" + (capNote ? capNote : "");
       if (count.textContent !== label) count.textContent = label;
       submit.disabled = !queueReady || submitting || size === 0;
       clear.disabled = submitting || size === 0;
@@ -333,30 +425,105 @@
         const s = eligibility.get(code);
         const valid = s?.eligible && s.version === version;
         input.checked = selected.get(code) === version;
-        input.disabled = submitting || (!input.checked && (!queueReady || !valid || size >= 50));
-        const why = !valid ? s?.reasons?.join("、") || "請先凍結目前版本" : size >= 50 && !input.checked ? "每批最多 50 項" : "";
+        input.disabled = submitting || (!input.checked && (!queueReady || !valid || size >= BATCH_CAP));
+        const why = !valid ? s?.reasons?.join("、") || "請先凍結目前版本" : size >= BATCH_CAP && !input.checked ? "每批最多 50 項" : "";
         pick.title = why || `勾選 ${code} v${version}`;
         input.setAttribute("aria-label", `勾選 ${code}` + (why ? "，" + why : ""));
       }
+      const items = visibleItems();
+      const valid = items.filter((i) => i.valid);
+      const have = valid.filter((i) => selected.get(i.code) === i.version).length;
+      allBox.checked = valid.length > 0 && have === valid.length;
+      allBox.indeterminate = have > 0 && have < valid.length;
+      allBox.disabled = submitting || !queueReady || (!valid.length) || (!have && size >= BATCH_CAP);
+    }
+
+    /** 目前表格裡的行（依顯示順序）及各自能否勾選。 */
+    function visibleItems() {
+      return Array.from(checks, ([code, { version }]) => {
+        const s = eligibility.get(code);
+        return { code, version, valid: Boolean(s?.eligible && s.version === version) };
+      });
+    }
+
+    function toggleAll() {
+      const plan = planSelectAll(visibleItems(), selected, BATCH_CAP);
+      capNote = "";
+      if (plan.action === "clear") for (const code of plan.codes) selected.delete(code);
+      else {
+        for (const [code, version] of plan.add) selected.set(code, version);
+        if (plan.skipped) capNote = `。已勾選到上限，另有 ${plan.skipped} 項沒有勾選`;
+      }
+      updateSelection();
     }
 
     function renderStrategies(d) {
       const key = JSON.stringify(d);
       if (key === tableKey) return;
       tableKey = key;
-      const scroll = table?.scrollLeft || 0;
-      const focus = document.activeElement?.dataset?.screenCode;
-      checks.clear();
+      data = d;
       if (!d.strategies.length) {
         table = null;
+        checks.clear();
         FX.fill(box, FX.empty("還沒有策略", "凍結策略後可啟動五道門篩選。"));
         return;
       }
+      if (strategyView.parentNode !== box) FX.fill(box, strategyView);
+      refreshFilterOptions();
+      draw();
+    }
+
+    function setOptions(sel, options, value) {
+      const key = JSON.stringify(options);
+      if (sel.dataset.optionsKey !== key) {
+        sel.dataset.optionsKey = key;
+        FX.fill(sel, options.map(([v, text]) => h("option", { value: v }, text)));
+      }
+      sel.value = value;
+    }
+
+    function refreshFilterOptions() {
+      const rows = data.strategies;
+      const uniq = (k) => Array.from(new Set(rows.map((r) => r[k]).filter(Boolean))).sort();
+      const symbols = uniq("symbol"), tfs = uniq("timeframe");
+      if (filter.symbol && !symbols.includes(filter.symbol)) filter.symbol = "";
+      if (filter.timeframe && !tfs.includes(filter.timeframe)) filter.timeframe = "";
+      const counts = statusCounts(rows, filter);
+      setOptions(statusSel, STATUS_FILTERS.map(([k, label]) => [k, `${label}（${counts[k]}）`]), filter.status);
+      setOptions(symbolSel, [["", "全部"], ...symbols.map((v) => [v, v])], filter.symbol);
+      setOptions(tfSel, [["", "全部"], ...tfs.map((v) => [v, v])], filter.timeframe);
+      const preset = SORT_PRESETS.find(([, , p]) => p.sortKey === sort.sortKey && p.asc === sort.asc);
+      setOptions(sortSel, [...SORT_PRESETS.map(([k, label]) => [k, label]), ["", "按表頭排序"]], preset ? preset[0] : "");
+    }
+
+    function draw() {
+      if (!data) return;
+      refreshFilterOptions();
+      const scroll = table?.scrollLeft || 0;
+      const focus = document.activeElement?.dataset?.screenCode;
+      checks.clear();
+      const rows = filterRows(data.strategies, filter);
+      const notesText = [h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
+        + (data.summary_time ? `相關性比較於 ${FX.fmtTime(data.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")),
+      h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。")];
+      if (!rows.length) {
+        table = null;
+        FX.fill(tableBox, h("p.muted.screen-filter-empty", { role: "status" }, "沒有符合目前篩選的策略。",
+          h("button.btn.ghost", { type: "button", onclick: () => {
+            Object.assign(filter, { status: "all", symbol: "", timeframe: "", q: "" });
+            search.value = "";
+            changed();
+          } }, "清除篩選")));
+        FX.fill(notes, notesText);
+        updateSelection();
+        return;
+      }
       const cols = [
-        { key: "selected", label: "勾選", sortable: false, fmt: (_, r) => {
+        { key: "selected", label: allPick, sortable: false, fmt: (_, r) => {
           const version = r.freeze.version;
           const input = h("input", { type: "checkbox", "data-screen-code": r.code, onchange: () => {
             if (input.checked) selected.set(r.code, version); else selected.delete(r.code);
+            capNote = "";
             updateSelection();
           } });
           const label = h("label.pick", { onclick: (e) => e.stopPropagation() }, input);
@@ -370,15 +537,22 @@
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },
         ...GATES.map((g, i) => ({ key: "g" + g.id, label: `門${g.id}`, title: `門 ${g.id}：${g.name}——${g.tip}`, get: (r) => r.gates[i],
           cls: () => "nowrap", fmt: (v) => h("span", { title: g.tip }, stCell(v)) })),
+        { key: "passed_gates", label: "已過", title: "五道門裡通過了幾道", num: true, get: passedGates, fmt: (v) => `${v}/${GATES.length}` },
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.fmtTime(v) : "未篩選", stale(r)) },
       ];
-      table = FX.sortableTable(cols, d.strategies, { ...sort, tableClass: "screen-strategy-table",
-        onSort: (next) => { sort = next; queueMicrotask(updateSelection); },
+      if (!cols.some((c) => c.key === sort.sortKey)) sort = { sortKey: "code", asc: true };
+      table = FX.sortableTable(cols, rows, { ...sort, tableClass: "screen-strategy-table",
+        onSort: (next) => {
+          sort = next;
+          checks.clear();                                  // 重畫時依新的顯示順序重新登記
+          saveView(filter, sort);
+          refreshFilterOptions();
+          queueMicrotask(updateSelection);
+        },
         onRow: (r) => FX.go(strategyLink(r.code)) });
-      FX.fill(box, table, h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
-        + (d.summary_time ? `相關性比較於 ${FX.fmtTime(d.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")),
-      h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。"));
+      FX.fill(tableBox, table);
+      FX.fill(notes, notesText);
       table.scrollLeft = scroll;
       updateSelection();
       if (focus) checks.get(focus)?.input.focus({ preventScroll: true });
@@ -389,7 +563,7 @@
         const data = await FX.get("/api/screen");
         if (!destroyed) renderStrategies(data);
       } catch (e) {
-        if (!destroyed && !table) {
+        if (!destroyed && !data) {
           tableKey = null;
           FX.fill(box, FX.errorBox(e.message, loadStrategies));
         }

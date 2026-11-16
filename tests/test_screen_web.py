@@ -90,3 +90,132 @@ def test_http_routes_and_no_trigger(site):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ── 批次篩選表：篩選、全選（node 跑真實的 screen.js，不碰真實數據） ──────────────
+def _run_node(tmp_path, body, rows=None, queue=None):
+    import shutil
+    import subprocess
+
+    from test_console import DOM_SHIM, STATIC_DIR
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("沒有 node")
+    script = DOM_SHIM + r"""
+const handlers = new Map();
+El_.prototype.addEventListener = function (type, fn) { handlers.set(this, Object.assign(handlers.get(this) || {}, { [type]: fn })); };
+Node.prototype.querySelector = () => null; Node.prototype.querySelectorAll = () => [];
+El_.prototype.focus = function () {}; Object.defineProperty(El_.prototype, "dataset", { get() { return this._ds || (this._ds = {}); } });
+El_.prototype.append = function (...cs) { for (const c of cs) this.appendChild(typeof c === "string" ? document.createTextNode(c) : c); };
+globalThis.requestAnimationFrame = () => 0;
+""" + (STATIC_DIR / "js" / "common.js").read_text(encoding="utf-8") + (STATIC_DIR / "js" / "screen.js").read_text(
+        encoding="utf-8") + f"""
+const ROWS = {json.dumps(rows or [], ensure_ascii=False)}, QUEUE = {json.dumps(queue or {}, ensure_ascii=False)};
+const T = FX.screenTable;
+FX.setTitle = () => {{}}; FX.go = () => {{}};
+const tick = () => new Promise((r) => setTimeout(r, 30));
+const text = (n) => n.nodeType === 3 ? n.data : (n.childNodes || []).map(text).join("|");
+const all = (n, f, out = []) => {{ if (f(n)) out.push(n); for (const c of n.childNodes || []) all(c, f, out); return out; }};
+const fire = (el, type) => handlers.get(el)[type]();
+const out = {{}};
+(async () => {{
+{body}
+  console.log(JSON.stringify(out));
+  process.exit(0);
+}})();
+"""
+    p = tmp_path / "t.js"
+    p.write_text(script, encoding="utf-8")
+    r = subprocess.run([node, str(p)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _row(code, freeze="frozen", state="none", passed=False, symbol="EURUSD", tf="M15", gates=None, name=""):
+    return {"code": code, "name": name or code, "symbol": symbol, "timeframe": tf, "version": 1,
+            "freeze": {"status": freeze, "label": freeze, "version": 1}, "record_state": state, "passed": passed,
+            "gates": gates or ["not_run"] * 5, "correlation": None, "screened_at": None, "stopped_at": None}
+
+
+MIXED = [_row("a_todo"), _row("b_todo", symbol="XAUUSD", tf="H4"), _row("c_stale", state="stale", gates=["pass"] * 2 + ["not_run"] * 3),
+         _row("d_fail", state="current", gates=["pass", "fail"] + ["unchecked"] * 3),
+         _row("e_pass", state="current", passed=True, gates=["pass"] * 5), _row("f_draft", freeze="unfrozen", name="草稿")]
+
+
+def test_batch_table_filter_counts_and_logic(tmp_path):
+    out = _run_node(tmp_path, r"""
+  out.counts = T.statusCounts(ROWS, { status: "all" });
+  out.byStatus = Object.fromEntries(T.STATUS_FILTERS.map(([k]) => [k, T.filterRows(ROWS, { status: k }).map((r) => r.code)]));
+  out.xau = T.statusCounts(ROWS, { symbol: "XAUUSD" });
+  out.search = T.filterRows(ROWS, { status: "all", q: " 草稿 " }).map((r) => r.code);
+  out.tf = T.filterRows(ROWS, { status: "todo", timeframe: "H4" }).map((r) => r.code);
+  out.gates = ROWS.map(T.passedGates);
+""", rows=MIXED)
+    assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1}
+    assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
+    assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
+    assert out["byStatus"]["failed"] == ["d_fail"] and out["byStatus"]["passed"] == ["e_pass"]
+    assert out["xau"]["all"] == 1 and out["xau"]["todo"] == 1       # counts follow the symbol filter
+    assert out["search"] == ["f_draft"] and out["tf"] == ["b_todo"]
+    assert out["gates"] == [0, 0, 2, 1, 5, 0]
+
+
+def test_batch_table_select_all_visible_eligible_and_cap(tmp_path):
+    out = _run_node(tmp_path, r"""
+  const items = (n) => Array.from({ length: n }, (_, i) => ({ code: "s" + i, version: 1, valid: i % 10 !== 9 }));
+  const small = [{ code: "x", version: 1, valid: true }, { code: "y", version: 1, valid: false }, { code: "z", version: 2, valid: true }];
+  out.small = T.planSelectAll(small, new Map(), 50);
+  out.capped = T.planSelectAll(items(80), new Map(), 50);
+  out.cappedAdd = out.capped.add.length;
+  out.cappedFirst = out.capped.add[0][0]; out.cappedLast = out.capped.add[49][0];
+  const have = new Map(small.filter((i) => i.valid).map((i) => [i.code, i.version]));
+  out.clear = T.planSelectAll(small, new Map([...have, ["hidden", 1]]), 50);
+  out.full = T.planSelectAll(items(3), new Map(Array.from({ length: 50 }, (_, i) => ["other" + i, 1])), 50);
+  out.fullPartial = T.planSelectAll(items(3), new Map([...Array.from({ length: 49 }, (_, i) => ["other" + i, 1]), ["s0", 1]]), 50);
+""")
+    assert out["small"] == {"action": "select", "add": [["x", 1], ["z", 2]], "skipped": 0}
+    assert out["cappedAdd"] == 50 and (out["cappedFirst"], out["cappedLast"]) == ("s0", "s54")   # s9, s19, ... skipped as ineligible
+    assert out["capped"]["skipped"] == 72 - 50
+    assert out["clear"] == {"action": "clear", "codes": ["x", "z"], "skipped": 0}                  # hidden selection untouched
+    assert out["full"]["add"] == [] and out["full"]["skipped"] == 3
+    assert out["fullPartial"]["action"] == "clear" and out["fullPartial"]["codes"] == ["s0"]
+
+
+def test_batch_table_view_select_all_filter_and_hidden_selection(tmp_path):
+    rows = [_row(f"t{i:02d}", symbol="EURUSD" if i < 60 else "XAUUSD") for i in range(70)] + [_row("zz_draft", freeze="unfrozen")]
+    queue = {"strategies": [{"code": r["code"], "version": 1, "eligible": r["freeze"]["status"] == "frozen", "reasons": ["請先凍結"]}
+                            for r in rows], "jobs": [], "summary": {}, "workers": []}
+    out = _run_node(tmp_path, r"""
+  const paths = { "/api/screen": { strategies: ROWS, summary_time: null }, "/api/screen/jobs": QUEUE };
+  FX.get = async (path) => paths[path] || { jobs: [], workers: [], symbols: [] };
+  const main = document.createElement("main");
+  const view = FX.views.screenList(main, new URLSearchParams());
+  await tick();
+  const header = all(main, (n) => n.tagName === "input" && n.attrs["aria-label"] && n.attrs["aria-label"].startsWith("全選"))[0];
+  const rowBoxes = () => all(main, (n) => n.tagName === "input" && n.attrs["data-screen-code"]);
+  const status = () => ({ nodeType: 3, data: all(main, (n) => n.tagName === "span" && (n.textContent || "").startsWith("已勾選"))[0].textContent });
+  const field = (label) => all(main, (n) => n.tagName === "select" && n.attrs["aria-label"] === label)[0];
+  out.rows0 = rowBoxes().length;
+  header.checked = true; fire(header, "change"); await tick();
+  out.after1 = text(status());
+  out.checkedBoxes = rowBoxes().filter((b) => b.checked).length;
+  out.disabledDraft = rowBoxes().find((b) => b.attrs["data-screen-code"] === "zz_draft").checked;
+  const sym = field("品種"); sym.value = "XAUUSD"; fire(sym, "change"); await tick();
+  out.filtered = rowBoxes().length;
+  out.after2 = text(status());
+  out.statusOptions = text(field("狀態"));
+  const search = all(main, (n) => n.tagName === "input" && n.attrs.type === "search")[0];
+  search.value = "nomatch"; fire(search, "input"); await tick();
+  out.empty = text(main).includes("沒有符合目前篩選的策略");
+  out.afterEmpty = text(status());
+  view.destroy();
+""", rows=rows, queue=queue)
+    assert out["rows0"] == 71 and out["checkedBoxes"] == 50
+    assert "已勾選 50 項" in out["after1"] and "另有 20 項沒有勾選" in out["after1"] and "每批最多 50 項" in out["after1"]
+    assert out["disabledDraft"] is False
+    assert out["filtered"] == 10 and "其中 50 項不在目前篩選中" in out["after2"]       # 50 kept even though hidden
+    assert "可篩選（已凍結、未篩選）（10）" in out["statusOptions"]
+    assert out["empty"] is True and "已勾選 50 項（其中 50 項不在目前篩選中）" in out["afterEmpty"]
+    for page in (out["after1"], out["statusOptions"]):
+        assert "/api/" not in page
