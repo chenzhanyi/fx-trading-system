@@ -1,0 +1,31 @@
+{
+ "code": "yt_vbm2r2cm96q_a077_i01",
+ "title": "4小时/日线图主摆动点（至少3根反色K线回调）顺势突破回踩多次测试最佳交易区（Optimal Trading Zone）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_vbm2r2cm96q_a077_i01.md",
+ "created": "2026-11-16T12:14:53+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "vbM2R2CM96Q:I01",
+  "path": "收件/視頻md/待上传/vbM2R2CM96Q_v2.8.md(1).docx",
+  "fingerprint": "eb4d4878d7c199cf9346261b102fa737bf53db37d46c501b83c184b9de4fd936",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时/日线图主摆动点（至少3根反色K线回调）顺势突破回踩多次测试最佳交易区（Optimal Trading Zone）叠加\"收盘越过前K最高/最低点（Close Above/Below Candle）\"波段策略"
+ },
+ "updated": "2026-11-16T12:14:53+00:00"
+}
