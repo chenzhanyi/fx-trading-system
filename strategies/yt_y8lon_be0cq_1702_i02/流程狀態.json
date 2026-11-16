@@ -1,0 +1,31 @@
+{
+ "code": "yt_y8lon_be0cq_1702_i02",
+ "title": "4小时图方向偏见（FVG破局+流动性清扫）锁定单向做空/做多目标3:1固定盈亏比变体",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_y8lon_be0cq_1702_i02.md",
+ "created": "2026-11-16T12:34:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Y8lOn-Be0cQ:I02",
+  "path": "收件/視頻md/待上传/Y8lOn-Be0cQ_v2.8.md.docx",
+  "fingerprint": "0562f036e9ea7e47643b1e852e52579aaafa016d7377f98c3dd39512605397c4",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时图方向偏见（FVG破局+流动性清扫）锁定单向做空/做多目标3:1固定盈亏比变体"
+ },
+ "updated": "2026-11-16T12:34:38+00:00"
+}
