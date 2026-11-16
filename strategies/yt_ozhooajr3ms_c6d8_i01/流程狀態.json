@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ozhooajr3ms_c6d8_i01.md",
  "created": "2026-11-16T08:12:48+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
- "last_step": "review",
+ "state": "running",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -175,6 +175,82 @@
    "ai_seconds": 0.5,
    "denials": 0,
    "claude_seconds": 0.5
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:23:18+00:00",
+   "finished": "2026-11-16T10:29:17+00:00",
+   "seconds": 359.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "04-review-20261116-102318",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 46,
+      "cache_creation_input_tokens": 109812,
+      "cache_read_input_tokens": 1598419,
+      "output_tokens": 33562,
+      "output_tokens_details": {
+       "thinking_tokens": 15521
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 109812,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.9348019,
+     "num_turns": 31,
+     "ai_seconds": 314.0,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 46,
+    "cache_creation_input_tokens": 109812,
+    "cache_read_input_tokens": 1598419,
+    "output_tokens": 33562,
+    "output_tokens_details": {
+     "thinking_tokens": 15521
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 109812,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.9348019,
+   "num_turns": 31,
+   "ai_seconds": 314.0,
+   "denials": 2,
+   "claude_seconds": 314.0
   }
  ],
  "lint": {
@@ -241,7 +317,53 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-102403.md",
+  "sample": "抽查-v1-20261116-102341.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "RSI 51.651>43.512<44.018、B=1185.096、止損 1179.17190256 與止盈均重算一致，14:22 中途成交，次日 15:00 按止損價平倉。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "RSI 谷值成立、B=1185.096、止損 1178.46962264／止盈 1196.06379701 一致，16:28 成交，18:18 買高觸及止盈價平倉。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "RSI 48.872>47.440<54.464、B=1218.916、止損止盈重算一致，16:50 成交，01-24 09:38 按止損價平倉。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "RSI 峰值轉向成立、B=1195.980（前週低−0.001）、止損止盈一致，17:31 成交，01-27 05:07 止盈。"
+   },
+   {
+    "trade": "59",
+    "verdict": "符合",
+    "reason": "RSI 谷值成立、B=1330.110、止損止盈一致，06:30 即刻成交，03-23 05:30 止盈價平倉。"
+   },
+   {
+    "trade": "90",
+    "verdict": "符合",
+    "reason": "入場訊號重算 RSI 41.055>32.527<38.109、B=1225.371、止損止盈與記錄一致；週五清倉因缺行情，依 X4 於 11-25 23:15 補行，價 1223.475。"
+   },
+   {
+    "trade": "106",
+    "verdict": "符合",
+    "reason": "RSI 峰值轉向成立、B=1286.801、止損 1290.66138524 一致，03:31 成交，11:29 賣高觸止損價出場。"
+   },
+   {
+    "trade": "110",
+    "verdict": "符合",
+    "reason": "入場訊號重算 RSI 峰值轉向成立、B=1277.083、止損止盈一致，14:42 成交，週五 NY 15:00（19:00 UTC）市價平倉 1276.425。"
+   }
+  ],
+  "overall": "8 筆成交都能按規則單從原始行情獨立重現（含指標、掛單價、止損止盈、成交與出場），全部符合；觀察中主要提醒同一突破位止損後重複入場、entry_offset 量級過小、RSI 轉向門檻過鬆，以及週五提前休市時持倉帶過週末。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -255,10 +377,10 @@
   "plan": "p20261116-063416-037343",
   "title": "RSI动量反转与周极值挂单突破策略"
  },
- "updated": "2026-11-16T08:45:06+00:00",
+ "updated": "2026-11-16T10:29:17+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "running_step": "freeze",
  "rerun_note": null
 }
