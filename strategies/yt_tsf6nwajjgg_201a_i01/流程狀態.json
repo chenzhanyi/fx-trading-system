@@ -1,0 +1,31 @@
+{
+ "code": "yt_tsf6nwajjgg_201a_i01",
+ "title": "一目均衡表云区突破与 1.1倍ATR 止损机械策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_tsf6nwajjgg_201a_i01.md",
+ "created": "2026-11-16T06:57:07+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "tSF6NWajJGg:I01",
+  "path": "收件/視頻md/tSF6NWajJGg_v2.7.md.docx",
+  "fingerprint": "42a3fa8d0e27737fd868698224d27498fd34e9c8ef1db366097d12f74a4114ba",
+  "plan": "p20261116-063416-037343",
+  "title": "一目均衡表云区突破与 1.1倍ATR 止损机械策略"
+ },
+ "updated": "2026-11-16T06:57:07+00:00"
+}
