@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_tsf6nwajjgg_201a_i01.md",
  "created": "2026-11-16T06:57:07+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "state": "review_failed",
+ "state_note": "抽查成交覆蓋不完整",
  "last_step": "review",
  "steps": [
   {
@@ -175,6 +175,82 @@
    "ai_seconds": 0.5,
    "denials": 0,
    "claude_seconds": 0.5
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:39:41+00:00",
+   "finished": "2026-11-16T10:40:47+00:00",
+   "seconds": 66.0,
+   "outcome": "ok",
+   "message": "抽查成交覆蓋不完整",
+   "log": "04-review-20261116-103941",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 17649,
+      "cache_read_input_tokens": 45554,
+      "output_tokens": 2454,
+      "output_tokens_details": {
+       "thinking_tokens": 780
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 17649,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.0997074,
+     "num_turns": 6,
+     "ai_seconds": 25.2,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 17649,
+    "cache_read_input_tokens": 45554,
+    "output_tokens": 2454,
+    "output_tokens_details": {
+     "thinking_tokens": 780
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 17649,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.0997074,
+   "num_turns": 6,
+   "ai_seconds": 25.2,
+   "denials": 1,
+   "claude_seconds": 25.2
   }
  ],
  "lint": {
@@ -237,7 +313,18 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": null,
+  "sample": "抽查-v1-20261116-104004.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "僅核對了入場條件與止損止盈公式（吻合），但因 Bash 被拒無法驗證入場成交、過濾條件與出場，核對未完成；非規則單不明確。"
+   }
+  ],
+  "overall": "抽查未完成：Bash 被拒，無法運行核算腳本，其餘 6 筆未核對，也未產出報告文件；需授權運行 python calc 腳本後重做。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -251,10 +338,10 @@
   "plan": "p20261116-063416-037343",
   "title": "一目均衡表云区突破与 1.1倍ATR 止损机械策略"
  },
- "updated": "2026-11-16T07:18:16+00:00",
+ "updated": "2026-11-16T10:40:47+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
  "running_step": null,
  "rerun_note": null
 }
