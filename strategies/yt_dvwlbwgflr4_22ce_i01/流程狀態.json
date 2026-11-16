@@ -7,8 +7,8 @@
  "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
  "created": "2026-11-16T10:45:09+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，598 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,82 @@
    "num_turns": null,
    "ai_seconds": 252.7,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T11:27:54+00:00",
+   "finished": "2026-11-16T11:34:11+00:00",
+   "seconds": 377.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261116-112754",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 16,
+      "cache_creation_input_tokens": 45994,
+      "cache_read_input_tokens": 245155,
+      "output_tokens": 13374,
+      "output_tokens_details": {
+       "thinking_tokens": 5238
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 45994,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.3422635,
+     "num_turns": 12,
+     "ai_seconds": 134.2,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 16,
+    "cache_creation_input_tokens": 45994,
+    "cache_read_input_tokens": 245155,
+    "output_tokens": 13374,
+    "output_tokens_details": {
+     "thinking_tokens": 5238
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 45994,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.3422635,
+   "num_turns": 12,
+   "ai_seconds": 134.2,
+   "denials": 1,
+   "claude_seconds": 134.2
   }
  ],
  "lint": {
@@ -157,7 +233,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-113157.md",
+  "sample": "抽查-v1-20261116-113146.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "E4 觸價（買低1149.641≤L取整1149.84）、窗口外、F3 通過；止損1151.18945與止盈1146.464625與L+fR一致，00:04 賣高觸止損按止損價出場。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "E3 觸價（賣高1164.622≥H取整1164.57）、F3 通過；止損1162.73055、止盈1169.166875正確，08:41 買低觸止損未跳空按止損價出場。"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "重放入場1237.212、止損1235.3933、止盈1238.3515、10:00 止損出場均與記錄一致。"
+   },
+   {
+    "trade": "38",
+    "verdict": "符合",
+    "reason": "重放入場1231.218、止損1233.01765、止盈1226.165875，08:04 止盈出場與記錄一致。"
+   },
+   {
+    "trade": "76",
+    "verdict": "符合",
+    "reason": "夏令日界下監控起算與觸價首根一致，止損1226.67285、止盈1230.407875，12:43 止盈出場正確。"
+   },
+   {
+    "trade": "376",
+    "verdict": "符合",
+    "reason": "入場1216.132，09:31 開盤跳空越過止損1214.6031，按開盤買價1214.558出場，符合引擎第3條。"
+   },
+   {
+    "trade": "573",
+    "verdict": "符合",
+    "reason": "入場1447.528，止損1450.11465、止盈1443.740625，15:54 觸止損出場，與重放一致。"
+   }
+  ],
+  "overall": "7 筆成交經整區間逐根重放（共573筆、編號與數值全部對上）及止損止盈手算，全部符合規則單；觀察到觸價後入場使盈虧比失真、止損過近與每日單次機會等多半非作者本意之處。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -171,10 +288,10 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-11-16T11:27:54+00:00",
+ "updated": "2026-11-16T11:34:11+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
