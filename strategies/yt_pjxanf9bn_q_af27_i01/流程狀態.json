@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pjxanf9bn_q_af27_i01.md",
  "created": "2026-11-16T09:12:05+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -251,6 +251,17 @@
    "ai_seconds": 179.3,
    "denials": 1,
    "claude_seconds": 179.3
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-16T10:32:44+00:00",
+   "finished": "2026-11-16T10:32:44+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261116-103244"
   }
  ],
  "lint": {
@@ -384,6 +395,6 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
