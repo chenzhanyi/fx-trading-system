@@ -1,0 +1,31 @@
+{
+ "code": "yt_zjh5wb4qxpk_4f4f_i01",
+ "title": "XAUUSD 大级别流动性清扫与 M5 CHoCH 机械 1:3 策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zjh5wb4qxpk_4f4f_i01.md",
+ "created": "2026-11-16T08:19:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "zjH5WB4qXpk:I01",
+  "path": "收件/視頻md/zjH5WB4qXpk_v2.7.md.docx",
+  "fingerprint": "a5f03f06c77b842a0f7db502f57fd514cd375cfc4acdc8a434352ee386f1361b",
+  "plan": "p20261116-063416-037343",
+  "title": "XAUUSD 大级别流动性清扫与 M5 CHoCH 机械 1:3 策略"
+ },
+ "updated": "2026-11-16T08:19:22+00:00"
+}
