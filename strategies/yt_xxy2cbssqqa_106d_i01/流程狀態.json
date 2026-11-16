@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_xxy2cbssqqa_106d_i01.md",
  "created": "2026-11-16T14:04:10+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，480 筆成交",
+ "state": "review_failed",
+ "state_note": "1 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -99,6 +99,68 @@
    "num_turns": null,
    "ai_seconds": 606.6,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T14:52:38+00:00",
+   "finished": "2026-11-16T15:19:46+00:00",
+   "seconds": 1628.0,
+   "outcome": "ok",
+   "message": "1 筆成交算不出來，需完成核實後才能凍結",
+   "log": "03-review-20261116-145238",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1136853,
+      "cached_input_tokens": 1048960,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 37708,
+      "reasoning_output_tokens": 13005
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 866.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1265986,
+      "cached_input_tokens": 1159680,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 22097,
+      "reasoning_output_tokens": 6373
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 535.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2402839,
+    "cached_input_tokens": 2208640,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 59805,
+    "reasoning_output_tokens": 19378
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1401.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -158,7 +220,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-145618.md",
+  "sample": "抽查-v1-20261116-145609.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "入場、過濾、固定止損止盈、倉位及止盈成交均與規則和平台核算相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "入場與倉位核算相符，跨午夜保留持倉並按原始止損成交符合規約。"
+   },
+   {
+    "trade": "37",
+    "verdict": "符合",
+    "reason": "訊號時已確認擺低可用，入場、目標、倉位及止損成交核算相符。"
+   },
+   {
+    "trade": "92",
+    "verdict": "符合",
+    "reason": "看跌背景、回踩後IFVG、固定價位、倉位及空單止損成交均相符。"
+   },
+   {
+    "trade": "94",
+    "verdict": "符合",
+    "reason": "清掃開盤時已確認的結構擺點可用，入場至固定止盈出場均相符。"
+   },
+   {
+    "trade": "216",
+    "verdict": "符合",
+    "reason": "邊界回踩及入場核算相符，同根觸及止損止盈依引擎止損優先成交。"
+   },
+   {
+    "trade": "297",
+    "verdict": "算不出來",
+    "reason": "本筆局部核算相符，但F2歷史入場實際297筆與重放299筆不一致，缺少差異原因及影響的計算結果。"
+   }
+  ],
+  "overall": "7筆中6筆符合、1筆算不出來；平台執行成功不等於全部檢查通過。需補齊#297之前的歷史入場差異核算，才能完整認定該筆。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "4fff81b28cb72b878b62482e4f2a4cdbbbfd8248512c3fee9ec5aaf75c724505",
+   "returncode": 0,
+   "duration_s": 5.747,
+   "stdout_sha256": "85a75bc7c4320649bf0948e871b9604ebbc6718125c5225235263b1c78199e6a",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -172,10 +283,10 @@
   "plan": "p20261116-063416-037343",
   "title": "大级别清扫订单块 + 小级别反转缺口（IFVG）进场策略"
  },
- "updated": "2026-11-16T14:52:38+00:00",
+ "updated": "2026-11-16T15:19:46+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
