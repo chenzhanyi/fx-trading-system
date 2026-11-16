@@ -7,8 +7,8 @@
  "source_file": "yt_zp8j6r7yuyu_b771_i01.md",
  "created": "2026-11-16T09:50:10+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -54,6 +54,51 @@
    "num_turns": null,
    "ai_seconds": 1256.7,
    "denials": 0
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-16T10:11:07+00:00",
+   "finished": "2026-11-16T10:12:03+00:00",
+   "seconds": 56.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261116-101107",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 158200,
+      "cached_input_tokens": 118656,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1242,
+      "reasoning_output_tokens": 425
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 56.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 158200,
+    "cached_input_tokens": 118656,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1242,
+    "reasoning_output_tokens": 425
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 56.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -83,7 +128,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "X3 要求「按品種手數步長向下計算本次欲平的手數。若該手數低於品種最小手，將本次指令改成市價全平」。但 src/fx/backtest/strategy.py 中 ctx.symbol 只有品種名稱，ctx 與 PositionView 均未提供手數步長或最小手；Close 的協議則規定不足最小手時拒單，並非自動全平。請由平台透過允許的 ctx 接口提供這兩項規格，或在規則單參數表明定其數值；目前不能自行假定，也不能以拒單後重試取代發指令前的判斷。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -98,9 +145,13 @@
   "plan": "p20261116-063416-037343",
   "title": "日线趋势与MACD偏见叠加4小时图多次测试支阻转换区与50 EMA共振、1小时图微观趋势突破回踩（Break & Retest）及4小时摆动低点分步移动止损策略"
  },
- "updated": "2026-11-16T10:11:07+00:00",
+ "updated": "2026-11-16T10:12:03+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261116-101203.md",
+ "pending_extra": "- X3 要求「按品種手數步長向下計算本次欲平的手數。若該手數低於品種最小手，將本次指令改成市價全平」。但 src/fx/backtest/strategy.py 中 ctx.symbol 只有品種名稱，ctx 與 PositionView 均未提供手數步長或最小手；Close 的協議則規定不足最小手時拒單，並非自動全平。請由平台透過允許的 ctx 接口提供這兩項規格，或在規則單參數表明定其數值；目前不能自行假定，也不能以拒單後重試取代發指令前的判斷。",
+ "impl_fill_used": true
 }
