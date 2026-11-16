@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_vqgpgpxnyho_5a27_i02.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -110,6 +110,17 @@
    "outcome": null,
    "message": "校驗區間零成交，已跳過成交抽查",
    "log": "03-review-20261116-071205"
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-16T07:12:05+00:00",
+   "finished": "2026-11-16T07:12:05+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261116-071205"
   }
  ],
  "lint": {
@@ -195,6 +206,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
