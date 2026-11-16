@@ -1,0 +1,31 @@
+{
+ "code": "yt_qfz5tquob9o_0d14_i02",
+ "title": "日线/4小时图递降高点或递增低点流动性簇清扫后V型反转（Fake Out Liquidation Continuatio",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qfz5tquob9o_0d14_i02.md",
+ "created": "2026-11-16T16:15:44+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Qfz5TqUOb9o:I02",
+  "path": "收件/視頻md/待上传/Qfz5TqUOb9o_v2.8.md.docx",
+  "fingerprint": "43a7b0efbc6178c501513f900042998276014887b6a905fe7a17505c7a1fde7e",
+  "plan": "p20261116-063416-037343",
+  "title": "日线/4小时图递降高点或递增低点流动性簇清扫后V型反转（Fake Out Liquidation Continuation）顺动量切换变体"
+ },
+ "updated": "2026-11-16T16:15:44+00:00"
+}
