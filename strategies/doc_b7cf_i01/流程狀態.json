@@ -1,0 +1,31 @@
+{
+ "code": "doc_b7cf_i01",
+ "title": "4H 历史高点突破与 ATR 动态防守策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "doc_b7cf_i01.md",
+ "created": "2026-11-16T06:34:16+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-b7cf45ddc0:I01",
+  "path": "收件/視頻md/gemini-code-1793820217615.md",
+  "fingerprint": "0e535eb749fdede161bc8a9e21eef8c7d9392d2adbf48c9c16b468568cbbf474",
+  "plan": "p20261116-063416-037343",
+  "title": "4H 历史高点突破与 ATR 动态防守策略"
+ },
+ "updated": "2026-11-16T06:34:16+00:00"
+}
