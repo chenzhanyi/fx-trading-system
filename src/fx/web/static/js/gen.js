@@ -234,11 +234,7 @@
         const bound = chosen && agents[chosen];
         const signature = JSON.stringify([Object.entries(agents), chosen, bound ? null : chosen ? "unavailable" : "fallback"]);
         if (roleSignatures[role] !== signature) {
-          const choices = [h("option", { value: "" }, "使用全域工具")];
-          Object.entries(agents).forEach(([id, a]) => {
-            if (a.available !== false || id === chosen) choices.push(h("option", { value: id, disabled: a.available === false }, `${a.name || id}（${a.provider || ""}${a.model ? " · " + a.model : ""}${a.available === false ? " · 不可用" : ""}）`));
-          });
-          if (chosen && !bound) choices.push(h("option", { value: chosen, disabled: true }, `${chosen}（不可用）`));
+          const choices = FX.genTool.agentOptions(agents, chosen);
           select.replaceChildren(...choices);
           roleSignatures[role] = signature;
         }

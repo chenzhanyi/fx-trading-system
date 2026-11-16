@@ -598,7 +598,7 @@ label.pick { display: inline-flex; align-items: center; justify-content: center;
 .inbox-settings { border-block: 1px solid var(--line); padding: 12px 0; margin-bottom: 12px; }
 .inbox-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 .inbox-fields label { display: grid; gap: 4px; font-size: 13px; }
-.inbox-fields input { min-width: 0; }
+.inbox-fields input, .inbox-fields select { min-width: 0; max-width: 100%; }
 .inbox-settings .toolbar { margin-top: 10px; }
 .inbox-plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .inbox-plan-head h3 { margin: 0; }
@@ -684,3 +684,6 @@ label.pick { display: inline-flex; align-items: center; justify-content: center;
   .optimize-history-grid { grid-template-columns: 1fr; }
   .optimize-submit { flex-direction: column; align-items: stretch; }
 }
+.inbox-tool { display: grid; gap: 6px; margin-top: 10px; }
+.inbox-tool p { margin: 0; }
+.inbox-tool-line { margin-left: auto; }

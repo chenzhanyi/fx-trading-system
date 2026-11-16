@@ -64,6 +64,38 @@
     for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k);
     return el;
   };
+  // ── 策略生成工具（策略生成頁與收件庫共用）──────────────
+  FX.genTool = {
+    PROVIDER: { claude: "Claude Code CLI", codex: "Codex CLI" },
+    ROLES: ["sheet", "impl", "review"],
+    ROLE_LABEL: { sheet: "寫規則單", impl: "寫實現", review: "抽查" },
+    /** 角色 Agent 下拉的選項：空值＝沿用全域工具；不可用的 Agent 不列出（除非正是當前選的）。 */
+    agentOptions(agents, chosen, emptyLabel) {
+      const list = agents || {};
+      const choices = [FX.h("option", { value: "" }, emptyLabel || "使用全域工具")];
+      Object.entries(list).forEach(([id, a]) => {
+        if (a.available !== false || id === chosen) {
+          choices.push(FX.h("option", { value: id, disabled: a.available === false },
+            `${a.name || id}（${a.provider || ""}${a.model ? " · " + a.model : ""}${a.available === false ? " · 不可用" : ""}）`));
+        }
+      });
+      if (chosen && !list[chosen]) choices.push(FX.h("option", { value: chosen, disabled: true }, `${chosen}（不可用）`));
+      return choices;
+    },
+    /** 當前生效工具的簡短文字：沒設角色 Agent 就只寫全域工具，否則逐角色列出。 */
+    summary(st) {
+      const G = FX.genTool;
+      if (!st) return "";
+      const base = G.PROVIDER[st.provider] || st.provider || "—";
+      const roles = st.agent_roles || {}, agents = st.agents || {};
+      if (!G.ROLES.some((r) => roles[r])) return `生成工具：${base}`;
+      return "生成工具：" + G.ROLES.map((r) => {
+        const id = roles[r];
+        return `${G.ROLE_LABEL[r]} ${id ? ((agents[id] && agents[id].name) || id) : "沿用 " + base}`;
+      }).join("／");
+    },
+  };
+
   /** 長錯誤（Python traceback 等）收成一行摘要＋「複製」，完整原文可展開；短文字原樣顯示。一律 textContent，不走 innerHTML。 */
   FX.errorText = function (text, cls) {
     const full = text === null || text === undefined ? "" : String(text);

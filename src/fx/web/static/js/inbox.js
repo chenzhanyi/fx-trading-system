@@ -32,6 +32,8 @@
       h("a.btn", { href: "#/gen" }, "策略生成"));
     const summary = h("section.panel.inbox-summary", { "aria-label": "收件統計" });
     const scanStatus = h("span.small.muted");
+    const toolLine = h("span.small.muted.inbox-tool-line");
+    let genState = null;
     const scanButton = h("button.btn", { onclick: () => act(async () => {
       data = await FX.post("/api/inbox/scan", {});
       page = 0;
@@ -42,7 +44,7 @@
     const planBox = h("div");
     const catalog = h("section.panel.inbox-catalog");
     const preview = h("dialog.inbox-dialog", { "aria-label": "策略想法詳情" });
-    main.append(heading, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus), notice, planBox, catalog, preview);
+    main.append(heading, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, catalog, preview);
 
     const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
@@ -205,6 +207,62 @@
       }
     }
 
+    // 生成工具：與策略生成頁共用同一份選擇
+    async function loadGen() {
+      const r = await FX.get("/api/gen");
+      genState = r.settings || null;
+      if (alive) toolLine.textContent = FX.genTool.summary(genState);
+      return genState;
+    }
+
+    function toolPicker() {
+      const G = FX.genTool;
+      const provider = h("select", { "aria-label": "生成工具" }, Object.entries(G.PROVIDER).map(([value, name]) =>
+        h("option", { value }, name)));
+      const roleSelects = Object.fromEntries(G.ROLES.map((role) => [role, h("select", { "aria-label": `${G.ROLE_LABEL[role]}用的工具` })]));
+      const all = [provider, ...Object.values(roleSelects)];
+      const status = h("div");
+      const box = h("div.inbox-tool", null,
+        h("div.inbox-fields", null, h("label", null, "生成工具", provider),
+          ...G.ROLES.map((role) => h("label", null, G.ROLE_LABEL[role], roleSelects[role]))),
+        status,
+        h("p.small.muted", null, "與策略生成頁共用；更改後，之後開始的步驟都用新的選擇，進行中的步驟不受影響。"));
+
+      function fillValues() {
+        const st = genState || {};
+        const agents = st.agents || {};
+        provider.value = st.provider || "";
+        const supported = "agents" in st && "agent_roles" in st;
+        G.ROLES.forEach((role) => {
+          const select = roleSelects[role], chosen = (st.agent_roles || {})[role] || "";
+          select.replaceChildren(...G.agentOptions(agents, chosen));
+          select.value = chosen;
+          select.parentElement.hidden = !supported;
+        });
+      }
+      function setDisabled(value) { all.forEach((field) => { field.disabled = value; }); }
+      async function save(path, body, okText) {
+        setDisabled(true);
+        await act(async () => {
+          await FX.post(path, body);
+          await loadGen();
+          return okText;
+        });
+        fillValues();
+        setDisabled(false);
+      }
+      provider.addEventListener("change", () => save("/api/gen/provider", { provider: provider.value }, "已切換生成工具"));
+      G.ROLES.forEach((role) => roleSelects[role].addEventListener("change", () =>
+        save("/api/gen/agents", { roles: Object.fromEntries(G.ROLES.map((r) => [r, roleSelects[r].value || null])) }, "已更新各步驟用的工具")));
+
+      setDisabled(true);
+      status.append(FX.loading());
+      loadGen().then(() => { FX.clear(status); fillValues(); setDisabled(false); }).catch((e) => {
+        FX.fill(status, FX.errorBox(`讀不到生成工具設定：${e.message}（不影響提交計劃）`));
+      });
+      return box;
+    }
+
     function showSettings() {
       const parallel = h("input", { type: "number", min: "1", max: String(data.max_parallel), value: String(data.max_parallel), required: true });
       const hours = h("input", { type: "text", placeholder: "例如 22:00-06:00" });
@@ -233,6 +291,7 @@
       h("div.inbox-fields", null, h("label", null, "同時轉換數", parallel), h("label", null, "未決問題", ruling),
         h("label", null, "允許啟動時段（本機時間）", hours), h("label", null, "每窗口啟動上限", limit),
         h("label", null, "窗口時長（小時）", windowHours)),
+      toolPicker(),
       h("div.toolbar", null, h("label", null, autoFreeze, " 通過後自動凍結"),
         h("label", null, autoResume, " 額度恢復後自動繼續")),
       h("div.toolbar", null, h("button.btn.primary", { type: "submit" }, "開始轉換"),
@@ -284,12 +343,14 @@
         shortlist.length ? h("p.small.muted", null, `${shortlist.length} 個已凍結並列入待篩選`) : null));
     }
 
-    let renderedPlan = "";
+    let renderedPlan = "", pollCount = 0;
+    loadGen().catch(() => {});
     async function refreshPlan() {
       const wasActive = Boolean(plan?.plan);
       plan = await FX.get("/api/inbox/plan");
       if (!alive) return;
       configure.disabled = !selected.size || Boolean(plan.plan);
+      if (++pollCount % 5 === 0) loadGen().catch(() => {});
       if (wasActive && !plan.plan) await refreshCatalog();
       const signature = JSON.stringify(plan);
       if (signature !== renderedPlan) {
