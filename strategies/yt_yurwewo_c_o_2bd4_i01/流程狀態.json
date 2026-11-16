@@ -1,0 +1,31 @@
+{
+ "code": "yt_yurwewo_c_o_2bd4_i01",
+ "title": "日线/4小时图突破回踩支阻转换区叠加1小时图执行、结构极值紧止损与\"果断收盘突破前高后移至新支撑下方\"阶梯式结构移动止损",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_yurwewo_c_o_2bd4_i01.md",
+ "created": "2026-11-16T09:33:12+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "YuRWewO-c_o:I01",
+  "path": "收件/視頻md/待上传/YuRWewO-c_o_v2.8.md.docx",
+  "fingerprint": "4452169e7b8065ec66edfe30440c3611d7f6b5cb75a73f0c4976949a32be6b39",
+  "plan": "p20261116-063416-037343",
+  "title": "日线/4小时图突破回踩支阻转换区叠加1小时图执行、结构极值紧止损与\"果断收盘突破前高后移至新支撑下方\"阶梯式结构移动止损策略（纯价格行为核心版）"
+ },
+ "updated": "2026-11-16T09:33:12+00:00"
+}
