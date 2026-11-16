@@ -1,0 +1,31 @@
+{
+ "code": "yt_hrt_cwyipri_d749_i01",
+ "title": "日线/4H/1H三周期结构共振与动态均线极简策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_hrt_cwyipri_d749_i01.md",
+ "created": "2026-11-16T07:12:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "hrt_CwYiPRI:I01",
+  "path": "收件/視頻md/hrt_CwYiPRI_v2.7.md.docx",
+  "fingerprint": "1666a6232f628e4521f40d9f79682cdfc698b36bae9cf6634d248eb7ce28369e",
+  "plan": "p20261116-063416-037343",
+  "title": "日线/4H/1H三周期结构共振与动态均线极简策略"
+ },
+ "updated": "2026-11-16T07:12:06+00:00"
+}
