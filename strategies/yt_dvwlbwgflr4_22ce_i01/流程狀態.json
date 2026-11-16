@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
  "created": "2026-11-16T10:45:09+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -175,6 +175,17 @@
    "ai_seconds": 134.2,
    "denials": 1,
    "claude_seconds": 134.2
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-16T11:34:12+00:00",
+   "finished": "2026-11-16T11:34:12+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261116-113412"
   }
  ],
  "lint": {
@@ -288,10 +299,10 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-11-16T11:34:11+00:00",
+ "updated": "2026-11-16T11:34:12+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
