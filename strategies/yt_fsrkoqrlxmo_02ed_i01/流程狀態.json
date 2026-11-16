@@ -7,8 +7,8 @@
  "source_file": "yt_fsrkoqrlxmo_02ed_i01.md",
  "created": "2026-11-16T13:24:38+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，281 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,68 @@
    "num_turns": null,
    "ai_seconds": 334.6,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T13:41:40+00:00",
+   "finished": "2026-11-16T14:04:09+00:00",
+   "seconds": 1349.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261116-134140",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2081738,
+      "cached_input_tokens": 1959040,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34030,
+      "reasoning_output_tokens": 14229
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 853.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1542753,
+      "cached_input_tokens": 1409792,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18941,
+      "reasoning_output_tokens": 2520
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 466.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3624491,
+    "cached_input_tokens": 3368832,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 52971,
+    "reasoning_output_tokens": 16749
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1320.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -170,7 +232,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-134208.md",
+  "sample": "抽查-v1-20261116-134147.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "首次向上突破、ATR過濾、空倉市價做空、固定止損止盈及0.16手均核對一致，按首次觸價止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "首次向上突破、ATR過濾、空倉市價做空、固定止損止盈及0.07手均核對一致，按首次觸價止損。"
+   },
+   {
+    "trade": "47",
+    "verdict": "符合",
+    "reason": "首次向下突破、ATR過濾、空倉市價做多、固定止損止盈及0.24手均核對一致，按首次觸價止損。"
+   },
+   {
+    "trade": "49",
+    "verdict": "符合",
+    "reason": "首次向下突破、ATR過濾、空倉市價做多、固定止損止盈及0.14手均核對一致，按首次觸價止損。"
+   },
+   {
+    "trade": "217",
+    "verdict": "符合",
+    "reason": "首次向上突破、ATR嚴格下界、空倉市價做空、固定止損止盈及0.23手均核對一致，按首次觸價止損。"
+   },
+   {
+    "trade": "237",
+    "verdict": "符合",
+    "reason": "首次向下突破、ATR過濾、空倉市價做多、固定止損止盈及0.50手均核對一致，按首次觸價止盈。"
+   },
+   {
+    "trade": "248",
+    "verdict": "符合",
+    "reason": "首次向上突破、ATR過濾、空倉市價做空、固定止損止盈及0.33手均核對一致，按首次觸價止盈。"
+   }
+  ],
+  "overall": "完整核對7筆各25條checks，全部符合規則單及引擎規約，未見不符或證據不足。X2以信號中間收盤價設定一比一目標，實際成交後的風險報酬比會偏移。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "d16723cabfc10d923dee5adc73d6ee78647536b085846a094fe431144fcbcb88",
+   "returncode": 0,
+   "duration_s": 0.566,
+   "stdout_sha256": "b43809a586abb688277d11d870a592d2b9bdb5ef3c0a3bcb6335d95718d7526c",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -184,10 +295,10 @@
   "plan": "p20261116-063416-037343",
   "title": "5K分型摆动高低点假突破叠加1至2倍ATR(14)振幅过滤逆向回归策略"
  },
- "updated": "2026-11-16T13:41:40+00:00",
+ "updated": "2026-11-16T14:04:09+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
