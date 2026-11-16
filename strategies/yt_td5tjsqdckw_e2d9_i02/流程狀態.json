@@ -7,8 +7,8 @@
  "source_file": "yt_td5tjsqdckw_e2d9_i02.md",
  "created": "2026-11-16T15:47:50+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，235 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,68 @@
    "num_turns": null,
    "ai_seconds": 458.5,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T16:09:08+00:00",
+   "finished": "2026-11-16T16:33:59+00:00",
+   "seconds": 1491.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261116-160908",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1310037,
+      "cached_input_tokens": 1218944,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 42660,
+      "reasoning_output_tokens": 19529
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1045.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 865303,
+      "cached_input_tokens": 786560,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18130,
+      "reasoning_output_tokens": 3298
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 402.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2175340,
+    "cached_input_tokens": 2005504,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 60790,
+    "reasoning_output_tokens": 22827
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1448.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -172,7 +234,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-160950.md",
+  "sample": "抽查-v1-20261116-160929.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "E3/F1、止損1.065425與止盈1.071581及首次止盈成交均吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "E3邊界1.06837>1.06836、固定止損與首次止損成交均吻合。"
+   },
+   {
+    "trade": "28",
+    "verdict": "符合",
+    "reason": "E1/F1、雙根止損與首次止損成交均吻合。"
+   },
+   {
+    "trade": "38",
+    "verdict": "符合",
+    "reason": "E1/F1、訊號價預置止盈及跨週末固定止損出場均吻合。"
+   },
+   {
+    "trade": "133",
+    "verdict": "符合",
+    "reason": "E2/F1、止損止盈與首次止盈成交均吻合。"
+   },
+   {
+    "trade": "141",
+    "verdict": "符合",
+    "reason": "陰線E3符合頂部38.2%條件，倉位與首次止盈成交吻合。"
+   },
+   {
+    "trade": "151",
+    "verdict": "符合",
+    "reason": "E2/F1、雙根極值止損及賣價首次觸發均吻合。"
+   }
+  ],
+  "overall": "7筆均符合；已完整核對每筆22個checks並與原始樣本比對，未發現不符或缺項。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "a3261fed4181f6103c0fc9366c2bec1bf07cfc8fad43a76b67df6d757349b057",
+   "returncode": 0,
+   "duration_s": 1.03,
+   "stdout_sha256": "e0b92da7da5496c674ab37eca94f5556ae7386cc89907d71209ae92e2c96ac81",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -186,10 +297,10 @@
   "plan": "p20261116-063416-037343",
   "title": "双周期（1D+4H或4H+1H）主摆动顺势突破回踩多次测试主结构区叠加38.2%斐波那契锤子/射击之星或实体吞没策略（激进型K线变体）"
  },
- "updated": "2026-11-16T16:09:08+00:00",
+ "updated": "2026-11-16T16:33:59+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
