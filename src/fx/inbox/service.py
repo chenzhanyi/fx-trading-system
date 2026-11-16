@@ -4,9 +4,28 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+from ..genflow import state as gstate
 from . import render, scan
 from .plan import PlanError, PlanManager
 from .store import KEY_RE, MARKS, STORE_NAME, Store
+
+
+# 生成任務狀態 → 轉換結果。其餘未列出的狀態（含未知）一律視為進行中，不會被誤判成「失敗」或「完成」。
+DONE_STATES = {"frozen"}
+FAILED_STATES = {"sheet_failed", "impl_failed", "impl_blocked", "engine_gap", "review_failed", "review_mismatch",
+                 "skipped", "zero_trades", "interrupted", "cancelled", "error"}
+
+
+def conversion_of(st):
+    """流程狀態 dict（None＝任務不存在）→ {state, label, outcome}。"""
+    if not isinstance(st, dict):
+        return {"state": None, "label": "生成任務已不存在", "outcome": "missing"}
+    state = st.get("state")
+    label = gstate.label(st)
+    if state == "freezable" and gstate.review_freeze_issue(st):
+        state, label = "review_failed", "抽查待核實"
+    outcome = "done" if state in DONE_STATES else "failed" if state in FAILED_STATES else "running"
+    return {"state": state, "label": label, "outcome": outcome}
 
 
 class Inbox:
@@ -42,12 +61,31 @@ class Inbox:
                    changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]))
         return row
 
+    def _conversions(self, rows):
+        """每個有代號的想法讀一次流程狀態檔（只讀）；讀不到流程時不附 conversion。"""
+        root = getattr(self.flow, "root", None)
+        if root is None:
+            return
+        cache = {}
+        for row in rows:
+            code = row["code"]
+            if not code:
+                continue
+            try:
+                if code not in cache:
+                    cache[code] = conversion_of(gstate.read(Path(root) / code))
+                row["conversion"] = dict(cache[code])
+            except Exception:
+                continue
+
     def list(self):
         index = self._index or {}
         saved = self.store.read()
         records = saved["ideas"]
+        rows = [self._row(idea, records.get(idea["key"], {})) for idea in index.get("ideas", [])]
+        self._conversions(rows)
         return {"scanned_at": index.get("scanned_at"), "counts": index.get("counts", {}),
-                "ideas": [self._row(idea, records.get(idea["key"], {})) for idea in index.get("ideas", [])],
+                "ideas": rows,
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
                 "screen_list": saved["screen_list"]}
 

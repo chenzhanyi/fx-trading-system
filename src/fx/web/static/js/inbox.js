@@ -6,6 +6,34 @@
   const PLAN_COUNTS = { pending: "未開始", running: "轉換中", done: "完成", waiting: "待處理",
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
 
+  const CONVERSION = { incomplete: "未完成轉換（未轉換＋失敗）", none: "未轉換", failed: "轉換失敗",
+    running: "轉換中", done: "已轉換成功", all: "全部" };
+  const CONVERSION_KEY = "fx.inbox.conversion";
+
+  // 想法的轉換類別：none＝沒送去生成，或生成任務已不存在；其餘取後端給的 conversion.outcome
+  function stage(idea) {
+    if (!idea.code) return "none";
+    const outcome = idea.conversion && idea.conversion.outcome;
+    return outcome === "done" || outcome === "failed" || outcome === "running" ? outcome : "none";
+  }
+  function conversionMatch(value, idea) {
+    const st = stage(idea);
+    return value === "all" || (value === "incomplete" ? st === "none" || st === "failed" : st === value);
+  }
+  function conversionBadge(idea) {
+    const c = idea.conversion;
+    if (!idea.code || !c) return null;
+    if (c.outcome === "done") return h("span.badge.frozen", null, "已凍結（在策略庫）");
+    if (c.outcome === "failed") return h("span.badge.warn", null, `轉換失敗：${c.label}`);
+    if (c.outcome === "running") return h("span.badge.run", null, `轉換中：${c.label}`);
+    return h("span.badge", null, "生成任務已不存在");
+  }
+  function lockReason(idea) {
+    const st = stage(idea);
+    return st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
+      : st === "failed" ? "轉換失敗的請到策略生成頁重跑；批量轉換不會重複導入" : "";
+  }
+
   function options(values, selected, name) {
     const field = h("select", { "aria-label": name }, Object.entries(values).map(([value, label]) =>
       h("option", { value }, label)));
@@ -49,8 +77,13 @@
     const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
     const instrument = options({ all: "全部品種", EURUSD: "EURUSD", XAUUSD: "XAUUSD", other: "非外匯素材" }, "all", "品種");
-    const mark = options({ all: "全部標記", none: "未標記", todo: "要做", maybe: "待定", skip: "不做",
-      imported: "已導入", unimported: "未導入" }, "all", "篩選標記");
+    const mark = options({ all: "全部標記", none: "未標記", todo: "要做", maybe: "待定", skip: "不做" }, "all", "篩選標記");
+    let savedConversion = "incomplete";
+    try {
+      const stored = localStorage.getItem(CONVERSION_KEY);
+      if (stored && CONVERSION[stored]) savedConversion = stored;
+    } catch (e) { /* 讀不到就用預設 */ }
+    const conversion = options(CONVERSION, savedConversion, "篩選轉換狀態");
     const sort = options({ score: "可轉換度最高", title: "依想法名稱" }, "score", "排序");
     const result = h("div");
     const selectionText = h("span.small.muted");
@@ -59,11 +92,17 @@
     const clearButton = h("button.btn", { onclick: () => { selected.clear(); renderRows(); } }, "取消勾選");
     const settingsBox = h("div");
     const configure = h("button.btn.primary", { onclick: showSettings }, "設定批量轉換");
-    const controls = h("div.toolbar", null, search, type, instrument, mark, sort);
+    const controls = h("div.toolbar", null, search, type, instrument, mark, conversion, sort);
     const selectionBar = h("div.toolbar", null, selectionText, clearButton, batchMark, markButton, configure);
     catalog.append(controls, selectionBar, settingsBox, result);
-    for (const field of [search, type, instrument, mark, sort]) {
-      field.addEventListener(field === search ? "input" : "change", () => { page = 0; renderRows(); });
+    for (const field of [search, type, instrument, mark, conversion, sort]) {
+      field.addEventListener(field === search ? "input" : "change", () => {
+        if (field === conversion) {
+          try { localStorage.setItem(CONVERSION_KEY, conversion.value); } catch (e) { /* 不影響使用 */ }
+        }
+        page = 0;
+        renderRows();
+      });
     }
 
     async function act(action) {
@@ -100,19 +139,25 @@
         ? `上次掃描 ${FX.fmtTime(data.scanned_at)}${invalid ? ` · ${invalid} 份未納入` : ""}`
         : "掃描「收件」資料夾內的 Word、Markdown 和純文字檔";
       const keys = new Set(data.ideas.map((idea) => idea.key));
-      for (const key of selected) if (!keys.has(key)) selected.delete(key);
+      const locked = new Set(data.ideas.filter(lockReason).map((idea) => idea.key));
+      for (const key of selected) if (!keys.has(key) || locked.has(key)) selected.delete(key);
       renderRows();
     }
 
     function renderRows() {
       if (!data) return;
       const term = search.value.trim().toLowerCase();
+      const tally = { none: 0, failed: 0, running: 0, done: 0 };
+      for (const idea of data.ideas) tally[stage(idea)] += 1;
+      const countOf = { incomplete: tally.none + tally.failed, all: data.ideas.length, ...tally };
+      Object.keys(CONVERSION).forEach((name, i) => {
+        if (conversion.options[i]) conversion.options[i].textContent = `${CONVERSION[name]}（${countOf[name]}）`;
+      });
       const matching = data.ideas.filter((idea) =>
+        conversionMatch(conversion.value, idea) &&
         (type.value === "all" || idea.type === type.value) &&
         (instrument.value === "all" || (instrument.value === "other" ? idea.instrument === "other" : idea.symbol === instrument.value)) &&
         (mark.value === "all" ||
-          (mark.value === "imported" && idea.code) ||
-          (mark.value === "unimported" && !idea.code) ||
           (idea.mark || "none") === mark.value) &&
         (!term || [idea.name, idea.title, idea.key, ...idea.tags].some((value) => value.toLowerCase().includes(term))));
       matching.sort((a, b) => (sort.value === "score" ? b.score - a.score : 0) ||
@@ -129,15 +174,17 @@
         return;
       }
       const all = h("input", { type: "checkbox", "aria-label": "選取本頁所有想法" });
-      all.checked = rows.every((idea) => selected.has(idea.key));
-      all.indeterminate = !all.checked && rows.some((idea) => selected.has(idea.key));
+      const pickable = rows.filter((idea) => !lockReason(idea));
+      all.disabled = !pickable.length;
+      all.checked = pickable.length > 0 && pickable.every((idea) => selected.has(idea.key));
+      all.indeterminate = !all.checked && pickable.some((idea) => selected.has(idea.key));
       all.addEventListener("change", () => {
-        for (const idea of rows) {
+        for (const idea of pickable) {
           if (all.checked) selected.add(idea.key);
           else selected.delete(idea.key);
         }
         renderRows();
-        result.querySelector("thead input").focus();
+        result.querySelector("thead input")?.focus();
       });
       const table = h("table.grid.inbox-table", null,
         h("thead", null, h("tr", null, h("th", null, all), h("th", null, "策略想法"),
@@ -155,7 +202,13 @@
     function row(idea) {
       const name = idea.name || idea.title || idea.key;
       const check = h("input", { type: "checkbox", "aria-label": `選取 ${name}` });
+      const locked = lockReason(idea);
       check.checked = selected.has(idea.key);
+      if (locked) {
+        check.disabled = true;
+        check.checked = false;
+        check.setAttribute("title", locked);
+      }
       check.addEventListener("change", () => {
         if (check.checked) selected.add(idea.key);
         else selected.delete(idea.key);
@@ -169,7 +222,8 @@
         h("td", null, TYPES[idea.type] || TYPES.unknown, h("div.small.muted", null, idea.instrument === "other" ? "非外匯素材" : idea.symbol)),
         h("td", null, score(idea.score)),
         h("td", null, idea.mark ? h("span.badge", null, data.marks[idea.mark]) : "—",
-          idea.code ? h("div.small", null, strategyLink(idea.code)) : null,
+          idea.code && !(idea.conversion && idea.conversion.outcome === "missing") ? h("div.small", null, strategyLink(idea.code)) : null,
+          conversionBadge(idea) ? h("div.small", null, conversionBadge(idea)) : null,
           idea.changed ? h("div.small.neg", null, "來源有更新") : null));
     }
 

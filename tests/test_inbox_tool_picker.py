@@ -140,3 +140,117 @@ console.log(JSON.stringify({ text: textOf(form), submitDisabled: submit.disabled
 def test_gen_page_uses_shared_helper():
     src = (STATIC / "js" / "gen.js").read_text(encoding="utf-8")
     assert "FX.genTool.agentOptions" in src
+
+
+# ── 轉換狀態：徽章、篩選、全選 ─────────────────────────────
+def _idea(key, code=None, outcome=None, label="", mark=None, name=None):
+    row = {"key": key, "title": name or key, "name": name or key, "type": "main", "symbol": "EURUSD", "instrument": "EURUSD",
+           "score": 50, "tags": [], "complete": True, "n_questions": 0, "elements": [], "mark": mark, "code": code,
+           "changed": False}
+    if outcome:
+        row["conversion"] = {"state": "x", "label": label, "outcome": outcome}
+    return row
+
+
+CONV_SETUP = r"""
+const ideas = [
+  IDEA("a-new"), IDEA("b-fail", "c_fail", "failed", "抽查沒有結論"), IDEA("c-run", "c_run", "running", "寫實現中"),
+  IDEA("d-done", "c_done", "done", "已凍結"), IDEA("e-gone", "c_gone", "missing", "生成任務已不存在", "todo"),
+];
+const store = {};
+globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } };
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (path, opts) => path === "/api/inbox"
+  ? { ok: true, status: 200, json: async () => ({ counts: {}, ideas, marks: { todo: "要做" }, screen_list: [], max_parallel: 3, scanned_at: "2026-01-01T00:00:00Z" }) }
+  : realFetch(path, opts);
+const main = document.createElement("div");
+FX.views.inbox(main);
+await tick(); await tick();
+const sel = find(main, (x) => x.tagName === "select" && x.attrs["aria-label"] === "篩選轉換狀態");
+"""
+
+
+def _conv(body, tmp_path):
+    return run(CONV_SETUP.replace("IDEA", "mk") .replace("const ideas", _MK + "\nconst ideas") + body, tmp_path)
+
+
+_MK = r"""const mk = (key, code = null, outcome = null, label = "", mark = null) => {
+  const row = { key, title: key, name: key, type: "main", symbol: "EURUSD", instrument: "EURUSD", score: 50, tags: [], complete: true,
+    n_questions: 0, elements: [], mark, code, changed: false };
+  if (outcome) row.conversion = { state: "x", label, outcome };
+  return row; };"""
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_conversion_default_filter_counts_and_badges(tmp_path):
+    out = _conv(r"""
+const text = () => textOf(main);
+const rows = () => { const r = []; walk(main, (x) => { if (x.tagName === "tr" && x.parentNode && x.parentNode.tagName === "tbody") r.push(textOf(x)); }); return r; };
+const result = { value: sel.value, options: sel.options.map((o) => textOf(o)), def: rows() };
+const pick = async (v) => { sel.value = v; await sel.fire("change"); return rows(); };
+result.done = await pick("done"); result.running = await pick("running"); result.failed = await pick("failed");
+result.none = await pick("none"); result.all = await pick("all");
+result.count = /符合 5 個/.test(text()); result.saved = store["fx.inbox.conversion"];
+console.log(JSON.stringify(result));
+""", tmp_path)
+    assert out["value"] == "incomplete"
+    assert out["options"] == ["未完成轉換（未轉換＋失敗）（3）", "未轉換（2）", "轉換失敗（1）", "轉換中（1）", "已轉換成功（1）", "全部（5）"]
+    assert len(out["def"]) == 3 and not any("d-done" in r or "c-run" in r for r in out["def"])
+    assert any("轉換失敗：抽查沒有結論" in r for r in out["failed"])
+    assert any("轉換中：寫實現中" in r for r in out["running"])
+    assert any("已凍結（在策略庫）" in r for r in out["done"])
+    assert [("生成任務已不存在" in r) for r in out["none"]].count(True) == 1 and len(out["none"]) == 2
+    assert len(out["all"]) == 5 and out["count"] is True and out["saved"] == "all"
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_conversion_filter_restores_saved_choice(tmp_path):
+    out = run(_MK + r"""
+globalThis.localStorage = { getItem: () => "done", setItem() {} };
+const main = document.createElement("div"); FX.views.inbox(main); await tick();
+console.log(JSON.stringify({ v: find(main, (x) => x.tagName === "select" && x.attrs["aria-label"] === "篩選轉換狀態").value }));
+""", tmp_path)
+    assert out["v"] == "done"
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_select_all_skips_done_running_and_failed(tmp_path):
+    out = _conv(r"""
+sel.value = "all"; await sel.fire("change");
+const boxes = []; walk(main, (x) => { if (x.tagName === "input" && x.attrs.type === "checkbox") boxes.push(x); });
+const head = boxes[0];
+head.checked = true; await head.fire("change");
+const text = textOf(main);
+const rowBoxes = []; walk(main, (x) => { if (x.tagName === "input" && x.attrs.type === "checkbox") rowBoxes.push(x); });
+console.log(JSON.stringify({ selected: /已選 2 個/.test(text), disabled: rowBoxes.slice(1).map((b) => [b.disabled, b.attrs.title || ""]) }));
+""", tmp_path)
+    assert out["selected"] is True
+    assert out["disabled"] == [[False, ""], [True, "轉換失敗的請到策略生成頁重跑；批量轉換不會重複導入"], [True, "正在轉換中"],
+                               [True, "已凍結在策略庫，不需要再轉換"], [False, ""]]
+
+
+def test_inbox_conversion_mapping(tmp_path):
+    import types
+
+    from fx.genflow import state as gstate
+    from fx.inbox.service import Inbox
+
+    root = tmp_path / "strategies"
+    for code, st in {"ok": {"state": "frozen"}, "bad": {"state": "review_failed"}, "mis": {"state": "review_mismatch"},
+                     "imp": {"state": "impl_failed"}, "skip": {"state": "skipped"}, "run": {"state": "running", "running_step": "impl"},
+                     "rul": {"state": "awaiting_ruling"}, "que": {"state": "queued"},
+                     "frz": {"state": "freezable"}}.items():
+        (root / code).mkdir(parents=True)
+        (root / code / gstate.STATE_NAME).write_text(__import__("json").dumps(st), encoding="utf-8")
+    inbox = Inbox.__new__(Inbox)
+    inbox.flow = types.SimpleNamespace(root=root)
+    rows = [{"code": c} for c in ("ok", "bad", "mis", "imp", "skip", "run", "rul", "que", "frz", "gone", None)]
+    inbox._conversions(rows)
+    got = {r["code"]: r.get("conversion", {}).get("outcome") for r in rows}
+    assert got == {"ok": "done", "bad": "failed", "mis": "failed", "imp": "failed", "skip": "failed", "run": "running",
+                   "rul": "running", "que": "running", "frz": "failed", "gone": "missing", None: None}
+    assert rows[5]["conversion"]["label"] == "寫實現中" and "conversion" not in rows[-1]
+    inbox.flow = types.SimpleNamespace()  # 沒有流程 → 不附 conversion
+    rows = [{"code": "ok"}]
+    inbox._conversions(rows)
+    assert "conversion" not in rows[0]
