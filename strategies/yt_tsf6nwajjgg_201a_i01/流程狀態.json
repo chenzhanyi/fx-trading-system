@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_tsf6nwajjgg_201a_i01.md",
  "created": "2026-11-16T06:57:07+00:00",
- "state": "review_failed",
- "state_note": "抽查成交覆蓋不完整",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -251,6 +251,82 @@
    "ai_seconds": 25.2,
    "denials": 1,
    "claude_seconds": 25.2
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:41:50+00:00",
+   "finished": "2026-11-16T10:45:08+00:00",
+   "seconds": 198.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261116-104150",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 34,
+      "cache_creation_input_tokens": 95084,
+      "cache_read_input_tokens": 785912,
+      "output_tokens": 17704,
+      "output_tokens_details": {
+       "thinking_tokens": 6819
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 95084,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6360352,
+     "num_turns": 25,
+     "ai_seconds": 157.2,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 34,
+    "cache_creation_input_tokens": 95084,
+    "cache_read_input_tokens": 785912,
+    "output_tokens": 17704,
+    "output_tokens_details": {
+     "thinking_tokens": 6819
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 95084,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6360352,
+   "num_turns": 25,
+   "ai_seconds": 157.2,
+   "denials": 1,
+   "claude_seconds": 157.2
   }
  ],
  "lint": {
@@ -314,21 +390,51 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": null,
-  "sample": "抽查-v1-20261116-104004.md",
+  "report": "抽查報告-20261116-104231.md",
+  "sample": "抽查-v1-20261116-104213.md",
   "verdicts": [
    {
     "trade": "1",
-    "verdict": "算不出來",
-    "reason": "僅核對了入場條件與止損止盈公式（吻合），但因 Bash 被拒無法驗證入場成交、過濾條件與出場，核對未完成；非規則單不明確。"
+    "verdict": "符合",
+    "reason": "信號收盤 1201.455 > 上緣 1200.727、開盤在雲內；止損 1199.2248／止盈 1206.2665 與公式一致；07:33 買低觸及止損按止損價成交（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "收 1201.37 > 上緣 1200.997、開盤在雲內；止損 1199.2034／止盈 1206.0662 一致；14:15 買低觸及止損，開盤未跳空，按止損價（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "26",
+    "verdict": "符合",
+    "reason": "收 1251.35 > 上緣 1251.202、開盤在雲內；止損 1249.5858／止盈 1255.3044 一致；19:48 買低觸及止損按止損價（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "37",
+    "verdict": "符合",
+    "reason": "收 1248.936 > 上緣 1248.16、開盤在雲內；止損 1247.2921／止盈 1252.5718 一致；08:52 買高觸及止盈按止盈價（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "168",
+    "verdict": "符合",
+    "reason": "做空：收 1332.109 < 下緣 1333.596、開盤在雲內；止損 1334.2098／止盈 1327.5474 以買收參考價算出一致；01:48 賣低觸及止盈按止盈價（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "389",
+    "verdict": "符合",
+    "reason": "收 1291.337 > 上緣 1291.066、開盤在雲內；止損 1290.0547／止盈 1294.2856 一致；07:53 買低觸及止損按止損價（雲區/ATR 取自快照未重算）"
+   },
+   {
+    "trade": "441",
+    "verdict": "符合",
+    "reason": "做空：開 1293.642 ≥ 下緣 1293.614（含邊界）、收 1293.335 < 下緣；止損 1294.6547／止盈 1290.2455 一致；09:29 賣高觸及止損，開盤未跳空，按止損價（雲區/ATR 取自快照未重算）"
    }
   ],
-  "overall": "抽查未完成：Bash 被拒，無法運行核算腳本，其餘 6 筆未核對，也未產出報告文件；需授權運行 python calc 腳本後重做。"
+  "overall": "7 筆的入場條件、月份過濾、止損止盈價、出場觸發與成交價手算均符合規則單；因 Bash 被拒未能運行腳本，雲區與 ATR 數值僅採信策略快照而未獨立重算。"
  },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -338,10 +444,10 @@
   "plan": "p20261116-063416-037343",
   "title": "一目均衡表云区突破与 1.1倍ATR 止损机械策略"
  },
- "updated": "2026-11-16T10:40:47+00:00",
+ "updated": "2026-11-16T10:45:08+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
- "running_step": null,
+ "resume_state": "review_failed",
+ "resume_note": "抽查成交覆蓋不完整",
+ "running_step": "freeze",
  "rerun_note": null
 }
