@@ -1,0 +1,31 @@
+{
+ "code": "yt_ulh07plxdg_23c2_i02",
+ "title": "200 MA趋势过滤叠加50 MA动态价值区回踩后重新收盘站上/跌破50 MA触发与1—2倍ATR缓冲止损策略（配20/",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ulh07plxdg_23c2_i02.md",
+ "created": "2026-11-16T11:34:12+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "-uLh07PlXDg:I02",
+  "path": "收件/視頻md/待上传/-uLh07PlXDg_v2.8.md.docx",
+  "fingerprint": "60c6ba16b02adad53a2c3ab14dd0ce994e7e9d53f5f6ebda2df4c8a5363a73bf",
+  "plan": "p20261116-063416-037343",
+  "title": "200 MA趋势过滤叠加50 MA动态价值区回踩后重新收盘站上/跌破50 MA触发与1—2倍ATR缓冲止损策略（配20/50 MA或Chandelier 2/5/6 ATR移动止损）"
+ },
+ "updated": "2026-11-16T11:34:12+00:00"
+}
