@@ -7,7 +7,7 @@
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
  "state": "review_failed",
- "state_note": "1 筆成交算不出來，需完成核實後才能凍結",
+ "state_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
  "last_step": "review",
  "steps": [
   {
@@ -251,6 +251,51 @@
    "num_turns": null,
    "ai_seconds": 1392.1,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T15:56:01+00:00",
+   "finished": "2026-11-16T16:15:42+00:00",
+   "seconds": 1181.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算腳本超過 65536 bytes 上限",
+   "log": "06-review-20261116-155601",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1794903,
+      "cached_input_tokens": 1693056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 41874,
+      "reasoning_output_tokens": 13725
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1065.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1794903,
+    "cached_input_tokens": 1693056,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41874,
+    "reasoning_output_tokens": 13725
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1065.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -316,64 +361,21 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261116-153244.md",
-  "sample": "抽查-v1-20261116-153216.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "符合",
-    "reason": "入場順序、掛單、止損、倉位及出場均核實相符。"
-   },
-   {
-    "trade": "2",
-    "verdict": "符合",
-    "reason": "入場條件相符，分批手數、下一次判定保本及餘倉止損均符合規則。"
-   },
-   {
-    "trade": "3",
-    "verdict": "符合",
-    "reason": "入場條件、原值初始止損及止損出場均核實相符。"
-   },
-   {
-    "trade": "5",
-    "verdict": "符合",
-    "reason": "入場與止損相符，固定最終止盈先成交且未達分批條件。"
-   },
-   {
-    "trade": "6",
-    "verdict": "符合",
-    "reason": "入場條件相符，分批2.16手、保本改單及同根M1止損符合規則與引擎時序。"
-   },
-   {
-    "trade": "11",
-    "verdict": "符合",
-    "reason": "觸區、收盤交叉、掛單、止損、倉位及出場均核實相符。"
-   },
-   {
-    "trade": "19",
-    "verdict": "符合",
-    "reason": "入場與止損相符，固定最終止盈先於分批成交符合X4。"
-   },
-   {
-    "trade": "23",
-    "verdict": "算不出來",
-    "reason": "STATE獨立重放序號22與樣本23不一致，缺少差異成交的核算，歷史狀態無法完整核實。"
-   }
-  ],
-  "overall": "8筆中7筆符合、1筆算不出來；成交23的歷史重放差異未獲解釋，不能列為符合。",
+  "sample": "抽查-v1-20261116-155730.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
   "calculation": {
-   "state": "ok",
-   "sha256": "78fc1baec79f979fc05594f64b1cab13a3414183a4ab80b31a4bfcafa5242b5b",
-   "returncode": 0,
-   "duration_s": 5.069,
-   "stdout_sha256": "f53d4eaeffe62bea85fc8ecff49258617fdcc175fb26c2e794971d28dfedeb38",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   "state": "invalid",
+   "sha256": null,
+   "returncode": null,
+   "duration_s": 0.0,
+   "error": "計算腳本超過 65536 bytes 上限"
   }
  },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -383,10 +385,10 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-11-16T15:56:01+00:00",
+ "updated": "2026-11-16T16:15:42+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "review_failed",
+ "resume_note": "1 筆成交算不出來，需完成核實後才能凍結",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
