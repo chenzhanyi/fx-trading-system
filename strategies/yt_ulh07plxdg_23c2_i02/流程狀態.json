@@ -7,8 +7,8 @@
  "source_file": "yt_ulh07plxdg_23c2_i02.md",
  "created": "2026-11-16T11:34:12+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，64 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -99,6 +99,82 @@
    "num_turns": null,
    "ai_seconds": 525.3,
    "denials": 0
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T11:52:12+00:00",
+   "finished": "2026-11-16T12:04:23+00:00",
+   "seconds": 731.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261116-115212",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 4,
+      "cache_creation_input_tokens": 1349,
+      "cache_read_input_tokens": 51648,
+      "output_tokens": 777,
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1349,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.4457876,
+     "num_turns": 1,
+     "ai_seconds": 698.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 1349,
+    "cache_read_input_tokens": 51648,
+    "output_tokens": 777,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 1349,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.4457876,
+   "num_turns": 1,
+   "ai_seconds": 698.9,
+   "denials": 0,
+   "claude_seconds": 698.9
   }
  ],
  "lint": {
@@ -159,7 +235,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-115244.md",
+  "sample": "抽查-v1-20261116-115220.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "入場條件、過濾、初始止損 1.0552095、12 次吊燈收緊及止損成交價均與重放一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "收復事件與歷史計數 5 成立，止損 1.06625709 與 3 次收緊至 1.06684028 重放一致"
+   },
+   {
+    "trade": "15",
+    "verdict": "符合",
+    "reason": "事件於第 2 根完成，止損 1.17832354 及 3 次收緊至 1.1887621 重放一致"
+   },
+   {
+    "trade": "16",
+    "verdict": "符合",
+    "reason": "事件第 5 根完成未超上限，計數 2 達門檻，止損及 18 次收緊重放一致"
+   },
+   {
+    "trade": "49",
+    "verdict": "符合",
+    "reason": "空頭收盤取整低於價值線，止損 1.12176799 一致，無收緊，13:51 按止損價出場"
+   },
+   {
+    "trade": "57",
+    "verdict": "符合",
+    "reason": "空頭條件成立，止損 1.11066375 一致，收緊至 1.1030417 後以跳空開盤價 1.10305 出場符合引擎規則"
+   },
+   {
+    "trade": "63",
+    "verdict": "符合",
+    "reason": "多頭條件成立，止損 1.1105863 一致，無收緊，12:41 按止損價出場"
+   }
+  ],
+  "overall": "七筆成交的入場條件、過濾、初始止損、吊燈收緊與止損成交價均按規則單重放一致，未發現不符；觀察到不少事件為單根觸及即完成、計數門檻偏鬆、吊燈線過寬等規則層面的提醒。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -173,10 +290,10 @@
   "plan": "p20261116-063416-037343",
   "title": "200 MA趋势过滤叠加50 MA动态价值区回踩后重新收盘站上/跌破50 MA触发与1—2倍ATR缓冲止损策略（配20/50 MA或Chandelier 2/5/6 ATR移动止损）"
  },
- "updated": "2026-11-16T11:52:12+00:00",
+ "updated": "2026-11-16T12:04:23+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
