@@ -11,13 +11,16 @@ class RemoteError(RuntimeError):
 
 
 class RemoteWorker:
-    def __init__(self, host, *, timeout=8.0):
+    def __init__(self, host, *, timeout=8.0, init_timeout=60.0):
         self.host = host
         self.timeout = timeout
+        # init replays the whole history on the worker; a CPU-capped station needs far longer than a
+        # per-minute advance (office: ~16 s for ~4,100 M1 bars at 5% CPU, and it grows with history).
+        self.init_timeout = init_timeout
         self.process = None
         self.ready = False
 
-    def _request(self, payload):
+    def _request(self, payload, timeout=None):
         if self.process is None or self.process.poll() is not None:
             self.close()
             try:
@@ -47,7 +50,7 @@ class RemoteWorker:
 
         thread = threading.Thread(target=exchange, daemon=True)
         thread.start()
-        thread.join(self.timeout)
+        thread.join(self.timeout if timeout is None else timeout)
         if thread.is_alive():
             self.close()
             raise RemoteError("worker_timeout")
@@ -64,7 +67,7 @@ class RemoteWorker:
         if ping.get("protocol") != 1 or ping.get("deps_sha256") != config.get("deps_sha256"):
             raise RemoteError("worker_incompatible")
         response = self._request({"op": "init", "name": config["id"], "config": config,
-                                  "strategy": strategy, "market": market})
+                                  "strategy": strategy, "market": market}, timeout=self.init_timeout)
         self.ready = True
         return response
 

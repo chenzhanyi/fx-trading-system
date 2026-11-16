@@ -412,11 +412,19 @@ class Pipeline:
                         raise RemoteError("invalid_worker_execution")
                     executor = self.host.id
                     remote_used = True
-                except Exception:
+                    self.remote_failure = None
+                except Exception as exc:
+                    initializing = self.remote is not None and not self.remote.ready
                     if self.remote is not None:
                         self.remote.close()
                         self.remote = None
-                    self.remote_retry_at = time.monotonic() + 60
+                    # A failed (re)initialisation can block the loop for up to init_timeout: back off longer.
+                    self.remote_retry_at = time.monotonic() + (600 if initializing else 60)
+                    reason = f"{type(exc).__name__}: {exc}"
+                    if reason != getattr(self, "remote_failure", None):
+                        self.remote_failure = reason
+                        print(f"{settings['id']}：{self.host.id} 執行失敗，本輪改在 Mac 執行（{reason}）",
+                              file=sys.stderr, flush=True)
                     # Rebuild from the last committed journal before processing locally.
                     if self.execution is None:
                         self.execution = _new_execution(self.journal, self.config)
