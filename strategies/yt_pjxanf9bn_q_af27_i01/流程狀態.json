@@ -1,0 +1,31 @@
+{
+ "code": "yt_pjxanf9bn_q_af27_i01",
+ "title": "1小时/4小时图20 EMA穿越K线紧邻次根K线收盘突破极值策略（1倍ATR(14)+5点止损+1.4:1止盈基准版）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_pjxanf9bn_q_af27_i01.md",
+ "created": "2026-11-16T09:12:05+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "PJXaNf9bn_Q:I01",
+  "path": "收件/視頻md/待上传/PJXaNf9bn_Q_v2.8.md.docx",
+  "fingerprint": "e8da4d606509cdbf9f1424b06eda12f3a1c9a5afaa740dc11a1f30e6abe512c6",
+  "plan": "p20261116-063416-037343",
+  "title": "1小时/4小时图20 EMA穿越K线紧邻次根K线收盘突破极值策略（1倍ATR(14)+5点止损+1.4:1止盈基准版）"
+ },
+ "updated": "2026-11-16T09:12:05+00:00"
+}
