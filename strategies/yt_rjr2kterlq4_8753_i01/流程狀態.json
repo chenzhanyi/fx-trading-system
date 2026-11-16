@@ -1,0 +1,31 @@
+{
+ "code": "yt_rjr2kterlq4_8753_i01",
+ "title": "高低点清扫与订单块(OB)多重嵌套狙击策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rjr2kterlq4_8753_i01.md",
+ "created": "2026-11-16T10:43:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RjR2kTErlq4:I01",
+  "path": "收件/視頻md/RjR2kTErlq4_v2.7.md.docx",
+  "fingerprint": "5d3a838ae41e3a16b04713680daf86b74f57b42f12b8a7a981bbe5b62345af9e",
+  "plan": "p20261116-063416-037343",
+  "title": "高低点清扫与订单块(OB)多重嵌套狙击策略"
+ },
+ "updated": "2026-11-16T10:43:06+00:00"
+}
