@@ -1,0 +1,31 @@
+{
+ "code": "yt_v1b3uhxfxla_b52b_i01",
+ "title": "4小时/1小时图收盘突破结构位后0.786斐波那契深回撤挂单入场与前摆动极值止损策略（The .786 Strategy",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_v1b3uhxfxla_b52b_i01.md",
+ "created": "2026-11-16T12:04:23+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "V1B3uhXfxLA:I01",
+  "path": "收件/視頻md/待上传/V1B3uhXfxLA_v2.8.md.docx",
+  "fingerprint": "ba536397776067719543fe8ef39f2a59f7fbe7d518b30bad70f99fe295e273f5",
+  "plan": "p20261116-063416-037343",
+  "title": "4小时/1小时图收盘突破结构位后0.786斐波那契深回撤挂单入场与前摆动极值止损策略（The .786 Strategy）"
+ },
+ "updated": "2026-11-16T12:04:23+00:00"
+}
