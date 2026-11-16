@@ -7,8 +7,8 @@
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，25 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -144,6 +144,51 @@
    "num_turns": null,
    "ai_seconds": 171.9,
    "denials": 0
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-16T15:00:49+00:00",
+   "finished": "2026-11-16T15:30:39+00:00",
+   "seconds": 1790.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，25 筆成交",
+   "log": "04-impl-20261116-150049",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 550524,
+      "cached_input_tokens": 498560,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 25823,
+      "reasoning_output_tokens": 12826
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 673.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 550524,
+    "cached_input_tokens": 498560,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 25823,
+    "reasoning_output_tokens": 12826
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 673.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -166,13 +211,48 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "X3：「若按品種手數步長向下取整後的分批手數低於最小手，改為市價全平。」目前 ctx 不提供最小手數及手數步長，Close 的既定行為則是不足最小手時拒單，無法忠實實現。需明定採用哪種方案：在規則單及參數表提供固定的最小手數與步長；或擴充引擎，支援分批不足最小手時自動全平。若改成拒單後下一次判定才全平，則須修改 X3，因為平倉時間與價格會不同。"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 25,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=10 cut_total=18 cut_time=2018-07-04T06:30:00+00:00 event=end elapsed_seconds=55.181 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=18 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=18 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=63.289 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=18 cut_time=2019-02-07T21:31:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=18 cut_time=2019-02-07T21:31:00+00:00 event=end elapsed_seconds=74.926 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=18 cut_time=2019-02-21T23:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=18 cut_time=2019-02-21T23:11:00+00:00 event=end elapsed_seconds=82.387 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=18 cut_time=2019-03-18T22:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=18 cut_time=2019-03-18T22:11:00+00:00 event=end elapsed_seconds=69.490 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=18 cut_time=2019-05-01T14:12:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=18 cut_time=2019-05-01T14:12:00+00:00 event=end elapsed_seconds=74.731 passed=true\nPROGRESS phase=truncation cut_index=16 cut_total=18 cut_time=2019-07-01T15:06:00+00:00 event=start\nPROGRESS phase=truncation cut_index=16 cut_total=18 cut_time=2019-07-01T15:06:00+00:00 event=end elapsed_seconds=80.189 passed=true\nPROGRESS phase=truncation cut_index=17 cut_total=18 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=17 cut_total=18 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=81.243 passed=true\nPROGRESS phase=truncation cut_index=18 cut_total=18 cut_time=2019-12-18T15:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=18 cut_total=18 cut_time=2019-12-18T15:49:00+00:00 event=end elapsed_seconds=93.224 passed=true\n  通過：截斷測試——18 個截斷點全部一致（其中 7 個切在持倉中、2 個切在入場信號已出而尚未成交時、3 個切在部分平倉之後仍持倉時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=920.335\n  通過：試跑成交數——25 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 25 筆成交（多 16、空 9），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_zm2cyprd5uk_d5f2_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 11 個參數、11 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 25 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "18 個截斷點全部一致（其中 7 個切在持倉中、2 個切在入場信號已出而尚未成交時、3 個切在部分平倉之後仍持倉時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "25 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -187,11 +267,11 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-11-16T15:00:49+00:00",
+ "updated": "2026-11-16T15:30:39+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
  "pending_extra": "- X3：「若按品種手數步長向下取整後的分批手數低於最小手，改為市價全平。」目前 ctx 不提供最小手數及手數步長，Close 的既定行為則是不足最小手時拒單，無法忠實實現。需明定採用哪種方案：在規則單及參數表提供固定的最小手數與步長；或擴充引擎，支援分批不足最小手時自動全平。若改成拒單後下一次判定才全平，則須修改 X3，因為平倉時間與價格會不同。",
