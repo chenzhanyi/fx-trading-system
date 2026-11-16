@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_li9orz0m5fa_b927_i01.md",
  "created": "2026-11-16T12:50:57+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，22 筆成交",
+ "state": "error",
+ "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
  "last_step": "review",
  "steps": [
   {
@@ -189,6 +189,82 @@
    "num_turns": null,
    "ai_seconds": 1100.6,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T13:32:53+00:00",
+   "finished": "2026-11-16T13:33:37+00:00",
+   "seconds": 44.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
+   "log": "05-review-20261116-133253",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "error",
+     "usage": {
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0,
+     "num_turns": 1,
+     "ai_seconds": 2.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0,
+   "num_turns": 1,
+   "ai_seconds": 2.1,
+   "denials": 0,
+   "claude_seconds": 2.1
   }
  ],
  "lint": {
@@ -258,11 +334,11 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时图四要素共振（BOS脉冲+0.5折价/溢价+未清扫弱高低点流动性+双点分级入场：第1点等CHoCH/最深点直接挂Limit配强极值宽止损）与1:1.5—1:2止盈策略"
  },
- "updated": "2026-11-16T13:32:53+00:00",
+ "updated": "2026-11-16T13:33:37+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-130908.md",
  "pending_extra": "- D9「對每個這種低點，配對……分型高點」及「只接受……首次完成」未規定：多組已確認配對若在同一根 H4 同時首次符合 CHoCH，應凍結哪一組的掛單價。例如兩組高點為 1.09800、1.09900，前根收盤 1.09700、當根收盤 1.09950，兩組均可能同時成立。採中心時間最新的配對、最早的配對，或始終只保留最新配對，會產生不同掛單與止盈價；需要明確指定選擇順序。",
