@@ -1,0 +1,31 @@
+{
+ "code": "yt_syrczsbvopq_818b_i01",
+ "title": "8/25 SMA 日线回调均值回归策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_syrczsbvopq_818b_i01.md",
+ "created": "2026-11-16T06:48:11+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "sYRCzSbvOpQ:I01",
+  "path": "收件/視頻md/sYRCzSbvOpQ_v2.7.md.docx",
+  "fingerprint": "63114471dee8cd4627461aa3b97b2189d6cec505f3397a85ebec2998fc7d09f1",
+  "plan": "p20261116-063416-037343",
+  "title": "8/25 SMA 日线回调均值回归策略"
+ },
+ "updated": "2026-11-16T06:48:11+00:00"
+}
