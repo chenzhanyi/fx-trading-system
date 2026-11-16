@@ -1,0 +1,31 @@
+{
+ "code": "yt_g4kk2i_3gzu_84fa_i01",
+ "title": "亚洲/伦敦时段高低点清算 + 逆向公允价值缺口（IFVG）策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_g4kk2i_3gzu_84fa_i01.md",
+ "created": "2026-11-16T07:18:17+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "g4KK2i-3GZU:I01",
+  "path": "收件/視頻md/g4KK2i-3GZU_v2.7.md.docx",
+  "fingerprint": "402d703ca6b9ba673ef781ea73d12f39e2af88814446d9a4dd338e5ccda8565b",
+  "plan": "p20261116-063416-037343",
+  "title": "亚洲/伦敦时段高低点清算 + 逆向公允价值缺口（IFVG）策略"
+ },
+ "updated": "2026-11-16T07:18:17+00:00"
+}
