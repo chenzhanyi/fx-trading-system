@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_syrczsbvopq_818b_i01.md",
  "created": "2026-11-16T06:48:11+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -175,6 +175,82 @@
    "ai_seconds": 0.4,
    "denials": 0,
    "claude_seconds": 0.4
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:39:11+00:00",
+   "finished": "2026-11-16T10:41:50+00:00",
+   "seconds": 159.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261116-103911",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 70968,
+      "cache_read_input_tokens": 163742,
+      "output_tokens": 17809,
+      "output_tokens_details": {
+       "thinking_tokens": 11691
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 70968,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.4783562,
+     "num_turns": 8,
+     "ai_seconds": 132.6,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 70968,
+    "cache_read_input_tokens": 163742,
+    "output_tokens": 17809,
+    "output_tokens_details": {
+     "thinking_tokens": 11691
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 70968,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.4783562,
+   "num_turns": 8,
+   "ai_seconds": 132.6,
+   "denials": 1,
+   "claude_seconds": 132.6
   }
  ],
  "lint": {
@@ -241,7 +317,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261116-103937.md",
+  "sample": "抽查-v1-20261116-103917.md",
+  "verdicts": [
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "中收1.08742低於快線1.09238、快線高於慢線，止損1.08753-0.04=1.04753，05-12中收高於快線出場，價格均相符"
+   },
+   {
+    "trade": "15",
+    "verdict": "符合",
+    "reason": "中收1.17617低於快線1.17705、快線高於慢線，止損1.13622正確，次日中收高於快線出場，成交價相符"
+   },
+   {
+    "trade": "16",
+    "verdict": "符合",
+    "reason": "中收1.18604低於快線1.18918、快線高於慢線，止損1.14611正確，09-06中收1.19171高於快線1.19168首次滿足出場，成交價相符"
+   },
+   {
+    "trade": "32",
+    "verdict": "符合",
+    "reason": "中收1.2338高於快線1.23251、快線低於慢線，止損1.27378正確，次日中收低於快線出場，成交價相符"
+   },
+   {
+    "trade": "36",
+    "verdict": "符合",
+    "reason": "中收1.22875低於快線1.23475、快線高於慢線，止損1.18903正確，持倉期無X1觸發，05-08 08:27買低1.18883觸及止損且開盤未跳空，按1.18903成交"
+   },
+   {
+    "trade": "41",
+    "verdict": "符合",
+    "reason": "中收1.16853高於快線1.1624、快線低於慢線，止損1.20847正確，持倉期無提前出場，07-11中收1.1673低於快線1.16947出場，成交價相符"
+   },
+   {
+    "trade": "75",
+    "verdict": "符合",
+    "reason": "中收1.12034高於快線1.11308、快線低於慢線，止損1.16033正確，持倉期無提前出場，08-13中收1.11714低於快線1.11842出場，成交價相符"
+   }
+  ],
+  "overall": "7筆全部符合規則單；因Bash被拒絕為人工手算而非腳本核算，#36止損路徑僅核對md列出的M1。觀察：400點止損相對日線均值回歸出場明顯過寬，多數單日內小賺出場而止損單虧損遠大。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -255,10 +372,10 @@
   "plan": "p20261116-063416-037343",
   "title": "8/25 SMA 日线回调均值回归策略"
  },
- "updated": "2026-11-16T06:57:07+00:00",
+ "updated": "2026-11-16T10:41:50+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "running_step": "freeze",
  "rerun_note": null
 }
