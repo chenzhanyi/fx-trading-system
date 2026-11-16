@@ -7,7 +7,7 @@
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
  "state": "error",
- "state_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "state_note": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
  "last_step": "review",
  "steps": [
   {
@@ -175,6 +175,40 @@
    "ai_seconds": 0.7,
    "denials": 0,
    "claude_seconds": 0.7
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-16T10:15:44+00:00",
+   "finished": "2026-11-16T10:16:30+00:00",
+   "seconds": 46.0,
+   "outcome": "no_start",
+   "message": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
+   "log": "04-review-20261116-101544",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "medium",
+   "agent": "claude-homebrew",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-homebrew",
+     "model": "sonnet",
+     "outcome": "no_start",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 0.0,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 0.0,
+   "denials": 0,
+   "claude_seconds": 0.0
   }
  ],
  "lint": {
@@ -240,10 +274,10 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-11-16T08:19:21+00:00",
+ "updated": "2026-11-16T10:16:30+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
  "running_step": null,
  "rerun_note": null
 }
