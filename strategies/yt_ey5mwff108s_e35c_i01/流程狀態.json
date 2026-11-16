@@ -1,0 +1,31 @@
+{
+ "code": "yt_ey5mwff108s_e35c_i01",
+ "title": "15/25/50 SMA 交叉与确认K线顺势波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ey5mwff108s_e35c_i01.md",
+ "created": "2026-11-16T08:45:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Ey5MWff108s:I01",
+  "path": "收件/視頻md/Ey5MWff108s_v2.7.md.docx",
+  "fingerprint": "a1b204be2edf643798aa6cc6aeb4a400c3307c13d5f184465a6d19c3a9eec6a6",
+  "plan": "p20261116-063416-037343",
+  "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
+ },
+ "updated": "2026-11-16T08:45:06+00:00"
+}
