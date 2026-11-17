@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from fx.shadow import resources
+from fx import remote_timeout
 from fx.web import optimize_worker
 
 
@@ -445,6 +446,61 @@ def test_optimization_general_profile_applies_process_cap_after_admission(tmp_pa
     assert result["worker_context"]["resource_policy"] == {
         "enabled": False, "cpu_percent": None, "memory_mib": None, "process_memory_mib": 2048}
     assert order == ["cap", "compute"]
+
+
+def test_runtime_context_uses_default_cache_path_when_settings_are_missing(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    workspace = tmp_path / "jobs" / "screen-example"
+    (workspace / "cache").mkdir(parents=True)
+    monkeypatch.setattr(optimize_worker, "sys", SimpleNamespace(executable=str(runtime / "python.exe")))
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+
+    context = optimize_worker.runtime_context(workspace=workspace)
+
+    assert context["data_path"] == str((tmp_path / "cache").resolve())
+    assert remote_timeout.context_identity("windows-mt4", context) is not None
+
+
+def test_runtime_context_preserves_explicit_external_data_path(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    external = tmp_path.parent / f"{tmp_path.name}-external-cache"
+    (tmp_path / resources.WORKSTATION_NAME).write_text(json.dumps({"data_dir": str(external)}))
+    workspace = tmp_path / "jobs" / "screen-example"
+    (workspace / "cache").mkdir(parents=True)
+    monkeypatch.setattr(optimize_worker, "sys", SimpleNamespace(executable=str(runtime / "python.exe")))
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+
+    context = optimize_worker.runtime_context(workspace=workspace)
+
+    assert context["data_path"] == str(external.resolve())
+    assert remote_timeout.context_identity("windows-mt4", context) is not None
+
+
+def test_runtime_context_preflight_and_worker_identity_are_consistent(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    workspace = tmp_path
+    job = workspace / "jobs" / "screen-example"
+    job.mkdir(parents=True)
+    manifest = job / "manifest.json"
+    manifest.write_text("{}")
+    monkeypatch.setattr(optimize_worker, "sys", SimpleNamespace(executable=str(runtime / "python.exe")))
+    monkeypatch.setattr(resources, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(optimize_worker, "_load_resource_controls", lambda: resources)
+    monkeypatch.setattr(optimize_worker, "_execute_compute", lambda _: {"ok": True})
+
+    preflight_context = optimize_worker.runtime_context(workspace=workspace)
+    worker_result = optimize_worker._with_resources(optimize_worker._execute_compute, manifest)
+    worker_context = worker_result["worker_context"]
+
+    preflight_identity = remote_timeout.context_identity("windows-mt4", preflight_context)
+    worker_identity = remote_timeout.context_identity("windows-mt4", worker_context)
+    assert preflight_identity is not None
+    assert worker_identity == preflight_identity
 
 
 def test_ping_reports_total_physical_and_process_limit(tmp_path, monkeypatch):

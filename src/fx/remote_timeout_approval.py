@@ -191,6 +191,10 @@ def approve(root: Path, *, run_id: str, timeout_seconds: int, reason: str) -> di
     store = approval_path(root)
     with _file_lock(store.with_suffix(store.suffix + ".lock")):
         data = _decode_store(store)
+        now = int(time.time())
+        if any(g["identity"] == grant["identity"] and g["workload"] == grant["workload"]
+               and not g["consumed"] and g["expires_at"] > now for g in data["grants"]):
+            raise ValueError("an active approval already exists for this identity and workload; revoke it first")
         data["grants"].append(grant)
         _save_store(store, data)
     return {key: grant[key] for key in ("approval_id", "source_run_id", "identity", "workload", "source",
@@ -212,16 +216,13 @@ def preview(root: Path, *, run_id: str, timeout_seconds: int, reason: str) -> di
             "expires_in_seconds": APPROVAL_TTL_SECONDS}
 
 
-def consume(store: Path, identity: str, workload: str, run_id: str) -> dict | None:
-    """Atomically consume an exact matching live approval; all errors fail closed.
-
-    The consumed state is fsynced before permission is returned. Callers should
-    treat None as no authorization and must not retry with broader match keys.
-    """
+def consume_with_status(store: Path, identity: str, workload: str,
+                        run_id: str) -> tuple[dict | None, str]:
+    """Atomically claim a grant and report ``none``, ``matched``, or an error class."""
     if (not isinstance(identity, str) or not _HASH_RE.fullmatch(identity)
             or not isinstance(workload, str) or not _HASH_RE.fullmatch(workload)
             or not _safe_text(run_id)):
-        return None
+        return None, "none"
     store = Path(store)
     try:
         with _file_lock(store.with_suffix(store.suffix + ".lock")):
@@ -229,11 +230,13 @@ def consume(store: Path, identity: str, workload: str, run_id: str) -> dict | No
             now = int(time.time())
             if any(g["identity"] == identity and g["workload"] == workload
                    and g["consumed_by_run_id"] == run_id for g in data["grants"]):
-                return None
+                return None, "none"
             matches = [g for g in data["grants"] if g["identity"] == identity
                        and g["workload"] == workload and not g["consumed"] and g["expires_at"] > now]
+            if not matches:
+                return None, "none"
             if len(matches) != 1:
-                return None
+                return None, "error:AmbiguousApproval"
             grant = matches[0]
             grant["consumed"] = True
             grant["consumed_at"] = now
@@ -243,9 +246,15 @@ def consume(store: Path, identity: str, workload: str, run_id: str) -> dict | No
                     "source_run_id": grant["source_run_id"], "consumed_by_run_id": run_id,
                     "identity": grant["identity"],
                     "workload": grant["workload"], "source": grant["source"], "reason": grant["reason"],
-                    "expires_at": grant["expires_at"]}
-    except Exception:
-        return None
+                    "expires_at": grant["expires_at"]}, "matched"
+    except Exception as exc:
+        return None, f"error:{type(exc).__name__}"
+
+
+def consume(store: Path, identity: str, workload: str, run_id: str) -> dict | None:
+    """Compatibility wrapper; all errors fail closed and return no permission."""
+    grant, _status = consume_with_status(store, identity, workload, run_id)
+    return grant
 
 
 def list_approvals(store: Path) -> list[dict]:

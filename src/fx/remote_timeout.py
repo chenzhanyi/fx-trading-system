@@ -182,10 +182,16 @@ def append_run(path: Path, *, run_id: str, identity: str | None, workload: str |
                approval_id=None) -> None:
     """Record telemetry without allowing diagnostics to affect the run outcome."""
     try:
+        row_details = dict(details) if isinstance(details, dict) else {}
+        approval_status = (decision or {}).get("approval_status") if isinstance(decision, dict) else None
+        if isinstance(approval_status, str):
+            row_details["approval_status"] = approval_status
+        else:
+            row_details.setdefault("approval_status", "none")
         append_row(path, make_row(run_id=run_id, identity=identity, workload=workload,
             decision=decision, status=status, stage=stage, n_decisions=n_decisions,
             compute_seconds=compute_seconds, launch_seconds=launch_seconds,
-            error_kind=error_kind, details=details, cleanup_failed=cleanup_failed,
+            error_kind=error_kind, details=row_details, cleanup_failed=cleanup_failed,
             approval_id=approval_id))
     except Exception:
         return
@@ -245,18 +251,22 @@ def telemetry_path(root: Path) -> Path:
 def consume_approval(store: Path, identity: str | None, workload: str | None, run_id: str,
                      decision: dict) -> dict:
     """Apply a matching one-shot approval best-effort; never block dispatch on its store."""
+    decision = dict(decision)
     try:
-        from .remote_timeout_approval import consume
+        from .remote_timeout_approval import consume_with_status
         approval_store = Path(store).with_name("remote-timeouts.approvals.json")
-        approved = consume(approval_store, identity, workload, run_id)
+        approved, status = consume_with_status(approval_store, identity, workload, run_id)
+        decision["approval_status"] = status
         if (isinstance(approved, dict) and type(approved.get("timeout_seconds")) is int
                 and FALLBACK_TIMEOUT <= approved["timeout_seconds"] <= MAX_TIMEOUT
                 and isinstance(approved.get("approval_id"), str)):
-            decision = dict(decision)
             decision.update(timeout_seconds=approved["timeout_seconds"], reason="approved_once",
                             capped=False, approval_id=approved["approval_id"])
+        elif status.startswith("error:"):
+            print(f"遠端逾時核准未能領用（{status[6:]}），沿用原逾時", flush=True)
     except Exception as exc:
-        print(f"遠端逾時核准讀取失敗，沿用原逾時（{type(exc).__name__}）", flush=True)
+        decision["approval_status"] = f"error:{type(exc).__name__}"
+        print(f"遠端逾時核准未能領用（{type(exc).__name__}），沿用原逾時", flush=True)
     return decision
 
 
@@ -284,7 +294,8 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
     if actual_valid and _positive(decision.get("estimated_compute")):
         ratio = compute_seconds / decision["estimated_compute"]
     allowed = {"worker_id", "strategy_key", "strategy_sha256", "freeze_sha256", "timeframe",
-               "start", "end", "resource_policy", "data_layout_sha256", "admission_status"}
+               "start", "end", "resource_policy", "data_layout_sha256", "admission_status",
+               "approval_status"}
     safe_details = {}
     for key, value in (details or {}).items():
         if key not in allowed:

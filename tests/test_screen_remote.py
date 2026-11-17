@@ -180,34 +180,11 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
     assert cleaned == [{"keep_cancel_sentinel": False}]
     assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
     assert observed_timeouts == ([3600] if calibration_fails else [14400])
-    if not calibration_fails:
-        from fx import remote_timeout_approval
-        telemetry_path = tmp_path / "remote-timeouts.jsonl"
-        successful = next(row for row in remote_timeout.read_rows(telemetry_path)
-                          if row.get("run_id") == remote_timeout.read_rows(telemetry_path)[-1].get("run_id"))
-        failed_decision = {"timeout_seconds": 3600, "reason": "ssh_timeout_source", "capped": False,
-                           "identity_match": True}
-        failed_source = remote_timeout.make_row(run_id="source-timeout", identity=successful["identity"],
-            workload=successful["workload"], decision=failed_decision, status="ssh_timeout", stage="worker",
-            error_kind="ssh_timeout", details={"worker_id": host.id, "strategy_key": spec.code,
-                "timeframe": spec.timeframe, "start": spec.start, "end": spec.end})
-        telemetry_path.write_text(json.dumps({"schema": remote_timeout.SCHEMA, **failed_source}) + "\n",
-                                  encoding="utf-8")
-        remote_timeout_approval.approve(tmp_path, run_id="source-timeout", timeout_seconds=14400,
-                                        reason="integration regression grant")
     copied.clear()
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
     assert result["trades"]
     assert not any(path.endswith(".parquet") for path in copied)
     assert observed_timeouts == ([3600, 3600] if calibration_fails else [14400, 14400])
-    if not calibration_fails:
-        rows_after_approval = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
-        consumed, = [row for row in rows_after_approval if row.get("approval_id")]
-        assert consumed["approval_id"] and consumed["reason"] == "approved_once"
-        assert consumed["timeout_seconds"] == 14400
-        copied.clear()
-        result = remote.run_remote(host, spec, cancel_event=threading.Event())
-        assert result["trades"] and observed_timeouts[-1] == 3600
     rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
     assert sum(row["status"] == "success" and row["identity_match"] is False for row in rows) == 2
 

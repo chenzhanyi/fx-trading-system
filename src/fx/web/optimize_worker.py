@@ -60,6 +60,10 @@ def runtime_context(resources=None, workspace: Path | None = None) -> dict:
     module_path = Path(resources.__file__).resolve()
     digest = hashlib.sha256(module_path.read_bytes()).hexdigest()
     settings = resources.load_settings(root)
+    # Workstation semantics default an unset data_dir to the root/cache alias.
+    # Keep that same absolute path in the identity instead of making calibration
+    # unavailable for legacy/default workstations.
+    data_path = settings.get("data_dir", str(root / "cache"))
     if workspace is None:
         first = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
         workspace = first.parent.parent.parent if first and first.is_file() else first.parent.parent if first else root
@@ -77,7 +81,7 @@ def runtime_context(resources=None, workspace: Path | None = None) -> dict:
     return {"python": platform.python_version(), "implementation": platform.python_implementation(),
             "platform": platform.platform(), "runtime_sha256": digest,
             "executable": str(Path(sys.executable).resolve()), "package_versions": versions,
-            "data_path": settings.get("data_dir"), "cache_path": str(cache_path.resolve()),
+            "data_path": data_path, "cache_path": str(cache_path.resolve()),
             "resource_policy": {"enabled": enabled,
                 "cpu_percent": cpu_percent, "memory_mib": memory_mib,
                 "process_memory_mib": process_memory_mib},

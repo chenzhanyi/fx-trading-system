@@ -1,6 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 
+from fx import remote_timeout
 from fx.remote_timeout import (FALLBACK_TIMEOUT, MAX_TIMEOUT, append_row, context_identity,
                                decide, estimated_decisions, make_row, read_rows)
 
@@ -111,6 +112,45 @@ def test_duplicate_run_ids_and_telemetry_errors_do_not_change_outcome(tmp_path, 
     monkeypatch.setattr(remote_timeout, "append_row", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError()))
     remote_timeout.append_run(path, run_id="x", identity=None, workload=None, decision={},
                               status="failed", stage="complete")
+
+
+def test_consume_approval_status_and_timeout_fallback_are_observable(tmp_path, monkeypatch, capsys):
+    from fx import remote_timeout_approval as approval
+
+    path = tmp_path / "remote-timeouts.jsonl"
+    decision = {"timeout_seconds": 7200, "reason": "calibrated", "capped": False}
+    no_grant = remote_timeout.consume_approval(path, "a" * 64, "b" * 64, "no-grant", decision)
+    assert no_grant["approval_status"] == "none"
+    assert no_grant["timeout_seconds"] == 7200
+
+    monkeypatch.setattr(approval, "consume_with_status",
+                        lambda *_a: (None, "error:OSError"))
+    failed = remote_timeout.consume_approval(path, "a" * 64, "b" * 64, "failed", decision)
+    assert failed["approval_status"] == "error:OSError"
+    assert failed["timeout_seconds"] == 7200
+    assert capsys.readouterr().out.count("未能領用") == 1
+
+
+def test_consume_approval_corrupt_store_is_logged_and_fails_closed(tmp_path, capsys):
+    store = tmp_path / "remote-timeouts.approvals.json"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text("{broken", encoding="utf-8")
+    decision = {"timeout_seconds": 7200, "reason": "calibrated", "capped": False}
+    result = remote_timeout.consume_approval(tmp_path / "remote-timeouts.jsonl",
+                                             "a" * 64, "b" * 64, "bad-store", decision)
+    assert result["approval_status"] == "error:ValueError"
+    assert result["timeout_seconds"] == 7200
+    assert "未能領用（ValueError）" in capsys.readouterr().out
+
+
+def test_append_run_persists_approval_status_in_details(tmp_path):
+    path = tmp_path / "remote-timeouts.jsonl"
+    decision = {"timeout_seconds": 3600, "reason": "identity_missing", "approval_status": "none"}
+    remote_timeout.append_run(path, run_id="run-status", identity=None, workload=None,
+                              decision=decision, status="ssh_timeout", stage="worker",
+                              error_kind="ssh_timeout", details={"worker_id": "worker-east"})
+    row, = remote_timeout.read_rows(path)
+    assert row["details"] == {"worker_id": "worker-east", "approval_status": "none"}
 
 
 def remote_positive(value):

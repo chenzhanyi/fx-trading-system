@@ -59,6 +59,26 @@ def test_issue_and_consume_exact_single_use_grant(tmp_path):
     assert approval.list_approvals(store)[0]["consumed"] is True
 
 
+def test_issue_rejects_duplicate_live_identity_workload(tmp_path):
+    _seed(tmp_path)
+    first = approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="first")
+    with pytest.raises(ValueError, match="revoke"):
+        approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="duplicate")
+    grants = approval.list_approvals(approval.approval_path(tmp_path))
+    assert [grant["approval_id"] for grant in grants] == [first["approval_id"]]
+
+
+def test_issue_allows_replacement_after_expiry_or_consumption(tmp_path, monkeypatch):
+    _seed(tmp_path)
+    first = approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="first")
+    monkeypatch.setattr(approval.time, "time", lambda: first["expires_at"] + 1)
+    second = approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="after expiry")
+    assert second["approval_id"] != first["approval_id"]
+    assert approval.consume(approval.approval_path(tmp_path), IDENTITY, WORKLOAD, "claimed")
+    third = approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="after consume")
+    assert third["approval_id"] not in {first["approval_id"], second["approval_id"]}
+
+
 @pytest.mark.parametrize("seconds", [True, 3600, 14401, 1.0, 7200.0, "7200"])
 def test_issue_rejects_bad_duration_types_and_bounds(tmp_path, seconds):
     _seed(tmp_path)
@@ -123,6 +143,7 @@ def test_malformed_store_fails_closed_without_overwrite(tmp_path):
     with pytest.raises(ValueError):
         approval.list_approvals(path)
     assert path.read_bytes() == before
+    assert approval.consume_with_status(path, IDENTITY, WORKLOAD, "run-1") == (None, "error:ValueError")
 
 
 @pytest.mark.parametrize("failure_point", ["save", "fsync"])
@@ -135,7 +156,25 @@ def test_failed_durable_claim_does_not_return_permission(tmp_path, monkeypatch, 
     else:
         monkeypatch.setattr(approval.os, "fsync", lambda *_a, **_k: (_ for _ in ()).throw(OSError("fsync failed")))
     assert approval.consume(store, IDENTITY, WORKLOAD, "current-run") is None
+    grant, status = approval.consume_with_status(store, IDENTITY, WORKLOAD, "another-run")
+    assert grant is None and status == "error:OSError"
     assert approval.list_approvals(store)[0]["consumed"] is False
+
+
+def test_legacy_duplicate_live_grants_fail_closed_with_status(tmp_path):
+    _seed(tmp_path)
+    store = approval.approval_path(tmp_path)
+    first = approval.approve(tmp_path, run_id="run-1", timeout_seconds=7200, reason="first")
+    # Emulate a store written by the pre-fix implementation.
+    second = dict(approval.list_approvals(store)[0])
+    second.update(approval_id="f" * 32, reason="legacy duplicate")
+    data = approval._decode_store(store)
+    data["grants"].append(second)
+    approval._save_store(store, data)
+    grant, status = approval.consume_with_status(store, IDENTITY, WORKLOAD, "run-now")
+    assert grant is None and status == "error:AmbiguousApproval"
+    assert approval.consume(store, IDENTITY, WORKLOAD, "run-now") is None
+    assert first["approval_id"] != second["approval_id"]
 
 
 def test_revoke_only_removes_unused_live_grant(tmp_path):
