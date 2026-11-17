@@ -39,6 +39,11 @@ def test_codex_review_prompts_follow_platform_calculation_contract():
     assert "partial edge bar" in prepare
     assert "open_time >= tuning_start" in prepare
     assert "`warmup_start` 是請求下界" in prepare
+    assert "上游 verify.py 已按 warmup_start 剪裁 M1 來源列" in prepare
+    assert "亦不代表該高週期重採樣曾先過濾更早來源列" not in prepare
+    review_task = prompts.task_review("alpha", "sample.md", "report.md")
+    assert "上游 verify.py 已按 warmup_start 剪裁 M1 來源列" in review_task
+    assert "這不代表來源列已按 warmup_start 過濾" not in review_task
     assert "America/New_York" in prepare
     assert "首差兩側候選時間/週期/bar index" in prepare
     conclusion = review_calc.evidence_task("alpha", "sample.md", "report.md", "", "", 0)

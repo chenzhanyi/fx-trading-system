@@ -298,9 +298,9 @@ def write_ohlc_evidence(
         "warmup_start": pd.Timestamp(warmup_start).isoformat(),
         "warmup_contract": (
             "warmup_start is the requested lower bound, not a claim that every timeframe has a row at that instant; "
-            "source M1 rows supplied to this writer are retained through cutoff_exclusive without lower-bound clipping. "
+            "this writer retains supplied rows through cutoff_exclusive; upstream verify.py clips supplied M1 rows at warmup_start before they reach this writer. "
             "Higher-timeframe bars are resampled directly from available source M1 rows, so a first bar may open before "
-            "warmup_start and close after it; it is a partial edge bar, not evidence that earlier source rows were filtered. "
+            "warmup_start and close after it; it can be a partial edge bar because upstream M1 rows were clipped at warmup_start. "
             "A bar is available to a decision only when close_time <= decision_time."
         ),
         "time_contract": {

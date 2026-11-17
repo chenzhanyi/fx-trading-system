@@ -66,6 +66,8 @@ def test_manifest_distinguishes_requested_warmup_from_actual_source_start_and_pa
     assert pd.Timestamp(bounds["D1"]["first_close_time"]) > pd.Timestamp(manifest["tuning_start"])
     assert bounds["D1"]["rows"] == manifest["rows_by_timeframe"]["D1"]
     assert "not a claim" in manifest["warmup_contract"]
+    assert "upstream verify.py clips supplied M1 rows" in manifest["warmup_contract"]
+    assert "because upstream M1 rows were clipped at warmup_start" in manifest["warmup_contract"]
     assert "open_time >= tuning_start" in manifest["time_contract"]["decision_window"]
     assert "history only" in manifest["time_contract"]["decision_window"]
     with np.load(npz, allow_pickle=False) as archive:
