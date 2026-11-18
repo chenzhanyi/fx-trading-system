@@ -51,8 +51,11 @@ def build_report(trades: list[dict], labels: pd.DataFrame, *, strategy: str, sym
                                    "unlabeled_trades": 0}}
     if not required <= set(frame.columns):
         raise ValueError(f"trade records missing fields {sorted(required - set(frame.columns))}")
-    frame["entry_time"] = pd.to_datetime(frame["entry_time"], utc=True)
-    frame["exit_time"] = pd.to_datetime(frame["exit_time"], utc=True)
+    # Recent parquet engines may materialize trade timestamps at microsecond
+    # resolution while label CSVs arrive at nanosecond resolution. merge_asof
+    # requires matching datetime dtypes, so normalize both sides explicitly.
+    frame["entry_time"] = pd.to_datetime(frame["entry_time"], utc=True).dt.as_unit("ns")
+    frame["exit_time"] = pd.to_datetime(frame["exit_time"], utc=True).dt.as_unit("ns")
     frame = frame.loc[(frame["entry_time"] >= a) & (frame["entry_time"] < b)].copy()
     if "exit_reason" not in frame:
         raise ValueError("trade records missing exit_reason for exclusive-end validation")
@@ -71,7 +74,7 @@ def build_report(trades: list[dict], labels: pd.DataFrame, *, strategy: str, sym
     if missing:
         raise ValueError(f"label records missing fields {sorted(missing)}")
     right = labels[label_columns].copy()
-    right["close_time"] = pd.to_datetime(right["close_time"], utc=True)
+    right["close_time"] = pd.to_datetime(right["close_time"], utc=True).dt.as_unit("ns")
     right = right.loc[(right["close_time"] >= a) & (right["close_time"] < b)]
     right = right.sort_values("close_time", kind="stable")
     if right.empty:

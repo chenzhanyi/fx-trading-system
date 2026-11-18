@@ -191,6 +191,23 @@ def test_report_does_not_backfill_an_older_quadrant_and_drawdown_is_group_local(
     assert out["reconciliation"]["trades_in_groups"] == 3
 
 
+def test_report_normalizes_trade_microseconds_and_label_nanoseconds():
+    labels = pd.DataFrame([{
+        "close_time": pd.Series(pd.to_datetime(["2015-01-01T10:00:00Z"], utc=True)).dt.as_unit("ns").iloc[0],
+        "quadrant": "trend_strong_volatility_low", "session": "london_only", "quality_reason": "ok",
+    }])
+    trades = [{
+        "entry_time": pd.Series(pd.to_datetime(["2015-01-01T10:05:00Z"], utc=True)).dt.as_unit("us").iloc[0],
+        "exit_time": pd.Series(pd.to_datetime(["2015-01-01T10:10:00Z"], utc=True)).dt.as_unit("us").iloc[0],
+        "pnl_usd": 2.0, "exit_reason": "target",
+    }]
+    out = build_report(trades, labels, strategy="fixture", symbol="EURUSD", timeframe="M1",
+                       symbol_spec={"pip_size": 1.0, "contract_size": 1.0}, lots=1,
+                       start="2015-01-01T00:00Z", end="2015-01-02T00:00Z")
+    assert out["groups"][0]["quadrant"] == "trend_strong_volatility_low"
+    assert out["trade_count"] == 1
+
+
 def test_report_accepts_only_forced_end_at_exclusive_end_and_handles_no_trades():
     labels = pd.DataFrame(columns=["close_time", "quadrant", "session", "quality_reason"])
     base = {"entry_time": "2015-01-01T10:00:00Z", "exit_time": "2015-01-02T00:00:00Z",
