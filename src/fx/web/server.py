@@ -38,6 +38,7 @@ TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
+                 "/api/regime/status",
                  "/api/live", "/api/live/bars"}
 
 
@@ -354,6 +355,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _console(self, method: str, path: str, q: dict | None = None):
         """後台控制台：全部只讀，只有「重新計算數據質量統計」是 POST（要令牌、只讀數據、結果寫不入庫的緩存）。"""
+        if path == "/api/regime/status" and method == "GET":
+            from .regime_api import status as regime_status
+            return regime_status(strategies_dir=self.server.app.strategies_dir)
         con = self.server.console
         if con is None:
             raise ApiError(404, "沒有這個接口")

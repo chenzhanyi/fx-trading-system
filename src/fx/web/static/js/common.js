@@ -423,7 +423,8 @@
       { key: "strategies", href: "#/strategies", label: "策略庫", icon: "library" },
       { key: "inbox", href: "#/inbox", label: "收件庫", icon: "inbox" },
       { key: "gen", href: "#/gen", label: "策略生成", icon: "gen" },
-      { key: "screen", href: "#/screen", label: "策略篩選", icon: "screen" }] },
+      { key: "screen", href: "#/screen", label: "策略篩選", icon: "screen" },
+      { key: "regime", href: "#/regime", label: "市況標記", icon: "data" }] },
     { group: "執行", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" },
       { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" }] },
     { group: "系統", items: [{ key: "system", href: "#/system", label: "系統", icon: "system" }] },
@@ -570,7 +571,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system" };
+    screen: "screen", regime: "regime", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -589,6 +590,7 @@
       else if (seg[0] === "runs") v = FX.views.list(main, q);
       else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
       else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main, q);
+      else if (seg[0] === "regime") v = FX.views.regime(main);
       else if (seg[0] === "gen") v = seg[1] ? FX.views.gen(main, seg[1]) : FX.views.genList(main);
       else if (seg[0] === "inbox") v = FX.views.inbox(main);
       else if (seg[0] === "shadow") v = FX.views.shadow(main, seg[1]);
