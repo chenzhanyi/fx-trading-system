@@ -296,6 +296,51 @@
    "num_turns": null,
    "ai_seconds": 1065.9,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-18T16:18:13+00:00",
+   "finished": "2026-11-18T16:36:45+00:00",
+   "seconds": 1112.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算腳本超過 65536 bytes 上限",
+   "log": "07-review-20261118-161813",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1551451,
+      "cached_input_tokens": 1450624,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 40697,
+      "reasoning_output_tokens": 13123
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 980.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1551451,
+    "cached_input_tokens": 1450624,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 40697,
+    "reasoning_output_tokens": 13123
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 980.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -361,7 +406,7 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261116-155730.md",
+  "sample": "抽查-v1-20261118-161955.md",
   "verdicts": [],
   "overall": "平台計算未成功，無法形成抽查結論",
   "calculation": {
@@ -385,10 +430,10 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-11-16T16:15:42+00:00",
+ "updated": "2026-11-18T16:36:45+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
- "resume_note": "1 筆成交算不出來，需完成核實後才能凍結",
+ "resume_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
