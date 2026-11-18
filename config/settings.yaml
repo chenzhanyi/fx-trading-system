@@ -61,7 +61,7 @@ screen:
   cache_dir: .cache/screen   # 回測結果緩存（不入庫）；同一策略指紋、參數、區間、成本不重算
 validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追加）
 
-# 兩輪制持久帳本。screen_v2.yaml 保持 enabled:false 時不建立或使用這些文件。
+# 兩輪制持久帳本。路由開關在 screen_v2.yaml；既有家族守衛不因關閉路由而失效。
 screen_v2:
   family_ledger: data/screen_v2/family-lineage.sqlite3
   second_round_audit: data/screen_v2/second-round-audit.jsonl

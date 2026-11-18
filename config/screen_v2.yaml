@@ -1,9 +1,13 @@
-# WP3 precommitted proposal. Deliberately inactive until implementation,
-# review, and a separate explicit activation step are complete.
+# WP3 reviewed implementation. Numerical rules retain their precommitted values.
+# Submission snapshots preserve the rules of jobs queued before this activation.
 schema_version: 1
 ruleset_id: two_round_v2
-enabled: false
+enabled: true
 activation_requires_reviewed_commit: true
+activation:
+  activated_at_utc: "2026-11-18T17:16:08+00:00"
+  reviewed_implementation_commit: "4c1a2960466ed2eb26503ede9a0044ee030dca11"
+  existing_queued_jobs: preserve_submission_snapshot
 
 intervals:
   development:
