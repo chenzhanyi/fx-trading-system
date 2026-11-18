@@ -1,0 +1,141 @@
+# WP3 precommitted proposal. Deliberately inactive until implementation,
+# review, and a separate explicit activation step are complete.
+schema_version: 1
+ruleset_id: two_round_v2
+enabled: false
+activation_requires_reviewed_commit: true
+
+intervals:
+  development:
+    start: "2015-01-01T00:00:00Z"
+    end_exclusive: "2024-01-01T00:00:00Z"
+    years: 9
+  b_tune:
+    start: "2015-01-01T00:00:00Z"
+    end_exclusive: "2021-01-01T00:00:00Z"
+    years: 6
+  b_validate:
+    start: "2021-01-01T00:00:00Z"
+    end_exclusive: "2024-01-01T00:00:00Z"
+    years: 3
+  holdout:
+    start: "2024-01-01T00:00:00Z"
+    end_exclusive: null
+
+classification:
+  A: fixed_parameters_and_no_result_driven_edits
+  B: any_tunable_parameter_or_historical_tuning
+  ambiguous_provenance: refuse_v2_entry
+
+confidence_by_symbol_family_n:
+  - n_min: 1
+    n_max: 20
+    one_sided_confidence: 0.95
+  - n_min: 21
+    n_max: 100
+    one_sided_confidence: 0.975
+  - n_min: 101
+    n_max: null
+    one_sided_confidence: 0.99
+family_n:
+  unit: distinct_family_per_symbol
+  increment: once_on_first_round_entry
+  monotonic: true
+  reserve_before_scoring: true
+  aborted_attempts_remain_counted: true
+
+bootstrap:
+  estimand: existing_lot_weighted_mean_per_trade_expectancy_pips
+  lower_bound: one_sided_percentile
+  iid:
+    enabled: true
+    replicates: 10000
+    seed: 20261118
+    sample_size: n_trades_with_replacement
+  moving_block:
+    enabled: true
+    replicates: 10000
+    seed: 20261118
+    order: close_time_then_entry_time_then_stable_trade_id
+    overlap_interval: entry_inclusive_exit_exclusive
+    simultaneous_entries: each_trade_counts_the_full_simultaneous_open_group
+    zero_duration_trade_overlap: false
+    length: "min(n, max(5, ceil(arithmetic_mean(open_trade_count_at_each_trade_entry))))"
+    sampling: circular_contiguous_blocks_in_close_order
+    final_short_block: continue_circularly_from_sequence_start_then_truncate_at_n_samples
+  acceptance: min(iid_lower_bound, block_lower_bound) > 0
+  store_resolved_block_length_and_both_bounds: true
+
+A:
+  minimum_trades: 30
+  A1: both_bootstrap_lower_bounds_positive
+  A2:
+    require_positive_expectancy_under_all_three_cost_cases: true
+    cases:
+      - {name: data_spread_plus_slippage_0_5, mode: data, slippage_pips: 0.5}
+      - {name: data_spread_plus_slippage_1_0, mode: data, slippage_pips: 1.0}
+      - {name: fixed_worse_spread, mode: fixed, slippage_pips: 0.0}
+    fixed_spread_pips:
+      EURUSD: 1.6
+      XAUUSD: 53.0
+  A3:
+    positive_years_fraction_min: 0.60
+    denominator: calendar_years_with_trades
+    after_removing_best_profit_year_expectancy_positive: true
+    after_removing_best_trade_fraction: 0.05
+    removal_count: "ceil(n_trades * 0.05)"
+    best_year_order: total_profit_usd_desc_then_year_asc
+    best_trade_order: trade_profit_usd_desc_then_stable_trade_id_asc
+    remove_at_least_one_trade: true
+    trimmed_expectancy_positive: true
+  A4:
+    correlation_window: development
+    preserve_existing_same_symbol_daily_correlation_deduplication: true
+    threshold: 0.7
+    comparison: strict_greater
+    keep_priority: existing_order_parameter_neighborhood_ratio_desc_null_as_zero_then_tune_trade_count_desc_then_strategy_code_asc
+
+B:
+  preserve_existing_five_gate_flow: true
+  preserve_parameter_neighborhood_gate: true
+  minimum_trades_by_interval:
+    formula: "max(10, ceil(30 * interval_years / 9))"
+    tune_years: 6
+    tune_minimum: 20
+    validate_years: 3
+    validate_minimum: 10
+  tune_and_validate_lower_bound_positive: true
+  validation_use: once_per_frozen_version
+
+family:
+  identity:
+    default: strategy_code_without_version
+    cross_code_same_source_idea: require_explicit_parent_family_and_source_evidence
+    missing_or_ambiguous_provenance: refuse_v2_entry
+    identity_and_classification_immutable_after_first_round_entry: true
+  holdout_uses: 1
+  failed_holdout_closes_family: true
+  maximum_upgrades: 2
+  maximum_versions_entering_first_round: 3
+  rationale_required_before_edit_and_result_review: true
+  track_tested_variants: true
+  forbid_result_selected_parameters_or_conditions: true
+  forbid_upgrade_after_holdout_or_shadow_evidence: true
+
+second_round:
+  holdout:
+    require_first_round_pass: true
+    reserve_family_before_holdout_data_read: true
+    failed_or_interrupted_reservation_fails_closed: true
+  shadow:
+    minimum_calendar_months: 3
+    minimum_closed_trades: 20
+    require_all_reconciliation_compares_pass: true
+    expectancy_floor: first_round_stricter_lower_bound
+    start_clock: actual_shadow_enrollment_time
+    allow_historical_replay: false
+  holdout_expectancy_positive: true
+  holdout_minimum_trades:
+    formula: "max(5, ceil(30 * holdout_years / 9))"
+    holdout_years: "UTC half-open authorized interval duration in days / 365.2425; interval end fixed at authorization reservation time; does not depend on days with trades"
+  report_cost_separately: true
