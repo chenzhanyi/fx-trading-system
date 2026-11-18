@@ -67,7 +67,7 @@ SCHEMA = {
         "sym": ("str", True, "券商品種名"),
         "digits": ("int", True, "MarketInfo(sym, MODE_DIGITS)"),
         "point": ("float", True, "MarketInfo(sym, MODE_POINT)"),
-        "spread_now": ("int", True, "發包時的點差（point），只用來給補發根填賣價"),
+        "spread_now": ("int", True, "發包時的點差（point），供即時狀態與協議相容；不參與補發根賣價估計"),
         "range": ("obj:range", True, "這一包覆蓋的服務器時間範圍：EA 保證把歷史裡這段的每一根都發了"),
         "bars": ("list:bar", True, "K 線（1 至上限根，t 嚴格遞增）"),
     },

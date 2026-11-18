@@ -44,6 +44,17 @@ def test_only_demo_pipeline_gets_offline_annotation():
     assert not pipeline_is_offline({"source": "fxcm-usddemo02", "status": "error"}, {"offnetwork": False})
 
 
+def test_recent_non_demo_live_bar_keeps_a_merged_pipeline_visible_while_demo_is_offnetwork():
+    visibility = {"offnetwork": True, "now": NOW, "feed_fresh_s": 180,
+                  "pipeline_status": {"last_bar_source": "fxcm-usdreal03",
+                                     "last_bar_backfill": False,
+                                     "last_bar_time": datetime.fromtimestamp(NOW - 61, timezone.utc).isoformat()}}
+    assert not pipeline_is_offline({"source": "fxcm-usddemo02"}, visibility)
+
+    visibility["pipeline_status"]["last_bar_backfill"] = True
+    assert pipeline_is_offline({"source": "fxcm-usddemo02"}, visibility)
+
+
 def test_non_transport_worker_failure_is_not_called_offline():
     result = signals(probe_state="offline", probe_error="probe_failed")
     assert result["offnetwork"] is False

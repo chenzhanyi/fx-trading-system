@@ -18,7 +18,7 @@ import pandas as pd
 from ..backtest import CostModel, Sizing
 from ..backtest.costs import check_spec
 from ..backtest.gate import M1_STEP
-from ..bridge.livestore import SOURCE_RE, SYMBOL_RE, LiveStore
+from ..bridge.livestore import PRICE_COLS, SOURCE_RE, SYMBOL_RE, LiveStore
 from ..bridge.receiver import STATE_VERSION
 from ..data import config
 from ..data.quality import open_mask
@@ -223,11 +223,47 @@ class BrokerEmpty:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
+    def ranges_for_sources(self, sources, symbol: str):
+        """A missing aggregate-feed minute is empty only if every source confirms it."""
+        sources = tuple(dict.fromkeys(sources))
+        if not sources:
+            return None
+        per_source = [self.ranges(source, symbol) for source in sources]
+        if any(ranges is None for ranges in per_source):
+            return None
+        intersections = list(per_source[0] or ())
+        for ranges in per_source[1:]:
+            joined = []
+            i = j = 0
+            left, right = intersections, list(ranges or ())
+            while i < len(left) and j < len(right):
+                start, end = max(left[i][0], right[j][0]), min(left[i][1], right[j][1])
+                if start < end:
+                    joined.append((start, end))
+                if left[i][1] <= right[j][1]:
+                    i += 1
+                else:
+                    j += 1
+            intersections = joined
+        return intersections
 
-def _merge(ranges):
+    def ranges_for_route(self, primary: str, fallback: str, symbol: str, cutover):
+        """Use primary empty proofs before cutover and fallback proofs from cutover onward."""
+        cutover_s = int(pd.Timestamp(cutover).timestamp())
+        result = []
+        primary_ranges = self.ranges(primary, symbol)
+        fallback_ranges = self.ranges(fallback, symbol)
+        if primary_ranges is not None:
+            result.extend((a, min(b, cutover_s)) for a, b in primary_ranges if a < cutover_s and a < min(b, cutover_s))
+        if fallback_ranges is not None:
+            result.extend((max(a, cutover_s), b) for a, b in fallback_ranges if b > cutover_s and max(a, cutover_s) < b)
+        return sorted(result)
+
+
+def _merge(ranges, *, adjacent=True):
     out = []
     for a, b in sorted(ranges or ()):
-        if out and a <= out[-1][1]:
+        if out and (a < out[-1][1] or (adjacent and a == out[-1][1])):
             out[-1][1] = max(out[-1][1], b)
         else:
             out.append([a, b])
@@ -238,31 +274,48 @@ def _iso_s(epoch: int) -> str:
     return pd.Timestamp(epoch, unit="s", tz="UTC").isoformat()
 
 
-def _admit(market, start, session, closures=(), confirmed=None):
+def _admit(market, start, session, closures=(), confirmed=None, *, blocked=(), preserve_range_boundaries=False):
     """Stop at the first missing in-session minute the receiver has not confirmed as broker-empty.
 
     Returns (eligible bars, first blocking minute or None, skipped runs). A missing minute is only
     passed over when ``confirmed()`` (called lazily, only if something is missing) returns ranges
     [a, b) in UTC seconds with a <= minute and minute + 60 <= b, and a later bar is adopted after it.
     """
-    if market.empty:
+    start = pd.Timestamp(start).as_unit("ns")
+    blocked_times = pd.DatetimeIndex(pd.to_datetime(list(blocked), utc=True)).as_unit("ns")
+    blocked_times = blocked_times[blocked_times >= start].unique().sort_values()
+    if market.empty and blocked_times.empty:
         return market, None, []
-    minutes = pd.date_range(start, market["time"].iloc[-1], freq="min")
-    missing = minutes[_expected(minutes, session, closures) & ~minutes.isin(market["time"])]
+    end_candidates = []
+    if not market.empty:
+        end_candidates.append(pd.Timestamp(market["time"].max()).as_unit("ns"))
+    if not blocked_times.empty:
+        end_candidates.append(blocked_times[-1])
+    minutes = pd.date_range(start, max(end_candidates), freq="min").as_unit("ns")
+    market_times = (pd.DatetimeIndex(pd.to_datetime(market["time"], utc=True)).as_unit("ns")
+                    if "time" in market else pd.DatetimeIndex([], tz="UTC").as_unit("ns"))
+    missing = minutes[_expected(minutes, session, closures) & ~minutes.isin(market_times)]
     if missing.empty:
         return market, None, []
-    ranges = _merge(confirmed() if confirmed is not None else None)
+    ranges = _merge(confirmed() if confirmed is not None else None,
+                    adjacent=not preserve_range_boundaries)
     owner = np.full(len(missing), -1)
     if ranges:
         starts = np.array([a for a, _ in ranges], dtype="int64")
         ends = np.array([b for _, b in ranges], dtype="int64")
-        secs = (missing.asi8 // 10**9).astype("int64")
+        missing_ns = missing.as_unit("ns").asi8
+        secs = (missing_ns // 10**9).astype("int64")
         idx = np.searchsorted(starts, secs, side="right") - 1
         ok = (idx >= 0) & (ends[np.maximum(idx, 0)] >= secs + 60)
         owner = np.where(ok, idx, -1)
+    # A bar whose bid/ask is unusable is not evidence that the broker had no quote.
+    # Keep it blocking even if a source-empty interval happens to cover that minute.
+    blocked_ns = {pd.Timestamp(value).as_unit("ns").value for value in blocked_times}
+    if blocked_ns:
+        owner[np.isin(missing.as_unit("ns").asi8, list(blocked_ns))] = -1
     blocking = np.flatnonzero(owner < 0)
     gap = missing[blocking[0]] if len(blocking) else None
-    eligible = market if gap is None else market.loc[market["time"] < gap]
+    eligible = market if market.empty or gap is None else market.loc[market["time"] < gap]
     if eligible.empty:
         return eligible, gap, []
     last = eligible["time"].iloc[-1]
@@ -331,13 +384,56 @@ class Pipeline:
         warmup = self.start - pd.Timedelta(days=settings["warmup_days"])
         market = self.live.read(settings["source"], settings["symbol"], start=warmup if initial else cursor,
                                 end=closed_before)
-        market = market.assign(source=settings["source"]).rename(columns={"ticks": "volume"})[list(BAR_COLUMNS)]
+        if "source" not in market:
+            market = market.assign(source=settings["source"])
+        market = market.rename(columns={"ticks": "volume"})
+        for column in BAR_COLUMNS:
+            if column not in market:
+                market[column] = None
+        market = market[list(BAR_COLUMNS)]
+        if "ask_rule" in market:
+            market["ask_rule"] = market["ask_rule"].astype(str).replace({"nan": "unrecorded", "<NA>": "unrecorded"})
+        for column in ("ask_spread_pts", "ask_reference_n", "point", "digits"):
+            values = pd.to_numeric(market[column], errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+            market[column] = pd.Series([float(v) if np.isfinite(v) else None for v in values],
+                                       index=market.index, dtype=object)
+        sessions = market["ask_reference_sessions"]
+        market["ask_reference_sessions"] = pd.Series(
+            [None if pd.isna(v) else v for v in sessions], index=market.index, dtype=object)
+        price_columns = PRICE_COLS
+        numeric_prices = market.loc[:, price_columns].apply(pd.to_numeric, errors="coerce")
+        invalid_quotes = ~np.isfinite(numeric_prices.to_numpy(dtype=float, na_value=np.nan)).all(axis=1)
+        missing_quotes = market.loc[invalid_quotes, ["time", "source", "ask_rule"]].copy()
+        market = market.loc[~invalid_quotes].reset_index(drop=True)
         confirmed = None
+        preserve_range_boundaries = False
         if self.broker_empty is not None:
-            confirmed = lambda: self.broker_empty.ranges(settings["source"], settings["symbol"])
+            route = (self.live.route_for(settings["symbol"])
+                     if hasattr(self.live, "route_for") else None)
+            if (route and route.get("enabled") and route.get("mode") == "merged"
+                    and route.get("primary") == settings["source"]
+                    and hasattr(self.broker_empty, "ranges_for_route")):
+                preserve_range_boundaries = True
+                confirmed = lambda: self.broker_empty.ranges_for_route(
+                    route["primary"], route["fallback"]["source"], settings["symbol"],
+                    route["fallback"]["start_utc_inclusive"])
+            else:
+                sources = (self.live.sources_for(settings["source"], settings["symbol"])
+                           if hasattr(self.live, "sources_for") else (settings["source"],))
+                if len(sources) > 1 and hasattr(self.broker_empty, "ranges_for_sources"):
+                    confirmed = lambda: self.broker_empty.ranges_for_sources(sources, settings["symbol"])
+                else:
+                    confirmed = lambda: self.broker_empty.ranges(settings["source"], settings["symbol"])
         eligible, gap, skipped = _admit(market.loc[market["time"] >= cursor], cursor, session, self.closures,
-                                        confirmed)
+                                        confirmed, blocked=missing_quotes["time"],
+                                        preserve_range_boundaries=preserve_range_boundaries)
         status = {**self.status, "gap": gap}
+        if len(missing_quotes):
+            status["missing_quote_bars"] = [
+                {"time": row.time.isoformat(), "source": str(row.source), "ask_rule": str(row.ask_rule)}
+                for row in missing_quotes.tail(50).itertuples(index=False)]
+        elif "missing_quote_bars" in status:
+            status["missing_quote_bars"] = []
         status.pop("error", None)
         status.pop("stale_since", None)
         if self.skips and self.late_checked != closed_before:
@@ -363,8 +459,27 @@ class Pipeline:
             return
 
         recorded = now.isoformat()
-        new_skips = [{**row, "start": row["start"].isoformat(), "end": row["end"].isoformat(),
-                      "basis": "source_empty", "recorded_at": recorded} for row in skipped]
+        route = (self.live.route_for(settings["symbol"])
+                 if hasattr(self.live, "route_for") else None)
+        new_skips = []
+        for row in skipped:
+            pieces = [row]
+            cutover = None
+            if (route and route.get("enabled") and route.get("mode") == "merged"
+                    and route.get("primary") == settings["source"]):
+                cutover = pd.Timestamp(route["fallback"]["start_utc_inclusive"])
+                if row["start"] < cutover < row["end"]:
+                    pieces = []
+                    for a, b in ((row["start"], cutover), (cutover, row["end"])):
+                        if a < b:
+                            part = dict(row, start=a, end=b, minutes=int((b - a) / M1_STEP))
+                            pieces.append(part)
+            for part in pieces:
+                source = settings["source"]
+                if cutover is not None and part["start"] >= cutover:
+                    source = route["fallback"]["source"]
+                new_skips.append({**part, "start": part["start"].isoformat(), "end": part["end"].isoformat(),
+                                  "basis": "source_empty", "authority_source": source, "recorded_at": recorded})
         if new_skips:
             print(f"{settings['id']}：券商無報價，略過 " + "、".join(
                 f"{row['start']}→{row['end']}（{row['minutes']} 分）" for row in new_skips), file=sys.stderr, flush=True)
@@ -380,7 +495,16 @@ class Pipeline:
             execution_state = self.execution.snapshot()
             executor = "mac"
         else:
-            remote_rows = lambda frame: [json.loads(encode(row)) for row in frame.to_dict("records")]
+            def remote_rows(frame):
+                def strict(value):
+                    if isinstance(value, float) and not math.isfinite(value):
+                        return None
+                    if isinstance(value, dict):
+                        return {key: strict(item) for key, item in value.items()}
+                    if isinstance(value, list):
+                        return [strict(item) for item in value]
+                    return value
+                return [strict(json.loads(encode(row))) for row in frame.to_dict("records")]
             deltas = None
             if time.monotonic() >= self.remote_retry_at:
                 try:
@@ -456,6 +580,11 @@ class Pipeline:
                       m1_bars=self.status.get("m1_bars", 0) + len(eligible),
                       warmup_bars=len(combined) - self.status.get("m1_bars", 0) - len(eligible),
                       backfilled=self.status.get("backfilled", 0) + int(eligible["backfill"].sum()),
+                      last_bar_source=str(eligible["source"].iloc[-1]),
+                      last_bar_backfill=bool(eligible["backfill"].iloc[-1]),
+                      last_bar_time=eligible["time"].iloc[-1].isoformat(),
+                      sources_admitted={str(key): int(value) for key, value in
+                                        eligible["source"].value_counts().items()},
                       executor=executor)
         try:
             self.journal.commit(admitted, status, ledgers, offsets, skips=new_skips)

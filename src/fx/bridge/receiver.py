@@ -7,10 +7,8 @@ from __future__ import annotations
 
 import json
 import os
-import statistics
 import threading
 import time
-from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,11 +20,11 @@ from ..data.quality import open_mask
 from ..data.resample import trading_day_bounds
 from . import protocol
 from .livestore import LiveStore, dedup, empty_frame, normalize, source_id
+from .spread import DEFAULT_LOOKBACK_DAYS, reconstruct_backfill_asks
 from .timeconv import DEFAULT_DST_ZONES, OffsetHistory, fmt_offset, round_offset
 
 STATE_VERSION = 1
 RECENT_REJECTS = 20
-SPREAD_MEMORY = 240               # 補發根填賣價用：最近多少根實時根的平均點差
 ASK_GIVE_UP = 5                   # 同一個缺口最多向 EA 要幾次
 
 
@@ -91,7 +89,6 @@ class Receiver:
         self.lock = threading.RLock()
         self._win: dict = {}
         self._hist_cache: dict = {}
-        self._spreads: dict = {}
         self._last_write = 0.0
         self.store.clean_tmp()
         st = self._load_state()
@@ -293,7 +290,6 @@ class Receiver:
         rows, unc = [], []
         changes = []
         late = 0
-        spreads = self._spreads.setdefault((src, sym), deque(ss.get("recent_spreads") or [], maxlen=SPREAD_MEMORY))
         # 先過一遍時間（未來根整包拒收），再動狀態
         plan = []
         for b in obj["bars"]:
@@ -314,8 +310,6 @@ class Receiver:
             if uo and uo[0] + 60 > now + self.cfg.future_tol_s:
                 raise protocol.ProtocolError(
                     f"K 線換算成 UTC 後在未來（{_iso(uo[0])}，比本機時鐘晚 {int(uo[0] + 60 - now)} 秒）：時差可能錯了，整包拒收")
-        fill_pts = (statistics.median(spreads) if len(spreads) >= 10 else float(obj["spread_now"]))
-        fill_rule = "fill_recent_median" if len(spreads) >= 10 else "fill_spread_now"
         for kind, b, uo, why in plan:
             if kind == "unc":
                 unc.append({"time_server": b["t"], "bid_open": b["o"], "bid_high": b["h"], "bid_low": b["l"],
@@ -333,16 +327,18 @@ class Receiver:
                     late += 1
                 sp = b["sp"]
                 ask_pts, rule = float(sp["avg"]), "live_avg"
-                spreads.append(float(sp["avg"]))
+                reference_n = reference_sessions = 0
             else:
-                ask_pts, rule = fill_pts, fill_rule
+                ask_pts, rule = np.nan, "missing_prior_session_spread"
+                reference_n = reference_sessions = 0
             row = {"time": pd.Timestamp(utc, unit="s", tz="UTC"), "ticks": b["v"], "backfill": not live,
                    "ask_rule": rule, "ask_spread_pts": ask_pts, "point": point, "digits": digits,
+                   "ask_reference_n": reference_n, "ask_reference_sessions": reference_sessions,
                    "recv_time": pd.Timestamp(now, unit="s", tz="UTC"), "offset_s": off,
                    "offset_from": "bar" if live else "history", "time_server": b["t"]}
             for f, k in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c")):
                 row[f"bid_{f}"] = b[k]
-                row[f"ask_{f}"] = round(b[k] + ask_pts * point, digits)
+                row[f"ask_{f}"] = round(b[k] + ask_pts * point, digits) if np.isfinite(ask_pts) else np.nan
             if live:
                 row.update(spread_close=b["sp"]["c"], spread_max=b["sp"]["max"], spread_avg=b["sp"]["avg"],
                            spread_n=b["sp"]["n"])
@@ -352,10 +348,19 @@ class Receiver:
         self._save_hist(src, h)
         if changes:
             self._src(src)["offset"]["changes"] = (self._src(src)["offset"].get("changes", []) + changes)[-20:]
-        ss["recent_spreads"] = list(spreads)
         counts = {"added": 0, "replaced": 0, "ignored": 0}
         if rows:
             df = normalize(pd.DataFrame(rows))
+            if bool(df["backfill"].any()):
+                first_backfill = df.loc[df["backfill"], "time"].min()
+                context = self.store.read(src, sym, start=first_backfill - pd.Timedelta(days=DEFAULT_LOOKBACK_DAYS))
+                # Only observed live rows can serve as prior-session spread
+                # samples; never spend time recalculating older backfills.
+                context = context.loc[~context["backfill"]]
+                session = (self.symbols.get(sym) or {}).get("session")
+                combined = pd.concat([context, df], ignore_index=True)
+                rebuilt = reconstruct_backfill_asks(combined, session or {})
+                df = normalize(rebuilt.iloc[len(context):].reset_index(drop=True))
             self._continuity(src, sym, df)
             counts = self.store.write(src, sym, df)
             self._win_add(src, sym, df)

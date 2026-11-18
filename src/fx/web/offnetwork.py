@@ -14,7 +14,19 @@ PROBE_FRESH_S = 60
 
 
 def pipeline_is_offline(config: dict, visibility: dict) -> bool:
-    """A display-only annotation for Demo sourced ledgers."""
+    """Annotate a Demo ledger offline unless a selected non-Demo feed is still current."""
+    status = visibility.get("pipeline_status") or {}
+    if (visibility.get("offnetwork") and config.get("source") == DEMO_SOURCE
+            and status.get("last_bar_source") not in (None, DEMO_SOURCE)
+            and status.get("last_bar_backfill") is False):
+        try:
+            stamp = datetime.fromisoformat(status["last_bar_time"].replace("Z", "+00:00")).timestamp()
+            now = float(visibility.get("now", time.time()))
+            freshness = float(visibility.get("feed_fresh_s", 180))
+            if -5 <= now - (stamp + 60) <= freshness:
+                return False
+        except (KeyError, AttributeError, TypeError, ValueError):
+            pass
     return bool(visibility.get("offnetwork") and config.get("source") == DEMO_SOURCE)
 
 
@@ -111,7 +123,7 @@ def evaluate(*, home_network: str | None, worker_host: str | None, worker_probe:
     known = home_host_ip is not None and probe_known and heartbeat_known and route_outside is not None
     offline = bool(known and probe_failed and heartbeat_expired and route_outside)
     state = "offline" if offline else "not_offnetwork" if known else "unknown"
-    return {"state": state, "offnetwork": offline,
+    return {"state": state, "offnetwork": offline, "now": now,
             "stopped_at": stopped_at if offline else None,
             "signals": {"home_unreachable": probe_failed, "demo_timed_out": heartbeat_expired,
                         "outside_home_network": route_outside},

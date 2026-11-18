@@ -7,7 +7,9 @@ from ..backtest import CostModel, Sizing
 from ..backtest.engine import PX, _Engine
 from ..backtest.gate import M1_STEP
 
-BAR_COLUMNS = ("time", *PX, "volume", "source", "backfill", "recv_time")
+BAR_COLUMNS = ("time", *PX, "volume", "source", "backfill", "recv_time", "ask_rule",
+               "ask_spread_pts", "ask_reference_n", "ask_reference_sessions", "point", "digits",
+               "ask_provenance")
 
 
 class ForwardExecution(_Engine):

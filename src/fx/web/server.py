@@ -197,13 +197,15 @@ class Server(ThreadingHTTPServer):
                 demo = {**demo, "timeout_s": 3 * int(((cfg.get("bridge") or {}).get("heartbeat_s") or 10))}
         result = evaluate(home_network=home_network, worker_host=worker_host, worker_probe=worker_probe, demo_source=demo,
                         default_route=default_route_ipv4())
+        result["feed_fresh_s"] = float(((cfg.get("bridge") or {}).get("live_max_delay_s") or 180))
         if result["offnetwork"]:
             from ..shadow.runner import journal_root, journals
+            from .offnetwork import pipeline_is_offline
             root = journal_root(cfg)
             result["stopped_pipelines"] = [
                 {"id": pipeline["id"], "as_of": status.get("as_of")}
                 for pipeline, status in (j.info() for j in journals(root))
-                if pipeline.get("source") == DEMO_SOURCE
+                if pipeline_is_offline(pipeline, {**result, "pipeline_status": status})
             ]
         return result
 
@@ -684,7 +686,8 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [{"config": cfg, "status": state} for cfg, state in (j.info() for j in journals(root))]
                 annotated = annotate(rows, root, self.server.app.strategies_dir)
                 offline = self.server.offnetwork_visibility()
-                return 200, [{**row, "offnetwork": pipeline_is_offline(row.get("config", {}), offline)}
+                return 200, [{**row, "offnetwork": pipeline_is_offline(
+                    row.get("config", {}), {**offline, "pipeline_status": row.get("status", {})})}
                              for row in annotated]
             try:
                 journal = journal_for(root, path.removeprefix("/api/shadow/"))
@@ -695,7 +698,8 @@ class Handler(BaseHTTPRequestHandler):
             snapshot = journal.read_snapshot()
             offline = self.server.offnetwork_visibility()
             from .offnetwork import pipeline_is_offline
-            if pipeline_is_offline(snapshot.get("config", {}), offline):
+            if pipeline_is_offline(snapshot.get("config", {}),
+                                   {**offline, "pipeline_status": snapshot.get("status", {})}):
                 snapshot["source_offline"] = {"stopped_at": snapshot.get("status", {}).get("as_of") or offline.get("stopped_at")}
             return 200, snapshot
         if path == "/api/gen" or path.startswith("/api/gen/"):

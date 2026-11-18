@@ -361,18 +361,20 @@ def test_dedup_live_beats_backfill_in_any_order(mk):
 def test_ask_rules(mk):
     a = ts("2026-03-04 10:00")
     rec, clock = mk(a + 3600)
-    post(rec, "bars", bars_pkt([bar(a + 600, live=False)], a + 3600))         # 還沒有實時根：用 spread_now = 9
+    post(rec, "bars", bars_pkt([bar(a + 600, live=False)], a + 3600))         # 同一交易日無先前樣本，不得用 spread_now
     post(rec, "bars", bars_pkt([bar(a + 1200 + 60 * i, spread=(8, 12, 10.0, 60)) for i in range(12)], a + 3600))
-    post(rec, "bars", bars_pkt([bar(a + 660, live=False)], a + 3600))         # 有 ≥10 根實時根：用中位數 10
+    post(rec, "bars", bars_pkt([bar(a + 660, live=False)], a + 3600))         # 同日實時報價不能回填歷史根
     df = rec.store.read("broker-demo01", "EURUSD").set_index("time")
     r0 = df.loc[pd.Timestamp(a + 600, unit="s", tz="UTC")]
     r1 = df.loc[pd.Timestamp(a + 660, unit="s", tz="UTC")]
     rl = df.loc[pd.Timestamp(a + 1200, unit="s", tz="UTC")]
-    assert r0["ask_rule"] == "fill_spread_now" and round(r0["ask_close"] - r0["bid_close"], 6) == 0.00009
-    assert r1["ask_rule"] == "fill_recent_median" and round(r1["ask_close"] - r1["bid_close"], 6) == 0.0001
+    assert r0["ask_rule"] == r1["ask_rule"] == "missing_prior_session_spread"
+    assert np.isnan(r0["ask_close"]) and np.isnan(r1["ask_close"])
+    assert r0["bid_close"] == r1["bid_close"] == 1.1
     assert rl["ask_rule"] == "live_avg" and rl["spread_close"] == 8 and rl["spread_n"] == 60
-    for x in (r0, r1, rl):                                  # 賣價 OHLC 自洽
-        assert x["ask_high"] >= max(x["ask_open"], x["ask_close"], x["ask_low"])
+    for x in (r0, r1):
+        assert all(np.isnan(x[f"ask_{field}"]) for field in ("open", "high", "low", "close"))
+    assert rl["ask_high"] >= max(rl["ask_open"], rl["ask_close"], rl["ask_low"])
 
 
 # ── 抗崩潰寫盤 ───────────────────────────────────────────

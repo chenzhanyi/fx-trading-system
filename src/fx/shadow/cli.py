@@ -70,7 +70,7 @@ def _add(args, root, settings):
     print(f"{args.name} 已啟用（{saved['strategy']} v{saved['version']}，起點 {saved['start']}）")
 
 
-def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None):
+def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -89,7 +89,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                 assignments = read_assignments(root) if hosts else {}
                 for journal in journals(root):
                     name = journal.directory.name
+                    pipeline_config, _ = journal.info()
+                    route = (routes or {}).get(pipeline_config.get("symbol"))
+                    if route and route.get("mode") == "paused":
+                        continue
                     host = (hosts or {}).get(assignments.get(name))
+                    if route and route.get("enabled") and route.get("only_local"):
+                        host = None
                     if host is not None and not host.enabled:
                         host = None
                     try:
@@ -149,9 +155,12 @@ def command(args):
             delay_s = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
             if not math.isfinite(delay_s) or delay_s < 0:
                 raise ValueError("bridge.live_max_delay_s 須為非負數")
-            rc = _run(root, LiveStore(live), once=args.once, poll_seconds=args.poll_seconds,
+            from .feed import ContinuousLiveStore, load_routes
+            routes = load_routes()
+            live_store = ContinuousLiveStore(LiveStore(live), config.symbols(), routes)
+            rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
-                      broker_empty=BrokerEmpty(state_file))
+                      broker_empty=BrokerEmpty(state_file), routes=routes)
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "auto-enroll":

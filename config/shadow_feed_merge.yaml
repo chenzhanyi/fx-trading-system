@@ -1,0 +1,31 @@
+# Per-symbol continuous shadow feed routing. Source M1 files remain immutable.
+schema_version: 1
+symbols:
+  XAUUSD:
+    mode: merged
+    enabled: true
+    primary: fxcm-usddemo02
+    fallback:
+      source: fxcm-usdreal03
+      start_utc_inclusive: "2026-11-17T06:45:00Z"
+    row_precedence: primary_source_wins_same_timestamp
+    merge_unit: complete_bid_ask_m1_bar
+    legacy_snapshot:
+      enabled: false
+      recv_time_exclusive_before: null
+      accepted_original_ask_rules: [fill_spread_now, fill_recent_median]
+      provenance: legacy_snapshot_original_ask
+    only_local: true
+  EURUSD:
+    mode: merged
+    enabled: true
+    primary: fxcm-usddemo02
+    fallback:
+      source: fxcm-usdreal03
+      start_utc_inclusive: "2026-11-17T06:45:00Z"
+    legacy_snapshot:
+      enabled: false
+      recv_time_exclusive_before: null
+      accepted_original_ask_rules: [fill_spread_now, fill_recent_median]
+      provenance: legacy_snapshot_original_ask
+    only_local: true

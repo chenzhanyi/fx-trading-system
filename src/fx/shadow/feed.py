@@ -1,0 +1,181 @@
+"""Per-symbol, read-only continuous M1 views for shadow pipelines."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+from ..bridge.livestore import PRICE_COLS, LiveStore
+
+
+FEED_CONFIG = Path(__file__).resolve().parents[3] / "config" / "shadow_feed_merge.yaml"
+QUOTE_COLUMNS = tuple(PRICE_COLS)
+ASK_QUOTE_COLUMNS = tuple(f"ask_{part}" for part in ("open", "high", "low", "close"))
+ASK_METHOD_COLUMNS = ("ask_spread_pts", "ask_reference_n", "ask_reference_sessions")
+
+
+def load_routes(path: Path | None = None) -> dict:
+    path = FEED_CONFIG if path is None else Path(path)
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1 or not isinstance(raw.get("symbols"), dict):
+        raise ValueError("shadow feed merge config must contain schema_version 1 and a symbols map")
+    routes = {}
+    for symbol, route in raw["symbols"].items():
+        if not isinstance(route, dict) or not isinstance(route.get("enabled"), bool):
+            raise ValueError(f"invalid shadow feed route for {symbol}")
+        if route.get("mode") not in {"merged", "paused"}:
+            raise ValueError(f"invalid shadow feed mode for {symbol}")
+        routes[symbol] = route
+    return routes
+
+
+def route_pauses(route: dict | None) -> bool:
+    return bool(route and route.get("mode") == "paused")
+
+
+def _finite_quotes(frame: pd.DataFrame) -> pd.Series:
+    if frame.empty:
+        return pd.Series([], dtype=bool, index=frame.index)
+    return pd.Series(np.isfinite(frame.loc[:, QUOTE_COLUMNS].to_numpy(dtype=float)).all(axis=1),
+                     index=frame.index)
+
+
+def _utc(value):
+    stamp = pd.Timestamp(value)
+    return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+
+
+class ContinuousLiveStore:
+    """Overlay fallback whole bars after a fixed UTC cutover, without writing either source."""
+
+    def __init__(self, live: LiveStore, symbols: dict, routes: dict | None = None):
+        self.live = live
+        self.symbols = symbols
+        self.routes = load_routes() if routes is None else routes
+
+    def sources_for(self, source: str, symbol: str) -> tuple[str, ...]:
+        route = self.routes.get(symbol)
+        if route and route.get("enabled") and route.get("mode") == "merged" and source == route["primary"]:
+            return (route["primary"], route["fallback"]["source"])
+        return (source,)
+
+    def route_for(self, symbol: str) -> dict | None:
+        return self.routes.get(symbol)
+
+    def read(self, source: str, symbol: str, start=None, end=None) -> pd.DataFrame:
+        route = self.routes.get(symbol)
+        if not (route and route.get("enabled") and route.get("mode") == "merged"
+                and source == route["primary"]):
+            return self.live.read(source, symbol, start=start, end=end)
+        if not hasattr(self.live, "read_canonical"):
+            raise RuntimeError("shadow feed merge requires LiveStore.read_canonical for ask reconstruction")
+
+        primary_source = route["primary"]
+        fallback_source = route["fallback"]["source"]
+        fallback_start = _utc(route["fallback"]["start_utc_inclusive"])
+        session = self.symbols[symbol]["session"]
+        primary = self.live.read_canonical(primary_source, symbol, session, start=start, end=end)
+        donor_start = fallback_start if start is None else max(fallback_start, _utc(start))
+        donor_end = end
+        donor = self.live.read_canonical(fallback_source, symbol, session, start=donor_start, end=donor_end)
+
+        primary = primary.copy()
+        donor = donor.copy()
+        primary["source"] = primary_source
+        donor["source"] = fallback_source
+        donor = donor.loc[donor["time"] >= fallback_start]
+        primary["ask_provenance"] = "canonical_source_view"
+        donor["ask_provenance"] = "canonical_source_view"
+
+        # An optional, explicitly bounded compatibility mode can preserve old
+        # persisted asks. It is disabled by default and never applies to new
+        # packets or non-backfill rows.
+        legacy = route.get("legacy_snapshot", {})
+        if legacy.get("enabled"):
+            cutoff = legacy.get("recv_time_exclusive_before")
+            accepted = set(legacy.get("accepted_original_ask_rules", ()))
+            if not cutoff or not accepted:
+                raise ValueError("legacy snapshot requires an exclusive recv_time bound and accepted ask rules")
+            if not hasattr(self.live, "read"):
+                raise RuntimeError("legacy snapshot requires raw LiveStore.read access")
+            raw = self.live.read(fallback_source, symbol, start=donor_start, end=donor_end).copy()
+            required = {"time", "recv_time", "backfill", "ask_rule", *ASK_QUOTE_COLUMNS}
+            if not required.issubset(raw.columns):
+                raise ValueError("raw fallback rows lack columns required for bounded legacy asks")
+            raw["time"] = pd.to_datetime(raw["time"], utc=True)
+            raw["recv_time"] = pd.to_datetime(raw["recv_time"], utc=True)
+            cutoff = _utc(cutoff)
+            eligible = (raw["time"] >= fallback_start) & (raw["recv_time"] < cutoff)
+            eligible &= raw["backfill"].fillna(False).astype(bool)
+            eligible &= raw["ask_rule"].isin(accepted)
+            eligible &= _finite_quotes(raw)
+            required_method = {"point", "digits", *ASK_METHOD_COLUMNS}
+            if not required_method.issubset(raw.columns):
+                raise ValueError("raw fallback rows lack complete ask method metadata")
+            method = raw.loc[:, ["point", "digits", *ASK_METHOD_COLUMNS]].apply(pd.to_numeric, errors="coerce")
+            method_values = method.to_numpy(dtype=float, na_value=np.nan)
+            method_finite = np.isfinite(method_values).all(axis=1)
+            points = method["point"].to_numpy(dtype=float, na_value=np.nan)
+            digits = method["digits"].to_numpy(dtype=float, na_value=np.nan)
+            spread_pts = method["ask_spread_pts"].to_numpy(dtype=float, na_value=np.nan)
+            reference_n = method["ask_reference_n"].to_numpy(dtype=float, na_value=np.nan)
+            reference_sessions = method["ask_reference_sessions"].to_numpy(dtype=float, na_value=np.nan)
+            method_finite &= (points > 0) & (spread_pts >= 0) & (digits >= 0) & (digits <= 12)
+            method_finite &= np.isclose(digits, np.round(digits))
+            method_finite &= (reference_n >= 0) & np.isclose(reference_n, np.round(reference_n))
+            method_finite &= (reference_sessions >= 0) & np.isclose(reference_sessions, np.round(reference_sessions))
+            method_finite &= reference_sessions <= reference_n
+            rules = raw["ask_rule"].astype(str).to_numpy()
+            method_finite &= (((rules == "fill_spread_now") & (reference_n == 0) & (reference_sessions == 0))
+                              | ((rules == "fill_recent_median") & (reference_n > 0)
+                                 & (reference_sessions > 0)))
+            safe_digits = np.where(np.isfinite(digits) & (digits >= 0) & (digits <= 12), digits, 0).astype(int)
+            expected_asks = np.column_stack([
+                np.asarray([round(float(bid) + float(spread) * float(point), int(digit))
+                            for bid, spread, point, digit in zip(
+                                pd.to_numeric(raw[f"bid_{field}"], errors="coerce").to_numpy(dtype=float),
+                                spread_pts, points, safe_digits)], dtype=float)
+                for field in ("open", "high", "low", "close")
+            ])
+            actual_asks = raw.loc[:, ASK_QUOTE_COLUMNS].to_numpy(dtype=float, na_value=np.nan)
+            quote_step = np.power(10.0, -digits)
+            tolerance = np.maximum((quote_step * 1e-6)[:, None],
+                                   np.finfo(float).eps * np.maximum(np.abs(expected_asks), 1.0) * 4)
+            method_finite &= np.isclose(actual_asks, expected_asks, rtol=0,
+                                        atol=tolerance).all(axis=1)
+            eligible &= method_finite
+            legacy_rows = raw.loc[eligible].copy()
+            if not legacy_rows.empty:
+                # Only repair missing canonical asks, and carry the matching
+                # original method metadata with the original ask OHLC.
+                original = legacy_rows.set_index("time")
+                donor = donor.set_index("time")
+                ix = donor.index.intersection(original.index)
+                canonical_asks = donor.loc[ix, ASK_QUOTE_COLUMNS].to_numpy(dtype=float, na_value=np.nan)
+                needs_legacy = ~np.isfinite(canonical_asks).all(axis=1)
+                ix = ix[needs_legacy]
+                for column in (*ASK_QUOTE_COLUMNS, *ASK_METHOD_COLUMNS, "ask_rule"):
+                    donor.loc[ix, column] = original.loc[ix, column]
+                donor.loc[ix, "ask_provenance"] = str(legacy.get("provenance", "legacy_snapshot_original_ask"))
+                donor = donor.reset_index()
+
+        # Keep missing-ask source rows as blocking evidence. Pipeline filters them
+        # before execution and passes their timestamps as non-skippable gaps.
+        primary["_quote_valid"] = _finite_quotes(primary)
+        donor["_quote_valid"] = _finite_quotes(donor)
+        primary["_source_priority"] = 1
+        donor["_source_priority"] = 0
+        combined = pd.concat([donor, primary], ignore_index=True, sort=False)
+        if combined.empty:
+            return combined.drop(columns=["_source_priority", "_quote_valid"], errors="ignore")
+        combined = (combined.sort_values(["time", "_quote_valid", "_source_priority", "recv_time"], kind="stable")
+                    .drop_duplicates("time", keep="last")
+                    .drop(columns=["_source_priority", "_quote_valid"])
+                    .sort_values("time", kind="stable").reset_index(drop=True))
+        if start is not None:
+            combined = combined.loc[combined["time"] >= _utc(start)]
+        if end is not None:
+            combined = combined.loc[combined["time"] < _utc(end)]
+        return combined.reset_index(drop=True)

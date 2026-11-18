@@ -127,6 +127,20 @@ def test_unconfirmed_gap_still_blocks(tmp_path, variant):
     assert skips_of(journal) == []
 
 
+def test_cutover_route_uses_only_the_selected_source_proof_on_each_side(tmp_path):
+    broker = BrokerEmpty(tmp_path / "unused.json")
+    cutover = pd.Timestamp("2026-11-17T06:45:00Z")
+    c = int(cutover.timestamp())
+    p0, p1, p2 = c - 120, c, c + 120
+    broker.ranges = lambda source, symbol: {
+        SOURCE: [(p0, p2)],
+        "fxcm-usdreal03": [(p0 + 30, p2)],
+    }[source]
+
+    assert broker.ranges_for_route(SOURCE, "fxcm-usdreal03", "EURUSD", cutover) == [
+        (p0, c), (c, p2)]
+
+
 def test_partially_confirmed_run_advances_only_through_confirmed_part(tmp_path):
     # Confirmed through Sunday 22:03 (exclusive): 21:55–21:59 and 22:00–22:01 pass, 22:03 blocks.
     partial = [REAL_RANGE[0], int(pd.Timestamp("2026-11-15T22:03:00Z").timestamp())]

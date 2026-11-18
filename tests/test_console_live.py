@@ -104,6 +104,25 @@ def test_live_bars_unknown_source_404(site):
     assert get(site["srv"], "/api/live/bars?source=nobody&symbol=EURUSD")[0] == 404
 
 
+def test_live_bars_http_remains_valid_when_backfill_ask_is_missing(site, monkeypatch):
+    now = int(pd.Timestamp("2026-11-13 12:00", tz="UTC").timestamp())
+    monkeypatch.setattr("fx.web.console._now", lambda: pd.Timestamp(now, unit="s", tz="UTC").to_pydatetime())
+    rec = Receiver(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False), SYMS,
+                   site["live"], site["state"], now=lambda: now)
+    packet = _pkt(now, [{"t": now - 600 + OFF, "o": 1.1, "h": 1.1002, "l": 1.0999,
+                        "c": 1.1001, "v": 3, "bf": 1}])
+    st, result = rec.handle("/bridge/v1/bars", json.dumps(packet).encode())
+    assert st == 200, result
+    stored = rec.store.read("broker-demo01", "EURUSD").iloc[0]
+    assert stored["ask_rule"] == "missing_prior_session_spread"
+    assert pd.isna(stored["ask_close"]) and stored["bid_close"] == 1.1001
+
+    st, body = get(site["srv"], "/api/live/bars?source=broker-demo01&symbol=EURUSD&minutes=120")
+    assert st == 200 and body["price"] == "bid"
+    assert body["bars"] == [{"time": now - 600, "open": 1.1, "high": 1.1002,
+                              "low": 1.0999, "close": 1.1001, "spread": None, "backfill": True}]
+
+
 def test_backtest_bars_api_never_reads_live_dir(site):
     """回測的 K 線接口只讀 data/m1 與 data/derived：實時數據有、歷史沒有的時段，它一根也不給。"""
     now = int(time.time()) // 60 * 60

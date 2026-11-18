@@ -28,7 +28,8 @@ import pandas as pd
 KEEP_DAYS = 3
 PRICE_COLS = [f"{s}_{f}" for s in ("bid", "ask") for f in ("open", "high", "low", "close")]
 LIVE_COLS = ["time", *PRICE_COLS, "ticks", "spread_close", "spread_max", "spread_avg", "spread_n",
-             "backfill", "ask_rule", "ask_spread_pts", "point", "digits", "recv_time", "offset_s",
+             "backfill", "ask_rule", "ask_spread_pts", "ask_reference_n", "ask_reference_sessions",
+             "point", "digits", "recv_time", "offset_s",
              "offset_from", "time_server"]
 UNCERTAIN_COLS = ["time_server", "bid_open", "bid_high", "bid_low", "bid_close", "ticks", "point", "digits",
                   "recv_time", "offset_now_s", "reason"]
@@ -89,7 +90,7 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
     out["recv_time"] = pd.to_datetime(out["recv_time"], utc=True).dt.as_unit("ns")
     for c in [*PRICE_COLS, "spread_close", "spread_max", "spread_avg", "ask_spread_pts", "point"]:
         out[c] = out[c].astype("float64")
-    for c in ("ticks", "spread_n", "digits", "offset_s", "time_server"):
+    for c in ("ticks", "spread_n", "ask_reference_n", "ask_reference_sessions", "digits", "offset_s", "time_server"):
         out[c] = out[c].fillna(0).astype("int64")
     out["backfill"] = out["backfill"].astype(bool)
     out["ask_rule"] = out["ask_rule"].astype(str)
@@ -193,6 +194,39 @@ class LiveStore:
         if not parts:
             return empty_frame()
         return dedup(normalize(pd.concat(parts, ignore_index=True)))
+
+    def read_canonical(self, source: str, symbol: str, session: dict, *, start=None, end=None,
+                       max_lookback_days=42, max_sessions=5, window_minutes=5,
+                       min_samples=10, min_sessions=2) -> pd.DataFrame:
+        """Read a derived view with backfill asks rebuilt under current rules.
+
+        The underlying day/year parquet files remain unchanged. When ``start`` is
+        given, preceding data is loaded only as estimator context and excluded
+        from the returned [start, end) range.
+        """
+        from .spread import reconstruct_backfill_asks
+        query_start = _utc(start)
+        context_start = (query_start - pd.Timedelta(days=max_lookback_days)) if query_start is not None else None
+        raw = self.read(source, symbol, start=context_start, end=end)
+        if raw.empty:
+            return raw
+        # Older backfill rows are only estimator targets if they fall in the
+        # requested result. Keep context to observed live rows so frequent
+        # shadow reads never recalculate thousands of historical backfills.
+        targets = raw if query_start is None else raw.loc[raw["time"] >= query_start]
+        context = raw.loc[~raw["backfill"]]
+        work = pd.concat([context, targets.loc[targets["backfill"]]], ignore_index=True)
+        rebuilt = reconstruct_backfill_asks(
+            work, session, max_lookback_days=max_lookback_days, max_sessions=max_sessions,
+            window_minutes=window_minutes, min_samples=min_samples, min_sessions=min_sessions)
+        # Live target rows were already selected from raw and must remain byte
+        # for byte equivalent in value; backfill targets come from the view.
+        live_targets = targets.loc[~targets["backfill"]]
+        rebuilt = pd.concat([live_targets, rebuilt.loc[rebuilt["backfill"]]], ignore_index=True)
+        if end is not None:
+            rebuilt = rebuilt.loc[rebuilt["time"] < _utc(end)]
+        rebuilt = rebuilt.sort_values("time", kind="stable")
+        return rebuilt.reset_index(drop=True)
 
     # ── 寫 ───────────────────────────────────────────
     def write(self, source: str, symbol: str, rows: pd.DataFrame) -> dict:
