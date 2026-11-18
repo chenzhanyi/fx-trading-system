@@ -86,6 +86,7 @@ A:
     removal_count: "ceil(n_trades * 0.05)"
     best_year_order: total_profit_usd_desc_then_year_asc
     best_trade_order: trade_profit_usd_desc_then_stable_trade_id_asc
+    end_of_data_at_exclusive_end: true # exit=end_exclusive with exit_reason=end_of_data belongs to the last included M1 date
     remove_at_least_one_trade: true
     trimmed_expectancy_positive: true
   A4:
