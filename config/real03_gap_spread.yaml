@@ -1,0 +1,13 @@
+# Fixed before inspecting the hour-of-week distribution. Only for the 2026-11 outage.
+schema_version: 1
+source: fxcm-usdreal03
+symbols: [XAUUSD, EURUSD]
+gap_start_utc: '2026-11-17T06:45:00Z'
+gap_end_exclusive_utc: '2026-11-18T05:14:00Z'
+observations_start_utc: '2026-11-18T05:14:00Z'
+bucket_timezone: UTC
+bucket: weekday_hour
+minimum_unique_live_minutes: 30
+statistic: median_spread_avg_points
+sample_selection: first_qualifying_minutes_in_time_order
+release: all_required_buckets_for_both_symbols
