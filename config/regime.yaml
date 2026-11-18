@@ -113,6 +113,14 @@ report:
     start: "2015-01-01T00:00:00Z"
     end_exclusive: "2024-01-01T00:00:00Z"
     require_active_ruleset: two_round_v2
+    require_classification: A
+    require_first_round_passed: true
+    require_matching_version_and_freeze_hashes: true
+  report_period_policy:
+    default_for_legacy_and_v2_B: initial_window
+    nine_year_only_for_matching_active_v2_A_record: after_screen_v2_activation
+    allowed_exit: "exit_time < end_exclusive; end_of_data at end_exclusive is attributed to previous in-range bar"
+    reject_other_exit_at_or_after_end: true
   holdout_access: forbidden
   metrics: [trade_count, win_rate, weighted_expectancy_pips, max_drawdown_pips]
   keep_unlabeled_trade_bucket: true
