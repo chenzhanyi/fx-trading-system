@@ -1,8 +1,8 @@
-# WP5 precommitted market-regime labels. Inactive until reviewed commit,
-# implementation, and a separate activation decision.
+# WP5 price-only parameters precommitted at 5d4e8a6; implementation reviewed at 0de8a6d.
+# Activated for reproducibility acceptance on 2026-11-18 16:49 UTC.
 schema_version: 1
 ruleset_id: regime_labels_v1
-enabled: false
+enabled: true
 activation_requires_reviewed_commit: true
 
 scope:
@@ -103,7 +103,7 @@ output:
   record_source_and_quality_reason: true
 
 report:
-  enabled: false
+  enabled: true
   join: entry_time_to_exact_latest_completed_bar_with_close_time_lte_entry_time
   null_quadrant: keep_in_unlabeled_bucket_even_if_an_older_bar_was_labeled
   initial_window:
