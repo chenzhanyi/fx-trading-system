@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import os
@@ -323,6 +324,24 @@ class ScreenJobManager:
                     job.setdefault("timings", {})
                     job.setdefault("timings_by_gate", [])
                     job.setdefault("admission_requeues", 0)
+                    if "rules_submission" not in job:
+                        # Work already queued before snapshot support is permanently legacy.
+                        from ..screen.core import legacy_submission_snapshot
+                        job["rules_submission"] = legacy_submission_snapshot()
+                        job["snapshot_migrated_from_legacy"] = True
+                        migrated = True
+                    else:
+                        from ..screen.core import ScreenRefused, validate_submission_snapshot
+                        try:
+                            validate_submission_snapshot(job["rules_submission"])
+                        except ScreenRefused:
+                            if job["state"] in ACTIVE:
+                                self._finish(job, "error", "排隊規則快照無效，沒有執行篩選", "發生錯誤")
+                                migrated = True
+                            else:
+                                # Finished jobs remain viewable; they are never re-executed.
+                                job.pop("rules_submission", None)
+                    job.setdefault("request_id", job["id"])
                     if job["state"] == "error" and _needs_diagnostic_migration(job.get("message", "")):
                         try:
                             if not job.get("diagnostic"):
@@ -584,7 +603,7 @@ class ScreenJobManager:
         ]}
 
     def _submit(self, items, worker):
-        from ..screen.core import validation_log_path
+        from ..screen.core import submission_snapshot, validation_log_path
 
         if not isinstance(worker, str):
             raise ApiError(400, "請選擇自動、本機或一台已登記的工作站")
@@ -596,6 +615,10 @@ class ScreenJobManager:
                 raise ApiError(400, "此工作站僅供影子行情運行，不接收研究回測或調優")
         accepted, rejected = [], []
         validation_log = validation_log_path()
+        try:
+            rules_submission = submission_snapshot()
+        except (OSError, ValueError) as exc:
+            raise ApiError(503, f"無法固定本次篩選規則：{exc}") from None
         with self._condition:
             if self._stopping:
                 raise ApiError(503, "平台正在停止，暫時不能提交篩選")
@@ -633,7 +656,9 @@ class ScreenJobManager:
                        "progress_detail": None, "worker_requested": worker, "worker": None, "worker_label": None,
                        "created": now, "updated": now, "started": None, "finished": None,
                        "timings": {}, "timings_by_gate": [], "admission_requeues": 0,
+                       "request_id": None, "rules_submission": copy.deepcopy(rules_submission),
                        **{k: fz[k] for k in FINGERPRINT}}
+                job["request_id"] = job["id"]
                 accepted.append(job)
                 accepted_codes.add(code)
             if accepted:
@@ -926,9 +951,13 @@ class ScreenJobManager:
 
     def _execute(self, job):
         """Run one job; return a reason when it should go back to the queue, else None."""
-        from ..screen.core import validation_log_path, validation_pending_path
+        from ..screen.core import legacy_submission_snapshot, validation_log_path, validation_pending_path
 
         code, jid = job["code"], job["id"]
+        job.setdefault("request_id", jid)
+        if not isinstance(job.get("rules_submission"), dict):
+            # Compatibility for in-process callers and jobs created by an older controller.
+            job["rules_submission"] = legacy_submission_snapshot()
         output = None
         try:
             validation_log = validation_log_path()
@@ -946,7 +975,12 @@ class ScreenJobManager:
                        "FX_SCREEN_EXPECTED_SHEET_SHA256": job["sheet_sha256"],
                        "FX_SCREEN_EXPECTED_CODE_SHA256": job["code_sha256"],
                        "FX_SCREEN_WORKER": job["worker"], "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-                rc, output = self.runner([self.python, "-m", "fx", "screen", code], env, str(self.cwd),
+                snapshot_path, snapshot_file_sha256 = self._write_submission_snapshot(job)
+                argv = [self.python, "-m", "fx", "screen",
+                        "--_submission-snapshot-file", str(snapshot_path),
+                        "--_submission-snapshot-file-sha256", snapshot_file_sha256,
+                        "--_submission-request-id", str(job["request_id"]), code]
+                rc, output = self.runner(argv, env, str(self.cwd),
                                          on_start=lambda proc: self._start_proc(jid, proc),
                                          on_progress=lambda value: self._progress(jid, value))
                 if rc != 0:
@@ -991,6 +1025,32 @@ class ScreenJobManager:
                 self._finish(job, *result[:3])
                 self._save()
         return None
+
+    def _write_submission_snapshot(self, job):
+        """Publish the immutable job snapshot as a hash-checked subprocess input file."""
+        cache = self.cwd / ".cache"
+        if cache.is_symlink():
+            raise OSError("篩選快照目錄不可信")
+        directory = cache / "screen-job-snapshots"
+        directory.mkdir(parents=True, exist_ok=True)
+        if (directory.is_symlink() or directory.resolve() != self.cwd.resolve() / ".cache" / "screen-job-snapshots"):
+            raise OSError("篩選快照目錄不可信")
+        path = directory / f"{job['id']}.json"
+        if path.is_symlink():
+            raise OSError("篩選快照不能是符號鏈結")
+        body = json.dumps(job["rules_submission"], ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False).encode("utf-8")
+        digest = hashlib.sha256(body).hexdigest()
+        fd, temp = tempfile.mkstemp(prefix=f".{job['id']}.", dir=directory)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, path)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+        return path, digest
 
     def _error_result(self, job, detail, readable=None):
         try:

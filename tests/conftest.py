@@ -1,8 +1,37 @@
 from pathlib import Path
+import copy
 
 import numpy as np
 import pandas as pd
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _screen_v2_paths_and_routing_are_isolated(monkeypatch, tmp_path):
+    """Keep default tests on legacy routing and send all default v2 state to tmp_path."""
+    import yaml
+    from fx.data import config as data_config
+    from fx.screen import v2_rules
+
+    source = yaml.safe_load((data_config.CONFIG_DIR / "screen_v2.yaml").read_text(encoding="utf-8"))
+    isolated_rules = copy.deepcopy(source)
+    isolated_rules["enabled"] = False
+    rules_path = tmp_path / "screen_v2.yaml"
+    rules_path.write_text(yaml.safe_dump(isolated_rules, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", rules_path)
+
+    real_settings = data_config.settings
+    screen_state = tmp_path / "screen_v2"
+
+    def isolated_settings():
+        settings = real_settings()
+        v2 = settings.setdefault("screen_v2", {})
+        v2["family_ledger"] = str(screen_state / "family-lineage.sqlite3")
+        v2["cohort_dir"] = str(screen_state / "cohorts")
+        v2["second_round_audit"] = str(screen_state / "second-round-audit.jsonl")
+        return settings
+
+    monkeypatch.setattr(data_config, "settings", isolated_settings)
 
 # 合成數據測試專用的分段：合成 M1 的日期落在 2024 年，與真實保留段重疊；這些測試驗的是成交與閘口，
 # 不是保留段，所以顯式把保留段挪到遠未來。保留段守衛本身另有測試（test_holdout_guard.py）。

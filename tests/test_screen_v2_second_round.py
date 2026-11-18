@@ -1,0 +1,380 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from fx.backtest.segments import HoldoutError, HoldoutPass, check_run
+from fx.data import config as data_config
+from fx.screen import v2_lineage, v2_rules
+from fx.screen.v2_lineage import LineageError, LineageLedger
+from fx.screen.v2_second_round import (_execute_family, _production_holdout_provider,
+                                       _reconcile_snapshot, minimum_holdout_trades)
+from fx.screen.v2_rules import canonical_hash, snapshot_for_submission
+
+H1, H2 = "1" * 64, "2" * 64
+SOURCE = {"references": [{"uri": "original-idea:alpha", "sha256": H1}]}
+EVIDENCE = {"tunable_parameters": True,
+            "references": [{"uri": "rule-sheet:alpha", "sha256": H2}]}
+FINGERPRINTS = {"sheet_sha256": H1, "code_sha256": H2}
+
+
+def _rules(enabled=True):
+    cfg = v2_rules.load_rules().config
+    cfg["enabled"] = enabled
+    return v2_rules.RulesSnapshot("two_round_v2" if enabled else v2_rules.LEGACY_RULESET_ID,
+                                  enabled, canonical_hash(cfg), v2_rules.canonical_json(cfg),
+                                  "v2" if enabled else "legacy")
+
+
+def _registered(path, *, code="alpha_i01", family="alpha", symbol="EURUSD", version_id="alpha_i01:v1"):
+    db = LineageLedger(path)
+    db.register_family(symbol, family, "B", SOURCE, version_evidence=EVIDENCE,
+                       strategy_code=code, version_id=version_id, freeze_fingerprints=FINGERPRINTS)
+    db.reserve_first_round(symbol, family, version_id, "screen-request", FINGERPRINTS,
+                           snapshot_for_submission())
+    return db
+
+
+def test_holdout_guard_legacy_metadata_does_not_activate_until_v2_entry(tmp_path, monkeypatch):
+    ledger_path = tmp_path / "lineage.sqlite3"
+    db = LineageLedger(ledger_path)
+    db.register_family("EURUSD", "alpha", "B", SOURCE, version_evidence=EVIDENCE,
+                       strategy_code="alpha", version_id="alpha:v1", freeze_fingerprints=FINGERPRINTS)
+    settings = {"screen_v2": {"family_ledger": str(ledger_path)}, "holdout_log": str(tmp_path / "legacy.log")}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr(data_config, "path", lambda key: tmp_path / "legacy.log")
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata",
+                        lambda _: {"family_id": "alpha", "freeze_version": 1})
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: _rules(False))
+    segs = {"holdout": ["2024-01-01", None]}
+    assert check_run(segs, "2024-01-01", "2024-01-02", HoldoutPass("alpha"),
+                     symbol="EURUSD", timeframe="M1") is True
+    assert (tmp_path / "legacy.log").is_file()
+
+
+def test_active_v2_blocks_unregistered_new_strategy_without_legacy_screen_record(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    strategy = root / "strategies" / "fresh"
+    strategy.mkdir(parents=True)
+    monkeypatch.setattr(data_config, "ROOT", root)
+    monkeypatch.setattr(data_config, "settings", lambda: {"screen_v2": {
+        "family_ledger": str(tmp_path / "not-created.sqlite3")}, "holdout_log": str(tmp_path / "h.log")})
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: _rules(True))
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata", lambda _: None)
+    with pytest.raises(HoldoutError, match="metadata"):
+        check_run({"holdout": ["2024-01-01", None]}, "2024-01-01", "2024-01-02",
+                  HoldoutPass("fresh"), symbol="EURUSD", timeframe="M1")
+
+
+def test_active_v2_preserves_exact_existing_legacy_five_gate_version(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    strategy_dir = root / "strategies" / "old_legacy"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "規則單.md").write_text("legacy sheet\n", encoding="utf-8")
+    (strategy_dir / "strategy.py").write_text("legacy strategy\n", encoding="utf-8")
+    from fx.stratgen.freeze import current_hashes
+    sheet_hash, code_hash = current_hashes(strategy_dir)
+    (strategy_dir / "篩選記錄.json").write_text(json.dumps({
+        "code": "old_legacy", "symbol": "EURUSD", "version": 1,
+        "sheet_sha256": sheet_hash, "code_sha256": code_hash, "passed": False,
+        "gates": {str(i): {"status": "fail" if i == 1 else "not_reached"} for i in range(1, 6)}}),
+        encoding="utf-8")
+    monkeypatch.setattr(data_config, "ROOT", root)
+    monkeypatch.setattr(data_config, "settings", lambda: {"screen_v2": {
+        "family_ledger": str(tmp_path / "not-created.sqlite3")}, "holdout_log": str(tmp_path / "h.log")})
+    monkeypatch.setattr(data_config, "path", lambda _: tmp_path / "h.log")
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: _rules(True))
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata", lambda _: None)
+    assert check_run({"holdout": ["2024-01-01", None]}, "2024-01-01", "2024-01-02",
+                     HoldoutPass("old_legacy"), symbol="EURUSD", timeframe="M1") is True
+    assert (tmp_path / "h.log").is_file()
+
+
+def test_active_family_requires_matching_durable_single_use_receipt(tmp_path, monkeypatch):
+    ledger_path = tmp_path / "family.sqlite3"
+    db = _registered(ledger_path, code="alpha", version_id="alpha:v1")
+    enabled = _rules(True)
+    reservation = db.reserve_holdout("EURUSD", "alpha", "alpha:v1", "holdout-job",
+                                     "2024-01-01T00:00:00Z", "2026-11-19T00:00:00Z", enabled.as_dict())
+    settings = {"screen_v2": {"family_ledger": str(ledger_path)}, "holdout_log": str(tmp_path / "holdout.log")}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr(data_config, "path", lambda key: tmp_path / "holdout.log")
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: enabled)
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata",
+                        lambda _: {"family_id": "alpha", "freeze_version": 1})
+    segs = {"holdout": [reservation.start, reservation.end_exclusive]}
+    with pytest.raises(HoldoutError, match="receipt"):
+        check_run(segs, reservation.start, reservation.end_exclusive, HoldoutPass("alpha"),
+                  symbol="EURUSD", timeframe="M1")
+    receipt = HoldoutPass("alpha", family_id="alpha", version_id="alpha:v1",
+                          reservation_id=reservation.reservation_id, ledger_path=ledger_path)
+    assert check_run(segs, reservation.start, reservation.end_exclusive, receipt,
+                     symbol="EURUSD", timeframe="M1") is True
+    with pytest.raises(HoldoutError, match="receipt"):
+        check_run(segs, reservation.start, reservation.end_exclusive, receipt,
+                  symbol="EURUSD", timeframe="M1")
+    assert LineageLedger(ledger_path).holdout_reservation(reservation.reservation_id)["status"] == "consumed"
+
+
+def test_receipt_without_freeze_metadata_is_rejected(tmp_path, monkeypatch):
+    ledger_path = tmp_path / "family.sqlite3"
+    db = _registered(ledger_path, code="alpha", version_id="alpha:v1")
+    enabled = _rules(True)
+    reservation = db.reserve_holdout("EURUSD", "alpha", "alpha:v1", "holdout-job",
+                                     "2024-01-01T00:00:00Z", "2026-11-19T00:00:00Z", enabled.as_dict())
+    monkeypatch.setattr(data_config, "settings", lambda: {"screen_v2": {"family_ledger": str(ledger_path)}})
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata", lambda _: None)
+    receipt = HoldoutPass("alpha", family_id="alpha", version_id="alpha:v1",
+                          reservation_id=reservation.reservation_id, ledger_path=ledger_path)
+    with pytest.raises(HoldoutError, match="metadata"):
+        check_run({"holdout": [reservation.start, reservation.end_exclusive]},
+                  reservation.start, reservation.end_exclusive, receipt,
+                  symbol="EURUSD", timeframe="M1")
+
+
+def test_inactive_ledger_identity_without_freeze_metadata_blocks_ordinary_holdout(tmp_path, monkeypatch):
+    ledger_path = tmp_path / "family.sqlite3"
+    _registered(ledger_path, code="alpha", version_id="alpha:v1")
+    log_path = tmp_path / "holdout.log"
+    monkeypatch.setattr(data_config, "settings", lambda: {
+        "screen_v2": {"family_ledger": str(ledger_path)}, "holdout_log": str(log_path)})
+    monkeypatch.setattr(data_config, "path", lambda key: log_path)
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: _rules(False))
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata", lambda _: None)
+    with pytest.raises(HoldoutError, match="metadata"):
+        check_run({"holdout": ["2024-01-01", None]}, "2024-01-01", "2024-01-02",
+                  HoldoutPass("alpha"), symbol="EURUSD", timeframe="M1")
+    assert not log_path.exists()
+
+
+def test_partial_receipt_with_inactive_v2_metadata_is_rejected(tmp_path, monkeypatch):
+    ledger_path = tmp_path / "family.sqlite3"
+    settings = {"screen_v2": {"family_ledger": str(ledger_path)}}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr("fx.backtest.segments._v2_strategy_metadata",
+                        lambda _: {"family_id": "alpha", "freeze_version": 1})
+    monkeypatch.setattr(v2_rules, "snapshot_for_submission", lambda: _rules(False))
+    receipt = HoldoutPass("alpha", family_id="alpha")
+    with pytest.raises(HoldoutError, match="receipt"):
+        check_run({"holdout": ["2024-01-01", None]}, "2024-01-01", "2024-01-02", receipt,
+                  symbol="EURUSD", timeframe="M1")
+
+
+def test_execute_family_reserves_before_provider_and_fails_closed_on_provider_error(tmp_path):
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    settings = {}
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": {"shadow_closed_trades": 20}}
+    provider_calls = []
+
+    def qualify(*args, **kwargs):
+        return qualification
+
+    def provider(q, reservation, **kwargs):
+        provider_calls.append(reservation.reservation_id)
+        assert db.holdout_reservation(reservation.reservation_id)["status"] == "reserved"
+        db.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                           version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        return {"n_trades": 30, "expectancy_pips": 0.2, "cost_usd": {"total": 1.0}}
+
+    report = _execute_family("alpha", "EURUSD", settings=settings, rules=rules, ledger=db,
+                             ledger_path=ledger_path, audit_path=audit_path,
+                             qualification_provider=qualify, holdout_provider=provider,
+                             now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    assert report["event"] == "complete"
+    assert report["holdout"]["minimum_trades"] == minimum_holdout_trades(
+        rules.config, report["start"], report["end_exclusive"])
+    assert len(provider_calls) == 1
+    assert [json.loads(x)["event"] for x in audit_path.read_text().splitlines()] == ["reserved", "complete"]
+
+
+def test_execute_family_exception_leaves_irrevocable_reservation(tmp_path):
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": {}}
+    def qualify(*args, **kwargs):
+        return qualification
+    def fail(*args, **kwargs):
+        raise OSError("synthetic provider failure")
+    with pytest.raises(RuntimeError, match="封閉家族"):
+        _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=qualify, holdout_provider=fail,
+                        now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        row = conn.execute("SELECT reservation_id,status FROM holdout_reservations").fetchone()
+    assert row["status"] == "failed_closed"
+    with pytest.raises(LineageError, match="already reserved"):
+        db.reserve_holdout("EURUSD", "alpha", "alpha_i01:v1", "retry", "2024-01-01T00:00:00Z",
+                           "2026-11-19T00:00:00Z", rules.as_dict())
+
+
+def test_production_provider_reads_only_the_injected_fake_data_file(tmp_path, monkeypatch):
+    # Provider integration check with a fake disk-backed M1 file and the real durable receipt guard.
+    root = tmp_path / "project"
+    strategy_dir = root / "strategies" / "alpha_i01"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text(
+        "DEFAULTS = {}\nclass Strategy:\n    def __init__(self): pass\n    def on_bar(self, ctx): return []\n", encoding="utf-8")
+    sheet_hash, code_hash, deps_hash = "a" * 64, "b" * 64, "c" * 64
+    (strategy_dir / "凍結.json").write_text(json.dumps({"current": {"version": 1,
+        "sheet_sha256": sheet_hash, "code_sha256": code_hash, "deps": {"combined": deps_hash},
+        "screen_v2": {"family_id": "alpha", "classification": "B"}}}), encoding="utf-8")
+    data_dir = root / "data"
+    fake_market_file = data_dir / "m1" / "EURUSD" / "2024.parquet"
+    fake_market_file.parent.mkdir(parents=True)
+    pd.DataFrame({"time": pd.to_datetime(["2024-01-01T00:00:00Z"], utc=True)}).to_parquet(fake_market_file)
+    ledger_path = tmp_path / "family.sqlite3"
+    db = _registered(ledger_path, code="alpha_i01", version_id="alpha_i01:v1")
+    enabled = _rules(True)
+    reservation = db.reserve_holdout("EURUSD", "alpha", "alpha_i01:v1", "holdout-job",
+                                     "2024-01-01T00:00:00Z", "2024-01-01T00:01:00Z", enabled.as_dict())
+    monkeypatch.setattr(data_config, "ROOT", root)
+    monkeypatch.setattr(data_config, "data_dir", lambda: data_dir)
+    monkeypatch.setattr(data_config, "symbol", lambda symbol: {"pip_size": 0.0001, "contract_size": 100000})
+    monkeypatch.setattr("fx.screen.v2_second_round.freeze_status",
+                        lambda _: {"status": "frozen", "deps_changed": []})
+    monkeypatch.setattr("fx.screen.v2_second_round._assert_current_candidate", lambda *args: None)
+    monkeypatch.setattr("fx.screen.v2_second_round.read_freeze",
+                        lambda _: {"current": {"version": 1, "sheet_sha256": sheet_hash,
+                                                  "code_sha256": code_hash, "deps": {"combined": deps_hash},
+                                                  "screen_v2": {"family_id": "alpha"}}})
+    monkeypatch.setattr(data_config, "settings", lambda: {"screen_v2": {"family_ledger": str(ledger_path)},
+        "backtest": {"warmup_days": 0, "initial_balance": 1000}, "screen": {"lots": 1.0},
+        "segments": {"holdout": ["2024-01-01", None]}})
+
+    def fake_read_m1(directory, symbol, years):
+        assert fake_market_file.is_file()
+        assert 2024 in years
+        return pd.read_parquet(fake_market_file)
+    monkeypatch.setattr("fx.data.store.read_m1", fake_read_m1)
+
+    def fake_backtest(m1, strategy, **kwargs):
+        assert len(m1) == 1
+        assert kwargs["holdout"].reservation_id == reservation.reservation_id
+        check_run(kwargs["segments"], kwargs["start"], kwargs["end"], kwargs["holdout"],
+                  symbol="EURUSD", timeframe="M1")
+        return SimpleNamespace(trades=[])
+    monkeypatch.setattr("fx.backtest.run_backtest", fake_backtest)
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_record": {"timeframe": "M1"}, "sheet_sha256": sheet_hash,
+                     "code_sha256": code_hash, "deps_sha256": deps_hash}
+    qualification["first_round_record"]["round1"] = {
+        "expectancy_lots": 1.0, "symbol_spec": {"pip_size": 0.0001, "contract_size": 100000,
+            "lot_step": 0.01, "min_lot": 0.01, "quote_currency": "USD", "digits": 5,
+            "pip_value_usd": 10.0}}
+    result = _production_holdout_provider(qualification, reservation, settings={
+        "backtest": {"warmup_days": 0, "initial_balance": 1000}, "screen": {"lots": 1.0},
+        "segments": {"holdout": ["2024-01-01", None]}}, ledger_path=ledger_path)
+    assert result["n_trades"] == 0
+    assert db.holdout_reservation(reservation.reservation_id)["status"] == "consumed"
+
+
+def test_reconcile_uses_journal_json_normalization_for_timestamp_ledgers(tmp_path, monkeypatch):
+    from fx.shadow.execution import BAR_COLUMNS
+    from fx.shadow.journal import Journal
+
+    at = pd.Timestamp("2026-01-01T00:01:00Z")
+    row = {name: 1.0 for name in BAR_COLUMNS}
+    row.update(time=at - pd.Timedelta(minutes=1), recv_time=at,
+               source="synthetic", backfill=False, ask_rule="synthetic")
+    for name in ("ask_reference_sessions", "ask_provenance", "ask_reference_bucket",
+                 "ask_observation_start_utc", "ask_observation_end_utc", "ask_profile_sha256"):
+        row[name] = "synthetic"
+    market = pd.DataFrame([row], columns=BAR_COLUMNS)
+    journal = Journal(tmp_path / "journal")
+    journal.create({"symbol": "EURUSD"}, b"synthetic strategy")
+    trade = {"entry_time": at, "exit_time": at + pd.Timedelta(minutes=1)}
+    state = {"as_of": at.isoformat(), "execution": {"last_bar": at}}
+    journal.commit(market, state, {"trades": [trade], "orders": [], "rejects": []},
+                   {"trades": 0, "orders": 0, "rejects": 0})
+    saved = journal.read_snapshot(limit=-1, replay=True)
+
+    class Execution:
+        def advance(self, _):
+            pass
+        def ledgers(self):
+            return {"trades": [trade], "orders": [], "rejects": []}
+        def snapshot(self):
+            return {"last_bar": at}
+
+    monkeypatch.setattr("fx.shadow.runner._new_execution", lambda *_: Execution())
+    monkeypatch.setattr("fx.shadow.runner._audit_skips", lambda *args: (0, 0))
+    result = _reconcile_snapshot(journal, saved, ())
+    assert result["passed"] is True
+    assert result["checks"] == {"trades": True, "orders": True, "rejects": True,
+                                 "state": True, "skips": True}
+
+
+def test_production_provider_runs_real_engine_on_synthetic_disk_data(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    strategy_dir = root / "strategies" / "alpha_i01"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text(
+        "from fx.backtest.strategy import Open, Close\n"
+        "DEFAULTS = {}\n"
+        "class Strategy:\n"
+        "    def on_bar(self, ctx):\n"
+        "        if ctx.position is not None: return Close()\n"
+        "        if ctx.closed_trades: return None\n"
+        "        bars = ctx.bars('M1', 1)\n"
+        "        if len(bars): return Open('long', stop=float(bars.bid_close.iloc[-1]) - 0.003)\n"
+        "        return None\n", encoding="utf-8")
+    spec = {"digits": 5, "pip_size": 0.0001, "contract_size": 100000,
+            "pip_value_usd": 10.0, "quote_currency": "USD", "min_lot": 0.01, "lot_step": 0.01}
+    sheet_hash, code_hash, deps_hash = "a" * 64, "b" * 64, "c" * 64
+    (strategy_dir / "凍結.json").write_text(json.dumps({"current": {"version": 1,
+        "sheet_sha256": sheet_hash, "code_sha256": code_hash, "deps": {"combined": deps_hash},
+        "screen_v2": {"family_id": "alpha", "classification": "B"}}}), encoding="utf-8")
+    data_dir = root / "data"
+    market_file = data_dir / "m1" / "EURUSD" / "2024.parquet"
+    market_file.parent.mkdir(parents=True)
+    times = pd.date_range("2024-01-01T00:00:00Z", periods=10, freq="min")
+    rows = []
+    for i, time in enumerate(times):
+        base = 1.1000 + i * 0.0001
+        rows.append({"time": time, "bid_open": base, "bid_high": base + 0.00015,
+                     "bid_low": base - 0.00005, "bid_close": base + 0.0001,
+                     "ask_open": base + 0.00002, "ask_high": base + 0.00017,
+                     "ask_low": base - 0.00003, "ask_close": base + 0.00012,
+                     "volume": 1.0, "source": "synthetic"})
+    pd.DataFrame(rows).to_parquet(market_file, index=False)
+
+    ledger_path = tmp_path / "family.sqlite3"
+    db = _registered(ledger_path, code="alpha_i01", version_id="alpha_i01:v1")
+    enabled = _rules(True)
+    reservation = db.reserve_holdout("EURUSD", "alpha", "alpha_i01:v1", "real-engine-holdout",
+                                     "2024-01-01T00:00:00Z", "2024-01-01T00:10:00Z", enabled.as_dict())
+    monkeypatch.setattr(data_config, "ROOT", root)
+    monkeypatch.setattr(data_config, "data_dir", lambda: data_dir)
+    monkeypatch.setattr("fx.screen.v2_second_round.freeze_status",
+                        lambda _: {"status": "frozen", "deps_changed": []})
+    monkeypatch.setattr("fx.screen.v2_second_round.read_freeze",
+                        lambda _: {"current": {"version": 1, "sheet_sha256": sheet_hash,
+                            "code_sha256": code_hash, "deps": {"combined": deps_hash},
+                            "screen_v2": {"family_id": "alpha"}}})
+    monkeypatch.setattr("fx.screen.v2_second_round._assert_current_candidate", lambda *args: None)
+    monkeypatch.setattr(data_config, "settings", lambda: {"screen_v2": {"family_ledger": str(ledger_path)},
+        "backtest": {"warmup_days": 0, "initial_balance": 1000},
+        "segments": {"holdout": ["2024-01-01T00:00:00Z", None]}})
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "strategy_code": "alpha_i01",
+        "strategy_version": 1, "first_round_record": {"timeframe": "M1", "round1": {
+            "expectancy_lots": 1.0, "symbol_spec": spec}}, "sheet_sha256": sheet_hash,
+        "code_sha256": code_hash, "deps_sha256": deps_hash, "rules_hash": enabled.config_sha256}
+    result = _production_holdout_provider(qualification, reservation,
+        settings={"backtest": {"warmup_days": 0, "initial_balance": 1000},
+                  "segments": {"holdout": ["2024-01-01T00:00:00Z", None]}}, ledger_path=ledger_path)
+    assert result["n_trades"] >= 1
+    assert result["expectancy_pips"] is not None
+    assert db.holdout_reservation(reservation.reservation_id)["status"] == "consumed"

@@ -61,6 +61,12 @@ screen:
   cache_dir: .cache/screen   # 回測結果緩存（不入庫）；同一策略指紋、參數、區間、成本不重算
 validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追加）
 
+# 兩輪制持久帳本。screen_v2.yaml 保持 enabled:false 時不建立或使用這些文件。
+screen_v2:
+  family_ledger: data/screen_v2/family-lineage.sqlite3
+  second_round_audit: data/screen_v2/second-round-audit.jsonl
+  cohort_dir: data/screen_v2/cohorts
+
 # 策略生成編排（分析平台「策略生成」頁；後端調用本機 Claude Code 無頭模式 `claude -p`）。見 src/fx/genflow/。
 gen:
   provider: claude            # 首次啟動的預設；控制台「策略生成」頁可切換，並保存本機選擇

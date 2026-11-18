@@ -9,16 +9,25 @@
     { id: "4", name: "參數微調", tip: "可調的參數各往上、往下挪一步，大多數仍賺錢，且沒有一挪就大虧" },
     { id: "5", name: "驗證段", tip: "前四道都過才看驗證段——一段沒用來調參、也不許反覆看的數據" },
   ];
-  const ST = { pass: ["通過", "ok"], fail: ["不通過", "neg"], unchecked: ["未查", "muted"], not_run: ["未跑", "muted"] };
+  const ST = { pass: ["通過", "ok"], fail: ["不通過", "neg"], unchecked: ["未查", "muted"], not_run: ["未跑", "muted"],
+    pending_cohort: ["待批次裁定", "warn"], redundant: ["冗餘", "muted"],
+    candidate: ["候選", "ok"], statistical_fail: ["統計未通過", "neg"],
+    not_reached: ["未到此項", "muted"], not_applicable: ["不適用", "muted"] };
   const stText = (s) => (ST[s] || [s])[0];
   const stCell = (s) => h("span." + ((ST[s] || [])[1] || "muted"), null, stText(s));
   const pips = (x) => (x === null || x === undefined ? "—" : FX.pips(x, true) + " 點");
+  const v2GateName = (id) => ({ A1: "雙重 bootstrap 下界", A2: "成本壓力", A3: "年份與盈利集中度",
+    A4: "相關性去重", correlation: "相關性去重", "1": "調參段樣本與下界", "2": "基準期望",
+    "3": "成本壓力", "4": "參數鄰域", "5": "驗證段" })[id] || "篩選條件";
 
   function freezeBadge(fz) {
     const cls = fz.status === "frozen" ? "span.badge.frozen" : fz.status === "mismatch" ? "span.badge.fault" : "span.badge.idle";
     return h(cls, null, fz.label);
   }
   function corrText(r) {
+    if (r.ruleset_id === "two_round_v2") {
+      return r.correlation?.label || (r.cohort_status === "pending_cohort" ? "待整組相關性裁定" : "—");
+    }
     if (!r.passed) return "—";
     return r.correlation ? r.correlation.label : "還沒比較";
   }
@@ -32,8 +41,11 @@
     ["all", "全部", () => true],
     ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none"],
     ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
-    ["failed", "已篩選・未通過", (r) => r.record_state === "current" && !r.passed],
-    ["passed", "通過五門", (r) => r.record_state === "current" && Boolean(r.passed)],
+    ["pending", "首輪統計完成・待候選裁定", (r) => r.record_state === "current" && r.cohort_status === "pending_cohort"],
+    ["redundant", "統計通過・相關性冗餘", (r) => r.record_state === "current" && r.cohort_status === "redundant"],
+    ["failed", "已篩選・未通過統計門", (r) => r.record_state === "current" && !r.passed &&
+      !["pending_cohort", "redundant"].includes(r.cohort_status)],
+    ["passed", "已通過篩選條件", (r) => r.record_state === "current" && Boolean(r.passed)],
     ["unfrozen", "未凍結", (r) => r.freeze?.status !== "frozen"],
   ];
   const SORT_PRESETS = [
@@ -42,7 +54,8 @@
     ["oldest", "最後篩選（舊→新）", { sortKey: "screened_at", asc: true }],
     ["gates", "通過門數（多→少）", { sortKey: "passed_gates", asc: false }],
   ];
-  const passedGates = (r) => (r.gates || []).filter((g) => g === "pass").length;
+  const shownStatuses = (r) => (r.gate_statuses || r.gates || []).filter((g) => g !== "not_applicable");
+  const passedGates = (r) => shownStatuses(r).filter((g) => g === "pass" || g === "candidate").length;
   function matchesBase(r, f) {
     if (f.symbol && r.symbol !== f.symbol) return false;
     if (f.timeframe && r.timeframe !== f.timeframe) return false;
@@ -70,7 +83,8 @@
     if (!add.length && have.length) return { action: "clear", codes: have.map((i) => i.code), skipped: 0 };
     return { action: "select", add: add.map((i) => [i.code, i.version]), skipped: valid.length - have.length - add.length };
   }
-  FX.screenTable = { BATCH_CAP, STATUS_FILTERS, SORT_PRESETS, passedGates, statusCounts, filterRows, planSelectAll };
+  FX.screenTable = { BATCH_CAP, STATUS_FILTERS, SORT_PRESETS, passedGates, statusCounts, filterRows, planSelectAll,
+    statusText: stText, v2GateName };
   const VIEW_KEY = "fx.screen.view";
   function loadView() {
     const out = { status: "all", symbol: "", timeframe: "", q: "", sort: { sortKey: "code", asc: true } };
@@ -155,7 +169,7 @@
         worker ? h("span.small.muted", null, (job.worker || job.progress_detail?.worker ? "執行工作站：" : "工作站偏好：") + worker) : null,
         job.state === "running" && started !== null ? h("span.small.muted.screen-elapsed", { "data-started": started }, elapsedText(started)) : null),
       job.state === "running" ? h("div.screen-job-progress", null,
-        h("span.small", null, job.progress || "正在執行五道門"),
+        h("span.small", null, job.progress || "正在執行篩選"),
         h("progress", { "aria-label": measured ? "目前階段完成數" : "篩選進行中",
           max: measured ? detail.total : null, value: measured ? detail.completed : null }),
         counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
@@ -364,7 +378,7 @@
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依序檢查五道門，任一道未通過就停止。"))), center, historical.section, batch, box);
+      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。"))), center, historical.section, batch, box);
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
       heading.focus({ preventScroll: true });
@@ -469,7 +483,7 @@
       if (!d.strategies.length) {
         table = null;
         checks.clear();
-        FX.fill(box, FX.empty("還沒有策略", "凍結策略後可啟動五道門篩選。"));
+        FX.fill(box, FX.empty("還沒有策略", "凍結策略後可啟動篩選。"));
         return;
       }
       if (strategyView.parentNode !== box) FX.fill(box, strategyView);
@@ -507,9 +521,9 @@
       const focus = document.activeElement?.dataset?.screenCode;
       checks.clear();
       const rows = filterRows(data.strategies, filter);
-      const notesText = [h("p.small.muted", null, "「未查」：前面有一道門沒過，這一道沒有再看。「未跑」：這個策略還沒有篩選過。"
+      const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。"
         + (data.summary_time ? `相關性比較於 ${FX.fmtTime(data.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")),
-      h("p.small.muted", null, "五道門：" + GATES.map((g) => `門 ${g.id} ${g.name}`).join("、") + "。")];
+      h("p.small.muted", null, "篩選條件依各策略記錄中的規則版本顯示；不同版本可能採用不同條件。")];
       if (!rows.length) {
         table = null;
         FX.fill(tableBox, h("p.muted.screen-filter-empty", { role: "status" }, "沒有符合目前篩選的策略。",
@@ -539,9 +553,11 @@
         { key: "symbol", label: "品種", fmt: (v) => v || "—" },
         { key: "timeframe", label: "週期", fmt: (v) => v || "—", optional: true },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },
-        ...GATES.map((g, i) => ({ key: "g" + g.id, label: `門${g.id}`, title: `門 ${g.id}：${g.name}——${g.tip}`, get: (r) => r.gates[i],
-          cls: () => "nowrap", fmt: (v) => h("span", { title: g.tip }, stCell(v)) })),
-        { key: "passed_gates", label: "已過", title: "五道門裡通過了幾道", num: true, get: passedGates, fmt: (v) => `${v}/${GATES.length}` },
+        { key: "criteria", label: "篩選條件", get: (r) => r.gate_statuses,
+          fmt: (_, r) => h("span.criteria-statuses", null,
+            Object.entries(r.gate_results || {}).map(([id, gate]) => h("span.criteria-status", { title: gate.name || id },
+              `${id} `, stCell(gate.status)))) },
+        { key: "passed_gates", label: "已過", title: "目前規則版本中已通過的條件數", num: true, get: passedGates, fmt: (v, r) => `${v}/${shownStatuses(r).length}` },
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.fmtTime(v) : "未篩選", stale(r)) },
       ];
@@ -762,6 +778,29 @@
     return h("div.group", null, head, body);
   }
 
+  function v2GateBlock(id, g) {
+    const status = g.status || "unchecked";
+    const title = h("h3", null, `${id === "correlation" ? "" : id + "　"}${v2GateName(id)}　`, stCell(status));
+    const body = [];
+    if (g.n_trades !== undefined) body.push(h("p.small", null, `${FX.num(g.n_trades, 0)} 筆 · 平均每筆 ${pips(g.expectancy_pips)}`));
+    const ci = g.bootstrap || {};
+    if (ci.sample_size !== undefined || g.family_n !== undefined) {
+      body.push(h("p.small.muted", null, `樣本 ${ci.sample_size ?? g.n_trades ?? "—"} 筆 · 家族 N=${g.family_n ?? ci.family_n ?? "—"} · 信賴水準 ${g.confidence ? FX.pct(g.confidence) : "—"}`));
+    }
+    if (ci.iid_lower_bound !== undefined || ci.moving_block_lower_bound !== undefined) {
+      body.push(h("p.small.muted", null, `IID 下界 ${pips(ci.iid_lower_bound)} · 移動區塊下界 ${pips(ci.moving_block_lower_bound)} · 採用較低值 ${pips(ci.lower_bound)}`));
+    }
+    if (g.positive_years_fraction !== undefined) {
+      body.push(h("p.small.muted", null, `正期望年份 ${FX.num(g.positive_years, 0)} / ${FX.num(g.years_with_trades, 0)}（${FX.pct(g.positive_years_fraction)}） · 去最佳年份後 ${pips(g.after_best_profit_year_expectancy_pips)} · 去最佳成交後 ${pips(g.after_best_trade_trim_expectancy_pips)}`));
+    }
+    if (status === "pending_cohort") body.push(h("p.warn", null, "首輪統計已完成，等待同品種、同類候選裁定；目前不具備影子加入資格。"));
+    else if (status === "not_reached") body.push(h("p.small.muted", null, "前置條件未通過，未執行這項檢查。"));
+    const rows = g.cases || g.tiers || [];
+    for (const row of rows) body.push(h("p.small.muted", null, `${row.name || row.mode || "成本案例"} · 每筆 ${pips(row.metrics?.expectancy_pips)} · ${row.passed ? "通過" : "不通過"}`));
+    if (g.note) body.push(h("p.small.muted", null, g.note));
+    return h("section.group", null, title, body);
+  }
+
   FX.views.screen = function (main, code) {
     FX.setTitle(code, "策略篩選");
     const box = h("div", null, FX.loading());
@@ -812,28 +851,44 @@
       box.appendChild(jobPanel(d, job, jobError));
       const rec = d.record;
       if (!rec) { box.appendChild(h("p.muted", null, "目前沒有篩選結果。")); return; }
+      const ruleLabel = rec.ruleset_id === "two_round_v2" ? `兩輪制 v2 · ${rec.family_id || "家族未標記"} · N=${rec.family_n ?? "—"}` : "五道門（legacy）";
+      box.appendChild(h("p.small.muted", null, `規則版本：${ruleLabel} · ${rec.rules_hash ? "配置 " + rec.rules_hash.slice(0, 12) : "舊記錄沒有規則快照"}`));
       if (d.record_state === "stale") box.appendChild(h("div.warn", null, `下面是 v${rec.version} 的篩選結果，策略已經改過，需要重新篩選。`));
-      const verdict = rec.passed ? "五道門全部通過" : `停在門 ${rec.stopped_at}「${GATES[rec.stopped_at - 1].name}」`;
+      const isV2 = rec.ruleset_id === "two_round_v2";
+      const cohort = rec.cohort || rec.correlation || {};
+      const cohortPending = cohort.status === "pending_cohort" || rec.gates?.A4?.status === "pending_cohort";
+      const redundant = isV2 && rec.statistical_passed === true && cohort.status === "redundant";
+      const candidate = isV2 && rec.candidate_passed === true && cohort.candidate === true;
+      const verdict = redundant ? `統計通過；${cohort.reason || `冗餘${cohort.selected_by ? `（被 ${cohort.selected_by} 取代）` : ""}`}`
+        : candidate ? "首輪統計通過；目前候選"
+        : isV2 && cohortPending ? "首輪統計已完成，候選裁定待處理"
+        : rec.passed ? (isV2 ? "首輪檢查通過" : "篩選條件全部通過")
+          : rec.stopped_at ? `停在 ${rec.stopped_at}「${GATES[Number(rec.stopped_at) - 1]?.name || "篩選條件"}」` : "尚未通過全部條件";
       box.appendChild(h("div.cards#screen-results", null,
-        h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: rec.passed ? "pos" : "neg" }, verdict)),
-        h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, !rec.passed ? "沒有參加（五道門沒有全過）" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
+        h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: redundant ? "muted" : rec.passed || candidate ? "pos" : "neg" }, verdict)),
+        h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, redundant ? (cohort.reason || `冗餘${cohort.selected_by ? `（被 ${cohort.selected_by} 取代）` : ""}`) : cohortPending ? "等待同品種、同類候選裁定" : candidate ? "目前候選" : !rec.statistical_passed && !rec.passed ? "未通過統計檢查，未進入候選裁定" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
         h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.fmtTime(rec.screened_at))),
         h("div.card", null, h("div.card-label", null, "耗時"), h("div.card-value", { title: "這個策略自己的回測計算時間；括號裡是同批一起篩選從開始到結束的時間" },
           (rec.gates["1"] && rec.gates["1"].cached && !rec.run_seconds ? "取自之前算好的結果"
             : FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）")))));
+      if (redundant) box.appendChild(h("p.small.muted", null, "既有影子管道繼續累積；此狀態只影響後續候選資格。"));
       const cfg = rec.config || {};
-      box.appendChild(h("p.small.muted", null, `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。` +
-        (rec.ranges && rec.ranges.tune ? `調參段 ${FX.rangeText(rec.ranges.tune[0], rec.ranges.tune[1])}。` : "")));
-      for (const id of ["1", "2", "3", "4", "5"]) box.appendChild(gateBlock(rec.gates[id], rec));
+      const rangeText = Object.entries(rec.ranges || {}).map(([key, value]) => `${key} ${FX.rangeText(value[0], value[1])}`).join("；");
+      box.appendChild(h("p.small.muted", null, isV2 ? `口徑：${rec.weighting || "按固定手數折算期望點數"}。${rangeText}`
+        : `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。${rangeText}`));
+      for (const [id, gate] of Object.entries(rec.gates || {})) {
+        if (rec.ruleset_id === "two_round_v2") box.appendChild(v2GateBlock(id, { ...gate, id }));
+        else if (["1", "2", "3", "4", "5"].includes(id)) box.appendChild(gateBlock(gate, rec));
+      }
     }
     function jobPanel(d, job, jobError) {
-      const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略的五道門"));
+      const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略篩選"));
       const current = Boolean(d.record && d.record_state === "current");
       const active = activeJob(job);
       const canRun = Boolean(job?.eligible) && !current && !active;
       if (active || job?.state === "done" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
       panel.appendChild(h("p.small.muted", null,
-        "依序檢查五道門；通過前四道後才會動用驗證段。符合條件的既有計算可能重用，門 5 會標示是否重用，不會因按此按鈕而強制重跑。"));
+        "會依提交時固定的規則版本篩選。需要使用驗證段的流程會先檢查資格與既有使用記錄。"));
       if (jobError) {
         panel.appendChild(h("p.neg.small", { role: "alert" }, "篩選操作狀態暫時無法取得：" + jobError));
         panel.appendChild(h("button.btn", { type: "button", onclick: load }, "重試讀取狀態"));
@@ -866,7 +921,7 @@
         const worker = h("select", { "aria-label": "執行工作站", onchange: () => { workerChoice = worker.value; } });
         syncWorkers(worker, workers);
         if (workers.some((w) => w.id === workerChoice && w.enabled !== false)) worker.value = workerChoice;
-        const button = h("button.btn.primary", { type: "button", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "執行五道門篩選");
+        const button = h("button.btn.primary", { type: "button", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "開始篩選");
         panel.append(help, h("div.toolbar.screen-dispatch", null, workers.length ? h("label", null, "執行工作站", worker) : null, button));
         if (workers.length) panel.appendChild(h("p.small.muted", null, WORKER_HELP));
       } else if (!active && !job.eligible && !current && !job.reasons?.length) {

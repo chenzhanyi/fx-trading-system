@@ -1,0 +1,405 @@
+"""Fail-closed family second round: qualify from trusted shadow ledgers, reserve, then read holdout."""
+from __future__ import annotations
+
+import json
+import hashlib
+import math
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+import pandas as pd
+
+from ..data import config as data_config
+from ..stratgen.freeze import freeze_status, read_freeze
+from .v2_lineage import HoldoutReservation, LineageError, LineageLedger
+from .v2_rules import RulesSnapshot, canonical_hash, snapshot_for_submission
+
+
+class SecondRoundError(RuntimeError):
+    pass
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _datetime(value) -> datetime:
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _add_months(value: datetime, months: int) -> datetime:
+    month0 = value.month - 1 + months
+    year, month = value.year + month0 // 12, month0 % 12 + 1
+    import calendar
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+
+def minimum_holdout_trades(config: dict, start_utc: str, end_exclusive_utc: str) -> int:
+    formula = config["second_round"]["holdout_minimum_trades"]
+    start, end = _datetime(start_utc), _datetime(end_exclusive_utc)
+    years = (end - start).total_seconds() / 86400.0 / 365.2425
+    return max(5, math.ceil(30 * years / 9))
+
+
+def _append_audit(path: Path, event: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(event, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
+    fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+    try:
+        payload = line.encode("utf-8")
+        offset = 0
+        while offset < len(payload):
+            written = os.write(fd, payload[offset:])
+            if written <= 0:
+                raise OSError("short audit journal write")
+            offset += written
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _safe_json(path: Path) -> dict | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _first_round_floor(record: dict) -> float:
+    round1 = record.get("round1")
+    if not isinstance(round1, dict):
+        raise SecondRoundError("第一輪篩選記錄缺少 bootstrap 下界")
+    iid, block, lower = (round1.get("iid_lower_bound"), round1.get("moving_block_lower_bound"),
+                         round1.get("lower_bound"))
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           for v in (iid, block, lower)):
+        raise SecondRoundError("第一輪較嚴信賴下界無效")
+    floor = min(float(iid), float(block))
+    if float(lower) != floor or floor <= 0:
+        raise SecondRoundError("第一輪未以兩種 bootstrap 較嚴的正下界通過")
+    return floor
+
+
+def _reconcile_snapshot(journal, saved: dict, closures) -> dict:
+    """Detached replay compare over exactly the snapshot later used for qualification."""
+    from ..shadow.runner import _audit_skips, _new_execution
+    from ..shadow.journal import encode
+    market = saved["market"]
+    if market.empty:
+        return {"passed": False, "checks": {}, "reason": "empty_shadow_market"}
+    execution = _new_execution(journal, saved["config"])
+    execution.advance(market)
+    actual = execution.ledgers()
+    checks = {kind: encode(actual[kind]) == encode(saved[kind]) for kind in ("trades", "orders", "rejects")}
+    checks["state"] = encode(execution.snapshot()) == encode(saved["status"].get("execution"))
+    bad_skips, _ = _audit_skips(market, saved.get("skips", []), saved["config"], closures)
+    checks["skips"] = bad_skips == 0
+    return {"passed": all(checks.values()), "checks": checks,
+            "n_trades": len(saved["trades"]), "as_of": saved["status"].get("as_of"),
+            "snapshot_sha256": canonical_hash({"config": saved["config"], "status": saved["status"],
+                "trades": saved["trades"], "orders": saved["orders"], "rejects": saved["rejects"],
+                "market_sha256": hashlib.sha256(market.to_json(orient="split", date_format="iso").encode()).hexdigest()})}
+
+
+def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLedger,
+                               settings: dict, rules: RulesSnapshot, now: datetime) -> dict:
+    """Read frozen records and registered shadow journals; no holdout market source is touched."""
+    from ..shadow.runner import journal_root, journals, load_closures
+    from .v2_correlation import is_current_candidate
+
+    family = ledger.get_family(symbol, family_id)
+    if family["n"] is None:
+        raise SecondRoundError("此家族沒有第一輪 N 預約")
+    strategy_root = data_config.ROOT / "strategies"
+    candidates = []
+    for version in family["versions"]:
+        code = version["strategy_code"]
+        code_dir = strategy_root / code
+        fz = read_freeze(code_dir)
+        current = (fz or {}).get("current") if isinstance(fz, dict) else None
+        metadata = current.get("screen_v2") if isinstance(current, dict) else None
+        if not isinstance(current, dict) or not isinstance(metadata, dict) or metadata.get("family_id") != family_id:
+            continue
+        frozen_status = freeze_status(code_dir)
+        if frozen_status.get("status") != "frozen" or frozen_status.get("deps_changed"):
+            continue
+        record = _safe_json(code_dir / "篩選記錄.json")
+        if (not isinstance(record, dict) or record.get("passed") is not True
+                or record.get("first_round_passed") is not True
+                or record.get("ruleset_id") != rules.ruleset_id
+                or record.get("rules_hash") != rules.config_sha256
+                or record.get("version") != current.get("version")
+                or record.get("sheet_sha256") != current.get("sheet_sha256")
+                or record.get("code_sha256") != current.get("code_sha256")
+                or record.get("lineage", {}).get("family_id") != family_id):
+            continue
+        if record.get("symbol") != symbol:
+            continue
+        candidate_ok, _ = is_current_candidate(
+            code, symbol, family_id, version["version_id"], rules.config_sha256,
+            strategies_dir=strategy_root, cohort_dir=_cohort_dir(settings))
+        if not candidate_ok:
+            continue
+        reservation = ledger.first_round_reservation(symbol, family_id, version["version_id"])
+        if reservation is None or reservation["rules_hash"] != rules.config_sha256:
+            continue
+        floor = _first_round_floor(record)
+        candidates.append((int(version["sequence"]), code, int(current["version"]), version["version_id"],
+                           record, floor, current))
+    if not candidates:
+        raise SecondRoundError("找不到此家族與目前規則指紋一致的第一輪合格凍結版本")
+    # Choose the earliest registered version deterministically; do not rank versions by results.
+    candidates.sort(key=lambda item: item[0])
+    shadow_root = journal_root(settings)
+    closures = load_closures((settings.get("shadow") or {}).get("closures", []))
+    min_months = int(rules.config["second_round"]["shadow"]["minimum_calendar_months"])
+    min_trades = int(rules.config["second_round"]["shadow"]["minimum_closed_trades"])
+    proof = None
+    for seq, code, frozen_version, version_id, first, floor, current in candidates:
+        for journal in journals(shadow_root):
+            try:
+                snap = journal.read_snapshot(limit=-1, replay=True)
+                config, status = snap["config"], snap["status"]
+                if (config.get("strategy") != code or config.get("version") != frozen_version
+                        or config.get("symbol") != symbol or config.get("simulated") is True
+                        or config.get("sheet_sha256") != current.get("sheet_sha256")
+                        or config.get("code_sha256") != current.get("code_sha256")
+                        or config.get("deps_sha256") != (current.get("deps") or {}).get("combined")):
+                    continue
+                enrolled = _datetime(config["start"])
+                screened_at = _datetime(first["screened_at"])
+                if enrolled < screened_at:
+                    continue
+                ready_at = _add_months(enrolled, min_months)
+                if now < ready_at:
+                    continue
+                as_of = status.get("as_of")
+                if not as_of or _datetime(as_of) < ready_at:
+                    continue
+                checks = _reconcile_snapshot(journal, snap, closures.get((config.get("source"), symbol), ()))
+                if checks.get("passed") is not True or not checks.get("checks") or not all(checks["checks"].values()):
+                    continue
+                # A trade only qualifies when its entire lifecycle is inside the
+                # actual enrollment window; pre-enrollment entries closing later
+                # must not manufacture the required shadow sample.
+                trades = [t for t in snap.get("trades", []) if t.get("entry_time") and t.get("exit_time")
+                          and enrolled <= _datetime(t["entry_time"])
+                          and enrolled <= _datetime(t["exit_time"]) <= now]
+                if len(trades) < min_trades:
+                    continue
+                screen_lots = float(first.get("round1", {}).get("expectancy_lots", 0))
+                if not math.isfinite(screen_lots) or screen_lots <= 0:
+                    continue
+                symbol_spec = first.get("round1", {}).get("symbol_spec") or {}
+                denom = (float(symbol_spec.get("pip_size", 0))
+                         * float(symbol_spec.get("contract_size", 0)) * screen_lots)
+                if not math.isfinite(denom) or denom <= 0:
+                    continue
+                values = [float(t["pnl_usd"]) / denom for t in trades]
+                if not values or not all(math.isfinite(x) for x in values):
+                    continue
+                expectancy = sum(values) / len(values)
+                if expectancy < floor:
+                    continue
+                proof = {"code": code, "version": frozen_version, "version_id": version_id,
+                         "sequence": seq, "first_round_floor_pips": floor,
+                         "shadow_pipeline": journal.directory.name, "shadow_start": config["start"],
+                         "shadow_as_of": as_of, "shadow_months_minimum": min_months,
+                         "shadow_closed_trades": len(trades), "shadow_expectancy_pips": expectancy,
+                         "shadow_reconciliation": checks, "shadow_snapshot_sha256": checks["snapshot_sha256"]}
+                break
+            except Exception:
+                # A malformed or concurrently changing pipeline can never qualify.
+                continue
+        if proof:
+            break
+    if proof is None:
+        raise SecondRoundError("尚無影子管道同時滿足三個月、20筆、逐項compare及期望下限")
+    return {"symbol": symbol, "family_id": family_id, "classification": family["classification"],
+            "version_id": proof["version_id"], "strategy_code": proof["code"],
+            "strategy_version": proof["version"], "first_round_record": first,
+            "sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"],
+            "deps_sha256": (current.get("deps") or {}).get("combined"),
+            "rules_hash": rules.config_sha256,
+            "cohort_id": (first.get("cohort") or {}).get("cohort_id"),
+            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof}
+
+
+def _production_holdout_provider(qualification: dict, reservation: HoldoutReservation, *,
+                                 settings: dict, ledger_path: Path) -> dict:
+    """The only production data path: reserve first, then load configured OANDA M1 and run."""
+    import numpy as np
+    from ..backtest import CostModel, HoldoutPass, Sizing, run_backtest
+    from ..backtest.ledger import summarize
+    from ..data import store
+    from ..strategies.loader import load_module
+
+    symbol, code = qualification["symbol"], qualification["strategy_code"]
+    code_dir = data_config.ROOT / "strategies" / code
+    _assert_frozen_version(code_dir, qualification)
+    _assert_current_candidate(qualification, settings)
+    module = load_module(code_dir)
+    strategy = module.Strategy(**dict(module.DEFAULTS))
+    start, end = _datetime(reservation.start), _datetime(reservation.end_exclusive)
+    warmup = int(settings["backtest"]["warmup_days"])
+    warm = pd.Timestamp(start) - pd.Timedelta(days=warmup)
+    years = range(warm.year, (pd.Timestamp(end) - pd.Timedelta(minutes=1)).year + 1)
+    m1 = store.read_m1(data_config.data_dir(), symbol, years=years)
+    _assert_frozen_version(code_dir, qualification)
+    _assert_current_candidate(qualification, settings)
+    if m1.empty:
+        raise SecondRoundError("保留段區間沒有 M1 數據")
+    m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= pd.Timestamp(end))].reset_index(drop=True)
+    _assert_frozen_version(code_dir, qualification)
+    _assert_current_candidate(qualification, settings)
+    segments = dict(settings["segments"])
+    segments["holdout"] = [reservation.start, reservation.end_exclusive]
+    round1 = qualification["first_round_record"].get("round1") or {}
+    screen_lots = float(round1.get("expectancy_lots", 0))
+    if not math.isfinite(screen_lots) or screen_lots <= 0:
+        raise SecondRoundError("第一輪凍結記錄缺少有效的固定手數")
+    frozen_spec = round1.get("symbol_spec")
+    required_spec = ("pip_size", "contract_size", "lot_step", "min_lot")
+    if (not isinstance(frozen_spec, dict) or not all(
+            isinstance(frozen_spec.get(key), (int, float)) and not isinstance(frozen_spec.get(key), bool)
+            and math.isfinite(float(frozen_spec[key])) and float(frozen_spec[key]) > 0
+            for key in required_spec) or frozen_spec.get("quote_currency") != "USD"):
+        raise SecondRoundError("第一輪凍結記錄缺少完整有效的 symbol 單位快照")
+    holdout = HoldoutPass(code, family_id=reservation.family_id, version_id=reservation.version_id,
+                          reservation_id=reservation.reservation_id, ledger_path=ledger_path)
+    result = run_backtest(m1, strategy, symbol=symbol, spec=dict(frozen_spec),
+                          timeframe=qualification["first_round_record"]["timeframe"], start=start, end=end,
+                          cost=CostModel("data", slippage_pips=0.0), sizing=Sizing("fixed", lots=screen_lots),
+                          initial_balance=float(settings["backtest"]["initial_balance"]),
+                          segments=segments, holdout=holdout)
+    _assert_frozen_version(code_dir, qualification)
+    trades = result.trades
+    spec = frozen_spec
+    denom = float(spec["pip_size"]) * float(spec["contract_size"]) * screen_lots
+    values = np.asarray([float(t["pnl_usd"]) / denom for t in trades], dtype=float)
+    summary = summarize(trades, float(settings["backtest"]["initial_balance"]))
+    return {"n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
+            "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd")}
+
+
+def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
+    status = freeze_status(code_dir)
+    payload = read_freeze(code_dir)
+    current = (payload or {}).get("current") if isinstance(payload, dict) else None
+    if (status.get("status") != "frozen" or status.get("deps_changed") or not isinstance(current, dict)
+            or current.get("version") != qualification["strategy_version"]
+            or current.get("sheet_sha256") != qualification["sheet_sha256"]
+            or current.get("code_sha256") != qualification["code_sha256"]
+            or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]
+            or (current.get("screen_v2") or {}).get("family_id") != qualification.get("family_id")):
+        raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
+
+
+def _cohort_dir(settings: dict) -> Path:
+    raw = (settings.get("screen_v2") or {}).get("cohort_dir", "data/screen_v2/cohorts")
+    path = Path(raw)
+    return (data_config.ROOT / path if not path.is_absolute() else path).resolve()
+
+
+def _assert_current_candidate(qualification: dict, settings: dict) -> None:
+    from .v2_correlation import is_current_candidate
+    ok, reason = is_current_candidate(
+        qualification["strategy_code"], qualification["symbol"], qualification["family_id"],
+        qualification["version_id"], qualification["rules_hash"],
+        strategies_dir=data_config.ROOT / "strategies", cohort_dir=_cohort_dir(settings))
+    if not ok:
+        raise SecondRoundError(f"策略已不在目前v2 cohort候選中：{reason}")
+
+
+def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: RulesSnapshot,
+                    ledger: LineageLedger, ledger_path: Path, audit_path: Path,
+                    qualification_provider: Callable, holdout_provider: Callable,
+                    now: datetime | None = None) -> dict:
+    if not rules.enabled or rules.mode != "v2":
+        raise SecondRoundError("screen_v2.enabled is false; second round is inactive")
+    now = (now or _utc_now()).astimezone(timezone.utc)
+    qualification = qualification_provider(symbol, family_id, ledger=ledger, settings=settings,
+                                           rules=rules, now=now)
+    start = rules.config["intervals"]["holdout"]["start"]
+    end = _iso(now)
+    request_id = uuid.uuid4().hex
+    reservation = ledger.reserve_holdout(symbol, family_id, qualification["version_id"], request_id,
+                                         start, end, rules.as_dict())
+    base_audit = {"reservation_id": reservation.reservation_id, "request_id": request_id,
+                  "symbol": symbol, "family_id": family_id, "version_id": reservation.version_id,
+                  "ruleset_id": reservation.ruleset_id, "rules_hash": reservation.rules_hash,
+                  "start": reservation.start, "end_exclusive": reservation.end_exclusive,
+                  "reserved_at": reservation.created_at, "qualification": qualification["shadow"],
+                  "cohort_id": qualification.get("cohort_id"),
+                  "first_round_floor_pips": qualification["first_round_floor_pips"]}
+    try:
+        _append_audit(audit_path, {"event": "reserved", **base_audit})
+        result = holdout_provider(qualification, reservation, settings=settings, ledger_path=ledger_path)
+        required = minimum_holdout_trades(rules.config, reservation.start, reservation.end_exclusive)
+        n_trades = result.get("n_trades")
+        expectancy = result.get("expectancy_pips")
+        if isinstance(n_trades, bool) or not isinstance(n_trades, int) or n_trades < required:
+            raise SecondRoundError(f"保留段成交不足：{n_trades!r} / {required}")
+        if isinstance(expectancy, bool) or not isinstance(expectancy, (int, float)) or not math.isfinite(expectancy) or expectancy <= 0:
+            raise SecondRoundError("保留段每筆期望必須為正")
+        durable = ledger.holdout_reservation(reservation.reservation_id)
+        if durable is None or durable.get("status") != "consumed":
+            raise SecondRoundError("回測守衛沒有消耗此次保留段收據")
+        report = {"event": "complete", **base_audit, "completed_at": _iso(_utc_now()),
+                  "holdout": {"n_trades": n_trades, "minimum_trades": required,
+                              "expectancy_pips": float(expectancy), "passed": True,
+                              "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}}
+        _append_audit(audit_path, report)
+        return report
+    except Exception as exc:
+        try:
+            ledger.fail_holdout(reservation.reservation_id, str(exc))
+            _append_audit(audit_path, {"event": "failed_closed", **base_audit,
+                                       "failed_at": _iso(_utc_now()), "reason": str(exc)[:2000]})
+        except Exception:
+            # The reservation itself remains durable and unusable even if the secondary audit
+            # append fails; never attempt another provider call as a recovery path.
+            pass
+        if isinstance(exc, SecondRoundError):
+            raise
+        raise SecondRoundError(f"第二輪失敗並已封閉家族：{exc}") from exc
+
+
+def run_family(family_id: str, *, symbol: str) -> dict:
+    """Production entry. It exposes no provider, metric, token, or holdout path arguments."""
+    settings = data_config.settings()
+    raw = settings.get("screen_v2") or {}
+    if not isinstance(raw, dict):
+        raise SecondRoundError("config/settings.yaml screen_v2 設定無效")
+    rules = snapshot_for_submission()
+    if not rules.enabled:
+        raise SecondRoundError("screen_v2.enabled is false; second round is inactive")
+    ledger_value, audit_value = raw.get("family_ledger"), raw.get("second_round_audit")
+    if not isinstance(ledger_value, str) or not ledger_value.strip() or not isinstance(audit_value, str) or not audit_value.strip():
+        raise SecondRoundError("screen_v2.family_ledger 與 second_round_audit 必須配置")
+    ledger_path, audit_path = Path(ledger_value), Path(audit_value)
+    if not ledger_path.is_absolute():
+        ledger_path = data_config.ROOT / ledger_path
+    if not audit_path.is_absolute():
+        audit_path = data_config.ROOT / audit_path
+    ledger_path, audit_path = ledger_path.resolve(), audit_path.resolve()
+    ledger = LineageLedger(ledger_path)
+    family = ledger.get_family(symbol, family_id)
+    from .v2_correlation import cohort_lock
+    with cohort_lock(symbol, family["classification"], cohort_dir=_cohort_dir(settings)):
+        return _execute_family(family_id, symbol, settings=settings, rules=rules, ledger=ledger,
+                               ledger_path=ledger_path, audit_path=audit_path,
+                               qualification_provider=_production_qualification,
+                               holdout_provider=_production_holdout_provider)

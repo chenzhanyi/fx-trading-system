@@ -63,6 +63,60 @@ def test_detail_hides_validation_unless_run(site):
     assert never["record"] is None
 
 
+def test_v2_screen_api_keeps_a_gates_without_legacy_gate5(tmp_path):
+    root = tmp_path / "strategies"
+    d = make_strategy(root, "a_probe")
+    current = json.loads((d / "凍結.json").read_text(encoding="utf-8"))["current"]
+    record = {**current, "code": "a_probe", "name": "A fixture", "symbol": "EURUSD", "timeframe": "M1",
+              "passed": False, "first_round_passed": False, "candidate_passed": True,
+              "ruleset_id": "two_round_v2", "rules_hash": "a" * 64, "family_id": "a_probe", "family_n": 1,
+              "correlation": {"status": "pending_cohort"}, "ranges": {"development": ["2015-01-01", "2024-01-01"]},
+              "gates": {"A1": {"status": "pass", "n_trades": 36,
+                                "bootstrap": {"sample_size": 36, "iid_lower_bound": 1.0,
+                                              "moving_block_lower_bound": 0.9, "lower_bound": 0.9}},
+                        "A4": {"status": "pending_cohort"}}}
+    (d / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path / "data", segments=SEGS,
+              symbols=config.symbols(), registry={}, strategies_dir=root)
+    status, detail = api.screen_detail(app, "a_probe")
+    assert status == 200
+    assert set(detail["record"]["gates"]) == {"A1", "A4"}
+    assert detail["record"]["gates"]["A4"]["status"] == "pending_cohort"
+    status, listing = api.screen_list(app)
+    row = next(item for item in listing["strategies"] if item["code"] == "a_probe")
+    assert row["gate_results"]["A1"]["status"] == "pass"
+    assert row["gate_results"]["A4"]["status"] == "pending_cohort"
+    assert row["cohort_status"] == "pending_cohort"
+
+
+def test_v2_redundant_detail_exposes_statistical_and_replacement_evidence(tmp_path):
+    root = tmp_path / "strategies"
+    d = make_strategy(root, "a_redundant")
+    current = json.loads((d / "凍結.json").read_text(encoding="utf-8"))["current"]
+    lineage = {"family_id": "a_redundant", "classification": "A", "family_n": 1,
+               "reservation_id": "reservation-1"}
+    reason = "冗餘（被 a_anchor 取代；相關係數 0.82）"
+    record = {**current, "code": "a_redundant", "name": "Redundant fixture", "symbol": "XAUUSD",
+              "timeframe": "M1", "passed": False, "statistical_passed": True,
+              "candidate_passed": False, "first_round_passed": False,
+              "ruleset_id": "two_round_v2", "rules_hash": "b" * 64, "family_id": "a_redundant",
+              "lineage": lineage, "cohort": {"status": "redundant", "candidate": False,
+                  "reason": reason, "selected_by": "a_anchor", "pearson": 0.82},
+              "ranges": {"development": ["2015-01-01", "2024-01-01"]},
+              "gates": {"A1": {"status": "pass"}, "A4": {"status": "redundant", "reason": reason}}}
+    (d / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path / "data", segments=SEGS,
+              symbols=config.symbols(), registry={}, strategies_dir=root)
+
+    status, detail = api.screen_detail(app, "a_redundant")
+
+    assert status == 200
+    assert detail["record"]["statistical_passed"] is True
+    assert detail["record"]["candidate_passed"] is False
+    assert detail["record"]["lineage"] == lineage
+    assert detail["record"]["cohort"]["reason"] == reason
+
+
 @pytest.mark.parametrize("bad,status", [("../x", 400), ("Bad", 400), ("nope", 404)])
 def test_detail_bad_code(site, bad, status):
     with pytest.raises(ApiError) as e:
@@ -151,14 +205,21 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
   out.search = T.filterRows(ROWS, { status: "all", q: " 草稿 " }).map((r) => r.code);
   out.tf = T.filterRows(ROWS, { status: "todo", timeframe: "H4" }).map((r) => r.code);
   out.gates = ROWS.map(T.passedGates);
+  out.candidateGateCount = T.passedGates({ gate_statuses: ["pass", "pass", "pass", "pass", "pass", "candidate"] });
+  out.gateStatusLabels = [T.statusText("candidate"), T.statusText("statistical_fail")];
+  out.correlationGateName = T.v2GateName("correlation");
 """, rows=MIXED)
-    assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1}
+    assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1,
+                             "pending": 0, "redundant": 0}
     assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
     assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
     assert out["byStatus"]["failed"] == ["d_fail"] and out["byStatus"]["passed"] == ["e_pass"]
     assert out["xau"]["all"] == 1 and out["xau"]["todo"] == 1       # counts follow the symbol filter
     assert out["search"] == ["f_draft"] and out["tf"] == ["b_todo"]
     assert out["gates"] == [0, 0, 2, 1, 5, 0]
+    assert out["candidateGateCount"] == 6
+    assert out["gateStatusLabels"] == ["候選", "統計未通過"]
+    assert out["correlationGateName"] == "相關性去重"
 
 
 def test_batch_table_select_all_visible_eligible_and_cap(tmp_path):

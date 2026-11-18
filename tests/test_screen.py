@@ -451,7 +451,9 @@ def test_cli_screen_end_to_end(tmp_path, datasets, monkeypatch, capsys):
     make_strategy(root, "edge_a")
     monkeypatch.setattr(loader, "STRATEGIES_DIR", root)
     real = core.make_ctx
-    monkeypatch.setattr(core, "make_ctx", lambda **kw: real(cfg=CFG, segments=SEGS, data_dir=datasets["edge"],
+    capture = core.submission_snapshot
+    monkeypatch.setattr(core, "submission_snapshot", lambda: capture(cfg=CFG, segments=SEGS))
+    monkeypatch.setattr(core, "make_ctx", lambda **kw: real(data_dir=datasets["edge"],
                                                              cache_dir=tmp_path / "cache", **kw))
     cli.main(["screen", "--all", "--workers", "1"])
     text = capsys.readouterr().out

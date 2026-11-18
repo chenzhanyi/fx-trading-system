@@ -1,0 +1,297 @@
+"""User initiated, auditable v2 family upgrade declarations and freeze binding."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .v2_lineage import LineageError, LineageLedger
+
+
+def _utc(value: str) -> datetime:
+    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
+
+
+def _repo_root() -> Path:
+    from ..data.config import ROOT
+    return Path(ROOT).resolve()
+
+
+def _git(root: Path, *args: str, check=True) -> bytes:
+    result = subprocess.run(["git", "-C", str(root), *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, check=False)
+    if check and result.returncode:
+        raise LineageError("升級理由需提交至 Git；請在專案 Git repository 中操作")
+    return result.stdout
+
+
+def _git_hash(root: Path, commit: str, relative: str) -> str:
+    content = _git(root, "show", f"{commit}:{relative}")
+    if relative.endswith("規則單.md"):
+        from ..stratgen.sheet import normalized_text
+        content = normalized_text(content.decode("utf-8")).encode("utf-8")
+    return hashlib.sha256(content).hexdigest()
+
+
+def _validate_committed_reason(intent: dict, frozen_at: str | None = None) -> dict:
+    evidence = intent.get("source_evidence") or {}
+    declaration = evidence.get("upgrade_declaration")
+    if not isinstance(declaration, dict):
+        raise LineageError("upgrade intent is missing its immutable reason document reference")
+    root = _repo_root()
+    reason_path = root / declaration.get("reason_doc", "")
+    if reason_path.is_symlink() or not reason_path.is_file():
+        raise LineageError("升級理由文件不存在或為symlink")
+    raw = reason_path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != declaration.get("reason_doc_sha256"):
+        raise LineageError("升級理由文件內容已改變，與事前申報不符")
+    doc = json.loads(raw)
+    if (doc.get("rationale") != intent.get("rationale")
+            or doc.get("tested_variant") != intent.get("tested_variant")
+            or doc.get("target_version_id") != intent.get("version_id")
+            or doc.get("family_id") != intent.get("family_id")
+            or doc.get("symbol") != declaration.get("symbol")
+            or doc.get("from_version_id") != declaration.get("from_version_id")
+            or doc.get("from_sheet_sha256") != declaration.get("from_sheet_sha256")
+            or doc.get("from_code_sha256") != declaration.get("from_code_sha256")
+            or doc.get("from_frozen_at") != declaration.get("from_frozen_at")
+            or doc.get("change_category") != declaration.get("change_category")
+            or doc.get("development_only") is not True
+            or doc.get("holdout_or_shadow_results_used") is not False):
+        raise LineageError("升級理由文件與lineage intent不一致")
+    relative = reason_path.resolve().relative_to(root).as_posix()
+    commits = _git(root, "log", "-1", "--format=%H", "--", relative).decode().strip()
+    if not commits:
+        raise LineageError("升級理由文件尚未提交；請先 git commit 理由文件再凍結或送篩")
+    committed = _git(root, "show", f"{commits}:{relative}")
+    if hashlib.sha256(committed).hexdigest() != digest:
+        raise LineageError("Git中的升級理由文件不是申報版本")
+    old_code = declaration.get("from_strategy_code")
+    old_dir = Path("strategies") / old_code
+    expected_sheet = declaration["from_sheet_sha256"]
+    expected_code = declaration["from_code_sha256"]
+    if (_git_hash(root, commits, (old_dir / "規則單.md").as_posix()) != expected_sheet
+            or _git_hash(root, commits, (old_dir / "strategy.py").as_posix()) != expected_code):
+        raise LineageError("理由文件提交時舊凍結策略已被改動；必須先提交理由，再編輯策略")
+    # Audit every committed source state since the old freeze. A result-driven edit
+    # cannot be hidden by reverting the files before committing the reason document.
+    freeze_time = declaration.get("from_frozen_at")
+    if not freeze_time:
+        raise LineageError("upgrade intent is missing the source freeze timestamp")
+    source_paths = [(old_dir / "規則單.md").as_posix(), (old_dir / "strategy.py").as_posix()]
+    prior_commits = set()
+    for path in source_paths:
+        prior_commits.update(_git(root, "log", "--format=%H", f"--since={freeze_time}", commits,
+                                  "--", path).decode().splitlines())
+    for prior_commit in prior_commits:
+        if (_git_hash(root, prior_commit, source_paths[0]) != expected_sheet
+                or _git_hash(root, prior_commit, source_paths[1]) != expected_code):
+            raise LineageError("理由申報前Git歷史曾改動舊凍結規則或策略；不得事後補理由")
+    commit_time = _git(root, "show", "-s", "--format=%cI", commits).decode().strip()
+    declared = _utc(declaration["declared_at"])
+    # Git's default commit timestamp has one-second precision; equality after
+    # truncation still represents a commit made later in that wall-clock second.
+    if _utc(commit_time) < declared.replace(microsecond=0):
+        raise LineageError("理由文件的Git提交時間必須晚於申報，且早於升版凍結")
+    if frozen_at is not None and _utc(commit_time) >= _utc(frozen_at):
+        raise LineageError("升級理由文件必須先於升版凍結提交")
+    return {"path": relative, "sha256": digest, "commit": commits, "committed_at": commit_time,
+            "from_strategy_code": old_code, "from_version_id": declaration["from_version_id"]}
+
+
+def _ledger_path(path: str | Path | None = None) -> Path:
+    if path is not None:
+        return Path(path)
+    from ..data import config
+    value = (config.settings().get("screen_v2") or {}).get("family_ledger")
+    if not isinstance(value, str) or not value.strip():
+        raise LineageError("screen_v2.family_ledger is not configured")
+    result = Path(value)
+    return result if result.is_absolute() else config.ROOT / result
+
+
+def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
+                    tested_variant: str, ledger_path: str | Path | None = None,
+                    version_id: str | None = None,
+                    change_category: str = "implementation_fidelity") -> dict:
+    """Declare the reason while the current frozen artifacts are still unchanged.
+
+    `version_id` is the intended next immutable ID, normally ``<code>:v<sheet version>``.
+    The old frozen identity is copied into the intent and checked again during binding.
+    """
+    from ..stratgen.freeze import freeze_status, read_freeze
+
+    code_dir = Path(code_dir)
+    payload = read_freeze(code_dir)
+    current = (payload or {}).get("current") if isinstance(payload, dict) else None
+    if not isinstance(current, dict) or not isinstance(current.get("screen_v2"), dict):
+        raise LineageError("current freeze is not registered as v2 provenance")
+    status = freeze_status(code_dir)
+    if status.get("status") != "frozen" or status.get("deps_changed"):
+        raise LineageError("declare the upgrade before editing: current frozen artifacts must be unchanged")
+    meta = current["screen_v2"]
+    family_id, classification = meta.get("family_id"), meta.get("classification")
+    source = copy.deepcopy(meta.get("source_evidence"))
+    if not isinstance(family_id, str) or not isinstance(source, dict):
+        raise LineageError("current v2 freeze is missing family identity/evidence")
+    ledger = LineageLedger(_ledger_path(ledger_path))
+    family = ledger.get_family(symbol, family_id)
+    if family["classification"] != classification:
+        raise LineageError("current freeze classification differs from the immutable family")
+    if not any(v["strategy_code"] == code_dir.name and v["version_id"] == f"{code_dir.name}:v{current['version']}"
+               for v in family["versions"]):
+        raise LineageError("current frozen version is not registered in the v2 family ledger")
+    intended = version_id or f"{code_dir.name}:v{int(current['version']) + 1}"
+    if intended == f"{code_dir.name}:v{current['version']}":
+        raise LineageError("upgrade target must be a new frozen version")
+    categories = {"implementation_fidelity", "cost_or_lot_risk_control", "engine_capability",
+                  "rule_parameter_adjustment"}
+    if change_category not in categories:
+        raise LineageError(f"change_category must be one of {sorted(categories)}")
+    declared_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    document = {"schema": "screen_v2_upgrade_reason_v1", "symbol": symbol,
+        "family_id": family_id, "target_version_id": intended,
+        "from_strategy_code": code_dir.name,
+        "from_version_id": f"{code_dir.name}:v{current['version']}",
+        "from_version": int(current["version"]),
+        "from_frozen_at": current.get("frozen_at"),
+        "from_sheet_sha256": current["sheet_sha256"], "from_code_sha256": current["code_sha256"],
+        "rationale": rationale.strip(), "tested_variant": tested_variant.strip(),
+        "change_category": change_category, "declared_at": declared_at,
+        "development_only": True, "holdout_or_shadow_results_used": False,
+        "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。"}
+    from ..data.config import ROOT
+    root = Path(ROOT).resolve()
+    try:
+        rel_code_dir = code_dir.resolve().relative_to(root).as_posix()
+    except ValueError:
+        raise LineageError("升級理由文件必須位於專案策略目錄內") from None
+    if not rel_code_dir.startswith("strategies/"):
+        raise LineageError("升級理由文件必須位於專案策略目錄內")
+    suffix = re.sub(r"[^A-Za-z0-9_-]", "_", intended)
+    document_path = root / rel_code_dir / f"screen_v2_upgrade_{suffix}.json"
+    if document_path.exists() or document_path.is_symlink():
+        try:
+            old_doc = json.loads(document_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old_doc = None
+        comparable = dict(document)
+        if isinstance(old_doc, dict):
+            comparable["declared_at"] = old_doc.get("declared_at")
+        if old_doc is None or any(old_doc.get(key) != value for key, value in comparable.items()):
+            raise LineageError("此版本已存在不同升級理由文件，理由不可覆寫")
+        raw_doc = document_path.read_bytes()
+        document = old_doc
+    else:
+        raw_doc = (json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        document_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{document_path.name}.", dir=document_path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw_doc)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(tmp_name, document_path)
+        finally:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+    source["upgrade_declaration"] = {
+        "symbol": symbol,
+        "from_version_id": f"{code_dir.name}:v{current['version']}",
+        "from_strategy_code": code_dir.name,
+        "from_version": int(current["version"]),
+        "from_frozen_at": current.get("frozen_at"),
+        "from_sheet_sha256": current["sheet_sha256"],
+        "from_code_sha256": current["code_sha256"],
+        "change_category": change_category,
+        "reason_doc": (Path(rel_code_dir) / document_path.name).as_posix(),
+        "reason_doc_sha256": hashlib.sha256(raw_doc).hexdigest(),
+        "declared_at": document["declared_at"],
+    }
+    intent = ledger.declare_upgrade(symbol, family_id, intended, rationale, tested_variant, source)
+    return intent
+
+
+def bind_frozen_version(code_dir: str | Path, symbol: str, frozen_record: dict | None = None,
+                        *, ledger_path: str | Path | None = None) -> dict | None:
+    """Bind actual freeze hashes to the matching pre-edit intent; no intent means refuse."""
+    from ..stratgen.freeze import read_freeze
+
+    code_dir = Path(code_dir)
+    if frozen_record is None:
+        payload = read_freeze(code_dir)
+        frozen_record = (payload or {}).get("current") if isinstance(payload, dict) else None
+    if not isinstance(frozen_record, dict) or not isinstance(frozen_record.get("screen_v2"), dict):
+        return None
+    meta = frozen_record["screen_v2"]
+    family_id = meta.get("family_id")
+    version_id = f"{code_dir.name}:v{int(frozen_record['version'])}"
+    ledger = LineageLedger(_ledger_path(ledger_path))
+    family = ledger.get_family(symbol, family_id)
+    current = next((v for v in family["versions"]
+                    if v["strategy_code"] == code_dir.name and v["version_id"] == version_id), None)
+    if current is not None:
+        # Idempotent re-binding verifies the same artifacts via ledger's immutable checks.
+        return ledger.register_family(symbol, family_id, family["classification"],
+            family["source_evidence"], version_evidence=meta["source_evidence"],
+            strategy_code=code_dir.name, version_id=version_id,
+            freeze_fingerprints={"sheet_sha256": frozen_record["sheet_sha256"],
+                                 "code_sha256": frozen_record["code_sha256"]})
+    intent = ledger.upgrade_intent(symbol, family_id, version_id)
+    if intent is None:
+        raise LineageError("此 v2 家族升版必須在編輯前申報理由，請先執行 screen-upgrade")
+    declaration = (intent.get("source_evidence") or {}).get("upgrade_declaration")
+    if (not isinstance(declaration, dict)
+            or declaration.get("from_version_id") not in {v["version_id"] for v in family["versions"]}
+            or declaration.get("from_sheet_sha256") is None
+            or declaration.get("from_code_sha256") is None
+            or not frozen_record.get("frozen_at")
+            or _utc(intent["created_at"]) >= _utc(frozen_record["frozen_at"])):
+        raise LineageError("upgrade declaration does not precede this frozen artifact")
+    _validate_committed_reason(intent, frozen_record["frozen_at"])
+    prior = next(v for v in family["versions"] if v["version_id"] == declaration["from_version_id"])
+    prior_fp = prior["freeze_fingerprints"]
+    same_strategy = prior["strategy_code"] == code_dir.name
+    if (prior_fp.get("sheet_sha256") != declaration["from_sheet_sha256"]
+            or prior_fp.get("code_sha256") != declaration["from_code_sha256"]
+            or (same_strategy and int(frozen_record["version"]) <= int(declaration["from_version"]))):
+        raise LineageError("upgrade target is not based on the declared current family version")
+    if family["source_evidence"] != meta.get("family_source_evidence"):
+        raise LineageError("upgrade changed the immutable family source identity")
+    return ledger.bind_upgrade(symbol, family_id, version_id, code_dir.name,
+        {"sheet_sha256": frozen_record["sheet_sha256"], "code_sha256": frozen_record["code_sha256"]},
+        meta["source_evidence"])
+
+
+def validate_registered_upgrade(code_dir: str | Path, symbol: str, *,
+                                ledger_path: str | Path | None = None) -> dict | None:
+    """Revalidate a registered upgrade's committed rationale immediately before screening."""
+    from ..stratgen.freeze import read_freeze
+
+    code_dir = Path(code_dir)
+    payload = read_freeze(code_dir)
+    current = (payload or {}).get("current") if isinstance(payload, dict) else None
+    meta = current.get("screen_v2") if isinstance(current, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    version_id = f"{code_dir.name}:v{int(current['version'])}"
+    family = LineageLedger(_ledger_path(ledger_path)).get_family(symbol, meta["family_id"])
+    version = next((row for row in family["versions"] if row["version_id"] == version_id), None)
+    if version is None:
+        raise LineageError("凍結版本尚未登錄在兩輪制家族資料庫")
+    if version.get("upgrade_reason") is None:
+        return None
+    intent = LineageLedger(_ledger_path(ledger_path)).upgrade_intent(symbol, meta["family_id"], version_id)
+    if intent is None or intent.get("bound") != 1:
+        raise LineageError("升級版本缺少已綁定的事前申報")
+    return _validate_committed_reason(intent, current.get("frozen_at"))

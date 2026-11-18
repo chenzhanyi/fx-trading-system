@@ -8,6 +8,7 @@ import os
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -1038,6 +1039,82 @@ def test_screen_failure_summary_preserves_start_after_redaction():
     message = _failure_message("", "ValueError: bad password=x x")
     assert message.startswith("ValueError: bad")
     assert "password=<redacted>" in message
+
+
+def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_path, monkeypatch):
+    """A queued subprocess must use its submitted snapshot, while later jobs capture new rules."""
+    import hashlib
+
+    from fx.screen import core, v2_rules
+    from fx.web.screen_jobs import strategy_snapshot as real_strategy_snapshot
+    from fx.data import config
+
+    strategies = tmp_path / "strategies"
+    make_strategy(strategies, "legacy_job")
+    make_strategy(strategies, "v2_job")
+    v2_config_path = tmp_path / "screen_v2.yaml"
+    inactive_text = (config.ROOT / "config" / "screen_v2.yaml").read_text(encoding="utf-8")
+    v2_config_path.write_text(inactive_text, encoding="utf-8")
+    monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", v2_config_path)
+    legacy_snapshot = core.submission_snapshot()
+    assert legacy_snapshot["rules"]["mode"] == "legacy"
+    monkeypatch.setattr(ScreenJobManager, "_work", lambda self: None)
+    completed = set()
+    calls = []
+
+    def strategy_state(root, code, **kwargs):
+        _, frozen, _, reasons = real_strategy_snapshot(root, code, **kwargs)
+        return code, frozen, {"code": code}, reasons
+
+    monkeypatch.setattr("fx.web.screen_jobs.strategy_snapshot", strategy_state)
+    monkeypatch.setattr("fx.web.screen_jobs._record_state",
+                        lambda record, frozen: "current" if isinstance(record, dict)
+                        and record.get("code") in completed else "stale")
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        snapshot_path = Path(argv[argv.index("--_submission-snapshot-file") + 1])
+        claimed_sha = argv[argv.index("--_submission-snapshot-file-sha256") + 1]
+        body = snapshot_path.read_bytes()
+        assert hashlib.sha256(body).hexdigest() == claimed_sha
+        snapshot = json.loads(body)
+        core.validate_submission_snapshot(snapshot)
+        code = argv[-1]
+        calls.append((code, snapshot, claimed_sha, argv))
+        completed.add(code)
+        return 0, "done"
+
+    manager = ScreenJobManager(strategies, tmp_path / "data", cwd=tmp_path, runner=runner)
+    try:
+        legacy_job = manager.submit("legacy_job", 1)
+        assert manager._jobs[legacy_job["id"]]["rules_submission"] == legacy_snapshot
+
+        # Change the active config file while the first job waits in the queue.
+        v2_config_path.write_text(inactive_text.replace("enabled: false", "enabled: true", 1), encoding="utf-8")
+        v2_snapshot = core.submission_snapshot()
+        assert v2_snapshot["rules"]["mode"] == "v2"
+        new_job = manager.submit("v2_job", 1)
+        assert manager._jobs[new_job["id"]]["rules_submission"] == v2_snapshot
+
+        for queued in (legacy_job, new_job):
+            job = manager._jobs[queued["id"]]
+            job.update(state="running", worker="local")
+            manager._execute(job)
+
+        assert [call[0] for call in calls] == ["legacy_job", "v2_job"]
+        assert [call[1]["rules"]["mode"] for call in calls] == ["legacy", "v2"]
+        assert calls[0][1]["rules"]["config_sha256"] == legacy_snapshot["rules"]["config_sha256"]
+        assert calls[1][1]["rules"]["config_sha256"] == v2_snapshot["rules"]["config_sha256"]
+        assert all(call[2] == hashlib.sha256(json.dumps(
+            call[1], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            allow_nan=False).encode("utf-8")).hexdigest() for call in calls)
+        assert all(call[1]["snapshot_sha256"] == v2_rules.canonical_hash(
+            {key: value for key, value in call[1].items() if key != "snapshot_sha256"}) for call in calls)
+        for _, _, _, argv in calls:
+            assert "--_submission-snapshot-file" in argv
+            assert "--_submission-snapshot-file-sha256" in argv
+            assert "--_submission-request-id" in argv
+    finally:
+        manager.shutdown()
 
 
 def test_screen_failure_summary_does_not_misclassify_timeout_in_traceback_source():

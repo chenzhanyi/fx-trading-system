@@ -25,6 +25,10 @@ class HoldoutPass:
     """
     strategy: str
     log_path: Path | None = None
+    family_id: str | None = None
+    version_id: str | None = None
+    reservation_id: str | None = None
+    ledger_path: Path | None = None
 
 
 def _ts(x):
@@ -74,6 +78,76 @@ def default_segments() -> dict:
     return config.settings()["segments"]
 
 
+def has_v2_first_round_identity(symbol: str, strategy: str, *, ledger_path: str | Path | None = None) -> bool:
+    """Use the lineage ledger as the single source for ordinary holdout pre-read guards."""
+    from ..data import config
+
+    raw = ledger_path
+    if raw is None:
+        raw = (config.settings().get("screen_v2") or {}).get("family_ledger")
+    if not isinstance(raw, (str, Path)) or not str(raw).strip():
+        return False
+    path = Path(raw)
+    if not path.is_absolute():
+        path = config.ROOT / path
+    if not path.is_file():
+        return False
+    from ..screen.v2_lineage import LineageLedger
+
+    # Let database errors propagate: callers must not authorize a read when the
+    # authoritative identity ledger exists but cannot be checked.
+    return LineageLedger(path).has_first_round_strategy(symbol, strategy)
+
+
+def has_current_legacy_screen_record(strategy: str, symbol: str) -> bool:
+    """Preserve an exact, already-screened legacy version while rejecting stale records."""
+    import json
+    from ..data.config import ROOT
+    from ..stratgen.freeze import current_hashes, read_freeze
+
+    code_dir = Path(ROOT) / "strategies" / strategy
+    if code_dir.is_symlink() or not code_dir.is_dir():
+        return False
+    try:
+        record = json.loads((code_dir / "篩選記錄.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if (not isinstance(record, dict) or record.get("code") != strategy or record.get("symbol") != symbol
+            or record.get("ruleset_id") == "two_round_v2"
+            or not isinstance(record.get("gates"), dict)
+            or not all(isinstance(record["gates"].get(str(n)), dict) for n in range(1, 6))):
+        return False
+    sheet_hash, code_hash = current_hashes(code_dir)
+    if record.get("sheet_sha256") != sheet_hash or record.get("code_sha256") != code_hash:
+        return False
+    payload = read_freeze(code_dir)
+    current = (payload or {}).get("current") if isinstance(payload, dict) else None
+    if isinstance(current, dict) and record.get("version") != current.get("version"):
+        return False
+    if isinstance(current, dict) and "screen_v2" in current:
+        return False
+    return True
+
+
+def requires_v2_holdout_receipt(symbol: str, strategy: str, *, metadata: dict | None = None,
+                                receipt_requested: bool = False, active: bool | None = None,
+                                ledger_path: str | Path | None = None) -> bool:
+    """Shared pre-read mode decision for CLI and engine holdout entry points."""
+    from ..strategies import BUILTIN
+    if strategy in BUILTIN:
+        return False
+    if receipt_requested or has_v2_first_round_identity(symbol, strategy, ledger_path=ledger_path):
+        return True
+    if active is None:
+        from ..screen.v2_rules import snapshot_for_submission
+        active = snapshot_for_submission().enabled
+    if not active:
+        return False
+    if metadata is not None:
+        return True
+    return not has_current_legacy_screen_record(strategy, symbol)
+
+
 def check_run(segments: dict | None, start, end, holdout: HoldoutPass | None, *, symbol: str,
               timeframe: str) -> bool:
     """引擎入口的守衛：[start, end) 是實際回測區間。返回是否用了保留段。"""
@@ -86,6 +160,54 @@ def check_run(segments: dict | None, start, end, holdout: HoldoutPass | None, *,
                            "保留段只在最後驗收時顯式使用一次；命令行要加 --holdout 才放行。")
     if not isinstance(holdout, HoldoutPass):
         raise TypeError("holdout 只接受 HoldoutPass（顯式放行）")
+    v2_meta = _v2_strategy_metadata(holdout.strategy)
+    from ..data import config
+    ledger_value = (config.settings().get("screen_v2") or {}).get("family_ledger")
+    configured_ledger = None
+    if isinstance(ledger_value, str) and ledger_value.strip():
+        configured_ledger = Path(ledger_value)
+        if not configured_ledger.is_absolute():
+            configured_ledger = config.ROOT / configured_ledger
+    ledger = None
+    if configured_ledger is not None and configured_ledger.is_file():
+        from ..screen.v2_lineage import LineageLedger
+        ledger = LineageLedger(configured_ledger)
+    receipt_requested = bool(holdout.family_id or holdout.version_id or holdout.reservation_id or holdout.ledger_path)
+    if receipt_requested and v2_meta is None:
+        raise HoldoutError("保留段 receipt 缺少可驗證的兩輪制凍結metadata")
+    from ..screen.v2_rules import snapshot_for_submission
+    active_v2 = snapshot_for_submission().enabled
+    # Supplying any receipt field opts into the v2 authorization contract even when
+    # metadata is present but the global router is currently inactive. Otherwise a
+    # partial/forged receipt could slip through the legacy path.
+    needs_v2_receipt = requires_v2_holdout_receipt(symbol, holdout.strategy, metadata=v2_meta,
+        receipt_requested=receipt_requested, active=active_v2, ledger_path=configured_ledger)
+    if needs_v2_receipt:
+        # A v2 lineage entry with missing/corrupt freeze metadata cannot fall back to legacy auth.
+        if v2_meta is None:
+            raise HoldoutError("兩輪制家族凍結metadata缺失，拒絕普通保留段放行")
+        if (not holdout.family_id or not holdout.version_id or not holdout.reservation_id
+                or holdout.ledger_path is None or holdout.family_id != v2_meta.get("family_id")):
+            raise HoldoutError("兩輪制家族需要有效的第二輪 reservation receipt")
+        from ..screen.v2_lineage import LineageError, LineageLedger
+        raw = (config.settings().get("screen_v2") or {}).get("family_ledger")
+        if not isinstance(raw, str) or not raw.strip():
+            raise HoldoutError("缺少 screen_v2.family_ledger，拒絕家族保留段使用")
+        expected_path = Path(raw)
+        if not expected_path.is_absolute():
+            expected_path = config.ROOT / expected_path
+        if Path(holdout.ledger_path).resolve() != expected_path.resolve():
+            raise HoldoutError("保留段 receipt ledger 與服務端配置不符")
+        if holdout.version_id != f"{holdout.strategy}:v{v2_meta.get('freeze_version')}":
+            raise HoldoutError("保留段 receipt 凍結版本不符")
+        try:
+            consumed = (ledger or LineageLedger(expected_path)).consume_holdout(
+                holdout.reservation_id, symbol=symbol, family_id=holdout.family_id,
+                version_id=holdout.version_id, strategy_code=holdout.strategy)
+        except (LineageError, OSError, ValueError) as exc:
+            raise HoldoutError(f"兩輪制保留段 reservation 無效：{exc}") from exc
+        if _ts(start) != _ts(consumed["start_utc"]) or _ts(end) != _ts(consumed["end_exclusive_utc"]):
+            raise HoldoutError("實際保留段區間與預約時凍結的 UTC 區間不符")
     if holdout.log_path is None:
         from ..data import config
         log_path = config.path("holdout_log")
@@ -93,3 +215,23 @@ def check_run(segments: dict | None, start, end, holdout: HoldoutPass | None, *,
         log_path = holdout.log_path
     _write_log(log_path, holdout.strategy, symbol, timeframe, start, end)
     return True
+
+
+def _v2_strategy_metadata(strategy: str) -> dict | None:
+    """Return current v2 freeze metadata; malformed records fail closed as v2 when tagged."""
+    if not isinstance(strategy, str) or not strategy:
+        return None
+    try:
+        from ..data.config import ROOT
+        import json
+        path = ROOT / "strategies" / strategy / "凍結.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        current = raw.get("current") if isinstance(raw, dict) else None
+        meta = current.get("screen_v2") if isinstance(current, dict) else None
+        if isinstance(meta, dict):
+            return {**meta, "freeze_version": current.get("version")}
+        if isinstance(current, dict) and "screen_v2" in current:
+            return {"_invalid_screen_v2_metadata": True, "freeze_version": current.get("version")}
+        return None
+    except (OSError, ValueError, TypeError):
+        return None

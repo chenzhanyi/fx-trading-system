@@ -102,6 +102,7 @@ def test_passed_strategy_enrolled_once_and_rescans_idempotent(env):
 
 @pytest.mark.parametrize("case, reason", [
     ("not_passed", "未通過篩選"),
+    ("v2_pending", "兩輪制第一輪未明確標記合格"),
     ("version", "篩選記錄是 v1"),
     ("fingerprint", "指紋"),
     ("unfrozen", "未凍結"),
@@ -121,6 +122,11 @@ def test_ineligible_not_enrolled_with_reason(env, case, reason):
         (d / "凍結.json").unlink()
     elif case == "mismatch":
         (d / "strategy.py").write_text((d / "strategy.py").read_text() + "# edited\n")
+    elif case == "v2_pending":
+        rec.update(ruleset_id="two_round_v2", rules_hash="a" * 64,
+                   first_round_passed=False, candidate_passed=True,
+                   correlation={"status": "pending_cohort"})
+        (d / "篩選記錄.json").write_text(json.dumps(rec))
     out = env.run()
     assert _pipelines(env.root) == {}
     assert out["skipped"] and reason in out["skipped"][0]["reason"]

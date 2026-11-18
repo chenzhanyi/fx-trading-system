@@ -968,6 +968,35 @@ class Flow:
         t0 = datetime.fromisoformat(rec["started"])
         rec["seconds"] = round((datetime.fromisoformat(rec["finished"]) - t0).total_seconds(), 1)
         rec["message"] = note
+        if rec.get("step") in ("sheet", "ruling", "impl", "verify", "review"):
+            artifacts = {}
+            for key, name in (("sheet_sha256", "規則單.md"), ("code_sha256", "strategy.py")):
+                path = d / name
+                try:
+                    artifacts[key] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+                except OSError:
+                    artifacts[key] = None
+            try:
+                from ..stratgen.sheet import parse
+                parsed = parse(d / "規則單.md")
+                params = [{"name": p.name, "default": p.default_raw.strip(),
+                           "range": p.range_raw.strip(), "meaning": p.meaning.strip()}
+                          for p in parsed.params]
+                artifacts["params_sha256"] = hashlib.sha256(json.dumps(
+                    params, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            except (OSError, ValueError):
+                artifacts["params_sha256"] = None
+            for key, name in (("verify_record_sha256", "校驗記錄.json"),):
+                path = d / name
+                try:
+                    artifacts[key] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+                except OSError:
+                    artifacts[key] = None
+            record = extra.get("verify", extra.get("review"))
+            if record is not None:
+                artifacts["result_sha256"] = hashlib.sha256(json.dumps(
+                    record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
+            rec["artifact_fingerprints"] = artifacts
         with stt.lock_for(d):
             st = stt.read(d) or {}
             st["steps"] = (st.get("steps") or []) + [rec]

@@ -590,9 +590,68 @@ def make_ctx(*, cfg=None, segments=None, symbols=None, data_dir=None, cache_dir=
                progress=progress)
 
 
+def submission_snapshot(*, cfg=None, segments=None, path=None) -> dict:
+    """Capture rules plus the legacy inputs that a queued request must keep using."""
+    from ..data import config
+    from .v2_rules import submission_snapshot as capture
+
+    st = config.settings()
+    return capture(screen_config(cfg if cfg is not None else st["screen"]),
+                   segments if segments is not None else st["segments"], path)
+
+
+def legacy_submission_snapshot(*, cfg=None, segments=None, path=None) -> dict:
+    """Build a legacy-only snapshot for jobs submitted by a pre-snapshot controller."""
+    from ..data import config
+    from .v2_rules import LEGACY_RULESET_ID, canonical_hash, load_rules
+
+    st = config.settings()
+    rules = load_rules(path).as_dict()
+    rules.update(ruleset_id=LEGACY_RULESET_ID, enabled=False, mode="legacy")
+    payload = {"rules": rules,
+               "legacy": {"config": screen_config(cfg if cfg is not None else st["screen"]),
+                          "segments": segments if segments is not None else st["segments"]}}
+    payload["snapshot_sha256"] = canonical_hash(payload)
+    return payload
+
+
+def validate_submission_snapshot(snapshot: dict) -> dict:
+    """Validate persisted submission data before it can choose a rules route."""
+    from .v2_rules import LEGACY_RULESET_ID, canonical_hash, validate_rules
+
+    if not isinstance(snapshot, dict) or set(snapshot) != {"rules", "legacy", "snapshot_sha256"}:
+        raise ScreenRefused("篩選規則快照格式無效；請重新提交任務")
+    body = {k: v for k, v in snapshot.items() if k != "snapshot_sha256"}
+    if snapshot.get("snapshot_sha256") != canonical_hash(body):
+        raise ScreenRefused("篩選規則快照指紋不符；請重新提交任務")
+    rules, legacy = snapshot.get("rules"), snapshot.get("legacy")
+    if not isinstance(rules, dict) or not isinstance(legacy, dict):
+        raise ScreenRefused("篩選規則快照內容無效")
+    if set(legacy) != {"config", "segments"} or not isinstance(legacy["config"], dict) or not isinstance(legacy["segments"], dict):
+        raise ScreenRefused("篩選舊規則快照內容無效")
+    if canonical_hash(rules.get("config")) != rules.get("config_sha256"):
+        raise ScreenRefused("篩選設定指紋不符；請重新提交任務")
+    try:
+        validate_rules(rules["config"])
+    except (TypeError, ValueError) as exc:
+        raise ScreenRefused(f"篩選規則設定無效：{exc}") from None
+    mode = rules.get("mode")
+    if mode == "legacy":
+        if rules.get("ruleset_id") != LEGACY_RULESET_ID or rules.get("enabled") is not False:
+            raise ScreenRefused("舊規則快照標記不一致")
+    elif mode == "v2":
+        if (rules.get("ruleset_id") != rules["config"].get("ruleset_id")
+                or rules.get("enabled") is not True or rules["config"].get("enabled") is not True):
+            raise ScreenRefused("v2 規則快照標記不一致")
+    else:
+        raise ScreenRefused("篩選規則版本無法辨識")
+    return snapshot
+
+
 def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
                    tune_only: bool = False, expected_version: int | None = None,
-                   expected_fingerprint: tuple[str, str] | None = None) -> dict:
+                   expected_fingerprint: tuple[str, str] | None = None,
+                   rules_submission: dict | None = None) -> dict:
     """篩選一批策略並寫各自的篩選記錄；給 summary_path 時另做相關性並寫總表。
 
     返回 {"records": {代號: 記錄}, "refused": {代號: 原因}, "summary": 總表或 None}。
@@ -626,6 +685,10 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
             raise RuntimeError(f"{t.code}：篩選途中預設參數或策略文件被改動，篩選記錄未寫入")
     records = {}
     for code, (rec, _) in out.items():
+        if rules_submission is not None:
+            rec["ruleset_id"] = rules_submission["rules"]["ruleset_id"]
+            rec["rules_hash"] = rules_submission["rules"]["config_sha256"]
+            rec["submission_snapshot_sha256"] = rules_submission["snapshot_sha256"]
         records[code] = rec
         if not tune_only:
             t = next(t for t in targets if t.code == code)
@@ -645,19 +708,397 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
     return {"records": records, "refused": refused, "summary": summary}
 
 
+def _v2_statistical_passed(record: dict, classification: str) -> bool:
+    gates = record.get("gates") or {}
+    if classification == "A":
+        return all((gates.get(key) or {}).get("status") == "pass" for key in ("A1", "A2", "A3"))
+    return all((gates.get(str(key)) or {}).get("status") == "pass" for key in range(1, 6))
+
+
+def _v2_anchor_series(cohort_dir: Path, classification: str, window: dict,
+                      strategies_dir: Path) -> dict | None:
+    from .v2_correlation import LEGACY_ANCHOR
+
+    suffix = "A9" if classification == "A" else "B6"
+    path = cohort_dir / f"fixed-legacy-anchor-XAUUSD-{suffix}.json"
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        anchor = json.loads(path.read_text(encoding="utf-8"))
+        anchor_dir = strategies_dir / LEGACY_ANCHOR
+        anchor_freeze = json.loads((anchor_dir /
+                                    "凍結.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    current = anchor_freeze.get("current") if isinstance(anchor_freeze, dict) else None
+    from ..stratgen.freeze import freeze_status
+    status = freeze_status(anchor_dir)
+    if status.get("status") != "frozen" or status.get("deps_changed"):
+        return None
+    if (not isinstance(anchor, dict) or anchor.get("code") != LEGACY_ANCHOR
+            or anchor.get("symbol") != "XAUUSD"
+            or _utc(anchor.get("series_start")) != _utc(window.get("start"))
+            or _utc(anchor.get("series_end_exclusive")) != _utc(window.get("end_exclusive"))
+            or not isinstance(current, dict)
+            or anchor.get("sheet_sha256") != current.get("sheet_sha256")
+            or anchor.get("code_sha256") != current.get("code_sha256")
+            or anchor.get("freeze_trades_sha256") != current.get("trades_sha256")):
+        return None
+    payload_hash = anchor.get("payload_sha256")
+    unsigned = {key: value for key, value in anchor.items() if key != "payload_sha256"}
+    if (not isinstance(payload_hash, str)
+            or hashlib.sha256(json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")).encode("utf-8")).hexdigest() != payload_hash):
+        return None
+    from .v2_correlation import _series_payload
+    try:
+        _, series_hash = _series_payload(anchor, _utc(window["start"]), _utc(window["end_exclusive"]),
+                                         label="fixed legacy anchor")
+    except (TypeError, ValueError, KeyError):
+        return None
+    if anchor.get("series_sha256") != series_hash:
+        return None
+    return {"code": LEGACY_ANCHOR, "series_start": anchor["series_start"],
+            "series_end_exclusive": anchor["series_end_exclusive"],
+            "daily": anchor.get("daily"), "source": anchor.get("source") or "verified_correlation_cache"}
+
+
+def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rules: dict,
+                         strategies_dir: Path, summary_path: Path | None) -> tuple[dict[str, dict], dict | None]:
+    """Rebuild same-symbol/class cohorts and persist pointers under the shared lock."""
+    from ..data import config
+    from .v2_correlation import CorrelationCohortError, cohort_lock, finalize_cohort_locked
+
+    raw_dir = (config.settings().get("screen_v2") or {}).get("cohort_dir") or "data/screen_v2/cohorts"
+    cohort_dir = Path(raw_dir)
+    if not cohort_dir.is_absolute():
+        cohort_dir = config.ROOT / cohort_dir
+    cohort_dir.mkdir(parents=True, exist_ok=True)
+
+    symbols_classes = set()
+    for directory, record in records_to_write.values():
+        classification = (record.get("lineage") or {}).get("classification")
+        if classification in ("A", "B") and isinstance(record.get("symbol"), str):
+            symbols_classes.add((record["symbol"], classification))
+            record["statistical_passed"] = _v2_statistical_passed(record, classification)
+            record["candidate_passed"] = False
+            record["passed"] = False
+            record["first_round_passed"] = False
+
+    results: dict[str, dict] = {}
+    artifacts: dict[tuple[str, str], dict] = {}
+    all_records: dict[Path, dict] = {}
+
+    for symbol, classification in sorted(symbols_classes):
+        window_name = rules["config"]["correlation_cohort"]["windows"][classification]
+        interval = rules["config"]["intervals"][window_name]
+        window = {"start": interval["start"], "end_exclusive": interval["end_exclusive"]}
+        with cohort_lock(symbol, classification, cohort_dir=cohort_dir):
+            # The full read → recompute → publish → pointer update is one critical section.
+            for _, (directory, record) in records_to_write.items():
+                if ((record.get("lineage") or {}).get("classification") == classification
+                        and record.get("symbol") == symbol):
+                    write_record(directory, record)
+            all_records = {}
+            for directory in sorted(p for p in strategies_dir.iterdir() if p.is_dir()):
+                value = read_record(directory)
+                if isinstance(value, dict):
+                    all_records[directory] = value
+            candidates, member_dirs = [], {}
+            for directory, record in all_records.items():
+                lineage = record.get("lineage") or {}
+                if (record.get("ruleset_id") != rules["ruleset_id"]
+                        or record.get("rules_hash") != rules["config_sha256"]
+                        or record.get("symbol") != symbol
+                        or lineage.get("classification") != classification):
+                    continue
+                try:
+                    frozen = json.loads((directory / "凍結.json").read_text(encoding="utf-8"))
+                    current = frozen.get("current") if isinstance(frozen, dict) else None
+                except (OSError, ValueError):
+                    continue
+                if (not isinstance(current, dict) or current.get("version") != record.get("version")
+                        or current.get("sheet_sha256") != record.get("sheet_sha256")
+                        or current.get("code_sha256") != record.get("code_sha256")):
+                    continue
+                from ..stratgen.freeze import freeze_status
+                status = freeze_status(directory)
+                if status.get("status") != "frozen" or status.get("deps_changed"):
+                    continue
+                meta = current.get("screen_v2")
+                family_id = record.get("family_id") or lineage.get("family_id")
+                if (not isinstance(meta, dict) or meta.get("classification") != classification
+                        or meta.get("family_id") != family_id):
+                    continue
+                stat_pass = _v2_statistical_passed(record, classification)
+                raw_series = record.get("correlation_series") or {}
+                series = None
+                if (raw_series.get("start") is not None and raw_series.get("end_exclusive") is not None
+                        and _utc(raw_series["start"]) == _utc(window["start"])
+                        and _utc(raw_series["end_exclusive"]) == _utc(window["end_exclusive"])):
+                    series = {"start": raw_series["start"], "end_exclusive": raw_series["end_exclusive"],
+                              "daily": raw_series.get("daily"), "unit": raw_series.get("unit")}
+                elif stat_pass:
+                    raise CorrelationCohortError(f"{directory.name}: statistical pass has no cohort daily series")
+                gates = record.get("gates") or {}
+                ratio = None if classification == "A" else (gates.get("4") or {}).get("ratio")
+                n_trades = ((gates.get("A1") or {}).get("n_trades", 0) if classification == "A"
+                            else (gates.get("1") or {}).get("n_trades", 0))
+                candidates.append({"code": directory.name,
+                                   "version_id": f"{directory.name}:v{record.get('version')}",
+                                   "family_id": family_id, "sheet_sha256": record.get("sheet_sha256"),
+                                   "code_sha256": record.get("code_sha256"), "symbol": symbol,
+                                   "statistical_passed": stat_pass, "ratio": ratio,
+                                   "n_trades": n_trades, "series": series})
+                member_dirs[directory.name] = (directory, record)
+            anchor = (_v2_anchor_series(cohort_dir, classification, window, strategies_dir)
+                      if symbol == "XAUUSD" else None)
+            artifact = finalize_cohort_locked(symbol, classification, candidates,
+                rules_hash=rules["config_sha256"], window=window, anchor=anchor,
+                threshold=float(rules["config"]["A"]["A4"]["threshold"]), cohort_dir=cohort_dir)
+            artifacts[(symbol, classification)] = artifact
+            by_code = {row["code"]: row for row in artifact["members"]}
+            for code, (directory, record) in member_dirs.items():
+                member = by_code[code]
+                is_candidate = bool(member["candidate"])
+                corr = artifact["correlations"].get(code) or {}
+                record["statistical_passed"] = bool(member["statistical_passed"])
+                record["candidate_passed"] = is_candidate
+                record["passed"] = is_candidate
+                record["first_round_passed"] = is_candidate
+                if member["statistical_passed"]:
+                    record["stopped_at"] = None
+                record["cohort"] = {"cohort_id": artifact["cohort_id"], "rules_hash": artifact["rules_hash"],
+                    "symbol": symbol, "classification": classification, "status": member["status"],
+                    "candidate": is_candidate, "reason": member.get("reason"),
+                    "selected_by": member.get("selected_by"), "pearson": corr.get("pearson"),
+                    "window": artifact["window"]}
+                if classification == "A":
+                    gate_status = ("pass" if is_candidate else
+                                   "redundant" if member["statistical_passed"] else "not_reached")
+                    record["gates"]["A4"] = {"status": gate_status, "cohort_id": artifact["cohort_id"],
+                        "candidate": is_candidate, "reason": member.get("reason"),
+                        "selected_by": member.get("selected_by"), "pearson": corr.get("pearson")}
+                else:
+                    record["gates"]["correlation"] = {"status": member["status"],
+                        "cohort_id": artifact["cohort_id"], "candidate": is_candidate,
+                        "reason": member.get("reason"), "selected_by": member.get("selected_by"),
+                        "pearson": corr.get("pearson")}
+                    record["correlation"] = dict(record["gates"]["correlation"])
+                write_record(directory, record)
+                results[code] = record
+
+    return results, None
+
+
+def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
+                      summary_path=None, expected_version=None, expected_fingerprint=None,
+                      rules_submission: dict, request_id: str | None, runner) -> dict:
+    """Reserve lineage N before invoking the isolated v2 scorer; fail closed without provenance."""
+    from ..data import config
+    from dataclasses import replace
+    from .v2_lineage import LineageError, LineageLedger
+
+    ledger_path = config.settings().get("screen_v2", {}).get("family_ledger")
+    if not ledger_path:
+        raise ScreenRefused("v2 家族賬本尚未配置；沒有運行任何策略計算")
+    ledger_path = Path(ledger_path)
+    if not ledger_path.is_absolute():
+        ledger_path = config.ROOT / ledger_path
+    ledger = LineageLedger(ledger_path)
+    rules = rules_submission["rules"]
+    intervals = rules["config"]["intervals"]
+    development = intervals["development"]
+    b_tune = intervals["b_tune"]
+    b_validate = intervals["b_validate"]
+    holdout = intervals["holdout"]
+
+    def interval_pair(value):
+        a = _utc(value["start"])
+        b = _utc(value["end_exclusive"]) if value.get("end_exclusive") else None
+        if b is None or not a < b:
+            raise ScreenRefused("兩輪制開發/調參區間必須是完整UTC半開區間")
+        return a, b
+
+    def v2_context(tune_interval, validate_interval):
+        tune_pair, validate_pair = interval_pair(tune_interval), interval_pair(validate_interval)
+        segments = {"tune": [tune_pair[0].isoformat(), tune_pair[1].isoformat()],
+                    "validate": [validate_pair[0].isoformat(), validate_pair[1].isoformat()],
+                    "holdout": [holdout["start"], holdout["end_exclusive"]]}
+        ranges = {"tune": tune_pair, "validate": validate_pair}
+        if tune_interval is development:
+            ranges["development"] = tune_pair
+        return replace(ctx, segments=segments, ranges=ranges)
+
+    class_ctx = {"A": v2_context(development, development),
+                 "B": v2_context(b_tune, b_validate)}
+    targets, refused, reservations, classifications, family_ids, existing, existing_targets = [], {}, {}, {}, {}, {}, {}
+    for d in code_dirs:
+        try:
+            target = load_target(d, ctx.symbols, expected_version=expected_version,
+                                 expected_fingerprint=expected_fingerprint)
+            old = read_record(target.dir)
+            same = (isinstance(old, dict) and old.get("version") == target.version
+                    and old.get("sheet_sha256") == target.sheet_sha256
+                    and old.get("code_sha256") == target.code_sha256)
+            if same:
+                if old.get("ruleset_id") == rules["ruleset_id"] and old.get("rules_hash") == rules["config_sha256"]:
+                    existing[target.code] = old
+                    existing_targets[target.code] = target
+                else:
+                    refused[target.code] = "此凍結版本已有篩選記錄；禁止依新規則重判，請升版後再送篩"
+                continue
+            freeze = json.loads((target.dir / "凍結.json").read_text(encoding="utf-8"))
+            current = freeze.get("current") if isinstance(freeze, dict) else None
+            metadata = current.get("screen_v2") if isinstance(current, dict) else None
+            if not isinstance(metadata, dict):
+                raise ScreenRefused(f"{target.code}：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩")
+            family_id = metadata.get("family_id")
+            classification = metadata.get("classification")
+            evidence = metadata.get("source_evidence")
+            if not isinstance(family_id, str) or classification not in ("A", "B"):
+                raise ScreenRefused(f"{target.code}：凍結版本的家族或 A/B 分類無效")
+            fingerprints = {"sheet_sha256": target.sheet_sha256, "code_sha256": target.code_sha256}
+            version_id = f"{target.code}:v{target.version}"
+            ledger.register_family(target.symbol, family_id, classification,
+                                   metadata.get("family_source_evidence"),
+                                   version_evidence=evidence,
+                                   strategy_code=target.code, version_id=version_id,
+                                   freeze_fingerprints=fingerprints)
+            from .v2_upgrade import validate_registered_upgrade
+            validate_registered_upgrade(target.dir, target.symbol, ledger_path=ledger_path)
+            # Reservation identity is content-addressed so a new queue job can retry
+            # the exact same frozen submission after a pre-scoring transport failure.
+            # The transient job/request ID is stored separately for audit visibility.
+            reservation_identity = {"snapshot_sha256": rules_submission["snapshot_sha256"],
+                                    "symbol": target.symbol, "family_id": family_id,
+                                    "version_id": version_id, "freeze_fingerprints": fingerprints}
+            rid = hashlib.sha256(json.dumps(reservation_identity, sort_keys=True,
+                                            separators=(",", ":")).encode("utf-8")).hexdigest()
+            reservation = ledger.reserve_first_round(target.symbol, family_id, version_id, rid,
+                                                     fingerprints, rules)
+            targets.append(target)
+            reservations[target.code] = reservation
+            classifications[target.code] = classification
+            family_ids[target.code] = family_id
+        except (ScreenRefused, LineageError, OSError, ValueError, TypeError) as exc:
+            refused[Path(d).name] = str(exc)
+    strategies_dir = (Path(code_dirs[0]).parent if code_dirs
+                      else config.ROOT / "strategies")
+    log = validation_log_path(validation_log)
+
+    def sync_validation_use(record: dict, target: Target) -> None:
+        usage = record.get("validation_use") or (record.get("gates", {}).get("5") or {}).get("validation_use")
+        if not usage:
+            return
+        count = _log_uses(log, target)
+        if count > 1:
+            raise ScreenRefused(f"{target.code}：驗證使用記錄有重複行，拒絕繼續")
+        if count == 0:
+            _append_log(log, target, usage["range"], usage["passed"])
+        validation_pending_path(log, target.code, target.sheet_sha256, target.code_sha256).unlink(missing_ok=True)
+
+    if not targets:
+        if not existing:
+            return {"records": {}, "refused": refused, "summary": None}
+        for code, record in existing.items():
+            sync_validation_use(record, existing_targets[code])
+        recovery_inputs = {code: (Path(code_dirs[0]).parent / code, record) for code, record in existing.items()}
+        recovered, summary = _finalize_v2_cohorts(recovery_inputs, rules=rules,
+                                                   strategies_dir=strategies_dir, summary_path=summary_path)
+        return {"records": {**existing, **recovered}, "refused": refused, "summary": summary}
+    # Mixed submissions can include an already-scored B record whose validation
+    # result was persisted just before a crash but whose ledger row was not.
+    for code, record in existing.items():
+        sync_validation_use(record, existing_targets[code])
+    pending_created = set()
+
+    def authorize_validation(candidates):
+        authorized = set()
+        for target in candidates:
+            if _log_uses(log, target):
+                continue
+            marker = validation_pending_path(log, target.code, target.sheet_sha256, target.code_sha256)
+            if marker.exists():
+                continue
+            if _mark_validation_pending(log, target):
+                pending_created.add(target.code)
+            else:
+                continue
+            authorized.add(target.code)
+        return authorized
+
+    try:
+        out = runner(targets, ctx, ctx_by_class=class_ctx, config=rules["config"],
+                     family_n={code: item.family_n for code, item in reservations.items()},
+                     ruleset_snapshot=rules, classifications=classifications, family_ids=family_ids,
+                     reservations=reservations, authorize_validation_fn=authorize_validation,
+                     progress=ctx.progress)
+    except BaseException as exc:
+        _release_unstarted_markers(log, targets, pending_created, exc, ctx.progress)
+        raise
+    records = dict(existing)
+    for code, (record, _) in out.items():
+        reservation = reservations[code]
+        record["ruleset_id"] = rules["ruleset_id"]
+        record["rules_hash"] = rules["config_sha256"]
+        record["submission_snapshot_sha256"] = rules_submission["snapshot_sha256"]
+        record["submission_request_id"] = request_id
+        record["family_id"] = reservation.family_id
+        record["family_n"] = reservation.family_n
+        records[code] = record
+        target = next(item for item in targets if item.code == code)
+        # Persist the fully scored record before committing its validation-use row.
+        # Same-version recovery can then repair the ledger without re-running gate 5.
+        write_record(target.dir, record)
+        sync_validation_use(record, target)
+    requested_dirs = {Path(directory).name: Path(directory) for directory in code_dirs}
+    write_inputs = {code: (requested_dirs[code], record) for code, record in records.items()
+                    if code in requested_dirs}
+    write_inputs.update({code: (Path(code_dirs[0]).parent / code, record)
+                         for code, record in existing.items() if code not in write_inputs})
+    cohort_records, summary = _finalize_v2_cohorts(write_inputs, rules=rules,
+                                                   strategies_dir=strategies_dir, summary_path=summary_path)
+    records.update(cohort_records)
+    return {"records": records, "refused": refused, "summary": summary}
+
+
 def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,
            tune_only: bool = False, expected_version: int | None = None,
-           expected_fingerprint: tuple[str, str] | None = None) -> dict:
+           expected_fingerprint: tuple[str, str] | None = None,
+           rules_submission: dict | None = None, request_id: str | None = None) -> dict:
     """Run and persist screening under cross-process locks per strategy.
 
     Lock codes in a consistent order for overlapping multi-strategy CLI runs.
     Separate short ledger locks let distinct strategies run independently.
     Tune-only runs never inspect or lock the validation ledger.
     """
+    if rules_submission is None:
+        rules_submission = submission_snapshot(cfg=getattr(ctx, "cfg", None),
+                                               segments=getattr(ctx, "segments", None))
+    rules_submission = validate_submission_snapshot(rules_submission)
+    rules = rules_submission["rules"]
+    if rules["mode"] == "v2":
+        from .v2 import screen_v2
+
+        if tune_only:
+            raise ScreenRefused("v2 不提供舊制 --tune-only；請使用 v2 第一輪記錄")
+        log_path = validation_log_path(validation_log).resolve()
+        lock_dir = _validation_lock_dir(log_path)
+        codes = sorted({Path(d).name for d in code_dirs})
+        with ExitStack() as locks:
+            locks.enter_context(_file_lock(lock_dir.with_suffix(".lock"), shared=True))
+            for code in codes:
+                key = hashlib.sha256(code.encode()).hexdigest()
+                locks.enter_context(_file_lock(lock_dir / f"strategy-{key}.lock"))
+            return _screen_v2_locked(code_dirs, ctx=ctx, rerun=rerun, validation_log=log_path,
+                                     summary_path=summary_path, expected_version=expected_version,
+                                     expected_fingerprint=expected_fingerprint, rules_submission=rules_submission,
+                                     request_id=request_id, runner=screen_v2)
     if tune_only:
         return _screen_locked(code_dirs, ctx=ctx, rerun=rerun, validation_log=validation_log,
                               summary_path=summary_path, tune_only=True, expected_version=expected_version,
-                              expected_fingerprint=expected_fingerprint)
+                              expected_fingerprint=expected_fingerprint, rules_submission=rules_submission)
     log_path = validation_log_path(validation_log).resolve()
     lock_dir = _validation_lock_dir(log_path)
     codes = sorted({Path(d).name for d in code_dirs})
@@ -672,7 +1113,8 @@ def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
             locks.enter_context(_file_lock(lock_dir / f"summary-{key}.lock"))
         return _screen_locked(code_dirs, ctx=ctx, rerun=rerun, validation_log=log_path,
                               summary_path=summary_path, tune_only=False,
-                              expected_version=expected_version, expected_fingerprint=expected_fingerprint)
+                              expected_version=expected_version, expected_fingerprint=expected_fingerprint,
+                              rules_submission=rules_submission)
 
 
 # ── 輸出 ────────────────────────────────────────────────
@@ -684,6 +1126,25 @@ def _f(x, d=2):
 
 
 def render(rec: dict) -> str:
+    if rec.get("ruleset_id") == "two_round_v2":
+        lineage = rec.get("lineage") or {}
+        cohort = rec.get("cohort") or rec.get("correlation") or {}
+        if rec.get("first_round_passed"):
+            label = "第一輪合格（目前候選）"
+        elif rec.get("statistical_passed") and cohort.get("status") == "redundant":
+            label = f"統計通過；{cohort.get('reason') or '相關性冗餘'}"
+        elif rec.get("statistical_passed"):
+            label = "統計門通過；候選待整組相關性裁定"
+        else:
+            label = "第一輪統計未合格"
+        lines = [f"{rec['code']}（{rec['name']}，v{rec['version']}，{rec['symbol']} {rec['timeframe']}）：{label}",
+                 f"  規則：兩輪制 v2 · {lineage.get('classification', '?')} 類 · 家族 {lineage.get('family_id', '?')} · N={lineage.get('family_n', '?')} · hash {rec.get('rules_hash', '')[:12]}"]
+        for key, gate in rec.get("gates", {}).items():
+            status = gate.get("status", "unchecked")
+            note = gate.get("expectancy_pips")
+            metric = f"；每筆期望 {_f(note)} 點" if note is not None else ""
+            lines.append(f"  {key}：{status}{metric}")
+        return "\n".join(lines)
     g = rec["gates"]
     passed_label = "調參段四道門通過" if rec.get("tune_only") else "五道門全部通過"
     lines = [f"{rec['code']}（{rec['name']}，v{rec['version']}，{rec['symbol']} {rec['timeframe']}）："

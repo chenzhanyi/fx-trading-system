@@ -17,6 +17,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -138,6 +139,15 @@ def evaluate(code_dir: Path, symbols: dict, summary) -> dict | None:
     if (record.get("sheet_sha256") != current.get("sheet_sha256")
             or record.get("code_sha256") != current.get("code_sha256")):
         return {"ok": False, "version": version, "reason": "篩選記錄的規則單或程式指紋與凍結版本不一致"}
+    ruleset_id = record.get("ruleset_id")
+    if ruleset_id == "two_round_v2":
+        rules_hash = record.get("rules_hash")
+        if not isinstance(rules_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", rules_hash):
+            return {"ok": False, "version": version, "reason": "兩輪制篩選記錄缺少有效規則指紋"}
+        if record.get("first_round_passed") is not True:
+            return {"ok": False, "version": version, "reason": "兩輪制第一輪未明確標記合格"}
+    elif ruleset_id not in (None, "legacy_five_gate_v1"):
+        return {"ok": False, "version": version, "reason": "篩選記錄的規則版本無法辨識"}
     if record.get("passed") is not True:
         stopped = record.get("stopped_at")
         return {"ok": False, "version": version,
@@ -147,6 +157,26 @@ def evaluate(code_dir: Path, symbols: dict, summary) -> dict | None:
     except (ValueError, KeyError, OSError) as exc:
         return {"ok": False, "version": version, "reason": f"不符合影子運行條件：{exc}"}
     code = code_dir.name
+    if ruleset_id == "two_round_v2":
+        from ..data import config
+        from ..screen.v2_correlation import is_current_candidate
+
+        lineage = record.get("lineage") or {}
+        family_id = record.get("family_id") or lineage.get("family_id")
+        raw_cohort_dir = (config.settings().get("screen_v2") or {}).get("cohort_dir")
+        cohort_dir = Path(raw_cohort_dir) if raw_cohort_dir else None
+        if cohort_dir is not None and not cohort_dir.is_absolute():
+            cohort_dir = config.ROOT / cohort_dir
+        current_candidate, reason = is_current_candidate(
+            code, symbol=record.get("symbol"), family_id=family_id,
+            version_id=f"{code}:v{version}", rules_hash=record.get("rules_hash"),
+            strategies_dir=code_dir.parent, cohort_dir=cohort_dir)
+        if not current_candidate:
+            return {"ok": False, "version": version,
+                    "reason": "兩輪制目前批次候選身份未核驗：" + str(reason)}
+        note = "兩輪制目前同品種同類別cohort候選"
+        return {"ok": True, "version": version, "symbol": symbol, "timeframe": timeframe, "note": note}
+
     entry = ((summary or {}).get("strategies") or {}).get(code) if isinstance(summary, dict) else None
     covers = (isinstance(entry, dict) and entry.get("version") == version
               and entry.get("sheet_sha256") == current.get("sheet_sha256")
@@ -279,7 +309,7 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
         assignments = read_assignments(root)
         load = None      # station → pipelines actually running there; computed with the first inventory
         pending = {}     # station → MiB placed in this scan (live free memory does not include it yet)
-        summary = _read_json(strategies_dir / SUMMARY_NAME)
+        legacy_summary = _read_json(strategies_dir / SUMMARY_NAME)
         old = state["decisions"]
         decisions = {}
         inv_cache, view_cache = [], []
@@ -302,13 +332,16 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
                 continue
             at = record.get("screened_at") if isinstance(record, dict) else None
             candidates.append((str(at or ""), code_dir.name, code_dir))
-        unreadable_summary = isinstance(summary, dict) and summary.get("__unreadable__")
         for _, code, code_dir in sorted(candidates):
             with _screening_idle(code, lock_dir) as idle:
                 if not idle:
                     if code in {k.split("@")[0] for k in old}:   # keep the last known decision
                         decisions.update({k: v for k, v in old.items() if k.split("@")[0] == code})
                     continue
+                record = _read_json(code_dir / RECORD_NAME)
+                v2_record = isinstance(record, dict) and record.get("ruleset_id") == "two_round_v2"
+                summary = None if v2_record else legacy_summary
+                unreadable_summary = isinstance(summary, dict) and summary.get("__unreadable__")
                 result = evaluate(code_dir, symbols, None if unreadable_summary else summary)
                 if result is None:
                     continue

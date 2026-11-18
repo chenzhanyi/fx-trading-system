@@ -408,6 +408,20 @@ def _corr_of(summary: dict | None, rec: dict | None) -> dict | None:
             "with": (c or {}).get("with"), "corr": (c or {}).get("corr"), "summary_time": summary.get("generated_at")}
 
 
+def _record_correlation(summary: dict | None, rec: dict | None) -> dict | None:
+    if not isinstance(rec, dict):
+        return None
+    if rec.get("ruleset_id") == "two_round_v2":
+        cohort = rec.get("cohort") or rec.get("correlation")
+        if not isinstance(cohort, dict):
+            return None
+        status = cohort.get("status")
+        return {"label": cohort.get("reason") or status, "kept": cohort.get("candidate"),
+                "with": cohort.get("selected_by"), "corr": cohort.get("pearson"),
+                "status": status, "cohort_id": cohort.get("cohort_id")}
+    return _corr_of(summary, rec)
+
+
 def _safe_gate(g: dict | None, gid: str) -> dict:
     """驗證段的數字只在門 5 真的跑過（通過或不通過）時給。"""
     if not isinstance(g, dict):
@@ -428,12 +442,22 @@ def screen_list(app: App) -> tuple[int, dict]:
         state = _record_state(rec, fz)
         info = _sheet_info(d)
         gates = [(_safe_gate((rec.get("gates") or {}).get(i), i)["status"] if rec else "not_run") for i in GATE_IDS]
+        gate_statuses = ([g.get("status", "unchecked") for _, g in sorted((rec.get("gates") or {}).items())]
+                         if rec else [])
+        gate_results = ({key: {"status": value.get("status", "unchecked"), "name": value.get("name")}
+                         for key, value in (rec.get("gates") or {}).items()} if rec else {})
         rows.append({"code": d.name, **info, "freeze": {"status": fz["status"], "label": fz["label"],
                                                         "version": fz.get("version")},
                      "record_state": state, "record_version": rec.get("version") if rec else None,
                      "gates": gates, "passed": bool(rec and rec.get("passed")),
+                     "gate_statuses": gate_statuses,
+                     "gate_results": gate_results,
+                     "ruleset_id": rec.get("ruleset_id") if rec else None,
+                     "first_round_passed": rec.get("first_round_passed") if rec else None,
+                     "cohort_status": (rec.get("cohort") or rec.get("correlation") or {}).get("status") if rec else None,
                      "stopped_at": rec.get("stopped_at") if rec else None,
-                     "correlation": _corr_of(summary, rec) if state == "current" else None, "screened_at": rec.get("screened_at") if rec else None})
+                     "correlation": _record_correlation(summary, rec) if state == "current" else None,
+                     "screened_at": rec.get("screened_at") if rec else None})
     return 200, {"strategies": rows, "summary_time": (summary or {}).get("generated_at")}
 
 
@@ -453,12 +477,18 @@ def screen_detail(app: App, code: str) -> tuple[int, dict]:
     if rec:
         sys_sha = (rec.get("system_sha256") or {}).get("combined")
         keep = {k: rec.get(k) for k in ("code", "name", "version", "symbol", "timeframe", "screened_at",
-                                        "elapsed_seconds", "run_seconds", "passed", "stopped_at", "ranges", "weighting", "config")}
+                                        "elapsed_seconds", "run_seconds", "passed", "first_round_passed",
+                                        "statistical_passed", "lineage",
+                                        "candidate_passed", "ruleset_id", "rules_hash", "family_id", "family_n",
+                                        "correlation", "cohort", "stopped_at",
+                                        "ranges", "weighting", "config")}
         keep["system_sha256"] = sys_sha
-        keep["gates"] = {i: _safe_gate((rec.get("gates") or {}).get(i), i) for i in GATE_IDS}
-        if keep["gates"]["5"]["status"] == "unchecked" and isinstance(keep.get("ranges"), dict):
+        gate_rows = rec.get("gates") or {}
+        keep["gates"] = {i: _safe_gate(g, i) for i, g in gate_rows.items()}
+        gate5 = keep["gates"].get("5")
+        if gate5 and gate5["status"] == "unchecked" and isinstance(keep.get("ranges"), dict):
             keep["ranges"] = {"tune": keep["ranges"].get("tune")}
         out["record"] = clean(keep)
         if out["record_state"] == "current":
-            out["correlation"] = clean(_corr_of(_summary(app), rec))
+            out["correlation"] = clean(_record_correlation(_summary(app), rec))
     return 200, out

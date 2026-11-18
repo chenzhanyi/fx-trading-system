@@ -1040,15 +1040,48 @@ tryit("repo", lambda: open({str(config.ROOT / 'README.md')!r}).read())
 tryit("write_outside", lambda: open({str(ws / 'x.txt')!r}, "w").write("x"))
 tryit("write_calc", lambda: open("calc/o.txt", "w").write("x"))
 tryit("net", lambda: __import__("socket").create_connection(("1.1.1.1", 443), timeout=3))
-import subprocess
-tryit("exec", lambda: subprocess.run(["/bin/echo", "hi"], check=True))
 """)
-    shim = sandbox.write_shim(tmp_path / "bin", sandbox.calc_profile(ws), isolated=True)
+    profile = sandbox.calc_profile(ws)
+    # A denied exec may stall macOS process creation before Python's subprocess timeout
+    # starts. The shim successfully runs under the profile; verify its executable allowlist
+    # admits the interpreter and excludes both spellings of the forbidden echo binary.
+    exec_allow = next(line for line in profile.splitlines() if line.startswith("(allow process-exec "))
+    assert "(deny process-exec)" in profile
+    assert '(literal "/usr/bin/echo")' not in exec_allow
+    assert '(literal "/bin/echo")' not in exec_allow
+    assert f'(literal "{sandbox.python_paths()["real"]}")' in exec_allow
+    shim = sandbox.write_shim(tmp_path / "bin", profile, isolated=True)
     out = subprocess.run([str(shim), "calc/t.py"], cwd=ws, capture_output=True, text=True, timeout=60).stdout
     assert "numpy 3" in out
-    for name in ("fx", "secret", "repo", "write_outside", "net", "exec"):
+    for name in ("fx", "secret", "repo", "write_outside", "net"):
         assert f"BLOCKED {name}" in out, out
     assert "ALLOWED write_calc" in out
+
+    # Test the actual denied exec with an outer process-group watchdog. On this
+    # macOS version, Seatbelt can block process creation before Popen's own timeout
+    # starts, while the denied child keeps captured pipes open. Killing the group
+    # makes the acceptance check bounded without treating a particular errno as proof.
+    probe = ws / "calc" / "exec_probe.py"
+    probe.write_text('''import subprocess
+print("READY exec-probe", flush=True)
+try:
+    subprocess.run(["/bin/echo", "EXEC_ALLOWED_SENTINEL"], check=True, timeout=1)
+except BaseException:
+    print("BLOCKED exec", flush=True)
+''', encoding="utf-8")
+    proc = subprocess.Popen([str(shim), "calc/exec_probe.py"], cwd=ws, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        exec_out, _ = proc.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        import os, signal
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        exec_out, _ = proc.communicate(timeout=2)
+    assert "READY exec-probe" in exec_out
+    assert "EXEC_ALLOWED_SENTINEL" not in exec_out
 
 
 @pytest.mark.skipif(not sandbox.available(), reason="需要 macOS sandbox-exec")

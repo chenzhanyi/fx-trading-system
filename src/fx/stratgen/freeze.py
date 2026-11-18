@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .sheet import (CODE_NAME, SHEET_NAME, file_sha256, normalized_text, parse, set_status_and_freeze_log,
-                    sheet_sha256)
+                    param_range, sheet_sha256)
+from ..screen.v2_lineage import default_family_id
 
 FREEZE_NAME = "凍結.json"
 VERIFY_NAME = "校驗記錄.json"
@@ -32,7 +33,7 @@ DEP_FILES = ["src/fx/indicators.py", "src/fx/backtest/strategy.py", "src/fx/back
 
 
 def deps_sha256() -> dict:
-    from ..data.config import ROOT
+    from ..data.config import ROOT, path as configured_path
     files = {f: file_sha256(ROOT / f) for f in DEP_FILES}
     combined = hashlib.sha256("".join(f"{k}={v}\n" for k, v in files.items()).encode()).hexdigest()
     return {"files": files, "combined": combined}
@@ -184,13 +185,57 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
     sheet = parse(code_dir / SHEET_NAME)
     now = datetime.now(timezone.utc)
     rec = {"version": rep.version, "date": today or now.date().isoformat(),
-           "frozen_at": now.isoformat(timespec="seconds"), "sheet_sha256": sh, "code_sha256": cs,
+           "frozen_at": now.isoformat(timespec="microseconds"), "sheet_sha256": sh, "code_sha256": cs,
            "rule_ids": sorted({r.id for r in sheet.rules} | {q.id for q in sheet.questions}
                               | {r.key for r in sheet.rulings}),
            "verify_time": vr.get("time"),
            # 依賴與成交指紋：見 DEP_FILES 上方說明
            "deps": vr.get("deps"), "trades_sha256": vr.get("trades_sha256"),
            "data_range": vr.get("data_range")}
+    v2 = _build_v2_provenance(code_dir, sheet, sh, cs)
+    if v2 is None and isinstance(cur, dict):
+        # An already registered v2 lineage may not silently lose its provenance
+        # on a later freeze and thereby fall back to the legacy holdout path.
+        from ..data import config as data_config
+        ledger_value = (data_config.settings().get("screen_v2") or {}).get("family_ledger")
+        ledger_path = Path(ledger_value) if isinstance(ledger_value, str) and ledger_value.strip() else None
+        if ledger_path is not None and not ledger_path.is_absolute():
+            ledger_path = data_config.ROOT / ledger_path
+        if ledger_path is not None and ledger_path.is_file():
+            from ..screen.v2_lineage import LineageLedger
+            ledger = LineageLedger(ledger_path)
+            registered = bool(ledger.symbols_for_strategy_code(code_dir.name))
+            old_meta = cur.get("screen_v2")
+            if isinstance(old_meta, dict) and old_meta.get("family_id"):
+                registered = registered or bool(ledger.symbols_for_family(old_meta["family_id"]))
+            if registered:
+                raise FreezeRefused(["此策略已屬於兩輪制家族，但目前生成記錄不足以驗證來源分類；拒絕以legacy方式升版凍結"])
+    if v2 is not None:
+        rec["screen_v2"] = v2
+        # Once this strategy belongs to a durable v2 family, every later frozen
+        # version must be backed by a reason declared while the old freeze was clean.
+        # First freezes (or ordinary legacy freezes) do not create lineage state here.
+        try:
+            from ..data import config as data_config
+            ledger_value = (data_config.settings().get("screen_v2") or {}).get("family_ledger")
+            ledger_path = Path(ledger_value) if isinstance(ledger_value, str) and ledger_value.strip() else None
+            if ledger_path is not None and not ledger_path.is_absolute():
+                ledger_path = data_config.ROOT / ledger_path
+            if ledger_path is not None and ledger_path.is_file():
+                from ..screen.v2_lineage import LineageLedger
+                ledger = LineageLedger(ledger_path)
+                family_symbols = ledger.symbols_for_family(v2["family_id"])
+                if family_symbols:
+                    from ..screen.v2_upgrade import bind_frozen_version
+                    for family_symbol in family_symbols:
+                        bind_frozen_version(code_dir, family_symbol, rec, ledger_path=ledger_path)
+        except Exception as exc:
+            # Upgrade failures are policy failures, not a reason to silently write a
+            # v2-tagged freeze without its immutable lineage binding.
+            from ..screen.v2_lineage import LineageError
+            if isinstance(exc, (LineageError,)):
+                raise FreezeRefused([str(exc)]) from exc
+            raise
     hist = list(fz.get("history", [])) + [rec]
     out = {"code": code_dir.name, "current": rec, "history": hist}
     log = [f"- v{h['version']}（{h['date']}）凍結。規則單指紋 `{h['sheet_sha256'][:16]}…`，"
@@ -202,3 +247,140 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
     (code_dir / FREEZE_NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     p.write_text(new_text, encoding="utf-8")
     return rec
+
+
+def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str) -> dict | None:
+    """Derive v2 provenance from real source/artifact hashes and controlled generation records.
+
+    Old/imported strategies without enough evidence remain ordinary legacy freezes; they are
+    never backfilled or guessed into a v2 family.
+    """
+    from ..data.config import ROOT, path as configured_path
+    from ..genflow import state as gen_state
+
+    code_dir = Path(code_dir)
+    st = gen_state.read(code_dir)
+    param_tuning = []
+    for param in sheet.params:
+        value_range = param_range(param)
+        if value_range is None or value_range[0] != value_range[1]:
+            if param.range_raw.strip() != "固定":
+                param_tuning.append(param)
+    origin = (st or {}).get("origin") or {}
+    optimizer_root = configured_path("runs_dir") / "_optimization"
+    optimizer_history = _optimization_history(code_dir.name, ROOT, optimizer_root)
+    state_optimizer = (st or {}).get("optimization_history")
+    if not optimizer_history and state_optimizer:
+        optimizer_history = state_optimizer
+    if not optimizer_history and isinstance(origin, dict):
+        optimizer_history = origin.get("optimization_history") or origin.get("tuning_history")
+    steps = (st or {}).get("steps") or []
+    step_names = [str(x.get("step", "")) for x in steps if isinstance(x, dict)]
+    historical = bool(optimizer_history)
+    classification = "B" if param_tuning or historical else None
+    if classification is None and st:
+        verify = st.get("verify") or {}
+        review = st.get("review") or {}
+        verdicts = review.get("verdicts") or []
+        verify_record = read_verify(code_dir) or {}
+        verified_current = (verify_record.get("passed") is True
+                            and verify_record.get("sheet_sha256") == sheet_hash
+                            and verify_record.get("code_sha256") == code_hash)
+        step_events = [x for x in steps if isinstance(x, dict) and x.get("step") in ("sheet", "ruling", "impl", "verify", "review")]
+        successful = all(x.get("finished") and x.get("outcome") == "ok" for x in step_events)
+        required = {"sheet", "impl", "review"} <= set(step_names)
+        first_impl = next((i for i, x in enumerate(steps) if isinstance(x, dict) and x.get("step") == "impl"), None)
+        sheet_events = [(i, x) for i, x in enumerate(steps) if isinstance(x, dict) and x.get("step") == "sheet"]
+        before_results = first_impl is not None and all(i < first_impl for i, _ in sheet_events)
+        # On older states without artifact fingerprints, accept only a complete one-way
+        # generation where all rulesheet work preceded the first implementation/backtest.
+        # New states may also contain later sheet steps when their hashes prove the rules stayed
+        # unchanged after implementation results existed.
+        after_impl = [(i, x) for i, x in sheet_events if first_impl is not None and i > first_impl]
+        if after_impl:
+            initial_impl = steps[first_impl].get("artifact_fingerprints") or {}
+            original_sheet_hash = initial_impl.get("sheet_sha256")
+            original_params_hash = initial_impl.get("params_sha256")
+            before_results = bool(original_sheet_hash and original_params_hash) and all(
+                (x.get("artifact_fingerprints") or {}).get("sheet_sha256") == original_sheet_hash
+                and (x.get("artifact_fingerprints") or {}).get("params_sha256") == original_params_hash
+                for _, x in after_impl)
+        controlled = (required and successful and before_results and verified_current
+                      and verify.get("passed") is True and isinstance(verdicts, list) and verdicts
+                      and all(isinstance(v, dict) and v.get("verdict") == "符合" for v in verdicts))
+        if controlled:
+            classification = "A"
+    if classification is None:
+        return None
+
+    refs: list[dict] = []
+    def add_ref(path: Path, label: str) -> None:
+        if not path.is_file() or path.is_symlink():
+            return
+        try:
+            uri = path.resolve().relative_to(ROOT.resolve()).as_posix()
+        except ValueError:
+            uri = path.resolve().as_uri()
+        refs.append({"uri": f"{label}:{uri}", "sha256": file_sha256(path)})
+
+    add_ref(code_dir / SHEET_NAME, "rule-sheet")
+    add_ref(code_dir / CODE_NAME, "strategy")
+    add_ref(code_dir / gen_state.STATE_NAME, "generation-state")
+    original_idea = code_dir / gen_state.SOURCE_DIR / gen_state.ORIGINAL_NAME
+    add_ref(original_idea, "original-idea")
+    add_ref(code_dir / VERIFY_NAME, "verify-record")
+    family_refs = [ref for ref in refs if ref["uri"].startswith("original-idea:")]
+    if not refs or not family_refs:
+        return None
+    evidence: dict = {"references": refs,
+                      "basis": "tunable_parameter_ranges_or_matching_optimizer_history" if classification == "B"
+                      else "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+                      "controlled_steps": step_names}
+    if classification == "A":
+        evidence.update({"fixed_parameters": True, "no_result_driven_edits": True,
+                         "optimizer_history": {"matching_batches": [],
+                                                "source_root": optimizer_root.resolve().as_uri()},
+                         "workflow_audit": {"verify_passed": True, "review_all_passed": True,
+                                            "complete_successful_pipeline": True,
+                                            "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": True,
+                                            "implementation_retries_allowed": True,
+                                            "verify_record_matches_current_artifact_hashes": True}})
+    else:
+        evidence.update({"tunable_parameters": bool(param_tuning), "historical_tuning": bool(historical),
+                         "tunable_parameter_names": [p.name for p in param_tuning],
+                         "optimizer_history": optimizer_history})
+    explicit_family = (st or {}).get("family_id")
+    if not explicit_family and isinstance(origin, dict):
+        explicit_family = origin.get("family_id") or origin.get("parent_family_id")
+    family_id = explicit_family or default_family_id(code_dir.name)
+    if not isinstance(family_id, str) or not family_id.strip():
+        return None
+    family_evidence = {"references": family_refs,
+                       "source_type": "generated_original_idea",
+                       "family_id": family_id.strip()}
+    return {"family_id": family_id.strip(), "classification": classification,
+            "family_source_evidence": family_evidence,
+            "source_evidence": evidence, "source_evidence_sha256": hashlib.sha256(
+                json.dumps(evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()}
+
+
+def _optimization_history(strategy_code: str, root: Path, optimization_root: Path) -> list[dict]:
+    """Read optimizer batch identity only; never inspect or use performance values."""
+    history = []
+    try:
+        batch_files = Path(optimization_root).glob("*/batch.json")
+    except OSError:
+        return []
+    for path in sorted(batch_files):
+        try:
+            raw = path.read_bytes()
+            batch = json.loads(raw)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(batch, dict) or batch.get("strategy") != strategy_code:
+            continue
+        # Keep only provenance fields; in particular, do not read case metrics or selected params.
+        history.append({"batch_id": path.parent.name, "version": batch.get("version"),
+                        "created": batch.get("created"), "sha256": hashlib.sha256(raw).hexdigest(),
+                        "uri": path.resolve().as_uri()})
+    return history

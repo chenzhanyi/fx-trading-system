@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
+import sqlite3
 import sys
+from pathlib import Path
 
 import yaml
 
@@ -71,7 +75,8 @@ def cmd_backtest(args):
 
     from .backtest import CostModel, HoldoutPass, Sizing, run_backtest
     from .backtest.ledger import write_run
-    from .backtest.segments import _ts, overlaps_holdout, segment_range
+    from .backtest.segments import (_ts, _v2_strategy_metadata, overlaps_holdout,
+                                   requires_v2_holdout_receipt, segment_range)
     from .data import store
     from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY
 
@@ -95,6 +100,14 @@ def cmd_backtest(args):
         sys.exit("--tag 只能是 1–32 個英文字母、數字或連字號")
     # 讀數據之前先擋一次（不寫記錄）；真正的守衛與使用記錄在 run_backtest 裡，同一條路。
     holdout = overlaps_holdout(segs, start, end)
+    if holdout and args.holdout:
+        try:
+            in_v2_lineage = requires_v2_holdout_receipt(
+                args.symbol, args.strategy, metadata=_v2_strategy_metadata(args.strategy))
+        except (OSError, ValueError, TypeError, RuntimeError, sqlite3.Error):
+            sys.exit("兩輪制家族身份賬本無法核驗，拒絕讀取保留段")
+        if in_v2_lineage:
+            sys.exit("兩輪制家族不可使用一般 backtest --holdout；請使用 `fx screen-holdout FAMILY --symbol SYMBOL`")
     if holdout and not args.holdout:
         sys.exit(f"區間 {start} ~ {end} 與保留段重疊；確需使用請加 --holdout")
 
@@ -230,7 +243,8 @@ def cmd_strategy_list(args):
 
 
 def cmd_screen(args):
-    from .screen.core import ScreenRefused, make_ctx, render, screen
+    from .screen.core import (ScreenRefused, make_ctx, render, screen,
+                              submission_snapshot, validate_submission_snapshot)
     from .strategies import loader
     if bool(args.code) == bool(args.all):
         sys.exit("給一個策略代號，或用 --all 篩選全部已凍結策略（二者擇一）")
@@ -243,7 +257,29 @@ def cmd_screen(args):
     else:
         dirs = [_strategy_dir(args.code)]
     try:
-        ctx = make_ctx(workers=args.workers)
+        snapshot_file = getattr(args, "submission_snapshot_file", None)
+        if snapshot_file is not None:
+            try:
+                snapshot_path = Path(snapshot_file)
+                if snapshot_path.is_symlink():
+                    raise ValueError("symbolic link")
+                raw_snapshot = snapshot_path.read_bytes()
+                actual_digest = hashlib.sha256(raw_snapshot).hexdigest()
+                expected_digest = getattr(args, "submission_snapshot_file_sha256", None)
+                if (not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest)
+                        or actual_digest != expected_digest):
+                    raise ValueError("hash mismatch")
+                rules_submission = json.loads(raw_snapshot)
+            except (OSError, TypeError, ValueError):
+                raise ScreenRefused("內部篩選規則快照格式錯誤") from None
+            validate_submission_snapshot(rules_submission)
+            legacy = rules_submission["legacy"]
+            ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers)
+        else:
+            rules_submission = submission_snapshot()
+            validate_submission_snapshot(rules_submission)
+            legacy = rules_submission["legacy"]
+            ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers)
         expected = os.environ.get("FX_SCREEN_EXPECTED_VERSION")
         try:
             expected_version = int(expected) if expected is not None else None
@@ -260,8 +296,11 @@ def cmd_screen(args):
                 sys.exit("內部篩選指紋格式錯誤")
             expected_fingerprint = (sheet_hash, code_hash)
         out = screen(dirs, ctx=ctx, rerun=args.rerun, tune_only=args.tune_only,
-                     summary_path=(root / "_篩選總表.json") if args.all else None,
-                     expected_version=expected_version, expected_fingerprint=expected_fingerprint)
+                     summary_path=(root / "_篩選總表.json")
+                     if args.all and rules_submission["rules"]["mode"] != "v2" else None,
+                     expected_version=expected_version, expected_fingerprint=expected_fingerprint,
+                     rules_submission=rules_submission,
+                     request_id=getattr(args, "submission_request_id", None))
     except ScreenRefused as e:
         sys.exit(f"篩選沒有運行：{e}")
     for code, why in sorted(out["refused"].items()):
@@ -275,6 +314,31 @@ def cmd_screen(args):
         print("已寫 strategies/_篩選總表.json")
     if not args.all and out["refused"]:
         sys.exit(1)
+
+
+def cmd_screen_holdout(args):
+    """The family service owns qualification, reservation, data access, and backtest authorization."""
+    from .screen.v2_second_round import run_family
+
+    try:
+        result = run_family(args.family, symbol=args.symbol)
+    except (ValueError, RuntimeError, OSError) as exc:
+        sys.exit(f"第二輪未執行：{exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def cmd_screen_upgrade(args):
+    """Persist the family's upgrade intent before the strategy is edited."""
+    from .screen.v2_upgrade import declare_upgrade
+
+    try:
+        result = declare_upgrade(_strategy_dir(args.code), symbol=args.symbol,
+                                 rationale=args.reason, tested_variant=args.variant,
+                                 version_id=args.version_id, change_category=args.change_category)
+    except (ValueError, RuntimeError, OSError) as exc:
+        sys.exit(f"升版意圖未登記：{exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    print("請先提交升級理由文件，再開始修改策略或重新凍結。")
 
 
 def cmd_serve(args):
@@ -353,13 +417,30 @@ def main(argv=None):
     x.set_defaults(func=cmd_strategy_freeze)
     x = ssub.add_parser("list", help="列出策略與凍結狀態、加載失敗原因")
     x.set_defaults(func=cmd_strategy_list)
-    sc = sub.add_parser("screen", help="批量篩選：已凍結策略過五道門（--all 另查相關性）")
+    sc = sub.add_parser("screen", help="按提交時固定的篩選規則檢查已凍結策略")
     sc.add_argument("code", nargs="?", help="策略代號")
     sc.add_argument("--all", action="store_true", help="篩選 strategies/ 下全部策略，並做相關性")
     sc.add_argument("--rerun", action="store_true", help="同一凍結版本也重跑驗證段（會再記一行使用記錄）")
     sc.add_argument("--tune-only", action="store_true", help="只跑調參段四道門，結果輸出到終端，不寫正式篩選記錄")
     sc.add_argument("--workers", type=int, help="並行進程數（默認 settings.yaml 的 screen.workers）")
+    sc.add_argument("--_submission-snapshot-file", dest="submission_snapshot_file", help=argparse.SUPPRESS)
+    sc.add_argument("--_submission-snapshot-file-sha256", dest="submission_snapshot_file_sha256", help=argparse.SUPPRESS)
+    sc.add_argument("--_submission-request-id", dest="submission_request_id", help=argparse.SUPPRESS)
     sc.set_defaults(func=cmd_screen)
+    ho = sub.add_parser("screen-holdout", help="按家族資格檢查並執行唯一一次第二輪保留段驗證")
+    ho.add_argument("family", help="兩輪制家族代號")
+    ho.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")
+    ho.set_defaults(func=cmd_screen_holdout)
+    up = sub.add_parser("screen-upgrade", help="在修改策略前登記兩輪制升版理由與測試變體")
+    up.add_argument("code", help="目前已凍結且已登記兩輪制的策略代號")
+    up.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")
+    up.add_argument("--reason", required=True, help="本次升版理由；不得依回測結果選參數")
+    up.add_argument("--variant", required=True, help="事前記錄的測試變體")
+    up.add_argument("--version-id", help="預定新版本ID；默認為同策略下一個凍結版本")
+    up.add_argument("--change-category", choices=("implementation_fidelity", "cost_or_lot_risk_control",
+                                                     "engine_capability", "rule_parameter_adjustment"),
+                    default="implementation_fidelity", help="變更類別：實作一致性、成本/倉位風險、引擎能力或規則/參數調整")
+    up.set_defaults(func=cmd_screen_upgrade)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
     vp.add_argument("--port", type=int, default=8801)
