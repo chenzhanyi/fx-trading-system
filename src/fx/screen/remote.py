@@ -341,11 +341,13 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
             transfer.plan_artifact_uploads(artifact_paths)
             telemetry["details"].update(transfer.snapshot())
+            artifact_state = {}
             for path in artifact_paths:
-                transport._upload(host, path, f"{remote_relative}/{path.name}", 300, cancel_event=cancel_event,
-                                  mux=True)
-                transfer.record_artifact_upload(path.stat().st_size)
-                telemetry["details"].update(transfer.snapshot())
+                transport.upload_research_artifact(
+                    host, path, f"{remote_relative}/{path.name}", 300,
+                    cancel_event=cancel_event, transfer=transfer,
+                    telemetry_details=telemetry["details"], mux=True,
+                    artifact_state=artifact_state)
             telemetry["stage"] = "preflight"
             try:
                 context = transport._worker_context(host, remote)

@@ -119,6 +119,17 @@ def test_configured_sftp_window_is_applied_to_upload_and_download_only(home):
     assert all("-X" not in part for part in host.command("hostname"))
 
 
+def test_sftp_resume_command_keeps_host_pin_and_window(home):
+    host = _host(host_key_alias="legacy-pin", multiplex_persist_s=30,
+                 scp_sftp_options=["nrequests=4", "buffer=8192"])
+    argv = host.sftp_resume_command(mux=True)
+    assert argv[0].endswith("sftp") and argv[argv.index("-b") + 1] == "-"
+    assert "HostKeyAlias=legacy-pin" in argv
+    assert "ControlMaster=auto" in argv
+    assert "nrequests=4" in argv and "buffer=8192" in argv
+    assert "StrictHostKeyChecking=yes" in argv
+
+
 @pytest.mark.parametrize("value", ["nrequests=0", "nrequests=65", "buffer=1", "buffer=999999",
                                     "ProxyCommand=bad", "nrequests=1;echo-bad"])
 def test_sftp_window_rejects_unsafe_options(value):
@@ -248,6 +259,118 @@ def test_upload_failure_keeps_only_sanitized_scp_category_and_code(home, monkeyp
     assert raised.value.failure_kind == "remote_disk_full"
     assert "local-secret" not in str(raised.value)
     assert "private/path" not in str(raised.value)
+
+
+def test_resumable_upload_recovers_partial_file_and_verifies_sha(home, tmp_path, monkeypatch):
+    import hashlib
+
+    from dataclasses import replace
+    host = replace(_host(multiplex_persist_s=30,
+                         scp_sftp_options=["nrequests=4", "buffer=8192"]), id="windows-mt4")
+    source = tmp_path / "bundle with spaces.zip"
+    content = b"artifact-data-" * 4096
+    source.write_bytes(content)
+    remote_file = tmp_path / "remote.part"
+    calls = []
+
+    def communicate(argv, *, input_data, **_kwargs):
+        calls.append((list(argv), input_data))
+        # Emulate SFTP reput after a data-phase disconnect: first attempt leaves
+        # a prefix, second appends only the remaining bytes.
+        if len(calls) == 1:
+            remote_file.write_bytes(content[:10000])
+            return subprocess.CompletedProcess(argv, 255, "", "connection closed")
+        with remote_file.open("ab") as out:
+            out.write(content[remote_file.stat().st_size:])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    exists_states = iter([False, True])
+    def verify(_host, script, **_kwargs):
+        if "Test-Path" in script:
+            return subprocess.CompletedProcess([], 0, json.dumps({"exists": next(exists_states)}), "")
+        assert "Get-FileHash" in script
+        return subprocess.CompletedProcess([], 0, json.dumps({
+            "length": remote_file.stat().st_size,
+            "sha256": hashlib.sha256(remote_file.read_bytes()).hexdigest()}), "")
+
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", communicate)
+    monkeypatch.setattr(optimize_remote, "_ps", verify)
+    size = optimize_remote._upload_resumable(host, source, ".fx-shadow-worker/jobs/attempt/input.zip", 10,
+                                             cancel_event=threading.Event(), mux=True,
+                                             retry_delay_s=0)
+    assert size == len(content)
+    assert remote_file.read_bytes() == content
+    assert len(calls) == 2
+    assert "put" in calls[0][1] and "reput" in calls[1][1]
+    assert all("input.zip" in batch for _, batch in calls)
+    assert all(argv[0].endswith("sftp") for argv, _ in calls)
+
+
+def test_resumable_upload_stops_retrying_on_cancel(home, tmp_path, monkeypatch):
+    from dataclasses import replace
+    host = replace(_host(multiplex_persist_s=30), id="windows-mt4")
+    source = tmp_path / "bundle.zip"
+    source.write_bytes(b"bundle")
+    event = threading.Event()
+    calls = []
+
+    def run(_host, build, operation, **_kwargs):
+        return operation(build(False))
+
+    def communicate(argv, **kwargs):
+        calls.append(argv)
+        event.set()
+        return subprocess.CompletedProcess(argv, 255, "", "connection closed")
+
+    monkeypatch.setattr(optimize_remote, "_ps", lambda *_a, **_k:
+                        subprocess.CompletedProcess([], 0, json.dumps({"exists": False}), ""))
+
+    monkeypatch.setattr(optimize_remote, "run_multiplexed", run)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", communicate)
+    with pytest.raises(RuntimeError, match="停止"):
+        optimize_remote._upload_resumable(host, source, ".fx-shadow-worker/jobs/attempt/input.zip", 10,
+                                          cancel_event=event, mux=True, retry_delay_s=0)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("initial_state", "expected_retry"), [
+    ("missing", "put"), ("empty", "reput"),
+])
+def test_resumable_upload_handles_missing_or_zero_length_partial(home, tmp_path, monkeypatch,
+                                                                 initial_state, expected_retry):
+    import hashlib
+    from dataclasses import replace
+    host = replace(_host(multiplex_persist_s=30), id="windows-mt4")
+    source = tmp_path / "input.zip"
+    content = b"missing-or-zero-recovery" * 300
+    source.write_bytes(content)
+    remote_file = tmp_path / "remote.part"
+    calls = []
+    exist_calls = iter([False, initial_state == "empty"])
+
+    def communicate(argv, *, input_data, **_kwargs):
+        calls.append(input_data)
+        if len(calls) == 1:
+            if initial_state == "empty":
+                remote_file.write_bytes(b"")
+            return subprocess.CompletedProcess(argv, 255, "", "connection closed")
+        remote_file.write_bytes(content)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def remote_call(_host, script, **_kwargs):
+        if "Test-Path" in script:
+            return subprocess.CompletedProcess([], 0,
+                json.dumps({"exists": next(exist_calls)}), "")
+        return subprocess.CompletedProcess([], 0, json.dumps({
+            "length": remote_file.stat().st_size,
+            "sha256": hashlib.sha256(remote_file.read_bytes()).hexdigest()}), "")
+
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", communicate)
+    monkeypatch.setattr(optimize_remote, "_ps", remote_call)
+    assert optimize_remote._upload_resumable(host, source,
+        ".fx-shadow-worker/jobs/probe/input.zip", 10,
+        cancel_event=threading.Event(), retry_delay_s=0) == len(content)
+    assert calls[0].startswith("put ") and calls[1].startswith(expected_retry + " ")
 
 
 def test_remove_workspace_has_bounded_reliable_cleanup_check(home, monkeypatch):

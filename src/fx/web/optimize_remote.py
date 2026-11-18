@@ -196,13 +196,16 @@ def _ps(host: Host, script: str, timeout: int = 3600, *, check=True, cancel_even
         raise RuntimeError(f"遠端工作站通訊失敗：{type(exc).__name__}") from None
 
 
-def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, label="遠端工作站指令"):
+def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, label="遠端工作站指令",
+                            input_data=None):
     """Capture output while polling cancellation and enforce a wall-clock bound."""
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("平台已停止，遠端計算尚未啟動")
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             encoding="utf-8", errors="replace", start_new_session=True)
     deadline = time.monotonic() + timeout
+    pending_input = input_data
     while True:
         if cancel_event is not None and cancel_event.is_set():
             if on_cancel:
@@ -232,9 +235,14 @@ def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, labe
                      "遠端停止未確認" if confirmed is False else "遠端計算狀態未知")
             raise RemoteSSHTimeout(f"{label}逾時（{state}）")
         try:
-            out, err = proc.communicate(timeout=min(0.25, left))
+            if pending_input is None:
+                out, err = proc.communicate(timeout=min(0.25, left))
+            else:
+                out, err = proc.communicate(input=pending_input, timeout=min(0.25, left))
+            pending_input = None
             return subprocess.CompletedProcess(argv, proc.returncode, out, err)
         except subprocess.TimeoutExpired:
+            pending_input = None
             continue
 
 
@@ -275,6 +283,8 @@ def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=N
             result = run_multiplexed(host, lambda m: host.upload_command(path, remote, mux=m), once,
                                      retry_codes=None)
             if result.returncode:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError("平台已停止；本地續傳已取消")
                 raise RemoteUploadError(result.returncode, _scp_failure_kind(result.stderr))
         elif cancel_event is None:
             result = subprocess.run(host.upload_command(path, remote), capture_output=True, text=True,
@@ -292,6 +302,119 @@ def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=N
         raise RemoteUploadTimeout("遠端SCP傳檔逾時") from None
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         raise RuntimeError(f"遠端工作站傳檔失敗：{type(exc).__name__}") from None
+
+
+def _sftp_quote(value: str) -> str:
+    """Quote one SFTP batch path without allowing batch-command injection."""
+    if "\x00" in value or "\n" in value or "\r" in value:
+        raise ValueError("SFTP path contains invalid control characters")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _upload_resumable(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=None,
+                      mux=False, max_attempts=3, retry_delay_s=1.0, attempts_out=None) -> int:
+    """Resume a unique job artifact with SFTP reput, then verify remote size and SHA-256.
+
+    The return value is the verified logical payload size. Physical bytes retransmitted
+    across interrupted SSH sessions are intentionally not estimated.
+    """
+    local_size = path.stat().st_size
+    local_sha = _hash_file(path)
+    remote = remote.replace("\\", "/")
+    worker_root = host.remote_root.replace("\\", "/").strip("/")
+    prefix = worker_root + "/jobs/"
+    if host.id != "windows-mt4" or not remote.startswith(prefix) or ".." in remote.split("/"):
+        raise ValueError("resumable uploads are restricted to this home worker's unique jobs path")
+    relative_to_worker = remote[len(worker_root) + 1:]
+    if len(relative_to_worker.split("/")) < 3:
+        raise ValueError("resumable uploads require a unique job directory")
+    # SFTP paths are relative to the authenticated home, matching Host.upload_command.
+    last_error = None
+    for attempt in range(max_attempts):
+        if attempts_out is not None:
+            attempts_out.append(attempt + 1)
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("平台已停止，遠端計算尚未啟動")
+        try:
+            script_path = relative_to_worker.replace("/", "\\")
+            remote_file = f"(Join-Path {host.powershell_worker_root} '{script_path}')"
+            exists_script = ("$ErrorActionPreference='Stop'; $exists=Test-Path -LiteralPath "
+                             f"{remote_file}; [ordered]@{{exists=[bool]$exists}} | ConvertTo-Json -Compress")
+            state_result = _ps(host, exists_script, timeout=min(timeout, 30), mux=True)
+            state_payload = json.loads(state_result.stdout.strip().splitlines()[-1])
+            exists = state_payload.get("exists")
+            if type(exists) is not bool:
+                raise RemoteUploadError(1, "remote_verification_failed")
+            if attempt == 0 and exists:
+                raise RemoteUploadError(1, "remote_verification_failed")
+            command = "reput" if exists else "put"
+            batch = f"{command} {_sftp_quote(str(path))} {_sftp_quote(host.home_path(remote))}\nquit\n"
+            def once(argv):
+                return _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
+                                               label="SFTP續傳", input_data=batch)
+            result = once(host.sftp_resume_command(mux=mux))
+            if result.returncode:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError("平台已停止；本地續傳已取消")
+                host.reset_master()
+                raise RemoteUploadError(result.returncode, _scp_failure_kind(result.stderr))
+            script = ("$ErrorActionPreference='Stop'; $f=Join-Path " + host.powershell_worker_root +
+                      f" '{script_path}'; $i=Get-Item -LiteralPath $f; "
+                      "$h=Get-FileHash -LiteralPath $f -Algorithm SHA256; "
+                      "[ordered]@{length=$i.Length;sha256=$h.Hash.ToLowerInvariant()} | "
+                      "ConvertTo-Json -Compress")
+            checked = _ps(host, script, timeout=min(timeout, 60), mux=True)
+            payload = json.loads(checked.stdout.strip().splitlines()[-1])
+            if int(payload.get("length", -1)) == local_size and payload.get("sha256") == local_sha:
+                return local_size
+            raise RemoteUploadError(1, "remote_verification_failed")
+        except (RemoteUploadError, RemoteUploadTimeout, RemoteSSHTimeout, RuntimeError) as exc:
+            last_error = exc
+            if isinstance(exc, RemoteUploadError) and exc.failure_kind == "remote_verification_failed":
+                raise
+            if cancel_event is not None and cancel_event.is_set():
+                raise
+            if attempt + 1 >= max_attempts:
+                raise
+            if retry_delay_s:
+                deadline = time.monotonic() + retry_delay_s
+                while time.monotonic() < deadline:
+                    if cancel_event is not None and cancel_event.wait(min(0.1, deadline-time.monotonic())):
+                        raise RuntimeError("平台已停止；本地續傳已取消")
+                    if cancel_event is None:
+                        time.sleep(min(0.1, deadline-time.monotonic()))
+    raise last_error or RuntimeError("SFTP續傳失敗")
+
+
+def upload_research_artifact(host: Host, path: Path, remote: str, timeout: int, *,
+                             cancel_event, transfer, telemetry_details, mux=True,
+                             artifact_state=None) -> int:
+    """Shared artifact upload policy/accounting for optimize and screen dispatches."""
+    state = artifact_state if artifact_state is not None else {}
+    size = path.stat().st_size
+    if host.id == "windows-mt4":
+        attempts = []
+        try:
+            verified_size = _upload_resumable(host, path, remote, timeout,
+                                              cancel_event=cancel_event, mux=mux,
+                                              attempts_out=attempts)
+        finally:
+            count = len(attempts)
+            state["attempts"] = state.get("attempts", 0) + count
+            state["resumptions"] = state.get("resumptions", 0) + max(0, count - 1)
+            state["wire_bytes_upper_bound"] = (state.get("wire_bytes_upper_bound", 0)
+                                                + count * size)
+            telemetry_details.update(
+                artifact_upload_attempts=state["attempts"],
+                artifact_upload_resumptions=state["resumptions"],
+                artifact_wire_bytes_upper_bound=state["wire_bytes_upper_bound"])
+        if verified_size != size:
+            raise RemoteUploadError(1, "remote_verification_failed")
+    else:
+        _upload(host, path, remote, timeout, cancel_event=cancel_event, mux=mux)
+    transfer.record_artifact_upload(size)
+    telemetry_details.update(transfer.snapshot())
+    return size
 
 
 def _remove_workspace(host: Host, remote: str, *, keep_cancel_sentinel=False) -> None:
@@ -554,11 +677,12 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
         transfer.plan_artifact_uploads(artifact_paths)
         telemetry["details"].update(transfer.snapshot())
+        artifact_state = {}
         for path, timeout in ((bundle, 300), (manifest, 60), (worker, 60)):
-            _upload(host, path, f"{remote_home_relative}/{path.name}", timeout,
-                    cancel_event=cancel_event, mux=True)
-            transfer.record_artifact_upload(path.stat().st_size)
-            telemetry["details"].update(transfer.snapshot())
+            upload_research_artifact(host, path, f"{remote_home_relative}/{path.name}", timeout,
+                                     cancel_event=cancel_event, transfer=transfer,
+                                     telemetry_details=telemetry["details"], mux=True,
+                                     artifact_state=artifact_state)
         try:
             context = _worker_context(host, remote)
         except Exception:

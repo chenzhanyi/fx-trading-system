@@ -313,7 +313,9 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
                "data_cache_missing_objects", "data_cache_missing_bytes",
                "result_bytes_downloaded", "transfer_bytes_completed", "transfer_bytes_unknown",
                "estimated_rtt_ms", "launch_rtt_subtracted", "measured_launch_seconds",
-               "artifact_upload_failure", "artifact_upload_returncode"}
+               "artifact_upload_failure", "artifact_upload_returncode",
+               "artifact_upload_attempts", "artifact_upload_resumptions",
+               "artifact_wire_bytes_upper_bound"}
     safe_details = {}
     for key, value in (details or {}).items():
         if key not in allowed:
@@ -326,6 +328,8 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
         elif key in {"data_objects_total", "data_bytes_required", "data_cache_hit_objects", "data_cache_hit_bytes",
                      "data_cache_missing_objects", "data_cache_missing_bytes",
                      "data_objects_uploaded", "data_bytes_uploaded", "artifact_bytes_uploaded",
+                     "artifact_upload_attempts", "artifact_upload_resumptions",
+                     "artifact_wire_bytes_upper_bound",
                      "result_bytes_downloaded", "transfer_bytes_completed", "transfer_bytes_unknown"} \
                 and type(value) is int and value >= 0:
             safe_details[key] = value

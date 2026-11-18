@@ -324,6 +324,21 @@ class Host:
             f"{self.destination}:{remote}",
         ]
 
+    def sftp_resume_command(self, *, mux: bool = False) -> list[str]:
+        """Build pinned SFTP stdin-batch transport for resumable artifact uploads."""
+        sftp = shutil.which("sftp") or "sftp"
+        return [sftp, *self._scp_sftp_options(), "-b", "-", "-P", str(self.port),
+                "-o", "StrictHostKeyChecking=yes",
+                "-o", f"UserKnownHostsFile={self.known_hosts_file}",
+                "-o", "GlobalKnownHostsFile=none",
+                *( ["-o", f"HostKeyAlias={self.host_key_alias}"] if self.host_key_alias else [] ),
+                "-o", "IdentitiesOnly=yes", "-o", "PasswordAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no", "-o", "ForwardAgent=no",
+                "-o", "ClearAllForwardings=yes", "-o", f"ConnectTimeout={self.connect_timeout_s}",
+                "-o", "ServerAliveInterval=5", "-o", "ConnectionAttempts=1",
+                "-o", "BatchMode=yes", *self._mux_options(mux), "-i", str(self.identity_file),
+                self.destination]
+
     def download_command(self, remote_relative_file: str, local_file: str | Path, *,
                          mux: bool = False) -> list[str]:
         """Build a pinned SCP download from a path relative to the remote home."""
