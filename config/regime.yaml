@@ -1,0 +1,120 @@
+# WP5 precommitted market-regime labels. Inactive until reviewed commit,
+# implementation, and a separate activation decision.
+schema_version: 1
+ruleset_id: regime_labels_v1
+enabled: false
+activation_requires_reviewed_commit: true
+
+scope:
+  symbols: [EURUSD, XAUUSD]
+  timeframes: [M1, M15]
+  label_interval:
+    start: "2015-01-01T00:00:00Z"
+    end_exclusive: "2024-01-01T00:00:00Z"
+  warmup:
+    target_bars_before_start: 270
+    outputs_before_start: false
+  holdout:
+    start: "2024-01-01T00:00:00Z"
+    read: false
+    label: false
+    report: false
+
+price_series:
+  source: existing_m1_store
+  mid_close: "(bid_close + ask_close) / 2"
+  timeframe_resampling: existing_fx_data_resample
+  only_completed_bars: true
+  timestamp_key: close_time_utc
+
+features:
+  lookback_bars: 20
+  trend:
+    name: kaufman_efficiency_ratio
+    formula: "abs(log(mid_close[t] / mid_close[t-20])) / sum(abs(log_return[t-19:t+1]))"
+    zero_path_length_value: 0.0
+  volatility:
+    name: rolling_population_std_log_return
+    formula: "std(log_return[t-19:t+1], ddof=0)"
+    annualize: false
+
+thresholds:
+  method: rolling_quantile_of_prior_valid_feature_values
+  quantile: 0.70
+  history_bars: 250
+  minimum_prior_values: 200
+  quantile_interpolation: linear
+  exclude_current_bar: true
+  trend_strong_comparison: strict_greater
+  volatility_high_comparison: strict_greater
+  ties: classify_as_weak_or_low
+
+quadrants:
+  dimensions: [trend_strength, volatility_level]
+  labels:
+    - trend_strong_volatility_high
+    - trend_strong_volatility_low
+    - trend_weak_volatility_high
+    - trend_weak_volatility_low
+  insufficient_history: null
+
+sessions:
+  clock: UTC
+  daylight_saving_adjustment: none
+  timestamp: bar_close_time_utc
+  intervals_half_open:
+    asia: ["00:00", "09:00"]
+    europe: ["07:00", "16:00"]
+    united_states: ["13:00", "22:00"]
+  categories:
+    - {name: asia_only, start: "00:00", end: "07:00"}
+    - {name: asia_europe_overlap, start: "07:00", end: "09:00"}
+    - {name: europe_only, start: "09:00", end: "13:00"}
+    - {name: europe_united_states_overlap, start: "13:00", end: "16:00"}
+    - {name: united_states_only, start: "16:00", end: "22:00"}
+    - {name: off_session, start: "22:00", end: "24:00"}
+
+data_quality:
+  fill_missing_bars: false
+  duplicate_m1_timestamp: refuse_run
+  invalid_or_nonpositive_mid_close: null_label_and_reset
+  m1_gap_over: "PT1M"
+  gap_action: mark_gap_and_keep_history
+  return_after_gap: from_previous_valid_close
+  incomplete_resampled_bar: null_label_skip_feature_history
+  source_id:
+    use_row_source_when_present: true
+    otherwise_use: stable_market_dataset_id_from_import_manifest
+    annual_file_boundary_is_not_source_change: true
+  mixed_source_bar: null_label_and_reset
+  source_change: reset_feature_and_threshold_history
+  warmup_or_reset_reason_recorded: true
+  gap_reason_recorded: true
+
+output:
+  directory: "reports/regime/v1"
+  partition_by: [symbol, timeframe, utc_year]
+  years: [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023]
+  atomic_write: true
+  deterministic: true
+  record_rules_hash: true
+  record_input_m1_sha256: true
+  record_code_sha256: true
+  record_source_and_quality_reason: true
+
+report:
+  enabled: false
+  join: entry_time_to_exact_latest_completed_bar_with_close_time_lte_entry_time
+  null_quadrant: keep_in_unlabeled_bucket_even_if_an_older_bar_was_labeled
+  initial_window:
+    start: "2015-01-01T00:00:00Z"
+    end_exclusive: "2021-01-01T00:00:00Z"
+  after_screen_v2_activation:
+    start: "2015-01-01T00:00:00Z"
+    end_exclusive: "2024-01-01T00:00:00Z"
+    require_active_ruleset: two_round_v2
+  holdout_access: forbidden
+  metrics: [trade_count, win_rate, weighted_expectancy_pips, max_drawdown_pips]
+  keep_unlabeled_trade_bucket: true
+  labels_do_not_read_strategy_results: true
+
