@@ -111,6 +111,21 @@ def test_control_socket_is_distinct_per_host_configuration(home):
     assert len({a.control_path(), b.control_path(), c.control_path()}) == 3
 
 
+def test_configured_sftp_window_is_applied_to_upload_and_download_only(home):
+    host = _host(multiplex_persist_s=30, scp_sftp_options=["nrequests=4", "buffer=8192"])
+    for argv in (host.upload_command("local.zip", "jobs/a.zip"),
+                 host.download_command("jobs/a.zip", "local.zip")):
+        assert argv[1:5] == ["-X", "nrequests=4", "-X", "buffer=8192"]
+    assert all("-X" not in part for part in host.command("hostname"))
+
+
+@pytest.mark.parametrize("value", ["nrequests=0", "nrequests=65", "buffer=1", "buffer=999999",
+                                    "ProxyCommand=bad", "nrequests=1;echo-bad"])
+def test_sftp_window_rejects_unsafe_options(value):
+    with pytest.raises(ValueError, match="scp_sftp_options"):
+        load_hosts(_settings(scp_sftp_options=[value]))
+
+
 def test_loose_socket_dir_is_tightened_and_unsafe_dir_disables_reuse(home, tmp_path):
     directory = home / ".fxcm"
     directory.mkdir(mode=0o755)
@@ -144,14 +159,20 @@ def test_multiplex_setting_rejects_invalid_values(value):
         load_hosts(_settings(multiplex_persist_s=value))
 
 
-def test_repository_settings_enable_reuse_for_office_only():
+def test_repository_settings_enable_reuse_for_both_workers_with_route_specific_deadlines():
     from fx.data import config
 
     workers = config.settings()["shadow"]["workers"]
     assert workers["windows-office"].get("multiplex_persist_s") == 30
-    assert workers["windows-mt4"].get("multiplex_persist_s", 0) == 0
+    assert workers["windows-mt4"].get("multiplex_persist_s") == 30
     loaded = load_hosts(config.settings())
-    assert loaded["windows-mt4"].multiplex_persist_s == 0
+    assert loaded["windows-mt4"].multiplex_persist_s == 30
+    assert loaded["windows-mt4"].connect_timeout_s == 30
+    assert loaded["windows-mt4"].probe_timeout_s == 60
+    assert loaded["windows-mt4"].estimated_rtt_ms == 350
+    assert loaded["windows-mt4"].market_cache_only is True
+    assert loaded["windows-mt4"].scp_sftp_options == ("nrequests=4", "buffer=8192")
+    assert loaded["windows-office"].research_enabled is False
 
 
 def _recording_run(codes):
@@ -213,6 +234,34 @@ def test_cancelable_reuse_retry_and_scp_retry_on_any_failure(home, monkeypatch):
     assert seen[2][0].endswith("scp") and seen[3][0].endswith("scp")
 
 
+def test_upload_failure_keeps_only_sanitized_scp_category_and_code(home, monkeypatch):
+    host = _host(multiplex_persist_s=30)
+    monkeypatch.setattr(optimize_remote, "run_multiplexed",
+                        lambda _host, build, run, **_kw: run(build(False)))
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable",
+        lambda argv, **_kw: subprocess.CompletedProcess(
+            argv, 1, "", "scp: user private/path: No space left on device"))
+    with pytest.raises(optimize_remote.RemoteUploadError) as raised:
+        optimize_remote._upload(host, Path("local-secret.zip"), "jobs/private.zip", 5,
+                                cancel_event=threading.Event(), mux=True)
+    assert raised.value.returncode == 1
+    assert raised.value.failure_kind == "remote_disk_full"
+    assert "local-secret" not in str(raised.value)
+    assert "private/path" not in str(raised.value)
+
+
+def test_remove_workspace_has_bounded_reliable_cleanup_check(home, monkeypatch):
+    host = _host(multiplex_persist_s=30)
+    calls = []
+    monkeypatch.setattr(optimize_remote, "_ps", lambda _host, script, **kwargs:
+                        calls.append((script, kwargs)) or subprocess.CompletedProcess([], 0, "", ""))
+    optimize_remote._remove_workspace(host, "jobs/probe-job")
+    script, options = calls[0]
+    assert options["timeout"] == 60 and options["mux"] is True
+    assert "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop" in script
+    assert "workspace cleanup incomplete" in script
+
+
 def test_timeouts_and_cancellation_are_not_retried(home):
     host = _host(multiplex_persist_s=30)
     calls = []
@@ -242,6 +291,20 @@ def test_dispatch_probe_reuses_and_falls_back(home, monkeypatch):
     calls.clear()
     hosts_module.probe(host)                               # status-page probe: unchanged
     assert len(calls) == 1 and "ControlMaster=auto" not in calls[0]
+
+
+def test_probe_uses_host_specific_deadline_for_slow_vpn_path(monkeypatch):
+    host = _host(connect_timeout_s=10, probe_timeout_s=15)
+    reply = json.dumps({"ok": True, "protocol": 1, "platform": "Windows", "host": "home"})
+    timeouts = []
+
+    def run(argv, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(argv, 0, reply + "\n", "")
+
+    monkeypatch.setattr(hosts_module.subprocess, "run", run)
+    assert hosts_module.probe(host)["status"] == "worker_ready"
+    assert timeouts == [15]
 
 
 def test_close_masters_only_talks_to_existing_sockets(home, monkeypatch):
@@ -298,6 +361,8 @@ def test_screen_compute_launch_is_not_multiplexed_but_transfers_are(home, tmp_pa
 
     def communicate(argv, **kwargs):
         seen.append(list(argv))
+        if argv[0].endswith("scp") and str(argv[-1]).endswith("result.json"):
+            Path(argv[-1]).write_bytes(b"{}\n")
         script = _decoded(argv)
         if "--screen-manifest-sha256" in script:
             sha = re.search(r"--screen-manifest-sha256 '([0-9a-f]{64})'", script).group(1)

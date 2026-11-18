@@ -44,6 +44,24 @@ def _host_name(value: Any) -> str:
     return value
 
 
+def _host_key_alias(value: Any) -> str:
+    """Validate a known-host identity, including OpenSSH's bracketed port form."""
+    if isinstance(value, str):
+        match = re.fullmatch(r"\[([0-9.]+)\]:(\d{1,5})", value)
+        if match:
+            try:
+                address = ipaddress.ip_address(match.group(1))
+            except ValueError:
+                raise ValueError("host_key_alias 須為合法主機名稱或 [IPv4]:port") from None
+            port = int(match.group(2))
+            if address.version == 4 and 1 <= port <= 65535:
+                return value
+            raise ValueError("host_key_alias 須為合法主機名稱或 [IPv4]:port")
+        if value.startswith("["):
+            raise ValueError("host_key_alias 須為合法主機名稱或 [IPv4]:port")
+    return _host_name(value)
+
+
 def _local_file(value: Any, key: str) -> Path:
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise ValueError(f"{key} 須為本機檔案路徑")
@@ -147,6 +165,12 @@ class Host:
     remote_home: str | None = None
     connect_timeout_s: int = 3
     multiplex_persist_s: int = 0
+    host_key_alias: str | None = None
+    research_enabled: bool = True
+    probe_timeout_s: int = 5
+    market_cache_only: bool = False
+    estimated_rtt_ms: int = 0
+    scp_sftp_options: tuple[str, ...] = ()
 
     @property
     def destination(self) -> str:
@@ -186,7 +210,8 @@ class Host:
         # Every option that shapes the master's authentication is part of the
         # key, so a master is never shared by two differently pinned entries.
         identity = "\0".join((self.id, self.user, self.host, str(self.port),
-                               str(self.identity_file), str(self.known_hosts_file)))
+                               str(self.identity_file), str(self.known_hosts_file),
+                               self.host_key_alias or ""))
         return directory / hashlib.sha256(identity.encode()).hexdigest()[:20]
 
     def _mux_options(self, mux: bool) -> list[str]:
@@ -197,6 +222,9 @@ class Host:
             return []
         return ["-o", "ControlMaster=auto", "-o", f"ControlPath={path}",
                 "-o", f"ControlPersist={self.multiplex_persist_s}"]
+
+    def _scp_sftp_options(self) -> list[str]:
+        return [part for option in self.scp_sftp_options for part in ("-X", option)]
 
     def multiplexing(self) -> bool:
         """True when a ``mux=True`` request would actually reuse connections."""
@@ -223,7 +251,9 @@ class Host:
         ssh = shutil.which("ssh") or "ssh"
         try:
             completed = subprocess.run(
-                [ssh, "-o", f"ControlPath={path}", "-p", str(self.port), "-O", "exit", self.destination],
+                [ssh, "-o", f"ControlPath={path}", "-p", str(self.port),
+                 *( ["-o", f"HostKeyAlias={self.host_key_alias}"] if self.host_key_alias else [] ),
+                 "-O", "exit", self.destination],
                 stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False)
         except (OSError, subprocess.SubprocessError):
             return False
@@ -238,6 +268,7 @@ class Host:
             "-o", "StrictHostKeyChecking=yes",
             "-o", f"UserKnownHostsFile={self.known_hosts_file}",
             "-o", "GlobalKnownHostsFile=none",
+            *( ["-o", f"HostKeyAlias={self.host_key_alias}"] if self.host_key_alias else [] ),
             "-o", "IdentitiesOnly=yes",
             "-o", "PasswordAuthentication=no",
             "-o", "KbdInteractiveAuthentication=no",
@@ -272,10 +303,12 @@ class Host:
         scp = shutil.which("scp") or "scp"
         return [
             scp,
+            *self._scp_sftp_options(),
             "-P", str(self.port),
             "-o", "StrictHostKeyChecking=yes",
             "-o", f"UserKnownHostsFile={self.known_hosts_file}",
             "-o", "GlobalKnownHostsFile=none",
+            *( ["-o", f"HostKeyAlias={self.host_key_alias}"] if self.host_key_alias else [] ),
             "-o", "IdentitiesOnly=yes",
             "-o", "PasswordAuthentication=no",
             "-o", "KbdInteractiveAuthentication=no",
@@ -301,10 +334,12 @@ class Host:
         scp = shutil.which("scp") or "scp"
         return [
             scp,
+            *self._scp_sftp_options(),
             "-P", str(self.port),
             "-o", "StrictHostKeyChecking=yes",
             "-o", f"UserKnownHostsFile={self.known_hosts_file}",
             "-o", "GlobalKnownHostsFile=none",
+            *( ["-o", f"HostKeyAlias={self.host_key_alias}"] if self.host_key_alias else [] ),
             "-o", "IdentitiesOnly=yes",
             "-o", "PasswordAuthentication=no",
             "-o", "KbdInteractiveAuthentication=no",
@@ -398,12 +433,44 @@ def load_hosts(settings: dict) -> dict[str, Host]:
             if (isinstance(multiplex, bool) or not isinstance(multiplex, int)
                     or not 0 <= multiplex <= MULTIPLEX_PERSIST_MAX_S):
                 raise ValueError(f"multiplex_persist_s 須為 0–{MULTIPLEX_PERSIST_MAX_S} 的整數")
+            host_key_alias = entry.get("host_key_alias")
+            if host_key_alias is not None:
+                host_key_alias = _host_key_alias(host_key_alias)
+            research_enabled = entry.get("research_enabled", True)
+            if not isinstance(research_enabled, bool):
+                raise ValueError("research_enabled 須為布林值")
+            probe_timeout_s = entry.get("probe_timeout_s", 5)
+            if (isinstance(probe_timeout_s, bool) or not isinstance(probe_timeout_s, int)
+                    or not 1 <= probe_timeout_s <= 60):
+                raise ValueError("probe_timeout_s 須為 1–60 的整數")
+            market_cache_only = entry.get("market_cache_only", False)
+            if not isinstance(market_cache_only, bool):
+                raise ValueError("market_cache_only 須為布林值")
+            estimated_rtt_ms = entry.get("estimated_rtt_ms", 0)
+            if (isinstance(estimated_rtt_ms, bool) or not isinstance(estimated_rtt_ms, int)
+                    or not 0 <= estimated_rtt_ms <= 5000):
+                raise ValueError("estimated_rtt_ms 須為 0–5000 的整數")
+            raw_sftp_options = entry.get("scp_sftp_options", [])
+            if (not isinstance(raw_sftp_options, list) or len(raw_sftp_options) > 4
+                    or any(not isinstance(option, str) for option in raw_sftp_options)):
+                raise ValueError("scp_sftp_options 須為最多4個字串的清單")
+            sftp_options = []
+            for option in raw_sftp_options:
+                match = re.fullmatch(r"(nrequests|buffer)=(\d+)", option)
+                if not match or any(x.startswith(match.group(1) + "=") for x in sftp_options):
+                    raise ValueError("scp_sftp_options 僅接受不重複的 nrequests / buffer")
+                number = int(match.group(2))
+                if ((match.group(1) == "nrequests" and not 1 <= number <= 64)
+                        or (match.group(1) == "buffer" and not 4096 <= number <= 262144)):
+                    raise ValueError("scp_sftp_options 數值超出安全範圍")
+                sftp_options.append(option)
         except KeyError as exc:
             raise ValueError(f"shadow.workers.{host_id} 缺少必要欄位 {exc.args[0]}") from None
         except (TypeError, ValueError) as exc:
             raise ValueError(f"shadow.workers.{host_id}: {exc}") from None
         result[host_id] = Host(host_id, hostname, user, identity, known_hosts, py, root, enabled, port,
-                               remote_home, connect_timeout_s, multiplex)
+                               remote_home, connect_timeout_s, multiplex, host_key_alias, research_enabled,
+                               probe_timeout_s, market_cache_only, estimated_rtt_ms, tuple(sftp_options))
     return result
 
 
@@ -433,12 +500,13 @@ def _admission(value: Any) -> dict[str, Any] | None:
     return result
 
 
-def probe(host: Host, *, timeout: float = 5.0, mux: bool = False) -> dict[str, Any]:
+def probe(host: Host, *, timeout: float | None = None, mux: bool = False) -> dict[str, Any]:
     """Probe SSH and the worker protocol, returning only non-secret metadata.
 
     ``mux=True`` (dispatch readiness checks) reuses a shared connection when
     the host enables it, retrying once without it on an SSH failure.
     """
+    timeout = host.probe_timeout_s if timeout is None else timeout
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60:
         raise ValueError("probe timeout 須介於 0 與 60 秒")
     if not host.enabled:

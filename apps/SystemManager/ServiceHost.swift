@@ -83,14 +83,14 @@ enum ServiceHost {
         case "console": return Array(command.dropFirst()) == ["-u", "-m", "fx", "serve"]
         case "bridge": return Array(command.dropFirst()) == ["-u", "-m", "fx", "bridge"]
         case "shadow": return Array(command.dropFirst()) == ["-u", "-m", "fx", "shadow", "run"]
-        case "relay-demo", "relay-office":
-            let demo = service == "relay-demo"
-            let separatorIndex = demo ? 3 : 2
-            guard command.count > separatorIndex + 4,
+        case "relay-demo":
+            return command == [python, projectRoot + "/scripts/service_runner.py", "--",
+                              python, projectRoot + "/scripts/bridge_ssh_relay.py", "windows-mt4"]
+        case "relay-office":
+            guard command.count > 6,
                   command[1] == projectRoot + "/scripts/service_runner.py",
-                  (demo ? command[2] == "--heartbeat-stdin" : true),
-                  command[separatorIndex] == "--" else { return false }
-            let ssh = Array(command.dropFirst(separatorIndex + 1))
+                  command[2] == "--" else { return false }
+            let ssh = Array(command.dropFirst(3))
             guard ssh.first.map({ URL(fileURLWithPath: $0).lastPathComponent == "ssh" }) == true,
                   ssh.contains("-T"), ssh.contains("-o"),
                   ssh.contains("StrictHostKeyChecking=yes"),
@@ -98,25 +98,15 @@ enum ServiceHost {
                   ssh.contains("IdentitiesOnly=yes"), ssh.contains("PasswordAuthentication=no"),
                   ssh.contains("ForwardAgent=no"), ssh.contains(where: { $0.hasPrefix("-i") || $0 == "-i" }) else { return false }
             guard !ssh.contains(where: { $0.contains("\0") || $0.contains("\n") || $0.contains(";") || $0.contains("|") || $0.contains("$(`") }) else { return false }
-            if demo {
-                guard !ssh.contains("-N"), !ssh.contains("-R"), ssh.contains("ServerAliveCountMax=2"),
-                      let remote = ssh.last else { return false }
-                let tokens = remote.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-                guard tokens.count == 10, tokens[0] == "cd", tokens[1] == "/d", tokens[3] == "&&",
-                      tokens[5] == "-u", tokens[6] == "http80_relay.py", tokens[9] == "--managed-stdin",
-                      isSafeRemoteToken(tokens[2]), isSafeRemoteToken(tokens[4]),
-                      tokens[7].split(separator: ".").count == 4, Int(tokens[8]) != nil else { return false }
-                return true
-            }
-            return ssh.contains("-N") && ssh.contains("-R") && ssh.contains("ExitOnForwardFailure=yes") &&
-                ssh.contains("ServerAliveCountMax=2")
+            guard ssh.contains("-N"), ssh.contains("-R"), ssh.contains("ExitOnForwardFailure=yes"),
+                  ssh.contains("ServerAliveCountMax=2"), let remoteForwardIndex = ssh.firstIndex(of: "-R"),
+                  remoteForwardIndex + 1 < ssh.count,
+                  let remotePort = Int(ssh[remoteForwardIndex + 1].split(separator: ":").last ?? ""),
+                  (1...65535).contains(remotePort), ssh[remoteForwardIndex + 1].hasPrefix("127.0.0.1:80:127.0.0.1:"),
+                  let destination = ssh.last, destination.contains("@") else { return false }
+            return true
         default: return false
         }
     }
 
-    private static func isSafeRemoteToken(_ token: String) -> Bool {
-        !token.isEmpty && token.unicodeScalars.allSatisfy {
-            CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/\\-").contains($0)
-        }
-    }
 }

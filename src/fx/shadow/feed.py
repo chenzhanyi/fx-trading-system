@@ -177,6 +177,16 @@ class ContinuousLiveStore:
         primary["source"] = primary_source
         donor["source"] = fallback_source
         donor = donor.loc[donor["time"] >= fallback_start]
+        # Keep the pre-approved outage replay input source-stable. A later
+        # primary backfill must not replace the donor bars (or fill donor
+        # omissions) inside this exact frozen Real03 gap window.
+        gap_policy, _ = load_profile_config()
+        if (symbol in gap_policy["symbols"] and primary_source == "fxcm-usddemo02"
+                and fallback_source == "fxcm-usdreal03" and not primary.empty):
+            gap_start = _utc(gap_policy["gap_start_utc"])
+            gap_end = _utc(gap_policy["gap_end_exclusive_utc"])
+            fixed_gap = primary["time"].ge(gap_start) & primary["time"].lt(gap_end)
+            primary = primary.loc[~fixed_gap].copy()
         primary["ask_provenance"] = "canonical_source_view"
         donor["ask_provenance"] = "canonical_source_view"
         donor = self._apply_gap_profile(donor, symbol)

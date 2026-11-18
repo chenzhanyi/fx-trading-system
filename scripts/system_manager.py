@@ -55,21 +55,19 @@ def _relay_commands(settings):
     from fx.shadow.hosts import load_hosts
     hosts = load_hosts(settings)
     bridge = settings.get("bridge", {})
-    bind, port = _bridge_bind(settings), int(bridge.get("port", 8790))
+    port = int(bridge.get("port", 8790))
     result = {}
     demo = hosts.get("windows-mt4")
     if demo and demo.enabled:
-        base = demo._base_command(batch=True)
-        remote_root = demo.home_path(demo.remote_root).replace("/", "\\")
-        remote = f"cd /d {remote_root} && {demo.python} -u http80_relay.py {bind} {port} --managed-stdin"
-        argv = base[:-1] + ["-o", "ServerAliveCountMax=2", demo.destination, remote]
-        result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--heartbeat-stdin", "--", *argv]
+        result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--",
+                                sys.executable, str(ROOT / "scripts" / "bridge_ssh_relay.py"), "windows-mt4"]
     office = hosts.get("windows-office")
     if office and office.enabled:
+        # Office remains on its existing authorized SSH reverse-forward path.
         base = _ssh_without_clear_all_forwardings(office._base_command(batch=True))
-        # 轉接進程在 Mac 上，目標用回環。連本機局域網 IP 會被系統網絡隱私卡住，Windows 側只看到端口接通但沒有回應。
-        argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}", "-o", "ExitOnForwardFailure=yes",
-                             "-o", "ServerAliveCountMax=2", office.destination]
+        argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}",
+                            "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2",
+                            office.destination]
         result["relay-office"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--", *argv]
     return result
 
@@ -249,14 +247,16 @@ def _pid_alive(pid):
 
 
 def _deps():
-    checks = []
+    office = (config.settings().get("shadow") or {}).get("workers", {}).get("windows-office", {})
+    host = str(office.get("host", "127.0.0.1"))
+    port = int(office.get("port", 22))
+    endpoint = f"{host}:{port}"
     try:
-        with socket.create_connection(("127.0.0.1", 9090), timeout=.3):
-            state, detail = "available", "UU 本機端口 9090 可連線；Windows 映射需另行確認"
+        with socket.create_connection((host, port), timeout=1):
+            state, detail = "available", f"Office SSH endpoint {endpoint} 可連線；SSH 認證及行情狀態見 relay / EA 心跳"
     except OSError:
-        state, detail = "unavailable", "UU 需在 Mac 9090 映射至 Windows MT4 SSH 端口；本管理器不控制 UU/Windows"
-    checks.append({"id": "uu-9090", "name": "UU Windows SSH 映射", "state": state, "detail": detail})
-    return checks
+        state, detail = "unavailable", f"Office SSH endpoint {endpoint} 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。"
+    return [{"id": "office-ssh", "name": "Office Tailscale SSH", "state": state, "detail": detail}]
 
 
 def _remote_pending(root):

@@ -53,13 +53,15 @@ class Workstations:
         with self._lock:
             for name, host in hosts.items():
                 if not host.enabled:
-                    rows.append({"id": name, "host": host.host, "enabled": False, "state": "disabled"})
+                    rows.append({"id": name, "host": host.host, "enabled": False,
+                                 "research_enabled": host.research_enabled, "state": "disabled"})
                     continue
                 previous, due, busy = self._entries.get(host, ({}, 0, False))
                 if not busy and monotonic() >= due:
                     self._entries[host] = previous, due, True
                     Thread(target=self._check, args=(host,), daemon=True).start()
-                rows.append({"id": name, "host": host.host, "enabled": True, "state": "checking", **previous,
+                rows.append({"id": name, "host": host.host, "enabled": True,
+                             "research_enabled": host.research_enabled, "state": "checking", **previous,
                              "deployment": self._deployments.get(name)})
         return rows
 
@@ -69,18 +71,21 @@ class Workstations:
         with self._lock:
             for name, host in hosts.items():
                 if not host.enabled:
-                    rows.append({"id": name, "host": host.host, "enabled": False, "state": "disabled"})
+                    rows.append({"id": name, "host": host.host, "enabled": False,
+                                 "research_enabled": host.research_enabled, "state": "disabled"})
                     continue
                 previous = self._entries.get(host, ({},))[0]
-                rows.append({"id": name, "host": host.host, "enabled": True, "state": "checking", **previous})
+                rows.append({"id": name, "host": host.host, "enabled": True,
+                             "research_enabled": host.research_enabled, "state": "checking", **previous})
         return rows
 
     @staticmethod
     def _probe(host, mux=False):
         if not host.enabled:
-            return {"id": host.id, "host": host.host, "enabled": False, "state": "disabled"}
+            return {"id": host.id, "host": host.host, "enabled": False,
+                    "research_enabled": host.research_enabled, "state": "disabled"}
         try:
-            result = probe(host, mux=mux)
+            result = probe(host, timeout=getattr(host, "probe_timeout_s", 5), mux=mux)
             state = result["status"]
             if state == "worker_ready":
                 state = "ready" if (result.get("platform") == "Windows" and
@@ -99,7 +104,8 @@ class Workstations:
         except (OSError, ValueError, KeyError):
             row = {"state": "offline", "error": "probe_failed"}
         row["last_checked"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        return {"id": host.id, "host": host.host, "enabled": True, **row}
+        return {"id": host.id, "host": host.host, "enabled": True,
+                "research_enabled": host.research_enabled, **row}
 
     def dispatch_inventory(self, hosts):
         """Check live admission without holding either scheduler's lock."""

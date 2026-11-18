@@ -479,6 +479,13 @@ def test_failed_lease_release_keeps_verified_result(tmp_path, monkeypatch, capsy
         raise RuntimeError("工作站 test-worker 無法處理資料快取（job）：工作站程序紀錄不合法")
 
     host, spec = _staged_transport(tmp_path, monkeypatch, launch, end_use=end_use)
+    def download(argv, **kwargs):
+        # Model a successful SCP result transfer so the new byte accounting can
+        # record an observed size instead of treating the mocked download as 0.
+        Path(argv[-1]).write_bytes(b"{}\n")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", download)
     monkeypatch.setattr(remote, "_read_result", lambda *a: dict(canned))
     assert remote.run_remote(host, spec, cancel_event=threading.Event()) == canned
     out = capsys.readouterr().out

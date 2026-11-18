@@ -41,6 +41,8 @@ def _objects(data_dir, symbols, windows, stop):
 
 
 def sync_host(host, objects, stop, *, progress=None):
+    if not host.enabled or not host.research_enabled:
+        raise ValueError(f"工作站 {host.id} 不接收研究行情預同步")
     remote = f"jobs/prewarm-{uuid.uuid4().hex[:16]}"
     client = market_cache.begin_use(host, remote, "prewarm", stop)
     try:
@@ -128,6 +130,8 @@ class MarketPrewarm:
             raise ApiError(503, f"無法讀取工作站歷史資料設定（{type(exc).__name__}）") from None
         if any(worker not in hosts or not hosts[worker].enabled for worker in stations):
             raise ApiError(400, "請選擇已啟用並登記的 Windows 工作站")
+        if any(not hosts[worker].research_enabled for worker in stations):
+            raise ApiError(400, "辦公室工作站僅供影子行情運行，不接收研究行情預同步")
         if any(symbol not in configured for symbol in symbols):
             raise ApiError(400, "請選擇已設定的歷史資料品種")
         with self._lock:
@@ -160,6 +164,11 @@ class MarketPrewarm:
 
     def _run(self, host, windows, job):
         def count(item, hit):
+            # Cache-only staging reports an explicit miss as None before it
+            # raises with the complete missing-object list. A missing object
+            # was checked, but it is neither complete, uploaded, nor a cache hit.
+            if hit is None:
+                return
             self._changed(job, files_completed=job["files_completed"] + 1,
                           bytes_completed=job["bytes_completed"] + item.size,
                           bytes_uploaded=job["bytes_uploaded"] + (0 if hit else item.size),

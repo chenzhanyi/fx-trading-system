@@ -69,9 +69,9 @@ def test_merge_uses_whole_bar_fills_gaps_and_primary_wins_ties_without_mutation(
     got = feed.read(PRIMARY, SYMBOL, start=t0, end=t3 + pd.Timedelta(minutes=1))
 
     assert list(got.time) == [t0, t1, t2, t3]  # preserve invalid source evidence for blocking
-    assert list(got.source) == [PRIMARY, PRIMARY, DONOR, DONOR]
-    assert list(got.bid_open) == [2000.0, 2000.0, 2100.0, 2100.0]
-    assert list(got.ask_open) == [2000.1, 2000.1, 2100.1, 2100.1]  # no bid/ask cross-source splice
+    assert list(got.source) == [PRIMARY, DONOR, DONOR, DONOR]
+    assert list(got.bid_open) == [2000.0, 2100.0, 2100.0, 2100.0]
+    assert list(got.ask_open) == [2000.1, 2100.1, 2100.1, 2100.1]  # no bid/ask cross-source splice
     assert got.loc[2, "ask_rule"] == "rule-2100.0"
     assert got.loc[2, "ask_reference_sessions"] == 4
     assert got.loc[3, "ask_rule"] == "missing_prior_session_spread"
@@ -95,6 +95,33 @@ def test_fallback_is_clamped_to_cutover_and_disabled_symbol_uses_original_source
     assert list(gold.source) == [DONOR]
     assert raw.calls[-1][0] == "raw"
     assert route_pauses(ROUTES["EURUSD"]) is True
+
+
+def test_demo_backfill_cannot_mask_fixed_real03_gap_input_or_fill_its_missing_minutes(monkeypatch):
+    gap_start = pd.Timestamp("2026-11-17T06:45:00Z")
+    gap_end = pd.Timestamp("2026-11-18T05:14:00Z")
+    blocked = gap_start + pd.Timedelta(minutes=1)
+    primary_only = gap_start + pd.Timedelta(minutes=2)
+    primary = frame([gap_start, blocked, primary_only, gap_end], 2000.0)
+    # Simulate Demo02 later recovering its historical bars. The Real03 row
+    # with a missing ask remains blocking evidence; it must not be masked.
+    primary["backfill"] = True
+    donor = frame([gap_start, blocked, gap_end], 2100.0, invalid=[blocked])
+    donor["backfill"] = True
+    raw = FakeCanonicalStore({(PRIMARY, SYMBOL): primary, (DONOR, SYMBOL): donor})
+    feed = ContinuousLiveStore(raw, {SYMBOL: {"session": {}}}, ROUTES)
+    monkeypatch.setattr(feed, "_apply_gap_profile", lambda rows, _symbol: rows)
+
+    got = feed.read(PRIMARY, SYMBOL, start=gap_start, end=gap_end + pd.Timedelta(minutes=1))
+
+    assert list(got.time) == [gap_start, blocked, gap_end]
+    assert list(got.source) == [DONOR, DONOR, PRIMARY]
+    assert got.loc[0, "bid_open"] == 2100.0
+    assert got.loc[1, "ask_rule"] == "missing_prior_session_spread"
+    assert pd.isna(got.loc[1, "ask_close"])
+    # The fixed Real03 window ends exclusively; ordinary primary precedence
+    # resumes immediately afterwards.
+    assert got.loc[2, "bid_open"] == 2000.0
 
 
 def test_bounded_legacy_snapshot_keeps_only_old_backfill_asks_and_records_provenance():

@@ -8,13 +8,13 @@ from fx.remote_timeout import (FALLBACK_TIMEOUT, MAX_TIMEOUT, append_row, contex
 
 def _row(run_id, *, identity="worker-a", workload="same", decisions=100,
          compute=100.0, launch=30.0, capped=False, identity_match=True,
-         status="success", timeout=3600):
+         status="success", timeout=3600, details=None):
     decision = {"timeout_seconds": timeout, "sample_count": 3, "estimated_decisions": decisions,
                 "estimated_compute": compute, "estimated_launch": launch, "raw_timeout": 350,
                 "reason": "calibrated", "capped": capped, "identity_match": identity_match}
     return make_row(run_id=run_id, identity=identity, workload=workload, decision=decision,
                     status=status, stage="verified", n_decisions=decisions,
-                    compute_seconds=compute, launch_seconds=launch)
+                    compute_seconds=compute, launch_seconds=launch, details=details)
 
 
 def test_three_exact_samples_enable_formula_and_bounds(tmp_path):
@@ -31,6 +31,31 @@ def test_three_exact_samples_enable_formula_and_bounds(tmp_path):
 
     lower = decide(path, "worker-a", "same", 100)
     assert lower["timeout_seconds"] >= 3600
+
+
+def test_fixed_rtt_reserve_is_separate_from_launch_and_old_samples_fall_back(tmp_path):
+    path = tmp_path / "telemetry.jsonl"
+    for i, (compute, net_launch) in enumerate(((10, 5), (12, 7), (11, 6))):
+        append_row(path, _row(str(i), compute=compute, launch=net_launch,
+            details={"estimated_rtt_ms": 350, "launch_rtt_subtracted": True,
+                     "measured_launch_seconds": net_launch + 0.35}))
+    d = decide(path, "worker-a", "same", 100, estimated_rtt_ms=350)
+    assert d["estimated_compute"] == 12
+    assert d["estimated_launch"] == 7
+    assert d["estimated_rtt_ms"] == 350
+    assert d["raw_timeout"] == 152  # ceil(2*12 + 7 + 0.350 + 120)
+
+    old_path = tmp_path / "legacy.jsonl"
+    for i in range(3):
+        append_row(old_path, _row(str(i)))
+    legacy = decide(old_path, "worker-a", "same", 100, estimated_rtt_ms=350)
+    assert legacy["sample_count"] == 0
+    assert legacy["timeout_seconds"] == FALLBACK_TIMEOUT
+    assert legacy["estimated_rtt_ms"] == 350
+    row = make_row(run_id="fallback", identity="worker-a", workload="same", decision=legacy,
+                   status="failed", stage="prepare", details={"estimated_rtt_ms": 350})
+    assert row["estimated_rtt_ms"] == 350
+    assert row["details"]["estimated_rtt_ms"] == 350
 
 
 def test_cap_and_identity_or_workload_changes(tmp_path):
@@ -151,6 +176,47 @@ def test_append_run_persists_approval_status_in_details(tmp_path):
                               error_kind="ssh_timeout", details={"worker_id": "worker-east"})
     row, = remote_timeout.read_rows(path)
     assert row["details"] == {"worker_id": "worker-east", "approval_status": "none"}
+
+
+def test_transfer_accounting_keeps_cache_hits_completed_bytes_and_unknown_uploads(tmp_path):
+    from fx.web.market_cache import MarketObject, PayloadTransferAccounting
+
+    objects = [
+        MarketObject("EURUSD", 2020, tmp_path / "a", 120, "a" * 64, "b" * 64),
+        MarketObject("EURUSD", 2021, tmp_path / "b", 80, "c" * 64, "d" * 64),
+        MarketObject("EURUSD", 2022, tmp_path / "c", 40, "e" * 64, "f" * 64),
+    ]
+    tally = PayloadTransferAccounting(objects)
+    tally.record_data(objects[0], True)
+    tally.record_data(objects[1], False)
+    tally.record_data(objects[2], None)
+    artifact = tmp_path / "bundle.zip"
+    artifact.write_bytes(b"x" * 50)
+    tally.plan_artifact_uploads([artifact])
+    tally.record_artifact_upload(40)
+    tally.start_result_download()
+
+    details = tally.snapshot()
+    assert details["data_cache_hit_bytes"] == 120
+    assert details["data_bytes_uploaded"] == 80
+    assert details["data_cache_missing_objects"] == 1
+    assert details["data_cache_missing_bytes"] == 40
+    assert details["transfer_bytes_completed"] == 120
+    assert details["transfer_bytes_unknown"] == 10
+    assert details["result_download_state"] == "unknown"
+    row = make_row(run_id="xfer", identity=None, workload=None, decision={}, status="failed", stage="upload",
+                   details={**details, "transfer_measurement": "partial_until_dispatch_complete"})
+    assert row["details"]["transfer_bytes_unknown"] == 10
+    assert row["details"]["data_cache_missing_bytes"] == 40
+    assert row["details"]["result_download_state"] == "unknown"
+
+
+def test_scp_failure_telemetry_keeps_only_bounded_diagnostic_fields():
+    row = make_row(run_id="scp-failure", identity=None, workload=None, decision={}, status="failed",
+                   stage="preflight", details={"artifact_upload_failure": "connection_timeout",
+                       "artifact_upload_returncode": 1, "raw_stderr": "secret/path must not be kept"})
+    assert row["details"] == {"artifact_upload_failure": "connection_timeout",
+                              "artifact_upload_returncode": 1}
 
 
 def remote_positive(value):

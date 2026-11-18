@@ -73,7 +73,8 @@ def default_route_ipv4(*, now: float | None = None) -> str | None:
 
 
 def evaluate(*, home_network: str | None, worker_host: str | None, worker_probe: dict | None,
-             demo_source: dict | None, default_route: str | None, now: float | None = None) -> dict:
+             demo_source: dict | None, default_route: str | None, vpn_host: str | None = None,
+             now: float | None = None) -> dict:
     """Only declare off-network when all three independent signals are known and true."""
     now = time.time() if now is None else now
     try:
@@ -84,10 +85,19 @@ def evaluate(*, home_network: str | None, worker_host: str | None, worker_probe:
         home_network_obj = None
     try:
         home_host_ip = ipaddress.ip_address(worker_host)
-        if home_host_ip.version != 4 or home_network_obj is None or home_host_ip not in home_network_obj:
+        if home_host_ip.version != 4 or home_network_obj is None:
             raise ValueError
     except (TypeError, ValueError):
         home_host_ip = None
+    try:
+        vpn_host_ip = ipaddress.ip_address(vpn_host) if vpn_host is not None else None
+        if vpn_host_ip is not None and vpn_host_ip.version != 4:
+            raise ValueError
+    except (TypeError, ValueError):
+        vpn_host_ip = None
+    host_on_lan = bool(home_host_ip is not None and home_host_ip in home_network_obj)
+    host_on_vpn = bool(home_host_ip is not None and vpn_host_ip is not None and home_host_ip == vpn_host_ip)
+    host_known = host_on_lan or host_on_vpn
 
     probe_failed = False
     checked = None
@@ -114,16 +124,20 @@ def evaluate(*, home_network: str | None, worker_host: str | None, worker_probe:
         stopped_at = demo_source.get("last_heartbeat") or demo_source.get("last_seen")
 
     route_outside = None
-    if default_route is not None and home_host_ip is not None:
+    if default_route is not None and host_known:
         try:
             route_outside = ipaddress.ip_address(default_route) not in home_network_obj
         except (ValueError, TypeError):
             route_outside = None
 
-    known = home_host_ip is not None and probe_known and heartbeat_known and route_outside is not None
+    known = host_known and probe_known and heartbeat_known and route_outside is not None
     offline = bool(known and probe_failed and heartbeat_expired and route_outside)
     state = "offline" if offline else "not_offnetwork" if known else "unknown"
+    worker_connection = ("vpn" if host_on_vpn and probe_known and worker_probe.get("state") in {"ready", "ssh_online"}
+                         else "home_lan" if host_on_lan and probe_known and worker_probe.get("state") in {"ready", "ssh_online"}
+                         else None)
     return {"state": state, "offnetwork": offline, "now": now,
+            "worker_connection": worker_connection,
             "stopped_at": stopped_at if offline else None,
             "signals": {"home_unreachable": probe_failed, "demo_timed_out": heartbeat_expired,
                         "outside_home_network": route_outside},

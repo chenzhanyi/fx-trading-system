@@ -107,7 +107,7 @@ gen:
 
 # MT4 橋接接收端（python -m fx bridge）。協議見 docs/橋接協議.md，EA 在 mt4/。獨立進程，不和分析平台同一個端口。
 bridge:
-  bind: 192.168.1.162         # 偏好的局域網 IP。本機網卡上還有它就用它；沒有則改用默認路由的當前 IPv4。
+  bind: 127.0.0.1            # 僅供本機 office relay 與管理端連線。
                              # 換網後要重啟接收端和兩條轉接。非回環必須配置共享令牌。不接受 0.0.0.0。
   port: 8790
   # 共享令牌（≥ 16 字）：環境變量 FX_BRIDGE_TOKEN，或下面的 token_file（不入庫的文件），或項目根 .env 的 FX_BRIDGE_TOKEN=…
@@ -135,23 +135,34 @@ shadow:
     worker_id: windows-mt4
     source: fxcm-usddemo02
     network: 192.168.1.0/24  # 本輪明確設定的家庭網段；不可由目前網卡推算
+    vpn_host: 100.83.90.53    # 已由 Tailscale peer 狀態核實；只作可達性顯示
   workers:
     windows-office:
       enabled: true          # 低用量辦公室工作站：worker CPU hard cap 5%、Job memory 1 GiB、同時一項計算
-      host: 127.0.0.1
-      port: 9090
+      research_enabled: false # 研究回測／調優／行情預同步禁用；仍保留既有影子行情工作
+      host: 100.86.44.110
+      port: 22
+      host_key_alias: "[127.0.0.1]:9090" # 沿用既有 pinned key identity，SSH 不依賴 UU 本機映射
       user: fxoffice
       identity_file: ~/.ssh/fx_mt4_windows_office
       known_hosts_file: ~/.ssh/known_hosts_fx_mt4_windows_office
       remote_home: C:/Users/fxoffice  # SFTP 與 USERPROFILE 不同，固定部署基底
       remote_root: .fx-shadow-worker
       python: 'runtime\python.exe'
-      connect_timeout_s: 10
+      connect_timeout_s: 30
+      probe_timeout_s: 60 # Office Tailscale 中繼可能較慢；涵蓋 SSH + runtime 工作站探測。
       # 研究路徑的短控制呼叫與傳檔共用 SSH 連線（每次新連線約 3.5 秒）；閒置 30 秒自動關閉。
       # 長時間的遠端計算與影子 worker 不共用。0 = 關閉；範圍 0–120 秒。
       multiplex_persist_s: 30
     windows-mt4:
-      host: 192.168.1.75
+      host: 100.83.90.53
+      host_key_alias: 192.168.1.75 # Tailscale 位址沿用既有 pinned key 身分
+      connect_timeout_s: 30
+      probe_timeout_s: 60 # DERP probe實測約48秒；短工作站互動需留出握手與runtime啟動時間
+      multiplex_persist_s: 30
+      market_cache_only: true # 只重用工作站已存在且 SHA 相同的行情；缺少時列明缺口，不上傳 M1
+      estimated_rtt_ms: 350 # 每個遠端估算固定預留一次 transport RTT；與樣本 launch 預估分開
+      scp_sftp_options: [nrequests=4, buffer=8192] # 實測可通過512KiB；限制未完成SFTP請求與buffer
       user: mt4ssh
       identity_file: ~/.ssh/fx_mt4_windows_lan
       known_hosts_file: ~/.ssh/known_hosts_fx_mt4_windows

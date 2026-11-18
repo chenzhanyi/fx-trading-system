@@ -195,7 +195,7 @@
       const timeframes = schema.timeframes || [];
       const tfChecks = timeframes.map((tf) => ({ tf, input: h("input", { type: "checkbox", checked: true }) }));
       const tfBox = h("div.optimize-tfs", null, h("span.small.muted", null, `策略目前週期：${schema.tf || "—"}；選擇執行週期`), tfChecks.map(({ tf, input }) => h("label", null, input, h("span.mono", null, tf))));
-      const workers = schemaWorkers.filter((w) => w.enabled);
+      const workers = schemaWorkers.filter((w) => w.enabled && w.research_enabled !== false);
       const workerStatus = { ready: "在線", checking: "檢查中", offline: "離線", ssh_online: "等待工作程式", incompatible: "待更新" };
       const worker = h("select", { "aria-label": "執行工作站" }, h("option", { value: "__mac__" }, "Mac（本機）"),
         workers.map((w) => h("option", { value: w.id }, `${w.hostname || w.host || w.id} · ${workerStatus[w.state] || "待確認"}`)));

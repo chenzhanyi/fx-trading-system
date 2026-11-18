@@ -181,6 +181,80 @@ def test_cache_checks_bound_windows_powershell_command_length(tmp_path, monkeypa
     assert groups == [20, 20, 5]
 
 
+def test_cache_only_worker_reports_missing_objects_without_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    host = Host("home", "worker.example", "worker", tmp_path / "id", tmp_path / "known",
+                market_cache_only=True)
+    good = market_cache.MarketObject("EURUSD", 2020, tmp_path / "good.parquet", 100,
+                                     "a" * 64, "b" * 64)
+    missing = market_cache.MarketObject("EURUSD", 2021, tmp_path / "missing.parquet", 250,
+                                        "c" * 64, "d" * 64)
+    monkeypatch.setattr(market_cache, "_existing", lambda _host, items, _stop: {good.sha256})
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: pytest.fail("cache-only uploaded M1"))
+    observed = []
+    with pytest.raises(RuntimeError, match=r"EURUSD/2021.*250 bytes.*禁止上傳 M1"):
+        market_cache.stage_objects(host, "jobs/cache-only", [good, missing], threading.Event(),
+                                   progress=lambda item, hit: observed.append((item.year, hit)))
+    assert observed == [(2020, True), (2021, None)]
+
+
+def test_cache_only_worker_reuses_all_verified_objects_without_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    host = Host("home", "worker.example", "worker", tmp_path / "id", tmp_path / "known",
+                market_cache_only=True)
+    obj = market_cache.MarketObject("XAUUSD", 2020, tmp_path / "gold.parquet", 100,
+                                    "a" * 64, "b" * 64)
+    monkeypatch.setattr(market_cache, "_existing", lambda *_a: {obj.sha256})
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: pytest.fail("cache-only uploaded M1"))
+    observed = []
+    market_cache.stage_objects(host, "jobs/cache-only", [obj], threading.Event(),
+                               progress=lambda item, hit: observed.append((item.year, hit)))
+    assert observed == [(2020, True)]
+
+
+def test_cache_only_prewarm_submit_reports_missing_object_without_counting_it_complete(tmp_path, monkeypatch):
+    host = Host("home", "worker.example", "worker", tmp_path / "id", tmp_path / "known",
+                market_cache_only=True)
+    objects = [
+        market_cache.MarketObject("EURUSD", 2020, tmp_path / "hit-a.parquet", 100,
+                                  "a" * 64, "b" * 64),
+        market_cache.MarketObject("EURUSD", 2021, tmp_path / "missing.parquet", 250,
+                                  "c" * 64, "d" * 64),
+        market_cache.MarketObject("EURUSD", 2022, tmp_path / "hit-b.parquet", 300,
+                                  "e" * 64, "f" * 64),
+    ]
+    segments = {"tune": ["2020-12-29", "2020-12-31"],
+                "validate": ["2020-12-31", "2021-01-04"],
+                "holdout": ["2021-01-04", None]}
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "settings", lambda: {"backtest": {"warmup_days": 1}, "segments": segments})
+    monkeypatch.setattr(config, "symbols", lambda: {"EURUSD": {}})
+    monkeypatch.setattr(market_prewarm, "load_hosts", lambda _: {"home": host})
+    monkeypatch.setattr(market_prewarm, "_objects", lambda *_args: objects)
+    monkeypatch.setattr(market_cache, "begin_use", lambda *_args: False)
+    monkeypatch.setattr(market_cache, "prepare_workspace", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(market_cache, "_existing", lambda _host, _objects, _stop:
+                        {objects[0].sha256, objects[2].sha256})
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: pytest.fail("cache-only uploaded M1"))
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *_args, **_kwargs: None)
+
+    manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=tmp_path / "state")
+    try:
+        submitted = manager.submit({"workers": ["home"], "symbols": ["EURUSD"]})
+        assert len(submitted["jobs"]) == 1
+        job = _wait(manager, count=1)[0]
+        assert job["state"] == "error"
+        assert "工作站行情快取缺少 1 份（EURUSD/2021，共 250 bytes）" in job["message"]
+        assert job["files_total"] == 3
+        assert job["files_completed"] == 2
+        assert job["cache_hits"] == 2
+        assert job["bytes_total"] == 650
+        assert job["bytes_completed"] == 400
+        assert job["bytes_uploaded"] == 0
+    finally:
+        manager.shutdown()
+
+
 def test_installed_client_publishes_under_job_lease(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROOT", tmp_path)
     host = _host(tmp_path, "office")

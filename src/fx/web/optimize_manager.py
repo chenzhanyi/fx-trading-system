@@ -230,6 +230,8 @@ class Optimizer:
         hosts = load_hosts(settings())
         if worker is not None and (not isinstance(worker, str) or worker not in hosts or not hosts[worker].enabled):
             raise ApiError(400, "請選擇已登記的工作站")
+        if worker is not None and not getattr(hosts[worker], "research_enabled", True):
+            raise ApiError(400, "此工作站僅供影子行情運行，不接收研究回測或調優")
         directory, factory, frozen, info = self._strategy(code)
         start, end = segment_range(self.app.segments, "tune")
         for key in ("start", "end"):
@@ -324,6 +326,11 @@ class Optimizer:
         worker = batch["worker"]
         try:
             host = load_hosts(settings()).get(worker) if worker else None
+            if host is not None and not getattr(host, "research_enabled", True):
+                batch.update(status="paused", message="此工作站僅供影子行情運行；請選擇家裡工作站或本機")
+                with self.lock:
+                    self._write(batch)
+                return
             if worker:
                 readiness = probe(host, mux=True) if host is not None else {}
                 waiting = None

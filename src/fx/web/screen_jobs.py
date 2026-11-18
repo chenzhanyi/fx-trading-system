@@ -553,11 +553,15 @@ class ScreenJobManager:
             worker = host["id"]
             if worker in ("auto", "local"):
                 continue
-            enabled = host.get("enabled", True)
+            enabled = host.get("enabled", True) and host.get("research_enabled", True)
             state = "busy" if worker in owners and enabled else host["state"]
             admission = host.get("admission") if isinstance(host.get("admission"), dict) else None
             held = occupancy(worker) if enabled else None
-            rows.append({"id": worker, "label": host.get("hostname") or worker, "state": state,
+            label = host.get("hostname") or worker
+            if not host.get("research_enabled", True):
+                label += "（僅影子行情）"
+                state = "影子行情專用"
+            rows.append({"id": worker, "label": label, "state": state,
                          "enabled": enabled,
                          "available": enabled and state == "ready" and admissible(host) and held is None,
                          "occupancy": held, "admission": copy.deepcopy(admission),
@@ -588,6 +592,8 @@ class ScreenJobManager:
             entry = next((host for host in self._inventory() if host["id"] == worker), None)
             if entry is None or not entry.get("enabled", True):
                 raise ApiError(400, "請選擇已啟用的工作站")
+            if not entry.get("research_enabled", True):
+                raise ApiError(400, "此工作站僅供影子行情運行，不接收研究回測或調優")
         accepted, rejected = [], []
         validation_log = validation_log_path()
         with self._condition:
@@ -738,7 +744,12 @@ class ScreenJobManager:
     def _worker_options(requested, hosts):
         if requested == "local":
             return [("local", "本機")], "等待本機空出運算位置"
-        enabled = [h for h in hosts if h.get("enabled", True) and h["id"] not in ("auto", "local")]
+        if (requested not in ("auto", "local") and any(
+                h.get("id") == requested and h.get("enabled", True) and not h.get("research_enabled", True)
+                for h in hosts)):
+            return [], f"工作站 {requested} 僅供影子行情運行"
+        enabled = [h for h in hosts if h.get("enabled", True) and h.get("research_enabled", True)
+                   and h["id"] not in ("auto", "local")]
         connected = [h for h in enabled if h["state"] == "ready"]
         low_memory = [h for h in connected if not admissible(h)]
         ready = [(h["id"], h.get("hostname") or h["id"]) for h in connected if admissible(h)]

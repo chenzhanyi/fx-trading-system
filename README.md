@@ -128,6 +128,8 @@ python -m fx shadow compare eur-demo
 
 ### Windows 工作站
 
+家裡 `windows-mt4` 經 Tailscale 連到 `100.83.90.53`。SSH、SCP 與行情轉接使用同一份設定，以 `HostKeyAlias=192.168.1.75` 核對原主機金鑰。篩選與調優先核對工作站本地行情 SHA-256，缺檔時會列出品種及年度。研究派工的檔案傳輸量可在 `.cache/remote-timeouts.jsonl` 按 run ID 查詢。辦公室用途限於行情和既有影子。辦公室 SSH 使用 Tailscale `100.86.44.110:22`，以 `HostKeyAlias=[127.0.0.1]:9090` 核對原金鑰。兩條行情轉接都送到 Mac 的 `127.0.0.1:8790`。
+
 在 `config/settings.yaml` 的 `shadow.workers` 登記主機、SSH 使用者、獨立私鑰路徑和已核對的 known-hosts 檔案。每台可指定 `port`（預設 22）。控制台「影子運行」顯示工作站狀態、上次檢查、管道指派和最後一次成功入賬的執行器。Windows 工作程式用 SSH 啟動，部署和運行均使用已登記的端點。首次更改工作站設定後重啟 `shadow run` 載入；管道指派可從頁面即時切換。
 
 將官方 Python 3.14 Windows x64 嵌入版 ZIP 和相容 wheels 放進本機 `.cache/shadow-worker/python-embed.zip` 及 `.cache/shadow-worker/wheels/`，工作站的 `python` 設為 `runtime\\python.exe`，即可從頁面安裝工作程式。也可執行 `python -m fx shadow deploy-worker <工作站> --runtime <ZIP> --wheels <目錄>`。Mac 傳送凍結策略和已接納的 M1，Windows 回傳模擬執行結果，Mac 寫入正式影子賬本。連線失敗時，Mac 從已入賬行情接續，重連後核對重放指紋才切回遠端。已有桌面客戶端的工作站使用下方原地更新流程保留快取與設定。

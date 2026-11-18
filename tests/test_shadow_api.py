@@ -127,7 +127,7 @@ def test_offnetwork_api_uses_three_signals_and_keeps_pipeline_errors(site, tmp_p
 
     cfg = copy.deepcopy(config.settings())
     cfg["shadow"]["home_network"] = {"worker_id": "windows-mt4", "source": "fxcm-usddemo02",
-                                      "network": "192.168.1.0/24"}
+                                      "network": "192.168.1.0/24", "vpn_host": "100.83.90.53"}
     monkeypatch.setattr(config, "settings", lambda: cfg)
     site.shadow_workers.cached = lambda hosts: [{"id": "windows-mt4", "state": "offline", "error": "ssh_failed",
                                                    "last_checked": datetime.now(timezone.utc).isoformat()}]

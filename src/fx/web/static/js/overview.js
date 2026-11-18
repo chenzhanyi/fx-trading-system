@@ -116,12 +116,15 @@
       FX.clear(head.firstChild.lastChild).append(`更新於 ${FX.fmtTime(o.now, "sec")}（${FX.tzLabel()}）· 每 30 秒自動刷新`);
       const stopped = o.offnetwork?.stopped_pipelines || [];
       const stopSummary = stopped.map((p) => `${p.id}：${p.as_of ? FX.fmtTime(p.as_of, "sec") : "尚無處理時間"}`).join("；");
+      const vpnNotice = o.offnetwork?.worker_connection === "vpn" ? h("section.panel", { style: { marginBottom: "16px" } },
+        h("b", null, "家裡工作站透過 VPN 可達"),
+        h("p.small", { style: { margin: "6px 0 0" } }, "目前連線使用已配置的 Tailscale 路徑；研究派工仍按工作站用途與資源限制判斷。")) : null;
       const networkNotice = o.offnetwork?.offnetwork ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
         h("b", null, "Mac 目前不在家裡網路"),
         h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情與家裡工作站暫不可達；系統沒有切換來源。"),
         stopped.length ? h("p.small.muted", { style: { margin: "4px 0 0" } }, "影子停在（", FX.tzLabel(), "）：", stopSummary) : null) : null;
       box.append(
-        ...(networkNotice ? [networkNotice] : []),
+        ...(networkNotice ? [networkNotice] : []), ...(vpnNotice ? [vpnNotice] : []),
         h("section.panel", { style: { marginBottom: "16px" } }, plate(o.attention.length ? `需要你處理或知道 · ${o.attention.length} 項` : "需要你處理"), annunciator(o.attention)),
         h("section.panel", { style: { marginBottom: "16px" } }, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
         h("section.panel", { style: { marginBottom: "16px" } }, plate("實時數據（MT4）", ["#/live", "打開實時數據"]),

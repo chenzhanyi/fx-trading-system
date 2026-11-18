@@ -37,6 +37,16 @@ def test_probe_recovery_clears_offnetwork_without_changing_demo_ledger_state():
     assert result["signals"]["demo_timed_out"] is True
 
 
+def test_explicit_vpn_host_is_reported_reachable_without_changing_lan_behavior():
+    result = evaluate(home_network="192.168.1.0/24", worker_host="100.83.90.53", vpn_host="100.83.90.53",
+                      worker_probe={"state": "ready", "last_checked": STAMP},
+                      demo_source={"state": "online", "age_s": 5}, default_route="172.20.10.2", now=NOW)
+    assert result["worker_connection"] == "vpn"
+    assert result["offnetwork"] is False
+    assert result["state"] == "not_offnetwork"
+    assert signals()["worker_connection"] is None
+
+
 def test_only_demo_pipeline_gets_offline_annotation():
     visibility = {"offnetwork": True}
     assert pipeline_is_offline({"source": "fxcm-usddemo02"}, visibility)

@@ -48,8 +48,8 @@ def test_remote_timeout_source_can_be_previewed_and_approved_once(tmp_path, monk
     monkeypatch.setattr(remote.config, "settings", lambda: {"segments": spec.segments})
     monkeypatch.setattr(remote.config, "symbols", lambda: {"EURUSD": {}})
     monkeypatch.setattr(market_cache, "permitted_window", lambda *_args, **_kwargs: None)
-    files = [type("DataFile", (), {"manifest_item": lambda self: {"path": "EURUSD/2024.parquet",
-                                                                       "sha256": "6" * 64}})()]
+    files = [type("DataFile", (), {"size": 123, "manifest_item": lambda self: {"path": "EURUSD/2024.parquet",
+                                                                                   "sha256": "6" * 64}})()]
     monkeypatch.setattr(market_cache, "market_objects", lambda *_args, **_kwargs: files)
     monkeypatch.setattr(market_cache, "begin_use", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(market_cache, "prepare_workspace", lambda *_args, **_kwargs: None)

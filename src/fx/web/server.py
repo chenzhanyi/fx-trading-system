@@ -196,6 +196,7 @@ class Server(ThreadingHTTPServer):
             if demo is not None:
                 demo = {**demo, "timeout_s": 3 * int(((cfg.get("bridge") or {}).get("heartbeat_s") or 10))}
         result = evaluate(home_network=home_network, worker_host=worker_host, worker_probe=worker_probe, demo_source=demo,
+                        vpn_host=home.get("vpn_host") if isinstance(home, dict) else None,
                         default_route=default_route_ipv4())
         result["feed_fresh_s"] = float(((cfg.get("bridge") or {}).get("live_max_delay_s") or 180))
         if result["offnetwork"]:

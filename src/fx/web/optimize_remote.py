@@ -41,6 +41,10 @@ class RemoteSSHTimeout(RuntimeError):
     """Existing transport timeout surfaced as a classifiable RuntimeError."""
 
 
+class RemoteUploadTimeout(RemoteSSHTimeout):
+    """SCP stalled or timed out; kept separate from SSH command timeouts."""
+
+
 def _memory_error_message(payload: dict) -> str | None:
     # ``admission_refused`` is the worker's explicit pre-start refusal; ``out_of_memory``
     # covers it for older workers as well as a backtest running out of memory.
@@ -234,26 +238,58 @@ def _communicate_cancelable(argv, *, timeout, cancel_event, on_cancel=None, labe
             continue
 
 
+class RemoteUploadError(RuntimeError):
+    """Sanitized SCP failure metadata for queue telemetry; never includes raw paths/stderr."""
+
+    def __init__(self, returncode: int, failure_kind: str):
+        self.returncode = int(returncode)
+        self.failure_kind = failure_kind
+        super().__init__(f"遠端工作站傳檔失敗（SCP rc={self.returncode}, type={failure_kind}）")
+
+
+def _scp_failure_kind(stderr: str | None) -> str:
+    message = (stderr or "").casefold()
+    if "no space left" in message or "disk full" in message:
+        return "remote_disk_full"
+    if "permission denied" in message or "access denied" in message:
+        return "permission_denied"
+    if "timed out" in message or "timeout" in message:
+        return "connection_timeout"
+    if "no such file" in message or "couldn't stat" in message or "cannot stat" in message:
+        return "remote_path_error"
+    if "subsystem request failed" in message or "sftp" in message or "connection closed" in message:
+        return "sftp_failure"
+    return "scp_failure"
+
+
 def _upload(host: Host, path: Path, remote: str, timeout: int, *, cancel_event=None, mux=False) -> None:
     try:
         if mux:
             def once(argv):
                 if cancel_event is None:
-                    return subprocess.run(argv, check=False, timeout=timeout)
+                    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                          errors="replace", check=False, timeout=timeout)
                 return _communicate_cancelable(argv, timeout=timeout, cancel_event=cancel_event,
                                                label="遠端傳檔")
             # Re-uploading the same file is idempotent: retry any scp failure once.
             result = run_multiplexed(host, lambda m: host.upload_command(path, remote, mux=m), once,
                                      retry_codes=None)
             if result.returncode:
-                raise subprocess.CalledProcessError(result.returncode, result.args)
+                raise RemoteUploadError(result.returncode, _scp_failure_kind(result.stderr))
         elif cancel_event is None:
-            subprocess.run(host.upload_command(path, remote), check=True, timeout=timeout)
+            result = subprocess.run(host.upload_command(path, remote), capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", check=False, timeout=timeout)
+            if result.returncode:
+                raise RemoteUploadError(result.returncode, _scp_failure_kind(result.stderr))
         else:
             result = _communicate_cancelable(host.upload_command(path, remote), timeout=timeout,
                                              cancel_event=cancel_event, label="遠端傳檔")
             if result.returncode:
-                raise subprocess.CalledProcessError(result.returncode, result.args)
+                raise RemoteUploadError(result.returncode, _scp_failure_kind(result.stderr))
+    except RemoteUploadError:
+        raise
+    except RemoteSSHTimeout:
+        raise RemoteUploadTimeout("遠端SCP傳檔逾時") from None
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         raise RuntimeError(f"遠端工作站傳檔失敗：{type(exc).__name__}") from None
 
@@ -267,11 +303,9 @@ def _remove_workspace(host: Host, remote: str, *, keep_cancel_sentinel=False) ->
                     "ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force "
                     "-ErrorAction SilentlyContinue }")
     else:
-        cleanup += "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue"
-    try:
-        _ps(host, cleanup, timeout=3, mux=True)
-    except RuntimeError:
-        pass
+        cleanup += ("if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force "
+                    "-ErrorAction Stop }; if (Test-Path -LiteralPath $p) { throw 'workspace cleanup incomplete' }")
+    _ps(host, cleanup, timeout=60, mux=True)
 
 
 _CANCEL_DIAGNOSTIC = config.ROOT / ".cache" / "service-manager" / "remote-cancel-uncertain.json"
@@ -344,7 +378,8 @@ def _cancel_remote(host, remote, manifest_path, expected_python, *, prevent_star
 
 def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *, cancel_event=None) -> str:
     telemetry = {"run_id": tag, "decision": {"timeout_seconds": 3600, "reason": "preflight_failed"},
-                 "stage": "preflight", "status": "failed", "error_kind": "failed"}
+                 "stage": "preflight", "status": "failed", "error_kind": "failed",
+                 "details": {"transfer_measurement": "unavailable_before_market_manifest"}}
     try:
         result = _run_remote(host, request, strategy_root, app, tag, cancel_event=cancel_event,
                              telemetry=telemetry)
@@ -356,6 +391,13 @@ def run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *,
         if isinstance(exc, WorkerMemoryError):
             telemetry["error_kind"] = ("admission_refused" if exc.worker_kind == "admission_refused"
                                         else "memory_error")
+        elif isinstance(exc, RemoteUploadError):
+            telemetry["error_kind"] = "scp_upload_failure"
+            telemetry["details"].update(artifact_upload_failure=exc.failure_kind,
+                                        artifact_upload_returncode=exc.returncode)
+        elif isinstance(exc, RemoteUploadTimeout):
+            telemetry["error_kind"] = "scp_upload_timeout"
+            telemetry["details"].update(artifact_upload_failure="transfer_timeout")
         elif cancel_event is not None and cancel_event.is_set():
             telemetry["error_kind"] = "cancelled"
         elif isinstance(exc, (RemoteSSHTimeout, subprocess.TimeoutExpired, TimeoutError)):
@@ -388,7 +430,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
     The host must be the Host object loaded from the application's registered
     worker inventory. No caller-supplied command text is ever sent to SSH.
     """
-    if not isinstance(host, Host) or not host.enabled:
+    if not isinstance(host, Host) or not host.enabled or not host.research_enabled:
         raise ValueError("遠端工作站未啟用或未登記")
     if cancel_event is None:
         cancel_event = threading.Event()
@@ -442,6 +484,16 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
     files = market_cache.market_objects(app.data_dir, symbol, warm, end, permitted, cancel_event)
     if not files:
         raise ValueError(f"本機沒有 {symbol} 回測區間所需的 M1 數據")
+    transfer = market_cache.PayloadTransferAccounting(files)
+
+    def record_staged(item, cache_hit):
+        transfer.record_data(item, cache_hit)
+        telemetry["details"].update(transfer.snapshot())
+
+    telemetry["details"].update({"worker_id": host.id, "strategy_key": strategy,
+                                 "transfer_measurement": "partial_until_dispatch_complete",
+                                 "estimated_rtt_ms": getattr(host, "estimated_rtt_ms", 0),
+                                 **transfer.snapshot()})
 
     with tempfile.TemporaryDirectory(prefix="fx-opt-remote-") as td, ExitStack() as cleanup:
         cancel_state = {"uncertain": False, "requested": False}
@@ -475,6 +527,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                            "data_files": data_files},
                            ensure_ascii=False, allow_nan=False), encoding="utf-8")
         worker = Path(__file__).with_name("optimize_worker.py")
+        artifact_paths = (bundle, manifest, worker)
         remote = f"jobs/{tag}-{attempt}"
         remote_home_relative = f"{host.remote_root}/{remote}"
         if cancel_event.is_set():
@@ -498,11 +551,14 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
 
         cleanup.callback(cleanup_job)
         market_cache.prepare_workspace(host, remote, cancel_event, client=client)
-        market_cache.stage_objects(host, remote, files, cancel_event, client=client)
-        _upload(host, bundle, f"{remote_home_relative}/input.zip", 300, cancel_event=cancel_event, mux=True)
-        _upload(host, manifest, f"{remote_home_relative}/manifest.json", 60, cancel_event=cancel_event, mux=True)
-        _upload(host, worker, f"{remote_home_relative}/optimize_worker.py", 60, cancel_event=cancel_event,
-                mux=True)
+        market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
+        transfer.plan_artifact_uploads(artifact_paths)
+        telemetry["details"].update(transfer.snapshot())
+        for path, timeout in ((bundle, 300), (manifest, 60), (worker, 60)):
+            _upload(host, path, f"{remote_home_relative}/{path.name}", timeout,
+                    cancel_event=cancel_event, mux=True)
+            transfer.record_artifact_upload(path.stat().st_size)
+            telemetry["details"].update(transfer.snapshot())
         try:
             context = _worker_context(host, remote)
         except Exception:
@@ -523,22 +579,26 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                 "bundle_entries": bundle_entries})
             store = timeout_policy.telemetry_path(config.ROOT)
             expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
-            decision = timeout_policy.decide(store, identity, workload, expected_decisions)
+            estimated_rtt_ms = getattr(host, "estimated_rtt_ms", 0)
+            decision = timeout_policy.decide(store, identity, workload, expected_decisions,
+                                             estimated_rtt_ms=estimated_rtt_ms)
             layout_hash = timeout_policy.fingerprint({"data_files": data_files,
                 "remote_data_path": context.get("data_path") if context else None,
                 "cache_path": context.get("cache_path") if context else None})
         except Exception as exc:
             identity = workload = None
-            decision = {"timeout_seconds": 3600, "reason": "preparation_failed"}
+            decision = {"timeout_seconds": 3600, "reason": "preparation_failed",
+                        "estimated_rtt_ms": getattr(host, "estimated_rtt_ms", 0)}
             print(f"遠端逾時校準不可用，使用 3600 秒預設值（{type(exc).__name__}）", flush=True)
         context_info = context if isinstance(context, dict) else {}
-        telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker", error_kind="failed",
-            details={"worker_id": host.id, "strategy_key": strategy,
-                     "strategy_sha256": strategy_identity.get("strategy.py"),
-                     "freeze_sha256": strategy_identity.get("凍結.json"),
-                     "timeframe": request.get("tf"), "start": request.get("start"), "end": request.get("end"),
-                     "resource_policy": context_info.get("resource_policy"),
-                     "data_layout_sha256": layout_hash})
+        telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker", error_kind="failed")
+        telemetry["details"].update({
+            "strategy_sha256": strategy_identity.get("strategy.py"),
+            "freeze_sha256": strategy_identity.get("凍結.json"),
+            "timeframe": request.get("tf"), "start": request.get("start"), "end": request.get("end"),
+            "estimated_rtt_ms": getattr(host, "estimated_rtt_ms", 0),
+            "resource_policy": context_info.get("resource_policy"),
+            "data_layout_sha256": layout_hash, **transfer.snapshot()})
         run_script = ("$ErrorActionPreference='Stop'; $workerRoot=" + host.powershell_worker_root + "; $root=Join-Path $workerRoot '" +
                       remote.replace("/", "\\") + "'; $py=Join-Path $workerRoot 'runtime\\python.exe'; "
                       "if (!(Test-Path -LiteralPath $py)) { $py='" + host.python + "' }; "
@@ -613,6 +673,9 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         staged = Path(tempfile.mkdtemp(prefix=".remote-transfer-", dir=runs_root))
         archive = staged / "result.zip"
         telemetry["stage"] = "download"
+        transfer.start_result_download()
+        telemetry["details"]["result_download_state"] = "unknown"
+        telemetry["details"].update(transfer.snapshot())
         try:
             try:
                 def download(argv):
@@ -625,6 +688,8 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                     download, retry_codes=None)
                 if downloaded.returncode:
                     raise subprocess.CalledProcessError(downloaded.returncode, downloaded.args)
+                transfer.record_result_download(archive.stat().st_size)
+                telemetry["details"].update(transfer.snapshot())
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
                 raise RuntimeError(f"遠端回測產物下載失敗：{type(exc).__name__}") from None
             with zipfile.ZipFile(archive) as zf:
@@ -677,9 +742,14 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                     compute_seconds = float(load_seconds + run_seconds)
                     if not __import__("math").isfinite(compute_seconds):
                         raise ValueError("nonfinite telemetry")
-                    launch_seconds = max(0.001, remote_call - compute_seconds)
+                    measured_launch = max(0.001, remote_call - compute_seconds)
+                    estimated_rtt_ms = getattr(host, "estimated_rtt_ms", 0)
+                    launch_seconds = max(0.001, measured_launch - estimated_rtt_ms / 1000)
                     telemetry.update(n_decisions=n_decisions, compute_seconds=compute_seconds,
                                      launch_seconds=launch_seconds)
+                    telemetry["details"].update({"estimated_rtt_ms": estimated_rtt_ms,
+                        "launch_rtt_subtracted": estimated_rtt_ms > 0,
+                        "measured_launch_seconds": measured_launch})
                 except (OverflowError, ValueError):
                     telemetry_valid = False
             if not telemetry_valid:
@@ -692,6 +762,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         finally:
             shutil.rmtree(staged, ignore_errors=True)
         _clear_cancel_uncertain(tag)
+        telemetry["details"]["transfer_measurement"] = "complete"
         if decision.get("capped"):
             telemetry["error_kind"] = "predicted_over_cap"
         elif not telemetry.get("identity_match"):

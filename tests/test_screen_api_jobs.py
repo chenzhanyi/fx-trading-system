@@ -21,6 +21,19 @@ from fx.web.worker_slots import WorkerSlots
 from screen_util import freeze_now, make_strategy
 
 
+def test_research_auto_and_explicit_selection_never_use_shadow_only_office():
+    hosts = [
+        {"id": "windows-mt4", "state": "ready", "hostname": "home", "enabled": True,
+         "research_enabled": True},
+        {"id": "windows-office", "state": "ready", "hostname": "office", "enabled": True,
+         "research_enabled": False},
+    ]
+    candidates, _ = ScreenJobManager._worker_options("auto", hosts)
+    assert candidates == [("windows-mt4", "home")]
+    candidates, reason = ScreenJobManager._worker_options("windows-office", hosts)
+    assert candidates == [] and "僅供影子行情" in reason
+
+
 def _request(server, method, path, payload=None, token=None):
     conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
     headers = {"Host": f"127.0.0.1:{server.server_address[1]}"}

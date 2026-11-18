@@ -45,6 +45,46 @@ def test_connect_timeout_is_configurable_for_ssh_and_scp():
     assert "ConnectTimeout=10" in host.download_command("jobs/a.zip", "local.zip")
 
 
+def test_research_role_is_separate_from_worker_availability_and_probe_deadline():
+    shadow_only = load_hosts(settings(research_enabled=False, probe_timeout_s=15))["win"]
+    normal = load_hosts(settings())["win"]
+    assert shadow_only.enabled and not shadow_only.research_enabled
+    assert shadow_only.probe_timeout_s == 15
+    assert normal.research_enabled and normal.probe_timeout_s == 5
+
+
+def test_host_key_alias_is_used_by_every_ssh_and_scp_entrypoint():
+    host = load_hosts(settings(host="100.83.90.53", host_key_alias="192.168.1.75"))["win"]
+    expected = "HostKeyAlias=192.168.1.75"
+    assert expected in host.command("hostname")
+    assert expected in host.worker_command()
+    assert expected in host.upload_command("local.zip", "jobs/a.zip")
+    assert expected in host.download_command("jobs/a.zip", "local.zip")
+    assert host.destination == "fxoffice@100.83.90.53"
+
+
+def test_bracketed_known_hosts_port_alias_is_preserved_for_office_tailscale():
+    host = load_hosts(settings(host="100.86.44.110", port=22,
+                              host_key_alias="[127.0.0.1]:9090"))["win"]
+    expected = "HostKeyAlias=[127.0.0.1]:9090"
+    assert host.destination == "fxoffice@100.86.44.110"
+    assert host.port == 22
+    assert expected in host.command("hostname")
+    assert expected in host.upload_command("local.zip", "jobs/a.zip")
+    assert expected in host.download_command("jobs/a.zip", "local.zip")
+
+
+def test_host_key_alias_rejects_shell_tokens():
+    with pytest.raises(ValueError, match="host"):
+        load_hosts(settings(host_key_alias="192.168.1.75;echo-bad"))
+
+
+@pytest.mark.parametrize("alias", ["[999.0.0.1]:9090", "[127.0.0.1]:65536", "[::1]:9090", "[127.0.0.1]:bad"])
+def test_host_key_alias_rejects_invalid_bracketed_port(alias):
+    with pytest.raises(ValueError, match="host_key_alias"):
+        load_hosts(settings(host_key_alias=alias))
+
+
 @pytest.mark.parametrize("timeout", [0, 61, True, 3.5, "10"])
 def test_connect_timeout_rejects_invalid_values(timeout):
     with pytest.raises(ValueError, match="connect_timeout_s"):

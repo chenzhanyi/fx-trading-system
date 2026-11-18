@@ -3,8 +3,10 @@ import fcntl
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 import textwrap
 from pathlib import Path
@@ -31,8 +33,25 @@ def test_dependency_reports_mapping_without_secrets(monkeypatch):
     monkeypatch.setattr(sm.socket, "create_connection", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     result = sm._deps()
     assert result[0]["state"] == "unavailable"
-    assert "9090" in result[0]["detail"]
+    assert result[0]["id"] == "office-ssh"
+    assert "100.86.44.110:22" in result[0]["detail"]
+    assert "UU 9090" in result[0]["detail"]
     assert "token" not in result[0]["detail"].lower()
+
+
+def test_dependency_probes_configured_office_ssh_endpoint(monkeypatch):
+    calls = []
+    class Connected:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+    def connect(address, timeout):
+        calls.append((address, timeout))
+        return Connected()
+    monkeypatch.setattr(sm.socket, "create_connection", connect)
+    result = sm._deps()
+    assert calls == [(('100.86.44.110', 22), 1)]
+    assert result[0]["state"] == "available"
+    assert "SSH 認證" in result[0]["detail"]
 
 
 def test_start_order_and_stop_order_contract():
@@ -190,16 +209,17 @@ def test_launchd_plist_associates_local_network_bundle(tmp_path):
     assert payload["ProgramArguments"][:3] == [str(launcher), "--run-service", "bridge"]
 
 
-def test_demo_uses_leased_remote_relay_and_office_uses_reverse_forward():
+def test_demo_uses_market_only_ssh_relay_and_office_uses_reverse_forward():
     specs = sm.service_specs()
     demo = specs["relay-demo"][1]
-    assert demo[1].endswith("service_runner.py") and "--heartbeat-stdin" in demo
-    demo_ssh = demo[demo.index("--") + 1:]
-    assert "-R" not in demo_ssh and "-N" not in demo_ssh
-    assert "http80_relay.py" in demo_ssh[-1] and "--managed-stdin" in demo_ssh[-1]
-    assert "ServerAliveCountMax=2" in demo_ssh
+    assert demo[1].endswith("service_runner.py") and "--heartbeat-stdin" not in demo
+    assert "bridge_ssh_relay.py" in demo[-2] and demo[-1] == "windows-mt4"
+    assert "-R" not in demo and "-L" not in demo
     office = specs["relay-office"][1]
     office_ssh = office[office.index("--") + 1:]
+    assert "-p" in office_ssh and office_ssh[office_ssh.index("-p") + 1] == "22"
+    assert "HostKeyAlias=[127.0.0.1]:9090" in office_ssh
+    assert office_ssh[-1] == "fxoffice@100.86.44.110"
     assert "-N" in office_ssh and "-R" in office_ssh and "ExitOnForwardFailure=yes" in office_ssh
     assert any(isinstance(part, str) and part.startswith("127.0.0.1:80:127.0.0.1:") for part in office_ssh)
     assert "ClearAllForwardings=yes" not in office_ssh
@@ -225,14 +245,22 @@ def test_service_runner_heartbeats_child_then_closes_stdin(tmp_path):
     assert log.read_text().splitlines()[-1] == "EOF"
 
 
-def test_http_relay_exits_after_managed_heartbeat_timeout():
+def test_http_relay_releases_loopback_port_after_market_lease_timeout():
     script = Path(__file__).parents[1] / "mt4/http80_relay.py"
-    proc = subprocess.Popen([sys.executable, str(script), "127.0.0.1", "8790", "--managed-stdin",
-                             "--listen-port", "0", "--heartbeat-timeout-s", "0.6"], stdin=subprocess.PIPE,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    try:
-        assert proc.wait(timeout=4) == 0
-        assert b"Fatal Python error" not in proc.stderr.read()
-    finally:
-        if proc.poll() is None:
-            proc.kill(); proc.wait()
+    spec = importlib.util.spec_from_file_location("market_http80_relay", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    class Channel:
+        closed = threading.Event()
+        last_lease = time.monotonic() - 1
+
+    address = []
+    server_thread = threading.Thread(target=lambda: address.append(
+        module.serve_loopback(Channel(), address=("127.0.0.1", 0), lease_timeout_s=0.2)), daemon=True)
+    server_thread.start()
+    server_thread.join(timeout=3)
+    assert not server_thread.is_alive() and address
+    with socket.socket() as client:
+        client.settimeout(1)
+        assert client.connect_ex(address[0]) != 0

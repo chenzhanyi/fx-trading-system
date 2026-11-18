@@ -198,12 +198,15 @@ def append_run(path: Path, *, run_id: str, identity: str | None, workload: str |
 
 
 def decide(path: Path, identity: str | None, workload: str | None,
-           estimated_decisions: int | None) -> dict:
+           estimated_decisions: int | None, *, estimated_rtt_ms: int = 0) -> dict:
     """Return a timeout using exact matching samples; all incomplete cases use 1h."""
+    if (isinstance(estimated_rtt_ms, bool) or not isinstance(estimated_rtt_ms, int)
+            or not 0 <= estimated_rtt_ms <= 5000):
+        raise ValueError("estimated_rtt_ms must be an integer from 0 to 5000")
     decision = {"timeout_seconds": FALLBACK_TIMEOUT, "sample_count": 0,
                 "estimated_decisions": estimated_decisions if type(estimated_decisions) is int else None,
                 "estimated_compute": None, "estimated_launch": None, "raw_timeout": None,
-                "reason": "identity_missing", "capped": False}
+                "estimated_rtt_ms": estimated_rtt_ms, "reason": "identity_missing", "capped": False}
     if not identity or not workload:
         return decision
     if type(estimated_decisions) is not int or estimated_decisions <= 0:
@@ -213,6 +216,15 @@ def decide(path: Path, identity: str | None, workload: str | None,
     for row in read_rows(path):
         if (_eligible(row) and row.get("identity") == identity
                 and row.get("workload") == workload and row.get("run_id")):
+            details = row.get("details") or {}
+            # A positive reserve was subtracted from the launch sample and is added
+            # once below. Old gross-launch samples are not comparable to that model.
+            if estimated_rtt_ms:
+                if (details.get("estimated_rtt_ms") != estimated_rtt_ms
+                        or details.get("launch_rtt_subtracted") is not True):
+                    continue
+            elif details.get("estimated_rtt_ms", 0) != 0:
+                continue
             samples_by_run[row["run_id"]] = row
     samples = list(samples_by_run.values())
     decision["sample_count"] = len(samples)
@@ -229,7 +241,7 @@ def decide(path: Path, identity: str | None, workload: str | None,
         compute_rate = max(row["compute_seconds"] / row["n_decisions"] for row in samples)
         launch = max(row["launch_seconds"] for row in samples)
         estimate = compute_rate * estimated_decisions
-        raw_value = 2 * estimate + launch + 120
+        raw_value = 2 * estimate + launch + estimated_rtt_ms / 1000 + 120
         if not math.isfinite(raw_value):
             raise OverflowError
         raw = math.ceil(raw_value)
@@ -295,7 +307,13 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
         ratio = compute_seconds / decision["estimated_compute"]
     allowed = {"worker_id", "strategy_key", "strategy_sha256", "freeze_sha256", "timeframe",
                "start", "end", "resource_policy", "data_layout_sha256", "admission_status",
-               "approval_status"}
+               "approval_status", "transfer_measurement", "result_download_state",
+               "data_objects_total", "data_bytes_required", "data_cache_hit_objects", "data_cache_hit_bytes",
+               "data_objects_uploaded", "data_bytes_uploaded", "artifact_bytes_uploaded",
+               "data_cache_missing_objects", "data_cache_missing_bytes",
+               "result_bytes_downloaded", "transfer_bytes_completed", "transfer_bytes_unknown",
+               "estimated_rtt_ms", "launch_rtt_subtracted", "measured_launch_seconds",
+               "artifact_upload_failure", "artifact_upload_returncode"}
     safe_details = {}
     for key, value in (details or {}).items():
         if key not in allowed:
@@ -305,11 +323,30 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
                                  ("enabled", "cpu_percent", "memory_mib", "process_memory_mib")}
         elif isinstance(value, str) and len(value) <= 256:
             safe_details[key] = value
+        elif key in {"data_objects_total", "data_bytes_required", "data_cache_hit_objects", "data_cache_hit_bytes",
+                     "data_cache_missing_objects", "data_cache_missing_bytes",
+                     "data_objects_uploaded", "data_bytes_uploaded", "artifact_bytes_uploaded",
+                     "result_bytes_downloaded", "transfer_bytes_completed", "transfer_bytes_unknown"} \
+                and type(value) is int and value >= 0:
+            safe_details[key] = value
+        elif key == "estimated_rtt_ms" and type(value) is int and 0 <= value <= 5000:
+            safe_details[key] = value
+        elif key == "launch_rtt_subtracted" and type(value) is bool:
+            safe_details[key] = value
+        elif key == "measured_launch_seconds" and type(value) in (int, float) and _positive(value):
+            safe_details[key] = value
+        elif key == "artifact_upload_failure" and value in {
+                "remote_disk_full", "permission_denied", "connection_timeout", "remote_path_error",
+                "sftp_failure", "scp_failure", "transfer_timeout"}:
+            safe_details[key] = value
+        elif key == "artifact_upload_returncode" and type(value) is int and 1 <= value <= 255:
+            safe_details[key] = value
     return {"at": int(time.time()), "run_id": run_id, "identity": identity,
             "workload": workload, "sample_count": decision.get("sample_count", 0),
             "estimated_decisions": decision.get("estimated_decisions"),
             "estimated_compute": decision.get("estimated_compute"),
             "estimated_launch": decision.get("estimated_launch"),
+            "estimated_rtt_ms": decision.get("estimated_rtt_ms", 0),
             "raw_timeout": decision.get("raw_timeout"),
             "timeout_seconds": decision.get("timeout_seconds", FALLBACK_TIMEOUT),
             "reason": decision.get("reason"), "capped": decision.get("capped", False),

@@ -33,6 +33,71 @@ class MarketObject:
                 "source_sha256": self.source_sha256}
 
 
+class PayloadTransferAccounting:
+    """Small per-dispatch payload ledger; unresolved bytes never become an implied zero."""
+
+    def __init__(self, objects):
+        self.data_objects_total = len(objects)
+        self.data_bytes_required = sum(int(item.size) for item in objects)
+        self.data_cache_hit_objects = 0
+        self.data_cache_hit_bytes = 0
+        self.data_objects_uploaded = 0
+        self.data_bytes_uploaded = 0
+        self.data_cache_missing_objects = 0
+        self.data_cache_missing_bytes = 0
+        self.artifact_bytes_uploaded = 0
+        self._upload_unresolved = self.data_bytes_required
+        self.result_bytes_downloaded = None
+        self.result_download_state = "not_started"
+
+    def record_data(self, item: MarketObject, cache_hit: bool):
+        size = int(item.size)
+        self._upload_unresolved = max(0, self._upload_unresolved - size)
+        if cache_hit is None:
+            self.data_cache_missing_objects += 1
+            self.data_cache_missing_bytes += size
+            return
+        if cache_hit:
+            self.data_cache_hit_objects += 1
+            self.data_cache_hit_bytes += size
+        else:
+            self.data_objects_uploaded += 1
+            self.data_bytes_uploaded += size
+
+    def plan_artifact_uploads(self, paths):
+        sizes = [Path(path).stat().st_size for path in paths]
+        self._upload_unresolved += sum(sizes)
+        return sizes
+
+    def record_artifact_upload(self, size: int):
+        size = int(size)
+        self.artifact_bytes_uploaded += size
+        self._upload_unresolved = max(0, self._upload_unresolved - size)
+
+    def start_result_download(self):
+        self.result_download_state = "unknown"
+
+    def record_result_download(self, size: int):
+        self.result_bytes_downloaded = int(size)
+        self.result_download_state = "complete"
+
+    def snapshot(self) -> dict:
+        return {"data_objects_total": self.data_objects_total,
+                "data_bytes_required": self.data_bytes_required,
+                "data_cache_hit_objects": self.data_cache_hit_objects,
+                "data_cache_hit_bytes": self.data_cache_hit_bytes,
+                "data_objects_uploaded": self.data_objects_uploaded,
+                "data_bytes_uploaded": self.data_bytes_uploaded,
+                "data_cache_missing_objects": self.data_cache_missing_objects,
+                "data_cache_missing_bytes": self.data_cache_missing_bytes,
+                "artifact_bytes_uploaded": self.artifact_bytes_uploaded,
+                "result_bytes_downloaded": self.result_bytes_downloaded,
+                "result_download_state": self.result_download_state,
+                "transfer_bytes_completed": self.data_bytes_uploaded + self.artifact_bytes_uploaded
+                                           + (self.result_bytes_downloaded or 0),
+                "transfer_bytes_unknown": self._upload_unresolved}
+
+
 def _stop_if_requested(stop):
     if stop.is_set():
         raise RuntimeError("工作站資料同步已停止")
@@ -236,6 +301,15 @@ def stage_objects(host, remote, objects, stop, *, progress=None, client=False):
         # length limit also applies to the UTF-16/base64 encoded command.
         for offset in range(0, len(unique), _CHECK_CHUNK):
             existing.update(_existing(host, unique[offset:offset + _CHECK_CHUNK], stop))
+        missing = [item for item in unique if item.sha256 not in existing]
+        if getattr(host, "market_cache_only", False) and missing:
+            if progress is not None:
+                for item in unique:
+                    progress(item, True if item.sha256 in existing else None)
+            missing_label = ", ".join(f"{item.symbol}/{item.year}" for item in missing)
+            missing_bytes = sum(int(item.size) for item in missing)
+            raise RuntimeError(f"工作站行情快取缺少 {len(missing)} 份（{missing_label}，共 {missing_bytes} bytes）；"
+                               "此工作站禁止上傳 M1，請先在工作站本機補齊同內容行情")
         worker_root = host.powershell_worker_root
         for item in unique:
             _stop_if_requested(stop)

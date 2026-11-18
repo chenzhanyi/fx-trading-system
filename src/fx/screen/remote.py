@@ -127,7 +127,7 @@ class _Laps:
 
 def assigned_host(worker: str) -> Host:
     host = load_hosts(config.settings()).get(worker)
-    if host is None or not host.enabled:
+    if host is None or not host.enabled or not host.research_enabled:
         raise ValueError(f"篩選工作站 {worker!r} 未啟用或未登記")
     return host
 
@@ -218,7 +218,8 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
     """Return verified compact results for exactly the supplied RunSpec."""
     laps = _Laps()
     telemetry = {"run_id": uuid.uuid4().hex, "decision": {"timeout_seconds": 3600, "reason": "preflight_failed"},
-                 "status": "failed", "stage": "prepare", "error_kind": "failed"}
+                 "status": "failed", "stage": "prepare", "error_kind": "failed",
+                 "details": {"transfer_measurement": "unavailable_before_market_manifest"}}
     # ``launched`` turns True immediately before the only command that can start the worker.
     # Only a failure strictly before that point proves the remote computation never started;
     # nothing the worker replies after launch counts (strategy code shares its process and
@@ -233,6 +234,13 @@ def run_remote(host: Host, spec: RunSpec, *, cancel_event: threading.Event) -> d
     except BaseException as exc:
         if isinstance(exc, AdmissionRefused):
             telemetry["error_kind"] = "admission_refused"
+        elif isinstance(exc, transport.RemoteUploadError):
+            telemetry["error_kind"] = "scp_upload_failure"
+            telemetry["details"].update(artifact_upload_failure=exc.failure_kind,
+                                        artifact_upload_returncode=exc.returncode)
+        elif isinstance(exc, transport.RemoteUploadTimeout):
+            telemetry["error_kind"] = "scp_upload_timeout"
+            telemetry["details"].update(artifact_upload_failure="transfer_timeout")
         elif cancel_event.is_set():
             telemetry["error_kind"] = "cancelled"
         elif isinstance(exc, (transport.RemoteSSHTimeout, subprocess.TimeoutExpired, TimeoutError)):
@@ -294,6 +302,17 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
         files = market_cache.market_objects(spec.data_dir, spec.symbol, warm, end, permitted, cancel_event)
         if not files:
             raise ValueError(f"本機沒有 {spec.symbol} 遠端篩選所需的 M1 數據")
+        transfer = market_cache.PayloadTransferAccounting(files)
+        estimated_rtt_ms = getattr(host, "estimated_rtt_ms", 0)
+
+        def record_staged(item, cache_hit):
+            transfer.record_data(item, cache_hit)
+            telemetry["details"].update(transfer.snapshot())
+
+        telemetry["details"].update({"worker_id": host.id, "strategy_key": spec.code,
+                                    "transfer_measurement": "partial_until_dispatch_complete",
+                                    "estimated_rtt_ms": estimated_rtt_ms,
+                                    **transfer.snapshot()})
         bundle = tmp / "input.zip"
         _make_bundle(bundle, spec)
         manifest = tmp / "manifest.json"
@@ -302,6 +321,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                                          "data_files": [item.manifest_item() for item in files]}))
         manifest_sha = transport._hash_file(manifest)
         bootstrap = Path(transport.__file__).with_name("optimize_worker.py")
+        artifact_paths = (bundle, manifest, bootstrap)
         workspace = remote.replace("/", "\\")
         remove_job = True
         cancel_requested = False
@@ -318,17 +338,22 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
         client = market_cache.begin_use(host, remote, "screen", cancel_event)
         try:
             market_cache.prepare_workspace(host, remote, cancel_event, client=client)
-            market_cache.stage_objects(host, remote, files, cancel_event, client=client)
-            for path in (bundle, manifest, bootstrap):
+            market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
+            transfer.plan_artifact_uploads(artifact_paths)
+            telemetry["details"].update(transfer.snapshot())
+            for path in artifact_paths:
                 transport._upload(host, path, f"{remote_relative}/{path.name}", 300, cancel_event=cancel_event,
                                   mux=True)
+                transfer.record_artifact_upload(path.stat().st_size)
+                telemetry["details"].update(transfer.snapshot())
             telemetry["stage"] = "preflight"
             try:
                 context = transport._worker_context(host, remote)
             except Exception:
                 context = None
             identity, workload, layout_hash = None, None, None
-            decision = {"timeout_seconds": 3600, "reason": "preparation_failed"}
+            decision = {"timeout_seconds": 3600, "reason": "preparation_failed",
+                        "estimated_rtt_ms": estimated_rtt_ms}
             try:
                 identity = timeout_policy.context_identity(host.id, context)
                 workload = timeout_policy.fingerprint({"request": request,
@@ -337,21 +362,24 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                     "bundle_entries": timeout_policy.zip_fingerprint(bundle)})
                 store = timeout_policy.telemetry_path(config.ROOT)
                 expected_decisions = timeout_policy.estimated_decisions(store, identity, workload)
-                decision = timeout_policy.decide(store, identity, workload, expected_decisions)
+                decision = timeout_policy.decide(store, identity, workload, expected_decisions,
+                                                 estimated_rtt_ms=estimated_rtt_ms)
                 layout_hash = timeout_policy.fingerprint({"data_files": [item.manifest_item() for item in files],
                     "remote_data_path": context.get("data_path") if context else None,
                     "cache_path": context.get("cache_path") if context else None})
             except Exception as exc:
                 identity = workload = None
-                decision = {"timeout_seconds": 3600, "reason": "preparation_failed"}
+                decision = {"timeout_seconds": 3600, "reason": "preparation_failed",
+                            "estimated_rtt_ms": estimated_rtt_ms}
                 print(f"遠端逾時校準不可用，使用 3600 秒預設值（{type(exc).__name__}）", flush=True)
             context_info = context if isinstance(context, dict) else {}
             telemetry.update(identity=identity, workload=workload, decision=decision, stage="worker",
                 details={"worker_id": host.id, "strategy_key": spec.code,
                          "strategy_sha256": freeze.get("code_sha256"), "freeze_sha256": freeze.get("freeze_sha256"),
                          "timeframe": spec.timeframe, "start": spec.start, "end": spec.end,
+                         "estimated_rtt_ms": estimated_rtt_ms,
                          "resource_policy": context_info.get("resource_policy"),
-                         "data_layout_sha256": layout_hash})
+                         "data_layout_sha256": layout_hash, **transfer.snapshot()})
             start = (f"$ErrorActionPreference='Stop'; $wr={host.powershell_worker_root}; "
                      f"$p=Join-Path $wr '{workspace}'; $py=Join-Path $wr 'runtime\\python.exe'; "
                      "if (!(Test-Path -LiteralPath $py)) { throw 'Screen worker runtime is missing' }; "
@@ -391,6 +419,9 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             output = tmp / "result.json"
             laps.lap("remote_verify")
             telemetry["stage"] = "download"
+            transfer.start_result_download()
+            telemetry["details"]["result_download_state"] = "unknown"
+            telemetry["details"].update(transfer.snapshot())
             try:
                 received = run_multiplexed(
                     host, lambda m: host.download_command(f"{remote_relative}/result.json", output, mux=m),
@@ -401,14 +432,23 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（{type(exc).__name__}）") from None
             if received.returncode:
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（返回碼 {received.returncode}）")
+            transfer.record_result_download(output.stat().st_size)
+            telemetry["details"].update(transfer.snapshot())
             laps.lap("remote_download")
             telemetry["stage"] = "verify"
             result = _read_result(output, payload, manifest_sha)
+            telemetry["details"]["transfer_measurement"] = "complete"
             # Split the blocking remote call into the worker-reported compute time and the rest
             # (SSH launch, interpreter start, staging checks); no extra round trip is made.
             compute = min(float(result["seconds"]), remote_call)
+            gross_launch = max(0.001, remote_call - compute)
+            launch_for_estimate = max(0.001, gross_launch - estimated_rtt_ms / 1000)
             laps.phases["remote_launch"] -= compute
             laps.phases["remote_compute"] = laps.phases.get("remote_compute", 0.0) + compute
+            telemetry.update(compute_seconds=compute, launch_seconds=launch_for_estimate)
+            telemetry["details"].update({"estimated_rtt_ms": estimated_rtt_ms,
+                                         "launch_rtt_subtracted": estimated_rtt_ms > 0,
+                                         "measured_launch_seconds": gross_launch})
             if spec.data_fingerprint() != initial_data or frozen_identity(spec) != freeze:
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
