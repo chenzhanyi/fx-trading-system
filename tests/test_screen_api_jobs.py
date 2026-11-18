@@ -1044,6 +1044,7 @@ def test_screen_failure_summary_preserves_start_after_redaction():
 def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_path, monkeypatch):
     """A queued subprocess must use its submitted snapshot, while later jobs capture new rules."""
     import hashlib
+    import yaml
 
     from fx.screen import core, v2_rules
     from fx.web.screen_jobs import strategy_snapshot as real_strategy_snapshot
@@ -1053,8 +1054,9 @@ def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_pa
     make_strategy(strategies, "legacy_job")
     make_strategy(strategies, "v2_job")
     v2_config_path = tmp_path / "screen_v2.yaml"
-    inactive_text = (config.ROOT / "config" / "screen_v2.yaml").read_text(encoding="utf-8")
-    v2_config_path.write_text(inactive_text, encoding="utf-8")
+    rules_config = yaml.safe_load((config.ROOT / "config" / "screen_v2.yaml").read_text(encoding="utf-8"))
+    rules_config["enabled"] = False
+    v2_config_path.write_text(yaml.safe_dump(rules_config, allow_unicode=True, sort_keys=False), encoding="utf-8")
     monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", v2_config_path)
     legacy_snapshot = core.submission_snapshot()
     assert legacy_snapshot["rules"]["mode"] == "legacy"
@@ -1089,7 +1091,8 @@ def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_pa
         assert manager._jobs[legacy_job["id"]]["rules_submission"] == legacy_snapshot
 
         # Change the active config file while the first job waits in the queue.
-        v2_config_path.write_text(inactive_text.replace("enabled: false", "enabled: true", 1), encoding="utf-8")
+        rules_config["enabled"] = True
+        v2_config_path.write_text(yaml.safe_dump(rules_config, allow_unicode=True, sort_keys=False), encoding="utf-8")
         v2_snapshot = core.submission_snapshot()
         assert v2_snapshot["rules"]["mode"] == "v2"
         new_job = manager.submit("v2_job", 1)
