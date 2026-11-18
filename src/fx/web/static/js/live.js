@@ -25,7 +25,9 @@
           h("span", null, last ? `上次運行到 ${FX.fmtTime(last, "sec")}（${FX.ago(last)}）。` : "還沒有運行過。",
             "接收端沒在跑時 EA 發來的數據會留在 MT4 那邊，啟動後按缺口補回來；這不算異常。"))),
       h("div.cmds", null, v.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
-      h("p.small.muted", { style: { marginBottom: 0 } }, `設置：綁定 ${v.settings.bind}:${v.settings.port}；品種映射 `,
+      h("p.small.muted", { style: { marginBottom: 0 } }, `${v.settings.bind_active ? "目前監聽" : "下次啟動配置"}：綁定 ${v.settings.bind}:${v.settings.port}`,
+        v.settings.bind_active && v.settings.bind_configured !== v.settings.bind ? `（配置值 ${v.settings.bind_configured}）` : "",
+        "；品種映射 ",
         Object.entries(v.settings.symbol_map || {}).map(([a, b]) => `${a} → ${b}`).join("，") || "（空）", "。"));
   }
 

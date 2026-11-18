@@ -13,7 +13,7 @@
       h("tbody", null, rows.map((cells) => h("tr", null, cells.map((value) => h("td", null, value ?? "—")))))));
   }
 
-  function statusView(status) {
+  function statusView(status, sourceOffline = false) {
     const badge = ["error", "gap", "stale"].includes(status.state) ? "span.badge.warn" : "span.badge";
     const missing = status.gap || status.stale_since;
     const skipped = status.broker_empty;
@@ -22,6 +22,7 @@
       skipped?.minutes ? h("div.small.muted", { title: skipped.last ? "最近一段 " + FX.fmtTime(skipped.last.start) + " 起 " + skipped.last.minutes + " 分鐘" : null },
         `券商無報價，已略過 ${skipped.minutes} 分鐘`) : null,
       skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
+      sourceOffline ? h("div.small.warn", null, "來源長期離線，持倉狀態凍結；停在 ", FX.fmtTime(status.as_of, "sec"), "（", FX.tzLabel(), "）") : null,
       status.error ? h("div.small.neg", null, status.error) : null);
   }
 
@@ -30,12 +31,12 @@
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
-      rows.map(({ config, status, auto, newer_version }) => [
+      rows.map(({ config, status, auto, newer_version, offnetwork }) => [
         h("span", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
           auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
         h("span", null, config.strategy + " v" + config.version,
           newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), config.symbol + " · " + config.timeframe,
-        config.source + (config.simulated ? "（模擬）" : ""), statusView(status), FX.fmtTime(status.as_of),
+        config.source + (config.simulated ? "（模擬）" : ""), statusView(status, offnetwork), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
   }
@@ -227,7 +228,7 @@
     return h("div", null, h("p", null,
       `${config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
       config.simulated ? "（模擬行情）" : ""),
-    statusView(status),
+    statusView(status, Boolean(data.source_offline)),
     table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
       [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
         status.warmup_bars ?? 0, FX.num(state?.balance ?? config.initial_balance, 2),
@@ -263,11 +264,16 @@
             const [workers, auto] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
               FX.get("/api/shadow/_auto").catch(() => null)]);
             if (canRender()) {
+              const homeOffline = data.some((row) => row.offnetwork);
               const focused = box.querySelector("[data-focus-key]:focus")?.getAttribute("data-focus-key");
               const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
                 .filter((select) => select.value !== select.getAttribute("data-original"))
                 .map((select) => [select.getAttribute("data-focus-key"), select.value]);
-              FX.fill(box, h("div", null, autoPanel(auto), workers ? workerPanel(workers, data) : null,
+              FX.fill(box, h("div", null,
+                homeOffline ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
+                  h("b", null, "Mac 目前不在家裡網路"),
+                  h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情與家裡工作站暫不可達；相關影子管道的持倉狀態凍結，系統沒有切換來源。")) : null,
+                autoPanel(auto), workers ? workerPanel(workers, data) : null,
                 h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
                   h("p.small.muted", null, "以下列出已建立影子管道的處理狀態與模擬賬本摘要。"), summary(data)), workers ? null
               : h("p.small.neg", null, "工作站狀態暫時無法取得；管道狀態仍會更新。")));

@@ -2,7 +2,8 @@
 
 安全
 - 默認只綁 127.0.0.1。要讓局域網裡的 Windows 連進來，必須在 config/settings.yaml 的 bridge.bind 顯式寫
-  本機的局域網 IP；不接受 0.0.0.0 / :: 這種「全部網卡」，也不接受主機名。
+  本機的局域網 IP；不接受 0.0.0.0 / :: 這種「全部網卡」，也不接受主機名。這個地址還在本機網卡上就用它，
+  不在時改用默認路由的當前 IPv4，仍然只綁這一個地址。
 - 綁非回環地址時必須配置共享令牌（≥ 16 字），否則拒絕啟動。令牌從環境變量 FX_BRIDGE_TOKEN、
   bridge.token_file 指定的文件、或項目根 .env 的 FX_BRIDGE_TOKEN= 讀（都不入庫），用常數時間比較。
 - 可選來源 IP 允許列表（bridge.allow_ips，IP 或網段）；列表非空時只收列表裡的地址（本機回環照收）。
@@ -62,6 +63,8 @@ def check_config(bind: str, port: int, token: str | None, allow_ips) -> list[str
         return [f"bridge.bind 必須是 IP 地址（例如 127.0.0.1 或本機的局域網 IP），收到 {bind!r}"]
     if ip.is_unspecified:
         errs.append(f"bridge.bind 不許用 {bind}（會在所有網卡上開放）；請寫本機的局域網 IP，例如 192.168.1.20")
+    if not ip.is_loopback and (ip.is_multicast or ip.is_reserved):
+        errs.append(f"bridge.bind 必須是可用的單播 IP 地址，收到 {bind!r}")
     if not ip.is_loopback:
         if not token:
             errs.append("綁定非回環地址時必須配置共享令牌（環境變量 FX_BRIDGE_TOKEN、bridge.token_file 或 .env 的 FX_BRIDGE_TOKEN）")
@@ -190,12 +193,36 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
 
+def bind_loopback(srv: BridgeServer) -> BridgeServer | None:
+    """主地址不是回環時，同一端口再聽 127.0.0.1，給本機 SSH 轉接用。回環來源本來就允許。"""
+    host, port = srv.server_address[0], srv.server_address[1]
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return None
+    except ValueError:
+        return None
+    try:
+        extra = BridgeServer(("127.0.0.1", port), srv.receiver, srv.cfg)
+    except OSError as exc:
+        raise ConfigError(f"本機回環 {port} 未能加聽：{exc}") from exc
+    try:
+        threading.Thread(target=extra.serve_forever, kwargs={"poll_interval": 0.5}, name="bridge-loopback", daemon=True).start()
+    except Exception as exc:
+        extra.server_close()
+        raise ConfigError(f"本機回環監聽線程啟動失敗：{type(exc).__name__}: {exc}") from exc
+    return extra
+
+
 def make(cfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, *, hist_data_dir=None,
          port: int | None = None, now=None) -> BridgeServer:
     """建服務（不檢查配置；serve() 會先 check_config）。測試用 127.0.0.1 + port=0。"""
     kw = {} if now is None else {"now": now}
     rec = Receiver(cfg, symbols, live_dir, state_path, hist_data_dir=hist_data_dir, **kw)
-    srv = BridgeServer((cfg.bind, cfg.port if port is None else port), rec, cfg)
+    try:
+        srv = BridgeServer((cfg.bind, cfg.port if port is None else port), rec, cfg)
+    except Exception:
+        rec.close()
+        raise
     rec.state["listen"] = f"http://{cfg.bind}:{srv.server_address[1]}"
     rec.write_state(force=True)
     return srv
@@ -217,6 +244,8 @@ def serve(*, bind: str | None = None, port: int | None = None) -> None:
     if port:
         bst["port"] = port
     try:
+        from .bindaddr import apply_bind
+        note = apply_bind(bst)
         token = load_token(bst, config.ROOT)
     except ConfigError as e:
         sys.exit(f"接收端沒有啟動：{e}")
@@ -228,18 +257,22 @@ def serve(*, bind: str | None = None, port: int | None = None) -> None:
         sys.exit("接收端沒有啟動：config/settings.yaml 的 bridge.symbol_map 是空的（券商品種名 → 系統品種名）")
     live_dir, state_path = paths_from_settings(st, config.ROOT)
     srv = make(cfg, config.symbols(), live_dir, state_path, hist_data_dir=config.data_dir())
-    srv.start_periodic()
-
     def _term(*_):
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, _term)
-    print(f"MT4 接收端已啟動：{srv.receiver.state['listen']}（令牌：{'已配置' if token else '未配置，只限本機'}）"
-          f"；數據寫到 {live_dir}；Ctrl+C 停止", flush=True)
+    extra = None
     try:
+        extra = bind_loopback(srv)
+        srv.start_periodic()
+        signal.signal(signal.SIGTERM, _term)
+        print(f"MT4 接收端已啟動：{srv.receiver.state['listen']}（令牌：{'已配置' if token else '未配置，只限本機'}）"
+              f"；數據寫到 {live_dir}" + (f"；{note}" if note else "") + "；Ctrl+C 停止", flush=True)
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        if extra is not None:
+            extra.shutdown()
+            extra.server_close()
         srv.stop()
         srv.server_close()
         srv.receiver.close()

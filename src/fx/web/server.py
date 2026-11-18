@@ -172,6 +172,41 @@ class Server(ThreadingHTTPServer):
 
         return load_hosts(settings())
 
+    def offnetwork_visibility(self):
+        """Read cached workstation/bridge signals; never wait for an SSH request."""
+        from ..data.config import settings
+        from ..shadow.hosts import load_hosts
+        from .offnetwork import DEMO_SOURCE, HOME_WORKER, default_route_ipv4, evaluate
+
+        cfg = settings()
+        home = ((cfg.get("shadow") or {}).get("home_network") or {})
+        if not isinstance(home, dict) or home.get("worker_id") != HOME_WORKER or home.get("source") != DEMO_SOURCE:
+            home_network = None
+        else:
+            home_network = home.get("network")
+        try:
+            hosts = load_hosts(cfg)
+        except ValueError:
+            hosts = {}
+        worker_probe = next((r for r in self.shadow_workers.cached(hosts) if r["id"] == HOME_WORKER), None)
+        worker_host = hosts.get(HOME_WORKER).host if HOME_WORKER in hosts else None
+        demo = None
+        if self.console is not None:
+            demo = next((s for s in self.console.bridge_view().get("sources", []) if s.get("id") == DEMO_SOURCE), None)
+            if demo is not None:
+                demo = {**demo, "timeout_s": 3 * int(((cfg.get("bridge") or {}).get("heartbeat_s") or 10))}
+        result = evaluate(home_network=home_network, worker_host=worker_host, worker_probe=worker_probe, demo_source=demo,
+                        default_route=default_route_ipv4())
+        if result["offnetwork"]:
+            from ..shadow.runner import journal_root, journals
+            root = journal_root(cfg)
+            result["stopped_pipelines"] = [
+                {"id": pipeline["id"], "as_of": status.get("as_of")}
+                for pipeline, status in (j.info() for j in journals(root))
+                if pipeline.get("source") == DEMO_SOURCE
+            ]
+        return result
+
     @staticmethod
     def _screen_inventory(rows):
         return [dict(row, state="paused")
@@ -359,7 +394,8 @@ class Handler(BaseHTTPRequestHandler):
                 job for job in tasks["jobs"] if job["state"] in ("queued", "running")
             ]}}
         if path == "/api/overview":
-            return con.overview()
+            status, result = con.overview()
+            return status, {**result, "offnetwork": self.server.offnetwork_visibility()}
         if path == "/api/data":
             return con.data()
         if path == "/api/data/quality":
@@ -644,15 +680,24 @@ class Handler(BaseHTTPRequestHandler):
             root = journal_root()
             if path == "/api/shadow":
                 from ..shadow.enroll import annotate
+                from .offnetwork import pipeline_is_offline
                 rows = [{"config": cfg, "status": state} for cfg, state in (j.info() for j in journals(root))]
-                return 200, annotate(rows, root, self.server.app.strategies_dir)
+                annotated = annotate(rows, root, self.server.app.strategies_dir)
+                offline = self.server.offnetwork_visibility()
+                return 200, [{**row, "offnetwork": pipeline_is_offline(row.get("config", {}), offline)}
+                             for row in annotated]
             try:
                 journal = journal_for(root, path.removeprefix("/api/shadow/"))
             except ValueError as e:
                 raise ApiError(400, str(e)) from None
             if not journal.path.is_file():
                 raise ApiError(404, "找不到影子管道")
-            return 200, journal.read_snapshot()
+            snapshot = journal.read_snapshot()
+            offline = self.server.offnetwork_visibility()
+            from .offnetwork import pipeline_is_offline
+            if pipeline_is_offline(snapshot.get("config", {}), offline):
+                snapshot["source_offline"] = {"stopped_at": snapshot.get("status", {}).get("as_of") or offline.get("stopped_at")}
+            return 200, snapshot
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)
         if path == "/api/inbox" or path.startswith("/api/inbox/"):

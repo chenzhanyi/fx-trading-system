@@ -37,11 +37,25 @@ def label_for(service, root=ROOT):
     return f"com.fxsystem.{digest}.{service.replace('-', '_')}"
 
 
+def _bridge_bind(settings=None):
+    """配置地址還在本機就用它，否則用當前默認路由地址。解析失敗時保留配置原值。"""
+    if settings is None:
+        settings = config.settings()
+    raw = str((settings.get("bridge") or {}).get("bind", "127.0.0.1"))
+    try:
+        from fx.bridge.bindaddr import resolve_bind
+        from fx.bridge.httpd import ConfigError
+        ip, _note = resolve_bind(raw)
+        return ip
+    except (ConfigError, OSError, ValueError):
+        return raw
+
+
 def _relay_commands(settings):
     from fx.shadow.hosts import load_hosts
     hosts = load_hosts(settings)
     bridge = settings.get("bridge", {})
-    bind, port = str(bridge.get("bind", "127.0.0.1")), int(bridge.get("port", 8790))
+    bind, port = _bridge_bind(settings), int(bridge.get("port", 8790))
     result = {}
     demo = hosts.get("windows-mt4")
     if demo and demo.enabled:
@@ -53,7 +67,8 @@ def _relay_commands(settings):
     office = hosts.get("windows-office")
     if office and office.enabled:
         base = _ssh_without_clear_all_forwardings(office._base_command(batch=True))
-        argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:{bind}:{port}", "-o", "ExitOnForwardFailure=yes",
+        # 轉接進程在 Mac 上，目標用回環。連本機局域網 IP 會被系統網絡隱私卡住，Windows 側只看到端口接通但沒有回應。
+        argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}", "-o", "ExitOnForwardFailure=yes",
                              "-o", "ServerAliveCountMax=2", office.destination]
         result["relay-office"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--", *argv]
     return result
@@ -110,7 +125,7 @@ def _health(port, service):
     if not port:
         return True, "進程存活"
     try:
-        bind = str(config.settings().get("bridge", {}).get("bind", "127.0.0.1")) if service == "bridge" else "127.0.0.1"
+        bind = _bridge_bind() if service == "bridge" else "127.0.0.1"
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status" if service == "console" else f"http://{bind}:{port}/", timeout=0.7) as response:
             if service == "bridge":
                 return False, "端口已回應但不是本系統橋接接收端"
@@ -134,7 +149,7 @@ def _describe(service, specs, root=ROOT):
     # Detect occupied service ports, but never claim or stop the process.
     if port:
         try:
-            bind = str(config.settings().get("bridge", {}).get("bind", "127.0.0.1")) if service == "bridge" else "127.0.0.1"
+            bind = _bridge_bind() if service == "bridge" else "127.0.0.1"
             with socket.create_connection((bind, port), timeout=.2):
                 return {"id": service, "name": name, "state": "unmanaged", "detail": "端口被非本管理器程序佔用", "pid": None}
         except OSError:

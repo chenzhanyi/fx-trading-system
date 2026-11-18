@@ -71,6 +71,7 @@ def test_restart_refuses_unconfirmed_remote_cancellation(tmp_path, monkeypatch):
 
 def test_bridge_health_uses_configured_bind(monkeypatch):
     requested = []
+    monkeypatch.setattr("fx.bridge.bindaddr.resolve_bind", lambda configured: (configured, None))
     monkeypatch.setattr(sm.config, "settings", lambda: {"bridge": {"bind": "192.0.2.4"}})
     def urlopen(url, timeout):
         requested.append(url)
@@ -88,11 +89,24 @@ def test_launchctl_print_pid_parser(monkeypatch):
     assert sm._pid("bridge") == 12345
 
 
+def test_bridge_health_uses_current_address_when_configured_is_absent(monkeypatch):
+    requested = []
+    monkeypatch.setattr("fx.bridge.bindaddr.resolve_bind", lambda configured: ("172.20.10.2", "改用"))
+    monkeypatch.setattr(sm.config, "settings", lambda: {"bridge": {"bind": "192.168.1.162"}})
+    def urlopen(url, timeout):
+        requested.append(url)
+        raise sm.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(sm.urllib.request, "urlopen", urlopen)
+    assert sm._health(8790, "bridge")[0]
+    assert requested == ["http://172.20.10.2:8790/"]
+
+
 def test_bridge_collision_checks_configured_address(monkeypatch):
     requested = []
     class Conn:
         def __enter__(self): return self
         def __exit__(self, *args): pass
+    monkeypatch.setattr("fx.bridge.bindaddr.resolve_bind", lambda configured: (configured, None))
     monkeypatch.setattr(sm.config, "settings", lambda: {"bridge": {"bind": "192.0.2.9"}})
     monkeypatch.setattr(sm.socket, "create_connection", lambda address, timeout: requested.append(address) or Conn())
     monkeypatch.setattr(sm, "_pid", lambda *args: None)
@@ -187,6 +201,7 @@ def test_demo_uses_leased_remote_relay_and_office_uses_reverse_forward():
     office = specs["relay-office"][1]
     office_ssh = office[office.index("--") + 1:]
     assert "-N" in office_ssh and "-R" in office_ssh and "ExitOnForwardFailure=yes" in office_ssh
+    assert any(isinstance(part, str) and part.startswith("127.0.0.1:80:127.0.0.1:") for part in office_ssh)
     assert "ClearAllForwardings=yes" not in office_ssh
 
 

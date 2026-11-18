@@ -107,8 +107,8 @@ gen:
 
 # MT4 橋接接收端（python -m fx bridge）。協議見 docs/橋接協議.md，EA 在 mt4/。獨立進程，不和分析平台同一個端口。
 bridge:
-  bind: 192.168.1.162         # Mac 的區域網路 IP，用於 Windows MT4 橋接，
-                             # 且必須配置共享令牌，否則拒絕啟動。不接受 0.0.0.0。
+  bind: 192.168.1.162         # 偏好的局域網 IP。本機網卡上還有它就用它；沒有則改用默認路由的當前 IPv4。
+                             # 換網後要重啟接收端和兩條轉接。非回環必須配置共享令牌。不接受 0.0.0.0。
   port: 8790
   # 共享令牌（≥ 16 字）：環境變量 FX_BRIDGE_TOKEN，或下面的 token_file（不入庫的文件），或項目根 .env 的 FX_BRIDGE_TOKEN=…
   token_file: .cache/bridge/fxcm-lan.token
@@ -131,6 +131,10 @@ bridge:
   history_check: true        # 定期把實時根與 data/m1 同一時刻對照，查時間是否錯了一小時（只出統計）
 
 shadow:
+  home_network:
+    worker_id: windows-mt4
+    source: fxcm-usddemo02
+    network: 192.168.1.0/24  # 本輪明確設定的家庭網段；不可由目前網卡推算
   workers:
     windows-office:
       enabled: true          # 低用量辦公室工作站：worker CPU hard cap 5%、Job memory 1 GiB、同時一項計算
@@ -154,6 +158,9 @@ shadow:
       remote_root: .fx-shadow-worker
       python: 'runtime\python.exe'
   source_digits:
+    fxcm-usdreal03:
+      EURUSD: 5
+      XAUUSD: 2
     fxcm-usdreal03-i-af33c7706d24:  # 辦公室真實帳號，office-rf65f5l 獨立來源
       EURUSD: 5
       XAUUSD: 2

@@ -181,6 +181,48 @@ def test_http_token_and_paths(server):
     assert any("令牌" in r for r in reasons) and any("JSON" in r for r in reasons)
 
 
+def test_extra_loopback_listener_still_requires_shared_token(tmp_path):
+    cfg = BridgeConfig(bind="127.0.0.1", symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, port=8790,
+                       max_body_kb=64, history_check=False)
+    srv = httpd.make(cfg, SYMS, tmp_path / "live", tmp_path / "state.json", port=0)
+    srv.server_close()  # free the port so the extra listener can claim it
+    srv.server_address = ("192.0.2.1", srv.server_address[1])  # exercise non-loopback metadata without binding a public IP
+    extra = None
+    try:
+        extra = httpd.bind_loopback(srv)
+        assert extra is not None
+        assert req(extra, "POST", "/bridge/v1/hello", b'{"proto":1}', {protocol.TOKEN_HEADER: None})[0] == 401
+        assert req(extra, "POST", "/bridge/v1/hello", b'{"proto":1}', {protocol.TOKEN_HEADER: TOKEN})[0] != 401
+    finally:
+        if extra is not None:
+            extra.shutdown()
+            extra.server_close()
+        srv.server_close()
+        srv.receiver.close()
+
+
+def test_serve_releases_main_server_if_extra_listener_start_fails(monkeypatch):
+    closed = []
+    class FakeReceiver:
+        state = {"listen": "http://127.0.0.1:8790"}
+        def close(self): closed.append("receiver")
+    class FakeServer:
+        receiver = FakeReceiver()
+        def server_close(self): closed.append("socket")
+        def stop(self): closed.append("stop")
+    monkeypatch.setattr(config, "settings", lambda: {"bridge": {"bind": "127.0.0.1", "port": 8790,
+                                                                  "symbol_map": {"EURUSD": "EURUSD"}}})
+    monkeypatch.setattr(config, "symbols", lambda: SYMS)
+    monkeypatch.setattr(config, "data_dir", lambda: Path("/tmp"))
+    monkeypatch.setattr(httpd, "make", lambda *a, **k: FakeServer())
+    def fail(_server):
+        raise httpd.ConfigError("loopback setup failed")
+    monkeypatch.setattr(httpd, "bind_loopback", fail)
+    with pytest.raises(httpd.ConfigError, match="loopback setup failed"):
+        httpd.serve()
+    assert closed == ["stop", "socket", "receiver"]
+
+
 # ── 時間換算 ─────────────────────────────────────────────
 @pytest.mark.parametrize("raw,want", [(7200, 7200), (7230, 7200), (7200 - 100, 7200), (10800 + 5, 10800),
                                       (7200 + 400, None), (-18000, -18000), (20 * 3600, None)])

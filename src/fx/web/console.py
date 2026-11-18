@@ -340,6 +340,18 @@ class QualityJob:
         return out
 
 
+def _live_bind(bridge: dict) -> str:
+    """頁面顯示這次會實際綁的地址。解析失敗時仍顯示配置原值。"""
+    raw = str((bridge or {}).get("bind", "127.0.0.1"))
+    try:
+        from ..bridge.bindaddr import resolve_bind
+        from ..bridge.httpd import ConfigError
+        ip, _note = resolve_bind(raw)
+        return ip
+    except (ConfigError, OSError, ValueError):
+        return raw
+
+
 # ── 控制台 ───────────────────────────────────────────────
 @dataclass
 class Console:
@@ -806,7 +818,11 @@ class Console:
     def live(self) -> tuple[int, dict]:
         v = self.bridge_view()
         b = (self.settings or {}).get("bridge") or {}
-        v["settings"] = {"bind": b.get("bind", "127.0.0.1"), "port": b.get("port"),
+        listen = v.get("listen") if v.get("running") else None
+        listen_target = str(listen).partition("://")[2] if listen else ""
+        active_bind = listen_target.rsplit(":", 1)[0].strip("[]") if listen_target else None
+        v["settings"] = {"bind": active_bind or _live_bind(b), "bind_configured": b.get("bind", "127.0.0.1"),
+                         "bind_active": bool(active_bind), "port": b.get("port"),
                          "symbol_map": b.get("symbol_map") or {}, "heartbeat_s": b.get("heartbeat_s")}
         v["commands"] = [
             {"cmd": "python -m fx bridge", "what": "啟動接收端（默認只綁本機；局域網要在 settings.yaml 的 bridge 段寫本機 IP 並配置令牌）"},

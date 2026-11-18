@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import http.client
+import copy
 import json
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -117,6 +119,41 @@ def test_shadow_add_creates_isolated_pipeline(site, tmp_path):
     assert saved["strategy"] == "sample" and saved["source"] == "broker-demo" and saved["version"] == 1
     assert (tmp_path / "shadow" / "ui-test" / "ledger.sqlite3").is_file()
     assert not list((tmp_path / "shadow").glob("ui-test/*live*"))
+
+
+def test_offnetwork_api_uses_three_signals_and_keeps_pipeline_errors(site, tmp_path, monkeypatch):
+    from fx.shadow.journal import Journal
+    from fx.web import offnetwork
+
+    cfg = copy.deepcopy(config.settings())
+    cfg["shadow"]["home_network"] = {"worker_id": "windows-mt4", "source": "fxcm-usddemo02",
+                                      "network": "192.168.1.0/24"}
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    site.shadow_workers.cached = lambda hosts: [{"id": "windows-mt4", "state": "offline", "error": "ssh_failed",
+                                                   "last_checked": datetime.now(timezone.utc).isoformat()}]
+    site.console.bridge_view = lambda: {"running": True, "level": "warn", "start_cmd": "python -m fx bridge",
+        "attention": [], "sources": [{"id": "fxcm-usddemo02", "server": "Demo", "instance": None,
+        "state": "offline", "state_label": "EA 心跳逾時", "session_status": "open", "age_s": 3600,
+        "last_heartbeat": "2026-11-17T06:45:00+00:00", "offset": {"label": "UTC"}, "symbols": []}]}
+    monkeypatch.setattr(offnetwork, "default_route_ipv4", lambda: "172.20.10.2")
+    shadow_root = tmp_path / "shadow"
+    for name, source in (("demo-pipe", "fxcm-usddemo02"), ("real-pipe", "fxcm-usdreal03")):
+        j = Journal(shadow_root / name)
+        j.create({"id": name, "strategy": "sample", "version": 1, "source": source,
+                  "symbol": "EURUSD", "timeframe": "M1", "initial_balance": 10000,
+                  "spec": {"digits": 5}}, b"strategy")
+        if name == "demo-pipe":
+            j.set_status({"state": "error", "error": "original runner failure", "as_of": "2026-11-17T06:45:00+00:00"})
+
+    status, overview = _request(site, "GET", "/api/overview")
+    assert status == 200 and overview["offnetwork"]["offnetwork"] is True
+    assert {row["id"] for row in overview["offnetwork"]["stopped_pipelines"]} == {"demo-pipe"}
+    status, rows = _request(site, "GET", "/api/shadow")
+    assert status == 200
+    assert {row["config"]["id"]: row["offnetwork"] for row in rows} == {"demo-pipe": True, "real-pipe": False}
+    status, detail = _request(site, "GET", "/api/shadow/demo-pipe")
+    assert status == 200 and detail["status"]["error"] == "original runner failure"
+    assert detail["source_offline"]["stopped_at"] == detail["status"]["as_of"]
 
 
 def _passed_record(strategy_dir: Path):
