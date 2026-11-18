@@ -1,0 +1,76 @@
+# Precommitted comparison gate for deciding whether Real03 quotes may fill
+# missing minutes in the existing Demo02 shadow ledger. Inactive until reviewed
+# and committed; no comparison is authorized by this file alone.
+schema_version: 1
+study_id: live_feed_merge_2026-11-18
+status: prepared_not_run
+enabled: false
+
+scope:
+  interval_start_utc_inclusive: "2026-01-01T00:00:00Z"
+  interval_end_utc_exclusive: "2027-01-01T00:00:00Z"
+  read_api: fx.bridge.livestore.LiveStore.read
+  primary_source: fxcm-usddemo02
+  donor_source: fxcm-usdreal03
+  symbols: [EURUSD, XAUUSD]
+  compare_only_timestamps_present_in_both_sources: true
+  source_data_is_read_only: true
+
+mid_price:
+  formula: "(bid_<field> + ask_<field>) / 2"
+  fields: [open, high, low, close]
+  decision_metric: "mid_close = (bid_close + ask_close) / 2"
+  absolute_difference_percentile: 0.99
+  percentile_method: linear
+  absdifference_round_decimals: 10
+  rounding_order: round_absolute_difference_in_quote_units_before_percentile
+  primary_metric: mid_close
+  gate: "p99(linear, abs(primary_mid_close - donor_mid_close)) <= symbol_limit"
+  other_mid_ohlc_fields: report_only_do_not_affect_approval
+  limits:
+    EURUSD:
+      max_difference_usd_quote_price: 0.00005
+      pip_size_usd: 0.0001
+      max_difference_pips: 0.5
+    XAUUSD:
+      max_difference_usd_quote_price: 0.30
+      pip_size_usd: 0.01
+      max_difference_pips: 30.0
+  validation:
+    invalid_timestamp: fail_closed
+    non_minute_timestamp: fail_closed
+    duplicate_timestamp_within_source: fail_closed
+    missing_required_column: fail_closed
+    non_finite_required_value: fail_closed
+    invalid_or_inconsistent_digits_point: fail_closed
+    no_common_timestamps: fail_closed
+    source_only_minutes_within_common_window: report_only_no_gate_effect
+    newer_source_tail_after_shared_window: report_only_no_gate_effect
+  no_joint_live_live_overlap: report_as_limit_only_no_gate_effect
+
+report_strata:
+  backfill: true
+  ask_rule: true
+  source_digits_and_point: true
+  utc_month: true
+  utc_hour: true
+  primary_close_spread:
+    measure: "(ask_close - bid_close) / symbol_pip_size"
+    quantiles: [0.50, 0.95, 0.99]
+    histogram: true
+  per_stratum_percentile: 0.99
+
+output:
+  format: json
+  path: .cache/handoff-gpt/2026-11-18/live-feed-merge-check.json
+  include_gate_inputs_and_counts: true
+  exit_codes:
+    pass: 0
+    fail: 1
+
+provenance_policy_if_approved:
+  preserve_source_ledgers_unchanged: true
+  donor_fill_unit: whole_m1_bar
+  forbid_same_timestamp_bid_ask_cross_source_stitching: true
+  retain_source_backfill_ask_rule_recv_time_per_bar: true
+  replace_historical_shadow_ledger: false
