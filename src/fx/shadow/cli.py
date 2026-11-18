@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+import pandas as pd
+
 from ..backtest import CostModel, Sizing
 from ..bridge.httpd import paths_from_settings
 from ..bridge.livestore import LiveStore
@@ -70,11 +72,14 @@ def _add(args, root, settings):
     print(f"{args.name} 已啟用（{saved['strategy']} v{saved['version']}，起點 {saved['start']}）")
 
 
-def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None):
+def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
+         gap_release_gate=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
     workers = {}
+    last_gate_message = None
+    release_coordinator = None
     with (root / ".runner.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -86,12 +91,69 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
         try:
             while True:
                 failed = False
+                blocked_symbols = set()
+                if gap_release_gate is not None:
+                    try:
+                        gate_report = gap_release_gate.evaluate()
+                        if not gate_report.get("ready"):
+                            blocked_symbols = set(gap_release_gate.protected_symbols)
+                            missing_signature = tuple((symbol, tuple(sorted(report.get("missing_buckets", []))))
+                                                      for symbol, report in sorted(gate_report.get("symbols", {}).items()))
+                            signature = ("buckets_missing", gate_report.get("error"), missing_signature)
+                            if signature != last_gate_message:
+                                counts = []
+                                for symbol, report in sorted(gate_report.get("symbols", {}).items()):
+                                    required = int(report.get("required_bucket_count", 0))
+                                    covered = int(report.get("covered_bucket_count", 0))
+                                    counts.append(f"{symbol} {covered}/{required} 桶足額")
+                                summary = "；".join(counts) or str(gate_report.get("error", "配置檢查失敗"))
+                                print("影子管道暫停：Real03 斷檔點差樣本桶尚未全部足額；此輪不接觸正式賬本狀態。"
+                                      + summary, file=sys.stderr, flush=True)
+                                last_gate_message = signature
+                        else:
+                            from .continuation import GapReplayRelease
+                            profile_sha = gate_report.get("profile_sha256")
+                            if not profile_sha:
+                                raise ValueError("ready profile has no sha256")
+                            if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
+                                release_coordinator = GapReplayRelease(profile_sha)
+                            replay_state = release_coordinator.advance(
+                                root, live, workers, closures=closures, delay_s=delay_s,
+                                broker_empty=broker_empty,
+                                attempt_at=pd.Timestamp.now(tz="UTC").floor("min"))
+                            if replay_state.get("state") != "complete":
+                                blocked_symbols = set(gap_release_gate.protected_symbols)
+                                state_name = replay_state.get("state", "unknown")
+                                if state_name in {"missing_ledgers", "precompare_failed", "backup_failed",
+                                                  "postcompare_failed", "halted"}:
+                                    failed = True
+                                progress = replay_state.get("pipelines", {})
+                                caught = sum(item.get("state") == "caught_up" for item in progress.values())
+                                signature = ("replay", state_name, caught, replay_state.get("error"),
+                                             tuple(replay_state.get("missing_pipeline_ids", ())))
+                                if signature != last_gate_message:
+                                    detail = replay_state.get("error") or f"{caught}/4 本已到達固定截止"
+                                    print(f"影子管道暫停：一次性接續重放 {state_name}；{detail}",
+                                          file=sys.stderr, flush=True)
+                                    last_gate_message = signature
+                            else:
+                                if last_gate_message is not None:
+                                    print("四本接續帳已通過重放後 compare，影子管道恢復日常更新。", flush=True)
+                                last_gate_message = None
+                    except Exception as exc:
+                        blocked_symbols = set(gap_release_gate.protected_symbols)
+                        message = f"{type(exc).__name__}: {exc}"
+                        signature = ("gate_error", message)
+                        if signature != last_gate_message:
+                            print(f"影子管道暫停：Real03 樣本桶檢查失敗；此輪不接觸正式賬本狀態。{message}",
+                                  file=sys.stderr, flush=True)
+                            last_gate_message = signature
                 assignments = read_assignments(root) if hosts else {}
                 for journal in journals(root):
                     name = journal.directory.name
                     pipeline_config, _ = journal.info()
                     route = (routes or {}).get(pipeline_config.get("symbol"))
-                    if route and route.get("mode") == "paused":
+                    if pipeline_config.get("symbol") in blocked_symbols or (route and route.get("mode") == "paused"):
                         continue
                     host = (hosts or {}).get(assignments.get(name))
                     if route and route.get("enabled") and route.get("only_local"):
@@ -155,12 +217,13 @@ def command(args):
             delay_s = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
             if not math.isfinite(delay_s) or delay_s < 0:
                 raise ValueError("bridge.live_max_delay_s 須為非負數")
-            from .feed import ContinuousLiveStore, load_routes
+            from .feed import ContinuousLiveStore, GapSpreadReleaseGate, load_routes
             routes = load_routes()
             live_store = ContinuousLiveStore(LiveStore(live), config.symbols(), routes)
+            gap_gate = GapSpreadReleaseGate(LiveStore(live), config.symbols())
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
-                      broker_empty=BrokerEmpty(state_file), routes=routes)
+                      broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate)
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "auto-enroll":

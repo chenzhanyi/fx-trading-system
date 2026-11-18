@@ -63,7 +63,10 @@ class Journal:
         rows = [json.loads(row) for (row,) in db.execute("SELECT row FROM bars ORDER BY time")]
         market = pd.DataFrame(rows, columns=BAR_COLUMNS)
         for name in ("time", "recv_time"):
-            market[name] = pd.to_datetime(market[name], utc=True).dt.as_unit("ns")
+            # Journal rows can mix second-precision broker-empty corrections
+            # and fractional-second receiver timestamps. Pandas 3/4 no longer
+            # reliably infers mixed ISO8601 precision without this explicit mode.
+            market[name] = pd.to_datetime(market[name], utc=True, format="mixed").dt.as_unit("ns")
         return market
 
     def commit(self, market, status, ledgers, offsets, skips=()):

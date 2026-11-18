@@ -374,16 +374,18 @@ class Pipeline:
             if any(encode(rows) != encode(saved[kind]) for kind, rows in self.execution.ledgers().items()):
                 raise ValueError("重放後的成交、掛單或拒單紀錄與賬本不符")
 
-    def tick(self, now=None):
+    def tick(self, now=None, *, market_end=None):
         now = pd.to_datetime(now if now is not None else now_utc(), utc=True)
         settings = self.config
         session = settings["spec"]["session"]
         closed_before = now.floor("min")
+        read_end = closed_before if market_end is None else min(
+            closed_before, pd.to_datetime(market_end, utc=True).floor("min"))
         initial = self.market.empty
         cursor = self.start if initial else self.market["time"].iloc[-1] + M1_STEP
         warmup = self.start - pd.Timedelta(days=settings["warmup_days"])
         market = self.live.read(settings["source"], settings["symbol"], start=warmup if initial else cursor,
-                                end=closed_before)
+                                end=read_end)
         if "source" not in market:
             market = market.assign(source=settings["source"])
         market = market.rename(columns={"ticks": "volume"})
@@ -400,6 +402,11 @@ class Pipeline:
         sessions = market["ask_reference_sessions"]
         market["ask_reference_sessions"] = pd.Series(
             [None if pd.isna(v) else v for v in sessions], index=market.index, dtype=object)
+        for column in ("ask_provenance", "ask_reference_bucket", "ask_observation_start_utc",
+                       "ask_observation_end_utc", "ask_profile_sha256"):
+            values = market[column]
+            market[column] = pd.Series([None if pd.isna(value) else str(value) for value in values],
+                                       index=market.index, dtype=object)
         price_columns = PRICE_COLS
         numeric_prices = market.loc[:, price_columns].apply(pd.to_numeric, errors="coerce")
         invalid_quotes = ~np.isfinite(numeric_prices.to_numpy(dtype=float, na_value=np.nan)).all(axis=1)

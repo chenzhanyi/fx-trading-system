@@ -9,7 +9,8 @@ from ..backtest.gate import M1_STEP
 
 BAR_COLUMNS = ("time", *PX, "volume", "source", "backfill", "recv_time", "ask_rule",
                "ask_spread_pts", "ask_reference_n", "ask_reference_sessions", "point", "digits",
-               "ask_provenance")
+               "ask_provenance", "ask_reference_bucket", "ask_observation_start_utc",
+               "ask_observation_end_utc", "ask_profile_sha256")
 
 
 class ForwardExecution(_Engine):

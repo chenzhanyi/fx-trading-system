@@ -8,6 +8,9 @@ import pandas as pd
 import yaml
 
 from ..bridge.livestore import PRICE_COLS, LiveStore
+from ..bridge.hourly_spread import (apply_frozen_profile, freeze_profile, load_frozen_profile,
+                                    load_profile_config, make_frozen_profile, profile_store_path,
+                                    profile_readiness)
 
 
 FEED_CONFIG = Path(__file__).resolve().parents[3] / "config" / "shadow_feed_merge.yaml"
@@ -35,6 +38,75 @@ def route_pauses(route: dict | None) -> bool:
     return bool(route and route.get("mode") == "paused")
 
 
+class GapSpreadReleaseGate:
+    """Fail-closed readiness gate for the outage-specific, two-symbol spread profile."""
+
+    protected_symbols = ("XAUUSD", "EURUSD")
+
+    def __init__(self, live: LiveStore, symbol_specs: dict, config_path: Path | None = None):
+        self.live = live
+        self.symbol_specs = symbol_specs
+        self.config_path = config_path
+        self.refresh_interval_s = 60.0
+        self._last_evaluated_monotonic = 0.0
+        self._cached_report = None
+
+    def evaluate(self, now=None) -> dict:
+        if now is None and self._cached_report is not None:
+            import time
+            if time.monotonic() - self._last_evaluated_monotonic < self.refresh_interval_s:
+                if self._cached_report.get("ready"):
+                    try:
+                        policy, config_sha = load_profile_config(self.config_path)
+                        profile = load_frozen_profile(profile_store_path(config_sha), config=policy,
+                                                     config_sha256=config_sha)
+                        return self._cached_report
+                    except Exception as exc:
+                        return {"ready": False,
+                                "symbols": {symbol: {"ready": False} for symbol in self.protected_symbols},
+                                "error": f"{type(exc).__name__}: {exc}"}
+                return self._cached_report
+        report = self._evaluate(now)
+        if now is None:
+            import time
+            self._last_evaluated_monotonic = time.monotonic()
+            self._cached_report = report
+        return report
+
+    def _evaluate(self, now=None) -> dict:
+        try:
+            policy, config_sha = load_profile_config(self.config_path)
+            if set(policy["symbols"]) != set(self.protected_symbols):
+                raise ValueError("gap-spread gate must cover XAUUSD and EURUSD")
+            cache_path = profile_store_path(config_sha)
+            cutoff = _utc(now if now is not None else pd.Timestamp.now(tz="UTC")).floor("min")
+            if cache_path.exists():
+                profile = load_frozen_profile(cache_path, config=policy, config_sha256=config_sha)
+                return {"ready": True, "symbols": {symbol: {"ready": True}
+                        for symbol in self.protected_symbols}, "profile_sha256": profile["profile_sha256"],
+                        "profile_path": str(cache_path), "config_sha256": config_sha,
+                        "evaluated_at_utc": cutoff.isoformat(), "frozen": True}
+            frames = {symbol: self.live.read(policy["source"], symbol,
+                                             start=_utc(policy["observations_start_utc"]), end=cutoff)
+                      for symbol in policy["symbols"]}
+            sessions = {symbol: self.symbol_specs[symbol]["session"] for symbol in policy["symbols"]}
+            readiness = profile_readiness(frames, config=policy, sessions_by_symbol=sessions)
+            if not readiness["ready"]:
+                return {**readiness, "profile_path": str(cache_path), "config_sha256": config_sha,
+                        "evaluated_at_utc": cutoff.isoformat(), "frozen": False}
+            candidate = make_frozen_profile(readiness, config=policy, config_sha256=config_sha)
+            profile = freeze_profile(cache_path, candidate, config=policy, config_sha256=config_sha)
+            return {"ready": True, "symbols": {symbol: {"ready": True}
+                    for symbol in self.protected_symbols}, "profile_sha256": profile["profile_sha256"],
+                    "profile_path": str(cache_path), "config_sha256": config_sha,
+                    "evaluated_at_utc": cutoff.isoformat(), "frozen": True}
+        except Exception as exc:
+            return {"ready": False,
+                    "symbols": {symbol: {"ready": False, "error": f"{type(exc).__name__}: {exc}"}
+                                for symbol in self.protected_symbols},
+                    "error": f"{type(exc).__name__}: {exc}", "frozen": False}
+
+
 def _finite_quotes(frame: pd.DataFrame) -> pd.Series:
     if frame.empty:
         return pd.Series([], dtype=bool, index=frame.index)
@@ -54,6 +126,25 @@ class ContinuousLiveStore:
         self.live = live
         self.symbols = symbols
         self.routes = load_routes() if routes is None else routes
+
+    def _apply_gap_profile(self, donor: pd.DataFrame, symbol: str) -> pd.DataFrame:
+        policy, config_sha = load_profile_config()
+        if symbol not in policy["symbols"] or donor.empty:
+            return donor
+        target = donor["backfill"].fillna(False).astype(bool)
+        target &= donor["time"].ge(_utc(policy["gap_start_utc"]))
+        target &= donor["time"].lt(_utc(policy["gap_end_exclusive_utc"]))
+        if not target.any():
+            return donor
+        path = profile_store_path(config_sha)
+        if not path.exists():
+            return donor
+        profile = load_frozen_profile(path, config=policy, config_sha256=config_sha)
+        donor = apply_frozen_profile(donor, symbol, profile, config=policy, config_sha256=config_sha,
+                                     session=self.symbols[symbol]["session"])
+        profile_rows = donor["ask_rule"].eq("retrospective_fixed_utc_hour_median")
+        donor.loc[profile_rows, "ask_provenance"] = "frozen_gap_profile"
+        return donor
 
     def sources_for(self, source: str, symbol: str) -> tuple[str, ...]:
         route = self.routes.get(symbol)
@@ -88,6 +179,7 @@ class ContinuousLiveStore:
         donor = donor.loc[donor["time"] >= fallback_start]
         primary["ask_provenance"] = "canonical_source_view"
         donor["ask_provenance"] = "canonical_source_view"
+        donor = self._apply_gap_profile(donor, symbol)
 
         # An optional, explicitly bounded compatibility mode can preserve old
         # persisted asks. It is disabled by default and never applies to new
