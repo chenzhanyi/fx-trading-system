@@ -108,6 +108,25 @@ B:
   tune_and_validate_lower_bound_positive: true
   validation_use: once_per_frozen_version
 
+# User ruling 2026-11-19, committed before evaluating any real cohort.
+correlation_cohort:
+  scope: all_statistically_passed_v2_same_symbol_same_class
+  recompute_entire_set_on_submission: true
+  include_previously_redundant: true
+  submission_order_independent: true
+  windows:
+    A: development
+    B: b_tune
+  preserve_existing_algorithm_and_threshold: true
+  redundant_is_statistical_failure: false
+  persist_replaced_by_and_reason: true
+  continue_existing_shadow_pipelines: true
+  fixed_legacy_anchors:
+    - yt_b60b_zn_3ne_639d_i01
+  legacy_anchor_window: same_as_compared_class
+  legacy_anchor_rejudge_or_replace: false
+  cross_symbol_exposure: deferred_to_WP6
+
 family:
   identity:
     default: strategy_code_without_version
