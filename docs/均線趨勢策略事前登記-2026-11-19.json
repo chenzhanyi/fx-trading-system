@@ -1,0 +1,263 @@
+{
+  "research_group": "均線趨勢",
+  "formal_family_policy": "依現行兩輪制按品種 × 來源想法。兩份基線分屬兩個家族，抽樣各依原有來源。研究組不影響 N、門檻或排序。",
+  "seed": 20261119,
+  "sampling": "Python random.Random(seed).sample(sorted(eligible_keys), 10)，不放回；基線按 EURUSD、XAUUSD 排在十份抽樣之前。",
+  "membership": "收件庫代表檔的獨立主想法，排除已導入與本次基線。搜尋想法名稱、該想法全部解析欄位值與其明確引用的證據原句，NFKC 後以不分 ASCII 大小寫的正則比對。",
+  "pattern": "均[线線]|移[动動]平均|滑[动動]平均|(?<![A-Za-z])(?:MA|EMA|SMA|WMA|VWMA|HMA|DEMA|TEMA|SMMA)(?![A-Za-z])|(?<![A-Za-z])moving[\\s-]+averages?(?![A-Za-z])",
+  "sample_n": 10,
+  "index_scanned_at": "2026-11-19T10:11:10+00:00",
+  "index_sha256": "6f9abeae661ac2e722276a5f5a77406a2dbccd55f9e9f1dc3cdf82d119614632",
+  "store_sha256_at_draw": "9bddbabf5b89711f35e62456f9f32666a48059ceb44bd543840e48b93efd09f3",
+  "baseline_commit": "68268b17e3800c549d8a14c201a1d543742aedd3",
+  "screen_rules_sha256": "41c8bb72fa5811a08e5a84da5ae5b04fabec82a3c1e1514755dc4a25853d5c6f",
+  "family_entry_order": "按清單順序送入已凍結且符合送篩資格的策略，同品種串行保留 N；每份寫實際登錄 N 與信賴度。",
+  "baseline": [
+    {
+      "key": "doc-217d608bb2:I01",
+      "name": "EURUSD D1 均線方向基線",
+      "symbol": "EURUSD",
+      "fingerprint": "db603f00c5f796e8f7c2ab1b55f06f44ca1a9b7a83d439f923b75e0037699cb9",
+      "path": "收件/均線趨勢-D1基線-2026-11-19.md",
+      "code": "doc_217d_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "doc_217d"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "doc-217d608bb2:I02",
+      "name": "XAUUSD D1 均線方向基線",
+      "symbol": "XAUUSD",
+      "fingerprint": "e860be0fe8b6d7353d9c264a0f8947518cec8c27408657308deeb3702c4678fb",
+      "path": "收件/均線趨勢-D1基線-2026-11-19.md",
+      "code": "doc_217d_i02",
+      "formal_family": {
+        "symbol": "XAUUSD",
+        "family_id": "doc_217d"
+      },
+      "research_group": "均線趨勢"
+    }
+  ],
+  "sample": [
+    {
+      "key": "iTVdVR1OJxg:I01",
+      "name": "日线图突破后按回调深度自适应三分支（BFF：20 MA追上K线低点浅回调突破/支阻转换标准回踩/深回调前低假突破）波段策略",
+      "symbol": "XAUUSD",
+      "fingerprint": "cc3576b25c58690fe04696b64301ef91774b2d9a749e1ddef5f8bddd22b8f9e1",
+      "path": "收件/視頻md/待上传/iTVdVR1OJxg_v2.8.md.docx",
+      "code": "yt_itvdvr1ojxg_b435_i01",
+      "formal_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_itvdvr1ojxg_b435"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "jvKNDZ0ucSA:I01",
+      "name": "RSI 自适应动能均线 4 小时趋势策略",
+      "symbol": "EURUSD",
+      "fingerprint": "f9db202a579ee9e20146893a2913da4a7a399d216d5e969befddefcb70955c10",
+      "path": "收件/視頻md/jvKNDZ0ucSA_v2.7.md.docx",
+      "code": "yt_jvkndz0ucsa_a952_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_jvkndz0ucsa_a952"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "sQlk0wTiuW4:I01",
+      "name": "四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
+      "symbol": "XAUUSD",
+      "fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+      "path": "收件/視頻md/待上传/sQlk0wTiuW4_v2.8.md.docx",
+      "code": "yt_sqlk0wtiuw4_e1eb_i01",
+      "formal_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_sqlk0wtiuw4_e1eb"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "GGD9kjgHViI:I01",
+      "name": "RSI极端背离与趋势线破位回踩策略",
+      "symbol": "EURUSD",
+      "fingerprint": "88c16e3dc0695dfd730fa6923898b52adec9e7cb66184a16419a8d655e305c6c",
+      "path": "收件/視頻md/GGD9kjgHViI_v2.7.md.docx",
+      "code": "yt_ggd9kjghvii_cb1b_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_ggd9kjghvii_cb1b"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "-uLh07PlXDg:I03",
+      "name": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损与反向外轨（20期低/高点）移动止损策略",
+      "symbol": "EURUSD",
+      "fingerprint": "86d665506af7f1c8616422d6a387f9ba24acf82e5f2293a4aaa590d7e6e9f978",
+      "path": "收件/視頻md/待上传/-uLh07PlXDg_v2.8.md.docx",
+      "code": "yt_ulh07plxdg_23c2_i03",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_ulh07plxdg_23c2"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "Kgfigo2RF2E:I01",
+      "name": "日线 MACD交叉与 26SMA 趋势跟随量化策略",
+      "symbol": "EURUSD",
+      "fingerprint": "27fa0c238017be34a007edcaa262a9978857c6fc8e47b5f122838602ff4debe4",
+      "path": "收件/視頻md/Kgfigo2RF2E_v2.7.md(1).docx",
+      "code": "yt_kgfigo2rf2e_c1f9_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_kgfigo2rf2e_c1f9"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "oxZj1kSye-g:I01",
+      "name": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略",
+      "symbol": "XAUUSD",
+      "fingerprint": "cfe921a9f9382a73ebd770befb06568d44aba1130998314617f2e79d33e5f5cf",
+      "path": "收件/視頻md/oxZj1kSye-g_v2.7.md.docx",
+      "code": "yt_oxzj1ksye_g_156a_i01",
+      "formal_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_oxzj1ksye_g_156a"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "ZZ-e9wxARSI:I01",
+      "name": "股票布林带超买超卖极端反转策略 (Pendulum Concept)",
+      "symbol": "EURUSD",
+      "fingerprint": "20274d36d79c3f065764095ea9021d3869b0b3b24cccf26f14640c07b689a75d",
+      "path": "收件/視頻md/ZZ-e9wxARSI_v2.7.md.docx",
+      "code": "yt_zz_e9wxarsi_d7bb_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_zz_e9wxarsi_d7bb"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "SSzUIv9ANXI:I01",
+      "name": "日线/8小时图顺势支阻与50 MA叠合区（MAEE）叠加5周期均线收盘突破（5 MA Break）次根开盘入场、1倍ATR初始止损及前高/50-100 MA移动止损策略",
+      "symbol": "EURUSD",
+      "fingerprint": "f67717924a55de6871b7f7abd75173a68c7c56282ce838b7bfacfec7a4b62b6d",
+      "path": "收件/視頻md/待上传/SSzUIv9ANXI_v2.8.md.docx",
+      "code": "yt_sszuiv9anxi_ba66_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_sszuiv9anxi_ba66"
+      },
+      "research_group": "均線趨勢"
+    },
+    {
+      "key": "4_zVygQfzj4:I01",
+      "name": "日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
+      "symbol": "EURUSD",
+      "fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+      "path": "收件/視頻md/待上传/4_zVygQfzj4_v2.8.md.docx",
+      "code": "yt_4_zvygqfzj4_0d41_i01",
+      "formal_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_4_zvygqfzj4_0d41"
+      },
+      "research_group": "均線趨勢"
+    }
+  ],
+  "eligible_count": 85,
+  "eligible_keys": [
+    "-Y26fS3DSB8:I01",
+    "-uLh07PlXDg:I01",
+    "-uLh07PlXDg:I03",
+    "3hcrDDqRnq4:I01",
+    "3hcrDDqRnq4:I03",
+    "3tXRyoidAxw:I01",
+    "4MPR-7bickE:I01",
+    "4_zVygQfzj4:I01",
+    "68HBYHeOxm0:I01",
+    "7cUVqSkqzOA:I01",
+    "8GAmhAiRJ8o:I01",
+    "AY7fWmE1CBk:I01",
+    "Atyyh3xlVaI:I01",
+    "B1ALxAVtFfI:I01",
+    "Bkww01hqrfQ:I01",
+    "Bkww01hqrfQ:I03",
+    "C3KRwfj9F8Q:I01",
+    "DKohGRr18ZA:I01",
+    "Dnh1uya1QAg:I01",
+    "DspOXf3Ll3M:I01",
+    "F7zCaLnf25k:I01",
+    "FECH6DxTQu4:I01",
+    "FOMJlCLj8Lc:I01",
+    "FPiaLigfI0Y:I01",
+    "FRHE-ft4dVo:I03",
+    "FRHE-ft4dVo:I04",
+    "G1Cq-GYhOEs:I01",
+    "GGD9kjgHViI:I01",
+    "HfZTCZTDfWk:I01",
+    "IAmobSNn_OA:I01",
+    "JEkkndyhOcs:I01",
+    "JL7HdUKRxfI:I01",
+    "Kgfigo2RF2E:I01",
+    "Lvn9p3crlGY:I01",
+    "NC8-iqmSiyw:I01",
+    "NojfYk31_xI:I01",
+    "OWalunjHxeU:I01",
+    "OkwrhkWfFC0:I01",
+    "PF4XUgXInkw:I01",
+    "PF4XUgXInkw:I02",
+    "PQxLrUZkZtY:I01",
+    "QUFAaWw3kU0:I02",
+    "R01q--5M4SA:I01",
+    "R2hZlnh37fQ:I01",
+    "RG4qEMp2XcU:I01",
+    "S6l3nZ3YkWw:I01",
+    "SSzUIv9ANXI:I01",
+    "Tb1CLQuJOsE:I01",
+    "UGkR7_tq9ZA:I01",
+    "UKUTDpjFq1k:I01",
+    "VayX0BEdAoQ:I01",
+    "W8VoccEfvJU:I01",
+    "W8VoccEfvJU:I03",
+    "X1gtbGZHJJM:I01",
+    "XMQkS9o18LM:I01",
+    "Z6lKUPUEYJQ:I01",
+    "ZZ-e9wxARSI:I01",
+    "ZoCpme03sVI:I01",
+    "c9-SIpy3dEw:I01",
+    "cKKLujAdvzk:I01",
+    "cSWC2WwbhHE:I01",
+    "iTVdVR1OJxg:I01",
+    "icYe2SS3-4M:I01",
+    "j0KmwbW8pzE:I01",
+    "jDmbTFBq1m8:I01",
+    "jIqtzTnfNHY:I01",
+    "jvKNDZ0ucSA:I01",
+    "k_kSCjdf8D0:I01",
+    "k_kSCjdf8D0:I02",
+    "k_kSCjdf8D0:I03",
+    "mfGQr2tHoX0:I01",
+    "oDOCBTYgCQM:I01",
+    "oxZj1kSye-g:I01",
+    "pCmJ8wsAS_w:I01",
+    "pSog5mibYWE:I01",
+    "r7gzyEnPTwg:I01",
+    "s8Ixj6NJUC0:I01",
+    "s8Ixj6NJUC0:I02",
+    "sQlk0wTiuW4:I01",
+    "vb0Aj5wcPhI:I01",
+    "w3nwil4KV-8:I01",
+    "w3nwil4KV-8:I02",
+    "w3nwil4KV-8:I03",
+    "xTd6nlbcIZc:I01",
+    "xd1N7Eb4PEs:I01"
+  ]
+}
