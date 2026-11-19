@@ -878,6 +878,19 @@ def report_to_markdown(report):
                         lines.append(f"- {symbol}：`{row['query']}`，{row['bar_open']}–{row['bar_close']}，"
                                      f"source=`{row['source']}`，volume=`{row['volume']}`")
                 lines.append("")
+    tracking = report.get("second_round_tracking") or {}
+    if tracking:
+        lines.extend(["", "## 第二輪資格與原生結論追蹤", "",
+                      "此表由唯讀家族賬/稽核核對更新；只有在正式唯一入口執行後才記錄保留段結論。", "",
+                      "| Key | 代號 | 版本 | 品種 | 家族 | 追蹤狀態 | 保留段成交數 | 期望點數 | 原生事件 | 原因 |",
+                      "|---|---|---:|---|---|---|---:|---:|---|---|"])
+        for key, row in sorted(tracking.items()):
+            native = row.get("native_result") or {}
+            holdout = native.get("holdout") or {}
+            lines.append(f"| {key} | {row.get('code', '')} | {row.get('version', '')} | {row.get('symbol', '')} | "
+                         f"{row.get('family_id', '')} | {row.get('state', '')} | "
+                         f"{holdout.get('n_trades', '')} | {holdout.get('expectancy_pips', '')} | "
+                         f"{native.get('event', '')} | {native.get('reason', '')} |")
     lines.extend(["", "## 影子管道核實（唯讀；按代號／版本／品種精確配對）", "",
                   "| Key | Code | Version | Symbol | Native state | Pipeline | Configured source | Observed source(s) | Compute location | Old SHA | Reason |",
                   "|---|---|---:|---|---|---|---|---|---|---|---|"])
