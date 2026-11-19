@@ -7,8 +7,8 @@
  "source_file": "yt_ulh07plxdg_23c2_i03.md",
  "created": "2026-11-19T11:13:18+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，10 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -112,6 +112,75 @@
     "verify_record_sha256": "7c4b1e85145efa3235f510fc48034c557a7b62255ff77b019e45f1287c6ed9b1",
     "result_sha256": "6fa636edb10470924199618e65c2383e5f2b0b4a32776d6cbef73f9820661e31"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T11:29:17+00:00",
+   "finished": "2026-11-19T11:48:05+00:00",
+   "seconds": 1128.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261119-112917",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1096774,
+      "cached_input_tokens": 951936,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28481,
+      "reasoning_output_tokens": 10302
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 692.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1319135,
+      "cached_input_tokens": 1195648,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17516,
+      "reasoning_output_tokens": 3056
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 398.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2415909,
+    "cached_input_tokens": 2147584,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 45997,
+    "reasoning_output_tokens": 13358
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1090.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a05207822d5e368777686887f6e4508ea30450c31042eab1eaaa4990628e2cb3",
+    "code_sha256": "0b5332679483d9a98ffafb3167705d091301f4226d9876556070cd1be6e0865f",
+    "params_sha256": "4b100895ed04ceef96364ea2645117c98c2235eb137663542b0d6d5b957f4a7e",
+    "verify_record_sha256": "7c4b1e85145efa3235f510fc48034c557a7b62255ff77b019e45f1287c6ed9b1",
+    "result_sha256": "6457410ca6caf70e80563a8b87441cb4f4c17a3a1eb1717dd8775a1493bb2180"
+   }
   }
  ],
  "lint": {
@@ -163,7 +232,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-112955.md",
+  "sample": "抽查-v1-20261119-112923.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空頭觸軌、壓縮、方向及空倉資格成立，初始止損、首次觸發出場與手數均吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空頭入場條件完整成立，持倉保留初始止損及首次觸發出場、手數均吻合。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "半位取整、空頭訊號及ATR遞推符合規則，初始止損出場與手數均吻合。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "前筆平倉後於新判定做多合法，入場條件、初始止損出場與手數均吻合。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "多頭入場成立，三次移動止損的原值及生效時間、首次觸發出場與手數均吻合。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "週五空頭訊號於週日首根M1成交符合引擎，初始止損出場與手數均吻合。"
+   },
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "多頭入場、一次移動止損及手數吻合，最後M1收盤強平與截止契約符合引擎。"
+   }
+  ],
+  "overall": "已讀完整平台核算輸出並逐筆核對全部適用規則與checks，7筆均符合。觀察另列暖機長度、觸軌後回撤入場、初始止損保留及跨週末訊號延續的規則效果。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "9aa2f09d5da1c3b98341213826c61cefbd36059e2dbc9781fecdb5e79538778b",
+   "returncode": 0,
+   "duration_s": 0.371,
+   "stdout_sha256": "46ccf56493b36bdcc37b6565ba6c4db64bec188662f0f4a6d43e8de62ff28096",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -177,10 +295,10 @@
   "plan": "p20261119-111318-346514",
   "title": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损与反向外轨（20期低/高点）移动止损策略"
  },
- "updated": "2026-11-19T11:29:17+00:00",
+ "updated": "2026-11-19T11:48:05+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
