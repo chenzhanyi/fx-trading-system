@@ -8,7 +8,8 @@ import pytest
 
 from fx.data.cot import CotStore
 from fx.data.cot_live import CotLiveStore, append_official_release
-from scripts.cot_poll_live import _dated_pages, _report_body_date
+from scripts.cot_poll_live import (_archive_work_schedule, _dated_pages,
+    _family_from_release, _report_body_date)
 
 
 def test_live_poll_uses_official_index_dates_and_moving_page_body_date():
@@ -19,6 +20,86 @@ def test_live_poll_uses_official_index_dates_and_moving_page_body_date():
     assert [day for day, _url in pages] == ["2026-10-27", "2026-11-03"]
     current_page = b"Commitments of Traders - Futures Only, November 10, 2026\n"
     assert _report_body_date(current_page, "legacy") == "2026-11-10"
+
+
+def test_recovery_schedule_tracks_each_cme_comex_page_independently():
+    cme = ("legacy", "futures_only", "deacmelf")
+    comex = ("legacy", "futures_only", "deacmxlf")
+    schedule = _archive_work_schedule(
+        ["2026-10-27", "2026-11-03"], (cme, comex),
+        {cme: ["2026-10-27", "2026-11-03", "2026-11-10"],
+         comex: ["2026-10-27"]}, 8)
+    # CME's moving page advanced, but the separately failed COMEX 11/03
+    # receipt is still selected for retry on the next invocation.
+    assert comex in schedule["2026-11-03"]
+
+
+def test_same_head_retries_missing_exchange_page_without_backdating_receipt(tmp_path):
+    history_root = tmp_path / "history"
+    history_root.mkdir()
+    annual, release_proof = b"annual", b"official-history"
+    (history_root / "annual.bin").write_bytes(annual)
+    (history_root / "release.json").write_bytes(release_proof)
+    annual_sha = hashlib.sha256(annual).hexdigest()
+    proof_sha = hashlib.sha256(release_proof).hexdigest()
+    row = {"market_code": "099741", "report_type": "legacy", "series": "futures_only",
+        "report_date": "2023-11-03", "available_after_utc": None,
+        "available_at_utc": "2023-11-08T20:30:00Z", "release_precision": "verified_instant",
+        "categories": {"noncommercial": {"long": 100, "short": 80, "spread": 5}},
+        "open_interest": 1000, "source_file": "annual.bin", "source_sha256": annual_sha,
+        "release_evidence_file": "release.json", "release_evidence_sha256": proof_sha,
+        "raw_row_sha256": "a" * 64, "version_sha256": "b" * 64}
+    manifest = {"schema": "fx-cot-snapshot-v1", "requirements": {},
+        "report_dates": {"legacy:futures_only": ["2023-11-03"]},
+        "source_files": {"annual.bin": {"sha256": annual_sha},
+                         "release.json": {"sha256": proof_sha}}, "observations": [row]}
+    (history_root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    historical = CotStore(history_root)
+    live_root = tmp_path / "live"
+    calendar = ["2023-11-03", "2026-10-27", "2026-11-03", "2026-11-10"]
+
+    def append(day, family, long_value, received):
+        month = date.fromisoformat(day).strftime("%B %d, %Y")
+        report = ("EURO FX - CHICAGO MERCANTILE EXCHANGE Code-099741\n"
+            f"Commitments of Traders - Futures Only, {month}\n"
+            f"All : 1000 {long_value} 80 5 300 250 0 550 100 90\nUpdated November 13, 2026\n").encode()
+        receipt = {"final_url": f"https://www.cftc.gov/dea/futures/{family}.htm",
+            "report_date_in_request": day, "retrieved_at_utc": received,
+            "sha256": hashlib.sha256(report).hexdigest(), "bytes": len(report),
+            "official_family": family, "official_report_dates": calendar}
+        return append_official_release(live_root, historical, report,
+            json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode(),
+            "legacy", "futures_only")
+
+    # First pass: moving CME page advanced, while the 11/03 COMEX page is a
+    # temporary 404 and the last successful COMEX page is 10/27.
+    append("2026-11-10", "deacmelf", 150, "2026-11-19T12:00:00Z")
+    append("2026-10-27", "deacmxlf", 125, "2026-11-19T12:01:00Z")
+    latest = {}
+    for ref in CotLiveStore(historical, live_root, _build_index=False)._head["releases"]:
+        family = _family_from_release(ref, live_root)
+        key = (ref["report_type"], ref["series"], family)
+        latest.setdefault(key, []).append(ref["report_date"])
+    cme = ("legacy", "futures_only", "deacmelf")
+    comex = ("legacy", "futures_only", "deacmxlf")
+    schedule = _archive_work_schedule(calendar[1:], (cme, comex), latest, 8)
+    assert comex in schedule["2026-11-03"]
+
+    before = CotLiveStore(historical, live_root).as_of(
+        "099741", "legacy", "noncommercial", "2026-11-19T12:02:00Z")
+    assert before.report_date == "2026-11-10"
+    assert before.previous_report_date == "2026-11-03"
+    assert before.change_available is False
+    # The second run recovers 11/03 in the same feed. Its actual receipt time,
+    # not its historical report date, activates the previously missing delta.
+    recovered = append("2026-11-03", "deacmxlf", 135, "2026-11-20T12:00:00Z")
+    after = CotLiveStore(historical, live_root, index_sha256=recovered["head_sha256"]).as_of(
+        "099741", "legacy", "noncommercial", "2026-11-20T12:00:01Z")
+    assert after.report_date == "2026-11-10"
+    assert after.previous_report_date == "2026-11-03"
+    assert after.change_available is True
+    assert after.previous_version_sha256
+    assert after.source_sha256s
 
 
 def test_live_cot_feed_is_forward_only_append_only_and_pinned(tmp_path):
