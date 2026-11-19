@@ -1306,5 +1306,83 @@
         }
       ]
     }
+  },
+  "first_live_source_release": {
+    "current_eligibility_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+    "keys": [
+      "1q2OhsZVCBU:I01",
+      "cV7jNJ9pOAw:I01",
+      "i0obul0-TtM:I01"
+    ],
+    "first_supplemental_manifest": "cot-main-batch-001-7af9f629076f.json",
+    "actual_home_source_backend": {
+      "backend_updated": true,
+      "current_registry_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+      "four_report_provider_query": "passed",
+      "registry_path_api_check": "passed",
+      "report_dates": [
+        "2021-10-05",
+        "2021-10-12",
+        "2021-10-19",
+        "2021-10-26"
+      ],
+      "reviewed_artifacts_loaded": 2,
+      "row_sha256s": [
+        "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+        "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+        "d6c3294e8c1f34b433c5d6a958ad5df0e7daddf1",
+        "dca58ab76949cd0304c549170e64ad5c23ddde403833f5c011799271d6e819c9"
+      ],
+      "source_commit": "20d1966",
+      "worker_deps_sha256": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+    },
+    "cross_machine_checks": [
+      {
+        "evidence_sha256": "38675360e2f3a4960051dbedc0a677984f3e27122e088b3ec6ed92f6f1a0684d",
+        "key": "1q2OhsZVCBU:I01",
+        "query_count": 1,
+        "row_sha256s": [
+          "99abaa17e5bdf76347ee61ef0c6275bdefffd2f86fc187367ee8e38bb8a6078d"
+        ]
+      },
+      {
+        "evidence_sha256": "9f839c0edee527322a574555a19b3360218b456ffd34d7424054f2c952d4ed84",
+        "key": "cV7jNJ9pOAw:I01",
+        "query_count": 1,
+        "row_sha256s": [
+          "31d50a201dcfc3230bf4d0e16529544c14b531d2848115d1748b60b3a0471852"
+        ]
+      },
+      {
+        "evidence_sha256": "d6466bde2231ff60fad32becb42294f88b6327f2927542783ca39b619f32ef6b",
+        "key": "i0obul0-TtM:I01",
+        "query_count": 4,
+        "row_sha256s": [
+          "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+          "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+          "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+          "dca58ab76949cd0304c549170e64ad5c23ddde403833f5c011799271d6e819c9"
+        ]
+      }
+    ],
+    "missing_required_field_rejected": true,
+    "official_frozen_a9_paired_audit": {
+      "all_match": true,
+      "capture_sha256": {
+        "after": "9bad7456d7252e08eb80fdf4ce55ceb10eb5afb724aba1d212fb01290c996b07",
+        "before": "4ac7398db30d8bee381b2bb698ae69c55dc7be856d0b10ab87f13d69e00a5200",
+        "home": "0f72694a460b2590a20aae5bc34ce9cf4c05302d7cdbad8ecd74aa1fce5b5267"
+      },
+      "differences": {},
+      "matches_before": {
+        "after": true,
+        "home": true
+      },
+      "schema": "fx-screen-paired-comparison-v1"
+    },
+    "a9_code_system_sha256": "67bf36b9232818c70a0a397c81e977b1abb72e8d58cfcc8d37213a3e554817ab",
+    "a9_frozen_trade_sha256": "bed00326f91f0489a43e485d7c44ec2a4ddf729303f3f71d4be103f2f600e165",
+    "a9_trade_count": 25,
+    "a9_fields_per_trade": 34
   }
 }
