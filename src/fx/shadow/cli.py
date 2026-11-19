@@ -72,6 +72,28 @@ def _add(args, root, settings):
     print(f"{args.name} 已啟用（{saved['strategy']} v{saved['version']}，起點 {saved['start']}）")
 
 
+def _journal_intersects_gap(cfg, gate, now) -> bool:
+    """Whether this journal's full startup/warmup interval touches the fixed gap.
+
+    Do not infer safety from the current cursor: recovery reconstructs a pipeline
+    from its saved market snapshot, and a fresh pipeline reads its full warmup.
+    If the interval cannot be established, fail closed for a protected symbol.
+    """
+    from .feed import GapSpreadReleaseGate, _utc
+    if cfg.get("symbol") not in GapSpreadReleaseGate.protected_symbols:
+        return False
+    try:
+        from ..bridge.hourly_spread import load_profile_config
+        policy, _ = load_profile_config(getattr(gate, "config_path", None))
+        gap_start = _utc(policy["gap_start_utc"])
+        gap_end = _utc(policy["gap_end_exclusive_utc"])
+        start = _utc(cfg["start"]) - pd.Timedelta(days=int(cfg["warmup_days"]))
+        end = _utc(now).floor("min")
+        return start < gap_end and end > gap_start
+    except Exception:
+        return True
+
+
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
          gap_release_gate=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
@@ -80,6 +102,9 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
     workers = {}
     last_gate_message = None
     release_coordinator = None
+    profile_pending = False
+    replay_pending = False
+    replay_targets = set()
     with (root / ".runner.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -91,12 +116,16 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
         try:
             while True:
                 failed = False
-                blocked_symbols = set()
+                profile_pending = False
+                replay_pending = False
+                replay_targets = set()
                 if gap_release_gate is not None:
                     try:
                         gate_report = gap_release_gate.evaluate()
                         if not gate_report.get("ready"):
-                            blocked_symbols = set(gap_release_gate.protected_symbols)
+                            profile_pending = True
+                            from .continuation import GapReplayRelease
+                            replay_targets = set(GapReplayRelease.target_pipeline_ids)
                             missing_signature = tuple((symbol, tuple(sorted(report.get("missing_buckets", []))))
                                                       for symbol, report in sorted(gate_report.get("symbols", {}).items()))
                             signature = ("buckets_missing", gate_report.get("error"), missing_signature)
@@ -117,12 +146,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                 raise ValueError("ready profile has no sha256")
                             if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
                                 release_coordinator = GapReplayRelease(profile_sha)
+                            replay_targets = set(release_coordinator.target_pipeline_ids)
                             replay_state = release_coordinator.advance(
                                 root, live, workers, closures=closures, delay_s=delay_s,
                                 broker_empty=broker_empty,
                                 attempt_at=pd.Timestamp.now(tz="UTC").floor("min"))
                             if replay_state.get("state") != "complete":
-                                blocked_symbols = set(gap_release_gate.protected_symbols)
+                                replay_pending = True
                                 state_name = replay_state.get("state", "unknown")
                                 if state_name in {"missing_ledgers", "precompare_failed", "backup_failed",
                                                   "postcompare_failed", "halted"}:
@@ -141,7 +171,7 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                     print("四本接續帳已通過重放後 compare，影子管道恢復日常更新。", flush=True)
                                 last_gate_message = None
                     except Exception as exc:
-                        blocked_symbols = set(gap_release_gate.protected_symbols)
+                        profile_pending = True
                         message = f"{type(exc).__name__}: {exc}"
                         signature = ("gate_error", message)
                         if signature != last_gate_message:
@@ -153,7 +183,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                     name = journal.directory.name
                     pipeline_config, _ = journal.info()
                     route = (routes or {}).get(pipeline_config.get("symbol"))
-                    if pipeline_config.get("symbol") in blocked_symbols or (route and route.get("mode") == "paused"):
+                    needs_unready_gap = (profile_pending and _journal_intersects_gap(
+                        pipeline_config, gap_release_gate, pd.Timestamp.now(tz="UTC")))
+                    if (needs_unready_gap or (profile_pending and name in replay_targets)
+                            or (replay_pending and name in replay_targets)
+                            or (route and route.get("mode") == "paused")):
                         continue
                     host = (hosts or {}).get(assignments.get(name))
                     if route and route.get("enabled") and route.get("only_local"):
