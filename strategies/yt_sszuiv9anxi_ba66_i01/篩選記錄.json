@@ -2126,7 +2126,7 @@
   },
   "correlation": {
    "status": "statistical_fail",
-   "cohort_id": "b23af25d03fd368f94bfee8d83846a906eeb763198901f5dcd764602dd0af2a6",
+   "cohort_id": "7e4679e77f326d7a379d9c489d78379105391e5c40028fe97cfcb6e87f421055",
    "candidate": false,
    "reason": "統計門未通過",
    "selected_by": null,
@@ -2136,7 +2136,7 @@
  "candidate_passed": false,
  "correlation": {
   "status": "statistical_fail",
-  "cohort_id": "b23af25d03fd368f94bfee8d83846a906eeb763198901f5dcd764602dd0af2a6",
+  "cohort_id": "7e4679e77f326d7a379d9c489d78379105391e5c40028fe97cfcb6e87f421055",
   "candidate": false,
   "reason": "統計門未通過",
   "selected_by": null,
@@ -2148,7 +2148,7 @@
  "family_n": 5,
  "statistical_passed": false,
  "cohort": {
-  "cohort_id": "b23af25d03fd368f94bfee8d83846a906eeb763198901f5dcd764602dd0af2a6",
+  "cohort_id": "7e4679e77f326d7a379d9c489d78379105391e5c40028fe97cfcb6e87f421055",
   "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
   "symbol": "EURUSD",
   "classification": "B",
