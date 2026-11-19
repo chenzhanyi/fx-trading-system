@@ -1,0 +1,207 @@
+# Final regime version: volatility × session only; trend permanently retired.
+schema_version: 1
+ruleset_id: regime_labels_vfinal_h4_vol20_session
+enabled: true
+activation_requires_reviewed_commit: true
+scope:
+  symbols:
+  - EURUSD
+  - XAUUSD
+  timeframes:
+  - M1
+  - M15
+  label_interval:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+  warmup:
+    target_bars_before_start: 0
+    outputs_before_start: false
+    policy: in_sample_2015_only
+  holdout:
+    start: '2024-01-01T00:00:00Z'
+    read: false
+    label: false
+    report: false
+  input_years:
+  - 2015
+  - 2016
+  - 2017
+  - 2018
+  - 2019
+  - 2020
+price_series:
+  source: existing_m1_store
+  mid_close: (bid_close + ask_close) / 2
+  timeframe_resampling: existing_fx_data_resample
+  only_completed_bars: true
+  timestamp_key: close_time_utc
+features:
+  lookback_bars: 20
+  volatility:
+    name: rolling_population_std_log_return
+    formula: std(log_return[t-19:t+1], ddof=0)
+    annualize: false
+  context_timeframe: H4
+  context_alignment: existing_resample_new_york_17_trading_day
+  projection:
+    direction: backward
+    allow_exact_matches: true
+    max_age_exclusive: PT4H
+    include_latest_null_context: true
+    require_matching_source_segment: true
+  candidate_id: FINAL_VOLATILITY_SESSION_NO_TREND
+thresholds:
+  method: rolling_quantile_of_prior_valid_feature_values
+  quantile: 0.7
+  history_bars: 250
+  minimum_prior_values: 200
+  quantile_interpolation: linear
+  exclude_current_bar: true
+  volatility_high_comparison: strict_greater
+  ties: classify_as_weak_or_low
+  history_unit: valid_completed_H4_bars
+quadrants:
+  dimensions:
+  - volatility_level
+  - session
+  labels:
+  - volatility_high
+  - volatility_low
+  insufficient_history: null
+  storage_note: quadrant is a compatibility field containing volatility only; session
+    remains a separate dimension
+sessions:
+  clock: IANA_local_wall_time
+  timestamp: bar_close_time_utc
+  intervals_half_open:
+    asia:
+      timezone: Asia/Tokyo
+      start: 09:00
+      end: '18:00'
+    europe:
+      timezone: Europe/London
+      start: 08:00
+      end: '17:00'
+    united_states:
+      timezone: America/New_York
+      start: 08:00
+      end: '17:00'
+  record_tzdb_fingerprint: true
+data_quality:
+  fill_missing_bars: false
+  duplicate_m1_timestamp: refuse_run
+  invalid_or_nonpositive_mid_close: null_label_and_reset
+  m1_gap_over: PT1M
+  gap_action: mark_gap_and_keep_history
+  return_after_gap: from_previous_valid_close
+  incomplete_resampled_bar: null_label_skip_feature_history
+  source_id:
+    use_row_source_when_present: true
+    otherwise_use: stable_market_dataset_id_from_import_manifest
+    annual_file_boundary_is_not_source_change: true
+  mixed_source_bar: null_label_and_reset
+  source_change: reset_feature_and_threshold_history
+  warmup_or_reset_reason_recorded: true
+  gap_reason_recorded: true
+  context_completeness: scheduled_open_minute_missing_fraction_at_most_0.05
+output:
+  directory: reports/regime/v-final
+  partition_by:
+  - symbol
+  - timeframe
+  - utc_year
+  years:
+  - 2015
+  - 2016
+  - 2017
+  - 2018
+  - 2019
+  - 2020
+  atomic_write: true
+  deterministic: true
+  record_rules_hash: true
+  record_input_m1_sha256: true
+  record_code_sha256: true
+  record_source_and_quality_reason: true
+report:
+  enabled: true
+  join: entry_time_to_exact_latest_completed_bar_with_close_time_lte_entry_time
+  null_quadrant: keep_in_unlabeled_bucket_even_if_an_older_bar_was_labeled
+  initial_window:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+  after_screen_v2_activation:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+    require_active_ruleset: two_round_v2
+    require_classification: A
+    require_first_round_passed: true
+    require_matching_version_and_freeze_hashes: true
+  report_period_policy:
+    default_for_legacy_and_v2_B: initial_window
+    nine_year_only_for_matching_active_v2_A_record: disabled_for_regime_final_six_year_scope
+    allowed_exit: exit_time < end_exclusive; end_of_data at end_exclusive is attributed
+      to previous in-range bar
+    reject_other_exit_at_or_after_end: true
+  holdout_access: forbidden
+  metrics:
+  - trade_count
+  - win_rate
+  - weighted_expectancy_pips
+  - max_drawdown_pips
+  keep_unlabeled_trade_bucket: true
+  labels_do_not_read_strategy_results: true
+  minimum_group_trades: 30
+  small_sample:
+    label: 樣本不足
+    style: gray
+    display_win_rate: false
+    rank_by_win_rate: false
+  win_rate_sorting: false
+quality_acceptance:
+  read_strategy_results: false
+  kind: descriptive_artifact_integrity_only
+  trend_evaluation: permanently_retired
+  no_predictive_quality_pass_claim: true
+  start: '2015-01-01T00:00:00Z'
+  end_exclusive: '2021-01-01T00:00:00Z'
+preregistration:
+  document: docs/regime_final_retirement.md
+  require_git_committed_config_and_document_before_real_data: true
+  require_pushed_to_origin_main: true
+  parent_v3_preregistration_commit: 3c85ee39eae4f849b2e76c5bef8f8ae1c307fe9a
+calendar:
+  timezone: America/New_York
+  sessions:
+    EURUSD:
+      week_open: Sun 17:00
+      week_close: Fri 17:00
+      daily_break: null
+    XAUUSD:
+      week_open: Sun 18:00
+      week_close: Fri 17:00
+      daily_break:
+      - '17:00'
+      - '18:00'
+  special_closures: []
+  special_closure_matching: exact_source_and_symbol
+  closure_interval: UTC_half_open_minute_aligned
+  source: frozen snapshot config/symbols.yaml.session + config/settings.yaml.shadow.closures
+  infer_holidays_from_observed_gaps: false
+  missing_open_fraction_max: 0.05
+  boundary_comparison: missing_count*20 <= expected_open_count
+  zero_scheduled_minutes: null_scheduled_closed_not_effective_observation
+  presence: unique_observed_timestamp_in_scheduled_open_minutes
+  invalid_prices: independent_v2_reset_and_null_even_if_missing_fraction_passes
+  off_schedule_rows: do_not_count_towards_completeness; preserve_v2_price_aggregation_and_source_reset
+  insert_fully_missing_h4: yes_inside_observed_completed_span; null_and_keep_history
+decision_policy:
+  trend_retired: true
+  no_v4: true
+  reason: both_symbols_failed_v3_preregistered_future_trend_separation
+  v3_quality_sha256:
+    EURUSD: 12d21449e814135bb1f407ba5740ab2dbbd0e2b17c9bb4584a80dc51cae78543
+    XAUUSD: 6201936942bd7708d89ceb4702d836d84f492f3a998944296cfdab68bd5e8652
+  default_page_version: v-final
+  volatility: unchanged_v2_H4_VOL20_prior250_min200_q0.70
+  calendar: unchanged_v3_frozen_snapshot_and_5_percent_rule

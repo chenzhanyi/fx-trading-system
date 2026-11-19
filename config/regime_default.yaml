@@ -1,0 +1,8 @@
+default_version: v-final
+trend_retired: true
+no_v4: true
+decision_document: docs/regime_final_retirement.md
+v3_quality_sha256:
+  EURUSD: 12d21449e814135bb1f407ba5740ab2dbbd0e2b17c9bb4584a80dc51cae78543
+  XAUUSD: 6201936942bd7708d89ceb4702d836d84f492f3a998944296cfdab68bd5e8652
+missing_artifacts: show_v_final_unavailable_never_fallback_to_trend
