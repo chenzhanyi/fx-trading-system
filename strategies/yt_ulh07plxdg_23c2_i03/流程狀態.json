@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ulh07plxdg_23c2_i03.md",
  "created": "2026-11-19T11:13:18+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -181,6 +181,17 @@
     "verify_record_sha256": "7c4b1e85145efa3235f510fc48034c557a7b62255ff77b019e45f1287c6ed9b1",
     "result_sha256": "6457410ca6caf70e80563a8b87441cb4f4c17a3a1eb1717dd8775a1493bb2180"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T11:48:06+00:00",
+   "finished": "2026-11-19T11:48:06+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261119-114806"
   }
  ],
  "lint": {
@@ -295,10 +306,10 @@
   "plan": "p20261119-111318-346514",
   "title": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损与反向外轨（20期低/高点）移动止损策略"
  },
- "updated": "2026-11-19T11:48:05+00:00",
+ "updated": "2026-11-19T11:48:06+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
