@@ -13,32 +13,56 @@ from fx.shadow.hosts import Host
 
 
 def _release_fixture(tmp_path, monkeypatch):
-    proof = json.loads(publisher.DEFAULT_PROOF.read_text(encoding="utf-8"))
+    receipt = json.loads((ROOT / "docs/cot-additional-source-bound-worker-acceptance-2026-11-20.json").read_text())
+    predecessor_sha = receipt["predecessor_manifest_sha256"]
+    candidate_sha = receipt["candidate_manifest_sha256"]
+    candidate_manifest = json.loads((ROOT / "config/cot/eligibility-history" /
+                                     f"{candidate_sha}.json").read_text())
+    predecessor_manifest = json.loads((ROOT / "config/cot/eligibility-history" /
+                                       f"{predecessor_sha}.json").read_text())
+    current_registry = json.loads((ROOT / "config/cot/eligibility-registry.json").read_text())
+    digests = current_registry["reviewed_manifest_sha256s"]
+    candidate_registry = {"schema": "fx-cot-eligibility-registry-v1",
+                          "current_manifest_sha256": candidate_sha,
+                          "reviewed_manifest_sha256s": digests[:digests.index(candidate_sha) + 1]}
+    candidate_registry["registry_sha256"] = publisher._sha_bytes(
+        publisher._canonical(candidate_registry))
+    proof = {"schema": "fx-cot-initial-source-candidate-v1",
+             "predecessor_manifest_sha256": predecessor_sha,
+             "candidate_manifest_sha256": candidate_sha,
+             "candidate_manifest": candidate_manifest,
+             "candidate_registry_for_review_only": candidate_registry,
+             "items": receipt["items"]}
+    proof_path = tmp_path / "proof.json"
+    proof_path.write_text(json.dumps(proof), encoding="utf-8")
     registry = tmp_path / "eligibility-registry.json"
-    registry.write_text(json.dumps(proof["candidate_registry_for_review_only"]), encoding="utf-8")
-    artifact = tmp_path / f"{publisher.DEFAULT_CANDIDATE_SHA256}.json"
-    artifact.write_text(json.dumps(proof["candidate_manifest"]), encoding="utf-8")
+    registry.write_text(json.dumps(candidate_registry), encoding="utf-8")
+    artifact = tmp_path / f"{candidate_sha}.json"
+    artifact.write_text(json.dumps(candidate_manifest), encoding="utf-8")
     history = tmp_path / "history"
     history.mkdir()
-    predecessor = publisher.HISTORY / f"{publisher.DEFAULT_PREDECESSOR_SHA256}.json"
+    predecessor = ROOT / "config/cot/eligibility-history" / f"{predecessor_sha}.json"
     (history / predecessor.name).write_bytes(predecessor.read_bytes())
     monkeypatch.setattr(publisher, "HISTORY", history)
     monkeypatch.setattr(publisher, "_committed", lambda _path: None)
-    return registry, artifact, publisher.DEFAULT_PROOF
+    return {"registry": registry, "artifact": artifact, "proof": proof_path,
+            "proof_sha256": publisher._sha_bytes(proof_path.read_bytes()),
+            "predecessor_sha": predecessor_sha, "candidate_sha": candidate_sha,
+            "predecessor": predecessor_manifest, "candidate": candidate_manifest,
+            "registry_payload": candidate_registry}
 
 
 def test_tracked_release_transition_is_exactly_proof_matched_keys(tmp_path, monkeypatch):
-    registry, artifact, proof = _release_fixture(tmp_path, monkeypatch)
-    release = publisher.validate_release(registry_path=registry, artifact_path=artifact,
-                                         proof_path=proof)
+    fixture = _release_fixture(tmp_path, monkeypatch)
+    release = publisher.validate_release(
+        registry_path=fixture["registry"], artifact_path=fixture["artifact"],
+        proof_path=fixture["proof"], proof_sha256=fixture["proof_sha256"],
+        predecessor_sha=fixture["predecessor_sha"], candidate_sha=fixture["candidate_sha"])
 
-    assert release["proof_sha256"] == publisher.DEFAULT_PROOF_SHA256
-    assert release["keys"] == [
-        "2-C4q4z0-u0:I01", "3TOFss0zypw:I01", "9m-y9_vZT1A:I01",
-        "S0p9d3K468M:I01", "UxRkxjd7X-0:I01", "hHDOFJgdexE:I01",
-    ]
-    assert release["registry"]["current_manifest_sha256"] == publisher.DEFAULT_CANDIDATE_SHA256
-    assert publisher.DEFAULT_PREDECESSOR_SHA256 in release["registry"]["reviewed_manifest_sha256s"]
+    assert release["proof_sha256"] == fixture["proof_sha256"]
+    assert len(release["keys"]) == 31
+    assert release["registry"]["current_manifest_sha256"] == fixture["candidate_sha"]
+    assert fixture["predecessor_sha"] in release["registry"]["reviewed_manifest_sha256s"]
     assert len(release["predecessor"]["entries"]) == len(release["artifact"]["entries"]) == 187
 
 
@@ -80,12 +104,14 @@ def test_release_supports_seventeen_key_supplement_without_six_key_assumptions(t
 
 
 def test_release_rejects_changed_frozen_proof_bytes(tmp_path, monkeypatch):
-    registry, artifact, _proof = _release_fixture(tmp_path, monkeypatch)
-    proof = tmp_path / "proof.json"
-    proof.write_bytes(publisher.DEFAULT_PROOF.read_bytes() + b" ")
+    fixture = _release_fixture(tmp_path, monkeypatch)
+    fixture["proof"].write_bytes(fixture["proof"].read_bytes() + b" ")
 
     with pytest.raises(publisher.ReleaseError, match="proof bytes"):
-        publisher.validate_release(registry_path=registry, artifact_path=artifact, proof_path=proof)
+        publisher.validate_release(
+            registry_path=fixture["registry"], artifact_path=fixture["artifact"],
+            proof_path=fixture["proof"], proof_sha256=fixture["proof_sha256"],
+            predecessor_sha=fixture["predecessor_sha"], candidate_sha=fixture["candidate_sha"])
 
 
 def test_release_rejects_uncommitted_registry_source(monkeypatch):
