@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from fx.data import config
-from fx.screen.core import make_ctx, screen
+from fx.screen.core import legacy_submission_snapshot, make_ctx, screen
 from fx.web import api
 from fx.web.api import ApiError, App
 from fx.web.server import make_server
@@ -29,7 +29,8 @@ def site(tmp_path_factory):
     def go(data, codes, summary):
         ctx = make_ctx(cfg=CFG, segments=SEGS, data_dir=data, cache_dir=tmp / "cache", workers=1, progress=lambda *_: None)
         screen([root / c for c in codes], ctx=ctx, validation_log=tmp / "v.log",
-               summary_path=(root / "_篩選總表.json") if summary else None)
+               summary_path=(root / "_篩選總表.json") if summary else None,
+               rules_submission=legacy_submission_snapshot(cfg=CFG, segments=SEGS))
     go(tmp / "edge", ["good_a", "good_b", "zz_changed"], True)
     go(tmp / "flat", ["loser"], False)
     edit_file(root / "zz_changed" / "strategy.py", 'title = "測試優勢策略"', 'title = "改過"')

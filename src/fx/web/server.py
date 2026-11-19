@@ -357,7 +357,8 @@ class Handler(BaseHTTPRequestHandler):
         """後台控制台：全部只讀，只有「重新計算數據質量統計」是 POST（要令牌、只讀數據、結果寫不入庫的緩存）。"""
         if path == "/api/regime/status" and method == "GET":
             from .regime_api import status as regime_status
-            return regime_status(strategies_dir=self.server.app.strategies_dir)
+            return regime_status(strategies_dir=self.server.app.strategies_dir,
+                                 version=(q or {}).get("version", "v1"))
         con = self.server.console
         if con is None:
             raise ApiError(404, "沒有這個接口")

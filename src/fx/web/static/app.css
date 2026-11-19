@@ -682,6 +682,8 @@ label.pick { display: inline-flex; align-items: center; justify-content: center;
 .optimize-history-card:hover { border-color: var(--accent-line); background: var(--accent-bg); }
 .optimize-history-card > .small { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .optimize-panel .optimize-params { margin: 10px 0; }
+.regime-small-sample { color: var(--muted); background: var(--panel-2); }
+.regime-small-sample td { color: var(--muted); }
 @media (max-width: 760px) {
   .optimize-settings-grid { grid-template-columns: 1fr; }
   .optimize-settings-wide, .optimize-worker { grid-column: auto; }
