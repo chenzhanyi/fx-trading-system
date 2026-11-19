@@ -1,0 +1,178 @@
+{
+  "schema": "cot-gold-source-binding-candidate/v1",
+  "created_at_utc": "2026-11-19T20:25:58.782938+00:00",
+  "key": "1q2OhsZVCBU:I01",
+  "source_fingerprint": "e8f0f6dd05435f16adbbede94975f965ab639b6833705378f5dfda13ca97a3cc",
+  "source_requirement_sha256": "81a01d070a3fa4f1897b74e527cd886f0d586a948cf1cf8950c57a267ccbdd90",
+  "pinned_eligibility_manifest_sha256": "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
+  "candidate_status": "evidence_bundle_ready_but_not_authorized",
+  "formal_eligibility_status": "blocked_unverified",
+  "candidate_runtime_contract": [
+    {
+      "id": "gold_noncommercial",
+      "contract_code": "088691",
+      "report_type": "legacy",
+      "category": "noncommercial",
+      "series": "futures_only",
+      "fields": [
+        "long",
+        "short",
+        "net",
+        "change_long",
+        "change_short"
+      ],
+      "minimum_history_reports": 1
+    }
+  ],
+  "candidate_policy": "At each strategy decision, use only a verified official report for which available_at_utc, or a conservative verified available_after_utc bound, is strictly earlier than the decision timestamp. A publication/update date may support a conservative after-of-day bound when the source is not an intraday filter; do not use the report before that bound. Require exact release instant only if the source rule makes same-day/intraday timing material.",
+  "strategy_cot_filter_candidate": "Use the latest available weekly Legacy futures-only Non-Commercial gold report as a directional positioning filter: current net positioning increases, longs are added and shorts are closed. The COT report is COMEX Gold futures (088691) used as a proxy alongside XAUUSD spot/CFD price bars.",
+  "source_binding": {
+    "market": "COMEX Gold futures, used as COT proxy for XAUUSD price instrument",
+    "contract_market_code": "088691",
+    "report_type": "legacy",
+    "series": "futures_only",
+    "category": "noncommercial",
+    "official_cftc_category_label": "Non-Commercial",
+    "field_names": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short"
+    ],
+    "official_exact_match": {
+      "series": "Legacy futures-only (CFTC weekly CME/COMEX file)",
+      "category": "Non-Commercial",
+      "market": "GOLD - COMMODITY EXCHANGE INC.",
+      "cftc_contract_market_code": "088691",
+      "report_date": "2023-03-14",
+      "previous_report_date": "2023-03-07",
+      "long_now": 230823,
+      "short_now": 90492,
+      "net_now": 140331,
+      "change_long": 15249,
+      "change_short": -26608,
+      "long_previous": 215574,
+      "short_previous": 117100,
+      "net_previous": 98474,
+      "rounding": "Single consistent toward-zero convention reproduces the abbreviated k figures: current 230k/90k and net 140k; previous net 98k; changes +15k and -26.6k (100-hand precision for the latter).",
+      "uniqueness_checks": [
+        "weekly legacy futures-only file exact row matches all six labelled quantities and change row",
+        "same-date disaggregated futures report gives Managed Money 118560/58839, not source tuple",
+        "same-date disaggregated combined report gives Managed Money 140846/55484, not source tuple",
+        "same-date legacy combined archive is a distinct series and its gold long/short row differs; not interchangeable",
+        "neighbor report dates checked: 2023-03-07 row provides the source change comparison; 2023-03-21 row is distinct",
+        "annual archives identify deacot2023.zip as legacy_futures_only and deahistfo2023.zip as legacy_combined; combined values 247133/92579 (2023-03-14), 219469/121338 (2023-03-07), so the exact six-number claim belongs to futures-only",
+        "same-date disaggregated futures-only Managed Money is 118560/58839; disaggregated combined Managed Money is 140846/55484; neither matches the labelled legacy Non-Commercial tuple"
+      ]
+    },
+    "official_sources": [
+      {
+        "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf031423.htm",
+        "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+        "receipt": {
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+          "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+          "report_date_in_request": "2023-03-14",
+          "file": "deacmxlf031423.htm",
+          "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+          "bytes": 31704,
+          "retrieved_at_utc": "2026-11-19T18:47:10.510416+00:00"
+        },
+        "updated_local_date": "2023-03-21",
+        "available_by_publication_date": true
+      },
+      {
+        "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf030723.htm",
+        "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+        "receipt": {
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+          "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+          "report_date_in_request": "2023-03-07",
+          "file": "deacmxlf030723.htm",
+          "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+          "bytes": 31704,
+          "retrieved_at_utc": "2026-11-19T18:46:56.793714+00:00"
+        },
+        "updated_local_date": "2023-03-16",
+        "available_by_publication_date": true
+      },
+      {
+        "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf032123.htm",
+        "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+        "receipt": {
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+          "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+          "report_date_in_request": "2023-03-21",
+          "file": "deacmxlf032123.htm",
+          "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+          "bytes": 35414,
+          "retrieved_at_utc": "2026-11-19T18:47:28.356949+00:00"
+        },
+        "updated_local_date": "2023-03-24",
+        "available_by_publication_date": true
+      },
+      {
+        "path": ".cache/cot-intake/official-originals/deacot2023.zip",
+        "sha256": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+        "updated_local_date": null,
+        "available_by_publication_date": false
+      },
+      {
+        "path": ".cache/cot-intake/official-originals/deahistfo2023.zip",
+        "sha256": "daee0cee7fbead2fe091f7da11e4ad0007d772adfb43c0d72c4c0e751886476a",
+        "updated_local_date": null,
+        "available_by_publication_date": false
+      }
+    ],
+    "source_tool_crosscheck": {
+      "path": "docs/COT作者工具欄位核對-2026-11-20.json",
+      "url": "https://transparentfxacademy.com/",
+      "tool": "Smart Money COT Data",
+      "asset_id": "85727fd9985c",
+      "scope": "Author tool nomenclature for the long/short/change/net columns shown. Per-idea applicability and contract are reviewed separately. The percentage fields were not certified.",
+      "html_sha256": "2b22ff9613067527997d6c81f339d36c0b9d5fccf06a43116d8d0d85def4ad3f",
+      "embedded_image_sha256": "f065ca81980e46ec69de5e2853c04ddb23af147cedb7706d4b2bd848c5813364",
+      "tool_evidence_sha256": "44aee2feb88c586690ca9c1502790c5120e273c56f99d0cff0c3d44abb783d22",
+      "meaning": "Cross-source support for the author same-tool long/short/change/net convention. Percentage semantics are not certified."
+    }
+  },
+  "instrument_support": {
+    "explicit_demo": "XAU/USD (Gold)",
+    "price_configuration": "XAUUSD is configured in config/symbols.yaml",
+    "price_data_access": "No price data objects/columns read for this report."
+  },
+  "publication_timing": {
+    "source_video_published": "2023-03-29",
+    "CFTC_example_report_date": "2023-03-14",
+    "selected_report_updated_local_date": "2023-03-21",
+    "previous_row_updated_local_date": "2023-03-16",
+    "candidate_policy": "Use only official report rows available strictly before decision timestamp; a publication date alone does not certify intraday release. The 2023-03-14 teaching example is not assumed to be the latest report at upload/recording time."
+  },
+  "still_blocked": {
+    "native_worker_freeze_source_attestation": "pending",
+    "source archive/extension full required coverage and revision lineage": "pending; paired 2024–26 extension has not been SHA-pinned and passed review",
+    "as_of_and_truncation_runtime_acceptance": "pending in trusted COT pipeline",
+    "formal eligibility promotion": "not performed"
+  },
+  "evidence_inputs": {
+    "docs/cot-source-semantic-checks-2026-11-20.json": {
+      "sha256": "f3e528a099e36e8a8c322f46e9fabc9a83ca95ebb814e24101433478ad4e49fd"
+    },
+    "docs/cot-187-semantic-review-2026-11-20.json": {
+      "sha256": "68224ef8ebe0d558e39d1f28ed59e0afdfdabfb3c7ba24e81f4668eb86bce173"
+    },
+    "docs/cot-author-tool-cross-source-review-2026-11-20.json": {
+      "sha256": "b244bfa5f72d75d48bf49d1fd52f1c4f31c7d30c4ad0b825b202009c1a6dbe3d"
+    },
+    "docs/cot-instrument-support-review-2026-11-20.json": {
+      "sha256": "239079cadcf513f154e2bfedfd01644e7518a96d1d42b8d6985de7521c7b78d6"
+    },
+    "docs/COT作者工具欄位核對-2026-11-20.json": {
+      "sha256": "44aee2feb88c586690ca9c1502790c5120e273c56f99d0cff0c3d44abb783d22"
+    },
+    "data/cot/eligibility.json": {
+      "sha256": "7843bfabbfb901647ed1a010bd9e11f89aabe52a1814259ae8b52f8c5e3abd10"
+    }
+  }
+}

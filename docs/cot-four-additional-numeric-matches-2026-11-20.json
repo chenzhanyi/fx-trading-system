@@ -1,0 +1,1327 @@
+{
+  "schema": "cot-four-additional-numeric-matches-review/v1",
+  "created_at_utc": "2026-11-19T20:28:25.289395+00:00",
+  "scope": "Human review of the four non-Gold exact-source matches in the 173-segment numeric audit. Evidence supports source interpretation; does not promote eligibility.",
+  "inputs": {
+    "docs/cot-numeric-source-audit-2026-11-20.json": {
+      "sha256": "1706e04787abea8998ee0ca82abb93e918b9b233203f471c923404ce91be3ea9"
+    },
+    "docs/cot-187-semantic-review-2026-11-20.json": {
+      "sha256": "68224ef8ebe0d558e39d1f28ed59e0afdfdabfb3c7ba24e81f4668eb86bce173"
+    },
+    "docs/cot-instrument-support-review-2026-11-20.json": {
+      "sha256": "239079cadcf513f154e2bfedfd01644e7518a96d1d42b8d6985de7521c7b78d6"
+    }
+  },
+  "items": [
+    {
+      "key": "-EmyT5j6rbg:I01",
+      "fingerprint": "267621004e93589c2f100970828462d9ace783e2c5fcd63cc5341383f6af26e4",
+      "idea_type": "main",
+      "demo_instrument": "NZD/CAD（E001—E005）",
+      "configured_instrument_status": "unsupported_price_symbol",
+      "author_publication_date": "2021-01-26",
+      "evidence_id": "E004",
+      "source_quote": "from a COT perspective……if we check the nzd……net positions have increased from 14.7k all the way up to 15.9k……with another 1.8k longs added with the last report and only 590 shorts……on the cad we can see that the cad is getting even stronger in fact we went from having -21.2k net positions……with 49.9k shorts and only 28.7k longs all the way up to having the completely opposite scenario so +10.3k net positions so positive with 43.6k long positions and 33.3k shorts",
+      "numeric_source_status": "matched",
+      "numeric_unique_flag": false,
+      "shared_category_series_candidates": [],
+      "exact_candidate_rows": [
+        {
+          "market_hint": "NZD",
+          "cftc_contract_market_code": "112741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2021-01-12",
+              "long": 26131,
+              "short": 11424,
+              "net": 14707,
+              "change_long": -421,
+              "change_short": -3132,
+              "change_net": 2711,
+              "matched_tuple_sha256": "f2ec6afd6bbe4283a20e1fe29d81e204a54aa7bfc9a21c5722206cbbeb89febd",
+              "archive": "deacot2021.zip"
+            },
+            {
+              "report_date": "2021-01-19",
+              "long": 27997,
+              "short": 12014,
+              "net": 15983,
+              "change_long": 1866,
+              "change_short": 590,
+              "change_net": 1276,
+              "matched_tuple_sha256": "c3d03d846a0f5a1aea2763f2aa34d59ad205774d3904bdc252b2debffce87c49",
+              "archive": "deacot2021.zip"
+            }
+          ],
+          "rounding_modes": [
+            "truncate_toward_zero"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2021-01-12",
+              "updated_local_date": "2021-01-15",
+              "evidence_sha256": "3c8c3634ef68076aa04d9d6db3f925cf57ad047128d949b4130173c655cc96d1",
+              "time_precision": "official_updated_footer_date"
+            },
+            {
+              "report_date": "2021-01-19",
+              "updated_local_date": "2021-01-22",
+              "evidence_sha256": "bfff4ff8d807d2549bcab9fed419e6f21589a96c22a6033c665d0b3e46ce49b2",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "NZD",
+          "cftc_contract_market_code": "112741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2021-01-12",
+              "long": 26131,
+              "short": 11419,
+              "net": 14712,
+              "change_long": -421,
+              "change_short": -3081,
+              "change_net": 2660,
+              "matched_tuple_sha256": "a88e1a039acd59a9c9e82784b503f7d7a7edb4524c47c28a597bbc32344c4e3c",
+              "archive": "deahistfo2021.zip"
+            },
+            {
+              "report_date": "2021-01-19",
+              "long": 27997,
+              "short": 12011,
+              "net": 15986,
+              "change_long": 1866,
+              "change_short": 591,
+              "change_net": 1275,
+              "matched_tuple_sha256": "7fc8dde60ed8e2f57b813fae6848a0754e003e0a36cc1c00437830b7bfbab2a7",
+              "archive": "deahistfo2021.zip"
+            }
+          ],
+          "rounding_modes": [
+            "truncate_toward_zero"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2021-01-12",
+              "updated_local_date": "2021-01-15",
+              "evidence_sha256": "2585ae7d9e492be5a05d0e3bac797ff9a306b6144f0d3c7d7743468b23884ce8",
+              "time_precision": "official_updated_footer_date"
+            },
+            {
+              "report_date": "2021-01-19",
+              "updated_local_date": "2021-01-22",
+              "evidence_sha256": "4e0d44c216c579e174772a80b1bf5a695f02776cfaafa23bcec08377291765d6",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        }
+      ],
+      "unresolved_limits": [
+        "NZD abbreviated values alone can also resemble Legacy combined; exact CAD endpoints and NZD tuple together resolve Legacy futures-only Non-Commercial.",
+        "CAD inversion spans 2020-12-01 to 2021-01-19, seven report intervals; do not treat as a one-week transition or infer an eight-report generic strategy lookback.",
+        "NZD/CAD price symbol is not configured."
+      ]
+    },
+    {
+      "key": "ES6H5gn5Zqk:I01",
+      "fingerprint": "230769e766f86d2df446c68524941ab3086e759b38253fa28a00672fcdb38e1b",
+      "idea_type": "main",
+      "demo_instrument": "CAD/CHF（E001—E005）",
+      "configured_instrument_status": "unsupported_price_symbol",
+      "author_publication_date": "2022-08-25",
+      "evidence_id": "E004",
+      "source_quote": "commitment of traders……for the cad……went from having 3.5k to now having 26.8k net positions with 4.9k longs added with the last report and almost 700 shorts getting closed so the cad has been getting quite strong……on the chf……still in the negative territory with minus 5k net positions……no longs are getting added to the last report actually longs are getting closed",
+      "numeric_source_status": "matched",
+      "numeric_unique_flag": true,
+      "shared_category_series_candidates": [
+        [
+          "legacy",
+          "futures_only",
+          "Non-Commercial"
+        ]
+      ],
+      "exact_candidate_rows": [
+        {
+          "market_hint": "CAD",
+          "cftc_contract_market_code": "090741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2022-07-12",
+              "long": 41613,
+              "short": 38108,
+              "net": 3505,
+              "change_long": -3752,
+              "change_short": -2964,
+              "change_net": -788,
+              "matched_tuple_sha256": "ff17e02ab62edab46f5223e5d89e69a428c594bdbcbed1bb30cfca4081bb220b",
+              "archive": "deacot2022.zip"
+            },
+            {
+              "report_date": "2022-08-16",
+              "long": 51843,
+              "short": 24976,
+              "net": 26867,
+              "change_long": 4945,
+              "change_short": -699,
+              "change_net": 5644,
+              "matched_tuple_sha256": "72608c1711bb22c3cabdf688434211ea860141ab28f04cfd853aa49732c5d48e",
+              "archive": "deacot2022.zip"
+            }
+          ],
+          "rounding_modes": [
+            "truncate_toward_zero"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2022-07-12",
+              "updated_local_date": "2022-07-15",
+              "evidence_sha256": "564c66326396a06115faab894e70d2eb06b362691a03f63c076d9601bdb1bfa4",
+              "time_precision": "official_updated_footer_date"
+            },
+            {
+              "report_date": "2022-08-16",
+              "updated_local_date": "2022-08-19",
+              "evidence_sha256": "a06eba32bf42c8b6d0be3bd217e634479ce13d1815afdfe2f3e43f92690d070f",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-01-07",
+              "long": 18813,
+              "short": 14086,
+              "net": 4727,
+              "change_long": -7694,
+              "change_short": -1532,
+              "change_net": -6162,
+              "matched_tuple_sha256": "9bed02dcb5c85810808e27bb103025f636cac7abee70122ea7f7e1491957335d",
+              "archive": "deacot2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-01-07",
+              "updated_local_date": "2014-01-10",
+              "evidence_sha256": "be8c969503c14a67ea52e5b28f066bd28490c1e04b4d0f55ffcadf8210988e7c",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-05-20",
+              "long": 17387,
+              "short": 12368,
+              "net": 5019,
+              "change_long": 436,
+              "change_short": 2223,
+              "change_net": -1787,
+              "matched_tuple_sha256": "84dc8f6bba3dca88a320fddb29a5591838a45aac3d65aab50bb49e2de1b38f8d",
+              "archive": "deacot2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-05-20",
+              "updated_local_date": "2014-05-23",
+              "evidence_sha256": "df9c69b077fb16725e3ae14661f46998a93f2162aa7a0cb31fe1e1fd4b679089",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-05-27",
+              "long": 21373,
+              "short": 16715,
+              "net": 4658,
+              "change_long": 6003,
+              "change_short": -5142,
+              "change_net": 11145,
+              "matched_tuple_sha256": "a8af6fbfeb24766c534d73a20d3b336a55fa79df5ff1602af8597dc3f98e1eac",
+              "archive": "deacot2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-05-27",
+              "updated_local_date": "2014-05-30",
+              "evidence_sha256": "0759e7f96df7d390e940786b7b23fec8bfecb5bbaf0cbab13245f5ee3a7b0bf6",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2016-03-22",
+              "long": 9389,
+              "short": 4368,
+              "net": 5021,
+              "change_long": -1009,
+              "change_short": 786,
+              "change_net": -1795,
+              "matched_tuple_sha256": "e06a62ae19ae6754dbb629251cacc3d8ff6a601cad9550155aab44486890af5e",
+              "archive": "deacot2016.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2016-03-22",
+              "updated_local_date": "2016-03-25",
+              "evidence_sha256": "6633dd7e61ec669e3f9099808f59b5d0fa6fe6537e022ebd719a1687c41e4169",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-15",
+              "long": 17045,
+              "short": 11661,
+              "net": 5384,
+              "change_long": 1944,
+              "change_short": -1555,
+              "change_net": 3499,
+              "matched_tuple_sha256": "7468ac42aa562953d4f8dfc8c22418b7c7203c9f079b7bb1cd7f182c4c2ada36",
+              "archive": "deacot2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-15",
+              "updated_local_date": "2014-04-18",
+              "evidence_sha256": "82c817bd74cd9fb31f76a308cff63d22af81d0dd81eb8a60c1ee921838eb298f",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-22",
+              "long": 17216,
+              "short": 12350,
+              "net": 4866,
+              "change_long": 171,
+              "change_short": 689,
+              "change_net": -518,
+              "matched_tuple_sha256": "2254353c6976280ca5d0592de1bc2802f058eba45ae55702a6559f2f961da78b",
+              "archive": "deacot2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-22",
+              "updated_local_date": "2014-04-25",
+              "evidence_sha256": "052793ab82cbb20d81499ed6750b84d07402f8c68179fc72c7545734d173ba88",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-05-13",
+              "long": 16979,
+              "short": 11645,
+              "net": 5334,
+              "change_long": -8361,
+              "change_short": -3129,
+              "change_net": -5232,
+              "matched_tuple_sha256": "258f5c8bed96ac095572851b44f28edb6c8d5599bef1d9dffb6903a32804cf24",
+              "archive": "deahistfo2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-05-13",
+              "updated_local_date": "2014-05-16",
+              "evidence_sha256": "ada559a02f5f804103dcdf31ec1f65ed10a20acbf3d265b427e2f7b035689d7c",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2016-03-15",
+              "long": 22619,
+              "short": 17244,
+              "net": 5375,
+              "change_long": 2883,
+              "change_short": -2592,
+              "change_net": 5475,
+              "matched_tuple_sha256": "ed7f914f3a70eda6cc268e2028f2a74402f725e6ae1bad7c8709ada0341373d7",
+              "archive": "deahistfo2016.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2016-03-15",
+              "updated_local_date": "2016-03-18",
+              "evidence_sha256": "96e396a334f2a24e78757ed8a3098c9f3ffab54736871e3f5308c176b6cfa2e1",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-01-21",
+              "long": 20303,
+              "short": 15707,
+              "net": 4596,
+              "change_long": 4189,
+              "change_short": 434,
+              "change_net": 3755,
+              "matched_tuple_sha256": "9a6f18d6f14fa739ed1350219e6ffb291a3aa92bb519db1acbaae8a2ee85fad5",
+              "archive": "deahistfo2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-01-21",
+              "updated_local_date": "2014-01-24",
+              "evidence_sha256": "1da1d34fe80268428d795673cc6d90b516d1c65ffd52c743810cbd47f16d53b9",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2014-05-27",
+              "long": 23963,
+              "short": 18866,
+              "net": 5097,
+              "change_long": 5902,
+              "change_short": -4724,
+              "change_net": 10626,
+              "matched_tuple_sha256": "fd223200709b7274acebe039f64a80b4eec0ba3694221b8828d1d131ef632228",
+              "archive": "deahistfo2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-05-27",
+              "updated_local_date": "2014-05-30",
+              "evidence_sha256": "78f59b1f6bc57fa3d14d1edd8c5f9e2f7458f065c8cef6ffc15d75dc451a7228",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-02-25",
+              "long": 19568,
+              "short": 14180,
+              "net": 5388,
+              "change_long": -1415,
+              "change_short": -57,
+              "change_net": -1358,
+              "matched_tuple_sha256": "3ec2c48e0d9c016e55b820a97c790411080078823f8a51a692b81698bd0b41d7",
+              "archive": "deahistfo2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-02-25",
+              "updated_local_date": "2014-02-28",
+              "evidence_sha256": "58f52721890fe7cccaefcccc0f9e3ccbe76e5fb1105a5c8966493b6a07adc0b3",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "legacy",
+          "series": "combined",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-15",
+              "long": 17627,
+              "short": 12395,
+              "net": 5232,
+              "change_long": 1807,
+              "change_short": -1509,
+              "change_net": 3316,
+              "matched_tuple_sha256": "6ba5244332ecc3246624d28097086cc45d9ba80830d816f9dee14feea5d66ab8",
+              "archive": "deahistfo2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-15",
+              "updated_local_date": "2014-04-18",
+              "evidence_sha256": "e1d65ae7189f1cf5971e2fdbdefec6d65279ebb33570f3eb55222278f9a52944",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Dealer",
+          "matched_rows": [
+            {
+              "report_date": "2016-04-05",
+              "long": 12276,
+              "short": 7761,
+              "net": 4515,
+              "change_long": -220,
+              "change_short": 5548,
+              "change_net": -5768,
+              "matched_tuple_sha256": "ab8f5b85990467264aac59d889e6048867513e9c72298a93fcf4578ae1f08aca",
+              "archive": "fut_fin_txt_2016.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2016-04-05",
+              "updated_local_date": "2016-04-08",
+              "evidence_sha256": "607f425f972db090693341a1a47c0d746d36af4fa7051add99227ac2c0cef6bf",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Dealer",
+          "matched_rows": [
+            {
+              "report_date": "2016-05-10",
+              "long": 14275,
+              "short": 9180,
+              "net": 5095,
+              "change_long": 2477,
+              "change_short": -1320,
+              "change_net": 3797,
+              "matched_tuple_sha256": "c07fd088ddd05449aa02eae9e0cdccf3306a98b68ecb6017b385205b04e2127d",
+              "archive": "fut_fin_txt_2016.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2016-05-10",
+              "updated_local_date": "2016-05-13",
+              "evidence_sha256": "4638e4c85d0988813088dd8462acf9d32d4fbd6973c0fd196d45c5327f308b3b",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Asset Manager",
+          "matched_rows": [
+            {
+              "report_date": "2020-03-10",
+              "long": 7818,
+              "short": 3019,
+              "net": 4799,
+              "change_long": 2765,
+              "change_short": -4437,
+              "change_net": 7202,
+              "matched_tuple_sha256": "dd751e253bae7412f815f92974625b42a868d113e90ed52fc6c4f3d36b4fec7e",
+              "archive": "fut_fin_txt_2020.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2020-03-10",
+              "updated_local_date": null,
+              "evidence_sha256": null,
+              "time_precision": null
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Asset Manager",
+          "matched_rows": [
+            {
+              "report_date": "2020-06-23",
+              "long": 9993,
+              "short": 5385,
+              "net": 4608,
+              "change_long": 2411,
+              "change_short": 631,
+              "change_net": 1780,
+              "matched_tuple_sha256": "2d5b1ec88302eddf89e0d479164a658c53300db5c9bb1be5d14cfdeacc360e7a",
+              "archive": "fut_fin_txt_2020.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2020-06-23",
+              "updated_local_date": null,
+              "evidence_sha256": null,
+              "time_precision": null
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Leveraged Money",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-08",
+              "long": 18662,
+              "short": 13847,
+              "net": 4815,
+              "change_long": -5506,
+              "change_short": -2281,
+              "change_net": -3225,
+              "matched_tuple_sha256": "ffa6283465e1d549437d1fea378851c1eac9ceb1ea3b8f64454d868642a4df55",
+              "archive": "fut_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-08",
+              "updated_local_date": "2014-04-11",
+              "evidence_sha256": "ee664076967fa950e0a7dacf80cd10b0b8bfba732ea88acdbbdb205547ab0918",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Leveraged Money",
+          "matched_rows": [
+            {
+              "report_date": "2014-05-06",
+              "long": 24489,
+              "short": 19454,
+              "net": 5035,
+              "change_long": 3130,
+              "change_short": 4107,
+              "change_net": -977,
+              "matched_tuple_sha256": "0feb82ff15dfb7a88b50aa791bdfc4fe01f1d750760b4974f82352b3d31277c4",
+              "archive": "fut_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-05-06",
+              "updated_local_date": "2014-05-09",
+              "evidence_sha256": "aeca14f2c35cd1b711b44b409e1669379112ae1692969d9f143237e96576595f",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Other Reportables",
+          "matched_rows": [
+            {
+              "report_date": "2017-03-21",
+              "long": 5263,
+              "short": 419,
+              "net": 4844,
+              "change_long": -331,
+              "change_short": 419,
+              "change_net": -750,
+              "matched_tuple_sha256": "4aaa1ac39704d4d7d923b2bdeb6a233a8241f8eb3616a013e64d16d19d437575",
+              "archive": "fut_fin_txt_2017.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2017-03-21",
+              "updated_local_date": "2017-03-24",
+              "evidence_sha256": "ab72d827e6aa0084f5bc90f5e2602192865ba8ee5c4a68159344cac4d1647c97",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Other Reportables",
+          "matched_rows": [
+            {
+              "report_date": "2017-03-28",
+              "long": 5472,
+              "short": 912,
+              "net": 4560,
+              "change_long": 209,
+              "change_short": 493,
+              "change_net": -284,
+              "matched_tuple_sha256": "116f7719f68ff6c69d8f72d73f1dd3caf31dbbea4ca24064e2769919bc7b2d22",
+              "archive": "fut_fin_txt_2017.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2017-03-28",
+              "updated_local_date": "2017-06-06",
+              "evidence_sha256": "b340ecdbfd1ec5315c9697d08b333943ef0db39e8bc491835ea08ce0dad5c022",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-15",
+              "long": 17045,
+              "short": 11661,
+              "net": 5384,
+              "change_long": 1944,
+              "change_short": -1555,
+              "change_net": 3499,
+              "matched_tuple_sha256": "7468ac42aa562953d4f8dfc8c22418b7c7203c9f079b7bb1cd7f182c4c2ada36",
+              "archive": "fut_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-15",
+              "updated_local_date": "2014-04-18",
+              "evidence_sha256": "43b02ea12e51d07963288571591862636a2f4d24853dea801a90f51443f7b6f2",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "futures_only",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-22",
+              "long": 17216,
+              "short": 12350,
+              "net": 4866,
+              "change_long": 171,
+              "change_short": 689,
+              "change_net": -518,
+              "matched_tuple_sha256": "2254353c6976280ca5d0592de1bc2802f058eba45ae55702a6559f2f961da78b",
+              "archive": "fut_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-22",
+              "updated_local_date": "2014-04-25",
+              "evidence_sha256": "6ba849e58e3d62764d11035bf654da1a701fb9d1bfcfdffb06cdb8556c532a0c",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Dealer",
+          "matched_rows": [
+            {
+              "report_date": "2017-05-30",
+              "long": 15460,
+              "short": 10156,
+              "net": 5304,
+              "change_long": -163,
+              "change_short": 1490,
+              "change_net": -1653,
+              "matched_tuple_sha256": "a815ccb88e5c3a087b260a5b47786d4580128caed4df12a0d63067d19cd7cea5",
+              "archive": "com_fin_txt_2017.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2017-05-30",
+              "updated_local_date": "2017-06-02",
+              "evidence_sha256": "b461e45e9d00511475be407a372d839875eaf4d576fcbfc78b8fe3eda3868539",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Dealer",
+          "matched_rows": [
+            {
+              "report_date": "2018-02-20",
+              "long": 23701,
+              "short": 18348,
+              "net": 5353,
+              "change_long": -4572,
+              "change_short": -650,
+              "change_net": -3922,
+              "matched_tuple_sha256": "f18472bd58cd0b337392b96061fcfcda116d16516240067653ef7f93ddd42093",
+              "archive": "com_fin_txt_2018.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2018-02-20",
+              "updated_local_date": "2018-02-23",
+              "evidence_sha256": "394c454b7680afcbaa100ff81fd304cf68e4835e6a2ac362abedb84efd8e18ff",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Asset Manager",
+          "matched_rows": [
+            {
+              "report_date": "2020-03-10",
+              "long": 7818,
+              "short": 3019,
+              "net": 4799,
+              "change_long": 2765,
+              "change_short": -4437,
+              "change_net": 7202,
+              "matched_tuple_sha256": "dd751e253bae7412f815f92974625b42a868d113e90ed52fc6c4f3d36b4fec7e",
+              "archive": "com_fin_txt_2020.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2020-03-10",
+              "updated_local_date": null,
+              "evidence_sha256": null,
+              "time_precision": null
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Asset Manager",
+          "matched_rows": [
+            {
+              "report_date": "2020-06-23",
+              "long": 9993,
+              "short": 5385,
+              "net": 4608,
+              "change_long": 2411,
+              "change_short": 631,
+              "change_net": 1780,
+              "matched_tuple_sha256": "2d5b1ec88302eddf89e0d479164a658c53300db5c9bb1be5d14cfdeacc360e7a",
+              "archive": "com_fin_txt_2020.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2020-06-23",
+              "updated_local_date": null,
+              "evidence_sha256": null,
+              "time_precision": null
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Leveraged Money",
+          "matched_rows": [
+            {
+              "report_date": "2014-01-14",
+              "long": 16851,
+              "short": 11387,
+              "net": 5464,
+              "change_long": -1330,
+              "change_short": 2275,
+              "change_net": -3605,
+              "matched_tuple_sha256": "e9e91bdbca3c58b3edc5e0b4e154ec8120772e9f1ba09b41f954681ced2da2ae",
+              "archive": "com_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-01-14",
+              "updated_local_date": "2014-01-17",
+              "evidence_sha256": "a6d8b4eb6ee95ad150b0e9b1ec63e2f4e0f3f289c2d7629c5637a19b1e961b75",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Leveraged Money",
+          "matched_rows": [
+            {
+              "report_date": "2014-01-28",
+              "long": 15499,
+              "short": 10140,
+              "net": 5359,
+              "change_long": -799,
+              "change_short": 676,
+              "change_net": -1475,
+              "matched_tuple_sha256": "36a4ae91227c65b89afe166ebdde50d62dd7e018bfaca638bc6f10f3fd8998b9",
+              "archive": "com_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-01-28",
+              "updated_local_date": "2014-01-31",
+              "evidence_sha256": "d0c6beb94cd86f10ad1eac9d868453d75e63aba6e8a2987e711bb68acf290fc0",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Other Reportables",
+          "matched_rows": [
+            {
+              "report_date": "2017-03-21",
+              "long": 5263,
+              "short": 419,
+              "net": 4844,
+              "change_long": -331,
+              "change_short": 419,
+              "change_net": -750,
+              "matched_tuple_sha256": "4aaa1ac39704d4d7d923b2bdeb6a233a8241f8eb3616a013e64d16d19d437575",
+              "archive": "com_fin_txt_2017.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2017-03-21",
+              "updated_local_date": "2017-03-24",
+              "evidence_sha256": "90d2b37ce31309639a4d4268daa6b03df3a2e2cf5c92ebcb304f1add967648b1",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Other Reportables",
+          "matched_rows": [
+            {
+              "report_date": "2017-03-28",
+              "long": 5472,
+              "short": 912,
+              "net": 4560,
+              "change_long": 209,
+              "change_short": 493,
+              "change_net": -284,
+              "matched_tuple_sha256": "116f7719f68ff6c69d8f72d73f1dd3caf31dbbea4ca24064e2769919bc7b2d22",
+              "archive": "com_fin_txt_2017.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2017-03-28",
+              "updated_local_date": "2017-06-06",
+              "evidence_sha256": "7b105ed45e411c8db5a308cb6f0af41d87d4ac85feb4d75e1a42acd67f960ef1",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-02-25",
+              "long": 19568,
+              "short": 14180,
+              "net": 5388,
+              "change_long": -1415,
+              "change_short": -57,
+              "change_net": -1358,
+              "matched_tuple_sha256": "3ec2c48e0d9c016e55b820a97c790411080078823f8a51a692b81698bd0b41d7",
+              "archive": "com_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-02-25",
+              "updated_local_date": "2014-02-28",
+              "evidence_sha256": "fb7a8d10c5ed66c78a95a103a9345981feab8e0c755c16c841f03d08e2532b4f",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        },
+        {
+          "market_hint": "CHF",
+          "cftc_contract_market_code": "092741",
+          "report_type": "tff",
+          "series": "combined",
+          "category": "Nonreportable",
+          "matched_rows": [
+            {
+              "report_date": "2014-04-15",
+              "long": 17627,
+              "short": 12395,
+              "net": 5232,
+              "change_long": 1807,
+              "change_short": -1509,
+              "change_net": 3316,
+              "matched_tuple_sha256": "6ba5244332ecc3246624d28097086cc45d9ba80830d816f9dee14feea5d66ab8",
+              "archive": "com_fin_txt_2014.zip"
+            }
+          ],
+          "rounding_modes": [
+            "nearest"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2014-04-15",
+              "updated_local_date": "2014-04-18",
+              "evidence_sha256": "b886eb0c6ead2c2391c521989e04cbfc6385a1d0353e65e15d49f5c8f10a629e",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        }
+      ],
+      "unresolved_limits": [
+        "CAD numeric tuple uniquely identifies 090741 Legacy futures-only Non-Commercial; CHF “−5k net” / long-closure clause is not independently numeric-unique and should be carried as same-report author context, not represented as a separately confirmed CHF binding.",
+        "CAD/CHF price pair is unsupported by current EURUSD/XAUUSD configuration."
+      ]
+    },
+    {
+      "key": "cV7jNJ9pOAw:I01",
+      "fingerprint": "b9f211adc69571e0f8227524b3d7e33ccf99ecffb560b760e5a9c3e48941a6e0",
+      "idea_type": "main",
+      "demo_instrument": "EUR/USD（E001—E003）",
+      "configured_instrument_status": "configured_price_symbol",
+      "author_publication_date": "2020-06-30",
+      "evidence_id": "E003",
+      "source_quote": "if we check the [COT] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite some time and we can expect some profit taking from all these [longs] okay very very important so that is why we always must be reactive in the market and not predictive……just because we want to see the market move to the upside we can't just take the long we have to wait for proper confirmations on the four hours",
+      "numeric_source_status": "matched",
+      "numeric_unique_flag": true,
+      "shared_category_series_candidates": [
+        [
+          "legacy",
+          "futures_only",
+          "Non-Commercial"
+        ]
+      ],
+      "exact_candidate_rows": [
+        {
+          "market_hint": "EUR",
+          "cftc_contract_market_code": "099741",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2020-06-23",
+              "long": 190816,
+              "short": 72368,
+              "net": 118448,
+              "change_long": 3696,
+              "change_short": 2380,
+              "change_net": 1316,
+              "matched_tuple_sha256": "2f9e24b5f68d19bc8835bd67913a25409e371d54a8b6f11ac1c9a430af00ae44",
+              "archive": "deacot2020.zip"
+            }
+          ],
+          "rounding_modes": [
+            "truncate_toward_zero"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2020-06-23",
+              "updated_local_date": "2020-06-26",
+              "evidence_sha256": "7016ad0682118c08a575d4f8e5cf25c129e32d724a4acfc8ceec6045a23b6c31",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        }
+      ],
+      "unresolved_limits": [
+        "Only the displayed EUR values (net and long) are independently matched; source material must still determine actual COT use/lookback and product COT pipeline must pass trust/coverage tests."
+      ]
+    },
+    {
+      "key": "i0obul0-TtM:I01",
+      "fingerprint": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+      "idea_type": "main",
+      "demo_instrument": "XAU/USD（Gold 黄金，见 E001—E005）",
+      "configured_instrument_status": "configured_price_symbol",
+      "author_publication_date": "2021-11-03",
+      "evidence_id": "E003",
+      "source_quote": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened",
+      "numeric_source_status": "matched",
+      "numeric_unique_flag": true,
+      "shared_category_series_candidates": [
+        [
+          "legacy",
+          "futures_only",
+          "Non-Commercial"
+        ]
+      ],
+      "exact_candidate_rows": [
+        {
+          "market_hint": "GOLD",
+          "cftc_contract_market_code": "088691",
+          "report_type": "legacy",
+          "series": "futures_only",
+          "category": "Non-Commercial",
+          "matched_rows": [
+            {
+              "report_date": "2021-09-28",
+              "long": 293814,
+              "short": 125415,
+              "net": 168399,
+              "change_long": -2856,
+              "change_short": 16392,
+              "change_net": -19248,
+              "matched_tuple_sha256": "509b07d115a9db2bf27dcceaf0ec679e8b2948c8152aad37dfaad43e4d0298b5",
+              "archive": "deacot2021.zip"
+            },
+            {
+              "report_date": "2021-10-19",
+              "long": 299882,
+              "short": 106533,
+              "net": 193349,
+              "change_long": 1379,
+              "change_short": -6431,
+              "change_net": 7810,
+              "matched_tuple_sha256": "e7eb631202677d2f38200485d25c045526cd6f886057f50de3eb839e0914a6a4",
+              "archive": "deacot2021.zip"
+            }
+          ],
+          "rounding_modes": [
+            "truncate_toward_zero"
+          ],
+          "release_proof": [
+            {
+              "report_date": "2021-09-28",
+              "updated_local_date": "2021-10-01",
+              "evidence_sha256": "b2b00a0114d460d5c32872970b0d3056964fc03d538f26e427a2a70fa85ec24d",
+              "time_precision": "official_updated_footer_date"
+            },
+            {
+              "report_date": "2021-10-19",
+              "updated_local_date": "2021-10-22",
+              "evidence_sha256": "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+              "time_precision": "official_updated_footer_date"
+            }
+          ]
+        }
+      ],
+      "unresolved_limits": [
+        "168.3k→193k endpoints and current weekly long/short changes match; “previous three reports” trend assertion requires a separate sequential as-of coverage check."
+      ]
+    }
+  ],
+  "eligibility": "All four keys remain blocked_unverified. Numeric match alone is not COT runtime coverage, author-rule contract, release-time proof, or source-freeze-worker attestation."
+}
