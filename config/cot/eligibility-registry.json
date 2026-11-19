@@ -1,0 +1,9 @@
+{
+  "current_manifest_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+  "registry_sha256": "88f5f475e01b793e508a76f84fec2d6d2268a51fcc87bd9ba695c5b02a65f2e6",
+  "reviewed_manifest_sha256s": [
+    "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+    "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7"
+  ],
+  "schema": "fx-cot-eligibility-registry-v1"
+}

@@ -5,6 +5,7 @@ import json
 import hashlib
 import math
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -17,6 +18,11 @@ from ..data import config as data_config
 from ..stratgen.freeze import freeze_status, read_freeze
 from .v2_lineage import HoldoutReservation, LineageError, LineageLedger
 from .v2_rules import RulesSnapshot, canonical_hash, snapshot_for_submission
+
+
+REVIEWED_SECOND_ROUND_COT_EXTENSIONS = frozenset({
+    "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+})
 
 
 class SecondRoundError(RuntimeError):
@@ -234,24 +240,37 @@ def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLed
             "deps_sha256": (current.get("deps") or {}).get("combined"),
             "rules_hash": rules.config_sha256,
             "cohort_id": (first.get("cohort") or {}).get("cohort_id"),
-            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof}
+            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof,
+            "cot_binding": current.get("cot_binding")}
 
 
 def _production_holdout_provider(qualification: dict, reservation: HoldoutReservation, *,
-                                 settings: dict, ledger_path: Path) -> dict:
+                                 settings: dict, ledger_path: Path, cot_store=None) -> dict:
     """The only production data path: reserve first, then load configured OANDA M1 and run."""
     import numpy as np
     from ..backtest import CostModel, HoldoutPass, Sizing, run_backtest
     from ..backtest.ledger import summarize
     from ..data import store
-    from ..strategies.loader import load_module
+    from ..strategies.loader import load_class, load_module
 
     symbol, code = qualification["symbol"], qualification["strategy_code"]
     code_dir = data_config.ROOT / "strategies" / code
     _assert_frozen_version(code_dir, qualification)
     _assert_current_candidate(qualification, settings)
+    binding = qualification.get("cot_binding")
     module = load_module(code_dir)
-    strategy = module.Strategy(**dict(module.DEFAULTS))
+    if binding is not None:
+        from ..data.cot_extension import CotExtensionStore
+        expected_extension = ((qualification.get("cot_coverage") or {}).get("extension_manifest_sha256"))
+        if (not isinstance(cot_store, CotExtensionStore)
+                or cot_store.base_manifest_sha256 != binding.get("cot_data_manifest_sha256")
+                or cot_store.extension_manifest_sha256 != expected_extension
+                or not isinstance(cot_store.live_manifest_sha256, str)):
+            raise SecondRoundError("COT 保留段缺少預約前釘住的 base/extension/live 三 SHA")
+        strategy_class = load_class(code_dir, cot_binding=binding, cot_store=cot_store)
+    else:
+        strategy_class = module.Strategy
+    strategy = strategy_class(**dict(module.DEFAULTS))
     start, end = _datetime(reservation.start), _datetime(reservation.end_exclusive)
     warmup = int(settings["backtest"]["warmup_days"])
     warm = pd.Timestamp(start) - pd.Timedelta(days=warmup)
@@ -285,13 +304,24 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
                           initial_balance=float(settings["backtest"]["initial_balance"]),
                           segments=segments, holdout=holdout)
     _assert_frozen_version(code_dir, qualification)
+    cot_evidence = None
+    if binding is not None:
+        from ..data.cot_context import validate_cot_evidence
+        evidence_fn = getattr(strategy, "cot_evidence", None)
+        cot_evidence = evidence_fn(include_actions=True) if callable(evidence_fn) else None
+        if not validate_cot_evidence(cot_evidence, binding, require_actions=True, require_live=True,
+                expected_live_manifest_sha256=cot_store.live_manifest_sha256,
+                expected_extension_manifest_sha256=cot_store.extension_manifest_sha256,
+                expected_composite_manifest_sha256=cot_store.composite_manifest_sha256):
+            raise SecondRoundError("COT 保留段缺少與預約前 pin 相同的逐決策使用證據")
     trades = result.trades
     spec = frozen_spec
     denom = float(spec["pip_size"]) * float(spec["contract_size"]) * screen_lots
     values = np.asarray([float(t["pnl_usd"]) / denom for t in trades], dtype=float)
     summary = summarize(trades, float(settings["backtest"]["initial_balance"]))
     return {"n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
-            "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd")}
+            "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd"),
+            "cot_evidence": cot_evidence}
 
 
 def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
@@ -305,6 +335,8 @@ def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
             or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]
             or (current.get("screen_v2") or {}).get("family_id") != qualification.get("family_id")):
         raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
+    if current.get("cot_binding") != qualification.get("cot_binding"):
+        raise SecondRoundError("COT 來源授權在第二輪期間改變，家族已封閉")
 
 
 def _cohort_dir(settings: dict) -> Path:
@@ -326,7 +358,7 @@ def _assert_current_candidate(qualification: dict, settings: dict) -> None:
 def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: RulesSnapshot,
                     ledger: LineageLedger, ledger_path: Path, audit_path: Path,
                     qualification_provider: Callable, holdout_provider: Callable,
-                    now: datetime | None = None) -> dict:
+                    now: datetime | None = None, cot_pin: dict | None = None) -> dict:
     if not rules.enabled or rules.mode != "v2":
         raise SecondRoundError("screen_v2.enabled is false; second round is inactive")
     now = (now or _utc_now()).astimezone(timezone.utc)
@@ -334,6 +366,102 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                                            rules=rules, now=now)
     start = rules.config["intervals"]["holdout"]["start"]
     end = _iso(now)
+    cot_store = None
+    cot_coverage = None
+    cot_binding = qualification.get("cot_binding")
+    if cot_binding is not None:
+        from ..data.cot_context import interval_coverage
+        from ..data.cot_index import (capture_current_index, capture_current_reports,
+            verify_current_index_proof, verify_current_reports_proof)
+        from ..strategies.loader import open_second_round_cot_store
+        from ..inbox.cot_eligibility import verify_binding, verify_source_binding
+        code_dir = data_config.ROOT / "strategies" / qualification["strategy_code"]
+        if not verify_binding(cot_binding) or not verify_source_binding(code_dir, cot_binding):
+            raise SecondRoundError("COT 第二輪來源原件或資格 manifest 無法核實；拒絕保留段預約")
+        screen_cfg = settings.get("screen_v2") or {}
+        extension_sha = screen_cfg.get("second_round_cot_extension_manifest_sha256")
+        extension_history = screen_cfg.get("second_round_cot_extension_history") or []
+        approved_extensions = REVIEWED_SECOND_ROUND_COT_EXTENSIONS
+        if (not isinstance(extension_sha, str) or extension_sha not in approved_extensions
+                or not isinstance(extension_history, list)
+                or any(item not in approved_extensions for item in extension_history)):
+            raise SecondRoundError("第二輪 COT 缺少 code-reviewed extension manifest pin")
+        pin = cot_pin or {}
+        base_sha = cot_binding.get("cot_data_manifest_sha256")
+        if cot_pin is not None:
+            if (pin.get("base_manifest_sha256") != base_sha
+                    or pin.get("extension_manifest_sha256") not in approved_extensions
+                    or not isinstance(pin.get("live_manifest_sha256"), str)
+                    or len(pin["live_manifest_sha256"]) != 64):
+                raise SecondRoundError("第二輪 COT replay pin 不在核准的三 SHA 收條中")
+            extension_sha = pin["extension_manifest_sha256"]
+        preflight_started = _utc_now()
+        cot_store = open_second_round_cot_store(cot_binding, extension_sha,
+            live_index_sha256=pin.get("live_manifest_sha256") if cot_pin is not None else None)
+        if cot_pin is not None and (cot_store.base_manifest_sha256 != base_sha
+                or cot_store.extension_manifest_sha256 != extension_sha
+                or cot_store.live_manifest_sha256 != pin["live_manifest_sha256"]):
+            raise SecondRoundError("第二輪 COT replay store 與預約收條三 SHA 不一致")
+        from ..strategies.loader import load_class
+        load_class(code_dir, cot_binding=cot_binding, cot_store=cot_store)
+        from .core import system_sha256
+        screen_system_sha = system_sha256()["combined"]
+        if (not isinstance(screen_system_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", screen_system_sha)
+                or (cot_pin is not None and pin.get("screen_system_sha256") != screen_system_sha)):
+            raise SecondRoundError("第二輪 COT replay 的篩選/來源程式指紋與收條不同")
+        try:
+            preflight_root = data_config.cot_data_dir() / "preflight-index"
+            if cot_pin is None:
+                capture = capture_current_index(preflight_root, not_before_utc=preflight_started)
+                html_bytes = Path(capture["html_path"]).read_bytes()
+                receipt_bytes = Path(capture["receipt_path"]).read_bytes()
+                checked_at = _utc_now()
+                proof = verify_current_index_proof(html_bytes, receipt_bytes,
+                    not_before_utc=preflight_started, not_after_utc=checked_at)
+                proof.update(preflight_started_utc=_iso(preflight_started), checked_at_utc=_iso(checked_at))
+                moving_reports = capture_current_reports(preflight_root, not_before_utc=preflight_started)
+                moving_reports = verify_current_reports_proof(moving_reports, preflight_root,
+                    not_before_utc=preflight_started, not_after_utc=checked_at)
+            else:
+                proof = pin.get("coverage_index")
+                if not isinstance(proof, dict):
+                    raise ValueError("replay receipt lacks its pinned official index proof")
+                index_sha = proof.get("index_sha256")
+                receipt_sha = proof.get("receipt_sha256")
+                if (not isinstance(index_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", index_sha)
+                        or not isinstance(receipt_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", receipt_sha)):
+                    raise ValueError("replay receipt has invalid official index SHAs")
+                directory = data_config.cot_data_dir() / "preflight-index" / "indexes" / f"{index_sha}-{receipt_sha[:16]}"
+                html_bytes, receipt_bytes = (directory / "index.htm").read_bytes(), (directory / "receipt.json").read_bytes()
+                checked_at = _datetime(proof["checked_at_utc"])
+                verified = verify_current_index_proof(html_bytes, receipt_bytes,
+                    not_before_utc=proof["preflight_started_utc"], not_after_utc=checked_at)
+                if any(verified.get(key) != proof.get(key) for key in
+                       ("index_sha256", "receipt_sha256", "retrieved_at_utc", "report_dates")):
+                    raise ValueError("replay official index proof differs from its archived bytes")
+                proof = {**verified, "preflight_started_utc": proof["preflight_started_utc"],
+                         "checked_at_utc": proof["checked_at_utc"]}
+                moving_reports = pin.get("moving_reports_proof")
+                moving_reports = verify_current_reports_proof(moving_reports, preflight_root,
+                    not_before_utc=proof["preflight_started_utc"], not_after_utc=checked_at)
+        except Exception as exc:
+            raise SecondRoundError(f"COT 官方報期新鮮度預檢失敗；拒絕保留段預約：{exc}") from None
+        proof["capture_ref"] = f"indexes/{proof['index_sha256']}-{proof['receipt_sha256'][:16]}"
+        # Every dated report visible in the fresh official index must exist in the
+        # pinned base+extension+live timeline; no calendar schedule is inferred.
+        end = _iso(checked_at)
+        cot_coverage = interval_coverage(cot_store, cot_binding["requirements"], start, end,
+                                         coverage_index=proof, moving_reports=moving_reports)
+        if cot_pin is not None and cot_coverage.get("live_manifest_sha256") != pin["live_manifest_sha256"]:
+            raise SecondRoundError("COT 官方目錄證據與固定 live HEAD SHA 不一致")
+        qualification["cot_coverage"] = cot_coverage
+        qualification["cot_pin"] = {"base_manifest_sha256": cot_store.base_manifest_sha256,
+            "extension_manifest_sha256": cot_store.extension_manifest_sha256,
+            "live_manifest_sha256": cot_store.live_manifest_sha256,
+            "composite_manifest_sha256": cot_store.composite_manifest_sha256,
+            "screen_system_sha256": screen_system_sha,
+            "coverage_index": cot_coverage.get("coverage_index"),
+            "moving_reports_proof": cot_coverage.get("moving_reports_proof")}
     request_id = uuid.uuid4().hex
     reservation = ledger.reserve_holdout(symbol, family_id, qualification["version_id"], request_id,
                                          start, end, rules.as_dict())
@@ -344,9 +472,17 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                   "reserved_at": reservation.created_at, "qualification": qualification["shadow"],
                   "cohort_id": qualification.get("cohort_id"),
                   "first_round_floor_pips": qualification["first_round_floor_pips"]}
+    if cot_binding is not None:
+        base_audit.update(cot_binding=cot_binding, cot_coverage=cot_coverage,
+                          cot_pin=qualification.get("cot_pin"))
     try:
         _append_audit(audit_path, {"event": "reserved", **base_audit})
-        result = holdout_provider(qualification, reservation, settings=settings, ledger_path=ledger_path)
+        provider_kwargs = {"settings": settings, "ledger_path": ledger_path}
+        if cot_binding is not None:
+            if holdout_provider is not _production_holdout_provider:
+                raise SecondRoundError("COT 保留段不允許使用非正式 provider")
+            provider_kwargs["cot_store"] = cot_store
+        result = holdout_provider(qualification, reservation, **provider_kwargs)
         required = minimum_holdout_trades(rules.config, reservation.start, reservation.end_exclusive)
         n_trades = result.get("n_trades")
         expectancy = result.get("expectancy_pips")
@@ -354,13 +490,28 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
             raise SecondRoundError(f"保留段成交不足：{n_trades!r} / {required}")
         if isinstance(expectancy, bool) or not isinstance(expectancy, (int, float)) or not math.isfinite(expectancy) or expectancy <= 0:
             raise SecondRoundError("保留段每筆期望必須為正")
+        cot_evidence = result.get("cot_evidence")
+        if cot_binding is not None:
+            from ..data.cot_context import validate_cot_evidence
+            if not validate_cot_evidence(cot_evidence, cot_binding, require_actions=True, require_live=True,
+                    expected_live_manifest_sha256=cot_store.live_manifest_sha256,
+                    expected_extension_manifest_sha256=cot_store.extension_manifest_sha256,
+                    expected_composite_manifest_sha256=cot_store.composite_manifest_sha256):
+                raise SecondRoundError("保留段結果沒有與預約前 COT pin 一致的驗證證據")
         durable = ledger.holdout_reservation(reservation.reservation_id)
         if durable is None or durable.get("status") != "consumed":
             raise SecondRoundError("回測守衛沒有消耗此次保留段收據")
+        holdout_result = {"n_trades": n_trades, "minimum_trades": required,
+                          "expectancy_pips": float(expectancy), "passed": True,
+                          "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}
+        if cot_store is not None:
+            holdout_result.update(cot_evidence_sha256=cot_evidence["evidence_sha256"],
+                cot_base_manifest_sha256=cot_store.base_manifest_sha256,
+                cot_extension_manifest_sha256=cot_store.extension_manifest_sha256,
+                cot_live_manifest_sha256=cot_store.live_manifest_sha256,
+                cot_composite_manifest_sha256=cot_store.composite_manifest_sha256)
         report = {"event": "complete", **base_audit, "completed_at": _iso(_utc_now()),
-                  "holdout": {"n_trades": n_trades, "minimum_trades": required,
-                              "expectancy_pips": float(expectancy), "passed": True,
-                              "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}}
+                  "holdout": holdout_result}
         _append_audit(audit_path, report)
         return report
     except Exception as exc:

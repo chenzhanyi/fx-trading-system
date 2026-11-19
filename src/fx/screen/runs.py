@@ -75,6 +75,16 @@ class RunSpec:
         if not self.audit_full_trades:
             obj.pop("audit_full_trades", None)
         obj["data"] = self.data_fingerprint()
+        try:
+            frozen = json.loads((Path(self.code_dir) / "凍結.json").read_text(encoding="utf-8"))
+            binding = (frozen.get("current") or {}).get("cot_binding")
+        except (OSError, ValueError, TypeError):
+            binding = None
+        if isinstance(binding, dict):
+            obj["cot_identity"] = {"eligibility_manifest_sha256": binding.get("eligibility_manifest_sha256"),
+                                   "requirements_sha256": binding.get("requirements_sha256"),
+                                   "cot_data_manifest_sha256": binding.get("cot_data_manifest_sha256"),
+                                   "cot_warmup_manifest_sha256": binding.get("cot_warmup_manifest_sha256")}
         obj["runner"] = RUNNER_SHA
         return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -109,15 +119,16 @@ def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
                    cost=CostModel(spec.cost_mode, spec.spread_pips, spec.slippage_pips),
                    sizing=Sizing("fixed", lots=spec.lots), initial_balance=spec.initial_balance,
                    segments=spec.segments)
+    strategy = cls(**spec.params)
     if market_workspace is None:
         m1 = _read_m1(spec)
         m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
         if m1.empty:
             raise RuntimeError(f"{spec.symbol} 在 {spec.start} ~ {spec.end} 沒有 M1 數據")
-        res = run_backtest(m1, cls(**spec.params), holdout=None, **options)
+        res = run_backtest(m1, strategy, holdout=None, **options)
     else:
         from ..backtest.disk_market import run_disk_backtest
-        res, _ = run_disk_backtest(market_workspace, Path(spec.data_dir), cls(**spec.params),
+        res, _ = run_disk_backtest(market_workspace, Path(spec.data_dir), strategy,
                                    warm=warm, **options)
     trades = [{"entry_time": pd.Timestamp(t["entry_time"]).isoformat(),
                "exit_time": pd.Timestamp(t["exit_time"]).isoformat(),
@@ -127,6 +138,18 @@ def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
                "exit_reason": t["exit_reason"]} for t in res.trades]
     result = {"trades": trades, "n_rejects": len(res.rejects), "n_decisions": res.n_decisions,
               "seconds": time.perf_counter() - t0}
+    cot_evidence = strategy.cot_evidence() if callable(getattr(strategy, "cot_evidence", None)) else None
+    if cot_evidence is not None:
+        from ..stratgen.freeze import read_freeze
+        from ..data.cot_context import validate_cot_evidence
+        binding = ((read_freeze(code_dir) or {}).get("current") or {}).get("cot_binding")
+        if not validate_cot_evidence(cot_evidence, binding):
+            raise RuntimeError(f"{spec.code}：COT 逐決策來源證據不完整或與凍結契約不符")
+        result["cot_evidence"] = cot_evidence
+    else:
+        from ..stratgen.freeze import read_freeze
+        if ((read_freeze(code_dir) or {}).get("current") or {}).get("cot_binding") is not None:
+            raise RuntimeError(f"{spec.code}：凍結要求 COT，但執行結果沒有 COT 使用證據")
     if spec.audit_full_trades:
         from .audit import make_trade_audit
         result["trade_audit"] = make_trade_audit(res.trades)

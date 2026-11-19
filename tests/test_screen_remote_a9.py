@@ -12,7 +12,8 @@ import pytest
 
 from fx.data import config
 from fx.screen import core, remote
-from fx.screen.remote_worker import frozen_identity, validate_spec
+from fx.screen.remote_worker import (configure_worker_cot_cache, frozen_identity,
+                                     validate_spec, verify_worker_eligibility_authority, compute)
 from fx.screen.audit import make_trade_audit
 from fx.screen.runs import RunSpec
 from test_screen_v2_core_cohort import _freeze_v2, _v2_snapshot
@@ -85,6 +86,136 @@ def test_a9_requires_controlled_frozen_a_identity(tmp_path):
         frozen_identity(spec)
 
 
+def test_remote_worker_only_resolves_pinned_cot_cache_for_bound_strategy(tmp_path, monkeypatch):
+    worker_root = tmp_path / ".fx-shadow-worker"
+    job = worker_root / "jobs" / "job-a"
+    code_dir = tmp_path / "project" / "strategies" / "plain"
+    job.mkdir(parents=True)
+    code_dir.mkdir(parents=True)
+    (code_dir / "凍結.json").write_text('{"current":{}}', encoding="utf-8")
+    monkeypatch.setenv("FX_COT_DATA_DIR", "preserved-for-ordinary-task")
+    assert configure_worker_cot_cache(job, code_dir) is None
+    assert __import__("os").environ["FX_COT_DATA_DIR"] == "preserved-for-ordinary-task"
+    assert not (worker_root / "cache").exists()
+
+    (code_dir / "凍結.json").write_text(
+        '{"current":{"cot_binding":{"cot_live_feed_id":"' + "a" * 64 + '"}}}',
+        encoding="utf-8")
+    resolved = configure_worker_cot_cache(job, code_dir)
+    assert resolved == worker_root / "cache" / "cot"
+    assert __import__("os").environ["FX_COT_DATA_DIR"] == str(resolved)
+    assert not resolved.exists()  # cache identity is selected; no fetch or data creation
+
+    (worker_root / "cache").symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        configure_worker_cot_cache(job, code_dir)
+
+
+def test_worker_frozen_cot_authority_matches_deployed_registry_and_artifact(tmp_path, monkeypatch):
+    worker_root = tmp_path / ".fx-shadow-worker"
+    job = worker_root / "jobs" / "job-cot"
+    project = job / "project"
+    code_dir = project / "strategies" / "cot_probe"
+    code_dir.mkdir(parents=True)
+    freeze = {"current": {"cot_binding": {"eligibility_manifest_sha256": ""}}}
+    manifest = {"schema": "fx-cot-eligibility-v1", "entries": {}}
+    manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    freeze["current"]["cot_binding"]["eligibility_manifest_sha256"] = manifest["manifest_sha256"]
+    (code_dir / "凍結.json").write_text(json.dumps(freeze), encoding="utf-8")
+
+    registry = {"schema": "fx-cot-eligibility-registry-v1",
+                "current_manifest_sha256": manifest["manifest_sha256"],
+                "reviewed_manifest_sha256s": [manifest["manifest_sha256"]]}
+    registry["registry_sha256"] = hashlib.sha256(
+        json.dumps(registry, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    for config_root in (worker_root / "config", project / "config"):
+        cot_root = config_root / "cot"
+        history = cot_root / "eligibility-history"
+        history.mkdir(parents=True)
+        (cot_root / "eligibility-registry.json").write_text(
+            json.dumps(registry, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        (history / f"{manifest['manifest_sha256']}.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
+    receipt = verify_worker_eligibility_authority(job, project, code_dir)
+    assert receipt == {"registry_sha256": hashlib.sha256(
+        (worker_root / "config" / "cot" / "eligibility-registry.json").read_bytes()).hexdigest(),
+        "eligibility_manifest_sha256": manifest["manifest_sha256"]}
+
+    (project / "config" / "cot" / "eligibility-registry.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="differs from the deployed worker registry"):
+        verify_worker_eligibility_authority(job, project, code_dir)
+
+
+def test_remote_worker_compute_checks_bundle_against_installed_registry(tmp_path, monkeypatch):
+    import os
+    from dataclasses import asdict
+    import fx.screen.remote_worker as worker
+    import fx.screen.runs as runs
+
+    worker_root = tmp_path / ".fx-shadow-worker"
+    root = worker_root / "jobs" / "job-compute"
+    project = root / "project"
+    code_dir = project / "strategies" / "cot_compute_probe"
+    code_dir.mkdir(parents=True)
+    segments = config.settings()["segments"]
+    start = pd.Timestamp(segments["tune"][0], tz="UTC")
+    end = start + pd.Timedelta(days=1)
+    cot_manifest = {"schema": "fx-cot-eligibility-v1", "entries": {}}
+    cot_manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(cot_manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    binding = {"eligibility_manifest_sha256": cot_manifest["manifest_sha256"]}
+    (code_dir / "凍結.json").write_text(json.dumps({"current": {"cot_binding": binding}}), encoding="utf-8")
+    registry = {"schema": "fx-cot-eligibility-registry-v1",
+                "current_manifest_sha256": cot_manifest["manifest_sha256"],
+                "reviewed_manifest_sha256s": [cot_manifest["manifest_sha256"]]}
+    registry["registry_sha256"] = hashlib.sha256(
+        json.dumps(registry, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    for config_root in (worker_root / "config", project / "config"):
+        cot_root = config_root / "cot"
+        history = cot_root / "eligibility-history"
+        history.mkdir(parents=True)
+        (cot_root / "eligibility-registry.json").write_text(
+            json.dumps(registry, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        (history / f"{cot_manifest['manifest_sha256']}.json").write_text(
+            json.dumps(cot_manifest, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
+    symbols = config.symbols()
+    system = core.system_sha256()
+    spec = RunSpec(code=code_dir.name, code_dir=str(code_dir), sheet_sha256="a" * 64,
+        code_sha256="b" * 64, deps_combined=system["deps_combined"], symbol="EURUSD",
+        spec=symbols["EURUSD"], timeframe="H1", start=start.isoformat(), end=end.isoformat(),
+        params={}, cost_mode="data", spread_pips=None, slippage_pips=0.0, lots=0.1,
+        warmup_days=0, data_dir=str(project / "data"), segments=segments, initial_balance=10000.0,
+        system_combined=system["combined"])
+    request = {key: value for key, value in asdict(spec).items() if key not in ("code_dir", "data_dir")}
+    market = b"isolated M1 placeholder"
+    digest = hashlib.sha256(market).hexdigest()
+    cache_file = worker_root / "cache" / f"{digest}.parquet"
+    cache_file.parent.mkdir(parents=True)
+    cache_file.write_bytes(market)
+    manifest = {"protocol": "screen-v1", "request": request, "freeze": {"test": True},
+                "data_files": [{"year": start.year, "sha256": digest}]}
+    monkeypatch.setattr(worker, "frozen_identity", lambda _spec: {"test": True})
+    monkeypatch.setattr(worker, "link_verified", lambda _cache, target, _sha: (
+        target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(market)))
+    monkeypatch.setattr(runs, "execute", lambda *_args, **_kwargs: {
+        "trades": [], "n_rejects": 0, "n_decisions": 0, "seconds": 0.0})
+
+    result = compute(root, manifest, "m" * 64)
+    assert result["manifest_sha256"] == "m" * 64
+    assert json.loads((root / "result.json").read_text())["result"]["trades"] == []
+
+    (project / "config" / "cot" / "eligibility-registry.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="differs from the deployed worker registry"):
+        compute(root, manifest, "m" * 64)
+
+
 def test_a9_bundle_contains_code_contract_but_no_market_payload(tmp_path):
     spec = _a9_spec(tmp_path)
     archive = tmp_path / "bundle.zip"
@@ -97,6 +228,74 @@ def test_a9_bundle_contains_code_contract_but_no_market_payload(tmp_path):
         assert not any(name.startswith("data/m1/") for name in names)
         setting = yaml.safe_load(bundle.read("config/settings.yaml"))
         assert setting["screen_v2"]["remote_a9_enabled"] is True
+
+
+def test_cot_bundle_carries_only_the_frozen_reviewed_eligibility_artifact(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fx.data import cot
+    from fx.inbox import cot_eligibility
+    from fx.inbox.ingest import SourceArchive
+
+    spec = _a9_spec(tmp_path)
+    manifest = {"schema": cot_eligibility.SCHEMA, "entries": {}}
+    manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    binding = {"cot_data_manifest_sha256": "a" * 64,
+               "eligibility_manifest_sha256": manifest["manifest_sha256"]}
+    freeze_path = Path(spec.code_dir) / "凍結.json"
+    frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+    frozen["current"]["cot_binding"] = binding
+    freeze_path.write_text(json.dumps(frozen, ensure_ascii=False), encoding="utf-8")
+    source_root = tmp_path / "source-data"
+    receipt = SourceArchive(source_root / "source_archive").put(
+        b"Original idea requiring COT", filename="original.md")
+    state = {"source_capture": {"kind": "inbox", "key": "doc-1234567890:I01",
+        "fingerprint": "fp", "raw_sha256": receipt["sha256"], "archive": receipt,
+        "cot_binding": binding}, "origin": {"cot_binding": binding}}
+    (Path(spec.code_dir) / "流程狀態.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(config, "data_dir", lambda: source_root)
+    monkeypatch.setattr(cot_eligibility, "verify_source_binding", lambda *_args: True)
+    registry_root = tmp_path / "trusted-config"
+    registry_cot = registry_root / "cot"
+    (registry_cot / "eligibility-history").mkdir(parents=True)
+    (registry_root / "settings.yaml").write_text(
+        yaml.safe_dump(config.settings(), allow_unicode=True), encoding="utf-8")
+    (registry_root / "symbols.yaml").write_text(
+        yaml.safe_dump(config.symbols(), allow_unicode=True), encoding="utf-8")
+    registry_body = {"schema": cot_eligibility.REGISTRY_SCHEMA,
+                     "current_manifest_sha256": manifest["manifest_sha256"],
+                     "reviewed_manifest_sha256s": [manifest["manifest_sha256"]]}
+    registry_body["registry_sha256"] = hashlib.sha256(
+        json.dumps(registry_body, ensure_ascii=False, sort_keys=True,
+                   separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    (registry_cot / "eligibility-registry.json").write_text(
+        json.dumps(registry_body, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    (registry_cot / "eligibility-history" / f"{manifest['manifest_sha256']}.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", registry_root)
+    monkeypatch.setattr(cot_eligibility, "reviewed_eligibility_manifest_sha256s",
+                        lambda: (manifest["manifest_sha256"],))
+    monkeypatch.setattr(cot.CotStore, "from_manifest_sha",
+                        classmethod(lambda _cls, _root, digest: SimpleNamespace(manifest_sha256=digest)))
+    monkeypatch.setattr(cot_eligibility, "load_manifest",
+                        lambda *, expected_sha256: manifest if expected_sha256 == manifest["manifest_sha256"] else None)
+
+    archive = tmp_path / "cot-bundle.zip"
+    remote._make_bundle(archive, spec)
+    import zipfile
+    with zipfile.ZipFile(archive) as bundle:
+        names = bundle.namelist()
+        auth_path = f"config/cot/eligibility-history/{manifest['manifest_sha256']}.json"
+        assert auth_path in names
+        assert "config/cot/eligibility-registry.json" in names
+        assert bundle.read("config/cot/eligibility-registry.json") == (
+            registry_cot / "eligibility-registry.json").read_bytes()
+        assert not any(name.startswith("data/cot/") for name in names)
+        assert f"strategies/{spec.code}/流程狀態.json" in names
+        assert f"data/source_archive/{receipt['archive_ref']}" in names
+        assert bundle.read(f"data/source_archive/{receipt['archive_ref']}") == b"Original idea requiring COT"
+        assert json.loads(bundle.read(auth_path)) == manifest
 
 
 def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monkeypatch):

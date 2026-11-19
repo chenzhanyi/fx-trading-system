@@ -192,6 +192,43 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
            # 依賴與成交指紋：見 DEP_FILES 上方說明
            "deps": vr.get("deps"), "trades_sha256": vr.get("trades_sha256"),
            "data_range": vr.get("data_range")}
+    source_code = (code_dir / CODE_NAME).read_text(encoding="utf-8")
+    has_cot_declaration = "COT_REQUIREMENTS" in source_code
+    has_cot_access = ".cot." in source_code or "ctx.cot" in source_code
+    from ..genflow import state as gen_state
+    intake_state = gen_state.read(code_dir) or {}
+    intake_capture = intake_state.get("source_capture") or {}
+    intake_origin = intake_state.get("origin") or {}
+    intake_binding = intake_capture.get("cot_binding") or intake_origin.get("cot_binding")
+    if intake_binding is not None and not (has_cot_declaration or has_cot_access):
+        raise FreezeRefused(["收件來源已核准 COT，但 strategy.py 沒宣告或使用 COT；拒絕以略過外部條件凍結"])
+    if has_cot_declaration or has_cot_access or intake_binding is not None:
+        try:
+            from ..strategies.loader import load_module
+            from ..data.cot_context import normalize_requirements, validate_cot_evidence
+            from ..inbox.cot_eligibility import verify_binding, verify_source_binding
+            binding = intake_binding
+            strategy = load_module(code_dir).Strategy
+            declarations = getattr(strategy, "COT_REQUIREMENTS", None)
+            if declarations is None:
+                raise FreezeRefused(["strategy.py 使用 COT，但沒有宣告 COT_REQUIREMENTS"])
+            if (not isinstance(binding, dict) or not verify_binding(binding)
+                    or not verify_source_binding(code_dir, binding)):
+                raise FreezeRefused(["策略要求 COT，但沒有目前程式核准的來源逐鍵資料綁定"])
+            declared = [dict(item) for item in normalize_requirements(declarations)]
+            approved = [dict(item) for item in normalize_requirements(binding.get("requirements"))]
+            canonical = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                                  separators=(",", ":"), allow_nan=False)
+            if canonical(declared) != canonical(approved):
+                raise FreezeRefused(["strategy.py 的 COT_REQUIREMENTS 與來源逐鍵核准契約不同"])
+            if not validate_cot_evidence(vr.get("cot_evidence"), binding):
+                raise FreezeRefused(["校驗沒有有效且逐決策使用全部核准 COT 的證據"])
+            rec["cot_binding"] = binding
+            rec["cot_verify_evidence_sha256"] = vr["cot_evidence"]["evidence_sha256"]
+        except FreezeRefused:
+            raise
+        except Exception as exc:
+            raise FreezeRefused([f"COT 凍結契約核驗失敗：{exc}"]) from None
     v2 = _build_v2_provenance(code_dir, sheet, sh, cs)
     if v2 is None and isinstance(cur, dict):
         # An already registered v2 lineage may not silently lose its provenance

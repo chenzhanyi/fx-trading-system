@@ -447,11 +447,35 @@ def run_tracker(*, reports_dir=REPORTS, ledger_path=None, audit_path=None, follo
 
 
 def main():
+    global REPORTS, STATE_DIR, PAUSE_FILE, LOCK_FILE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="refresh reports once; run CLI only when eligible and all guards pass")
     parser.add_argument("--follow", action="store_true", help="run restartable 60-second tracking loop")
     parser.add_argument("--poll-seconds", type=int, default=POLL_SECONDS)
+    parser.add_argument("--reports-dir", type=pathlib.Path,
+                        help="report directory for one immutable batch namespace")
+    parser.add_argument("--state-dir", type=pathlib.Path,
+                        help="matching coordinator state directory; keeps its pause/checkpoint scope isolated")
+    parser.add_argument("--namespace", default="main", help="main or one registered COT cohort")
+    parser.add_argument("--manifest-path", type=pathlib.Path,
+                        help="signed COT cohort manifest; required for a supplemental namespace")
     args = parser.parse_args()
+    if args.namespace == "main":
+        if args.manifest_path is not None:
+            parser.error("--manifest-path is only valid with a supplemental --namespace")
+        reports_dir = args.reports_dir or REPORTS
+        state_dir = args.state_dir or STATE_DIR
+    else:
+        if args.manifest_path is None:
+            parser.error("a supplemental --namespace requires --manifest-path")
+        import main_batch_coordinator as coordinator
+        coordinator.configure_namespace(args.namespace, args.manifest_path)
+        reports_dir = args.reports_dir or coordinator.REPORTS
+        state_dir = args.state_dir or coordinator.STATE_DIR
+    REPORTS = reports_dir
+    STATE_DIR = state_dir
+    PAUSE_FILE = STATE_DIR / "PAUSE"
+    LOCK_FILE = STATE_DIR / "second-round-tracker.lock"
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with LOCK_FILE.open("a+") as lock:
         try:

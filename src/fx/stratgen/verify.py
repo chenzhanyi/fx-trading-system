@@ -259,18 +259,44 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     # 建立第一遍結果，再按成交選定截斷點；第二遍重跑同時記錄截斷基線快照，
     # 讓截斷檢查重用它，避免為完整歷史再額外跑第三遍。
     phase = start_phase("full_run_1")
-    res_a = run_backtest(rs.m1, rs.cls(), **rs.kwargs)
+    strategy_a = rs.cls()
+    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)
+    cot_a = strategy_a.cot_evidence(include_actions=True) if callable(
+        getattr(strategy_a, "cot_evidence", None)) else None
     end_phase("full_run_1", phase)
     phase = start_phase("cut_points")
     cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)
     end_phase("cut_points", phase)
     phase = start_phase("full_run_2")
-    res_b = run_backtest(rs.m1, rs.cls(), snapshots=cuts, **rs.kwargs)
+    strategy_b = rs.cls()
+    res_b = run_backtest(rs.m1, strategy_b, snapshots=cuts, **rs.kwargs)
+    cot_b = strategy_b.cot_evidence(include_actions=True) if callable(
+        getattr(strategy_b, "cot_evidence", None)) else None
     end_phase("full_run_2", phase)
     same = _jsonable_trades(res_a) == _jsonable_trades(res_b) and res_a.final_state == res_b.final_state
     add("重跑兩次成交逐筆相同", same,
         f"兩次都是 {len(res_a.trades)} 筆成交、{len(res_a.rejects)} 條被拒指令" if same
         else f"第一次 {len(res_a.trades)} 筆、第二次 {len(res_b.trades)} 筆，或逐筆內容不同")
+    if cot_a is not None or cot_b is not None:
+        from ..data.cot_context import validate_cot_evidence
+        from ..stratgen.freeze import read_freeze
+        frozen_binding = ((read_freeze(code_dir) or {}).get("current") or {}).get("cot_binding")
+        from ..genflow import state as gen_state
+        state = gen_state.read(code_dir) or {}
+        source_binding = ((state.get("source_capture") or {}).get("cot_binding")
+                          or (state.get("origin") or {}).get("cot_binding"))
+        binding = frozen_binding or source_binding
+        cot_ok = (isinstance(cot_a, dict) and isinstance(cot_b, dict)
+                  and cot_a.get("decision_count", 0) > 0
+                  and cot_a.get("decision_count") == cot_b.get("decision_count")
+                  and cot_a.get("decision_chain_sha256") == cot_b.get("decision_chain_sha256")
+                  and cot_a.get("manifest_sha256") == cot_b.get("manifest_sha256")
+                  and cot_a.get("requirements_sha256") == cot_b.get("requirements_sha256")
+                  and validate_cot_evidence(cot_a, binding, require_actions=True)
+                  and validate_cot_evidence(cot_b, binding, require_actions=True))
+        add("所有策略決策均使用核准 COT 且重跑證據一致", cot_ok,
+            f"兩次完整運行各記錄 {cot_a.get('decision_count', 0) if isinstance(cot_a, dict) else 0} 個逐決策 COT 使用，"
+            + ("manifest、契約及使用摘要一致" if cot_ok else "核准資料使用摘要缺失或重跑不一致"))
 
     # 截斷測試
     n_open = n_pending = n_partial = n_order = None
@@ -338,6 +364,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "truncation_partial_cuts": n_partial, "truncation_order_cuts": n_order,
         "n_orders": len(res_a.orders), "n_partial_exits": sum(len(t.get("partial_exits") or ()) for t in res_a.trades),
         "trades_sha256": trades_sha, "deps": deps_sha256(),
+        "cot_evidence": cot_a,
         "checks": checks, "passed": all(c["passed"] for c in checks),
         "truncation_cut_count": len(cuts), "truncation_cut_timings": truncation_timings,
         "timings_seconds": {**timings, "total_before_record_write": perf_counter() - verify_started},

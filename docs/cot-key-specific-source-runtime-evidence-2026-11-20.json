@@ -1,0 +1,1088 @@
+{
+  "schema": "fx-cot-key-specific-source-runtime-evidence-v1",
+  "scope": "Read-only real CFTC CotStore + CotExtensionStore + CotAwareStrategy adapter checks for three per-key matched examples; no price market data or formal service was used.",
+  "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+  "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+  "data_access": "CotStore.from_manifest_sha with source verification enabled; CotExtensionStore with both pins.",
+  "summary": {
+    "keys": 3,
+    "exact_source_row_matches": 3,
+    "keys_with_strict_asof_observations": 3,
+    "strict_cutoff": "available_at_utc or conservative available_after_utc must be strictly earlier than decision_time",
+    "first_key_history_rows": {
+      "1q2OhsZVCBU:I01": 1,
+      "cV7jNJ9pOAw:I01": 1,
+      "i0obul0-TtM:I01": 4
+    }
+  },
+  "inputs": {
+    "semantic_review_sha256": "68224ef8ebe0d558e39d1f28ed59e0afdfdabfb3c7ba24e81f4668eb86bce173",
+    "numeric_audit_sha256": "1706e04787abea8998ee0ca82abb93e918b9b233203f471c923404ce91be3ea9",
+    "instrument_review_sha256": "239079cadcf513f154e2bfedfd01644e7518a96d1d42b8d6985de7521c7b78d6",
+    "extension_acceptance_sha256": "0d40ae73402e118b3a86ab3ffbbed0a8e4532ee99b2ae8edd18bf6c2d4f2e816",
+    "platform_cot_acceptance_sha256": "512c111727c492b2c8563724f30f1a1fb5e01e4a95e73030dd991cf828935b46"
+  },
+  "items": [
+    {
+      "key": "1q2OhsZVCBU:I01",
+      "source_path": "收件/視頻md/待上传/1q2OhsZVCBU_v2.8.md.docx",
+      "source_raw_doc_sha256": "7c922710ab7d90dc796db392cc4a3b6f81721cc624a050b0dd6ee5a90271ff9e",
+      "source_fingerprint": "e8f0f6dd05435f16adbbede94975f965ab639b6833705378f5dfda13ca97a3cc",
+      "source_requirement_sha256": "81a01d070a3fa4f1897b74e527cd886f0d586a948cf1cf8950c57a267ccbdd90",
+      "published_date": "2023-03-29",
+      "demo_instrument": "XAU/USD (Gold)（E001—E005）",
+      "author_scope": "黄金（XAU/USD）及拥有CFTC COT数据的主要外汇品种（本片演示 Gold / XAUUSD，见 E001—E005）",
+      "numeric_source_segments": [
+        {
+          "key": "1q2OhsZVCBU:I01",
+          "evidence_id": "E004",
+          "source_quote": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k",
+          "status": "matched",
+          "reason": "manual official-row cross-check; see the separate semantic evidence record",
+          "tokens": [
+            {
+              "raw": "+98k",
+              "amount": 98000,
+              "step": 1000,
+              "field": "net",
+              "start": 226,
+              "end": 230,
+              "context": " from an Institutional perspective we went from having +98k net positions all the way up to having +140k net posit"
+            },
+            {
+              "raw": "+140k",
+              "amount": 140000,
+              "step": 1000,
+              "field": "net",
+              "start": 270,
+              "end": 275,
+              "context": "rom having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last re"
+            },
+            {
+              "raw": "15,000",
+              "amount": 15000,
+              "step": 1000,
+              "field": "change_long",
+              "start": 295,
+              "end": 302,
+              "context": "ions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getti"
+            },
+            {
+              "raw": "26.6k",
+              "amount": -26600,
+              "step": 100,
+              "field": "change_short",
+              "start": 339,
+              "end": 344,
+              "context": "tions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the"
+            },
+            {
+              "raw": "90k",
+              "amount": 90000,
+              "step": 1000,
+              "field": "net",
+              "start": 435,
+              "end": 438,
+              "context": "utional side of the market bringing the shorts down to 90k and the longs up to 230k"
+            },
+            {
+              "raw": "230k",
+              "amount": 230000,
+              "step": 1000,
+              "field": "net",
+              "start": 459,
+              "end": 463,
+              "context": "et bringing the shorts down to 90k and the longs up to 230k"
+            }
+          ],
+          "market_results": [
+            {
+              "market": "GOLD",
+              "tokens": [
+                {
+                  "raw": "+98k",
+                  "amount": 98000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": " from an Institutional perspective we went from having +98k net positions all the way up to having +140k net posit",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                },
+                {
+                  "raw": "+140k",
+                  "amount": 140000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": "rom having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last re",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                },
+                {
+                  "raw": "15,000",
+                  "amount": 15000,
+                  "step": 1000,
+                  "field": "change_long",
+                  "context": "ions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getti",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                },
+                {
+                  "raw": "26.6k",
+                  "amount": -26600,
+                  "step": 100,
+                  "field": "change_short",
+                  "context": "tions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                },
+                {
+                  "raw": "90k",
+                  "amount": 90000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": "utional side of the market bringing the shorts down to 90k and the longs up to 230k",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                },
+                {
+                  "raw": "230k",
+                  "amount": 230000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": "et bringing the shorts down to 90k and the longs up to 230k",
+                  "whole_text": "when it comes to the commitment of Traders……check the data specifically for gold what we can see is that with the last report we had a huge increase of the net positioning from an Institutional perspective we went from having +98k net positions all the way up to having +140k net positions with 15,000 longs added with the last report and 26.6k shorts getting closed on the institutional side of the market bringing the shorts down to 90k and the longs up to 230k"
+                }
+              ],
+              "candidate_count": 0,
+              "candidates": []
+            }
+          ],
+          "numeric_candidate_unique": false,
+          "shared_category_series_candidates": [],
+          "publication_date": "2023-03-29",
+          "publication_evidence": [
+            "上传者／发布者：Transparent Fx Academy（2023-03-29 发布）"
+          ],
+          "automatic_status": "unmatched",
+          "manual_source_verification": {
+            "path": "docs/cot-source-semantic-checks-2026-11-20.json",
+            "status": "semantic_source_match_verified; generation remains blocked pending provider/shadow trust-chain acceptance",
+            "fixed_match": {
+              "series": "Legacy futures-only (CFTC weekly CME/COMEX file)",
+              "category": "Non-Commercial",
+              "market": "GOLD - COMMODITY EXCHANGE INC.",
+              "cftc_contract_market_code": "088691",
+              "report_date": "2023-03-14",
+              "previous_report_date": "2023-03-07",
+              "long_now": 230823,
+              "short_now": 90492,
+              "net_now": 140331,
+              "change_long": 15249,
+              "change_short": -26608,
+              "long_previous": 215574,
+              "short_previous": 117100,
+              "net_previous": 98474,
+              "rounding": "Single consistent toward-zero convention reproduces the abbreviated k figures: current 230k/90k and net 140k; previous net 98k; changes +15k and -26.6k (100-hand precision for the latter).",
+              "uniqueness_checks": [
+                "weekly legacy futures-only file exact row matches all six labelled quantities and change row",
+                "same-date disaggregated futures report gives Managed Money 118560/58839, not source tuple",
+                "same-date disaggregated combined report gives Managed Money 140846/55484, not source tuple",
+                "same-date legacy combined archive is a distinct series and its gold long/short row differs; not interchangeable",
+                "neighbor report dates checked: 2023-03-07 row provides the source change comparison; 2023-03-21 row is distinct",
+                "annual archives identify deacot2023.zip as legacy_futures_only and deahistfo2023.zip as legacy_combined; combined values 247133/92579 (2023-03-14), 219469/121338 (2023-03-07), so the exact six-number claim belongs to futures-only",
+                "same-date disaggregated futures-only Managed Money is 118560/58839; disaggregated combined Managed Money is 140846/55484; neither matches the labelled legacy Non-Commercial tuple"
+              ]
+            },
+            "sources": [
+              {
+                "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf031423.htm",
+                "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+                "receipt": {
+                  "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+                  "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+                  "report_date_in_request": "2023-03-14",
+                  "file": "deacmxlf031423.htm",
+                  "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+                  "bytes": 31704,
+                  "retrieved_at_utc": "2026-11-19T18:47:10.510416+00:00"
+                },
+                "updated_local_date": "2023-03-21",
+                "available_by_publication_date": true
+              },
+              {
+                "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf030723.htm",
+                "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+                "receipt": {
+                  "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+                  "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+                  "report_date_in_request": "2023-03-07",
+                  "file": "deacmxlf030723.htm",
+                  "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+                  "bytes": 31704,
+                  "retrieved_at_utc": "2026-11-19T18:46:56.793714+00:00"
+                },
+                "updated_local_date": "2023-03-16",
+                "available_by_publication_date": true
+              },
+              {
+                "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf032123.htm",
+                "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+                "receipt": {
+                  "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+                  "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+                  "report_date_in_request": "2023-03-21",
+                  "file": "deacmxlf032123.htm",
+                  "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+                  "bytes": 35414,
+                  "retrieved_at_utc": "2026-11-19T18:47:28.356949+00:00"
+                },
+                "updated_local_date": "2023-03-24",
+                "available_by_publication_date": true
+              },
+              {
+                "path": ".cache/cot-intake/official-originals/deacot2023.zip",
+                "sha256": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+                "updated_local_date": null,
+                "available_by_publication_date": false
+              },
+              {
+                "path": ".cache/cot-intake/official-originals/deahistfo2023.zip",
+                "sha256": "daee0cee7fbead2fe091f7da11e4ad0007d772adfb43c0d72c4c0e751886476a",
+                "updated_local_date": null,
+                "available_by_publication_date": false
+              }
+            ]
+          }
+        }
+      ],
+      "candidate_requirements": [
+        {
+          "id": "gold_noncommercial",
+          "contract_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ]
+        }
+      ],
+      "decision_time": "2023-03-29T00:00:00Z",
+      "actual_cot_api_observations": [
+        {
+          "requirement_id": "gold_noncommercial",
+          "market_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2023-03-21",
+          "available_at_utc": null,
+          "available_after_utc": "2023-03-25T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "fc40a736ad26cd527c085b31651db7488bd78cdb3269b102153562598f6d20d1",
+          "raw_row_sha256": "99abaa17e5bdf76347ee61ef0c6275bdefffd2f86fc187367ee8e38bb8a6078d",
+          "source_sha256": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+          "source_sha256s": [
+            "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+            "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+            "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+          "source_row": "annual.txt:12310",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2023-03-14",
+          "previous_version_sha256": "b9a14154182f8ea6de8b37333a3e5b9bdcc125bac633e84ecebe4ba4f4b6e08a",
+          "previous_raw_row_sha256": "f95d01f9ee7cfc9a37c1a43465bdae4e5ab7939bac6fc7eb64217b4e7d447f01",
+          "required_values": {
+            "long": 237891,
+            "short": 79286,
+            "net": 158605,
+            "change_long": 7068,
+            "change_short": -11206
+          }
+        }
+      ],
+      "cot_evidence": {
+        "schema": "fx-cot-use-v1",
+        "manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+        "requirements_sha256": "8c461f4355f11c6f205fa6a35953f51a97d436b2eccdddc4f6b816f4558727fb",
+        "source_file_sha256s": [
+          "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+          "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+          "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+          "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+        ],
+        "observations": [
+          {
+            "requirement_id": "gold_noncommercial",
+            "market_code": "088691",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2023-03-21",
+            "available_at_utc": null,
+            "available_after_utc": "2023-03-25T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "fc40a736ad26cd527c085b31651db7488bd78cdb3269b102153562598f6d20d1",
+            "raw_row_sha256": "99abaa17e5bdf76347ee61ef0c6275bdefffd2f86fc187367ee8e38bb8a6078d",
+            "source_sha256": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+            "source_sha256s": [
+              "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+              "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+              "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+            "source_row": "annual.txt:12310",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2023-03-14",
+            "previous_version_sha256": "b9a14154182f8ea6de8b37333a3e5b9bdcc125bac633e84ecebe4ba4f4b6e08a",
+            "previous_raw_row_sha256": "f95d01f9ee7cfc9a37c1a43465bdae4e5ab7939bac6fc7eb64217b4e7d447f01",
+            "required_values": {
+              "long": 237891,
+              "short": 79286,
+              "net": 158605,
+              "change_long": 7068,
+              "change_short": -11206
+            }
+          }
+        ],
+        "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        "evidence_sha256": "38675360e2f3a4960051dbedc0a677984f3e27122e088b3ec6ed92f6f1a0684d",
+        "decision_count": 1,
+        "decision_chain_sha256": "5bf74016ed12a7f8888c33153f9b1353b5badc1131d11d27188bd030777dfa0d"
+      },
+      "history_observations_returned": 1,
+      "platform_price_data_read": false,
+      "limitation": "This verifies the COT data contract/source rows and strict as-of access only. It is not a generated strategy, market-data or performance test and does not by itself authorize a freeze."
+    },
+    {
+      "key": "cV7jNJ9pOAw:I01",
+      "source_path": "收件/視頻md/待上传/cV7jNJ9pOAw_v2.8.md.docx",
+      "source_raw_doc_sha256": "34fc03a9aea3902dcb7e51bf671a9760ca8928902ddd5c54b34e2c18c2f9c882",
+      "source_fingerprint": "b9f211adc69571e0f8227524b3d7e33ccf99ecffb560b760e5a9c3e48941a6e0",
+      "source_requirement_sha256": "c22ab090ab78019832a443f718dd06018d37a7f9a0f3063a4645f64178c82545",
+      "published_date": "2020-06-30",
+      "demo_instrument": "EUR/USD（E001—E003）",
+      "author_scope": "拥有CFTC COT数据的主要外汇货币对（本片演示 EUR/USD，见 E001—E003）",
+      "numeric_source_segments": [
+        {
+          "key": "cV7jNJ9pOAw:I01",
+          "evidence_id": "E003",
+          "source_quote": "if we check the [COT] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite some time and we can expect some profit taking from all these [longs] okay very very important so that is why we always must be reactive in the market and not predictive……just because we want to see the market move to the upside we can't just take the long we have to wait for proper confirmations on the four hours",
+          "status": "matched",
+          "reason": "numeric row tuple and each official Updated-footer date are strictly before the source publication date; this is still not exact intraday release proof",
+          "tokens": [
+            {
+              "raw": "118k",
+              "amount": 118000,
+              "step": 1000,
+              "field": "net",
+              "start": 75,
+              "end": 79,
+              "context": "] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we"
+            },
+            {
+              "raw": "190k",
+              "amount": 190000,
+              "step": 1000,
+              "field": "long",
+              "start": 141,
+              "end": 145,
+              "context": "sitions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite"
+            }
+          ],
+          "market_results": [
+            {
+              "market": "EUR",
+              "tokens": [
+                {
+                  "raw": "118k",
+                  "amount": 118000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": "] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we",
+                  "whole_text": "if we check the [COT] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite some time and we can expect some profit taking from all these [longs] okay very very important so that is why we always must be reactive in the market and not predictive……just because we want to see the market move to the upside we can't just take the long we have to wait for proper confirmations on the four hours"
+                },
+                {
+                  "raw": "190k",
+                  "amount": 190000,
+                  "step": 1000,
+                  "field": "long",
+                  "context": "sitions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite",
+                  "whole_text": "if we check the [COT] data……on the euro/usd……currently we are sitting with 118k net positions so way more longs than shorts however we have [190k longs] which is the highest level that we had in quite some time and we can expect some profit taking from all these [longs] okay very very important so that is why we always must be reactive in the market and not predictive……just because we want to see the market move to the upside we can't just take the long we have to wait for proper confirmations on the four hours"
+                }
+              ],
+              "candidate_count": 1,
+              "candidates": [
+                {
+                  "market": "EUR",
+                  "code": "099741",
+                  "report_type": "legacy",
+                  "series": "futures_only",
+                  "category": "Non-Commercial",
+                  "matched_token_count": 2,
+                  "matches": [
+                    {
+                      "current_date": "2020-06-23",
+                      "matched_dates": [
+                        "2020-06-23"
+                      ],
+                      "matched_rows": [
+                        {
+                          "report_date": "2020-06-23",
+                          "long": 190816,
+                          "short": 72368,
+                          "net": 118448,
+                          "change_long": 3696,
+                          "change_short": 2380,
+                          "change_net": 1316,
+                          "matched_tuple_sha256": "2f9e24b5f68d19bc8835bd67913a25409e371d54a8b6f11ac1c9a430af00ae44",
+                          "archive": "deacot2020.zip"
+                        }
+                      ],
+                      "rounding_modes": [
+                        "truncate_toward_zero"
+                      ],
+                      "sequence_date_ambiguous": false,
+                      "current_tuple_sha256": "2f9e24b5f68d19bc8835bd67913a25409e371d54a8b6f11ac1c9a430af00ae44",
+                      "market_name": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+                      "archive": "deacot2020.zip",
+                      "release_proof": [
+                        {
+                          "report_date": "2020-06-23",
+                          "updated_local_date": "2020-06-26",
+                          "evidence_sha256": "7016ad0682118c08a575d4f8e5cf25c129e32d724a4acfc8ceec6045a23b6c31",
+                          "time_precision": "official_updated_footer_date"
+                        }
+                      ],
+                      "strictly_before_publication": true
+                    }
+                  ],
+                  "matches_capped": false
+                }
+              ]
+            }
+          ],
+          "numeric_candidate_unique": true,
+          "shared_category_series_candidates": [
+            [
+              "legacy",
+              "futures_only",
+              "Non-Commercial"
+            ]
+          ],
+          "publication_date": "2020-06-30",
+          "publication_evidence": [
+            "上传者／发布者：Transparent Fx Academy（2020-06-30 发布）"
+          ]
+        }
+      ],
+      "candidate_requirements": [
+        {
+          "id": "eur_noncommercial",
+          "contract_code": "099741",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "net"
+          ]
+        }
+      ],
+      "decision_time": "2020-06-30T00:00:00Z",
+      "actual_cot_api_observations": [
+        {
+          "requirement_id": "eur_noncommercial",
+          "market_code": "099741",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2020-06-23",
+          "available_at_utc": null,
+          "available_after_utc": "2020-06-27T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "c92d179f52df76cc87d3715b520e8b4534092e094f88217963c7946ca73c092a",
+          "raw_row_sha256": "31d50a201dcfc3230bf4d0e16529544c14b531d2848115d1748b60b3a0471852",
+          "source_sha256": "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+          "source_sha256s": [
+            "7016ad0682118c08a575d4f8e5cf25c129e32d724a4acfc8ceec6045a23b6c31",
+            "75b8c893005b734017b1dd382039c9b4e716dd7c6f327bd08dccbfc0573d6249",
+            "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2020/futures/deacmelf062320.htm",
+          "source_row": "annual.txt:11162",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2020-06-16",
+          "previous_version_sha256": "9e7e560db0b2b9a72e826969831ee11dbd3aeee5e60f9a22e0e2af34fb80faf0",
+          "previous_raw_row_sha256": "521a3b8d49b1e62b74016ea9288e013bc58906faa48bdcdb83e5332f24785cf6",
+          "required_values": {
+            "long": 190816,
+            "net": 118448
+          }
+        }
+      ],
+      "cot_evidence": {
+        "schema": "fx-cot-use-v1",
+        "manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+        "requirements_sha256": "98028cf1b4bd2f14748a44ea9d66ee1cdc862ce215dc7a3db6ac39ce802fdbce",
+        "source_file_sha256s": [
+          "7016ad0682118c08a575d4f8e5cf25c129e32d724a4acfc8ceec6045a23b6c31",
+          "75b8c893005b734017b1dd382039c9b4e716dd7c6f327bd08dccbfc0573d6249",
+          "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+          "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+        ],
+        "observations": [
+          {
+            "requirement_id": "eur_noncommercial",
+            "market_code": "099741",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2020-06-23",
+            "available_at_utc": null,
+            "available_after_utc": "2020-06-27T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "c92d179f52df76cc87d3715b520e8b4534092e094f88217963c7946ca73c092a",
+            "raw_row_sha256": "31d50a201dcfc3230bf4d0e16529544c14b531d2848115d1748b60b3a0471852",
+            "source_sha256": "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+            "source_sha256s": [
+              "7016ad0682118c08a575d4f8e5cf25c129e32d724a4acfc8ceec6045a23b6c31",
+              "75b8c893005b734017b1dd382039c9b4e716dd7c6f327bd08dccbfc0573d6249",
+              "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2020/futures/deacmelf062320.htm",
+            "source_row": "annual.txt:11162",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2020-06-16",
+            "previous_version_sha256": "9e7e560db0b2b9a72e826969831ee11dbd3aeee5e60f9a22e0e2af34fb80faf0",
+            "previous_raw_row_sha256": "521a3b8d49b1e62b74016ea9288e013bc58906faa48bdcdb83e5332f24785cf6",
+            "required_values": {
+              "long": 190816,
+              "net": 118448
+            }
+          }
+        ],
+        "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        "evidence_sha256": "9f839c0edee527322a574555a19b3360218b456ffd34d7424054f2c952d4ed84",
+        "decision_count": 1,
+        "decision_chain_sha256": "c78c90b565d25c7423002d78a3ef9810ed724ed2021268a1e1631a7398e4d63d"
+      },
+      "history_observations_returned": 1,
+      "platform_price_data_read": false,
+      "limitation": "This verifies the COT data contract/source rows and strict as-of access only. It is not a generated strategy, market-data or performance test and does not by itself authorize a freeze."
+    },
+    {
+      "key": "i0obul0-TtM:I01",
+      "source_path": "收件/視頻md/待上传/i0obul0-TtM_v2.8.md.docx",
+      "source_raw_doc_sha256": "ed821cd87053ec9a034544aeced0e7bf41c3ebf9caa781639357bd20c46a734e",
+      "source_fingerprint": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+      "source_requirement_sha256": "e29fc92f5280ab3bfcff13679be3b3b42090d038b59e0e418745e9e5cf4eee4f",
+      "published_date": "2021-11-03",
+      "demo_instrument": "XAU/USD（Gold 黄金，见 E001—E005）",
+      "author_scope": "黄金（XAU/USD）及拥有CFTC COT数据的主要外汇品种（E001—E005）",
+      "numeric_source_segments": [
+        {
+          "key": "i0obul0-TtM:I01",
+          "evidence_id": "E003",
+          "source_quote": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened",
+          "status": "matched",
+          "reason": "numeric row tuple and each official Updated-footer date are strictly before the source publication date; this is still not exact intraday release proof",
+          "tokens": [
+            {
+              "raw": "168.3k",
+              "amount": 168300,
+              "step": 100,
+              "field": "net",
+              "start": 108,
+              "end": 114,
+              "context": "net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we c"
+            },
+            {
+              "raw": "193k",
+              "amount": 193000,
+              "step": 1000,
+              "field": "net",
+              "start": 142,
+              "end": 146,
+              "context": " we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1"
+            },
+            {
+              "raw": "1.3k",
+              "amount": 1300,
+              "step": 100,
+              "field": "change_long",
+              "start": 200,
+              "end": 204,
+              "context": "k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k sho"
+            },
+            {
+              "raw": "6.4k",
+              "amount": -6400,
+              "step": 100,
+              "field": "change_short",
+              "start": 251,
+              "end": 255,
+              "context": "ave 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous th"
+            }
+          ],
+          "market_results": [
+            {
+              "market": "GOLD",
+              "tokens": [
+                {
+                  "raw": "168.3k",
+                  "amount": 168300,
+                  "step": 100,
+                  "field": "net",
+                  "context": "net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we c",
+                  "whole_text": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened"
+                },
+                {
+                  "raw": "193k",
+                  "amount": 193000,
+                  "step": 1000,
+                  "field": "net",
+                  "context": " we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1",
+                  "whole_text": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened"
+                },
+                {
+                  "raw": "1.3k",
+                  "amount": 1300,
+                  "step": 100,
+                  "field": "change_long",
+                  "context": "k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k sho",
+                  "whole_text": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened"
+                },
+                {
+                  "raw": "6.4k",
+                  "amount": -6400,
+                  "step": 100,
+                  "field": "change_short",
+                  "context": "ave 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous th",
+                  "whole_text": "from a COT perspective……lately with the last reports net positions have been increasing we went from having 168.3k net positions up to having 193k net positions and we can clearly see how we now have 1.3k long positions added with the last report and 6.4k shorts getting closed and already with the previous three reports we can see thousands of shorts getting closed and thousands of longs getting opened"
+                }
+              ],
+              "candidate_count": 1,
+              "candidates": [
+                {
+                  "market": "GOLD",
+                  "code": "088691",
+                  "report_type": "legacy",
+                  "series": "futures_only",
+                  "category": "Non-Commercial",
+                  "matched_token_count": 4,
+                  "matches": [
+                    {
+                      "current_date": "2021-10-19",
+                      "matched_dates": [
+                        "2021-09-28",
+                        "2021-10-19"
+                      ],
+                      "matched_rows": [
+                        {
+                          "report_date": "2021-09-28",
+                          "long": 293814,
+                          "short": 125415,
+                          "net": 168399,
+                          "change_long": -2856,
+                          "change_short": 16392,
+                          "change_net": -19248,
+                          "matched_tuple_sha256": "509b07d115a9db2bf27dcceaf0ec679e8b2948c8152aad37dfaad43e4d0298b5",
+                          "archive": "deacot2021.zip"
+                        },
+                        {
+                          "report_date": "2021-10-19",
+                          "long": 299882,
+                          "short": 106533,
+                          "net": 193349,
+                          "change_long": 1379,
+                          "change_short": -6431,
+                          "change_net": 7810,
+                          "matched_tuple_sha256": "e7eb631202677d2f38200485d25c045526cd6f886057f50de3eb839e0914a6a4",
+                          "archive": "deacot2021.zip"
+                        }
+                      ],
+                      "rounding_modes": [
+                        "truncate_toward_zero"
+                      ],
+                      "sequence_date_ambiguous": false,
+                      "current_tuple_sha256": "e7eb631202677d2f38200485d25c045526cd6f886057f50de3eb839e0914a6a4",
+                      "market_name": "GOLD - COMMODITY EXCHANGE INC.",
+                      "archive": "deacot2021.zip",
+                      "release_proof": [
+                        {
+                          "report_date": "2021-09-28",
+                          "updated_local_date": "2021-10-01",
+                          "evidence_sha256": "b2b00a0114d460d5c32872970b0d3056964fc03d538f26e427a2a70fa85ec24d",
+                          "time_precision": "official_updated_footer_date"
+                        },
+                        {
+                          "report_date": "2021-10-19",
+                          "updated_local_date": "2021-10-22",
+                          "evidence_sha256": "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+                          "time_precision": "official_updated_footer_date"
+                        }
+                      ],
+                      "strictly_before_publication": true
+                    }
+                  ],
+                  "matches_capped": false
+                }
+              ]
+            }
+          ],
+          "numeric_candidate_unique": true,
+          "shared_category_series_candidates": [
+            [
+              "legacy",
+              "futures_only",
+              "Non-Commercial"
+            ]
+          ],
+          "publication_date": "2021-11-03",
+          "publication_evidence": [
+            "上传者／发布者：Transparent Fx Academy（2021-11-03 发布）"
+          ]
+        }
+      ],
+      "candidate_requirements": [
+        {
+          "id": "gold_noncommercial",
+          "contract_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "minimum_history_reports": 4
+        }
+      ],
+      "decision_time": "2021-11-03T00:00:00Z",
+      "actual_cot_api_observations": [
+        {
+          "requirement_id": "gold_noncommercial",
+          "market_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2021-10-05",
+          "available_at_utc": null,
+          "available_after_utc": "2021-10-09T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "48bdf56920b41f0a990d4f196fc0a671ef689a3418df26a0af6c0d8f2ec136ff",
+          "raw_row_sha256": "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+          "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "source_sha256s": [
+            "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "b2b00a0114d460d5c32872970b0d3056964fc03d538f26e427a2a70fa85ec24d",
+            "e318224418812724c6d461afa07268ca3038c8d7233336dce1741686852fcd44",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf100521.htm",
+          "source_row": "annual.txt:10591",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2021-09-28",
+          "previous_version_sha256": "91eacbf1f769225deba8e718fea275263cf0a1df2a266ca9c94f09979d0e69dc",
+          "previous_raw_row_sha256": "7d250e66a790f18057772d00c1fea393966bcf19d515e063cbcfd9a1c87bda6e",
+          "required_values": {
+            "long": 295939,
+            "short": 113357,
+            "net": 182582,
+            "change_long": 2125,
+            "change_short": -12058
+          }
+        },
+        {
+          "requirement_id": "gold_noncommercial",
+          "market_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2021-10-12",
+          "available_at_utc": null,
+          "available_after_utc": "2021-10-16T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "848e92d616f40b31da8ee0ea1391f543bf80ccd342d496c66f39383665f7566e",
+          "raw_row_sha256": "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+          "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "source_sha256s": [
+            "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "7a3a215fe6ef5cfa190bd67ee894a52366bfa63d926ac3c1ed7336d6c1a05ed2",
+            "e318224418812724c6d461afa07268ca3038c8d7233336dce1741686852fcd44",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf101221.htm",
+          "source_row": "annual.txt:10590",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2021-10-05",
+          "previous_version_sha256": "48bdf56920b41f0a990d4f196fc0a671ef689a3418df26a0af6c0d8f2ec136ff",
+          "previous_raw_row_sha256": "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+          "required_values": {
+            "long": 298503,
+            "short": 112964,
+            "net": 185539,
+            "change_long": 2564,
+            "change_short": -393
+          }
+        },
+        {
+          "requirement_id": "gold_noncommercial",
+          "market_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2021-10-19",
+          "available_at_utc": null,
+          "available_after_utc": "2021-10-23T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "2aac7acfcfa340b1fb61b6167cd0ed756ad145383fcacc78ea5164a5907fa318",
+          "raw_row_sha256": "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+          "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "source_sha256s": [
+            "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "7a3a215fe6ef5cfa190bd67ee894a52366bfa63d926ac3c1ed7336d6c1a05ed2",
+            "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf101921.htm",
+          "source_row": "annual.txt:10589",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2021-10-12",
+          "previous_version_sha256": "848e92d616f40b31da8ee0ea1391f543bf80ccd342d496c66f39383665f7566e",
+          "previous_raw_row_sha256": "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+          "required_values": {
+            "long": 299882,
+            "short": 106533,
+            "net": 193349,
+            "change_long": 1379,
+            "change_short": -6431
+          }
+        },
+        {
+          "requirement_id": "gold_noncommercial",
+          "market_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "report_date": "2021-10-26",
+          "available_at_utc": null,
+          "available_after_utc": "2021-10-30T04:00:00Z",
+          "release_precision": "official_footer_date",
+          "version_sha256": "b585601e1dcd4eee3877de1e96ee06ab3a24294113695d11efd0211177cf592e",
+          "raw_row_sha256": "dca58ab76949cd0304c549170e64ad5c23ddde403833f5c011799271d6e819c9",
+          "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "source_sha256s": [
+            "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "864eed4e2ecade4704aabdbb8b62704dede02a3521e7d6fbb296c3b6609f54a5",
+            "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+            "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+          ],
+          "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf102621.htm",
+          "source_row": "annual.txt:10588",
+          "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+          "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+          "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+          "previous_report_date": "2021-10-19",
+          "previous_version_sha256": "2aac7acfcfa340b1fb61b6167cd0ed756ad145383fcacc78ea5164a5907fa318",
+          "previous_raw_row_sha256": "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+          "required_values": {
+            "long": 313646,
+            "short": 99086,
+            "net": 214560,
+            "change_long": 13764,
+            "change_short": -7447
+          }
+        }
+      ],
+      "cot_evidence": {
+        "schema": "fx-cot-use-v1",
+        "manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+        "requirements_sha256": "d77a3ed2d137210991a4816a4f28fcf059801e593dbd6e7dcbae91b7890d9a42",
+        "source_file_sha256s": [
+          "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "7a3a215fe6ef5cfa190bd67ee894a52366bfa63d926ac3c1ed7336d6c1a05ed2",
+          "864eed4e2ecade4704aabdbb8b62704dede02a3521e7d6fbb296c3b6609f54a5",
+          "b2b00a0114d460d5c32872970b0d3056964fc03d538f26e427a2a70fa85ec24d",
+          "e318224418812724c6d461afa07268ca3038c8d7233336dce1741686852fcd44",
+          "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+          "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+        ],
+        "observations": [
+          {
+            "requirement_id": "gold_noncommercial",
+            "market_code": "088691",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2021-10-05",
+            "available_at_utc": null,
+            "available_after_utc": "2021-10-09T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "48bdf56920b41f0a990d4f196fc0a671ef689a3418df26a0af6c0d8f2ec136ff",
+            "raw_row_sha256": "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+            "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "source_sha256s": [
+              "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+              "b2b00a0114d460d5c32872970b0d3056964fc03d538f26e427a2a70fa85ec24d",
+              "e318224418812724c6d461afa07268ca3038c8d7233336dce1741686852fcd44",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf100521.htm",
+            "source_row": "annual.txt:10591",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2021-09-28",
+            "previous_version_sha256": "91eacbf1f769225deba8e718fea275263cf0a1df2a266ca9c94f09979d0e69dc",
+            "previous_raw_row_sha256": "7d250e66a790f18057772d00c1fea393966bcf19d515e063cbcfd9a1c87bda6e",
+            "required_values": {
+              "long": 295939,
+              "short": 113357,
+              "net": 182582,
+              "change_long": 2125,
+              "change_short": -12058
+            }
+          },
+          {
+            "requirement_id": "gold_noncommercial",
+            "market_code": "088691",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2021-10-12",
+            "available_at_utc": null,
+            "available_after_utc": "2021-10-16T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "848e92d616f40b31da8ee0ea1391f543bf80ccd342d496c66f39383665f7566e",
+            "raw_row_sha256": "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+            "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "source_sha256s": [
+              "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+              "7a3a215fe6ef5cfa190bd67ee894a52366bfa63d926ac3c1ed7336d6c1a05ed2",
+              "e318224418812724c6d461afa07268ca3038c8d7233336dce1741686852fcd44",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf101221.htm",
+            "source_row": "annual.txt:10590",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2021-10-05",
+            "previous_version_sha256": "48bdf56920b41f0a990d4f196fc0a671ef689a3418df26a0af6c0d8f2ec136ff",
+            "previous_raw_row_sha256": "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+            "required_values": {
+              "long": 298503,
+              "short": 112964,
+              "net": 185539,
+              "change_long": 2564,
+              "change_short": -393
+            }
+          },
+          {
+            "requirement_id": "gold_noncommercial",
+            "market_code": "088691",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2021-10-19",
+            "available_at_utc": null,
+            "available_after_utc": "2021-10-23T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "2aac7acfcfa340b1fb61b6167cd0ed756ad145383fcacc78ea5164a5907fa318",
+            "raw_row_sha256": "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+            "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "source_sha256s": [
+              "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+              "7a3a215fe6ef5cfa190bd67ee894a52366bfa63d926ac3c1ed7336d6c1a05ed2",
+              "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf101921.htm",
+            "source_row": "annual.txt:10589",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2021-10-12",
+            "previous_version_sha256": "848e92d616f40b31da8ee0ea1391f543bf80ccd342d496c66f39383665f7566e",
+            "previous_raw_row_sha256": "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+            "required_values": {
+              "long": 299882,
+              "short": 106533,
+              "net": 193349,
+              "change_long": 1379,
+              "change_short": -6431
+            }
+          },
+          {
+            "requirement_id": "gold_noncommercial",
+            "market_code": "088691",
+            "report_type": "legacy",
+            "category": "noncommercial",
+            "series": "futures_only",
+            "report_date": "2021-10-26",
+            "available_at_utc": null,
+            "available_after_utc": "2021-10-30T04:00:00Z",
+            "release_precision": "official_footer_date",
+            "version_sha256": "b585601e1dcd4eee3877de1e96ee06ab3a24294113695d11efd0211177cf592e",
+            "raw_row_sha256": "dca58ab76949cd0304c549170e64ad5c23ddde403833f5c011799271d6e819c9",
+            "source_sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+            "source_sha256s": [
+              "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+              "864eed4e2ecade4704aabdbb8b62704dede02a3521e7d6fbb296c3b6609f54a5",
+              "f675341fa49ed98989a546416e27b0d42f335924d30587a4c7c4754fd71228da",
+              "ffd964aabf5f1e4010d0fa29a86bc18539a6827c89f4c816d4d5e4071e944627"
+            ],
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmxlf102621.htm",
+            "source_row": "annual.txt:10588",
+            "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+            "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+            "composite_manifest_sha256": "7d9a1b4348a5cadeae7ab991b67e9af1f84a2f4ea3114b845ceba0eeb429b9f0",
+            "previous_report_date": "2021-10-19",
+            "previous_version_sha256": "2aac7acfcfa340b1fb61b6167cd0ed756ad145383fcacc78ea5164a5907fa318",
+            "previous_raw_row_sha256": "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+            "required_values": {
+              "long": 313646,
+              "short": 99086,
+              "net": 214560,
+              "change_long": 13764,
+              "change_short": -7447
+            }
+          }
+        ],
+        "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        "evidence_sha256": "d6466bde2231ff60fad32becb42294f88b6327f2927542783ca39b619f32ef6b",
+        "decision_count": 1,
+        "decision_chain_sha256": "89621a1fe06ecb3f654590690ca6ab892d139ebb3ae8bcfdbb41e44c2f46f974"
+      },
+      "history_observations_returned": 4,
+      "platform_price_data_read": false,
+      "limitation": "This verifies the COT data contract/source rows and strict as-of access only. It is not a generated strategy, market-data or performance test and does not by itself authorize a freeze."
+    }
+  ],
+  "formal_eligibility_updated": false,
+  "formal_generation_started": false,
+  "evidence_bundle_sha256": "099cfc18d60c52e95e6e033de93b7729e596f8979c14f3c512f7c53d7cca0722"
+}

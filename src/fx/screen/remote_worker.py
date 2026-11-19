@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +17,87 @@ from ..strategies.loader import CODE_RE
 from ..stratgen.freeze import FREEZE_NAME, freeze_status
 from .core import ScreenRefused, system_sha256
 from .runs import RunSpec
+
+
+# Persistent worker-local COT cache, separate from its market-cache contents.
+# It is derived from the deployed worker root, never from a request field.
+WORKER_COT_CACHE_RELATIVE = Path("cache") / "cot"
+
+
+def configure_worker_cot_cache(root: Path, code_dir: Path) -> Path | None:
+    """Resolve the trusted worker COT cache only for a frozen, bound strategy."""
+    freeze_path = Path(code_dir) / FREEZE_NAME
+    frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+    binding = ((frozen.get("current") or {}).get("cot_binding")
+               if isinstance(frozen, dict) else None)
+    if binding is None:
+        return None
+    job_root = Path(root).absolute()
+    worker_root = job_root.parent.parent
+    cot_cache = worker_root / WORKER_COT_CACHE_RELATIVE
+    if any(path.is_symlink() for path in (job_root, worker_root, worker_root / "cache", cot_cache)):
+        raise ValueError("worker COT cache path must not be a symbolic link")
+    os.environ["FX_COT_DATA_DIR"] = str(cot_cache)
+    return cot_cache
+
+
+def verify_worker_eligibility_authority(root: Path, project: Path, code_dir: Path) -> dict | None:
+    """Require the job's eligibility proof to match the deployed worker registry.
+
+    The request bundle contains a minimal copy for the job's isolated config,
+    but it cannot choose or replace the worker's trusted registry. The worker
+    compares both registry bytes and the exact frozen artifact before source
+    authorization is evaluated by ``frozen_identity``/``load_class``.
+    """
+    freeze_path = Path(code_dir) / FREEZE_NAME
+    if freeze_path.is_symlink() or not freeze_path.is_file():
+        raise ValueError("remote COT freeze record is missing or unsafe")
+    try:
+        frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ValueError("remote COT freeze record is unreadable") from exc
+    binding = ((frozen.get("current") or {}).get("cot_binding")
+               if isinstance(frozen, dict) else None)
+    if binding is None:
+        return None
+    digest = binding.get("eligibility_manifest_sha256") if isinstance(binding, dict) else None
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("remote frozen COT eligibility pin is invalid")
+
+    job_root = Path(root).absolute()
+    worker_root = job_root.parent.parent
+    if (job_root.parent.name != "jobs" or job_root.is_symlink() or worker_root.is_symlink()
+            or job_root.parent.is_symlink() or (worker_root / "config").is_symlink()
+            or (Path(project) / "config").is_symlink()):
+        raise ValueError("remote worker config root is not trusted")
+    trusted_config = worker_root / "config"
+    job_config = Path(project) / "config"
+    trusted_registry = trusted_config / "cot" / "eligibility-registry.json"
+    job_registry = job_config / "cot" / "eligibility-registry.json"
+    if any(path.is_symlink() or not path.is_dir()
+           for path in (trusted_config / "cot", job_config / "cot")):
+        raise ValueError("remote COT registry directory is missing or unsafe")
+    if any(path.is_symlink() or not path.is_file() for path in (trusted_registry, job_registry)):
+        raise ValueError("remote COT eligibility registry is missing or unsafe")
+    trusted_bytes = trusted_registry.read_bytes()
+    job_bytes = job_registry.read_bytes()
+    if hashlib.sha256(trusted_bytes).digest() != hashlib.sha256(job_bytes).digest():
+        raise ValueError("remote bundled COT registry differs from the deployed worker registry")
+
+    from ..inbox import cot_eligibility
+    for config_dir in (trusted_config, job_config):
+        registry_path = config_dir / "cot" / "eligibility-registry.json"
+        if digest not in cot_eligibility.reviewed_eligibility_manifest_sha256s(
+                registry_path=registry_path):
+            raise ValueError("remote frozen COT eligibility SHA is not reviewed by worker registry")
+        artifact = config_dir / "cot" / "eligibility-history" / f"{digest}.json"
+        if artifact.is_symlink() or not artifact.is_file():
+            raise ValueError("remote frozen COT eligibility artifact is missing or unsafe")
+        manifest = cot_eligibility.load_manifest(artifact, registry_path=registry_path)
+        if manifest.get("manifest_sha256") != digest:
+            raise ValueError("remote frozen COT eligibility artifact SHA mismatch")
+    return {"registry_sha256": hashlib.sha256(trusted_bytes).hexdigest(),
+            "eligibility_manifest_sha256": digest}
 
 
 def json_bytes(value) -> bytes:
@@ -115,6 +197,25 @@ def frozen_identity(spec: RunSpec) -> dict:
     if system["deps_combined"] != spec.deps_combined or system["combined"] != spec.system_combined:
         raise ValueError("遠端篩選計算程式與派發版本不符")
     freeze_sha = hashlib.sha256((Path(spec.code_dir) / FREEZE_NAME).read_bytes()).hexdigest()
+    frozen_record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+    cot_binding = ((frozen_record.get("current") or {}).get("cot_binding")
+                   if isinstance(frozen_record, dict) else None)
+    cot_identity = None
+    from ..strategies.loader import load_module
+    strategy_cls = load_module(Path(spec.code_dir)).Strategy
+    if cot_binding is None and (getattr(strategy_cls, "COT_REQUIREMENTS", None) is not None
+                                or "ctx.cot" in (Path(spec.code_dir) / "strategy.py").read_text(encoding="utf-8")):
+        raise ValueError("遠端篩選策略使用 COT，但凍結版沒有來源逐鍵授權")
+    if cot_binding is not None:
+        from ..inbox.cot_eligibility import verify_binding
+        if not verify_binding(cot_binding):
+            raise ValueError("遠端篩選凍結的 COT 來源逐鍵授權核驗失敗")
+        from ..strategies.loader import load_class
+        load_class(Path(spec.code_dir))  # verifies declared contract and the worker's pinned CotStore
+        cot_identity = {"eligibility_manifest_sha256": cot_binding.get("eligibility_manifest_sha256"),
+                        "requirements_sha256": cot_binding.get("requirements_sha256"),
+                        "cot_data_manifest_sha256": cot_binding.get("cot_data_manifest_sha256"),
+                        "cot_warmup_manifest_sha256": cot_binding.get("cot_warmup_manifest_sha256")}
     if spec.screen_authorization is not None:
         record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
         metadata = ((record.get("current") or {}).get("screen_v2")
@@ -142,9 +243,12 @@ def frozen_identity(spec: RunSpec) -> dict:
                 or set(target.defaults) != {parameter.name for parameter in target.params}
                 or any(not parameter.fixed for parameter in target.params)):
             raise ValueError("遠端 A9 RunSpec 與凍結策略品種/週期/固定預設不符")
-    return {"version": expected_version, "freeze_sha256": freeze_sha,
+    identity = {"version": expected_version, "freeze_sha256": freeze_sha,
             "sheet_sha256": spec.sheet_sha256, "code_sha256": spec.code_sha256,
             "system_sha256": system["combined"]}
+    if cot_identity is not None:
+        identity["cot_identity"] = cot_identity
+    return identity
 
 
 def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
@@ -159,6 +263,8 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     validate_spec(spec, settings["segments"], config.symbols(),
                   a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
     spec = replace(spec, code_dir=str(project / "strategies" / spec.code), data_dir=str(project / "data"))
+    configure_worker_cot_cache(root, Path(spec.code_dir))
+    verify_worker_eligibility_authority(root, project, Path(spec.code_dir))
     freeze = frozen_identity(spec)
     if freeze != manifest["freeze"]:
         raise ValueError("遠端篩選凍結指紋與清單不符")

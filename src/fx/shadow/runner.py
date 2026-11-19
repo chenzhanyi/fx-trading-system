@@ -103,6 +103,17 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         raise ValueError("手數或風險比例須為正數，成本須為有限數值")
 
     frozen, current, symbol, timeframe = check_registrable(code_dir, symbols, expected_version=expected_version)
+    cot_binding = current.get("cot_binding")
+    if cot_binding is not None:
+        # Resolve the immutable snapshot before creating any journal/reservation.
+        # This makes missing or mismatched worker/local COT data a registration error.
+        from ..strategies.loader import load_class, open_live_cot_store
+        extension_sha = ((config.settings().get("screen_v2") or {}).get(
+            "second_round_cot_extension_manifest_sha256"))
+        if extension_sha is None:
+            raise ValueError("新 COT 影子需設定已審核的歷史延伸 SHA，避免跨 2023 缺週")
+        cot_store = open_live_cot_store(cot_binding, extension_manifest_sha256=extension_sha)
+        load_class(code_dir, cot_binding=cot_binding, cot_store=cot_store)
     strategy_bytes = (code_dir / "strategy.py").read_bytes()
     if hashlib.sha256(strategy_bytes).hexdigest() != frozen["code_sha256"]:
         raise ValueError("註冊時策略檔案有變更，請重試")
@@ -113,6 +124,11 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
                 "spec": symbols[symbol], "initial_balance": initial_balance, "warmup_days": warmup_days,
                 "cost": vars(cost), "sizing": vars(sizing), "code_sha256": frozen["code_sha256"],
                 "sheet_sha256": frozen["sheet_sha256"], "deps_sha256": deps_sha256()["combined"]}
+    if cot_binding is not None:
+        settings["cot_binding"] = cot_binding
+        settings["cot_live_manifest_sha256"] = cot_store.live_manifest_sha256
+        settings["cot_composite_manifest_sha256"] = cot_store.composite_manifest_sha256
+        settings["cot_extension_manifest_sha256"] = getattr(cot_store, "extension_manifest_sha256", None)
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".new-", dir=root) as work:
         pending = Journal(Path(work) / name)
@@ -122,7 +138,7 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
 
 
 def _new_execution(journal: Journal, settings):
-    from ..strategies.loader import load_class
+    from ..strategies.loader import load_class, open_live_cot_store
 
     if deps_sha256()["combined"] != settings["deps_sha256"]:
         raise ValueError("引擎版本與影子賬本不同，請用原版本繼續，或另建管道")
@@ -133,7 +149,47 @@ def _new_execution(journal: Journal, settings):
         code_dir = Path(work) / settings["strategy"]
         code_dir.mkdir()
         (code_dir / "strategy.py").write_bytes(code)
-        return ForwardExecution(settings, load_class(code_dir)())
+        binding = settings.get("cot_binding")
+        cot_options = {"index_sha256": settings.get("cot_live_manifest_sha256")}
+        if settings.get("cot_extension_manifest_sha256") is not None:
+            cot_options["extension_manifest_sha256"] = settings["cot_extension_manifest_sha256"]
+        cot_store = (open_live_cot_store(binding, **cot_options)
+                     if binding is not None else None)
+        strategy = load_class(code_dir, cot_binding=binding, cot_store=cot_store)()
+        return ForwardExecution(settings, strategy)
+
+
+def _cot_evidence(execution, binding, settings=None):
+    """Return replayable evidence for a COT shadow run, never mixing it into trade ledgers."""
+    if binding is None:
+        return None
+    from ..data.cot_context import validate_cot_evidence
+    strategy = getattr(execution, "strategy", None)
+    evidence_fn = getattr(strategy, "cot_evidence", None)
+    evidence = evidence_fn() if callable(evidence_fn) else None
+    if evidence is None and getattr(execution, "n_decisions", 0) == 0:
+        return None
+    settings = settings or {}
+    if not validate_cot_evidence(
+            evidence, binding, require_live=binding.get("cot_live_feed_id") is not None,
+            expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+            expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
+            expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256")):
+        raise ValueError("影子 COT 逐決策證據缺失或與凍結來源不符")
+    return evidence
+
+
+def _check_cot_replay(execution, settings, status):
+    binding = settings.get("cot_binding")
+    if binding is not None:
+        evidence = _cot_evidence(execution, binding, settings)
+        previous = status.get("cot_evidence")
+        if evidence is None and previous is None:
+            return
+        chain = evidence.get("decision_chain_sha256") if isinstance(evidence, dict) else None
+        if (not isinstance(previous, dict)
+                or chain != previous.get("decision_chain_sha256")):
+            raise ValueError("影子 COT 重放決策或逐筆來源證據與已提交紀錄不一致")
 
 
 def load_closures(entries):
@@ -366,17 +422,67 @@ class Pipeline:
         self.delay = pd.Timedelta(seconds=delay_s)
         self.market = saved["market"]
         self.skips = saved["skips"]
-        self.execution = None if host is not None else _new_execution(journal, self.config)
+        self.run_settings = dict(self.config)
+        for field in ("cot_live_manifest_sha256", "cot_extension_manifest_sha256",
+                      "cot_composite_manifest_sha256"):
+            if self.status.get(field):
+                self.run_settings[field] = self.status[field]
+        self.execution = None if host is not None else _new_execution(journal, self.run_settings)
         if host is None and not self.market.empty:
             self.execution.advance(self.market)
             if encode(self.execution.snapshot()) != encode(self.status["execution"]):
                 raise ValueError("重放後的持倉或賬戶狀態與賬本不符")
             if any(encode(rows) != encode(saved[kind]) for kind, rows in self.execution.ledgers().items()):
                 raise ValueError("重放後的成交、掛單或拒單紀錄與賬本不符")
+            _check_cot_replay(self.execution, self.run_settings, self.status)
+
+    def _refresh_cot_index(self):
+        binding = self.config.get("cot_binding")
+        if binding is None:
+            self.run_settings = self.config
+            return
+        from ..strategies.loader import open_live_cot_store, peek_live_cot_head_sha256
+
+        current_head_sha = peek_live_cot_head_sha256(binding)
+        extension_sha = (self.run_settings.get("cot_extension_manifest_sha256")
+                        or self.config.get("cot_extension_manifest_sha256"))
+        if (current_head_sha == self.run_settings.get("cot_live_manifest_sha256")
+                and self.run_settings.get("cot_extension_manifest_sha256") == extension_sha):
+            return
+
+        cot_options = {}
+        if extension_sha is not None:
+            cot_options["extension_manifest_sha256"] = extension_sha
+        latest = open_live_cot_store(binding, **cot_options)
+        if (latest.live_manifest_sha256 == self.run_settings.get("cot_live_manifest_sha256")
+                and latest.composite_manifest_sha256 == self.run_settings.get("cot_composite_manifest_sha256")):
+            return
+        refreshed = {**self.run_settings,
+                     "cot_live_manifest_sha256": latest.live_manifest_sha256,
+                     "cot_extension_manifest_sha256": getattr(latest, "extension_manifest_sha256", None),
+                     "cot_composite_manifest_sha256": latest.composite_manifest_sha256}
+        if self.host is None:
+            replay = _new_execution(self.journal, refreshed)
+            if not self.market.empty:
+                replay.advance(self.market)
+                if (encode(replay.snapshot()) != encode(self.status.get("execution"))
+                        or any(encode(rows) != encode(self.ledgers[kind])
+                               for kind, rows in replay.ledgers().items())):
+                    raise ValueError("新 COT append index 重放後的成交或持倉與已提交記錄不同")
+                _check_cot_replay(replay, refreshed, self.status)
+            self.execution = replay
+        else:
+            if self.remote is not None:
+                self.remote.close()
+                self.remote = None
+            self.remote_retry_at = 0.0
+            self.execution = None
+        self.run_settings = refreshed
 
     def tick(self, now=None, *, market_end=None):
         now = pd.to_datetime(now if now is not None else now_utc(), utc=True)
-        settings = self.config
+        self._refresh_cot_index()
+        settings = self.run_settings
         session = settings["spec"]["session"]
         closed_before = now.floor("min")
         read_end = closed_before if market_end is None else min(
@@ -500,6 +606,7 @@ class Pipeline:
             self.execution.advance(combined)
             ledgers = self.execution.ledgers()
             execution_state = self.execution.snapshot()
+            cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
             executor = "mac"
         else:
             def remote_rows(frame):
@@ -518,7 +625,7 @@ class Pipeline:
                     if self.remote is None:
                         self.remote = RemoteWorker(self.host)
                         existing = remote_rows(self.market) if not self.market.empty else []
-                        response = self.remote.initialize(self.config,
+                        response = self.remote.initialize(settings,
                             base64.b64encode(self.journal.strategy_bytes()).decode("ascii"), existing)
                         if self.market.empty:
                             expected_counts = {kind: 0 for kind in self.ledgers}
@@ -530,6 +637,16 @@ class Pipeline:
                         if (not replay_matches or response.get("counts") != expected_counts
                                 or response.get("ledger_sha256") != _ledger_hashes(self.ledgers)):
                             raise RemoteError("worker_replay_mismatch")
+                        if settings.get("cot_binding") is not None:
+                            from ..data.cot_context import validate_cot_evidence
+                            evidence = response.get("cot_evidence")
+                            if self.status.get("execution", {}).get("n_decisions", 0):
+                                if (not validate_cot_evidence(evidence, settings["cot_binding"], require_live=True,
+                                        expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+                                        expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
+                                        expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256"))
+                                        or encode(evidence) != encode(self.status.get("cot_evidence"))):
+                                    raise RemoteError("worker_cot_replay_mismatch")
                     result = self.remote.advance(self.config["id"], remote_rows(admitted))
                     deltas = result.get("ledgers")
                     if not isinstance(deltas, dict) or set(deltas) != set(self.ledgers):
@@ -541,6 +658,15 @@ class Pipeline:
                     execution_state = result.get("execution")
                     if not isinstance(execution_state, dict):
                         raise RemoteError("invalid_worker_execution")
+                    cot_evidence = result.get("cot_evidence")
+                    if settings.get("cot_binding") is not None:
+                        from ..data.cot_context import validate_cot_evidence
+                        if execution_state.get("n_decisions", 0) and not validate_cot_evidence(
+                                cot_evidence, settings["cot_binding"], require_live=True,
+                                expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+                                expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
+                                expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256")):
+                            raise RemoteError("invalid_worker_cot_evidence")
                     executor = self.host.id
                     remote_used = True
                     self.remote_failure = None
@@ -558,29 +684,33 @@ class Pipeline:
                               file=sys.stderr, flush=True)
                     # Rebuild from the last committed journal before processing locally.
                     if self.execution is None:
-                        self.execution = _new_execution(self.journal, self.config)
+                        self.execution = _new_execution(self.journal, settings)
                         if not self.market.empty:
                             self.execution.advance(self.market)
                             if (encode(self.execution.snapshot()) != encode(self.status.get("execution"))
                                     or any(encode(rows) != encode(self.ledgers[kind])
                                            for kind, rows in self.execution.ledgers().items())):
                                 raise ValueError("重放後的持倉或賬本與已提交紀錄不符")
+                            _check_cot_replay(self.execution, settings, self.status)
                     self.execution.advance(combined)
                     ledgers = self.execution.ledgers()
                     execution_state = self.execution.snapshot()
+                    cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
                     executor = "mac"
             else:
                 if self.execution is None:
-                    self.execution = _new_execution(self.journal, self.config)
+                    self.execution = _new_execution(self.journal, settings)
                     if not self.market.empty:
                         self.execution.advance(self.market)
                         if (encode(self.execution.snapshot()) != encode(self.status.get("execution"))
                                 or any(encode(rows) != encode(self.ledgers[kind])
                                        for kind, rows in self.execution.ledgers().items())):
                             raise ValueError("重放後的持倉或賬本與已提交紀錄不符")
+                        _check_cot_replay(self.execution, settings, self.status)
                 self.execution.advance(combined)
                 ledgers = self.execution.ledgers()
                 execution_state = self.execution.snapshot()
+                cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
                 executor = "mac"
         status.update(as_of=combined["time"].iloc[-1] + M1_STEP,
                       execution=execution_state,
@@ -593,6 +723,28 @@ class Pipeline:
                       sources_admitted={str(key): int(value) for key, value in
                                         eligible["source"].value_counts().items()},
                       executor=executor)
+        if settings.get("cot_binding") is not None:
+            status["cot_evidence"] = cot_evidence
+            status["cot_live_manifest_sha256"] = settings["cot_live_manifest_sha256"]
+            status["cot_extension_manifest_sha256"] = settings.get("cot_extension_manifest_sha256")
+            status["cot_composite_manifest_sha256"] = settings["cot_composite_manifest_sha256"]
+            segments = list(self.status.get("cot_segments") or [])
+            segment = {"feed_id": settings["cot_binding"]["cot_live_feed_id"],
+                       "live_manifest_sha256": settings["cot_live_manifest_sha256"],
+                       "extension_manifest_sha256": settings.get("cot_extension_manifest_sha256"),
+                       "composite_manifest_sha256": settings["cot_composite_manifest_sha256"],
+                       "start": str(self.status.get("as_of") or settings["start"]),
+                       "end_exclusive": str(status["as_of"]),
+                       "evidence_sha256": cot_evidence.get("evidence_sha256") if cot_evidence else None,
+                       "decision_chain_sha256": cot_evidence.get("decision_chain_sha256") if cot_evidence else None}
+            if (segments and segments[-1].get("live_manifest_sha256") == segment["live_manifest_sha256"]
+                    and segments[-1].get("extension_manifest_sha256") == segment["extension_manifest_sha256"]
+                    and segments[-1].get("composite_manifest_sha256") == segment["composite_manifest_sha256"]):
+                segment["start"] = segments[-1]["start"]
+                segments[-1] = segment
+            else:
+                segments.append(segment)
+            status["cot_segments"] = segments
         try:
             self.journal.commit(admitted, status, ledgers, offsets, skips=new_skips)
         except Exception:

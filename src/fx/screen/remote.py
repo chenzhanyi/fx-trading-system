@@ -158,12 +158,53 @@ def _check_cancelled(stop):
 def _make_bundle(bundle: Path, spec: RunSpec) -> None:
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("config/settings.yaml", yaml.safe_dump({
+            "data_dir": "data",
             "segments": spec.segments,
             "screen_v2": {"remote_a9_enabled": spec.screen_authorization is not None},
         }))
         zf.writestr("config/symbols.yaml", yaml.safe_dump({spec.symbol: spec.spec}))
         if spec.screen_authorization is not None:
             zf.write(config.ROOT / "config" / "screen_v2.yaml", "config/screen_v2.yaml")
+        freeze_record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+        cot_binding = ((freeze_record.get("current") or {}).get("cot_binding")
+                       if isinstance(freeze_record, dict) else None)
+        if cot_binding is not None:
+            from ..data.cot import CotStore
+            snapshot_root = config.cot_data_dir()
+            store = CotStore.from_manifest_sha(snapshot_root, cot_binding.get("cot_data_manifest_sha256"))
+            if store.manifest_sha256 != cot_binding.get("cot_data_manifest_sha256"):
+                raise ValueError("遠端派工取消：本機 COT snapshot 與凍結來源授權 SHA 不符")
+            from ..inbox import cot_eligibility
+            load_manifest = cot_eligibility.load_manifest
+            verify_source_binding = cot_eligibility.verify_source_binding
+            eligibility = load_manifest(expected_sha256=cot_binding.get("eligibility_manifest_sha256"))
+            eligibility_sha = eligibility.get("manifest_sha256")
+            if not isinstance(eligibility_sha, str):
+                raise ValueError("遠端派工取消：凍結的 COT 資格索引缺少 SHA")
+            eligibility_bytes = json.dumps(eligibility, ensure_ascii=False, sort_keys=True,
+                                           separators=(",", ":"), allow_nan=False).encode("utf-8")
+            if hashlib.sha256(json.dumps({k: v for k, v in eligibility.items()
+                    if k != "manifest_sha256"}, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest() != eligibility_sha:
+                raise ValueError("遠端派工取消：凍結的 COT 資格索引 SHA 核驗失敗")
+            registry = config.CONFIG_DIR / "cot" / "eligibility-registry.json"
+            if registry.is_symlink() or not registry.is_file():
+                raise ValueError("遠端派工取消：缺少 tracked COT eligibility registry")
+            if eligibility_sha not in cot_eligibility.reviewed_eligibility_manifest_sha256s():
+                raise ValueError("遠端派工取消：凍結的 COT 資格 SHA 不在 reviewed registry")
+            zf.write(registry, "config/cot/eligibility-registry.json")
+            zf.writestr(f"config/cot/eligibility-history/{eligibility_sha}.json", eligibility_bytes)
+            state_path = Path(spec.code_dir) / "流程狀態.json"
+            if state_path.is_symlink() or not state_path.is_file() or not verify_source_binding(
+                    Path(spec.code_dir), cot_binding):
+                raise ValueError("遠端派工取消：收件原件與凍結 COT 綁定無法核實")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            capture = state.get("source_capture") or {}
+            archive_receipt = capture.get("archive")
+            from ..inbox.ingest import SourceArchive
+            raw_source = SourceArchive(config.data_dir() / "source_archive").verify(archive_receipt)
+            zf.write(state_path, f"strategies/{spec.code}/流程狀態.json")
+            zf.writestr(f"data/source_archive/{archive_receipt['archive_ref']}", raw_source)
         for source in sorted((config.ROOT / "src" / "fx").rglob("*.py")):
             zf.write(source, source.relative_to(config.ROOT).as_posix())
         for name in (SHEET_NAME, CODE_NAME, FREEZE_NAME):
@@ -239,6 +280,20 @@ def _read_result(path: Path, payload: dict, manifest_sha: str, *, spec: RunSpec 
             raise ValueError("Windows 工作站完整交易證據與篩選結果不一致")
     elif "trade_audit" in result:
         raise ValueError("Windows 工作站非驗收工作不應回傳完整交易證據")
+    if spec is not None:
+        try:
+            frozen = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+            binding = (frozen.get("current") or {}).get("cot_binding")
+        except (OSError, ValueError, TypeError):
+            binding = None
+        cot_evidence = result.get("cot_evidence")
+        if binding is None:
+            if cot_evidence is not None:
+                raise ValueError("Windows 工作站回傳了凍結未授權的 COT 使用資料")
+        else:
+            from ..data.cot_context import validate_cot_evidence
+            if not validate_cot_evidence(cot_evidence, binding):
+                raise ValueError("Windows 工作站 COT 逐決策證據無效或與凍結契約不符")
     return result
 
 

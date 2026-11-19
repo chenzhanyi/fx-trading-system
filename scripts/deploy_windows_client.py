@@ -251,6 +251,44 @@ def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _backend_sources():
+    """Files needed by the COT-aware worker; never include worker caches or market data."""
+    sources = set((ROOT / "src" / "fx" / "workstation").rglob("*.py"))
+    sources.update({
+        ROOT / "src/fx/shadow/resources.py",
+        ROOT / "src/fx/shadow/worker.py",
+        ROOT / "src/fx/shadow/runner.py",
+        ROOT / "src/fx/strategies/loader.py",
+        ROOT / "src/fx/genflow/state.py",
+        ROOT / "src/fx/stratgen/freeze.py",
+        ROOT / "src/fx/stratgen/sheet.py",
+        ROOT / "src/fx/screen/v2_lineage.py",
+        ROOT / "src/fx/screen/v2_rules.py",
+    })
+    # These packages are loaded transitively by the COT source-binding verifier.
+    sources.update((ROOT / "src" / "fx" / "data").glob("*.py"))
+    sources.update((ROOT / "src" / "fx" / "inbox").glob("*.py"))
+    sources.add(ROOT / "config" / "cot" / "eligibility-registry.json")
+    return sorted(path for path in sources if path.is_file())
+
+
+def _reviewed_eligibility_artifacts():
+    from fx.inbox import cot_eligibility
+
+    hashes = sorted({cot_eligibility.current_eligibility_manifest_sha256(),
+                     *cot_eligibility.reviewed_eligibility_manifest_sha256s()})
+    artifacts = []
+    for digest in hashes:
+        path = ROOT / "config" / "cot" / "eligibility-history" / f"{digest}.json"
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"缺少已核准的不可變 COT eligibility artifact：{path}")
+        manifest = cot_eligibility.load_manifest(expected_sha256=digest)
+        if manifest.get("manifest_sha256") != digest:
+            raise RuntimeError(f"COT eligibility artifact SHA 名稱不符：{path}")
+        artifacts.append((digest, path))
+    return artifacts
+
+
 def _package(path, *, install, backend_only=False):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         if not backend_only:
@@ -260,13 +298,33 @@ def _package(path, *, install, backend_only=False):
             if not backend_only:
                 archive.writestr("desktop/Install-Desktop.cmd", OPERATOR_CMD.replace("\n", "\r\n"))
                 archive.writestr("desktop/Install-Desktop.ps1", OPERATOR_SCRIPT)
-            sources = [*sorted((ROOT / "src" / "fx" / "workstation").rglob("*.py")),
-                       ROOT / "src" / "fx" / "shadow" / "resources.py",
-                       ROOT / "src" / "fx" / "shadow" / "worker.py"]
+            sources = (_backend_sources() if backend_only else
+                       [*sorted((ROOT / "src" / "fx" / "workstation").rglob("*.py")),
+                        ROOT / "src" / "fx" / "shadow" / "resources.py",
+                        ROOT / "src" / "fx" / "shadow" / "worker.py"])
             if not any(p.name == "__main__.py" for p in sources):
                 raise RuntimeError("工作站客戶端程式尚未完成")
             for source in sources:
                 archive.write(source, source.relative_to(ROOT).as_posix())
+            if backend_only:
+                archived = []
+                for digest, source in _reviewed_eligibility_artifacts():
+                    name = f"config/cot/eligibility-history/{digest}.json"
+                    archive.write(source, name)
+                    archived.append({"path": name, "sha256": _sha256(source)})
+                body = {
+                    "schema": "fx-windows-cot-backend-package-v1",
+                    "sources": [{"path": source.relative_to(ROOT).as_posix(),
+                                 "sha256": _sha256(source)} for source in sources],
+                    "eligibility_artifacts": archived,
+                    "prerequisites": {"worker_cot_root": "cache/cot",
+                                      "second_round_extension_manifest_sha256":
+                                          "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2"},
+                    "excluded": ["data/", "cache/", "market data", "worker journals", "settings.yaml"],
+                }
+                archive.writestr("backend-manifest.json",
+                                 json.dumps(body, ensure_ascii=False, sort_keys=True,
+                                            separators=(",", ":")) + "\n")
 
 
 def _upload(host, file, stage):
@@ -364,9 +422,22 @@ try {{
         $relative = $file.FullName.Substring($pkg.Length + 1)
         Install-File $file.FullName (Join-Path $WorkerRoot $relative)
     }}
+    $cfg = Join-Path $pkg 'config'
+    if (Test-Path -LiteralPath $cfg -PathType Container) {{
+        foreach ($file in (Get-ChildItem -LiteralPath $cfg -File -Recurse)) {{
+            $relative = $file.FullName.Substring($pkg.Length + 1)
+            Install-File $file.FullName (Join-Path $WorkerRoot $relative)
+        }}
+    }}
     Push-Location -LiteralPath $WorkerRoot
     try {{
-        $deps = & $python -B -c 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
+        if ($backendOnly) {{
+            $env:FX_COT_DATA_DIR = Join-Path $WorkerRoot 'cache\cot'
+            $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; from fx.strategies.loader import open_live_cot_store, REVIEWED_SHADOW_COT_EXTENSION_SHA256; from fx.data.cot import CotStore; from fx.data.cot_context import validate_cot_evidence; from fx.data.cot_live import CotLiveStore; from fx.data.cot_extension import CotExtensionStore; from fx.data.cot_prefix import CotWarmupStore; from fx.data.cot_index import verify_current_reports_proof; from fx.inbox import cot_eligibility as e; [e.load_manifest(expected_sha256=d) for d in set((e.current_eligibility_manifest_sha256(), *e.reviewed_eligibility_manifest_sha256s()))]; CotStore.from_manifest_sha(e.config.cot_data_dir(), REVIEWED_SHADOW_COT_EXTENSION_SHA256); print(deps_sha256()[''combined''])'
+        }} else {{
+            $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
+        }}
+        $deps = & $python -B -c $smokeCode
         if ($LASTEXITCODE -ne 0 -or $deps -cne '{expected_deps}') {{ throw 'Worker dependency fingerprint mismatch' }}
         $status = & $python -B -m fx.workstation --root $WorkerRoot status | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $status.ok -ne $true) {{ throw 'Client status check failed' }}

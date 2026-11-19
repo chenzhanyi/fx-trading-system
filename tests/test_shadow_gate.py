@@ -108,3 +108,60 @@ def test_runner_pauses_both_symbols_without_modifying_ledger_status(tmp_path, mo
 
     assert result == 0
     assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in dbs} == hashes
+
+
+def test_gap_gate_uses_startup_and_warmup_interval(tmp_path):
+    from types import SimpleNamespace
+    from fx.shadow.cli import _journal_intersects_gap
+
+    gate = SimpleNamespace(config_path=None)
+    after_gap = {"symbol": "XAUUSD", "start": "2026-11-19T00:00:00Z", "warmup_days": 0}
+    overlapping_warmup = {**after_gap, "warmup_days": 2}
+    before_gap = {"symbol": "EURUSD", "start": "2026-11-16T00:00:00Z", "warmup_days": 0}
+    now = pd.Timestamp("2026-11-20T00:00:00Z")
+
+    assert not _journal_intersects_gap(after_gap, gate, now)
+    assert _journal_intersects_gap(overlapping_warmup, gate, now)
+    assert _journal_intersects_gap(before_gap, gate, now)
+
+
+def test_closed_gap_gate_allows_new_post_gap_pipeline_without_gap_warmup(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    ledger_root = tmp_path / "shadow"
+    ledger_root.mkdir()
+    journal = Journal(ledger_root / "new-post-gap")
+    journal.create({"id": "new-post-gap", "symbol": "XAUUSD", "source": "fxcm-usddemo02",
+                    "start": "2026-11-19T00:00:00Z", "warmup_days": 0}, b"{}")
+    target = Journal(ledger_root / "fxcm-xau-ma")
+    target.create({"id": "fxcm-xau-ma", "symbol": "XAUUSD", "source": "fxcm-usddemo02",
+                   "start": "2026-11-19T00:00:00Z", "warmup_days": 0}, b"{}")
+
+    class ClosedGate:
+        protected_symbols = ("XAUUSD", "EURUSD")
+        config_path = None
+
+        @staticmethod
+        def evaluate():
+            return {"ready": False, "symbols": {symbol: {"ready": False}
+                                                 for symbol in ClosedGate.protected_symbols}}
+
+    calls = []
+
+    class Worker:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def tick(self):
+            calls.append("tick")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "Pipeline", Worker)
+    result = cli._run(ledger_root, object(), once=True, poll_seconds=1, closures={}, delay_s=0,
+                      routes={"XAUUSD": {"mode": "merged", "enabled": True, "only_local": True}},
+                      gap_release_gate=ClosedGate())
+
+    assert result == 0
+    assert calls == ["tick"]

@@ -89,9 +89,29 @@ class Inbox:
         index = self._index or {}
         saved = self.store.read()
         records = saved["ideas"]
-        rows = [self._row(idea, records.get(idea["key"], {})) for idea in index.get("ideas", [])]
+        cot_manifest = None
+        try:
+            from .cot_eligibility import load_manifest
+            cot_manifest = load_manifest()
+        except Exception:
+            # An absent or invalid release manifest keeps every dependent item blocked.
+            pass
+        rows = []
+        for idea in index.get("ideas", []):
+            row = self._row(idea, records.get(idea["key"], {}))
+            dependency = self._dependency(index, idea, manifest=cot_manifest)
+            was_cot_blocked = bool((idea.get("dependency") or {}).get("blocked"))
+            eligible = (bool(idea.get("generation_eligible")) or was_cot_blocked)
+            eligible = eligible and not bool(dependency.get("blocked"))
+            row.update(dependency=dependency, blocked=bool(dependency.get("blocked")),
+                       generation_eligible=eligible,
+                       sampling_eligible=eligible
+                       and not bool(records.get(idea["key"], {}).get("imported_at")))
+            rows.append(row)
         self._conversions(rows)
         counts = dict(index.get("counts", {}))
+        counts["ideas_cot_blocked"] = sum(bool(row.get("blocked")) for row in rows)
+        counts["ideas_generation_eligible"] = sum(bool(row.get("generation_eligible")) for row in rows)
         counts["ideas_sampling_eligible"] = sum(bool(row.get("sampling_eligible")) for row in rows)
         return {"scanned_at": index.get("scanned_at"), "counts": counts,
                 "ideas": rows,
@@ -105,15 +125,44 @@ class Inbox:
                 return index, idea
         raise KeyError(key)
 
-    @staticmethod
-    def _source(index, row):
+    def _source(self, index, row):
         packet = index["packets"][row["sha"]]
         idea = next(idea for idea in packet["ideas"] if idea["id"] == row["idea_id"])
+        manifest = None
+        try:
+            from .cot_eligibility import load_manifest
+            manifest = load_manifest()
+        except Exception:
+            pass
+        dependency = self._dependency(index, row, manifest=manifest)
         return {"text": render.render_source(packet, idea, video_id=row["video_id"], url=row["url"],
                                              version=row["version"], fingerprint=row["fingerprint"]),
                 "symbol": row["symbol"], "fingerprint": row["fingerprint"], "path": row["path"],
                 "title": row["name"] or row["title"],
-                "dependency": row.get("dependency") or dependencies.classify_idea(idea, packet)}
+                "dependency": dependency, "cot_binding": dependency.get("cot_binding")}
+
+    @staticmethod
+    def _dependency(index, row, *, manifest=None):
+        packet = index["packets"][row["sha"]]
+        idea = next(idea for idea in packet["ideas"] if idea["id"] == row["idea_id"])
+        result = row.get("dependency") or dependencies.classify_idea(idea, packet)
+        if result.get("blocked") is True and manifest is not None:
+            from . import cot_eligibility
+            result = cot_eligibility.apply_dependency(result, key=row["key"],
+                fingerprint=row["fingerprint"], idea=idea, packet=packet, manifest=manifest)
+        return result
+
+    @staticmethod
+    def _qualified_row(index, idea, record, *, manifest=None):
+        row = Inbox._row(idea, record)
+        dependency = Inbox._dependency(index, idea, manifest=manifest)
+        was_cot_blocked = bool((idea.get("dependency") or {}).get("blocked"))
+        eligible = (bool(idea.get("generation_eligible")) or was_cot_blocked)
+        eligible = eligible and not bool(dependency.get("blocked"))
+        row.update(dependency=dependency, blocked=bool(dependency.get("blocked")),
+                   generation_eligible=eligible,
+                   sampling_eligible=eligible and not bool(record.get("imported_at")))
+        return row
 
     def source(self, key):
         return self._source(*self._idea(key))
@@ -191,6 +240,13 @@ class Inbox:
         receipt = archive.put(raw, filename=original.name)
         cot = dependencies.classify_idea(idea, parsed)
         if cot.get("blocked") is True:
+            from . import cot_eligibility
+            try:
+                cot = cot_eligibility.apply_dependency(cot, key=key, fingerprint=expected,
+                    idea=idea, packet=parsed, manifest=cot_eligibility.load_manifest())
+            except cot_eligibility.CotEligibilityError:
+                pass
+        if cot.get("blocked") is True:
             raise PlanError(422, f"{cot.get('label') or dependencies.COT_LABEL}：{cot.get('reason') or '此想法依賴未接入的外部數據'}")
         source_text = None
         if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
@@ -205,7 +261,8 @@ class Inbox:
         return {"text": scrub(source_text), "symbol": row["symbol"], "tf_hint": timeframe_hint,
                 "fingerprint": expected, "path": row.get("path"), "title": row.get("name") or row["title"],
                 "archive": receipt, "raw_sha256": receipt["sha256"],
-                "normalized_sha256": normalized_sha, "version": row.get("version"), "cot": cot}
+                "normalized_sha256": normalized_sha, "version": row.get("version"), "cot": cot,
+                "cot_binding": cot.get("cot_binding")}
 
     def detail(self, key):
         try:
@@ -214,10 +271,15 @@ class Inbox:
             raise PlanError(404, "找不到這個策略想法") from None
         saved = self.store.read()["ideas"].get(key, {})
         detail = {key: idea[key] for key in ("url", "path", "version", "score_parts", "missing", "dups", "timeframe")}
-        detail["dependency"] = idea.get("dependency") or dependencies.classify_idea(
-            next((i for i in index["packets"][idea["sha"]]["ideas"] if i["id"] == idea["idea_id"]), {}),
-            index["packets"][idea["sha"]])
-        return {**self._row(idea, saved), **detail, "preview": self._source(index, idea)["text"]}
+        manifest = None
+        try:
+            from .cot_eligibility import load_manifest
+            manifest = load_manifest()
+        except Exception:
+            pass
+        detail["dependency"] = self._dependency(index, idea, manifest=manifest)
+        return {**self._qualified_row(index, idea, saved, manifest=manifest), **detail,
+                "preview": self._source(index, idea)["text"]}
 
     def _keys(self, keys):
         if not isinstance(keys, list) or not 1 <= len(keys) <= 1000:

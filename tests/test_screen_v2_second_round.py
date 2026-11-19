@@ -220,6 +220,90 @@ def test_execute_family_exception_leaves_irrevocable_reservation(tmp_path):
                            "2026-11-19T00:00:00Z", rules.as_dict())
 
 
+def test_cot_coverage_gap_is_rejected_before_holdout_reservation(tmp_path, monkeypatch):
+    from fx.data.cot_context import CotContextError
+    from fx.data import cot_context
+    from fx.inbox import cot_eligibility
+    from fx.strategies import loader
+
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    binding = {"cot_live_feed_id": "a" * 64,
+               "requirements": [{"id": "eur", "contract_code": "099741", "report_type": "legacy",
+                   "category": "noncommercial", "series": "futures_only", "fields": ["net"]}]}
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": {}, "cot_binding": binding}
+    fake_store = type("IncompleteStore", (), {"_view": type("View", (), {"_report_date_index": {}})()})()
+    monkeypatch.setattr(cot_eligibility, "verify_binding", lambda *_args: True)
+    monkeypatch.setattr(cot_eligibility, "verify_source_binding", lambda *_args: True)
+    monkeypatch.setattr(loader, "open_second_round_cot_store", lambda *_args, **_kwargs: fake_store)
+    monkeypatch.setattr(loader, "load_class", lambda *_args, **_kwargs: object)
+    from fx.data import cot_index
+    html_path, receipt_path = tmp_path / "index.htm", tmp_path / "receipt.json"
+    html_path.write_text("fixture index")
+    receipt_path.write_text("fixture receipt")
+    monkeypatch.setattr(cot_index, "capture_current_index", lambda *_args, **_kwargs: {
+        "html_path": str(html_path), "receipt_path": str(receipt_path)})
+    def index_proof(*_args, **kwargs):
+        retrieved = kwargs["not_before_utc"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        return {"schema": "fx-cot-index-proof-v1", "index_sha256": "a" * 64,
+                "receipt_sha256": "b" * 64, "report_dates": ["2026-11-10"],
+                "retrieved_at_utc": retrieved}
+    monkeypatch.setattr(cot_index, "verify_current_index_proof", index_proof)
+    import hashlib
+    from fx.data.cot_context import _canonical_hash
+    pages = [{"report_type": report_type, "series": series, "official_family": family,
+              "report_date": "2026-11-10", "report_sha256": "c" * 64,
+              "receipt_sha256": "d" * 64, "records": []}
+             for report_type, series, family in (("legacy", "futures_only", "cme"),
+                 ("legacy", "futures_only", "comex"), ("legacy", "combined", "cme"),
+                 ("legacy", "combined", "comex"), ("tff", "futures_only", "financial"),
+                 ("tff", "combined", "financial"), ("disaggregated", "futures_only", "other"),
+                 ("disaggregated", "combined", "other"))]
+    moving = {"schema": "fx-cot-moving-reports-proof-v1", "reports": pages}
+    moving["proof_sha256"] = _canonical_hash(moving)
+    monkeypatch.setattr(cot_index, "capture_current_reports", lambda *_args, **_kwargs: moving)
+    monkeypatch.setattr(cot_index, "verify_current_reports_proof", lambda *_args, **_kwargs: moving)
+    with pytest.raises(CotContextError, match="缺少官方報期日曆"):
+        _execute_family("alpha", "EURUSD", settings={"screen_v2": {
+                            "second_round_cot_extension_manifest_sha256":
+                                "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2"}}, rules=rules, ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=lambda *_args, **_kwargs: qualification,
+                        holdout_provider=lambda *_args, **_kwargs: pytest.fail("must not run"),
+                        now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0] == 0
+    assert not audit_path.exists()
+
+
+def test_cot_second_round_requires_extension_pin_before_reservation(tmp_path, monkeypatch):
+    from fx.inbox import cot_eligibility
+    from fx.screen.v2_second_round import SecondRoundError
+
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+        "strategy_code": "alpha_i01", "strategy_version": 1, "first_round_floor_pips": 0.1,
+        "shadow": {}, "cot_binding": {"cot_data_manifest_sha256": "a" * 64,
+            "requirements": [{"id": "eur", "contract_code": "099741", "report_type": "legacy",
+                "category": "noncommercial", "series": "futures_only", "fields": ["net"]}]}}
+    monkeypatch.setattr(cot_eligibility, "verify_binding", lambda *_args: True)
+    monkeypatch.setattr(cot_eligibility, "verify_source_binding", lambda *_args: True)
+    with pytest.raises(SecondRoundError, match="extension manifest pin"):
+        _execute_family("alpha", "EURUSD", settings={"screen_v2": {}}, rules=rules, ledger=db,
+            ledger_path=ledger_path, audit_path=audit_path,
+            qualification_provider=lambda *_args, **_kwargs: qualification,
+            holdout_provider=lambda *_args, **_kwargs: pytest.fail("must not run"),
+            now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0] == 0
+    assert not audit_path.exists()
+
+
 def test_production_provider_reads_only_the_injected_fake_data_file(tmp_path, monkeypatch):
     # Provider integration check with a fake disk-backed M1 file and the real durable receipt guard.
     root = tmp_path / "project"

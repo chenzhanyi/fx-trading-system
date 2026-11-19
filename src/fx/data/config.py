@@ -49,6 +49,15 @@ def data_dir() -> Path:
     return path("data_dir")
 
 
+def cot_data_dir() -> Path:
+    """Persistent COT cache; a worker may pin its own local disk path explicitly."""
+    value = os.environ.get("FX_COT_DATA_DIR") or settings().get("cot_data_dir")
+    if value:
+        p = Path(value)
+        return p if p.is_absolute() else ROOT / p
+    return data_dir() / "cot"
+
+
 def reports_dir() -> Path:
     return path("reports_dir")
 
