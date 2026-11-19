@@ -1,4 +1,4 @@
-"""Machine-readable raw OHLC evidence for independent strategy audits."""
+"""Machine-readable raw market-bar evidence for independent strategy audits."""
 from __future__ import annotations
 
 import hashlib
@@ -224,7 +224,7 @@ def write_ohlc_evidence(
     last_exit_reason: str | None = None,
     max_bytes: int = MAX_ATTACHMENT_BYTES,
 ) -> tuple[Path, Path]:
-    """Write contiguous, source M1 bid/ask OHLC through cutoff (exclusive)."""
+    """Write source M1 bid/ask OHLC and optional volume/source fields through cutoff (exclusive)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     required = {"time", *OHLC_COLUMNS}
@@ -235,15 +235,20 @@ def write_ohlc_evidence(
     cutoff = pd.Timestamp(cutoff_exclusive)
     times = pd.to_datetime(frame["time"], utc=True)
     keep = times < cutoff
-    data = frame.loc[keep, ["time", *OHLC_COLUMNS]].copy()
+    optional_columns = [name for name in ("volume", "source") if name in frame.columns]
+    data = frame.loc[keep, ["time", *OHLC_COLUMNS, *optional_columns]].copy()
     times = pd.to_datetime(data.pop("time"), utc=True)
     ns = _utc_ns(times)
     if len(ns) and (np.any(np.diff(ns) <= 0)):
         raise ValueError("M1 evidence times must be strictly increasing and unique")
     arrays = {name: data[name].to_numpy(dtype=np.float64, copy=True) for name in OHLC_COLUMNS}
     arrays["time"] = ns
+    if "volume" in optional_columns:
+        arrays["volume"] = data["volume"].to_numpy(dtype=np.float64, copy=True)
+    if "source" in optional_columns:
+        arrays["source"] = data["source"].astype(str).to_numpy(dtype=str, copy=True)
     row_counts = {"M1": len(ns)}
-    columns_by_timeframe = {"M1": ["time", *OHLC_COLUMNS]}
+    columns_by_timeframe = {"M1": ["time", *OHLC_COLUMNS, *optional_columns]}
     warmup_ns = _as_utc(warmup_start).value
     timeframe_bounds = {
         "M1": _timeframe_bounds(ns, ns + 60_000_000_000, warmup_ns),
@@ -252,6 +257,8 @@ def write_ohlc_evidence(
         source_columns = ["time", *OHLC_COLUMNS]
         if "volume" in frame:
             source_columns.append("volume")
+        if "source" in frame:
+            source_columns.append("source")
         m1 = frame.loc[keep, source_columns].copy()
         if "volume" not in m1:
             m1["volume"] = 0.0
@@ -263,9 +270,16 @@ def write_ohlc_evidence(
         arrays[f"{tf}_close_time"] = close_ns
         for name in OHLC_COLUMNS:
             arrays[f"{tf}_{name}"] = bars[name].to_numpy(dtype=np.float64, copy=True)
+        if "volume" in optional_columns:
+            arrays[f"{tf}_volume"] = bars["volume"].to_numpy(dtype=np.float64, copy=True)
+        if "source" in optional_columns:
+            arrays[f"{tf}_source"] = bars["source"].astype(str).to_numpy(dtype=str, copy=True)
         row_counts[tf] = len(close_ns)
         timeframe_bounds[tf] = _timeframe_bounds(open_ns, close_ns, warmup_ns)
-        columns_by_timeframe[tf] = [f"{tf}_open_time", f"{tf}_close_time", *(f"{tf}_{name}" for name in OHLC_COLUMNS)]
+        columns_by_timeframe[tf] = [f"{tf}_open_time", f"{tf}_close_time",
+                                    *(f"{tf}_{name}" for name in OHLC_COLUMNS),
+                                    *([f"{tf}_volume"] if "volume" in optional_columns else []),
+                                    *([f"{tf}_source"] if "source" in optional_columns else [])]
 
     np.savez_compressed(path, **arrays)
     size_bytes = path.stat().st_size
@@ -282,11 +296,26 @@ def write_ohlc_evidence(
         "timeframe": "M1",
         "time_encoding": "UTC epoch nanoseconds, int64",
         "price_encoding": "float64",
-        "columns": ["time", *OHLC_COLUMNS],
+        "columns": ["time", *OHLC_COLUMNS, *optional_columns],
         "timeframes": sorted(row_counts),
         "rows_by_timeframe": row_counts,
         "timeframe_bounds": timeframe_bounds,
         "columns_by_timeframe": columns_by_timeframe,
+        "column_semantics": {
+            "volume": "source-specific raw field; not a cross-source normalized unit",
+            "source": "M1 market-source id; a higher-timeframe value is mixed if source ids differ",
+        },
+        "volume_contract": {
+            "available": "volume" in optional_columns,
+            "source_available": "source" in optional_columns,
+            "source_values": sorted(set(data["source"].astype(str))) if "source" in optional_columns else [],
+            "m1_field": "volume" if "volume" in optional_columns else None,
+            "higher_timeframe_field": "<tf>_volume" if "volume" in optional_columns else None,
+            "aggregation": "sum of the available M1 volume values in each resampled bar" if "volume" in optional_columns else None,
+            "archive_semantics": "The project quality report describes archive-source volume as decimal-valued source volume; its upstream provenance is source-specific.",
+            "oanda_semantics": "The project quality report describes OANDA-source volume as an integer quote count.",
+            "limitations": "Do not compare values across source types or treat FX bar volume as equity traded volume, trade-by-trade price-volume distribution, Level 2 depth, order flow, or sentiment.",
+        },
         "higher_timeframe_gap_policy": (
             "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; "
             "source gaps and partial edge bars are preserved, with no synthetic minutes or edge filtering."

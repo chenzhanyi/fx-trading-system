@@ -30,6 +30,32 @@ PAUSE_FILE = STATE_DIR / "PAUSE"
 REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
 POLL_SECONDS = 5
+CASE_ANNOTATIONS = {
+    "dRFLAWHhy1s:I01": {
+        "type": "evidence_scope_note",
+        "original_result_preserved": True,
+        "note": ("原材料要求價格分布及 LuxAlgo；FX bar `volume` 欄不等於價位分布或該專有指標，"
+                 "不可用單根 volume 代替這兩項要求。"),
+    },
+    "W3jXQlgGbBc:I01": {
+        "type": "post_result_source_check",
+        "original_result_preserved": True,
+        "original_generation_reason": "未提供計算 VWAP 所需的逐根成交量",
+        "readback_evidence": {
+            "path": ".cache/chain-20261120/source-volume-ctx.json",
+            "EURUSD": {"query": "ctx.bars(M5, 1)", "bar_open": "2017-01-02T01:15:00Z",
+                       "bar_close": "2017-01-02T01:20:00Z", "source": "archive",
+                       "volume": 11.619999885559082},
+            "XAUUSD": {"query": "ctx.bars(M5, 1)", "bar_open": "2017-01-03T01:25:00Z",
+                       "bar_close": "2017-01-03T01:30:00Z", "source": "archive",
+                       "volume": 0.06383000034838915},
+        },
+        "note": ("API/回測資料確有來源標記為 archive 的 FX bar volume，故『完全沒有逐根 volume 欄』的說法不成立。"
+                 "原材料指向股票早盤、Level 2 及成交價量/市場情緒；FX archive bar volume 不是股票成交量、"
+                 "逐筆成交價量分布、Level 2 或情緒資料，不能據此滿足或代替那些要求。保留原 engine_gap/跳過結果，"
+                 "不重跑該策略，也不將其改判為合格。"),
+    },
+}
 
 
 def now():
@@ -838,6 +864,20 @@ def report_to_markdown(report):
     lines.extend(["", "## 篩查門序分布", "", "| 篩查結果 | 數量 |", "|---|---:|"])
     for category, count in sorted((report.get("screen_category_counts") or {}).items()):
         lines.append(f"| {category} | {count} |")
+    case_notes = report.get("case_annotations") or {}
+    if case_notes:
+        lines.extend(["", "## 個案補註（保留原生成結論）", ""])
+        for key, note in sorted(case_notes.items()):
+            lines.extend([f"### {key}", "", f"{note.get('note', '')}", ""])
+            evidence = note.get("readback_evidence")
+            if evidence:
+                lines.append(f"- 可複核來源：`{evidence.get('path')}`")
+                for symbol in ("EURUSD", "XAUUSD"):
+                    row = evidence.get(symbol)
+                    if row:
+                        lines.append(f"- {symbol}：`{row['query']}`，{row['bar_open']}–{row['bar_close']}，"
+                                     f"source=`{row['source']}`，volume=`{row['volume']}`")
+                lines.append("")
     lines.extend(["", "## 影子管道核實（唯讀；按代號／版本／品種精確配對）", "",
                   "| Key | Code | Version | Symbol | Native state | Pipeline | Configured source | Observed source(s) | Compute location | Old SHA | Reason |",
                   "|---|---|---:|---|---|---|---|---|---|---|---|"])
@@ -924,9 +964,17 @@ def build_report(manifest, batch, final, active, screen, receipts, source_check,
             "reason_category_counts": dict(categories),
             "unresolved_generation_counts": dict(unresolved_generation),
             "screen_category_counts": dict(screen_categories),
+            "case_annotations": {key: CASE_ANNOTATIONS[key] for key in batch["keys"]
+                                 if key in CASE_ANNOTATIONS},
             "second_round_pending": {key: {"state": "waiting_for_shadow_qualification",
                 "required": "first-round pass, at least 3 calendar months and 20 closed shadow trades, all reconciliation checks, expectancy floor"}
                 for key, outcome in screen.items() if outcome.get("category") == "first_round_pass"},
+            "second_round_native_entry": {
+                "command": "python -m fx screen-holdout <family> --symbol <symbol>",
+                "authoritative_result": "CLI JSON from fx.screen.v2_second_round.run_family",
+                "result_fields_reserved": ["event", "family_id", "symbol", "classification", "holdout"],
+                "note": "Second-round results are not inferred from shadow qualification; append the native CLI JSON or failure text only after the guarded entry actually runs.",
+            },
             "stopped_at": None,
             "next_action": "second round remains under the native guarded entry; coordinator does not race it"}
 
