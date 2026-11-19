@@ -150,6 +150,60 @@ def test_manual_import_blocks_only_required_cot_and_keeps_optional_or_negated(tm
     flow.shutdown()
 
 
+def test_manual_mixed_results_section_cannot_scrub_away_required_cot_before_import(tmp_path):
+    flow = _flow(tmp_path)
+    mixed = "# Backtest Results\nWin rate 80%\nUse COT as a mandatory entry filter.\n"
+    cleaned = claims.scrub(mixed)
+    assert "COT" not in cleaned
+    assert classify_manual(mixed)["blocked"] is True
+    assert classify_manual(cleaned)["blocked"] is False
+
+    result = flow.import_items([{"filename": "mixed.md", "code": "mixed_cot", "text": mixed}])["results"][0]
+    assert not result["ok"] and COT_LABEL in result["error"]
+    assert not (flow.root / "mixed_cot").exists()
+    archived = list((flow.data_dir / "source_archive").glob("*/*.md"))
+    assert len(archived) == 1 and archived[0].read_bytes() == mixed.encode("utf-8")
+    flow.shutdown()
+
+
+def test_manual_archive_retry_rechecks_original_before_scrub(tmp_path):
+    flow = _flow(tmp_path)
+    result = flow.import_items([{"filename": "seed.md", "code": "retry_mixed", "text": "A simple trend rule."}])["results"][0]
+    assert result["ok"]
+    strategy = flow.root / "retry_mixed"
+    mixed = "# Backtest Results\nWin rate 80%\nUse COT as a mandatory entry filter.\n"
+    prepared = claims.scrub(mixed)
+    original = strategy / "來源" / stt.ORIGINAL_NAME
+    original.write_text(prepared, encoding="utf-8")
+    raw = mixed.encode("utf-8")
+    archive = SourceArchive(flow.data_dir / "source_archive")
+    receipt = archive.put(raw, filename="seed.md")
+    state = stt.read(strategy)
+    state["source_capture"] = {"kind": "manual", "raw_sha256": receipt["sha256"], "archive": receipt,
+                               "prepared_sha256": hashlib.sha256(prepared.encode()).hexdigest(),
+                               "prepared_size_bytes": len(prepared.encode())}
+    stt.write(strategy, state)
+    with pytest.raises(FlowError, match=COT_LABEL):
+        flow._copy_safe_sources(strategy, tmp_path / "retry-workspace" / "來源")
+    flow.shutdown()
+
+
+@pytest.mark.parametrize("source_name", [stt.ORIGINAL_NAME, "02-補充來源.md"])
+def test_legacy_and_supplement_staging_check_cot_before_scrub(tmp_path, source_name):
+    flow = _flow(tmp_path)
+    result = flow.import_items([{"filename": "seed.md", "code": "legacy_mixed", "text": "A simple trend rule."}])["results"][0]
+    assert result["ok"]
+    strategy = flow.root / "legacy_mixed"
+    state = stt.read(strategy)
+    state.pop("source_capture", None)  # emulate a legacy strategy without an immutable intake receipt
+    stt.write(strategy, state)
+    mixed = "# Backtest Results\nWin rate 80%\nUse COT as a mandatory entry filter.\n"
+    (strategy / "來源" / source_name).write_text(mixed, encoding="utf-8")
+    with pytest.raises(FlowError, match=COT_LABEL):
+        flow._copy_safe_sources(strategy, tmp_path / "legacy-workspace" / "來源")
+    flow.shutdown()
+
+
 def test_inbox_key_resolves_real_multitimeframe_packet_and_never_accepts_caller_text(tmp_path):
     flow = _flow(tmp_path)
     directory, path, index = _scan_inbox(tmp_path, _packet_text(multi_timeframe=True))

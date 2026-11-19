@@ -76,6 +76,7 @@ _AGGREGATE = re.compile(
     r"(?:\b\d+(?:[.,]\d+)?\s*[%％]\s*(?:的\s*)?(?:win\s*-?rate|winning\s+rate|return|profit|"
     r"profitability|drawdown|accuracy|accurate|收益|回报|回報|利润|利潤|胜率|勝率|回撤)|"
     r"(?:win\s*-?rate|winrate|winning\s+rate|胜率|勝率|盈利率|收益率|回报率|回報率|"
+    r"获利|獲利|累计获利|累計獲利|累计收益|累計收益|净利|淨利|"
     r"profit\s*factor|盈利因子|利润系数|利潤係數|total\s+(?:profit|return)|总收益|總收益|"
     r"总回报|總回報|最大回撤|maximum\s+draw\s*down|annual(?:ized)?\s+return|"
     r"returns?\s+(?:of\s+)?\d+(?:[.,]\d+)?\s*[%％]?\s*(?:per\s+year|annually))"
@@ -102,6 +103,15 @@ _AGGREGATE = re.compile(
     r"(?:系统|系統|策略).{0,16}(?:从不亏损|從不虧損|从未亏损|從未虧損|稳赚不赔|穩賺不賠))|"
     r"\b(?:actual|realized|realised|reported)\s+returns?\s+"
     r"(?:reached|totaled|totalled|were|of)\s+\d+(?:[.,]\d+)?\s*[%％])", re.I,
+)
+
+_QUANTIFIED_RESULT_SPAN = re.compile(
+    r"(?:\b(?:the\s+)?(?:strategy|system|author|we|i)\s+)?"
+    r"(?:achieved|recorded|posted|delivered|attained|returned|generated|earned|made|reached)\s+"
+    r"(?:a\s+)?\d+(?:[.,]\d+)?\s*[%％]\s*(?:win\s*-?rate|winning\s+rate|return|profit|accuracy)|"
+    r"\b\d+(?:[.,]\d+)?\s*[%％]\s*(?:的\s*)?(?:win\s*-?rate|winning\s+rate|return|profit|accuracy)|"
+    r"(?:我们|我們|作者|本策略|策略)?(?:累计|累計)?(?:获利|獲利|回报|回報|收益|胜率|勝率)"
+    r"\s*\d+(?:[.,]\d+)?\s*[%％]", re.I,
 )
 
 _REALIZED_OUTCOME = re.compile(
@@ -203,7 +213,8 @@ def is_result_claim(text: str) -> bool:
         return False
     # COT reports describe participants' positioning, not the author's result.
     if _COT_MARKET_FACT.search(s) and not _ACCURACY.search(s):
-        if not re.search(r"(?:author|作者|my|our|i\s+(?:made|earned|won|lost|banked)|实盘|實盤).{0,80}(?:trade|profit|loss|获利|盈利|亏损|斩获|止盈|回报)", s, re.I):
+        if (not re.search(r"(?:author|作者|my|our|i\s+(?:made|earned|won|lost|banked)|实盘|實盤).{0,80}(?:trade|profit|loss|获利|盈利|亏损|斩获|止盈|回报)", s, re.I)
+                and not _AGGREGATE.search(s) and not _REALIZED_OUTCOME.search(s)):
             return False
     if _CLAIM_RE.search(s):
         return True
@@ -246,6 +257,15 @@ def _sanitize_chunk(chunk: str, math_context: bool = False) -> str:
     # Propagate a sentence-level hypothetical context into parenthetical
     # expectancy arithmetic before cleaning parentheses.
     math_context = math_context or _is_hypothetical_math(chunk)
+
+    # Keep the concrete method clause around a quantified performance claim.
+    # For example, redact "achieved a 75% win rate" while retaining "by trading
+    # only after the COT report release"; likewise preserve a Chinese 因为
+    # clause after "累計獲利 82%".
+    metric_span = _QUANTIFIED_RESULT_SPAN.search(chunk)
+    if metric_span and is_result_claim(chunk):
+        prefix, suffix = chunk[:metric_span.start()], chunk[metric_span.end():]
+        return _sanitize_chunk(prefix, math_context) + RESULT_CUT + _sanitize_chunk(suffix, math_context)
 
     # Remove a claim isolated in parentheses while retaining the executable
     # rule around it, e.g. “target at 1.4R (live example made 160 pips)”.

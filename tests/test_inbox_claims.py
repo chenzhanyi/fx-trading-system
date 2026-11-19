@@ -162,6 +162,18 @@ def test_prior_author_take_profit_is_removed_without_removing_market_fact():
     assert "保持空仓观望" in result
 
 
+def test_cot_linked_win_rate_and_cumulative_profit_keep_entry_conditions():
+    english = "This strategy achieved a 75% win rate by trading only after the COT report release."
+    english_result = scrub(english)
+    assert "75%" not in english_result
+    assert "by trading only after the COT report release" in english_result
+
+    chinese = "我們累計獲利 82% 是因為每次入場前都必須確認 COT 淨持倉。"
+    chinese_result = scrub(chinese)
+    assert "82%" not in chinese_result
+    assert "是因為每次入場前都必須確認 COT 淨持倉" in chinese_result
+
+
 def test_render_scrubs_title_core_rules_evidence_ai_and_parent_tables():
     parent = {
         "ideas": [{"id": "I01", "name": "Parent", "rules": [
@@ -192,4 +204,3 @@ def test_render_scrubs_title_core_rules_evidence_ai_and_parent_tables():
     assert "six out of seven winners" not in rendered
     assert "Close above SMA(50) to buy; target 1:3." in rendered
     assert "Use 1:3 as the target" in rendered
-

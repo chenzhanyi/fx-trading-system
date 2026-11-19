@@ -41,6 +41,14 @@ PROVIDERS = {"claude": "Claude Code CLI", "codex": "Codex CLI"}
 AUTO_RETRY_STATES = {"sheet_failed", "impl_failed", "review_failed"}
 
 
+def _manual_cot_gate(*views):
+    """Fail closed if either original manual text or its scrubbed view needs COT."""
+    from ..inbox.dependencies import classify_manual
+
+    results = [classify_manual(str(view or "")) for view in views]
+    return next((result for result in results if result.get("blocked") is True), results[-1] if results else {})
+
+
 def check_models(models) -> dict:
     """各環節的模型與力度：{"sheet": {"model": "sonnet", "effort": "low"}, …}；缺的環節沿用全局設置。"""
     if models in (None, {}):
@@ -384,7 +392,7 @@ class Flow:
                     # its exact UTF-8 representation (including original CRLF).
                     stt.check_text(raw_text, max_bytes)
                     from ..inbox.claims import scrub
-                    from ..inbox.dependencies import COT_LABEL, classify_manual
+                    from ..inbox.dependencies import COT_LABEL
                     from ..inbox.ingest import SourceArchive
                     archive = SourceArchive(self.data_dir / "source_archive")
                     try:
@@ -392,7 +400,7 @@ class Flow:
                     except OSError as e:
                         raise stt.ImportError_(f"原文封存失敗：{e}") from None
                     text = stt.check_text(scrub(raw_text), max_bytes)
-                    cot = classify_manual(text)
+                    cot = _manual_cot_gate(raw_text, text)
                     if cot.get("blocked") is True:
                         raise stt.ImportError_(f"{cot.get('label') or COT_LABEL}：{cot.get('reason') or '來源條件依賴未接入外部數據'}")
                     source_capture = {"kind": "manual", "raw_sha256": receipt["sha256"],
@@ -1295,7 +1303,7 @@ class Flow:
     def _copy_safe_sources(self, d: Path, dst: Path) -> tuple[set[str], list[dict]]:
         """Stage only sanitized UTF-8 source text; never copy archived raw bytes."""
         from ..inbox.claims import scrub
-        from ..inbox.dependencies import COT_LABEL, classify_manual
+        from ..inbox.dependencies import COT_LABEL
         from ..inbox.ingest import IngestError, SourceArchive
 
         st = stt.read(d) or {}
@@ -1323,8 +1331,8 @@ class Flow:
                 except UnicodeDecodeError:
                     raise FlowError(409, "手動來源封存不是 UTF-8，已阻止重試") from None
                 expected = stt.check_text(scrub(raw_text), int(self.cfg.upload_max_kb) * 1024)
-                from ..inbox.dependencies import COT_LABEL as _COT_LABEL, classify_manual
-                cot = classify_manual(expected)
+                from ..inbox.dependencies import COT_LABEL as _COT_LABEL
+                cot = _manual_cot_gate(raw_text, expected)
                 if cot.get("blocked") is True:
                     raise FlowError(422, f"{cot.get('label') or _COT_LABEL}：{cot.get('reason')}")
                 primary_override = expected
@@ -1375,7 +1383,7 @@ class Flow:
             except UnicodeDecodeError:
                 continue
             safe = scrub(text)
-            cot = classify_manual(safe)
+            cot = _manual_cot_gate(text, safe)
             if cot.get("blocked") is True:
                 raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
             target = dst / path.name
@@ -1565,8 +1573,9 @@ class Flow:
             sheet = d / "規則單.md"
             if sheet.is_file() and not sheet.is_symlink():
                 from ..inbox.claims import scrub
-                from ..inbox.dependencies import COT_LABEL, classify_manual
-                result = classify_manual(scrub(sheet.read_text(encoding="utf-8")))
+                from ..inbox.dependencies import COT_LABEL
+                sheet_text = sheet.read_text(encoding="utf-8")
+                result = _manual_cot_gate(sheet_text, scrub(sheet_text))
                 if result.get("blocked") is True:
                     raise FlowError(422, f"{result.get('label') or COT_LABEL}：{result.get('reason')}")
         except (FlowError, OSError, UnicodeError, ValueError) as exc:
