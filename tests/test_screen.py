@@ -267,7 +267,8 @@ def _screen_lock_process(log_path, code, ready, entered, release):
 
     core._screen_locked = fake_locked
     ready.set()
-    core.screen([Path(code)], ctx=None, validation_log=log_path)
+    core.screen([Path(code)], ctx=None, validation_log=log_path,
+                rules_submission=core.legacy_submission_snapshot())
 
 
 def test_screen_processes_overlap_for_different_codes_and_serialize_same_code(tmp_path):
