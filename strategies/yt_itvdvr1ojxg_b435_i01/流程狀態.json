@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_itvdvr1ojxg_b435_i01.md",
  "created": "2026-11-19T10:14:40+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -233,6 +233,17 @@
     "verify_record_sha256": "cb98201eb6fde273d78b9202553b76ca4b71eb9d407307bdcc924795bf7380a5",
     "result_sha256": "a84849e13931c7fdd2bdaa54a676f6d994bc233fd59d66ca696fe966fe89a1fd"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T11:12:53+00:00",
+   "finished": "2026-11-19T11:12:53+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261119-111253"
   }
  ],
  "lint": {
@@ -347,10 +358,10 @@
   "plan": "p20261119-101440-276062",
   "title": "日线图突破后按回调深度自适应三分支（BFF：20 MA追上K线低点浅回调突破/支阻转换标准回踩/深回调前低假突破）波段策略"
  },
- "updated": "2026-11-19T11:12:52+00:00",
+ "updated": "2026-11-19T11:12:53+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
