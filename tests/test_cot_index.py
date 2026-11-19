@@ -16,7 +16,8 @@ def _receipt(raw: bytes, received: datetime):
 
 
 def test_verify_current_index_proof_rehashes_bytes_and_bounds_capture_time():
-    raw = (b'<a href="/MarketReports/CommitmentsofTraders/HistoricalViewable/cot110326.htm">'
+    raw = (b'<a href="cot123113.html">12/31/2013</a>'
+           b'<a href="/MarketReports/CommitmentsofTraders/HistoricalViewable/cot110326.htm">'
            b'Nov 3, 2026</a><a href="https://www.cftc.gov/MarketReports/CommitmentsofTraders/'
            b'HistoricalViewable/cot110326.htm">duplicate</a>')
     now = datetime(2026, 11, 20, 4, 0, tzinfo=timezone.utc)
@@ -24,7 +25,7 @@ def test_verify_current_index_proof_rehashes_bytes_and_bounds_capture_time():
     proof = cot_index.verify_current_index_proof(raw, receipt,
         not_before_utc=now - timedelta(minutes=1), not_after_utc=now)
     assert proof["observed_through_report_date"] == "2026-11-03"
-    assert proof["report_dates"] == ["2026-11-03"]
+    assert proof["report_dates"] == ["2013-12-31", "2026-11-03"]
     assert proof["index_sha256"] == cot_index._sha(raw)
     assert proof["receipt_sha256"] == cot_index._sha(receipt)
     with pytest.raises(ValueError, match="SHA/size"):

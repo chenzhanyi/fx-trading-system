@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 
 
 INDEX_URL = "https://www.cftc.gov/MarketReports/CommitmentsofTraders/HistoricalViewable/index.htm"
-_DATE_LINK = re.compile(rb"href=[\"']([^\"']*/cot(\d{6})(?:\.html?)?)[\"']", re.I)
+_DATE_LINK = re.compile(rb"href=[\"']((?:[^\"']*/)?cot(\d{6})(?:\.html?)?)[\"']", re.I)
 
 
 def _sha(raw: bytes) -> str:

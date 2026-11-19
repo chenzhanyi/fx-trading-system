@@ -24,9 +24,10 @@ from cot_build_snapshot import ARCHIVES, CODES, get_archive_rows
 
 
 INDEX_URL = "https://www.cftc.gov/MarketReports/CommitmentsofTraders/HistoricalViewable/index.htm"
-INDEX_DATE = re.compile(r"href=[\"']([^\"']*/cot(\d{6})(?:\.html?)?)[\"']", re.I)
+INDEX_DATE = re.compile(r"href=[\"']((?:[^\"']*/)?cot(\d{6})(?:\.html?)?)[\"']", re.I)
 PAGE_TITLE = re.compile(
-    r"(?:Historical Viewable|Commitments of Traders Reports)\s*[\-\u2013\u2014]\s*(\d{1,2}/\d{1,2}/\s*\d{4})",
+    r"(?:Historical Viewable|Commitments of Traders Reports)\s*[\-\u2013\u2014]\s*"
+    r"(\d{1,2}/\d{1,2}/\s*\d{4}|[A-Za-z]+\s+\d{1,2},\s*\d{4})",
     re.I)
 FAMILIES = (
     ("legacy", "futures_only", "deacmelf"),
@@ -108,8 +109,15 @@ def official_index_map(raw: bytes, final_url: str) -> dict[str, str]:
 def weekly_report_links(raw: bytes, final_url: str, expected_date: str) -> dict[tuple[str, str, str], str]:
     text = html.unescape(raw.decode("utf-8-sig", errors="replace"))
     title = PAGE_TITLE.search(text)
-    title_date = re.sub(r"/\s+", "/", title.group(1)) if title else None
-    if not title or datetime.strptime(title_date, "%m/%d/%Y").date().isoformat() != expected_date:
+    title_date = re.sub(r"/\s+", "/", title.group(1).strip()) if title else None
+    try:
+        parsed_title_date = datetime.strptime(title_date, "%m/%d/%Y").date().isoformat()
+    except (TypeError, ValueError):
+        try:
+            parsed_title_date = datetime.strptime(title_date, "%B %d, %Y").date().isoformat()
+        except (TypeError, ValueError):
+            parsed_title_date = None
+    if not title or parsed_title_date != expected_date:
         raise ValueError(f"CFTC weekly index title does not match {expected_date}")
     paths = {}
     for href in re.findall(r"href=[\"']([^\"']+)[\"']", text, re.I):
@@ -260,7 +268,7 @@ def main() -> int:
     parser.add_argument("--report-date", action="append", dest="report_dates",
                         help="capture only this exact annual report date (repeatable)")
     args = parser.parse_args()
-    if not (2014 <= args.start_year <= args.end_year <= datetime.now(timezone.utc).year):
+    if not (2013 <= args.start_year <= args.end_year <= datetime.now(timezone.utc).year):
         parser.error("invalid year range")
     if not (1 <= args.workers <= 4):
         parser.error("workers must be between 1 and 4")
