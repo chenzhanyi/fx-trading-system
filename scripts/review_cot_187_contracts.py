@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Build a reproducible, read-only COT contract grouping for the 187-key audit.
+
+This produces a review aid, not an eligibility manifest.  It never changes
+source packets, COT data, or runtime authorization state.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REVIEW = ROOT / "docs/cot-187-semantic-review-2026-11-20.json"
+BASELINE = ROOT / "data/cot/eligibility.json"
+AUTHOR_TOOL = ROOT / "docs/COT作者工具欄位核對-2026-11-20.json"
+PCT_TOOL = ROOT / "docs/COT作者工具當期百分比核對-2026-11-20.json"
+WEEK52_TOOL = ROOT / "docs/COT作者工具52週新低核對-2026-11-20.json"
+PLATFORM = ROOT / ".cache/chain-20261120/cot-eight-legacy-53.json"
+FORMAL_INDEX = Path("/Users/mac/Projects/外匯交易系統/收件/_索引.json")
+OUTPUT = ROOT / "docs/cot-187-contract-grouping-2026-11-20.json"
+MARKDOWN = ROOT / "docs/cot-187-contract-grouping-2026-11-20.md"
+
+CONTRACTS = {
+    "EUR": "099741", "GBP": "096742", "JPY": "097741", "CAD": "090741",
+    "AUD": "232741", "NZD": "112741", "CHF": "092741", "GOLD": "088691",
+}
+MARKET_NAMES = {
+    "EUR": r"(?<![A-Z])EUR(?![A-Z])|欧元|歐元", "GBP": r"(?<![A-Z])GBP(?![A-Z])|英镑|英鎊",
+    "JPY": r"(?<![A-Z])JPY(?![A-Z])|日元|日圓", "CAD": r"(?<![A-Z])CAD(?![A-Z])|加元",
+    "AUD": r"(?<![A-Z])AUD(?![A-Z])|澳元", "NZD": r"(?<![A-Z])NZD(?![A-Z])|纽元|紐元",
+    "CHF": r"(?<![A-Z])CHF(?![A-Z])|瑞郎", "GOLD": r"(?<![A-Z])GOLD(?![A-Z])|XAU|黄金|黃金|金价|金價",
+}
+PAIR_RE = re.compile(r"(?<![A-Z])(EUR|GBP|JPY|CAD|AUD|NZD|CHF|XAU|GOLD)\s*/\s*(USD|EUR|GBP|JPY|CAD|AUD|NZD|CHF|XAU|GOLD)(?![A-Z])", re.I)
+
+
+def canonical(value) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def sha(value) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def load_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def pair_markets(text: str) -> list[str]:
+    output = []
+    for left, right in PAIR_RE.findall(text):
+        for raw in (left.upper(), right.upper()):
+            market = "GOLD" if raw in {"XAU", "GOLD"} else raw
+            if market != "USD" and market not in output:
+                output.append(market)
+    return output
+
+
+def requirement_fields(row: dict, texts: str) -> list[str]:
+    hints = set(row.get("required_fields_candidates") or [])
+    fields = ["long", "short"]
+    if "net-position/extreme" in hints or re.search(r"净持仓|淨持倉|net\s*position|净空|淨空|净多|淨多", texts, re.I):
+        fields.append("net")
+    if "week-over-week changes" in hints or re.search(r"新增|加多|加空|平多|平空|变化|變化|change|delta|週增|周增", texts, re.I):
+        fields += ["change_long", "change_short", "change_net"]
+    if "open-interest percentages" in hints:
+        fields += ["pct_long", "pct_short"]
+    if "open interest" in hints:
+        fields.append("open_interest")
+    # Keep field order stable and avoid duplicating hints from prose.
+    return list(dict.fromkeys(fields))
+
+
+def history_requirement(texts: str) -> tuple[int, list[str]]:
+    lower = texts.lower()
+    blockers: list[str] = []
+    if re.search(r"52\s*[- ]?week\s*(?:median|percentile|range)|52周(?:中位|中值|分位|区间|區間)|52週(?:中位|中值|分位|範圍|區間)", lower, re.I):
+        blockers.append("52-week median/range/percentile formula is not evidenced by the author tool contract")
+    if re.search(r"percentile|分位数|分位數|百分位", lower, re.I) and not re.search(r"open[- ]interest|open interest|持仓占比|持倉占比", lower, re.I):
+        blockers.append("non-OI percentile formula requires source-specific definition")
+    if re.search(r"52\s*[- ]?week\s*(?:high|low|extreme)|52周(?:高|低|极值|極值)|52週(?:高|低|極值)", lower, re.I):
+        return 53, blockers
+    changes = re.findall(r"(?:连续|連續|最近|前|過去|过去)\s*(\d{1,2})\s*(?:周|週|期|报告|報告)", texts)
+    n = max([int(x) for x in changes] or [1])
+    if n > 1 and re.search(r"COT|CFTC|持仓|持倉", texts, re.I):
+        return max(2, n + 1), blockers
+    return 2 if re.search(r"change_|变化|變化|新增|加多|加空|平多|平空|周增|週增", texts, re.I) else 1, blockers
+
+
+def build_item(row: dict, baseline_entry: dict, index_entry: dict) -> dict:
+    own = row.get("source_cot_evidence") or []
+    parent = row.get("parent_source_evidence") or []
+    evidence_text = "\n".join(item.get("text", "") for item in [*own, *parent])
+    methods = [item.get("text", "") for item in [*own, *parent]
+               if "方法适用品种" in item.get("field_path", "") or "方法適用品種" in item.get("field_path", "")]
+    markets = list(dict.fromkeys(row.get("candidate_markets_from_context") or []))
+    method_pairs = pair_markets("\n".join(methods))
+    source_pairs = pair_markets(evidence_text)
+    direct_markets = [market for market, pattern in MARKET_NAMES.items()
+                      if re.search(pattern, evidence_text, re.I)]
+
+    # A declared demonstration pair resolves broad scope only when the source
+    # context itself does not explicitly require a larger currency set.
+    mapping_basis = "semantic-review market hints"
+    selected = markets.copy()
+    if len(markets) > 2:
+        if re.search(r"只要其组成货币|只要其組成貨幣|composition currency|any pair", "\n".join(methods), re.I):
+            selected = markets.copy()
+            mapping_basis = "source explicitly generalizes the method to its named CFTC currency universe"
+        elif method_pairs:
+            selected = method_pairs
+            mapping_basis = "explicit method-applicability/demo pair; COT leg is the CFTC-supported currency side(s)"
+        elif source_pairs:
+            selected = source_pairs
+            mapping_basis = "explicit source COT instrument-pair references"
+        elif direct_markets:
+            selected = direct_markets
+            mapping_basis = "currencies named in source COT excerpts"
+    elif not markets:
+        if method_pairs:
+            selected = method_pairs
+            mapping_basis = "explicit method-applicability/demo pair"
+        elif direct_markets:
+            selected = direct_markets
+            mapping_basis = "currencies named in source COT excerpts"
+
+    fields = requirement_fields(row, evidence_text)
+    minimum_rows, blockers = history_requirement(evidence_text)
+    if "silver" in evidence_text.lower() or "白银" in evidence_text or "白銀" in evidence_text:
+        blockers.append("source COT condition names Silver; no reviewed Silver contract mapping is configured")
+    if re.search(r"S\s*&\s*P\s*500|S&P\s*500|标普500|標普500|E-mini S&P", evidence_text, re.I):
+        blockers.append("source COT condition names S&P 500; it is outside the eight reviewed currency/Gold contract mappings")
+    if not selected:
+        blockers.append("no unique currency/commodity COT market can be bound from the key or its declared parent")
+    unsupported = sorted(set(selected) - set(CONTRACTS))
+    if unsupported:
+        blockers.append("unsupported COT market(s): " + ", ".join(unsupported))
+    if len(selected) > 2 and not (method_pairs or source_pairs or re.search(r"只要其组成货币|只要其組成貨幣|composition currency|any pair", "\n".join(methods), re.I)):
+        blockers.append("more than two COT markets remain without an explicit instrument pair")
+
+    # Known semantics that have a verified cross-source or exact author-tool
+    # contract are intentionally not blocked by a generic 52-week keyword.
+    key = row["key"]
+    if key == "r0-lcrT_Exw:I01":
+        blockers = [item for item in blockers if "52-week median/range/percentile" not in item and "percentile formula" not in item]
+        selected, fields, minimum_rows = ["EUR"], ["long", "short", "net", "change_long", "change_short", "pct_short"], 53
+        mapping_basis = "exact EUR 099741 row plus author 52-week short/OI high proof; retail sentiment remains a separate non-COT dependency"
+    elif key == "TNaYVvI3zJo:I01":
+        blockers = [item for item in blockers if "52-week median/range/percentile" not in item and "percentile formula" not in item]
+        minimum_rows = 53
+        mapping_basis = "AUD 232741 is explicit; net-low history is current plus prior 52 reports"
+    if key == "08aFw0G70N8:I01":
+        blockers.append("author's EUR gross-position sequence has no unique exact cross-source match; four-week sequence also conflicts")
+    if key == "8y8jHXKVXPg:I01":
+        blockers.append("52-week median/50% formula remains undefined")
+    if key in {"H4pl_u5zD24:I01", "jNwl1bhSqO8:I01"}:
+        blockers.append("52-week range phrase has no defined threshold/comparison formula")
+    if key == "VjG0bAmxc-4:I01":
+        blockers.append("80th percentile formula/source is not defined")
+    if key == "roEPMK1kbzU:I01":
+        blockers.append("author's cited Silver COT leg has no configured/runtime contract mapping")
+    if key == "xSTDRrkuP1Y:I01":
+        blockers.append("source COT row contains no currency or declared instrument pair in the available source evidence")
+
+    if row.get("idea_type") == "variant" and row.get("parent_cot_ids"):
+        parent_hint = row.get("parent_cot_ids")
+        mapping_basis += "; parent lineage exists: " + ",".join(parent_hint)
+
+    index_symbol = index_entry.get("symbol")
+    if index_symbol == "EURUSD":
+        current_symbol_cot_markets = ["EUR"]
+    elif index_symbol == "XAUUSD":
+        current_symbol_cot_markets = ["GOLD"]
+    else:
+        current_symbol_cot_markets = []
+    source_markets = [market for market in selected if market in CONTRACTS]
+    source_demo = index_entry.get("demo_instruments") or ""
+    demo_markets = pair_markets(source_demo)
+    if source_markets == current_symbol_cot_markets:
+        alignment = "exact_current_symbol_cot_legs"
+    elif set(source_markets) & set(current_symbol_cot_markets):
+        alignment = "partial_current_symbol_cot_legs"
+    else:
+        alignment = "different_from_current_symbol_cot_legs"
+    demo_symbol_matches = bool(demo_markets and set(demo_markets) == set(current_symbol_cot_markets))
+    declared_scope = "\n".join(methods)
+    broad_scope = bool(re.search(r"主要.*(?:交叉|貨幣對|货币对)|所有.*CFTC|只要其组成货币|只要其組成貨幣|major.*cross|all.*CFTC", declared_scope, re.I))
+    if alignment == "exact_current_symbol_cot_legs":
+        execution_note = "current index symbol's COT leg(s) exactly match candidate source contract; normal generation still verifies strategy semantics and other data needs"
+    elif broad_scope:
+        execution_note = "source declares broad market scope; generation may bind only the actual index symbol's COT leg(s) if the rule is truly generic, must preserve any unavailable leg and stop if required; never substitute the source demo's unrelated currency"
+    else:
+        execution_note = "source COT market differs from current index symbol; keep original condition and mark current-symbol execution unavailable unless normal generation proves the original wording permits rebinding"
+
+    requirements = []
+    for market in selected:
+        if market not in CONTRACTS:
+            continue
+        requirements.append({
+            "id": f"{market.lower()}_legacy_futures_only_noncommercial",
+            "contract_code": CONTRACTS[market], "report_type": "legacy",
+            "category": "noncommercial", "series": "futures_only",
+            "fields": fields, "minimum_history_reports": minimum_rows,
+        })
+    release_status = "candidate_cot_contract" if requirements and not blockers else "needs_source_or_contract_review"
+    return {
+        "key": key,
+        "idea_type": row.get("idea_type"),
+        "source_fingerprint": row.get("source_fingerprint"),
+        "source_requirement_sha256": baseline_entry.get("source_requirement_sha256"),
+        "index_symbol": index_symbol,
+        "index_demo_instruments": source_demo,
+        "source_demo_cot_markets": demo_markets,
+        "current_symbol_cot_markets": current_symbol_cot_markets,
+        "source_market_vs_current_symbol": alignment,
+        "source_demo_matches_current_symbol": demo_symbol_matches,
+        "declared_instrument_scope": declared_scope,
+        "declares_broad_scope": broad_scope,
+        "current_symbol_execution_note": execution_note,
+        "source_path": row.get("source_path"),
+        "parent_keys": row.get("parent_cot_ids") or [],
+        "context_market_hints": markets,
+        "method_pair_market_candidates": method_pairs,
+        "source_cot_market_mentions": direct_markets,
+        "contract_mapping_basis": mapping_basis,
+        "requirements_candidates": requirements,
+        "eligibility_decision": release_status,
+        "specific_blockers": list(dict.fromkeys(blockers)),
+        "review_evidence_fields": [item.get("field_path") for item in [*own, *parent]],
+        "source_cot_evidence_sha256": sha(canonical(own)),
+        "parent_cot_evidence_sha256": sha(canonical(parent)),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--markdown", type=Path, default=MARKDOWN)
+    args = parser.parse_args()
+
+    review = load_json(REVIEW)
+    baseline = load_json(BASELINE)
+    formal_index = load_json(FORMAL_INDEX)
+    rows = {row["key"]: row for row in review["items"]}
+    entries = baseline["entries"]
+    index_rows = {row["key"]: row for row in formal_index.get("ideas", [])}
+    if len(rows) != 187 or len(entries) != 187 or set(rows) != set(entries) or not set(rows).issubset(index_rows):
+        raise RuntimeError("source review, eligibility baseline and formal index must bind the same 187 unique keys")
+    for key, row in rows.items():
+        if row.get("source_fingerprint") != entries[key].get("source_fingerprint"):
+            raise RuntimeError(f"source fingerprint differs between reviewed source and eligibility baseline: {key}")
+        if row.get("source_fingerprint") != index_rows[key].get("fingerprint"):
+            raise RuntimeError(f"source fingerprint differs between reviewed source and formal index: {key}")
+    items = [build_item(rows[key], entries[key], index_rows[key]) for key in sorted(rows)]
+    verified = [item for item in items if item["eligibility_decision"] == "candidate_cot_contract"]
+    summary = {
+        "reviewed_keys": len(items),
+        "idea_type_counts": {kind: sum(item["idea_type"] == kind for item in items) for kind in ("main", "variant")},
+        "candidate_cot_contract_count": len(verified),
+        "needs_source_or_contract_review_count": len(items) - len(verified),
+        "current_symbol_leg_alignment_counts": {
+            name: sum(item["source_market_vs_current_symbol"] == name for item in verified)
+            for name in ("exact_current_symbol_cot_legs", "partial_current_symbol_cot_legs", "different_from_current_symbol_cot_legs")
+        },
+        "source_demo_exact_symbol_match_count": sum(item["source_demo_matches_current_symbol"] for item in items),
+        "unique_market_hint_buckets": {
+            str(n): sum(len(set(row.get("candidate_markets_from_context") or [])) == n for row in rows.values())
+            for n in sorted({len(set(row.get("candidate_markets_from_context") or [])) for row in rows.values()})
+        },
+        "field_hint_counts_overlap": {
+            hint: sum(hint in row.get("required_fields_candidates", []) for row in rows.values())
+            for hint in sorted({hint for row in rows.values() for hint in row.get("required_fields_candidates", [])})
+        },
+        "decision_counts": {
+            name: sum(item["eligibility_decision"] == name for item in items)
+            for name in ("candidate_cot_contract", "needs_source_or_contract_review")
+        },
+        "known_special_cases": {
+            "r0-lcrT_Exw:I01": "COT fields/mapping supported; preserve separate Retail 85/14 input requirement during normal generation review",
+            "TNaYVvI3zJo:I01": "AUD 52-week net extreme requires 53 total reports",
+            "08aFw0G70N8:I01": "conflicting author EUR sequence; blocked",
+            "8y8jHXKVXPg:I01": "undefined 52-week median formula; blocked",
+            "H4pl_u5zD24:I01": "undefined 52-week range threshold; blocked",
+            "jNwl1bhSqO8:I01": "undefined 52-week range threshold; blocked",
+            "VjG0bAmxc-4:I01": "undefined 80th-percentile formula; blocked",
+            "roEPMK1kbzU:I01": "Silver contract unsupported; blocked",
+            "xSTDRrkuP1Y:I01": "no contract currency/pair in reviewed source fields; blocked",
+        },
+        "evidence_inputs": {
+            str(path): sha(path.read_bytes())
+            for path in (REVIEW, BASELINE, AUTHOR_TOOL, PCT_TOOL, WEEK52_TOOL, PLATFORM, FORMAL_INDEX)
+        },
+        "policy": [
+            "This report is a source/contract review aid; it does not install eligibility or authorize generation.",
+            "The same-author tool's verified Legacy futures-only Noncommercial mapping is shared platform evidence, not a per-key requirement for matching a demonstration number.",
+            "Currency-market context hints and field hints are overlapping evidence; the report includes mutually exclusive market-count buckets separately.",
+            "COT data-contract availability and compatibility with the key's current native index symbol are separate results; never trade one pair while reading an unrelated pair's COT legs.",
+            "A COT contract candidate does not claim that non-COT dependencies, price support, or trading rules pass normal generation review.",
+            "minimum_history_reports counts total rows including current report; current plus prior 52 weeks is 53 rows.",
+        ],
+        "items": items,
+    }
+    body_sha = sha(canonical(summary))
+    output = {"schema": "cot-187-contract-grouping-v1", "index_scanned_at_utc": formal_index.get("scanned_at"),
+              "source_review_manifest_sha256": review["manifest_sha256"], "baseline_eligibility_manifest_sha256": baseline["manifest_sha256"],
+              "report_sha256": body_sha, **summary}
+    args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    lines = ["# COT 187 鍵來源／合約分組", "", "此報告是逐鍵合約審閱輸入，不會更動 eligibility 或授權生成。", "",
+             f"- 鍵數：{len(items)}（main {summary['idea_type_counts']['main']}、variant {summary['idea_type_counts']['variant']}）",
+             f"- COT 合約資料候選：{len(verified)}；仍需來源/合約複核：{len(items)-len(verified)}",
+             f"- 合約腿與 native symbol 完全一致 {summary['current_symbol_leg_alignment_counts']['exact_current_symbol_cot_legs']}；部分重疊 {summary['current_symbol_leg_alignment_counts']['partial_current_symbol_cot_legs']}；無重疊 {summary['current_symbol_leg_alignment_counts']['different_from_current_symbol_cot_legs']}",
+             f"- Report SHA-256：`{body_sha}`", "", "## 互斥市場提示分桶", ""]
+    for n, count in summary["unique_market_hint_buckets"].items():
+        lines.append(f"- {n} 個 distinct market hints：{count}")
+    lines += ["", "## 逐鍵結果", "", "| Key | Type | Native symbol | Source COT market | Current symbol COT leg | Fields | Min rows | Data contract | Match | Note |", "|---|---|---|---|---|---|---:|---|---|---|"]
+    for item in items:
+        reqs = item["requirements_candidates"]
+        markets = ", ".join(req["id"].split("_legacy")[0].upper() for req in reqs) or "—"
+        fields = ", ".join(reqs[0]["fields"]) if reqs else "—"
+        rows_needed = max((req.get("minimum_history_reports", 1) for req in reqs), default=0)
+        why = "; ".join(item["specific_blockers"] or [item["contract_mapping_basis"]])
+        current = ", ".join(item["current_symbol_cot_markets"]) or "—"
+        lines.append(f"| `{item['key']}` | {item['idea_type']} | {item['index_symbol']} | {markets} | {current} | {fields} | {rows_needed} | {item['eligibility_decision']} | {item['source_market_vs_current_symbol']} | {why.replace('|', '/')} |")
+    args.markdown.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

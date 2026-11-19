@@ -56,9 +56,16 @@ def signed_review(eligibility):
     return review
 
 
+def reviewed_main_sources():
+    """Use the tracked, fingerprint-bound review instead of an ignored cache file."""
+    review = json.loads((ROOT / "docs/cot-187-semantic-review-2026-11-20.json").read_text())
+    return [{"key": row["key"], "type": row["idea_type"],
+             "fingerprint": row["source_fingerprint"]}
+            for row in review["items"] if row["idea_type"] == "main"]
+
+
 def test_manifest_builds_fixed_30_key_cohorts_and_preserves_server_family_contract(monkeypatch):
-    sources = json.loads((ROOT / ".cache/ma-v2-20261119/cot-187-requirements.json").read_text())["ideas"]
-    mains = [x for x in sources if x["type"] == "main"][:31]
+    mains = reviewed_main_sources()[:31]
     keys = {x["key"]: x["fingerprint"] for x in mains}
     eligibility = fake_eligibility(keys, monkeypatch)
     review = signed_review(eligibility)
@@ -86,7 +93,7 @@ def test_manifest_builds_fixed_30_key_cohorts_and_preserves_server_family_contra
 
 
 def test_manifest_fail_closes_on_index_fingerprint_or_live_inbox_drift(monkeypatch):
-    source = next(x for x in json.loads((ROOT / ".cache/ma-v2-20261119/cot-187-requirements.json").read_text())["ideas"] if x["type"]=="main")
+    source = reviewed_main_sources()[0]
     key, fp = source["key"], source["fingerprint"]
     eligibility = fake_eligibility({key: fp}, monkeypatch)
     review = signed_review(eligibility)
