@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i02.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，21 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -143,6 +143,75 @@
     "verify_record_sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b",
     "result_sha256": "ff47daed0268af2682b8802e0a2bb421a38e11934d55487e7f679a5afd25f9c9"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T15:41:43+00:00",
+   "finished": "2026-11-19T16:00:06+00:00",
+   "seconds": 1103.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "04-review-20261119-154143",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1005697,
+      "cached_input_tokens": 899328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34002,
+      "reasoning_output_tokens": 12902
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 756.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 603645,
+      "cached_input_tokens": 527232,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14316,
+      "reasoning_output_tokens": 4121
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 315.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1609342,
+    "cached_input_tokens": 1426560,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 48318,
+    "reasoning_output_tokens": 17023
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1071.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a23c81783d91485e720d0ed8c27b482e399041159d183bdfe4c12d04cf0a677d",
+    "code_sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb",
+    "params_sha256": "c899d497a522565406b4b6fd59e2804407477dfbc56ea3ec6f7e794aa045fac6",
+    "verify_record_sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b",
+    "result_sha256": "1ff71d6cc9fa61dcb0fd4d41fd77120699e1f761d1502668e0935b4bee323205"
+   }
   }
  ],
  "lint": {
@@ -194,7 +263,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-154214.md",
+  "sample": "抽查-v1-20261119-154148.md",
+  "verdicts": [
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "空倉下穿及空頭方向成立，止損、首次觸發成交與風險手數均一致。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "做空入場、止損與手數符合，首次上穿後按首個可成交M1開盤全平。"
+   },
+   {
+    "trade": "13",
+    "verdict": "符合",
+    "reason": "做多條件、原值止損與手數符合，下一根D1下穿後按規定全平。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "做多條件、止損及手數一致，持倉無先觸止損並於首次下穿後全平。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "做多與風險條件符合，未提前觸發出場，按末根M1買價收盤強平。"
+   }
+  ],
+  "overall": "五筆樣本的全部適用規則及平台checks均已核對，結論皆為符合。暖機初期不足220根的配置列入觀察，不影響本次樣本判定。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "cace0c161f13607b816e019b4d9f484f31e41d949abe697543855e63e5b455b4",
+   "returncode": 0,
+   "duration_s": 0.432,
+   "stdout_sha256": "d075858820abdf550bd3606b84923de746db96fd4196a8f8ace1e92abc8badb0",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "manual",
  "models": {},
  "auto_retry": false,
@@ -235,11 +343,11 @@
   "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T15:41:42+00:00",
+ "updated": "2026-11-19T16:00:06+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
