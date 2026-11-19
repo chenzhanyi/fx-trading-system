@@ -1,0 +1,203 @@
+{
+ "code": "doc_6497_i02",
+ "current": {
+  "version": 1,
+  "date": "2026-11-19",
+  "frozen_at": "2026-11-19T16:00:50.021347+00:00",
+  "sheet_sha256": "b99dbbd581b3063f7c9b83499563ae82395f187859bdf069a2ac5fb0d63249ab",
+  "code_sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb",
+  "rule_ids": [
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "E1",
+   "E2",
+   "F1",
+   "F2",
+   "P1",
+   "P2",
+   "P3",
+   "S1",
+   "X1",
+   "X2",
+   "X3"
+  ],
+  "verify_time": "2026-11-19T15:41:42+00:00",
+  "deps": {
+   "files": {
+    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+    "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+   },
+   "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+  },
+  "trades_sha256": "8e1a6e1ec9c97ecd3de0820407fbe4cfbaaf5aca7178b8adec97df6fc1137fe3",
+  "data_range": {
+   "start": "2017-01-01T00:00:00+00:00",
+   "end": "2020-01-01T00:00:00+00:00",
+   "warmup_from": "2016-12-02T00:00:00+00:00",
+   "m1_rows": 1087628
+  },
+  "screen_v2": {
+   "family_id": "doc_217d",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/doc_6497_i02/來源/01-原始說明.md",
+      "sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "doc_217d"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/doc_6497_i02/規則單.md",
+      "sha256": "a23c81783d91485e720d0ed8c27b482e399041159d183bdfe4c12d04cf0a677d"
+     },
+     {
+      "uri": "strategy:strategies/doc_6497_i02/strategy.py",
+      "sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb"
+     },
+     {
+      "uri": "generation-state:strategies/doc_6497_i02/流程狀態.json",
+      "sha256": "0e4989c4180687f0eef05a7d4e3d03d335462f54f30a91969b7450e9fc07fde7"
+     },
+     {
+      "uri": "original-idea:strategies/doc_6497_i02/來源/01-原始說明.md",
+      "sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801"
+     },
+     {
+      "uri": "verify-record:strategies/doc_6497_i02/校驗記錄.json",
+      "sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "impl",
+     "verify",
+     "review"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "long_period",
+     "short_period",
+     "atr_multiple"
+    ],
+    "optimizer_history": null
+   },
+   "source_evidence_sha256": "f179458a9f5294585abf1d365c9e6efb1a863f5b8f9192892e4e632c99119653"
+  }
+ },
+ "history": [
+  {
+   "version": 1,
+   "date": "2026-11-19",
+   "frozen_at": "2026-11-19T16:00:50.021347+00:00",
+   "sheet_sha256": "b99dbbd581b3063f7c9b83499563ae82395f187859bdf069a2ac5fb0d63249ab",
+   "code_sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "E1",
+    "E2",
+    "F1",
+    "F2",
+    "P1",
+    "P2",
+    "P3",
+    "S1",
+    "X1",
+    "X2",
+    "X3"
+   ],
+   "verify_time": "2026-11-19T15:41:42+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+   },
+   "trades_sha256": "8e1a6e1ec9c97ecd3de0820407fbe4cfbaaf5aca7178b8adec97df6fc1137fe3",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1087628
+   },
+   "screen_v2": {
+    "family_id": "doc_217d",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/doc_6497_i02/來源/01-原始說明.md",
+       "sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "doc_217d"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/doc_6497_i02/規則單.md",
+       "sha256": "a23c81783d91485e720d0ed8c27b482e399041159d183bdfe4c12d04cf0a677d"
+      },
+      {
+       "uri": "strategy:strategies/doc_6497_i02/strategy.py",
+       "sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb"
+      },
+      {
+       "uri": "generation-state:strategies/doc_6497_i02/流程狀態.json",
+       "sha256": "0e4989c4180687f0eef05a7d4e3d03d335462f54f30a91969b7450e9fc07fde7"
+      },
+      {
+       "uri": "original-idea:strategies/doc_6497_i02/來源/01-原始說明.md",
+       "sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801"
+      },
+      {
+       "uri": "verify-record:strategies/doc_6497_i02/校驗記錄.json",
+       "sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "verify",
+      "review"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "long_period",
+      "short_period",
+      "atr_multiple"
+     ],
+     "optimizer_history": null
+    },
+    "source_evidence_sha256": "f179458a9f5294585abf1d365c9e6efb1a863f5b8f9192892e4e632c99119653"
+   }
+  }
+ ]
+}

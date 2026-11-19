@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i02.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "freezable",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -212,6 +212,17 @@
     "verify_record_sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b",
     "result_sha256": "1ff71d6cc9fa61dcb0fd4d41fd77120699e1f761d1502668e0935b4bee323205"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T16:00:50+00:00",
+   "finished": "2026-11-19T16:00:50+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261119-160050"
   }
  ],
  "lint": {
@@ -343,10 +354,10 @@
   "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T16:00:06+00:00",
+ "updated": "2026-11-19T16:00:50+00:00",
  "queued_step": null,
- "resume_state": "impl_failed",
- "resume_note": "格式檢查有 1 個錯誤",
+ "resume_state": "freezable",
+ "resume_note": "5 筆抽查均符合規則單",
  "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
