@@ -1,0 +1,66 @@
+{
+ "code": "yt_o0v4kqxzbpu_2a7e_i01",
+ "title": "无日内偏见(No Daily Bias)的AM时段银弹(Silver Bullet)策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_o0v4kqxzbpu_2a7e_i01.md",
+ "created": "2026-11-19T21:14:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "o0v4KQxZbpU:I01",
+  "path": "收件/視頻md/o0v4KQxZbpU_v2.7.md.docx",
+  "fingerprint": "ac4f7c4f3c00adf9b90980508c897251d660d3c11fb4a97d0d3f0449454f29e4",
+  "plan": "p20261119-174325-307073",
+  "title": "无日内偏见(No Daily Bias)的AM时段银弹(Silver Bullet)策略",
+  "family_id": "main_o0v4kqxzbpu_i01_17eb7af26a25",
+  "source_archive": {
+   "sha256": "a2d9de579e4c4ecbc16938ef8687fdd572dfb8123c40624ba5aa78d7a23d12ee",
+   "size_bytes": 656559,
+   "archive_ref": "a2/a2d9de579e4c4ecbc16938ef8687fdd572dfb8123c40624ba5aa78d7a23d12ee.docx",
+   "filename": "o0v4KQxZbpU_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "o0v4KQxZbpU:I01",
+  "fingerprint": "ac4f7c4f3c00adf9b90980508c897251d660d3c11fb4a97d0d3f0449454f29e4",
+  "normalized_sha256": "c954600de3f7458070a97a7b8160d0b869ec7e5a423e9aa525bedec7e5f39c9c",
+  "version": "2.7",
+  "raw_sha256": "a2d9de579e4c4ecbc16938ef8687fdd572dfb8123c40624ba5aa78d7a23d12ee",
+  "archive": {
+   "sha256": "a2d9de579e4c4ecbc16938ef8687fdd572dfb8123c40624ba5aa78d7a23d12ee",
+   "size_bytes": 656559,
+   "archive_ref": "a2/a2d9de579e4c4ecbc16938ef8687fdd572dfb8123c40624ba5aa78d7a23d12ee.docx",
+   "filename": "o0v4KQxZbpU_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "a4c2f47185c6d6630e47651b43996b9e23907c602697a5445c366b952d0e815e",
+  "prepared_size_bytes": 7144
+ },
+ "updated": "2026-11-19T21:14:01+00:00"
+}
