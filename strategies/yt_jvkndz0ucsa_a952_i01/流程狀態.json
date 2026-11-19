@@ -1,0 +1,31 @@
+{
+ "code": "yt_jvkndz0ucsa_a952_i01",
+ "title": "RSI 自适应动能均线 4 小时趋势策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jvkndz0ucsa_a952_i01.md",
+ "created": "2026-11-19T10:14:40+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "jvKNDZ0ucSA:I01",
+  "path": "收件/視頻md/jvKNDZ0ucSA_v2.7.md.docx",
+  "fingerprint": "f9db202a579ee9e20146893a2913da4a7a399d216d5e969befddefcb70955c10",
+  "plan": "p20261119-101440-276062",
+  "title": "RSI 自适应动能均线 4 小时趋势策略"
+ },
+ "updated": "2026-11-19T10:14:40+00:00"
+}
