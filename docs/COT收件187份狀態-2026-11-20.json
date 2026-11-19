@@ -1,0 +1,3097 @@
+{
+  "schema": "COT收件逐份狀態-1",
+  "核對時間UTC": "2026-11-19T23:44:18+00:00",
+  "正式COT資格版": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+  "實際收件總數": 187,
+  "狀態計數": {
+    "COT 來源依賴未解除": 130,
+    "已登記後續主批": 44,
+    "已導入，保留舊結論": 4,
+    "缺作者散戶資料": 4,
+    "變體，未列入主批": 5
+  },
+  "未解除原因計數": {
+    "雙市場策略在現行標的上缺少必要的美元持倉腿": 78,
+    "原作者條件、欄位、合約或歷史定義待核": 7,
+    "原件要求的持倉標的或報價幣角色與現行標的不同": 41,
+    "原文欠缺可移植的判定門檻或歷史區間": 4
+  },
+  "已預登記主批總數": 44,
+  "逐份狀態": {
+    "-EmyT5j6rbg:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "267621004e93589c2f100970828462d9ace783e2c5fcd63cc5341383f6af26e4",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "08aFw0G70N8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "fc864250d550ecce3d39f6df6215dc1bc839a8f784eb7f3721bb15652ce75b5c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "author's EUR gross-position sequence has no unique exact cross-source match; four-week sequence also conflicts"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "09mJc3VJeEg:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "301eb6d882cd4795271d0fe0f4215d2fc71a43b06cbb2a9d856f2a9221d80074",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "0RymrEfOpk4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "41d6414a210b4f85b479f2b19976827ac796d25378400cdd970a4ce6d04c72fe",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "0RymrEfOpk4:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "e25d989e53a363353ba442cdbcc974b89816ea02676d20ce2d1de1edefe755a1",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "0VRXZcfnn9o:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "08dcb5033b6ad7befb7117f58056182a13b4a7efe337e9809c7ae1904bfbd30d",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "1nkGovjmtZw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "dc9622314de48ef18e1def48a200e06c9aad464fd2b2533d5062450308b1c923",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "1q2OhsZVCBU:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "e8f0f6dd05435f16adbbede94975f965ab639b6833705378f5dfda13ca97a3cc",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "id": "gold_noncommercial",
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 1,
+        "batch": 1,
+        "family_id": "main_1q2ohszvcbu_i01_253ee0824482",
+        "manifest_sha256": "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"
+      }
+    },
+    "2-C4q4z0-u0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "2feef2d2145f140301a7b5dd865a693b5883c1ee64f4a00e30aa8a86594dc5a3",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_2-c4q4z0-u0_i01_380044ee898d",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "2OCDDA3WFS0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e3d726db637db3b66c2fa1c034a2e1514299898fd4d61b099c37ba7144ebe534",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "2P3Q03iE7xM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5cae34e3fa4b2eaeb40e87cd7addc4eff276451720caa1acb045c6b54780d3c0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "2Zwu8S-Iy60:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "fcd9fbf2855041027779c853c238ea945f83b7691f6e2fe3eeb545e7850b72bd",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "3Q78D4qexCA:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
+      "COT資料已核准": true,
+      "狀態": "已導入，保留舊結論",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "3TOFss0zypw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f094030d7fe084b3074b0c358b61d2a9bfb67423c34230f67056f5b936903cbf",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_3tofss0zypw_i01_97fefc12b743",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "3Wh63ytxRYI:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "22fd1e588127601760c778680eaee7796f6e1e35d6b63c8ea1c007eb5e300a06",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 EUR，不是 XAUUSD 的 Gold 資產腿；不得改標成 Gold"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "3Wh63ytxRYI:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "81fcaf2262d2c6767dd79820aef6bcce619b6252ceebf33ba943285998d749ec",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_3wh63ytxryi_i02_4e841c3febb3",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "3vgJzqvk7XQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d8713a4e8c5c22f5e1a9ad1f1dd8d98c5b54ef0f7fb4ebeb3e3d999acdc0e720",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "4MQXG_muX0I:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c50b43c22a90383b10454f2ad26dc417d7987fd7d1098bb4790ddd97a008ecfc",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "4_zVygQfzj4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+      "COT資料已核准": true,
+      "狀態": "已導入，保留舊結論",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "net",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "4aFSbKqCcoY:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "9d3381daac6afb7728fb61887b5b9fcf1f0feda2a3a8567162520fcfeb23aa34",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "51DO6wKV7fQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "34cabdb8ba50ac2b69f11a12ce11d63bb99df1ecb8480efd7535af878d55e2aa",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "546IB6Yoqxo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "7d1a3d663052906a87d0213a2ab1757d47a4285c16fb79f634019718ab7bd313",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "5MIgX5P5tU4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "2ad1ac992871043d8828dd86c7dce08cb9347af0bf3dfbcf20594763652f8bcb",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "6-XL-TbC15w:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "683172b1b3e4e8767c79379add4cd77884763f4af89be0bb37d8f0dd19d19174",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "6hC-sUx_2fk:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "0b2a451578f6d07a4818cffcb7a81cda7ea996c6af79acd036a1946238ff15cc",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_6hc-sux_2fk_i01_855629e80255",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "7kpy7Rh3bOI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "35c53e73957a334f4807efe87012813ab693d35873ea62c24742756ebf04a5eb",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "7s-xAuc0wac:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "7a0ca17d65a088ba827f4b1a7bc3d50a759fa1ced1dbb5103716b48ca9826b36",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "8_8wWPAA3Bo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d51282370f61331f99d8e5f7ecbc44e34447c1607ff29c1221828b62fb2222a4",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "8i79bRQEEfc:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "39be7a8b35196b80d8832d3b5065f9a89d59218e2433d57e2073b5bf05773e77",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_8i79brqeefc_i01_4216869df0c5",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "8wfoKR-6fw0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "731bda56953701dee07b9ae2d475bcc329b53d04fdab83fb84a9f763d1f8008e",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 6,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_8wfokr-6fw0_i01_2021813fc94a",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "8wfoKR-6fw0:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b09600750f7ee9ba94dbc05edc5dfa7dee374e5ca1dcf02d61b70da872e544ff",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 6,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_8wfokr-6fw0_i02_2cbcde763dbe",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "8y8jHXKVXPg:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "bef14b93aa8f81f92cd7c2438bc85c7f3087b04b67a66a517c1774428d7b77e9",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "52-week median/range/percentile formula is not evidenced by the author tool contract",
+        "52-week median/50% formula remains undefined"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "8y8jHXKVXPg:I02": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "52e5cb91a5d1476b3c586834f2ebd4af2bd41a1770707db80f6dc676037efe5c",
+      "COT資料已核准": true,
+      "狀態": "缺作者散戶資料",
+      "依據或缺項": "需散户持仓/情绪序列确认多头退出并转空；没有来源时保留原规则并阻止生成。",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "change_long",
+            "change_short"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "92v8xI9Fuu8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5d9c3963a9712abe0b7bedc6e3f90e495e7989db00fd3ec5057af836cde94232",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "9ax10lXqcHk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "fedc022a5d7e8366e591eab91bdf72ae81096b3de62d7f6efe81aa5a64518b6a",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "9m-y9_vZT1A:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "589340656f7218e7933d9afff5c4f5bb0559f6da73acfc28b76bbc4bda9454f6",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_9m-y9_vzt1a_i01_a7db967f8265",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "9m-y9_vZT1A:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "94535a7a5a37fb3bbc0981d4ab6b48bf45fb171e69c1183975f79084a6d98b76",
+      "COT資料已核准": true,
+      "狀態": "變體，未列入主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "9stiYwpVJts:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "120e122478911cd33da28e1415d4f8855cd819c61589818526e6c043185e03ba",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "AIZUz7QoSsk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "bbf735fd1821e5eefefc485724b54f0e888c3841c201de9f7bbfe89f614998b1",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "BV6NgbicamE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c35fd03be9f68e46a4560ee560cb9aef0257f2ba04be64f369742d2c570c6a51",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 4,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_bv6ngbicame_i01_f4fa9abd2f95",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "C4vQJjqm54w:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "2811bde0e4d815d97eba1b68dc10efba16a04c3889683dbdd51477071882a656",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "CCAVV7eoSEI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b4f294efcd6530141c8d2f01a389a423daed1e30d4a9a85364357b2965ea94ca",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "CEm3c28MGFg:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "152cd19fb243bf83197640da4065656bb6580e72fd8cc9ac83a463ed0edf50d1",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_cem3c28mgfg_i01_2114c3c9099a",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "CGisWRRbfzQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "828e8ea628e2c171571db8b6fca3f893b99006942e613cafb9656daad7ad2ab9",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "CRFgXh-g_2U:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "fbeb7b2b18846d36548766e5e6faf6e6bdba8563fb6901b184564adc76d152df",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "D5ETrJbAhXA:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5bb044987474d3c98573701b04dbe26983e75a5d461a955fb25471dcb78f8f77",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "D7vM8WHA1So:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "79337072252c38091d144934bfc8f8429ed404ab3a469c950227200856208f8d",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "D_Q-7_6oQ3g:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+      "COT資料已核准": true,
+      "狀態": "已導入，保留舊結論",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net",
+            "pct_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "Dy1hk_NXwfs:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "2676b9bc8ce31c23cc45e9bc02e5fcbfe0a45f2918fc2ad64ff756b5d6252072",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 EUR，不是 XAUUSD 的 Gold 資產腿；不得改標成 Gold"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "ES6H5gn5Zqk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "230769e766f86d2df446c68524941ab3086e759b38253fa28a00672fcdb38e1b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "ES6H5gn5Zqk:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "7784a82ff4c42e8bf6deb5bc272c1d354a629facb6481778d37f811ba7ed37af",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "FRs5ePOdeZ8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0b8e732a73d13fcfda2da616a1c232b35f33f59e2c193d2bda0eb3e4b5ee55c6",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "G8JMeGfqlno:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "a3cac97bcd0d7b0718773cdbe6122d478d56e56168fa84fe5f92fdbacc93a71d",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "GManxW_8rA0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e9b82706d1a85b0a865a245ed88b4b8450db8d61166bb5439e5c955f136c778f",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "Gl1g1iYlVKQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "21e72fb7637a8f32bae04a86b6d48fd651d3bd2e06b8fded253f6d07a21c77a0",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_gl1g1iylvkq_i01_8904c764bee8",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "H4pl_u5zD24:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "cf9b2c741e80914b2d4fb306d27998ae98f15105610dd0c8da65f54a54e886c3",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "52-week median/range/percentile formula is not evidenced by the author tool contract",
+        "52-week range phrase has no defined threshold/comparison formula"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "HNoE6yywi50:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e98c469b4c3a01a3a0e5b2aafa25483d63ab69bda002349843acfe56a8bfcf32",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_hnoe6yywi50_i01_6b075d0e2c1d",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "HVNaAb7cbEQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5fe054a8b8f9f8db002fdfc432d05994311c3ddeac3198f89d7e1fa62d6b6fc0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "HZkCVnHaIL0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "ba5a96e43b7200f6d9a0d13278f870a43dc4287a109df65a0ce472f75f79098c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Ht74f_6AzQc:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "672f42cb0361b743d2c4190066002cbac2303af80668849e3eaa8a9592d272bd",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "II-QTxRLTps:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "84a34039be7ebd266e35f595e6091322ab7f67424694238c3d0a972fe60b4e9c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "Ig215mikdu0:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "dc3c15811e932bd0ce72714c4aec983bf04e51a050ce74d86a6addf17b3ab1b9",
+      "COT資料已核准": true,
+      "狀態": "缺作者散戶資料",
+      "依據或缺項": "需作者所说的散户多空敞口时间序列；不可用 CFTC COT 仓位替代。",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "Ii-PfiSYh3o:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "dc729cbe46937e4d488f767a989d0b4fd962447ef6122395898baef2e3b128ba",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "JHYuuePxZ0c:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "1b2c6d49351763a8de97912dd70c53f40102bab53460ef11f19f0a9ae25fdf4e",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": "Core asks short exposure below 70% of the historical peak. E004’s 40% is an AUD example, not an EUR constant; the EUR historical peak, start window, and as-of baseline are not verified, so do not transfer AUD 40% or infer a target threshold.",
+      "缺項類別": "原文欠缺可移植的判定門檻或歷史區間"
+    },
+    "JIOojHmokVo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c418bbd9bb5f82ae3f515405c9a6ec0054dc568b3600df57eb50b3e8b7725baa",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "JIOojHmokVo:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0f143e1126c42304f9efec8af23d63cc71a96581d4c458341386b720aca8c455",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "JLkD--GttdE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "3d44bbbd3b4c2c9a2aea7d951bfa76383172466ae91fb420816c6e9101b1e8ca",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "KBcirGaLsyg:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "c6386a8154ea421ee9f1b4f2c4c04d45bea4bed3ecd19a0745a65b54d39149b5",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_kbcirgalsyg_i01_dac9a2a528cb",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "KXfnN0LHx1I:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0238530c786cd271f9a65df4bf5612c5b766adfe889f730d096a3aba837eba9c",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 3,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_kxfnn0lhx1i_i01_5e04b3284a25",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "KXfnN0LHx1I:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "bb7104b9d07e2215563847f86adce7569d77df76175c0f6ca06b52596b707306",
+      "COT資料已核准": true,
+      "狀態": "變體，未列入主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 3,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "KuipkIf-8DM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0a9365962deaf923a0f96fe73af3f618cd401a63b5bd0bcac1cfd97efc7572cb",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_kuipkif-8dm_i01_699575d211bd",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "LDCi9Mr34U4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b0c23907f02390dc15a29208e83e3bf0f8be37a11fb255dece0687741e18362b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "Lg6r-6IY0L0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0bdde664d8c0eac3d5169d20772f82ae2a009ce876fcd8cf19f144d5cf511315",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "MH6XTqElh0M:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "04a220c66f873cec31553f0cff016b356630e6a47c75d5f362de81551c4982d9",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "McqTlaVGOL4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "432d650317e91b2418f245986469a99607cc343034272620a9d68c00161423f8",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "MfKxfD4hIW4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "21921884fc06c8dc27dbe0469a2f2b2a94911ab62675efca72725115fb311590",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Mh-Carmaa1Q:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f2923a5498592083979b158823189d5a21aebd28ef6bdcdf26efb8749d9e052d",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "OQATCEYG1gA:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "173a5bff0e514aa0577d1964be91673123bb77b527f16aa6de7deebded0a8cc2",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "OQzzinOtoxY:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d087f1bbcb8665bd883e4861146c662704e6788e8af246248b9036d3f1317940",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net",
+            "pct_long",
+            "pct_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_oqzzinotoxy_i01_ee66d0e8e2dd",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "OlABykyTGhQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f5af76a14d52c8b93a417a1cc27cb5413aa579119ca87ce065e14a699fa6cfac",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "PQe26_IbYjo:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "5ddc8b0424162c4944c06a932572a82352078ea2a3b46850c8ecc20cda3f1620",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_pqe26_ibyjo_i01_b056a8db1e90",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "Pom_8BiQU1g:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "1e3f8de89395229ff5c6bb94276ed9e44849e6bef104dce737c40c07a6683fb0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "PoqJHmdkoK0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d6acdd1368d458881fb0dcc8ab2355ff310f67208465556baaa8de911f9a7269",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "QzqP3DgMhgU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "419db85c60723f14269f958d22f26c1254855d92ec6b737aa614bbbcef6b9e26",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "R1-vEPq42O8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "75b5503193567f10d47b4d5bf42b67740487f35930d9d2784036b06048c26eae",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "R8hzioLvs3s:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "64d43cc43b09471abb4c327f7018a653ec7b3991927135b9663fdad55abc1190",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "R8hzioLvs3s:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "84ee438acd701a170657bdab63f92b3ad2adee039093b9c1f6723f6193527258",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "RH8nlMYqtEo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c7512ecc449f2378bfb3e80ae8ee73faa779507f7de2766b0df4e10c11d36385",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "RTGgZwwhx9I:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0d4e1446f006387e3cb388dc07b6a74ad01ece54f3331b95e9ae78866a45474f",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "Rfudiq_mzOw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "4bdcbd9e7cdfaf408c3fe7f9fd98763c978e059ada519f02cd08b53453c1d6bc",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Rz3-M53FYCM:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "12c43fa121e3c9b3efde1ff96ae475cba7a3c0b13cead3189cc49de66d70cf69",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_rz3-m53fycm_i01_c5387fbca155",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "Rz3-M53FYCM:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "efd4eb559ce2c6ccf577cc9004e746d0ab94c532639a07f6bff0777290e60cd1",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "S0p9d3K468M:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b60d625131eb3798f298d3771d0d82188d967b16588b854851ae0c55e0806c1e",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_s0p9d3k468m_i01_fe7d4595785a",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "TNaYVvI3zJo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "067225955d48808befd362d481f021c7590289c32a398b17648b1e7fa2a78008",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 53,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_tnayvvi3zjo_i01_bf5bee3a87eb",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "Tgq7bh2tQnw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "a6e435eaeed921a8b4ee592502d5dccebc1a8592d578d5213b67b5ed50472921",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "UBETt3Bc8S4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "41e074093a31ca2d481513d0b1bc2179470d74a6bd84a290b645f998143cab5b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Ub6pX4DF1qw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "cebf366c7cdebf20a8e8e1456fb85e087f8c25f773901e645f62c33910bf5a97",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Uee_fswCHqs:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "8460dd5811eb570aef48a07503c0118b0f7cab9031b25f0db300266f9d661b39",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "UxRkxjd7X-0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "563b34acccaa67103f9ee9f7e197221ee80d29ccc499f2e29356f5957ea4be28",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_uxrkxjd7x-0_i01_4ececb721f15",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "VMEyKWv8BDo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "9ff85c61f8cc2221ea7996e8409bbfe14337b848f1169e7d50b71bc43314cd95",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 3,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_vmeykwv8bdo_i01_78c07276933e",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "VjG0bAmxc-4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "df0ef309deb62b3cf49b175bf35dca0766c753d1d3882740b93b533c3a5875ca",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "52-week median/range/percentile formula is not evidenced by the author tool contract",
+        "non-OI percentile formula requires source-specific definition",
+        "80th percentile formula/source is not defined"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "Vsss8GRuxJU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d2509d0ce89e6f25a7e5fa11472bae3d7a8443b9ed3f0ff4c1b1b505e8ef0868",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "W5ko_zcvYJg:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "0430434975b894e894963b0187f602a2c4a7b8951fa83b5ccbbc7afc0168bb00",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "WoJ37UiWDRE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f53777e037a7d213e36820656cf71b3e9499e7b407cd15df3b4399610220f7a2",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "XX29-ObzZtI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "11f438c68693df49b5254b5039aae6cc01ad23c695c36d2e4ffc2a72c9b9dceb",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Xsh-asU6y0E:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "8ecfdda2d8e68edd1dfb26abb74d1173c6c7111ac83460a1862caa3d15ccbb4d",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Xt3I9WVFCaQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "842d1231749f77f845508073975dcee9b294e71a1fba2e7b6d8538758e61a86e",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "Xt3I9WVFCaQ:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "2b9ee0f04b157f469b0b4e58243699a403719bf8867a96e969db5c09f7507577",
+      "COT資料已核准": true,
+      "狀態": "變體，未列入主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "change_long",
+            "change_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "Xz8Wh0nnLsU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "4d3d7777434350fa9850871aacdf4cddab4cb00001da72b7d1dfc2b4497cda0b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "YPXbibpeUsk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "18bc969b9da954a464fa4ad0ce47ac03a0cc049326472199b25b860455428aa5",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_ypxbibpeusk_i01_c52034834d4e",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "YuRWewO-c_o:I02": {
+      "正式標的": "XAUUSD",
+      "類型": "variant",
+      "來源指紋": "13b3059f7f088845e0fb6f1604396645d073a40be2af25519ffe073499c2dd40",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "source COT condition names S&P 500; it is outside the eight reviewed currency/Gold contract mappings"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "Z_YwyAUtYQk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5d95807fa04f8d24c35f5f62c41b5243bb1f67133632684c5cc22dc0dac822b6",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "ZjxSZHCGkaM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "68f9e158843b46f6cbe8ea22f27c2227aa7e8846620d388896a38a6103ded26f",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "ZzGWYZIgDmI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "27ee6a64e94b1dcba1504f3961e9270c551f40aebce7b5e5108f7bf160f792e0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "aCIuXJxE_XM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "7e7187b4d4979e69e3b92012b6e44e65d5a2ae66ec6650b0c69330ca4d0e8871",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "aHVlLAZi6_Q:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b1471adfab899230c3ef90b0ca3465d54ee3279e583f0ae7a53ccec6493d17c8",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "apRZPnktD-E:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f35252d3de51fb71c9750ad085ec8579a9aa89d26b43a9bc0b39c90a619ad647",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "aqgegmtpWDE:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "a7212d7ed490fdb320566bd694a7d56ab275be54668727d0c0accd0609aaaa98",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_aqgegmtpwde_i01_0ba986076373",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "auf1sEcutHg:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "90b57b53ae90226d2c37ed2cbf12a8a74276d96480a3bacb4f2bdba86e14fed5",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "b4XtsGxQCJg:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "2baf4103ed349261de6b8ed162229676b50f32acb36959acae64af7621422a2c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "bCtXonliiaI:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "99fa9ff5b8db780830c573f0dbd8fb9099e10ee695afb63c6605b04e7c774431",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_bctxonliiai_i01_8333910e5cbb",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "bZl1S3Lu8qc:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d3db4dd05b279347bcdd06f90d434093621b192fc247686fba241f4f492cdaa4",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "bsHeXq0Lm88:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "bb30413614638585aec5279302e6cd4ae3804a349791dae1f0817132cf02a354",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "cR-2EMNtJPw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "443e6438e168193ba822ba5ebe21d879b7138883c9445561876601ee4a565d3f",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net",
+            "pct_long",
+            "pct_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_cr-2emntjpw_i01_4c51427f8ecc",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "cV7jNJ9pOAw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "b9f211adc69571e0f8227524b3d7e33ccf99ecffb560b760e5a9c3e48941a6e0",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "net"
+          ],
+          "id": "eur_noncommercial",
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 1,
+        "batch": 1,
+        "family_id": "main_cv7jnj9poaw_i01_5714c332538f",
+        "manifest_sha256": "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"
+      }
+    },
+    "ds4mihQ2AGM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "6f0ae2a4b4ad9f28baa493bc21f867c67fc0d0fa8c8bfc6cbe254686766e9643",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "eaG69IIQ5rU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "576fae44a546a13099634ab9dae2328d5cc21e4c78fec4a2cf80c06f082f250b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "fVhB5itb3N8:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "a169b498749e0dfc252f2ee5ba7a0a5b00fab942637b24f1e4ae1f28cfc087ac",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net",
+            "pct_long",
+            "pct_short"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_fvhb5itb3n8_i01_8e6aff087d83",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "fvaLx_OSGJM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c28943c9620f23fb1d1d782a47919a4c70680f4dae88a21eb690da66e9dbc58b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "gEjV76RQAZI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "6f7dc673a2afdf3c2c146d1cfbde7a7940d82cf8294134f837f64b7031111666",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "hHDOFJgdexE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "7f738f2226ef833b0e06351b83576c174a053ba1d94e8b18f606b6d32e2e09a6",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 3,
+        "batch": 1,
+        "family_id": "main_hhdofjgdexe_i01_bde825151179",
+        "manifest_sha256": "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"
+      }
+    },
+    "hJY5rU1otSI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "4ce9996f3a0005c2b0ee168cf578ee7ced9f651ed15df269238ab895feb9f796",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_hjy5ru1otsi_i01_500add6a0c5c",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "i0obul0-TtM:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "id": "gold_noncommercial",
+          "minimum_history_reports": 4,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 1,
+        "batch": 1,
+        "family_id": "main_i0obul0-ttm_i01_961b5216b8a2",
+        "manifest_sha256": "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"
+      }
+    },
+    "iOKisx9xf0c:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "75a0687b6285f522446a7b16bdcca7ab5072244f9e2210580811e4a05067d90c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "iUI8WaMdFEw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "7ffcc572c1e25db31a3b005acadfe23388df56da7f0c07cc92ea04c5c618e0c5",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "iaJPcxRQoiI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "ffe86f411a36d9361cd4cfc427d5bbae4e6a731b29a2363dd2747fade96d38b7",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "iieiBm4PyyU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "93dd85055989c81f77475b9404ab7c43fc3ae92b4b0360c3cfef4ff95ee756b8",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "jINlXagXlOk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e948064653cf13454e1af994dc1878c340689546021781538696f89657160cae",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_jinlxagxlok_i01_616dcfc509d8",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "jNwl1bhSqO8:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "5ebc68425296ca166bd19993b9aadb303f545c0b10fc470c21a6beff1d1ea21e",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "52-week median/range/percentile formula is not evidenced by the author tool contract",
+        "52-week range phrase has no defined threshold/comparison formula"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "k8RDNt8NoTI:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "867afd06fddc66ee3e882d1ed01da0bc8813798610625228e512d5d1c23f77a8",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_k8rdnt8noti_i01_88c77609e2fd",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "kA-9j1Dd6r8:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "30590865170ddba45436264379cd9cfa1f14f3457a8695eb85855d6f5e808aba",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_ka-9j1dd6r8_i01_ff3ed4e08fe8",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "klxX91-zBvM:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "10e1f68ae397e3db17028c87dc051fa4c845013033bd728f4c21b7d400d6f32c",
+      "COT資料已核准": true,
+      "狀態": "缺作者散戶資料",
+      "依據或缺項": "需散户多空持仓/情绪来源，含原文引用的多空比例/净差值口径；没有核定来源时保留阻挡。",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_net"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "kuHkTK7hqS8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "de68d99ab62bf7835e982c2de0fec04e2740d9789b1e53c4d8873d0fd4e4acc8",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "kw72HM406As:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f8c1d5b9591230232f4d0e19907adc28b87d99583e51a8cb34d042f1cd4d3d53",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "m3k2qMdPkp4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "77b235661018d1b7eb68198cf38404d9c05df16765e3568fc0d6580e8e12ccfa",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "mGlM1dHxDns:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c6c76ca8207359d0736b151456460c5ec6e8f64ffc1119f550c41b909b076b24",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_mglm1dhxdns_i01_a487891c1f0d",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "nQjPX0-mM0Y:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "48d19a0bec560a224ecc4ed949fd0d93c59952799168a23a6e7725a219926e10",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "nWaST6z2h3w:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "40b099c2ea0914d021ac5f785444cc43a22aec763e70542880c4f5256bb9b2b3",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "ndcFi9OLcbU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "3ae79959dec86018f72bcbce2b3baf021ebdb930b5a28dbac104c61edea5232b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": "core 只要求非商业空单“大幅削减”并增加多单；15,100 与3,200是 NZD 展示结果，不是明示跨品种阈值。不可据此校准 EUR 门槛。",
+      "缺項類別": "原文欠缺可移植的判定門檻或歷史區間"
+    },
+    "nucSVEeB4AA:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "fb5fd593e133c325b1db587eae1c16f4d5b64b67f6a256b8175d368a79b22f1c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "oB2q4mSp26I:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e717f647598fe274878f1fb6e7e9d49a039b918d1c6935e43984331607dd77d7",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "oh2Co4rymPE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e3d77be538168abfc5641e87f2dbc173edbd6353fcdcd63fc8164a2315078b11",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "change_long",
+            "change_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_oh2co4rympe_i01_037f0d100d8c",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "oh2Co4rymPE:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "cd41a02b1884c41c9e03e3c3be73e610da50a6ce5e3ca4f2b5dbdf170a87929a",
+      "COT資料已核准": true,
+      "狀態": "變體，未列入主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "change_long"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "os0luw3kOJU:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "ccfa051325173ca58c78380680a09ba600d1232f7f26f0c3d7612e1903f3086c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "p8hSY5oIIPE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "56ab01dcbf238dc095295ec15f368b04ed87a6edd2a762004f3790e40c9880d7",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "pz6dmApFiAc:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "54f5a80690f8b047adb76f9700f41f64c23d3d61a5c3c52fcb482fbffdffe15a",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "qJfUS5zvtzY:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "5c829a0048897b0b26cd0b6febda0edb6559387c669e8565b67acbff63d6d838",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_qjfus5zvtzy_i01_8812d87c9c2c",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "r0-lcrT_Exw:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "64c6a993336af4a9160113ec01d257582aff0700994d242bcd5becce3c74737f",
+      "COT資料已核准": true,
+      "狀態": "缺作者散戶資料",
+      "依據或缺項": "需独立散户多空比来源；不可把 COT 机构持仓误作散户情绪。",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "pct_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 53,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "r8geOlqHzN4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "e0da1db77bce1f492a3aa077afb40c9523c399b33d6c66ffaee36fa898f136fb",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "rPxGwPZAMn0:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "9d123dc6c91e129cc4e58ea249108fd20c4f328e19c762ec6c83c02c2c190f65",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "rkJ91498RfM:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "8cb6d92cb158e0414b101e294ac0b0c6e75f9178955fb0fc6736ef44ce4b3f6a",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "rkJ91498RfM:I02": {
+      "正式標的": "EURUSD",
+      "類型": "variant",
+      "來源指紋": "e6c7c9c1ee73dbbb44018b5af7b6ebe5622b12f3cea37ff53f28863a39ab39ed",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "rm4onboZgVE:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "62850919b1a2c8c81cb386294006c0388a8e113edfd078869d47ff6dbe11153a",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "roEPMK1kbzU:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "8152c666a8a26d3765ef2a2f8eecf04cfd8e9357812b9a1bc6b3d68d4594acb1",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "source COT condition names Silver; no reviewed Silver contract mapping is configured",
+        "author's cited Silver COT leg has no configured/runtime contract mapping"
+      ],
+      "缺項類別": "原作者條件、欄位、合約或歷史定義待核"
+    },
+    "s2vV0CZE7oc:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "bff39e3098334f5e2dbe2a01a79aab73e359ba0f257c3dfee8005b477bab280c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "s8mjN2QKu9s:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "de2ca26edfcaf38ee54ddd7166fd0f3d118c4bea4a08adc0e0ac19d33e96cf7b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "sQlk0wTiuW4:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+      "COT資料已核准": true,
+      "狀態": "已導入，保留舊結論",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "sQlk0wTiuW4:I02": {
+      "正式標的": "XAUUSD",
+      "類型": "variant",
+      "來源指紋": "0f45855be411e3e8bb9ebf1a4b99a3333f3db42c0914a6fd65fa38baefc949b1",
+      "COT資料已核准": true,
+      "狀態": "變體，未列入主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "gold_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ]
+    },
+    "tJt_Lb-N-sA:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "cd838fe401f98d783414d51b8d55fb9fb4719fe8cbc56e571df5414d70f24126",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "change_long"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 1,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_tjt_lb-n-sa_i01_6cd071e6b580",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "tJt_Lb-N-sA:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "c4d13049b373d9186fd51a7c3d8bff81cdf3f713f0db00f72fd78a3a8c7eac3a",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_tjt_lb-n-sa_i02_f57b44e58b63",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "tUZWV82LQ_s:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "dadbc54d9dfd36d19da339da38e9905a08dbb07b7d06c4b0a64c9558ee9482db",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "change_long",
+            "change_short"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_tuzwv82lq_s_i01_22efba0f3ff6",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "ujwEQ_yNJYY:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "ee8c3a74fe3a9e70714f729567a99cc11647bfaf5ef656c55423493293391e63",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "vPBoCCMP3b4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d375c4dfd14b4e55a679f0c01fdbe575bc35b4182cc42ce2fbd9e26ff8be860b",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "vUKximNKyO8:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "bd9636b9542f0bc44a6eb0cdfea1a7cc3f6f26e70a03611b43cb312c6fa606a0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": "Question says two consecutive weeks of “large” short closures but does not define a portable minimum; examples 10,000 and 13,000 AUD contracts are not an explicit cross-market threshold. No number is inferred.",
+      "缺項類別": "原文欠缺可移植的判定門檻或歷史區間"
+    },
+    "w098MFtI0pk:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "4e5ce0d255e1c41efb9ad7e6a4569da94fa5f7909bbc90df22e198e1313ccee8",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "w3XdnIklhM4:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "2377dd87c6596f6d105d17ecf3be0972a0be4ac8dd8d7c1b1475db7b96b967a0",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "xSTDRrkuP1Y:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "73adc043ca924af0a009258531755a353e59bb0704d5f97a17537fd3ecc69889",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_xstdrrkup1y_i01_02a6b9c897e3",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "xrrx1D81TJo:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "4f494a6c91658f9df97d4f6627863f77f8dadc7adf979c693053dd223913c46f",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 JPY，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "xytBZD5NhQI:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "400c79653d52f438df348e1f38b056d8174a8d335a7fdce5ae1ecfd81d72f8c2",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CAD，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "y1C7hIJ_8JQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "541adc5d29d7697992714f54dc208a1c16f4b7d8b0ce0542c11c767599f06b8c",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "yTXDg5c1R6A:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "1cfc8fbb5f0c7882214835d349b4cf80d5d1021eb86a9e404374c192f3682a80",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "yqavZ51T3WQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "d21b2be24f706db4e1663a103f8a628f6be07ae6de27c4a58d41d2912ccff065",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "來源 COT 使用 CHF，與 EURUSD 的 EUR/USD 組成不符；禁止把來源示範腿重標為 EUR"
+      ],
+      "缺項類別": "原件要求的持倉標的或報價幣角色與現行標的不同"
+    },
+    "z6JhopCTST4:I01": {
+      "正式標的": "XAUUSD",
+      "類型": "main",
+      "來源指紋": "56c24bcafead1db5babb4d4407186224a6d8e73cabe97e48adb9d52343ef114f",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "088691",
+          "fields": [
+            "long",
+            "short"
+          ],
+          "id": "gold_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 53,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 2,
+        "batch": 1,
+        "family_id": "main_z6jhopctst4_i01_14826c544169",
+        "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+      }
+    },
+    "z6JhopCTST4:I02": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "f2217b1c8c44954aec4c68b5f3ea2b58cf61918347b2e7db560c3abab070c5bd",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "z6JhopCTST4:I03": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "3c3e77d57d49ce43b139b6334e73ed4bd7215e1f69f593b5bf5c1f8bfd631150",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": [
+        "原作者以雙市場 COT 構成信號；EURUSD 要求 EUR+USD，而 provider 沒有 USD 合約，不能用示範中的其他貨幣替代"
+      ],
+      "缺項類別": "雙市場策略在現行標的上缺少必要的美元持倉腿"
+    },
+    "z6JhopCTST4:I04": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "36c158a4d5f4e1c634fb013ef8fedb8909d90ea5418be42326519c118caf1020",
+      "COT資料已核准": true,
+      "狀態": "已登記後續主批",
+      "COT合約與欄位": [
+        {
+          "category": "noncommercial",
+          "contract_code": "099741",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short",
+            "change_net"
+          ],
+          "id": "eur_legacy_futures_only_noncommercial",
+          "minimum_history_reports": 2,
+          "report_type": "legacy",
+          "series": "futures_only"
+        }
+      ],
+      "補批登記": {
+        "sequence": 4,
+        "batch": 1,
+        "family_id": "main_z6jhopctst4_i04_a382fd4dd049",
+        "manifest_sha256": "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"
+      }
+    },
+    "zUZlXIw4KiQ:I01": {
+      "正式標的": "EURUSD",
+      "類型": "main",
+      "來源指紋": "15c6e893497eff59beee451c35cbe7e7d07ba0299597fdb840bcfa41b5844977",
+      "COT資料已核准": false,
+      "狀態": "COT 來源依賴未解除",
+      "依據或缺項": "core 写 COT 净持仓“持续改善”，未定义连续期数或量级；-96.9k 至-71.2k 的+25.7k是 AUD 单次示例，不是 EUR 触发阈值。",
+      "缺項類別": "原文欠缺可移植的判定門檻或歷史區間"
+    }
+  }
+}
