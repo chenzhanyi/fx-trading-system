@@ -2,7 +2,7 @@
   "schema": "cot-semantic-source-checks-v1",
   "created_from": "read-only local official CFTC archives and weekly report snapshots",
   "method": "Exact labelled row matching across same instrument/code/category and adjacent report dates; all figures in a claim must be explained with one consistent displayed precision; alternative report formats/categories are checked as negative controls; ambiguous rows remain blocked.",
-  "scope_note": "Manual semantic verification uses exact official weekly HTML row plus date-only CFTC Updated footer and source-package publisher date; this bounds prior-publication availability by calendar date, not exact intraday release time. Formal live eligibility still requires exact release proof.",
+  "scope_note": "Manual semantic verification uses exact official weekly HTML row plus date-only CFTC Updated footer and source-package publisher date. The footer supports a conservative available_after bound after that date; it does not establish the exact first-public minute. Use only after that conservative bound. Exact intraday release time is required only when the original rule depends on same-day/intraday availability. Formal live eligibility also requires coverage/revision and source/freeze/worker binding.",
   "items": [
     {
       "key": "1q2OhsZVCBU:I01",

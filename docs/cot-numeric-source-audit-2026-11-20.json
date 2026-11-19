@@ -78,7 +78,7 @@
     "requirements_path": "/Users/mac/.codex/worktrees/research-a9/外匯交易系統/.cache/ma-v2-20261119/cot-187-requirements.json",
     "requirements_sha256": "51e99793a296636eef0c5d96e2ba423890c395cde61b01d023c749bbeca243e8",
     "eligibility_manifest_sha256": "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
-    "manual_source_check_sha256": "070a01d11283fa422bf52cab9fdb55219d3f151d75a42f1496e1006087b4f1b3",
+    "manual_source_check_sha256": "f3e528a099e36e8a8c322f46e9fabc9a83ca95ebb814e24101433478ad4e49fd",
     "archive_manifest_sha256": {
       "/Users/mac/.codex/worktrees/research-a9/外匯交易系統/.cache/cot-intake/official-originals/archive-manifest.json": "a8e2cbf96ddd7ef5b3a91fbb90297a334792db89d3aed29678b8a018598a0d3e",
       "/Users/mac/.codex/worktrees/research-a9/外匯交易系統/.cache/cot-intake/author-quote-crosscheck/official-originals/archive-manifest.json": "d943b589d5a4d8a54fd2678095065e949fc0086c349f7d0ca72b9a08c9858304"

@@ -202,7 +202,7 @@
 - 用一種一致精度慣例解釋整組文字（如向零截位或 nearest）；不得按數值挑選。
 - 檢查同週同品種的 legacy futures-only、legacy combined、disaggregated、TFF/其他報表作負控制；文字只寫泛稱時不推定類別。
 - 官方 weekly HTML、下載 receipt 與年度原始 archive SHA 記錄到逐鍵證據；資料核對與完整 eligibility 解鎖是兩道不同門。
-- 逐鍵 COT 原文摘錄、作者引文限制、來源分類與具體待核項在同目錄 JSON 中；JSON manifest SHA-256：`d247ce7f2abfdfded7ee9b380bbc216c19a7d505067dd6d032171685d1053d8b`。
+- 逐鍵 COT 原文摘錄、作者引文限制、來源分類與具體待核項在同目錄 JSON 中；JSON manifest SHA-256：`1c3606b6ca7291c913d9c3e78e0437a8e78fb08442ef9f87cf8b5c1eb9593847`。
 - 每個標示待核的 key 目前明列：報告種類/類別、官方原列與實際首次可用時間/修訂、2014 暖機覆蓋、as-of 截點與截位驗收及 freeze-worker 對照需補證；只完成部分項目時依實際未完成欄位保持阻擋。
 
 ## 已核兩筆
