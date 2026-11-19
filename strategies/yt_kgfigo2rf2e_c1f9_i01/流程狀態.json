@@ -1,0 +1,31 @@
+{
+ "code": "yt_kgfigo2rf2e_c1f9_i01",
+ "title": "日线 MACD交叉与 26SMA 趋势跟随量化策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_kgfigo2rf2e_c1f9_i01.md",
+ "created": "2026-11-19T11:13:18+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Kgfigo2RF2E:I01",
+  "path": "收件/視頻md/Kgfigo2RF2E_v2.7.md(1).docx",
+  "fingerprint": "27fa0c238017be34a007edcaa262a9978857c6fc8e47b5f122838602ff4debe4",
+  "plan": "p20261119-111318-346514",
+  "title": "日线 MACD交叉与 26SMA 趋势跟随量化策略"
+ },
+ "updated": "2026-11-19T11:13:18+00:00"
+}
