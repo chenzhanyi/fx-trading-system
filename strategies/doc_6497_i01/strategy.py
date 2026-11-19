@@ -19,19 +19,13 @@ DEFAULTS = {
 
 # 參數表的邊界：長線 150–250，短線 30–70，ATR 倍數 1.5–3。
 RANGES = {
-    "long_period": (
-        DEFAULTS["long_period"] - DEFAULTS["short_period"],
-        DEFAULTS["long_period"] + DEFAULTS["short_period"],
-    ),
-    "short_period": (
-        DEFAULTS["short_period"] - DEFAULTS["slope_lookback"],
-        DEFAULTS["short_period"] + DEFAULTS["slope_lookback"],
-    ),
-    "slope_lookback": (DEFAULTS["slope_lookback"], DEFAULTS["slope_lookback"]),
-    "atr_period": (DEFAULTS["atr_period"], DEFAULTS["atr_period"]),
-    "atr_multiple": ((1 + 2) / 2, 1 + 2),
-    "risk_fraction": (DEFAULTS["risk_fraction"], DEFAULTS["risk_fraction"]),
-    "size_factor": (DEFAULTS["size_factor"], DEFAULTS["size_factor"]),
+    "long_period": (150, 250),
+    "short_period": (30, 70),
+    "slope_lookback": (20, 20),
+    "atr_period": (20, 20),
+    "atr_multiple": (1.5, 3),
+    "risk_fraction": (0.01, 0.01),
+    "size_factor": (1, 1),
 }
 
 
