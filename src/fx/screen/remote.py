@@ -157,8 +157,13 @@ def _check_cancelled(stop):
 
 def _make_bundle(bundle: Path, spec: RunSpec) -> None:
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("config/settings.yaml", yaml.safe_dump({"segments": spec.segments}))
+        zf.writestr("config/settings.yaml", yaml.safe_dump({
+            "segments": spec.segments,
+            "screen_v2": {"remote_a9_enabled": spec.screen_authorization is not None},
+        }))
         zf.writestr("config/symbols.yaml", yaml.safe_dump({spec.symbol: spec.spec}))
+        if spec.screen_authorization is not None:
+            zf.write(config.ROOT / "config" / "screen_v2.yaml", "config/screen_v2.yaml")
         for source in sorted((config.ROOT / "src" / "fx").rglob("*.py")):
             zf.write(source, source.relative_to(config.ROOT).as_posix())
         for name in (SHEET_NAME, CODE_NAME, FREEZE_NAME):
@@ -185,7 +190,7 @@ def _cancel_compute(host: Host, tag: str, remote: str) -> bool:
     return confirmed
 
 
-def _read_result(path: Path, payload: dict, manifest_sha: str) -> dict:
+def _read_result(path: Path, payload: dict, manifest_sha: str, *, spec: RunSpec | None = None) -> dict:
     body = path.read_bytes()
     if hashlib.sha256(body).hexdigest() != payload.get("result_sha256"):
         raise ValueError("Windows 工作站篩選結果指紋不符")
@@ -211,6 +216,29 @@ def _read_result(path: Path, payload: dict, manifest_sha: str) -> dict:
             raise ValueError("Windows 工作站篩選結果交易方向或出場原因無效")
         if any(pd.isna(pd.Timestamp(trade.get(key))) for key in ("entry_time", "exit_time")):
             raise ValueError("Windows 工作站篩選結果交易時間無效")
+    if spec is not None and spec.audit_full_trades:
+        from collections import Counter
+        from .audit import canonical_json_bytes, validate_trade_audit
+        audit = validate_trade_audit(result.get("trade_audit"))
+        full = audit["canonical_trades"]
+        if len(full) != len(trades):
+            raise ValueError("Windows 工作站完整交易證據筆數與篩選結果不符")
+
+        def projection(row):
+            return {"entry_time": pd.Timestamp(row["entry_time"]).tz_convert("UTC").isoformat(),
+                    "exit_time": pd.Timestamp(row["exit_time"]).tz_convert("UTC").isoformat(),
+                    "direction": row["direction"], "lots": float(row["lots"]),
+                    "size_factor": float(row.get("size_factor", 1.0)),
+                    "pnl_pips": float(row["pnl_pips"]), "pnl_usd": float(row["pnl_usd"]),
+                    "n_partials": len(row.get("partial_exits") or ()),
+                    "exit_reason": row["exit_reason"]}
+
+        compact = [projection(row) for row in full]
+        if (Counter(canonical_json_bytes(row) for row in compact)
+                != Counter(canonical_json_bytes(row) for row in trades)):
+            raise ValueError("Windows 工作站完整交易證據與篩選結果不一致")
+    elif "trade_audit" in result:
+        raise ValueError("Windows 工作站非驗收工作不應回傳完整交易證據")
     return result
 
 
@@ -285,14 +313,24 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
     if not isinstance(host, Host) or assigned_host(host.id) != host:
         raise ValueError("遠端篩選工作站未啟用或未登記")
     settings = config.settings()
-    warm, end = validate_spec(spec, settings["segments"], config.symbols())
+    a9 = spec.screen_authorization is not None
+    if spec.audit_artifact_path is not None and not spec.audit_full_trades:
+        raise ValueError("只有完整逐筆驗收工作可保存遠端 envelope")
+    if a9:
+        warm, end = validate_spec(spec, settings["segments"], config.symbols(),
+                                  a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
+    else:
+        warm, end = validate_spec(spec, settings["segments"], config.symbols())
+    if a9 and not host.market_cache_only:
+        raise ValueError("A9 只允許市場快取唯讀工作站，禁止上傳 M1")
     phase = "tune" if spec.cacheable else "validate"
     permitted = market_cache.permitted_window(spec.segments, phase,
                                               settings.get("backtest", {}).get("warmup_days", spec.warmup_days),
                                               warm=warm)
     freeze = frozen_identity(spec)
     initial_data = spec.data_fingerprint()
-    request = {k: v for k, v in asdict(spec).items() if k not in {"code_dir", "data_dir", "label"}}
+    request = {k: v for k, v in asdict(spec).items()
+               if k not in {"code_dir", "data_dir", "label", "audit_artifact_path"}}
     tag, attempt = "screen-" + uuid.uuid4().hex[:12], uuid.uuid4().hex[:8]
     remote = f"jobs/{tag}-{attempt}"
     remote_relative = f"{host.remote_root}/{remote}"
@@ -300,6 +338,11 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
     with tempfile.TemporaryDirectory(prefix="fx-screen-remote-") as tmp_dir:
         tmp = Path(tmp_dir)
         files = market_cache.market_objects(spec.data_dir, spec.symbol, warm, end, permitted, cancel_event)
+        if a9:
+            required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
+            missing_years = sorted(required_years - {item.year for item in files})
+            if missing_years:
+                raise ValueError(f"A9 本機缺少正式九年行情年度：{missing_years}")
         if not files:
             raise ValueError(f"本機沒有 {spec.symbol} 遠端篩選所需的 M1 數據")
         transfer = market_cache.PayloadTransferAccounting(files)
@@ -438,7 +481,28 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             telemetry["details"].update(transfer.snapshot())
             laps.lap("remote_download")
             telemetry["stage"] = "verify"
-            result = _read_result(output, payload, manifest_sha)
+            result = (_read_result(output, payload, manifest_sha, spec=spec)
+                      if spec.audit_full_trades else _read_result(output, payload, manifest_sha))
+            raw_envelope = output.read_bytes() if spec.audit_full_trades else None
+            if a9 or spec.audit_full_trades:
+                if transfer.data_bytes_uploaded or transfer.data_objects_uploaded:
+                    if a9:
+                        raise RuntimeError("A9 市場快取唯讀派工發現 M1 上傳記錄")
+                result_sha256 = hashlib.sha256(raw_envelope).hexdigest() if raw_envelope is not None else None
+                result = {**result, "remote_evidence": {
+                    "worker_id": host.id,
+                    "market_cache_only": bool(host.market_cache_only),
+                    "market_files": [{"symbol": item.symbol, "year": item.year,
+                                      "sha256": item.sha256, "source_sha256": item.source_sha256}
+                                     for item in files],
+                    "m1_bytes_uploaded": transfer.data_bytes_uploaded,
+                    "m1_objects_uploaded": transfer.data_objects_uploaded,
+                    "artifact_bytes_uploaded": transfer.artifact_bytes_uploaded,
+                    "source": "coordinator_transport_accounting",
+                    **({"manifest_sha256": manifest_sha, "result_sha256": payload["result_sha256"],
+                        "raw_envelope_sha256": result_sha256, "raw_envelope_bytes": len(raw_envelope)}
+                       if raw_envelope is not None else {}),
+                }}
             telemetry["details"]["transfer_measurement"] = "complete"
             # Split the blocking remote call into the worker-reported compute time and the rest
             # (SSH launch, interpreter start, staging checks); no extra round trip is made.
@@ -454,6 +518,10 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             if spec.data_fingerprint() != initial_data or frozen_identity(spec) != freeze:
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
+            if spec.audit_artifact_path is not None:
+                audit_path = Path(spec.audit_artifact_path)
+                with audit_path.open("xb") as stream:
+                    stream.write(raw_envelope)
             actual_context = payload.get("worker_context")
             try:
                 actual_identity = timeout_policy.context_identity(host.id, actual_context)

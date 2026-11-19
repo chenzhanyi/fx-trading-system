@@ -34,7 +34,7 @@ SUMMARY_NAME = "_篩選總表.json"
 GATE_NAMES = {1: "筆數", 2: "基準為正", 3: "成本壓力", 4: "參數鄰域", 5: "驗證段"}
 SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen/corr.py",
                 "src/fx/screen/remote.py", "src/fx/screen/remote_worker.py", "src/fx/backtest/disk_market.py",
-                "src/fx/web/market_cache.py", "src/fx/data/cache_files.py"]
+                "src/fx/screen/audit.py", "src/fx/web/market_cache.py", "src/fx/data/cache_files.py"]
 
 
 class ScreenRefused(Exception):
@@ -352,6 +352,7 @@ class Ctx:
     initial_balance: float
     system: dict
     progress: object
+    screen_authorization: dict | None = None
 
 
 def _spec(ctx: Ctx, t: Target, seg: str, params: dict, mode: str, spread, slip, label: str,
@@ -363,7 +364,8 @@ def _spec(ctx: Ctx, t: Target, seg: str, params: dict, mode: str, spread, slip, 
                    cost_mode=mode, spread_pips=None if spread is None else float(spread),
                    slippage_pips=float(slip), lots=float(ctx.cfg["lots"]), warmup_days=int(ctx.warmup_days),
                    data_dir=str(ctx.data_dir), segments=ctx.segments, initial_balance=float(ctx.initial_balance),
-                   cacheable=cacheable, label=f"{t.code} {label}", system_combined=ctx.system["combined"])
+                   cacheable=cacheable, label=f"{t.code} {label}", system_combined=ctx.system["combined"],
+                   screen_authorization=getattr(ctx, "screen_authorization", None))
 
 
 def _tiers(ctx: Ctx, t: Target) -> list[dict]:
@@ -912,6 +914,11 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     b_tune = intervals["b_tune"]
     b_validate = intervals["b_validate"]
     holdout = intervals["holdout"]
+    a9_enabled = (config.settings().get("screen_v2") or {}).get("remote_a9_enabled") is True
+    a9_authorization = ({"protocol": "fx-screen-a9-v1", "stage": "first_round",
+                        "classification": "A", "warmup_days": int(ctx.warmup_days),
+                        "rules_submission": rules_submission}
+                       if a9_enabled else None)
 
     def interval_pair(value):
         a = _utc(value["start"])
@@ -920,18 +927,36 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
             raise ScreenRefused("兩輪制開發/調參區間必須是完整UTC半開區間")
         return a, b
 
-    def v2_context(tune_interval, validate_interval):
+    def same_utc_segments(left, right):
+        """Compare configured and approved segment boundaries independent of spelling."""
+        from ..backtest.segments import segment_range
+        try:
+            return all(segment_range(left, name) == segment_range(right, name)
+                       for name in ("tune", "validate", "holdout"))
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def v2_context(tune_interval, validate_interval, *, classification, authorization=None):
         tune_pair, validate_pair = interval_pair(tune_interval), interval_pair(validate_interval)
-        segments = {"tune": [tune_pair[0].isoformat(), tune_pair[1].isoformat()],
-                    "validate": [validate_pair[0].isoformat(), validate_pair[1].isoformat()],
-                    "holdout": [holdout["start"], holdout["end_exclusive"]]}
+        approved_segments = {
+            "tune": [tune_pair[0].isoformat(), tune_pair[1].isoformat()],
+            "validate": [validate_pair[0].isoformat(), validate_pair[1].isoformat()],
+            "holdout": [holdout["start"], holdout["end_exclusive"]],
+        }
+        # Reuse the legacy spelling only for B when the host split is exactly the
+        # approved split. The explicit RunSpec bounds remain authoritative; A and
+        # nonmatching snapshots retain the original v2 segment map.
+        segments = (ctx.segments if classification == "B" and
+                    same_utc_segments(ctx.segments, approved_segments) else approved_segments)
         ranges = {"tune": tune_pair, "validate": validate_pair}
         if tune_interval is development:
             ranges["development"] = tune_pair
-        return replace(ctx, segments=segments, ranges=ranges)
+        return replace(ctx, segments=segments, ranges=ranges,
+                       screen_authorization=authorization)
 
-    class_ctx = {"A": v2_context(development, development),
-                 "B": v2_context(b_tune, b_validate)}
+    class_ctx = {"A": v2_context(development, development, classification="A",
+                                  authorization=a9_authorization),
+                 "B": v2_context(b_tune, b_validate, classification="B")}
     targets, refused, reservations, classifications, family_ids, existing, existing_targets = [], {}, {}, {}, {}, {}, {}
     for d in code_dirs:
         try:
@@ -958,6 +983,19 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
             evidence = metadata.get("source_evidence")
             if not isinstance(family_id, str) or classification not in ("A", "B"):
                 raise ScreenRefused(f"{target.code}：凍結版本的家族或 A/B 分類無效")
+            worker = os.environ.get("FX_SCREEN_WORKER", "local")
+            if classification == "A" and worker != "local":
+                if target.timeframe == "M1":
+                    raise ScreenRefused("本批 A 類 M1 策略須由送篩者指定本機派工")
+                if not a9_enabled:
+                    raise ScreenRefused("A9 遠端派工尚未啟用；請先使用本機篩選")
+                from .remote import assigned_host
+                try:
+                    remote_host = assigned_host(worker)
+                except ValueError as exc:
+                    raise ScreenRefused(str(exc)) from None
+                if not remote_host.market_cache_only:
+                    raise ScreenRefused("A9 只允許市場快取唯讀工作站；未建立家族預約")
             fingerprints = {"sheet_sha256": target.sheet_sha256, "code_sha256": target.code_sha256}
             version_id = f"{target.code}:v{target.version}"
             ledger.register_family(target.symbol, family_id, classification,

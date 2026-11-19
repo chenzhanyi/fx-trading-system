@@ -9,6 +9,7 @@ import pytest
 from fx.data import config as data_config
 from fx.screen import core, v2
 from fx.screen.v2_lineage import LineageLedger
+from fx.screen.remote_worker import validate_spec
 from test_screen_v2_core_cohort import _freeze_v2, _record, _series, _v2_snapshot
 from screen_util import CFG, SEGS, make_strategy
 
@@ -40,6 +41,73 @@ def _positive_yearly_run_many(specs, **_kwargs):
                                "exit_reason": "target"})
         results.append({"trades": trades, "n_rejects": 0, "seconds": 0.0})
     return results
+
+
+class _CapturedSpecs(Exception):
+    pass
+
+
+@pytest.mark.parametrize("classification,holdout_mismatch", [("B", False), ("B", True), ("A", False)])
+def test_screen_v2_context_builds_scoped_remote_specs(tmp_path, monkeypatch, classification, holdout_mismatch):
+    """Exercise _screen_v2_locked -> v2_context -> _spec, then the real worker validator."""
+    strategies = tmp_path / "strategies"
+    directory = make_strategy(strategies, f"context_{classification.lower()}_{int(holdout_mismatch)}")
+    _freeze_v2(directory, f"context-family-{classification}-{holdout_mismatch}", classification)
+    if classification == "B":
+        frozen_path = directory / "凍結.json"
+        frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
+        frozen["current"]["screen_v2"]["source_evidence"] = {
+            "tunable_parameters": True,
+            "references": [{"uri": "synthetic:tunable", "sha256": "3" * 64}],
+        }
+        frozen_path.write_text(json.dumps(frozen, ensure_ascii=False), encoding="utf-8")
+    host_segments = data_config.settings()["segments"]
+    if holdout_mismatch:
+        host_segments = {**host_segments, "holdout": ["2025-01-01", None]}
+    settings = {**_settings(tmp_path), "segments": host_segments}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    ctx = core.make_ctx(cfg=CFG, segments=host_segments, symbols=_symbols(), data_dir=tmp_path,
+                        cache_dir=tmp_path / "cache", workers=1, progress=lambda *_: None)
+    captured = []
+    snapshot = _v2_snapshot()
+
+    def capture_context(targets, _ctx, *, ctx_by_class, classifications, **_kwargs):
+        target = targets[0]
+        kind = classifications[target.code]
+        class_ctx = ctx_by_class[kind]
+        phases = (("tune", True), ("validate", False)) if kind == "B" else (("development", True),)
+        for phase, cacheable in phases:
+            spec = core._spec(class_ctx, target, phase, target.defaults, "data", None, 0.0,
+                              f"synthetic {kind} {phase}", cacheable=cacheable)
+            captured.append(spec)
+            if kind == "B" and not holdout_mismatch:
+                validate_spec(spec, host_segments, _symbols())
+            else:
+                assert spec.segments != host_segments
+                with pytest.raises(ValueError, match="分段或緩存設定不符"):
+                    validate_spec(spec, host_segments, _symbols())
+        raise _CapturedSpecs
+
+    monkeypatch.setattr(v2, "screen_v2", capture_context)
+    with pytest.raises(_CapturedSpecs):
+        core.screen([directory], ctx=ctx, rules_submission=snapshot,
+                    validation_log=tmp_path / "validation.log", request_id="synthetic")
+    if classification == "B" and not holdout_mismatch:
+        assert [(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year) for spec in captured] == [
+            (2015, 2021), (2021, 2024)]
+        assert all(spec.segments == host_segments for spec in captured)
+    elif classification == "A":
+        assert len(captured) == 1
+        assert pd.Timestamp(captured[0].start).year == 2015
+        assert pd.Timestamp(captured[0].end).year == 2024
+        development = snapshot["rules"]["config"]["intervals"]["development"]
+        expected_pair = [pd.Timestamp(development[key]).tz_convert("UTC").isoformat()
+                         for key in ("start", "end_exclusive")]
+        assert captured[0].segments == {
+            "tune": expected_pair,
+            "validate": expected_pair,
+            "holdout": [snapshot["rules"]["config"]["intervals"]["holdout"]["start"], None],
+        }
 
 
 def test_core_screen_a_retries_after_worker_failure_with_same_family_n(tmp_path, monkeypatch):

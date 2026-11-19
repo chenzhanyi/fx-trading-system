@@ -48,6 +48,9 @@ class RunSpec:
     cacheable: bool = True
     label: str = field(default="", compare=False)
     system_combined: str | None = None
+    screen_authorization: dict | None = None
+    audit_full_trades: bool = False
+    audit_artifact_path: str | None = None
 
     def data_years(self) -> list[int]:
         warm = pd.Timestamp(self.start) - pd.Timedelta(days=self.warmup_days)
@@ -65,7 +68,12 @@ class RunSpec:
         return out
 
     def key(self) -> str:
-        obj = {k: v for k, v in asdict(self).items() if k not in ("label", "cacheable", "code_dir", "data_dir")}
+        obj = {k: v for k, v in asdict(self).items()
+               if k not in ("label", "cacheable", "code_dir", "data_dir", "audit_artifact_path")}
+        if self.screen_authorization is None:
+            obj.pop("screen_authorization", None)
+        if not self.audit_full_trades:
+            obj.pop("audit_full_trades", None)
         obj["data"] = self.data_fingerprint()
         obj["runner"] = RUNNER_SHA
         return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
@@ -117,8 +125,12 @@ def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
                "size_factor": float(t.get("size_factor", 1.0)), "pnl_pips": float(t["pnl_pips"]),
                "pnl_usd": float(t["pnl_usd"]), "n_partials": len(t.get("partial_exits") or ()),
                "exit_reason": t["exit_reason"]} for t in res.trades]
-    return {"trades": trades, "n_rejects": len(res.rejects), "n_decisions": res.n_decisions,
-            "seconds": time.perf_counter() - t0}
+    result = {"trades": trades, "n_rejects": len(res.rejects), "n_decisions": res.n_decisions,
+              "seconds": time.perf_counter() - t0}
+    if spec.audit_full_trades:
+        from .audit import make_trade_audit
+        result["trade_audit"] = make_trade_audit(res.trades)
+    return result
 
 
 # ── 緩存 ────────────────────────────────────────────────
@@ -127,7 +139,7 @@ def _cache_file(cache_dir: Path, key: str) -> Path:
 
 
 def cache_get(cache_dir: Path | None, spec: RunSpec) -> dict | None:
-    if cache_dir is None or not spec.cacheable:
+    if cache_dir is None or not spec.cacheable or spec.audit_full_trades:
         return None
     f = _cache_file(cache_dir, spec.key())
     if not f.is_file():
@@ -139,7 +151,7 @@ def cache_get(cache_dir: Path | None, spec: RunSpec) -> dict | None:
 
 
 def cache_put(cache_dir: Path | None, spec: RunSpec, result: dict, *, key: str | None = None) -> None:
-    if cache_dir is None or not spec.cacheable:
+    if cache_dir is None or not spec.cacheable or spec.audit_full_trades:
         return
     f = _cache_file(cache_dir, spec.key() if key is None else key)
     f.parent.mkdir(parents=True, exist_ok=True)

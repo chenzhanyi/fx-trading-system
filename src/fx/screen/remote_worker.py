@@ -14,7 +14,7 @@ from ..data import config
 from ..data.cache_files import link_verified
 from ..strategies.loader import CODE_RE
 from ..stratgen.freeze import FREEZE_NAME, freeze_status
-from .core import system_sha256
+from .core import ScreenRefused, system_sha256
 from .runs import RunSpec
 
 
@@ -23,11 +23,71 @@ def json_bytes(value) -> bytes:
                       allow_nan=False).encode()
 
 
-def validate_spec(spec: RunSpec, segments: dict, symbols: dict) -> tuple[pd.Timestamp, pd.Timestamp]:
+def _validate_a9_spec(spec: RunSpec, segments: dict, *, enabled: bool) -> tuple[pd.Timestamp, pd.Timestamp]:
+    auth = spec.screen_authorization
+    if not enabled or not isinstance(auth, dict) or set(auth) != {
+            "protocol", "stage", "classification", "warmup_days", "rules_submission"}:
+        raise ValueError("遠端 A9 授權契約無效或尚未啟用")
+    if (auth.get("protocol") != "fx-screen-a9-v1" or auth.get("stage") != "first_round"
+            or auth.get("classification") != "A"):
+        raise ValueError("遠端 A9 僅接受正式 A 類第一輪")
+    from .core import validate_submission_snapshot
+    try:
+        snapshot = validate_submission_snapshot(auth["rules_submission"])
+    except (TypeError, ValueError, ScreenRefused) as exc:
+        raise ValueError("遠端 A9 規則快照核驗失敗") from exc
+    rules = snapshot["rules"]
+    if rules.get("mode") != "v2" or rules.get("enabled") is not True:
+        raise ValueError("遠端 A9 規則快照未正式啟用")
+    from .v2_rules import load_rules
+    official_rules = load_rules(config.ROOT / "config" / "screen_v2.yaml").as_dict()
+    if (rules.get("config_sha256") != official_rules.get("config_sha256")
+            or rules.get("config") != official_rules.get("config")):
+        raise ValueError("遠端 A9 快照與隨附正式篩選規則不一致")
+    rules_config = rules["config"]
+    intervals = rules_config["intervals"]
+    dev = intervals["development"]
+    holdout = intervals["holdout"]
+    try:
+        start = pd.Timestamp(spec.start)
+        end = pd.Timestamp(spec.end)
+        dev_start, dev_end = pd.Timestamp(dev["start"]), pd.Timestamp(dev["end_exclusive"])
+        if any(value.tzinfo is None for value in (start, end, dev_start, dev_end)):
+            raise ValueError
+        start, end = start.tz_convert("UTC"), end.tz_convert("UTC")
+        dev_start, dev_end = dev_start.tz_convert("UTC"), dev_end.tz_convert("UTC")
+    except (TypeError, ValueError):
+        raise ValueError("遠端 A9 UTC 區間無效") from None
+    if (type(spec.cacheable) is not bool or spec.cacheable is not True
+            or start != dev_start or end != dev_end
+            or type(spec.warmup_days) is not int or spec.warmup_days < 0
+            or type(auth["warmup_days"]) is not int or auth["warmup_days"] != spec.warmup_days):
+        raise ValueError("遠端 A9 只允許官方九年開發段且需使用可緩存第一輪模式")
+    expected_segments = {
+        "tune": [dev_start.isoformat(), dev_end.isoformat()],
+        "validate": [dev_start.isoformat(), dev_end.isoformat()],
+        "holdout": [holdout["start"], holdout["end_exclusive"]],
+    }
+    if spec.segments != expected_segments:
+        raise ValueError("遠端 A9 分段與官方快照不符")
+    # The coordinator keeps the workstation's ordinary split; require its holdout
+    # fence to match the ratified snapshot even though A9 uses development bounds.
+    if segment_range(segments, "holdout") != segment_range(expected_segments, "holdout"):
+        raise ValueError("遠端 A9 保留段與工作站設定不符")
+    warm = start - pd.Timedelta(days=spec.warmup_days)
+    if overlaps_holdout(expected_segments, warm, end):
+        raise ValueError("遠端 A9 區間或暖機觸及保留段")
+    return warm, end
+
+
+def validate_spec(spec: RunSpec, segments: dict, symbols: dict, *, a9_enabled: bool = False
+                  ) -> tuple[pd.Timestamp, pd.Timestamp]:
     if not CODE_RE.fullmatch(spec.code) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", spec.symbol):
         raise ValueError("遠端篩選策略或品種代號不合法")
     if spec.symbol not in symbols or spec.spec != symbols[spec.symbol]:
         raise ValueError("遠端篩選品種規格與設定不符")
+    if spec.screen_authorization is not None:
+        return _validate_a9_spec(spec, segments, enabled=a9_enabled)
     if spec.segments != segments or type(spec.cacheable) is not bool:
         raise ValueError("遠端篩選分段或緩存設定不符")
     if type(spec.warmup_days) is not int or spec.warmup_days < 0:
@@ -55,6 +115,33 @@ def frozen_identity(spec: RunSpec) -> dict:
     if system["deps_combined"] != spec.deps_combined or system["combined"] != spec.system_combined:
         raise ValueError("遠端篩選計算程式與派發版本不符")
     freeze_sha = hashlib.sha256((Path(spec.code_dir) / FREEZE_NAME).read_bytes()).hexdigest()
+    if spec.screen_authorization is not None:
+        record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+        metadata = ((record.get("current") or {}).get("screen_v2")
+                    if isinstance(record, dict) else None)
+        source = metadata.get("source_evidence") if isinstance(metadata, dict) else None
+        family_source = metadata.get("family_source_evidence") if isinstance(metadata, dict) else None
+
+        def valid_evidence(value):
+            refs = value.get("references") if isinstance(value, dict) else None
+            return (isinstance(refs, list) and bool(refs) and all(
+                isinstance(ref, dict) and isinstance(ref.get("uri"), str) and ref["uri"].strip()
+                and isinstance(ref.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+                for ref in refs))
+
+        if (not isinstance(metadata, dict) or metadata.get("classification") != "A"
+                or not isinstance(metadata.get("family_id"), str) or not metadata["family_id"].strip()
+                or not valid_evidence(source) or not valid_evidence(family_source)
+                or source.get("fixed_parameters") is not True
+                or source.get("no_result_driven_edits") is not True):
+            raise ValueError("遠端 A9 凍結版本未核驗為受控 A 類")
+        from .core import load_target
+        target = load_target(Path(spec.code_dir), config.symbols())
+        if (target.code != spec.code or target.symbol != spec.symbol or target.timeframe != spec.timeframe
+                or target.defaults != spec.params
+                or set(target.defaults) != {parameter.name for parameter in target.params}
+                or any(not parameter.fixed for parameter in target.params)):
+            raise ValueError("遠端 A9 RunSpec 與凍結策略品種/週期/固定預設不符")
     return {"version": expected_version, "freeze_sha256": freeze_sha,
             "sheet_sha256": spec.sheet_sha256, "code_sha256": spec.code_sha256,
             "system_sha256": system["combined"]}
@@ -68,7 +155,9 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     project = root / "project"
     request = manifest["request"]
     spec = RunSpec(**request, code_dir="", data_dir="")
-    validate_spec(spec, config.settings()["segments"], config.symbols())
+    settings = config.settings()
+    validate_spec(spec, settings["segments"], config.symbols(),
+                  a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
     spec = replace(spec, code_dir=str(project / "strategies" / spec.code), data_dir=str(project / "data"))
     freeze = frozen_identity(spec)
     if freeze != manifest["freeze"]:
@@ -87,6 +176,11 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
         link_verified(cache, target, digest)
     if not years:
         raise ValueError("遠端篩選沒有派發行情資料")
+    if spec.screen_authorization is not None:
+        required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
+        missing_years = sorted(required_years - years)
+        if missing_years:
+            raise ValueError(f"遠端 A9 缺少正式九年行情年度：{missing_years}")
 
     if (root / "cancel.requested").exists():
         raise RuntimeError("篩選工作已取消")
