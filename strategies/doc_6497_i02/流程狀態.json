@@ -1,0 +1,58 @@
+{
+ "code": "doc_6497_i02",
+ "title": "XAUUSD D1 均線方向基線",
+ "symbol": "XAUUSD",
+ "tf_hint": "D1",
+ "auto_freeze": false,
+ "source_file": "doc_6497_i02.md",
+ "created": "2026-11-19T15:23:49+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "manual",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "family_id": "doc_217d",
+  "research_group": "均線趨勢",
+  "revision": "v2: R04 changed to signal-bar close +/- 2*D1 ATR(20), absolute stop submitted at signal close",
+  "previous_code": "doc_217d_i02",
+  "source_text_sha256": "649792210d75435eb047ad71dee3c31a27d60a34cdd7b8d8591da3ddcb55ee52",
+  "key": "doc-649792210d:I02",
+  "fingerprint": "009f0f49a9d0a06c11f1d4b5449daeec64ffcf92083bf465730142cfb508fb16",
+  "path": "收件/均線趨勢-D1基線-2026-11-19.md",
+  "source_archive": {
+   "sha256": "a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f",
+   "size_bytes": 3986,
+   "archive_ref": "a3/a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f.md",
+   "filename": "均線趨勢-D1基線-2026-11-19.md",
+   "suffix": ".md"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "doc-649792210d:I02",
+  "fingerprint": "009f0f49a9d0a06c11f1d4b5449daeec64ffcf92083bf465730142cfb508fb16",
+  "normalized_sha256": "649792210d75435eb047ad71dee3c31a27d60a34cdd7b8d8591da3ddcb55ee52",
+  "version": null,
+  "raw_sha256": "a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f",
+  "archive": {
+   "sha256": "a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f",
+   "size_bytes": 3986,
+   "archive_ref": "a3/a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f.md",
+   "filename": "均線趨勢-D1基線-2026-11-19.md",
+   "suffix": ".md"
+  },
+  "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
+  "prepared_size_bytes": 1647
+ },
+ "updated": "2026-11-19T15:23:49+00:00"
+}
