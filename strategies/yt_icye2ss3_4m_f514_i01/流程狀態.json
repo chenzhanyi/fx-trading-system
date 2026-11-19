@@ -7,8 +7,8 @@
  "source_file": "yt_icye2ss3_4m_f514_i01.md",
  "created": "2026-11-19T19:58:06+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，772 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -179,6 +179,75 @@
     "verify_record_sha256": "89b6bd73e6224eaf17a5fe3bd87d3b08f71e804d67d43aeb86ad5e368c7ab0dd",
     "result_sha256": "e12fe08598a97dfec8e3675e98b962245523cbd17930c4cd472321dc1a2a5780"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T20:13:02+00:00",
+   "finished": "2026-11-19T20:33:32+00:00",
+   "seconds": 1230.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261119-201302",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 992366,
+      "cached_input_tokens": 913408,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34100,
+      "reasoning_output_tokens": 11276
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 767.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1049295,
+      "cached_input_tokens": 936448,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 19323,
+      "reasoning_output_tokens": 3061
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 431.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2041661,
+    "cached_input_tokens": 1849856,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 53423,
+    "reasoning_output_tokens": 14337
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1199.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "2c1191f226e96aac7812d358f5c8bcc891654fc310d6607fc7082897bc1d908d",
+    "code_sha256": "68b314ecec342bf0eb809a27ae5a3d1122a1849884d602278b9cfe82bdb14be3",
+    "params_sha256": "4b97c6fa00de99c94f5dd12ca5480e8517c5ad73580d715c962e36638ebc8388",
+    "verify_record_sha256": "89b6bd73e6224eaf17a5fe3bd87d3b08f71e804d67d43aeb86ad5e368c7ab0dd",
+    "result_sha256": "fefb1c122c02944e7bf4d8282ffc62afe06c53b0da1871d504c038c544255eb3"
+   }
   }
  ],
  "lint": {
@@ -236,7 +305,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-201331.md",
+  "sample": "抽查-v1-20261119-201317.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多頭結構、方向、初始與追蹤止損、倉位及止損成交均與規則及記錄一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空頭結構與方向成立，九次追蹤改單、倉位及止損成交均一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "多頭前置事件及方向成立，六次追蹤改單、倉位及止損成交均一致。"
+   },
+   {
+    "trade": "148",
+    "verdict": "符合",
+    "reason": "空頭前置事件及方向成立，十三次追蹤改單、倉位及止損成交均一致。"
+   },
+   {
+    "trade": "158",
+    "verdict": "符合",
+    "reason": "空頭入場及原值止損成立，持倉無改善候選，倉位與止損成交一致。"
+   },
+   {
+    "trade": "179",
+    "verdict": "符合",
+    "reason": "空頭入場及十一筆改單一致，候選止損與賣價收盤取整相等時依X2市價全平。"
+   },
+   {
+    "trade": "385",
+    "verdict": "符合",
+    "reason": "多頭入場、倉位及不改止損均符合，末根M1依原值止損而非數據結束強平。"
+   }
+  ],
+  "overall": "已完整閱讀平台七筆核算輸出並逐條對照樣本，七筆均符合，未發現缺計算或無法判定的適用條件。事件重用與X2相等即退出的規則含義另列於觀察。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "3ea2fd87ee09c3bc191782256c6bf1be00df5f9f48752c049e5906931580e467",
+   "returncode": 0,
+   "duration_s": 1.59,
+   "stdout_sha256": "a5db960a901dbb4afb48f18498f306c60bbd35e547f8c638c768e10c2937a21a",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -285,10 +403,10 @@
   "prepared_sha256": "3dacc402d06aa6293c9bb652dc95bac16269975a333a9871b8b502126ec5f184",
   "prepared_size_bytes": 6207
  },
- "updated": "2026-11-19T20:13:02+00:00",
+ "updated": "2026-11-19T20:33:32+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 5 個錯誤",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
