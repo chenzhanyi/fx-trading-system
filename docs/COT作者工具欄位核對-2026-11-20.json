@@ -1,0 +1,335 @@
+{
+  "source_url": "https://transparentfxacademy.com/",
+  "asset_id": "85727fd9985c",
+  "tool": "Smart Money COT Data",
+  "selected_instrument": "DXY - U.S. Dollar Index",
+  "cftc_market_code": "098662",
+  "scope": "Author tool nomenclature for the long/short/change/net columns shown. Per-idea applicability and contract are reviewed separately. The percentage fields were not certified.",
+  "html_sha256": "2b22ff9613067527997d6c81f339d36c0b9d5fccf06a43116d8d0d85def4ad3f",
+  "embedded_image_sha256": "f065ca81980e46ec69de5e2853c04ddb23af147cedb7706d4b2bd848c5813364",
+  "annual_archives": {
+    "deacot2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/deacot2026.zip",
+      "sha256": "a7f87e9e0f0239a17e5323984de31a8bf429ba8578f6d76062baceb8761ea8ff",
+      "retrieved_at_utc": "2026-11-19T19:31:16+00:00"
+    },
+    "deahistfo2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/deahistfo2026.zip",
+      "sha256": "3ed43c7eac5e01ba62d32ab7289b4726acf62ee59981b1e981fd5629b9e246cc",
+      "retrieved_at_utc": "2026-11-19T19:31:20+00:00"
+    },
+    "fut_disagg_txt_2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/fut_disagg_txt_2026.zip",
+      "sha256": "64f5c820c086b793c34d6527013144958689da731a782eebea4ddc958f610542",
+      "retrieved_at_utc": "2026-11-19T19:31:22+00:00"
+    },
+    "com_disagg_txt_2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/com_disagg_txt_2026.zip",
+      "sha256": "075d76b9aeef06f456c72f9eede44181b59b4b9b00ea58ce86de91ca468fefe2",
+      "retrieved_at_utc": "2026-11-19T19:31:24+00:00"
+    },
+    "fut_fin_txt_2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/fut_fin_txt_2026.zip",
+      "sha256": "c0463c78390d58f4de68682779c35dd3fd5242c98341e135b2a3cba642144d0e",
+      "retrieved_at_utc": "2026-11-19T19:31:26+00:00"
+    },
+    "com_fin_txt_2026.zip": {
+      "url": "https://www.cftc.gov/files/dea/history/com_fin_txt_2026.zip",
+      "sha256": "d17d91ed6e4474de87979f4fc94aa6bdedba65e65fc9be11b5ef7affde2058e8",
+      "retrieved_at_utc": "2026-11-19T19:31:27+00:00"
+    }
+  },
+  "row_checks": [
+    {
+      "date": "2026-10-20",
+      "long": 32422,
+      "short": 17378,
+      "change_long": -174,
+      "change_short": -2299,
+      "net": 15044,
+      "csv_line": 12288,
+      "normalized_record_sha256": "bb5d4fb6cdc023bd61552c9aeae0ed5051b6f3786aa084cde2f59334e7d46470"
+    },
+    {
+      "date": "2026-10-13",
+      "long": 32596,
+      "short": 19677,
+      "change_long": 2070,
+      "change_short": 1162,
+      "net": 12919,
+      "csv_line": 12289,
+      "normalized_record_sha256": "4f3e94d1aeda63f2366b65c98ef69b638724722a8b1ad6eecba6beb3633a7dc6"
+    },
+    {
+      "date": "2026-10-06",
+      "long": 30526,
+      "short": 18515,
+      "change_long": 784,
+      "change_short": 654,
+      "net": 12011,
+      "csv_line": 12290,
+      "normalized_record_sha256": "330f57b812157f374f0372ab5c40a363b5c74b10f93691c2cfb5a6b66280e6ba"
+    },
+    {
+      "date": "2026-09-29",
+      "long": 29742,
+      "short": 17861,
+      "change_long": 1974,
+      "change_short": 423,
+      "net": 11881,
+      "csv_line": 12291,
+      "normalized_record_sha256": "277f29ed6a11c1834e6adf6e3d8fbd6ed76dd3e4d5e5371abe44cacbac820460"
+    },
+    {
+      "date": "2026-09-22",
+      "long": 27768,
+      "short": 17438,
+      "change_long": 1797,
+      "change_short": 2060,
+      "net": 10330,
+      "csv_line": 12292,
+      "normalized_record_sha256": "7b54b80a06992fd18dc0c548f02c3eba78de085af28113463de90dbdd98e84f2"
+    },
+    {
+      "date": "2026-09-15",
+      "long": 25971,
+      "short": 15378,
+      "change_long": -2436,
+      "change_short": 4575,
+      "net": 10593,
+      "csv_line": 12293,
+      "normalized_record_sha256": "d3ee809d0abbf3d17593d071e5a4b7ab51d02dbb75f92f1ca87a5ba5cc834c01"
+    },
+    {
+      "date": "2026-09-08",
+      "long": 28407,
+      "short": 10803,
+      "change_long": 167,
+      "change_short": -412,
+      "net": 17604,
+      "csv_line": 12294,
+      "normalized_record_sha256": "e64ab1ce52f84437f85fbcaca271912898f5ba3ecbb390cb3e3652c0686d2a49"
+    },
+    {
+      "date": "2026-09-01",
+      "long": 28240,
+      "short": 11215,
+      "change_long": -802,
+      "change_short": 855,
+      "net": 17025,
+      "csv_line": 12295,
+      "normalized_record_sha256": "37e2d6a85f00ec9cbeca903f3da845726185c13c9e577213cfda5885d3678659"
+    }
+  ],
+  "series_controls": [
+    {
+      "archive": "deacot2026.zip",
+      "report": "legacy",
+      "series": "futures_only",
+      "category": "Non-Commercial",
+      "applicable_weeks": 8,
+      "exact_weeks": 8
+    },
+    {
+      "archive": "deacot2026.zip",
+      "report": "legacy",
+      "series": "futures_only",
+      "category": "Commercial",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "deacot2026.zip",
+      "report": "legacy",
+      "series": "futures_only",
+      "category": "Nonreportable",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "deahistfo2026.zip",
+      "report": "legacy",
+      "series": "combined",
+      "category": "Non-Commercial",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "deahistfo2026.zip",
+      "report": "legacy",
+      "series": "combined",
+      "category": "Commercial",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "deahistfo2026.zip",
+      "report": "legacy",
+      "series": "combined",
+      "category": "Nonreportable",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "futures_only",
+      "category": "Producer/Merchant",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "futures_only",
+      "category": "Swap Dealer",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "futures_only",
+      "category": "Managed Money",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "futures_only",
+      "category": "Other Reportables",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "futures_only",
+      "category": "Nonreportable",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "combined",
+      "category": "Producer/Merchant",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "combined",
+      "category": "Swap Dealer",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "combined",
+      "category": "Managed Money",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "combined",
+      "category": "Other Reportables",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_disagg_txt_2026.zip",
+      "report": "disaggregated",
+      "series": "combined",
+      "category": "Nonreportable",
+      "applicable_weeks": 0,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "futures_only",
+      "category": "Dealer",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "futures_only",
+      "category": "Asset Manager",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "futures_only",
+      "category": "Leveraged Money",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "futures_only",
+      "category": "Other Reportables",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "fut_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "futures_only",
+      "category": "Nonreportable",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "combined",
+      "category": "Dealer",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "combined",
+      "category": "Asset Manager",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "combined",
+      "category": "Leveraged Money",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "combined",
+      "category": "Other Reportables",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    },
+    {
+      "archive": "com_fin_txt_2026.zip",
+      "report": "tff",
+      "series": "combined",
+      "category": "Nonreportable",
+      "applicable_weeks": 8,
+      "exact_weeks": 0
+    }
+  ],
+  "exactly_matching_fields": 40
+}
