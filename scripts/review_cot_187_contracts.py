@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REVIEW = ROOT / "docs/cot-187-semantic-review-2026-11-20.json"
 BASELINE = ROOT / "data/cot/eligibility.json"
+PINNED_REGISTRY = ROOT / "config/cot/eligibility-registry.json"
 AUTHOR_TOOL = ROOT / "docs/COT作者工具欄位核對-2026-11-20.json"
 PCT_TOOL = ROOT / "docs/COT作者工具當期百分比核對-2026-11-20.json"
 WEEK52_TOOL = ROOT / "docs/COT作者工具52週新低核對-2026-11-20.json"
@@ -89,7 +90,7 @@ def history_requirement(texts: str) -> tuple[int, list[str]]:
     return 2 if re.search(r"change_|变化|變化|新增|加多|加空|平多|平空|周增|週增", texts, re.I) else 1, blockers
 
 
-def build_item(row: dict, baseline_entry: dict, index_entry: dict) -> dict:
+def build_item(row: dict, baseline_entry: dict, index_entry: dict, signed_entry: dict | None) -> dict:
     own = row.get("source_cot_evidence") or []
     parent = row.get("parent_source_evidence") or []
     evidence_text = "\n".join(item.get("text", "") for item in [*own, *parent])
@@ -204,12 +205,19 @@ def build_item(row: dict, baseline_entry: dict, index_entry: dict) -> dict:
             "category": "noncommercial", "series": "futures_only",
             "fields": fields, "minimum_history_reports": minimum_rows,
         })
+    current_eligibility_status = "blocked_or_unverified"
+    if signed_entry and signed_entry.get("status") == "verified":
+        # Preserve current signed requirements exactly; this audit must not
+        # silently rewrite already-authorized source semantics.
+        requirements = [dict(req) for req in signed_entry.get("requirements", [])]
+        current_eligibility_status = "verified_in_current_pinned_manifest"
     release_status = "candidate_cot_contract" if requirements and not blockers else "needs_source_or_contract_review"
     return {
         "key": key,
         "idea_type": row.get("idea_type"),
         "source_fingerprint": row.get("source_fingerprint"),
         "source_requirement_sha256": baseline_entry.get("source_requirement_sha256"),
+        "current_eligibility_status": current_eligibility_status,
         "index_symbol": index_symbol,
         "index_demo_instruments": source_demo,
         "source_demo_cot_markets": demo_markets,
@@ -242,6 +250,11 @@ def main() -> None:
 
     review = load_json(REVIEW)
     baseline = load_json(BASELINE)
+    registry = load_json(PINNED_REGISTRY)
+    pinned_path = ROOT / "config/cot/eligibility-history" / f"{registry['current_manifest_sha256']}.json"
+    signed_manifest = load_json(pinned_path)
+    if signed_manifest.get("manifest_sha256") != registry["current_manifest_sha256"]:
+        raise RuntimeError("current pinned eligibility artifact and registry differ")
     formal_index = load_json(FORMAL_INDEX)
     rows = {row["key"]: row for row in review["items"]}
     entries = baseline["entries"]
@@ -253,12 +266,15 @@ def main() -> None:
             raise RuntimeError(f"source fingerprint differs between reviewed source and eligibility baseline: {key}")
         if row.get("source_fingerprint") != index_rows[key].get("fingerprint"):
             raise RuntimeError(f"source fingerprint differs between reviewed source and formal index: {key}")
-    items = [build_item(rows[key], entries[key], index_rows[key]) for key in sorted(rows)]
+    signed_entries = signed_manifest.get("entries", {})
+    items = [build_item(rows[key], entries[key], index_rows[key], signed_entries.get(key)) for key in sorted(rows)]
     verified = [item for item in items if item["eligibility_decision"] == "candidate_cot_contract"]
     summary = {
         "reviewed_keys": len(items),
         "idea_type_counts": {kind: sum(item["idea_type"] == kind for item in items) for kind in ("main", "variant")},
         "candidate_cot_contract_count": len(verified),
+        "already_signed_current_count": sum(item["current_eligibility_status"] == "verified_in_current_pinned_manifest" for item in verified),
+        "additional_source_contract_candidates": sum(item["eligibility_decision"] == "candidate_cot_contract" and item["current_eligibility_status"] != "verified_in_current_pinned_manifest" for item in items),
         "needs_source_or_contract_review_count": len(items) - len(verified),
         "current_symbol_leg_alignment_counts": {
             name: sum(item["source_market_vs_current_symbol"] == name for item in verified)
@@ -290,7 +306,7 @@ def main() -> None:
         },
         "evidence_inputs": {
             str(path): sha(path.read_bytes())
-            for path in (REVIEW, BASELINE, AUTHOR_TOOL, PCT_TOOL, WEEK52_TOOL, PLATFORM, FORMAL_INDEX)
+            for path in (REVIEW, BASELINE, PINNED_REGISTRY, pinned_path, AUTHOR_TOOL, PCT_TOOL, WEEK52_TOOL, PLATFORM, FORMAL_INDEX)
         },
         "policy": [
             "This report is a source/contract review aid; it does not install eligibility or authorize generation.",
@@ -311,11 +327,12 @@ def main() -> None:
     lines = ["# COT 187 鍵來源／合約分組", "", "此報告是逐鍵合約審閱輸入，不會更動 eligibility 或授權生成。", "",
              f"- 鍵數：{len(items)}（main {summary['idea_type_counts']['main']}、variant {summary['idea_type_counts']['variant']}）",
              f"- COT 合約資料候選：{len(verified)}；仍需來源/合約複核：{len(items)-len(verified)}",
+             f"- 已在 current pinned manifest 核准：{summary['already_signed_current_count']}；新增來源合約候選：{summary['additional_source_contract_candidates']}（不代表已簽或可生成）",
              f"- 合約腿與 native symbol 完全一致 {summary['current_symbol_leg_alignment_counts']['exact_current_symbol_cot_legs']}；部分重疊 {summary['current_symbol_leg_alignment_counts']['partial_current_symbol_cot_legs']}；無重疊 {summary['current_symbol_leg_alignment_counts']['different_from_current_symbol_cot_legs']}",
              f"- Report SHA-256：`{body_sha}`", "", "## 互斥市場提示分桶", ""]
     for n, count in summary["unique_market_hint_buckets"].items():
         lines.append(f"- {n} 個 distinct market hints：{count}")
-    lines += ["", "## 逐鍵結果", "", "| Key | Type | Native symbol | Source COT market | Current symbol COT leg | Fields | Min rows | Data contract | Match | Note |", "|---|---|---|---|---|---|---:|---|---|---|"]
+    lines += ["", "## 逐鍵結果", "", "| Key | Type | Native symbol | Source COT market | Current symbol COT leg | Fields | Min rows | Candidate | Pinned eligibility | Match | Note |", "|---|---|---|---|---|---|---:|---|---|---|---|"]
     for item in items:
         reqs = item["requirements_candidates"]
         markets = ", ".join(req["id"].split("_legacy")[0].upper() for req in reqs) or "—"
@@ -323,7 +340,7 @@ def main() -> None:
         rows_needed = max((req.get("minimum_history_reports", 1) for req in reqs), default=0)
         why = "; ".join(item["specific_blockers"] or [item["contract_mapping_basis"]])
         current = ", ".join(item["current_symbol_cot_markets"]) or "—"
-        lines.append(f"| `{item['key']}` | {item['idea_type']} | {item['index_symbol']} | {markets} | {current} | {fields} | {rows_needed} | {item['eligibility_decision']} | {item['source_market_vs_current_symbol']} | {why.replace('|', '/')} |")
+        lines.append(f"| `{item['key']}` | {item['idea_type']} | {item['index_symbol']} | {markets} | {current} | {fields} | {rows_needed} | {item['eligibility_decision']} | {item['current_eligibility_status']} | {item['source_market_vs_current_symbol']} | {why.replace('|', '/')} |")
     args.markdown.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
