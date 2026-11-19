@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_oxzj1ksye_g_156a_i01.md",
  "created": "2026-11-19T11:48:07+00:00",
- "state": "running",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -181,6 +181,17 @@
     "verify_record_sha256": "26b785b5708bb36a8f1110cb5f3055299f5749d9c52618ea21f95942843ab426",
     "result_sha256": "448273c130241a75dffc3d1693ba81461662138860ac7f7b4af60b52fb28a628"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T12:24:26+00:00",
+   "finished": "2026-11-19T12:24:27+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261119-122426"
   }
  ],
  "lint": {
@@ -288,10 +299,10 @@
   "plan": "p20261119-111318-346514",
   "title": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略"
  },
- "updated": "2026-11-19T12:24:26+00:00",
+ "updated": "2026-11-19T12:24:27+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
