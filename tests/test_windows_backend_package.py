@@ -27,6 +27,7 @@ def test_backend_update_package_carries_reviewed_cot_runtime_and_no_data(tmp_pat
             "src/fx/data/cot_context.py",
             "src/fx/data/cot_live.py",
             "src/fx/data/cot_extension.py",
+            "src/fx/data/cot_prefix.py",
             "src/fx/data/cot_index.py",
             "src/fx/inbox/cot_eligibility.py",
             "src/fx/inbox/ingest.py",
