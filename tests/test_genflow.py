@@ -1425,8 +1425,10 @@ def test_inbox_scan_mark_and_convert(server, env):
     first_family = family_id_for_key(first)
     forged = {"parallel": 1, "origin_family_ids": {first: "another-family"}}
     assert _req(server, "POST", "/api/inbox/plan", {"keys": [first], "settings": forged}, token)[0] == 400
+    fingerprints = {row["key"]: row["fingerprint"] for row in server.inbox._index["ideas"]}
     settings = {"parallel": 1, "window_limit": 1, "auto_freeze": False,
-                "origin_family_ids": {first: first_family}}
+                "origin_family_ids": {first: first_family},
+                "source_fingerprints": {first: fingerprints[first], second: fingerprints[second]}}
     status, _ = _req(server, "POST", "/api/inbox/plan", {"keys": [first, second], "settings": settings}, token)
     assert status == 200 and env.flow.wait_idle(15)
     server.inbox.plan.tick()
@@ -1443,6 +1445,17 @@ def test_inbox_scan_mark_and_convert(server, env):
     assert _req(server, "POST", "/api/inbox/plan/cancel", {}, token)[0] == 200
     result = _req(server, "GET", "/api/inbox/plan")[1]
     assert result["plan"] is None and result["last"]["counts"] == {"done": 1, "cancelled": 1}
+
+    mismatched = {"parallel": 1, "auto_freeze": False,
+                  "origin_family_ids": {second: family_id_for_key(second)},
+                  "source_fingerprints": {second: "0" * 64}}
+    assert _req(server, "POST", "/api/inbox/plan", {"keys": [second], "settings": mismatched}, token)[0] == 200
+    assert env.flow.wait_idle(15)
+    server.inbox.plan.tick()
+    failed = _req(server, "GET", "/api/inbox/plan")[1]["last"]
+    assert failed["counts"] == {"failed": 1}
+    assert "指紋已變更" in failed["items"][0]["note"]
+    assert second not in server.inbox.store.read()["ideas"]
 
 
 def test_archived_inbox_plan_shows_later_strategy_state(env, tmp_path):

@@ -274,6 +274,14 @@ class PlanManager:
             if invalid:
                 raise PlanError(400, "origin_family_ids 必須是收件庫 key 到 family_id 的有效映射")
             out["origin_family_ids"] = dict(mapping)
+        if "source_fingerprints" in s:
+            fingerprints = s.get("source_fingerprints")
+            if (not isinstance(fingerprints, dict) or len(fingerprints) > 1000
+                    or any(not isinstance(key, str) or not isinstance(value, str)
+                           or not re.fullmatch(r"[0-9a-f]{64}", value)
+                           for key, value in fingerprints.items())):
+                raise PlanError(400, "source_fingerprints 必須是收件庫 key 到 SHA-256 的映射")
+            out["source_fingerprints"] = dict(fingerprints)
         return out
 
     # ── 操作 ────────────────────────────────────────────
@@ -289,6 +297,9 @@ class PlanManager:
             family_ids = s.get("origin_family_ids", {})
             if set(family_ids) - set(keys):
                 raise PlanError(400, "origin_family_ids 只能包含本次計劃的收件庫 key")
+            fingerprints = s.get("source_fingerprints", {})
+            if set(fingerprints) - set(keys):
+                raise PlanError(400, "source_fingerprints 只能包含本次計劃的收件庫 key")
             blocked = []
             # Validate the full submitted batch before applying the max-item cap;
             # a blocked key must not be silently hidden among dropped selections.
@@ -560,6 +571,10 @@ class PlanManager:
                 src = self.source(key)
             except KeyError:
                 it.update(status="failed", note="收件庫裡找不到這個想法（可能重新掃描後消失了）", finished=_iso(now))
+                return False
+            expected_fingerprint = (p["settings"].get("source_fingerprints") or {}).get(key)
+            if expected_fingerprint and src.get("fingerprint") != expected_fingerprint:
+                it.update(status="failed", note="收件庫來源指紋已變更；未導入策略", finished=_iso(now))
                 return False
             if not code:
                 existing = {x.name for x in self.flow.root.iterdir()} if self.flow.root.is_dir() else set()
