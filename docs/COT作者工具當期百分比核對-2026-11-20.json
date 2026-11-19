@@ -128,43 +128,5 @@
     "url": "https://www.cftc.gov/files/dea/history/deacot2026.zip",
     "sha256": "a7f87e9e0f0239a17e5323984de31a8bf429ba8578f6d76062baceb8761ea8ff",
     "retrieved_at_utc": "2026-11-19T19:31:16+00:00"
-  },
-  "prior_52_week_low_examples": {
-    "instrument": "DXY 098662",
-    "archives": [
-      {
-        "file": "deacot2025.zip",
-        "sha256": "e5ae323dadda5ebbf69b6989af0d912fb1a4aebd954372f999eccb3a692352f9"
-      },
-      {
-        "file": "deacot2026.zip",
-        "sha256": "a7f87e9e0f0239a17e5323984de31a8bf429ba8578f6d76062baceb8761ea8ff"
-      }
-    ],
-    "observations": [
-      {
-        "report_date": "2026-09-08",
-        "displayed_label": "Below 52w low",
-        "short_pct_of_oi": 18.7,
-        "prior_consecutive_report_weeks": 52,
-        "first_prior_report": "2025-09-09",
-        "last_prior_report": "2026-09-01",
-        "prior_low": 21.6,
-        "prior_high": 76.4,
-        "new_low": true
-      },
-      {
-        "report_date": "2026-09-01",
-        "displayed_label": "Near 52w low",
-        "short_pct_of_oi": 22.4,
-        "prior_consecutive_report_weeks": 52,
-        "first_prior_report": "2025-09-02",
-        "last_prior_report": "2026-08-25",
-        "prior_low": 21.6,
-        "prior_high": 76.4,
-        "new_low": false
-      }
-    ],
-    "interpretation": "The September 8 displayed percentage is below the lowest of the preceding 52 distinct report-week percentages. These observations leave the numeric thresholds for near and other qualitative labels undetermined."
   }
 }
