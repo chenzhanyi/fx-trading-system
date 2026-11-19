@@ -1,0 +1,33 @@
+{
+ "code": "doc_217d_i01",
+ "title": "EURUSD D1 均線方向基線",
+ "symbol": "EURUSD",
+ "tf_hint": "D1",
+ "auto_freeze": false,
+ "source_file": "doc_217d_i01.md",
+ "created": "2026-11-19T10:12:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "manual",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "doc-217d608bb2:I01",
+  "path": "收件/均線趨勢-D1基線-2026-11-19.md",
+  "title": "EURUSD D1 均線方向基線",
+  "fingerprint": "db603f00c5f796e8f7c2ab1b55f06f44ca1a9b7a83d439f923b75e0037699cb9",
+  "research_group": "均線趨勢",
+  "registration_commit": "007b67a",
+  "source_commit": "68268b1"
+ },
+ "updated": "2026-11-19T10:12:20+00:00"
+}
