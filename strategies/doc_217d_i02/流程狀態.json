@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_217d_i02.md",
  "created": "2026-11-19T10:12:20+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤",
- "last_step": "sheet",
+ "state": "engine_gap",
+ "state_note": "這些要求引擎目前做不到，用戶選擇保留：Q2",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -63,10 +63,8 @@
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 74 行（atr_multiplier）：atr_multiplier 的預設值是整數，允許範圍兩端也要寫整數"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [
@@ -104,9 +102,14 @@
   "registration_commit": "007b67a",
   "source_commit": "68268b1"
  },
- "updated": "2026-11-19T10:17:28+00:00",
+ "updated": "2026-11-19T10:19:15+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": null
+ "running_step": null,
+ "repair_pending_verify": false,
+ "gap_questions": [
+  "Q2"
+ ],
+ "pending_ruling": "裁定-20261119-101915.md"
 }
