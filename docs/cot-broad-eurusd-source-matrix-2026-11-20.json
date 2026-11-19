@@ -7,9 +7,9 @@
       "status": "already_in_parent_first_wave"
     }
   ],
-  "artifact_sha256": "67d9d3ec75e861890d592a7f8800bb04f76a3b4a3835d10c6840cbc0bab69639",
+  "artifact_sha256": "55e34622e3b1de9722e19b9572ea3c08aca10d7fbff3bc36532d5e93f716980c",
   "base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
-  "candidate_manifest_sha256": "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918",
+  "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
   "excluded_items": [
     {
       "formal_symbol": "XAUUSD",
@@ -299,6 +299,11 @@
     },
     {
       "current_packet_normalized_text_sha256": "268abf042e97b1e69c0005dc41aab101a760218458648b2e4ef4abb9dd5e0397",
+      "final_disposition_ref": {
+        "decision": "variant_inherits_parent_cot",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "9m-y9_vZT1A:I02",
       "mapping": {
@@ -312,8 +317,8 @@
       },
       "native_index_normalized_text_sha256": "268abf042e97b1e69c0005dc41aab101a760218458648b2e4ef4abb9dd5e0397",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2021-03-02T00:00:00Z",
@@ -381,21 +386,27 @@
     },
     {
       "current_packet_normalized_text_sha256": "5e6c9afed93e484ddc5b7f9ae8c302e0d23611a7d567dfcc7b48022032188663",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "BV6NgbicamE:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Same GBP/USD base role and major-FX scope. Preserve the source’s simultaneous COT long increase and Delta_Short>0 condition; review its two-sided positioning interpretation.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "COT 的 GBP 是 GBP/USD base；作者明确包含有 CFTC 数据的主要货币对。保留连续三期加多、最新同周亦加空的方向/序列条件，及所有价格结构条件。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "5e6c9afed93e484ddc5b7f9ae8c302e0d23611a7d567dfcc7b48022032188663",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2021-10-03T00:00:00Z",
@@ -463,21 +474,27 @@
     },
     {
       "current_packet_normalized_text_sha256": "07c9d71c64ef5ded2d6864d38e48b9bbbd5b8c3326e07e650ceeb2d0d42b0540",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "Gl1g1iYlVKQ:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly applies to GBP/USD and major direct pairs and states +5,000 new longs; preserve +5,000 exactly, without contract-size calibration.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "GBP/USD 示例及主要直盘范围明确；core 明定加多至少 5,000 手并平空。将 GBP base 角色映射为 EURUSD 的 EUR，不搬 GBP 示例持仓值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "07c9d71c64ef5ded2d6864d38e48b9bbbd5b8c3326e07e650ceeb2d0d42b0540",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2023-04-21T00:00:00Z",
@@ -550,13 +567,18 @@
     },
     {
       "current_packet_normalized_text_sha256": "54c076e69f9333a43f4c3f5f09f2971084babcb6f5cf91eebbcb79ec6cfafc25",
+      "final_disposition_ref": {
+        "decision": "hold_unavailable_target_history_reference",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "JHYuuePxZ0c:I01",
       "mapping": {
         "eligibility_authorized": false,
-        "rationale": "Question explicitly applies to AUD/USD and major pairs; preserve short percentage below 70% of its 52-week peak exactly, using the target currency series.",
+        "rationale": "Core asks short exposure below 70% of the historical peak. E004’s 40% is an AUD example, not an EUR constant; the EUR historical peak, start window, and as-of baseline are not verified, so do not transfer AUD 40% or infer a target threshold.",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "hold_eur_historical_peak_unverified",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
@@ -636,28 +658,34 @@
     },
     {
       "current_packet_normalized_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "KXfnN0LHx1I:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Major-FX scope; source filter is two consecutive reports of increased GBP short positioning. Apply the same report-direction condition to EUR, no GBP values carried over.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "来源 core 可检验问题明确要求 COT 连续 2 周增持空单；规则展示 +7k、+4.6k GBP 数据。对 EUR base 检查两次 change_short>0，取 3 个报告行，绝不迁移 GBP 合约值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2021-02-10T00:00:00Z",
         "native_worker_load": true,
         "query_kind": "history",
-        "rows_returned": 2,
-        "runtime_evidence_sha256": "08ad142bf6a44bb382344e3bb51c0a88cd92fbd7c9020de8f8e5012a104b7944",
+        "rows_returned": 3,
+        "runtime_evidence_sha256": "12614dd4dd5c7521ebb22131843db42ba594fa9795f27c9e66e9115c0a5f2b13",
         "source_archive_roundtrip": true,
         "source_binding_verified": true
       },
@@ -713,28 +741,36 @@
     },
     {
       "current_packet_normalized_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
+      "final_disposition_ref": {
+        "decision": "variant_inherits_parent_cot",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "KXfnN0LHx1I:I02",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Variant of I01 with inherited major-pair scope. Reuse the unchanged two-report short-increase condition only after signer confirms parent inheritance.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "is_variant": true,
+        "main_queue": false,
+        "rationale": "Parent explicitly includes GBP/USD and major pairs. Preserve two consecutive positive weekly short changes (+7k,+4.6k GBP example) and the child pullback phase. Three EUR report rows expose two changes; keep variant and never transfer GBP values.",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "variant_source_binding_published_not_main_queue",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2021-02-10T00:00:00Z",
         "native_worker_load": true,
         "query_kind": "history",
-        "rows_returned": 2,
-        "runtime_evidence_sha256": "046f307298ea962c17c95845693df96376aaddc58f8950ed703cdcedda0a2deb",
+        "rows_returned": 3,
+        "runtime_evidence_sha256": "0f85a6a60a51b3e0aa6036e75f5333f97e8b95be626fc81143d54725eecdd495",
         "source_archive_roundtrip": true,
         "source_binding_verified": true
       },
@@ -790,21 +826,27 @@
     },
     {
       "current_packet_normalized_text_sha256": "6dfc6a340e4af1db50bb8e64cf74f9e3360e5361330c16e53ab5ff65343aab9e",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "KuipkIf-8DM:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly names NZD/USD and major direct pairs; preserve Delta_Short_Base>=+3,000 and Delta_Net<0 exactly.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "NZD/USD 与主要货币对范围明确；来源写明单周新增 4,000 手空单。将 NZD base 角色映射为 EUR base，保留 4,000 原值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "6dfc6a340e4af1db50bb8e64cf74f9e3360e5361330c16e53ab5ff65343aab9e",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2022-12-05T00:00:00Z",
@@ -965,21 +1007,27 @@
     },
     {
       "current_packet_normalized_text_sha256": "ce00440d298a549b85867bfc79131dde6c9198f15fbe40f68f817700eebf6868",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "TNaYVvI3zJo:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly names AUD/USD and major direct pairs; preserve Delta_Long>=+10,000 exactly, with no new scaling.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "AUD/USD 与主要直盘范围明确；core 明定 52 周极端净空回升及 Delta_Long>=+10,000。保留 10,000 与 52 周范围，QA 取 53 个报告行，不搬 AUD 例值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "ce00440d298a549b85867bfc79131dde6c9198f15fbe40f68f817700eebf6868",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2024-04-22T00:00:00Z",
@@ -1145,28 +1193,34 @@
     },
     {
       "current_packet_normalized_text_sha256": "1398fa3a3ecaf4031d3df01c9d55c78f03399ac374eb97120377aa9d393d23c0",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "VMEyKWv8BDo:I01",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly names AUD/USD and major direct pairs; preserve the two-report cumulative net increase >=+40,000 exactly.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "AUD/USD and major direct FX scope is explicit. The core test question sets a two-week cumulative net-long increase >= 40,000; the 63,100 example satisfies that gate. Keep >=40,000 as written; do not replace it with a higher gate.",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "1398fa3a3ecaf4031d3df01c9d55c78f03399ac374eb97120377aa9d393d23c0",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2026-01-01T00:00:00Z",
         "native_worker_load": true,
         "query_kind": "history",
-        "rows_returned": 2,
-        "runtime_evidence_sha256": "02f9e1d326f6f41ce026e26b7b5026b88ff81341b4fe30a02e8252f43ed7f9ae",
+        "rows_returned": 3,
+        "runtime_evidence_sha256": "b235451022aba226ebf47d2cfb6c8f9d93fdd6a3e572af57334b8a2409b81164",
         "source_archive_roundtrip": true,
         "source_binding_verified": true
       },
@@ -1416,13 +1470,18 @@
     },
     {
       "current_packet_normalized_text_sha256": "cbd9f880aab49fc2b1949d042a7000c624be8c37d2131cbd030f2e9e94de4b5d",
+      "final_disposition_ref": {
+        "decision": "hold_unquantified_large_short_cut",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "ndcFi9OLcbU:I01",
       "mapping": {
         "eligibility_authorized": false,
-        "rationale": "Question explicitly names NZD/USD and major pairs; source requires noncommercial shorts to decline while longs increase. No numeric threshold is invented.",
+        "rationale": "core 只要求非商业空单“大幅削减”并增加多单；15,100 与3,200是 NZD 展示结果，不是明示跨品种阈值。不可据此校准 EUR 门槛。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "hold_large_short_cut_threshold_undefined",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
@@ -1503,28 +1562,34 @@
     },
     {
       "current_packet_normalized_text_sha256": "4ce2c389ff9f84d7ff9f6b932cb18248ddcf7c010527ae9d3c34633f6a162aba",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "tJt_Lb-N-sA:I02",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly names GBP/USD and major direct pairs; preserve the net flip and >=+50,000 change exactly, with parent/variant sign review.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "来源说明主要外汇品种，GBP/USD 是 COT base 示例；可检验问题给出净持仓增幅 >=+50,000。对 EUR base 保留原门槛/方向和价格收复确认，不移植 GBP 数值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "4ce2c389ff9f84d7ff9f6b932cb18248ddcf7c010527ae9d3c34633f6a162aba",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2020-02-06T00:00:00Z",
         "native_worker_load": true,
-        "query_kind": "as_of",
-        "rows_returned": 1,
-        "runtime_evidence_sha256": "2421bc9cb8abb25327ce5d69beb66c4b4a1539ac770839411b1732b3d59df069",
+        "query_kind": "history",
+        "rows_returned": 2,
+        "runtime_evidence_sha256": "b6488c7d27afc967181377ca834d8f07a3d5d395f4a21844fe5095250a70a9b6",
         "source_archive_roundtrip": true,
         "source_binding_verified": true
       },
@@ -1675,28 +1740,34 @@
     },
     {
       "current_packet_normalized_text_sha256": "abc67c99527f31adbf1e1c3cccfcf63263f07a5f950c930ec331d60c9e1d7532",
+      "final_disposition_ref": {
+        "decision": "source_mapping_approved_candidate",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "z6JhopCTST4:I04",
       "mapping": {
-        "eligibility_authorized": false,
-        "rationale": "Question explicitly names GBP/USD and major pairs; preserve base longs increase>=50% and shorts decrease>=30% exactly. Variant scope/parent still requires sign review.",
+        "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "eligibility_authorized": true,
+        "rationale": "来源说明主要外汇品种，GBP/USD 为示例；core 可检验问题明确多单增长 >=50%、空单减少 >=30%。映射至 EUR base 并原样保留两个相对阈值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "source_mapping_signed_candidate_published",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
       },
       "native_index_normalized_text_sha256": "abc67c99527f31adbf1e1c3cccfcf63263f07a5f950c930ec331d60c9e1d7532",
       "source_bound_qa": {
-        "artifact_path": ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json",
-        "artifact_sha256": "93d4dd2fdf2b08c90e2aeb8ff490e362ef460ba5acd305536bcce53108a69c3d",
+        "artifact_path": ".cache/cot-broad-source-probes/final-444-plus17.json",
+        "artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
         "binding_verified": true,
         "cot_adapter_query": true,
         "decision_time": "2020-02-01T00:00:00Z",
         "native_worker_load": true,
-        "query_kind": "as_of",
-        "rows_returned": 1,
-        "runtime_evidence_sha256": "823a36d47e542936eebe328a9a79235250d745354067e4e6afdc9325c09135d4",
+        "query_kind": "history",
+        "rows_returned": 2,
+        "runtime_evidence_sha256": "4b525c06d8b1e5e30f860bd45d970e4176b7706343bf9a0a1bf688b20ce3cba4",
         "source_archive_roundtrip": true,
         "source_binding_verified": true
       },
@@ -1749,13 +1820,18 @@
     },
     {
       "current_packet_normalized_text_sha256": "75c91ae2727bc98888a1c5312a2970c777fd67990173f57638b9714eadd460b9",
+      "final_disposition_ref": {
+        "decision": "hold_unspecified_continuity_and_magnitude",
+        "path": "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json",
+        "sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4"
+      },
       "formal_symbol": "EURUSD",
       "key": "zUZlXIw4KiQ:I01",
       "mapping": {
         "eligibility_authorized": false,
-        "rationale": "Question explicitly names AUD/USD and major pairs; preserve the directional “net positioning continues to improve” condition without adding a magnitude threshold.",
+        "rationale": "core 写 COT 净持仓“持续改善”，未定义连续期数或量级；-96.9k 至-71.2k 的+25.7k是 AUD 单次示例，不是 EUR 触发阈值。",
         "source_thresholds_modified": false,
-        "status": "candidate_for_source_signoff",
+        "status": "hold_continuity_and_magnitude_undefined",
         "target_contract_code": "099741",
         "target_symbol": "EURUSD",
         "target_symbol_matches_native_index": true
@@ -1829,23 +1905,34 @@
       }
     }
   ],
-  "parent_manifest_sha256": "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
+  "parent_manifest_sha256": "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918",
+  "previous_manifest_sha256": "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
   "schema": "fx-cot-broad-eurusd-source-matrix-v1",
   "scope": "Second-wave candidate matrix. COT-only runtime/source QA; no authorization until source review is signed.",
-  "source_bound_qa_artifact_sha256": "5e32d2607c493becc180e0dc6bd239fafdb72a9a1aa2cae87182c848c6a1d247",
+  "source_bound_qa_artifact_sha256": "1095dca9b87b88e6776c98fa83381ccc51cb38532dfb3a02debc95c444e9ca46",
   "source_mapping_report_sha256": "c10fcd2e016ec5e81c95995eb7217d9092f7ca1580f7caaa1999dc9ffd742dd6",
-  "source_mapping_signoff_sha256": "43f8a3ee105a470b1fdf72658c42ab70cc914e3239107694499032accd99210e",
+  "source_mapping_signoff_sha256": "9927a540fe3426a35423a074dbef68c914c11e24a91c4b7d792d5c7a9b113bd4",
   "summary": {
+    "all_12_finalized": true,
     "already_in_parent_first_wave": [
       "3Wh63ytxRYI:I02"
     ],
+    "broad_source_data_worker_qa_passed": 21,
     "candidate_keys": 6,
     "candidate_manifest_new_entries": 0,
+    "candidate_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
     "candidate_manifest_upgraded_preexisting_blocked_entries": 6,
-    "eligibility_authorized": 0,
+    "combined_manifest_candidate_keys": 17,
+    "combined_worker_source_bound_qa_passed": 17,
+    "eligibility_authorized": 9,
     "excluded_native_symbol_mismatch": [
       "3Wh63ytxRYI:I01"
     ],
+    "final_pending_12_dispositions": {
+      "approved_main_candidates": 8,
+      "held_for_source_semantics": 3,
+      "variant_inherited_only": 1
+    },
     "hold_keys": [
       "VjG0bAmxc-4:I01",
       "vUKximNKyO8:I01"
