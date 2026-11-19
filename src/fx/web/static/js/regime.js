@@ -71,7 +71,7 @@
           fmt: (v) => v == null ? "—" : FX.num(v * 100, 1) + "%",
         })),
         { key: "gates", label: "品質門檻", sortable: false },
-      ], qualityRows) : FX.empty("品質數據尚未就緒", "逐品種完成有效的價格品質報告後會顯示摘要。")) : null;
+      ], qualityRows, { tableClass: "regime-quality-table" }) : FX.empty("品質數據尚未就緒", "逐品種完成有效的價格品質報告後會顯示摘要。")) : null;
 
     const rows = [];
     for (const [symbol, periods] of Object.entries(data.symbols || {})) {
@@ -122,11 +122,12 @@
         { key: "win_rate", label: "勝率", num: true, sortable: false, fmt: (v, r) => !r.sufficient_sample ? "樣本不足" : v == null ? "—" : FX.num(v * 100, 1) + "%" },
         { key: "expectancy", label: "期望值", num: true, fmt: (v) => v == null ? "—" : FX.num(v, 2) + " 點" },
         { key: "max_drawdown", label: "最大回撤", num: true, fmt: (v) => v == null ? "—" : FX.num(v, 2) + " 點" },
-      ], shown, { sortKey: "strategy", asc: true, rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
+      ], shown, { sortKey: "strategy", asc: true, tableClass: "regime-groups-table",
+        rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
     }
     reportTable.append(controls, grid);
     drawGroups();
-    FX.clear(main).append(info, qualityTable, labelTable, reportTable);
+    FX.fill(main, info, qualityTable, labelTable, reportTable);
   }
 
   function loadVersion(main, version) {

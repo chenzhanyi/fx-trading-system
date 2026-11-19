@@ -146,6 +146,42 @@ def test_london_and_new_york_dst_switches_are_independent():
     assert session_category("2015-03-08T12:00:00Z") == "europe_united_states_overlap"
 
 
+@pytest.mark.parametrize("timestamp,expected", [
+    ("2015-03-27T07:30:00Z", "asia_only"),
+    ("2015-03-30T07:30:00Z", "asia_europe_overlap"),
+    ("2015-10-26T07:30:00Z", "asia_only"),
+    ("2015-10-30T12:30:00Z", "europe_united_states_overlap"),
+    ("2015-11-02T12:30:00Z", "europe_only"),
+    # Europe 08:00/17:00 local are half-open; London is on GMT on these dates.
+    ("2015-01-05T07:59:00Z", "asia_only"),
+    ("2015-01-05T08:00:00Z", "asia_europe_overlap"),
+    ("2015-01-05T16:59:00Z", "europe_united_states_overlap"),
+    ("2015-01-05T17:00:00Z", "united_states_only"),
+    # New York 08:00/17:00 local are half-open on a winter date.
+    ("2015-01-05T12:59:00Z", "europe_only"),
+    ("2015-01-05T13:00:00Z", "europe_united_states_overlap"),
+    ("2015-01-05T21:59:00Z", "united_states_only"),
+    ("2015-01-05T22:00:00Z", "off_session"),
+])
+def test_dst_independent_weeks_and_local_half_open_boundaries(timestamp, expected):
+    assert session_category(timestamp) == expected
+
+
+def test_build_labels_vectorized_sessions_match_local_wall_time_boundaries(cfg):
+    c = tiny_cfg(cfg)
+    # M1 opens one minute before the target close instants under test.
+    closes = pd.to_datetime(["2015-03-27T07:30:00Z", "2015-03-30T07:30:00Z",
+                             "2015-10-30T12:30:00Z", "2015-11-02T12:30:00Z"], utc=True)
+    opens = closes - pd.Timedelta(minutes=1)
+    prices = np.array([1.1, 1.2, 1.3, 1.4])
+    data = pd.DataFrame({"time": opens, "bid_close": prices - 0.0001, "ask_close": prices + 0.0001,
+                         "source": "fixture"})
+    labels = build_labels(data, "M1", c, context=pd.DataFrame(columns=["close_time"]))
+    assert labels.session.tolist() == ["asia_only", "asia_europe_overlap",
+                                       "europe_united_states_overlap", "europe_only"]
+    assert labels.session.tolist() == [session_category(t) for t in closes]
+
+
 def test_projection_session_uses_target_close_not_context_close(cfg):
     c = tiny_cfg(cfg)
     data = make_m1(start="2015-03-15T11:59:00Z", count=2)
