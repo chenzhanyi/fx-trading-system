@@ -1,0 +1,528 @@
+{
+  "artifact_sha256": "be6aea3390b72401a81de4644d20dc0d1668315638586b51728b9c9ba3876b9b",
+  "current_second_wave_manifest_sha256": "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918",
+  "first_wave_manifest_sha256": "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
+  "items": [
+    {
+      "author_publication_date": "2021-10-03",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "BV6NgbicamE:I01",
+      "mapping_rationale": "COT 的 GBP 是 GBP/USD base；作者明确包含有 CFTC 数据的主要货币对。保留连续三期加多、最新同周亦加空的方向/序列条件，及所有价格结构条件。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve three consecutive long-add reports and latest simultaneous short add; do not infer a numeric size threshold from the example 6k.",
+      "probe_minimum_history_reports": 4,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 GBP/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线收盘价余量、周线收盘破位转阻力与COT双边加仓扫损逻辑：（1）月线（1M）虽触及三触点支阻带边缘，但前期月K线实体收盘价（previous monthly close）位于更低一点的位置，留出了短线继续下探测试真正月线收盘价支撑的空间（E001）；（2）周线（1W）刚刚以周K线实体收盘向下跌破前期三触点强支撑带（weekly close below this support），将其正式转化为周线阻力（E002）；（3）CFTC COT机构扫损吸筹逻辑：虽然对冲基金连续3期加多（最新加多 6k 使净持仓从 -24k 翻正为 +1.9k），但最新报告仍同时新增了空单（some shorts added as well）——表明机构将推动价格再往下砸出一个更低低点（lower low），既猎杀早期多头止损、又诱导突破散户追空，以便在月线收盘价支撑处利用这双重卖盘流动性继续大举吸筹多单（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 4,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "c35fd03be9f68e46a4560ee560cb9aef0257f2ba04be64f369742d2c570c6a51",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/BV6NgbicamE_v2.8.md.docx",
+      "source_requirement_sha256": "a481728612ef54f8fd32db0cda184c50db9471a3bd4f796ec6fc887427beb862",
+      "source_text_sha256": "5e6c9afed93e484ddc5b7f9ae8c302e0d23611a7d567dfcc7b48022032188663",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2023-04-21",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "Gl1g1iYlVKQ:I01",
+      "mapping_rationale": "GBP/USD 示例及主要直盘范围明确；core 明定加多至少 5,000 手并平空。将 GBP base 角色映射为 EURUSD 的 EUR，不搬 GBP 示例持仓值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve the explicit single-week long increase >= 5,000 and close-shorts conditions exactly.",
+      "probe_minimum_history_reports": 2,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在GBP/USD及主要直盘货币对上，当月线从强需求区弹起、周线通过折线图收盘价极值轴确认突破回踩有效，且COT满足单周加多 >= +5,000 手且平空（总多单近翻倍、净空收窄超80%），而日线处于横盘箱体时，等待\"向上突破日线箱体上沿并在回踩时通过4H转多入场做多\"的胜率与风险回报比表现如何。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 GBP/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线三触点需求区、周线折线图核心轴突破回踩与COT单周加多8.5k/平空3.9k过滤：（1）月线（1M）第四次测试历史强需求支撑区并开始向上拒绝（E001）；（2）周线（1W）折线图提纯技巧：针对较宽的周线阻力区域，切换到折线图（line chart）根据价格实际停顿的收盘价拐点精准锁定最强水平位，切回K线图可见周线已完美向上突破该水平位并完成回踩向上拒绝（E002）；（3）CFTC COT英镑持仓：GBP（即 GBP/USD）非商业净持仓从 -24k 飙升至 -2.3k（逼近翻正），最新单周新增 8,513 手多单并平掉 3,882 手空单（总多单从 28k 近翻倍至 54k，总空单从 61k 降至 57k）（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 2,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "21e72fb7637a8f32bae04a86b6d48fd651d3bd2e06b8fded253f6d07a21c77a0",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/Gl1g1iYlVKQ_v2.8.md.docx",
+      "source_requirement_sha256": "1e98d0f90ade1055e0445815e5e287042e3cfac7dbaa1bde40a83d7cc9957f23",
+      "source_text_sha256": "07c9d71c64ef5ded2d6864d38e48b9bbbd5b8c3326e07e650ceeb2d0d42b0540",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2021-02-10",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "KXfnN0LHx1I:I01",
+      "mapping_rationale": "来源 core 可检验问题明确要求 COT 连续 2 周增持空单；规则展示 +7k、+4.6k GBP 数据。对 EUR base 检查两次 change_short>0，取 3 个报告行，绝不迁移 GBP 合约值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve two consecutive positive weekly short-position changes; no qualitative “large” threshold is needed because core question specifies two positive weeks.",
+      "probe_minimum_history_reports": 3,
+      "quoted_source_fields": [
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "突破后回撤需求与COT连续两周加空过滤：（1）月线（1M）与日线（1D）均刚走出一波强劲的向上突破脉冲，突破了前期多次受阻的强阻力区；测量该突破脉冲波段的斐波那契回撤，发现 0.382 回撤位与刚刚被向上突破的前期强阻力转支撑位（previous resistance turned support）完美对齐，产生强烈的向下回踩测试引力（E001、E003）；（2）日线图（1D）该波突破形成了过度延伸W形态（overextended W formation），按规则需向下回撤至少至日线脉冲的 0.382 位（E003）；（3）CFTC COT过滤：GBP非商业净多头从 +13.7k 降至 +9.6k，对冲基金已连续两期报告大幅加空（前一期新增 7k 空单，最新一期再新增 4.6k 空单），支持短期向下回调（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 3,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "0238530c786cd271f9a65df4bf5612c5b766adfe889f730d096a3aba837eba9c",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/KXfnN0LHx1I_v2.8.md.docx",
+      "source_requirement_sha256": "f97373a843f84a10bbd66b76705b1c1f4fe68a2f6f0f293a9d309b802109a02a",
+      "source_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2022-12-05",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "KuipkIf-8DM:I01",
+      "mapping_rationale": "NZD/USD 与主要货币对范围明确；来源写明单周新增 4,000 手空单。将 NZD base 角色映射为 EUR base，保留 4,000 原值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve the stated 4,000-contract weekly short-add trigger exactly.",
+      "probe_minimum_history_reports": 2,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 NZD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月/周强阻力、周线W形态回撤0.382需求与COT逆势加空4k手过滤：（1）月线（1M）测试前期强支撑跌破转阻力区（此前已测试并向下拒绝过一次）（E001）；（2）周线（1W）测试前期发起大跌的周线供给阻力区，且打印出了周线W形态（预期将向下拒绝，至少回撤至周线上涨脉冲腿的 0.382 斐波那契回撤位）（E002）；（3）CFTC COT顶背离过滤：尽管价格仍在上涨，但机构在NZD（即 NZD/USD）上已开始单周新增 4,000 手空单，使净持仓从 -4k 降至 -5k（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 2,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "NZD",
+      "source_fingerprint": "0a9365962deaf923a0f96fe73af3f618cd401a63b5bd0bcac1cfd97efc7572cb",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/KuipkIf-8DM_v2.8.md.docx",
+      "source_requirement_sha256": "dfdcefb2f3fc736204bb6b3a4ed6f0a90e9ad86792e67f68b65dea15a2052afe",
+      "source_text_sha256": "6dfc6a340e4af1db50bb8e64cf74f9e3360e5361330c16e53ab5ff65343aab9e",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2024-04-22",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "TNaYVvI3zJo:I01",
+      "mapping_rationale": "AUD/USD 与主要直盘范围明确；core 明定 52 周极端净空回升及 Delta_Long>=+10,000。保留 10,000 与 52 周范围，QA 取 53 个报告行，不搬 AUD 例值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve weekly new longs >= 10,000 and the 52-week extreme-net-short condition; require the explicit 53-report lookback.",
+      "probe_minimum_history_reports": 53,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在AUD/USD及主要直盘货币对上，当价格在月/周线多触点强支撑区同时形成月线M形态、周线过度延伸M形态与日线双底，且COT从52周极端净空低点回升并单周新增超1万手多单（Delta_Long >= +10,000）时，等待4小时图由空转多入场做多并以最近一道多触点日线前支撑转阻力位作为止盈目标的胜率与风险回报比表现如何。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 AUD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线M形态、周线过度延伸M形态与COT极值单周加多1.18万手过滤：（1）月线（1M）测试历史多次拒绝价格的月线强需求支撑区，并打印出月线M形态（E001）；（2）周线（1W）测试历史多次验证的周线强支撑带，并打印出周线过度延伸M形态（overextended M pattern，预期将向上反弹完成形态修正）（E002）；（3）CFTC COT极值反转信号：AUD（即 AUD/USD）净持仓在触及 -107.5k 极低点后开始回升至 -101k，最新报告单周新增 11,800 手多单，表明机构在月/周强支撑区开始重新建仓做多（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 53,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "AUD",
+      "source_fingerprint": "067225955d48808befd362d481f021c7590289c32a398b17648b1e7fa2a78008",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/TNaYVvI3zJo_v2.8.md.docx",
+      "source_requirement_sha256": "27db12d08c54126508b4da8fd042e9a41c1544981e693203ef42539680fcdb92",
+      "source_text_sha256": "ce00440d298a549b85867bfc79131dde6c9198f15fbe40f68f817700eebf6868",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2026-01-01",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "VMEyKWv8BDo:I01",
+      "mapping_rationale": "AUD/USD and major direct FX scope is explicit. The core test question sets a two-week cumulative net-long increase >= 40,000; the 63,100 example satisfies that gate. Keep >=40,000 as written; do not replace it with a higher gate.",
+      "preservation_rule": "broad_major_fx_base_leg; preserve the core question threshold of >= 40,000 cumulative net increase over two weeks; the 63,100 observed example satisfies it.",
+      "probe_minimum_history_reports": 2,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在AUD/USD及主要直盘货币对上，当价格从月线需求区反弹、周线完成 LL/LH -> HH/HL 结构翻转并首次回踩周/日线突破转支撑与日线 0.382—0.618 斐波那契重合带，且COT满足连续两周加多平空（两周累计净多增幅 >= +40k 手）时，等待4小时图由空转多入场做多的胜率与风险回报比表现如何。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 AUD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线需求区起涨、周线结构翻转与COT连续两周爆买逾6万手过滤：（1）月线（1M）测试并向上拒绝历史多次验证的月线强需求支撑区（E001）；（2）周线（1W）完成完美的结构由空转多翻转（perfect inversion of structure from weekly LL/LH to weekly HH/HL），并向上突破前期两次受阻的周线阻力位将其转化为周线支撑（E002）；（3）CFTC COT机构建仓狂潮：AUD（即 AUD/USD）净持仓从 -84.1k 飙升至 -21k——前一期平掉 8,700 空单、新开 11,700 多单，最新一期再平掉 30,000 空单、新开 10,000 多单（总多单从 43k 增至 67k，总空单从 129k 降至 89k）（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 3,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "AUD",
+      "source_fingerprint": "9ff85c61f8cc2221ea7996e8409bbfe14337b848f1169e7d50b71bc43314cd95",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/VMEyKWv8BDo_v2.8.md.docx",
+      "source_requirement_sha256": "e2f93888980275e940a0fd1fc0f5dd1405195d33ce041e1f68e2404a01be09d2",
+      "source_text_sha256": "1398fa3a3ecaf4031d3df01c9d55c78f03399ac374eb97120377aa9d393d23c0",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2020-02-06",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "tJt_Lb-N-sA:I02",
+      "mapping_rationale": "来源说明主要外汇品种，GBP/USD 是 COT base 示例；可检验问题给出净持仓增幅 >=+50,000。对 EUR base 保留原门槛/方向和价格收复确认，不移植 GBP 数值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve the explicit net-position reversal/increase >= 50,000 from source and all anti-chase/price-reclaim rules.",
+      "probe_minimum_history_reports": 2,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在GBP/USD及主要直盘货币对上，当COT出现净持仓从深幅净空翻正为净多（如多单翻倍、空单砍半，净持仓增加 >= +50k 手）、但价格向下跌破前期支撑或趋势线时，验证：（1）禁止顺破位做空能规避多少诱空反转亏损；（2）等待价格重新向上收盘站回被跌破的水平结构位上方并在首次回踩时通过4H转多做多的胜率与风险回报比表现如何。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇品种（本片演示 GBP/USD，见 E003—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "COT史诗级翻多禁空令与银行诱空操纵识别：（1）CFTC COT巨额翻多：对冲基金在GBP（即 GBP/USD）上将多单翻倍、将空单从 88k 砍半至 44k，使净持仓从 -52k 飙升6.9万手至 +17k 净多头；（2）银行操纵诱空机制（Bank Manipulation for Liquidity）：尽管价格跌破了前期水平支撑与趋势线且短期看似看空，但绝不逆着如此巨大的COT翻多去做空；因为银行资金量庞大，必须先打穿支撑诱使散户做空（bring traders to the wrong side），才能利用散户卖单完成银行多头建仓（E004）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 2,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "c4d13049b373d9186fd51a7c3d8bff81cdf3f713f0db00f72fd78a3a8c7eac3a",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/tJt_Lb-N-sA_v2.8.md.docx",
+      "source_requirement_sha256": "da458ab655d2949944b7cd66db7e9fb4835f74e88b5c26788a4d59da9eb99744",
+      "source_text_sha256": "4ce2c389ff9f84d7ff9f6b932cb18248ddcf7c010527ae9d3c34633f6a162aba",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2020-02-01",
+      "category": "noncommercial",
+      "decision": "source_mapping_approved_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "z6JhopCTST4:I04",
+      "mapping_rationale": "来源说明主要外汇品种，GBP/USD 为示例；core 可检验问题明确多单增长 >=50%、空单减少 >=30%。映射至 EUR base 并原样保留两个相对阈值。",
+      "preservation_rule": "broad_major_fx_base_leg; preserve the core-question conditions: base-currency longs increase >=50% and shorts decrease >=30%.",
+      "probe_minimum_history_reports": 2,
+      "quoted_source_fields": [
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇品种（本片演示 GBP/USD，见 E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "趋势线假跌破诱空收复与COT多单近翻倍+空单砍半过滤：（1）CFTC COT机构持仓：对冲基金在GBP（即 GBP/USD）上的多单从 35k 激增至 61k，同时将空单砍掉一半（closed their shorts in half），极度看涨（E005）；（2）斜向趋势线假跌破（Fake Breakout of Trendline）：价格先向下跌破斜向支撑趋势线（引诱散户追空，供银行吃进多单），随后重新收盘站回该趋势线上方并强力拉升（E005）"
+        }
+      ],
+      "report_type": "legacy",
+      "runtime_requirements": {
+        "category": "noncommercial",
+        "contract_code": "099741",
+        "fields": [
+          "long",
+          "short",
+          "net",
+          "change_long",
+          "change_short",
+          "change_net"
+        ],
+        "id": "eur_legacy_futures_only_noncommercial",
+        "minimum_history_reports": 2,
+        "report_type": "legacy",
+        "series": "futures_only"
+      },
+      "series": "futures_only",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "36c158a4d5f4e1c634fb013ef8fedb8909d90ea5418be42326519c118caf1020",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/z6JhopCTST4_v2.8.md.docx",
+      "source_requirement_sha256": "78f8cb078d43fcbc73880a142ba4842749f04c23a2d4d56d7aec99c2476d4ffa",
+      "source_text_sha256": "abc67c99527f31adbf1e1c3cccfcf63263f07a5f950c930ec331d60c9e1d7532",
+      "target_contract_code": "099741",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2026-06-03",
+      "decision": "hold_unavailable_target_history_reference",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "JHYuuePxZ0c:I01",
+      "quoted_source_fields": [
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 AUD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线供给区、周线多头延续失败与COT未拥挤加空过滤：（1）月线（1M）第3次测试前期发起大级别下跌的月线强供给阻力区并开始向下拒绝（E001）；（2）周线（1W）在经历上涨脉冲并回踩前高（前阻力转支撑位）向上反弹后，更高价格立即遭遇强抛压打压回落（immediately met with selling pressure）（E002）；（3）COT平多加空与未拥挤空间验证：最新报告显示机构单周平掉 22,000 手多单并新开 3,000 手空单（净持仓从 +85k 骤降至 +60k）；同时检查机构空头百分比（percentage short）仅为 22.8%，远低于历史最高值 40%，证明空头尚未拥挤（not overcrowded to the short side），机构仍有巨大加空空间（E004）"
+        }
+      ],
+      "reason": "Core asks short exposure below 70% of the historical peak. E004’s 40% is an AUD example, not an EUR constant; the EUR historical peak, start window, and as-of baseline are not verified, so do not transfer AUD 40% or infer a target threshold.",
+      "source_cot_leg": "AUD",
+      "source_fingerprint": "1b2c6d49351763a8de97912dd70c53f40102bab53460ef11f19f0a9ae25fdf4e",
+      "source_path": "收件/視頻md/待上传/JHYuuePxZ0c_v2.8.md.docx",
+      "source_requirement_sha256": "d02fc75e65fc06580bc0777af2f5a03dff54ae91cd9c40f9b1872aaf19c76b37",
+      "source_text_sha256": "54c076e69f9333a43f4c3f5f09f2971084babcb6f5cf91eebbcb79ec6cfafc25",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2026-09-03",
+      "decision": "hold_unquantified_large_short_cut",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "ndcFi9OLcbU:I01",
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在NZD/USD及主要货币对上，这套\"月线历史强需求区 + 周/日线一举跌破左侧连续2个分型低点完成双前低止损清扫 + COT非商业空单大幅削减且多单增加 + 4H结构由空转多入场 + 下跌脉冲0.382回撤位止盈\"规则的胜率与风险回报比表现如何。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 NZD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线历史需求区与COT激进平空加多过滤：（1）月线（1M）回踩历史上多次发起大级别上涨的月线需求与支撑区，且月线已开始出现向上拒绝（E001）；（2）CFTC COT机构持仓巨变：NZD非商业净持仓从 -65.1k 大幅跃升至 -14.2k（空单从 76k 大砍至 23k，多单从 4.9k 翻倍至 9.5k；最新单周新增 3,200 手多单、平掉 15,100 手空单），确认机构正在底部大举吸筹转多（E004）"
+        }
+      ],
+      "reason": "core 只要求非商业空单“大幅削减”并增加多单；15,100 与3,200是 NZD 展示结果，不是明示跨品种阈值。不可据此校准 EUR 门槛。",
+      "source_cot_leg": "NZD",
+      "source_fingerprint": "3ae79959dec86018f72bcbce2b3baf021ebdb930b5a28dbac104c61edea5232b",
+      "source_path": "收件/視頻md/待上传/ndcFi9OLcbU_v2.8.md.docx",
+      "source_requirement_sha256": "f2fbcb82d2fb2a7fe58f8ba68afe250f91e7e71184e06a3e7e838b19cdb915a2",
+      "source_text_sha256": "cbd9f880aab49fc2b1949d042a7000c624be8c37d2131cbd030f2e9e94de4b5d",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2023-12-08",
+      "decision": "hold_unspecified_continuity_and_magnitude",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "zUZlXIw4KiQ:I01",
+      "quoted_source_fields": [
+        {
+          "field_path": "core/可检验问题",
+          "provenance": "idea",
+          "text": "在AUD/USD及主要货币对上，当价格在周线 0.382—0.50 支阻共振区完成日线M形态向日线颈线的回抽、且COT净持仓持续改善时，\"等待日线向上突破该M形态颈线阻力并在回踩时通过4H转多二次做多\"相比\"在日线M颈线阻力下方直接追多\"，能过滤多少在M颈线处受阻二次下探的亏损单并提升多少胜率。"
+        },
+        {
+          "field_path": "core/方法适用品种",
+          "provenance": "idea",
+          "text": "拥有CFTC COT数据的主要外汇货币对（本片演示 AUD/USD，见 E001—E005）"
+        },
+        {
+          "field_path": "rules[0]/content",
+          "provenance": "idea",
+          "text": "月线需求、周线0.382—0.50支阻共振与COT净空大减过滤：（1）月线（1M）测试多次验证的历史强需求支撑区并开始向上拒绝（E001）；（2）周线（1W）上涨脉冲后回撤至 0.382 与 50% 斐波那契回撤位，与前期周线阻力突破转支撑位形成共振支撑区（Confluence of Support Zone）（E002）；（3）CFTC COT机构持仓过滤：AUD（即 AUD/USD）非商业净持仓从 -96.9k 大幅回升至 -71.2k（净空头减少 25.7k 手），确认机构正重新转向看涨 AUD/USD（E004）"
+        }
+      ],
+      "reason": "core 写 COT 净持仓“持续改善”，未定义连续期数或量级；-96.9k 至-71.2k 的+25.7k是 AUD 单次示例，不是 EUR 触发阈值。",
+      "source_cot_leg": "AUD",
+      "source_fingerprint": "15c6e893497eff59beee451c35cbe7e7d07ba0299597fdb840bcfa41b5844977",
+      "source_path": "收件/視頻md/待上传/zUZlXIw4KiQ_v2.8.md.docx",
+      "source_requirement_sha256": "2d5ff3fd0f5531b491a42f7802b63e277951ecdc00cec84cdf421ca8f213cd0c",
+      "source_text_sha256": "75c91ae2727bc98888a1c5312a2970c777fd67990173f57638b9714eadd460b9",
+      "target_symbol": "EURUSD"
+    },
+    {
+      "author_publication_date": "2021-02-10",
+      "decision": "variant_inherits_parent_mapping_not_main_candidate",
+      "eligibility_authorized": false,
+      "formal_symbol": "EURUSD",
+      "key": "KXfnN0LHx1I:I02",
+      "parent_key": "KXfnN0LHx1I:I01",
+      "reason": "Native index and author source mark this as an I01 variant. Parent core explicitly requires two consecutive weeks adding shorts; preserve it as variant with a three-report window. Same EUR base-role mapping is inherited, but it is excluded from the main candidate and delegated to the variants supplement.",
+      "source_cot_leg": "GBP",
+      "source_fingerprint": "bb7104b9d07e2215563847f86adce7569d77df76175c0f6ca06b52596b707306",
+      "source_pair_role": "base_currency",
+      "source_path": "收件/視頻md/待上传/KXfnN0LHx1I_v2.8.md.docx",
+      "source_requirement_sha256": "a4ac0fd7cb7693bea3e728f73144541809935143ba9d9a14611bf5974d2a15ba",
+      "source_text_sha256": "cd69000208b52562f4bae8680912cd45a34aae4274a7af4b4ff0cf87df64f22d",
+      "target_symbol": "EURUSD"
+    }
+  ],
+  "schema": "fx-cot-broad-eurusd-final-source-dispositions-v1",
+  "scope": "Final semantic disposition of the 12 pending broad-scope EURUSD rows. Source-data QA is separate from source authorization; no market price/trade/screen results were read or run. Candidate rows preserve the author’s conditions and values without calibration.",
+  "source_mapping_report_sha256": "c10fcd2e016ec5e81c95995eb7217d9092f7ca1580f7caaa1999dc9ffd742dd6",
+  "summary": {
+    "eligibility_authorized": false,
+    "held_for_source_semantics": 3,
+    "reviewed_rows": 12,
+    "source_mapping_approved_candidate": 8,
+    "variant_inherited_not_main_candidate": 1
+  }
+}
