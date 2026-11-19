@@ -1036,5 +1036,45 @@
       "used_source_hashes": 65,
       "receipt_bytes": 89650
     }
+  },
+  "historical_warmup_2013": {
+    "snapshot_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+    "row_audit_sha256": "07ab0726fbf8f237cc274ec2ca8b5336d50575338cfb22fabeb1449d4287b20a",
+    "independent_rebuild_same_manifest_and_row_audit": true,
+    "release_bound_report_dates": [
+      "2013-12-17",
+      "2013-12-24",
+      "2013-12-31"
+    ],
+    "cftc_weekly_pages": 24,
+    "cftc_annual_archives": 6,
+    "raw_and_pre": {
+      "archive_rows": 1664,
+      "pre_matched": 1664,
+      "pre_value_mismatch": 0,
+      "release_verified": 96,
+      "release_precision_counts": {
+        "official_footer_date": 96
+      }
+    },
+    "mac": {
+      "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "extension": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+      "rows": 1664,
+      "verified": 77,
+      "sources": 74,
+      "added": 77,
+      "reused": 0,
+      "base_pointer_unchanged": true
+    },
+    "home": {
+      "snapshot": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+      "verified": 77,
+      "existing": 6,
+      "added": 71,
+      "zip_sha256": "b6fcda50267348ce083883bafda5b0f02a5977fc7cd79f01d6bf7ff3151ea1c1",
+      "market_bytes_uploaded": 0
+    },
+    "home_direct_cftc_archive_bytes": 6313137
   }
 }
