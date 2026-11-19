@@ -6,11 +6,85 @@
  "auto_freeze": true,
  "source_file": "yt_drflawhhy1s_beeb_i01.md",
  "created": "2026-11-19T17:43:25+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：R03 必須使用價位成交量分布及同方向情緒；提供的引擎契約未提供相關資料或 LuxAlgo 算法。成交量控制價替代仍需成交量，且不能覆蓋方向情緒，沒有可核實且保留原意的替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T17:43:25+00:00",
+   "finished": "2026-11-19T17:53:01+00:00",
+   "seconds": 576.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：R03 必須使用價位成交量分布及同方向情緒；提供的引擎契約未提供相關資料或 LuxAlgo 算法。成交量控制價替代仍需成交量，且不能覆蓋方向情緒，沒有可核實且保留原意的替代。",
+   "log": "01-sheet-20261119-174325",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "e6c0661c206b3ed0e6551ffc3db3d97a4cf103f2a1d38185edefccb229a6759e",
+     "archive_sha256": "58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 413042,
+      "cached_input_tokens": 375168,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 24044,
+      "reasoning_output_tokens": 14011
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 576.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 413042,
+    "cached_input_tokens": 375168,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 24044,
+    "reasoning_output_tokens": 14011
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 576.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "95585c195041f9b78458fd68784dad5b293edc313291ffacc321dac1d490ac31",
+    "code_sha256": null,
+    "params_sha256": "e2d4f147dc166fabf72883966d501de143de60978e3797011a824864f6f68a3b",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 4,
+  "warnings": [
+   "規則單第 40 行（E3）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 40 行（E3）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 53 行（F3）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 53 行（F3）：正文直接寫了數字「57」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -62,5 +136,12 @@
   "prepared_sha256": "e6c0661c206b3ed0e6551ffc3db3d97a4cf103f2a1d38185edefccb229a6759e",
   "prepared_size_bytes": 7486
  },
- "updated": "2026-11-19T17:43:25+00:00"
+ "updated": "2026-11-19T17:53:01+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "R03 必須使用價位成交量分布及同方向情緒；提供的引擎契約未提供相關資料或 LuxAlgo 算法。成交量控制價替代仍需成交量，且不能覆蓋方向情緒，沒有可核實且保留原意的替代。"
+ ]
 }
