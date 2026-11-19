@@ -1,0 +1,32 @@
+{
+ "code": "yt_ggd9kjghvii_cb1b_i01",
+ "title": "RSI极端背离与趋势线破位回踩策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ggd9kjghvii_cb1b_i01.md",
+ "created": "2026-11-19T11:05:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "GGD9kjgHViI:I01",
+  "path": "收件/視頻md/GGD9kjgHViI_v2.7.md.docx",
+  "fingerprint": "88c16e3dc0695dfd730fa6923898b52adec9e7cb66184a16419a8d655e305c6c",
+  "title": "RSI极端背离与趋势线破位回踩策略",
+  "research_group": "均線趨勢",
+  "registration_commit": "007b67a"
+ },
+ "updated": "2026-11-19T11:05:48+00:00"
+}
