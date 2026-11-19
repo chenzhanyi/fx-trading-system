@@ -1,0 +1,66 @@
+{
+ "code": "yt_e9lxz6h_m54_e8e3_i01",
+ "title": "流动性清扫与CHoCH+FVG反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_e9lxz6h_m54_e8e3_i01.md",
+ "created": "2026-11-19T20:36:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "E9lxz6H-m54:I01",
+  "path": "收件/視頻md/E9lxz6H-m54_v2.7.md.docx",
+  "fingerprint": "e2b668e18df75d1d23412a224866b8035c29f0e6c038308940c1f985ee7bee9d",
+  "plan": "p20261119-174325-307073",
+  "title": "流动性清扫与CHoCH+FVG反转策略",
+  "family_id": "main_e9lxz6h-m54_i01_9cab5accb614",
+  "source_archive": {
+   "sha256": "54764beb942068c89fb329dae2ac884fbf880c2598ee1225c43514a6e2160afb",
+   "size_bytes": 655625,
+   "archive_ref": "54/54764beb942068c89fb329dae2ac884fbf880c2598ee1225c43514a6e2160afb.docx",
+   "filename": "E9lxz6H-m54_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "E9lxz6H-m54:I01",
+  "fingerprint": "e2b668e18df75d1d23412a224866b8035c29f0e6c038308940c1f985ee7bee9d",
+  "normalized_sha256": "f0112687f819d2337f608a5f07af5ff028ea35cb2a0e94421f864c95a4f4fbfc",
+  "version": "2.7",
+  "raw_sha256": "54764beb942068c89fb329dae2ac884fbf880c2598ee1225c43514a6e2160afb",
+  "archive": {
+   "sha256": "54764beb942068c89fb329dae2ac884fbf880c2598ee1225c43514a6e2160afb",
+   "size_bytes": 655625,
+   "archive_ref": "54/54764beb942068c89fb329dae2ac884fbf880c2598ee1225c43514a6e2160afb.docx",
+   "filename": "E9lxz6H-m54_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "ddc60c912a82977ac6392c05cddcade62293291895a4b0a9a9052cd6c199782d",
+  "prepared_size_bytes": 5771
+ },
+ "updated": "2026-11-19T20:36:01+00:00"
+}
