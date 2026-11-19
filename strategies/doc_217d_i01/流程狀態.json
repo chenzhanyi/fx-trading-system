@@ -6,11 +6,89 @@
  "auto_freeze": false,
  "source_file": "doc_217d_i01.md",
  "created": "2026-11-19T10:12:20+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T10:12:21+00:00",
+   "finished": "2026-11-19T10:17:24+00:00",
+   "seconds": 303.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261119-101221",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 188297,
+      "cached_input_tokens": 160000,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13492,
+      "reasoning_output_tokens": 7432
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 303.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 188297,
+    "cached_input_tokens": 160000,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13492,
+    "reasoning_output_tokens": 7432
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 303.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "34c00e547c2bfaa10c8dacdf20e2127dcd159b81092fd215e9e6eec4633c0157",
+    "code_sha256": null,
+    "params_sha256": "cb0d981ffa247cba7d6e0e4cfc01d86bcb9e8f20c8712ef42b0a4256e641dabc",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 71 行（atr_mult）：atr_mult 的預設值是整數，允許範圍兩端也要寫整數"
+  ],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 31 行（D6）：正文直接寫了數字「220」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [
+   "Q1",
+   "Q2"
+  ],
+  "question_levels": {
+   "必答": [
+    "Q1"
+   ],
+   "可照現狀": [
+    "Q2"
+   ],
+   "引擎缺口": [
+    "Q1"
+   ]
+  },
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -29,5 +107,9 @@
   "registration_commit": "007b67a",
   "source_commit": "68268b1"
  },
- "updated": "2026-11-19T10:12:20+00:00"
+ "updated": "2026-11-19T10:17:24+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
