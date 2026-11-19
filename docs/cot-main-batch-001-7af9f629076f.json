@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "manifest_id": "cot-main-001-4b7c60516e76",
+  "coordinator_namespace": "cot-main-001-4b7c60516e76",
+  "created_at_utc": "2026-11-19T22:03:30+00:00",
+  "purpose": "additive COT-qualified main ideas; no COT key is selected until code-pinned eligibility is verified",
+  "source_bindings": {
+    "eligibility_manifest_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+    "semantic_review_sha256": "1c3606b6ca7291c913d9c3e78e0437a8e78fb08442ef9f87cf8b5c1eb9593847",
+    "source_index_sha256": "fcd1e953d51b0e452c4f40f2a4427e566fb9b49d632a3020816a0134b080e8a1",
+    "source_index_scanned_at": "2026-11-19T14:38:41+00:00",
+    "inbox_api_scanned_at": "2026-11-19T14:38:41+00:00",
+    "strategy_store_sha256": "cb3183fca05f3b597c2aaf7851732fe5ec4aed0752f208ea6c041b9f5747bb5d"
+  },
+  "sequence": 1,
+  "selection": {
+    "type": "main",
+    "requirement": "eligibility.status == verified and native Inbox sampling_eligible == true",
+    "exclude": [
+      "variant",
+      "already imported",
+      "previously registered COT key"
+    ],
+    "seed": "20261120-cot-main-v1",
+    "ordering": "SHA256(seed + NUL + key), ascending digest; key ascending tie-break",
+    "batch_size": 30,
+    "parallel": 1,
+    "keyset_sha256": "bf9076709a9c201d897700257aecf88fca9124c4495b6be9ad8e622b7c52f15a",
+    "total": 3,
+    "batch_count": 1,
+    "symbol_policy": "preserve trusted index symbol; do not rewrite original market conditions"
+  },
+  "plan_settings": {
+    "max_items": 30,
+    "parallel": 1,
+    "ruling_mode": "ai",
+    "auto_freeze": true,
+    "add_to_screen": true,
+    "auto_resume": true,
+    "auto_retry": true,
+    "resume_interval_min": 30,
+    "window_limit": null,
+    "window_hours": 5,
+    "hours": null,
+    "models": {}
+  },
+  "batches": [
+    {
+      "number": 1,
+      "keys": [
+        "cV7jNJ9pOAw:I01",
+        "1q2OhsZVCBU:I01",
+        "i0obul0-TtM:I01"
+      ],
+      "family_ids": {
+        "cV7jNJ9pOAw:I01": "main_cv7jnj9poaw_i01_5714c332538f",
+        "1q2OhsZVCBU:I01": "main_1q2ohszvcbu_i01_253ee0824482",
+        "i0obul0-TtM:I01": "main_i0obul0-ttm_i01_961b5216b8a2"
+      },
+      "idea_snapshots": {
+        "cV7jNJ9pOAw:I01": {
+          "fingerprint": "b9f211adc69571e0f8227524b3d7e33ccf99ecffb560b760e5a9c3e48941a6e0",
+          "index_symbol": "EURUSD",
+          "group": "cV7jNJ9pOAw",
+          "idea_id": "I01",
+          "family_id": "main_cv7jnj9poaw_i01_5714c332538f"
+        },
+        "1q2OhsZVCBU:I01": {
+          "fingerprint": "e8f0f6dd05435f16adbbede94975f965ab639b6833705378f5dfda13ca97a3cc",
+          "index_symbol": "XAUUSD",
+          "group": "1q2OhsZVCBU",
+          "idea_id": "I01",
+          "family_id": "main_1q2ohszvcbu_i01_253ee0824482"
+        },
+        "i0obul0-TtM:I01": {
+          "fingerprint": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+          "index_symbol": "XAUUSD",
+          "group": "i0obul0-TtM",
+          "idea_id": "I01",
+          "family_id": "main_i0obul0-ttm_i01_961b5216b8a2"
+        }
+      },
+      "sha256": "38feff4e6a261e0e0c47d6c3abb617d90e11fc48d3fee801f9ad3354730a61f3"
+    }
+  ],
+  "manifest_sha256": "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"
+}
