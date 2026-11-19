@@ -59,6 +59,64 @@ def test_cached_trade_outside_pre_2024_span_is_rejected_before_metrics():
         _check_trade_interval([future], start, end)
 
 
+def test_recorded_daily_zero_net_weekday_matches_offsetting_trades():
+    from fx.screen.chart_history import _metrics_match
+
+    trades = [
+        {"exit_time": "2015-10-29T10:00:00Z", "exit_reason": "take_profit", "pnl_usd": 0.01,
+         "pnl_pips": 1.0, "size_factor": 1.0, "n_partials": 0},
+        {"exit_time": "2015-10-29T11:00:00Z", "exit_reason": "stop_loss", "pnl_usd": -0.01,
+         "pnl_pips": -1.0, "size_factor": 1.0, "n_partials": 0},
+        {"exit_time": "2015-10-30T10:00:00Z", "exit_reason": "take_profit", "pnl_usd": -0.01,
+         "pnl_pips": -1.0, "size_factor": 1.0, "n_partials": 0},
+    ]
+    record = {"gates": {}, "round1": {}, "correlation_series": {"start": "2015-10-28T00:00:00Z",
+        "end_exclusive": "2015-11-02T00:00:00Z", "daily": {
+            "2015-10-28T00:00:00+00:00": 0.0,
+            "2015-10-29T00:00:00+00:00": 0.0,
+            "2015-10-30T00:00:00+00:00": -1.0,
+            "2015-11-02T00:00:00+00:00": 0.0,
+        }}}
+    assert _metrics_match(record, {"trades": trades}, {"pip_size": 0.01, "contract_size": 1}, 1.0)
+
+
+def test_daily_series_is_normalized_once_per_day_not_once_per_trade(monkeypatch):
+    import pandas as pd
+    import fx.screen.chart_history as chart_history
+
+    dates = pd.bdate_range("2015-01-01", periods=1200, tz="UTC")
+    daily = {day.isoformat(): 0.0 for day in dates}
+    daily[dates[10].isoformat()] = 5.0
+    trades = [{"exit_time": dates[10].isoformat(), "exit_reason": "take_profit", "pnl_usd": 0.05,
+               "pnl_pips": 5.0, "size_factor": 1.0, "n_partials": 0}]
+    record = {"gates": {}, "round1": {}, "correlation_series": {
+        "start": dates[0].isoformat(), "end_exclusive": (dates[-1] + pd.Timedelta(days=1)).isoformat(),
+        "daily": daily}}
+    count = 0
+    original = chart_history._utc
+    def counted(value):
+        nonlocal count
+        count += 1
+        return original(value)
+    monkeypatch.setattr(chart_history, "_utc", counted)
+    assert chart_history._metrics_match(record, {"trades": trades},
+                                        {"pip_size": 0.01, "contract_size": 1}, 1.0)
+    assert count < len(daily) + 20
+
+
+def test_cache_header_index_can_refresh_an_early_negative_hit(tmp_path):
+    import json
+    from fx.screen.chart_history import _cache_paths_by_code
+    root = tmp_path / "screen-cache"
+    root.mkdir()
+    assert _cache_paths_by_code(root, "fresh_code") == ()
+    candidate = root / "fresh.json"
+    candidate.write_text(json.dumps({"spec": {"code": "fresh_code", "code_dir": "fresh_code",
+        "start": "2023-01-01T00:00:00Z", "end": "2024-01-01T00:00:00Z", "warmup_days": 0}}))
+    assert _cache_paths_by_code(root, "fresh_code") == ()
+    assert _cache_paths_by_code(root, "fresh_code", force_refresh=True) == (candidate,)
+
+
 def test_empty_trade_history_still_has_initial_balance_and_zero_drawdown():
     period = {"id": "tune", "label": "調參段", "start": "2015-01-01T00:00:00Z",
               "end_exclusive": "2021-01-01T00:00:00Z"}
