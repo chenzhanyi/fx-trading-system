@@ -1,0 +1,66 @@
+{
+ "code": "yt_6nmqpn8o9ne_89fe_i01",
+ "title": "4H/1H/15M 三步价格行为裸K策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_6nmqpn8o9ne_89fe_i01.md",
+ "created": "2026-11-19T18:48:26+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "6nMqpn8O9NE:I01",
+  "path": "收件/視頻md/6nMqpn8O9NE_v2.7.md.docx",
+  "fingerprint": "c6b5eb578ac7326312b263ef030c22fb98736cd71090a94b46e656556a953002",
+  "plan": "p20261119-174325-307073",
+  "title": "4H/1H/15M 三步价格行为裸K策略",
+  "family_id": "main_6nmqpn8o9ne_i01_4773c2b7c2ba",
+  "source_archive": {
+   "sha256": "1ece270618868492070e38155be8695cd6550f87edbe26e1ecbb0897ba70ebb8",
+   "size_bytes": 657270,
+   "archive_ref": "1e/1ece270618868492070e38155be8695cd6550f87edbe26e1ecbb0897ba70ebb8.docx",
+   "filename": "6nMqpn8O9NE_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "6nMqpn8O9NE:I01",
+  "fingerprint": "c6b5eb578ac7326312b263ef030c22fb98736cd71090a94b46e656556a953002",
+  "normalized_sha256": "f2da8b8c93462e53a7074b44bdf94564972481199e277e985025584223a6cd30",
+  "version": "2.7",
+  "raw_sha256": "1ece270618868492070e38155be8695cd6550f87edbe26e1ecbb0897ba70ebb8",
+  "archive": {
+   "sha256": "1ece270618868492070e38155be8695cd6550f87edbe26e1ecbb0897ba70ebb8",
+   "size_bytes": 657270,
+   "archive_ref": "1e/1ece270618868492070e38155be8695cd6550f87edbe26e1ecbb0897ba70ebb8.docx",
+   "filename": "6nMqpn8O9NE_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "fc2ae9cc734483ca0c053033526c48dc6d3b5ae2dc92aa914f8b750b9e022bdc",
+  "prepared_size_bytes": 7077
+ },
+ "updated": "2026-11-19T18:48:26+00:00"
+}
