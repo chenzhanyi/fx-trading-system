@@ -334,11 +334,14 @@ def _genesis(base_sha: str) -> bytes:
                        "sequence": 0, "parent_head_sha256": None, "releases": []})
 
 
-def _load_head(root: Path, base_sha: str):
+def _load_head(root: Path, base_sha: str, requested_sha256: str | None = None):
     path = root / "HEAD.json"
     if not path.exists():
         raw = _genesis(base_sha)
-        return json.loads(raw), raw, _sha(raw)
+        genesis_sha = _sha(raw)
+        if requested_sha256 is not None and requested_sha256 != genesis_sha:
+            raise ValueError("requested COT live index is not an ancestor of the active HEAD")
+        return json.loads(raw), raw, genesis_sha
     raw = path.read_bytes()
     try:
         head = json.loads(raw)
@@ -350,7 +353,9 @@ def _load_head(root: Path, base_sha: str):
             or not isinstance(head.get("releases"), list)
             or head["sequence"] != len(head["releases"])):
         raise ValueError("COT live feed HEAD does not match the pinned historical snapshot")
-    expected_parent = _sha(_genesis(base_sha))
+    genesis_raw = _genesis(base_sha)
+    expected_parent = _sha(genesis_raw)
+    prefixes = {expected_parent: (json.loads(genesis_raw), genesis_raw)}
     for seq, item in enumerate(head["releases"], start=1):
         if item.get("sequence") != seq or item.get("parent_head_sha256") != expected_parent:
             raise ValueError("COT live feed append chain is broken")
@@ -375,12 +380,21 @@ def _load_head(root: Path, base_sha: str):
         prefix = {"schema": head["schema"], "base_manifest_sha256": base_sha,
                   "sequence": seq, "parent_head_sha256": item["parent_head_sha256"],
                   "releases": head["releases"][:seq]}
-        expected_parent = _sha(_canonical(prefix))
+        prefix_raw = _canonical(prefix)
+        expected_parent = _sha(prefix_raw)
+        prefixes[expected_parent] = (prefix, prefix_raw)
     if head["releases"]:
         if (head.get("parent_head_sha256") != head["releases"][-1]["parent_head_sha256"]
                 or expected_parent != _sha(raw)):
             raise ValueError("COT live HEAD bytes are not canonical append-chain JSON")
-    return head, raw, _sha(raw)
+    active_sha = _sha(raw)
+    if requested_sha256 is None or requested_sha256 == active_sha:
+        return head, raw, active_sha
+    try:
+        prefix, prefix_raw = prefixes[requested_sha256]
+    except KeyError:
+        raise ValueError("requested COT live index is unknown or not an active-HEAD ancestor") from None
+    return prefix, prefix_raw, requested_sha256
 
 
 class CotLiveStore:
@@ -402,9 +416,8 @@ class CotLiveStore:
                 raise ValueError("COT live feed is already bound to a different historical snapshot")
         else:
             _publish_exclusive(identity_path, identity_raw)
-        self._head, self._head_bytes, self.live_manifest_sha256 = _load_head(self.root, self.base_manifest_sha256)
-        if index_sha256 is not None and index_sha256 != self.live_manifest_sha256:
-            raise ValueError("COT live feed index SHA changed from the requested pinned view")
+        self._head, self._head_bytes, self.live_manifest_sha256 = _load_head(
+            self.root, self.base_manifest_sha256, index_sha256)
         self.index_sha256 = self.live_manifest_sha256
         self.composite_manifest_sha256 = _sha_obj({"schema": "fx-cot-composite-v1",
             "base_manifest_sha256": self.base_manifest_sha256,

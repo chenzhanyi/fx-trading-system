@@ -166,6 +166,12 @@ def test_live_cot_feed_is_forward_only_append_only_and_pinned(tmp_path):
     assert obs2.previous_report_date == "2023-11-07"
     assert obs2.previous_version_sha256
     assert obs2.previous_raw_row_sha256
+    reopened_old = CotLiveStore(historical, live_root, index_sha256=appended1["head_sha256"])
+    assert reopened_old.live_manifest_sha256 == appended1["head_sha256"]
+    assert reopened_old.as_of("099741", "legacy", "noncommercial",
+                              "2023-11-20T00:00:00Z").report_date == "2023-11-07"
+    with pytest.raises(ValueError, match="unknown or not an active-HEAD ancestor"):
+        CotLiveStore(historical, live_root, index_sha256="f" * 64)
     assert not (live_root / "views").exists()
     repeated = append_official_release(live_root, historical, report1, receipt1, "legacy", "futures_only")
     assert repeated["idempotent"] is True
