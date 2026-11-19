@@ -1,0 +1,32 @@
+{
+ "code": "yt_sszuiv9anxi_ba66_i01",
+ "title": "日线/8小时图顺势支阻与50 MA叠合区（MAEE）叠加5周期均线收盘突破（5 MA Break）次根开盘入场、1倍AT",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_sszuiv9anxi_ba66_i01.md",
+ "created": "2026-11-19T12:03:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "SSzUIv9ANXI:I01",
+  "path": "收件/視頻md/待上传/SSzUIv9ANXI_v2.8.md.docx",
+  "fingerprint": "f67717924a55de6871b7f7abd75173a68c7c56282ce838b7bfacfec7a4b62b6d",
+  "title": "日线/8小时图顺势支阻与50 MA叠合区（MAEE）叠加5周期均线收盘突破（5 MA Break）次根开盘入场、1倍ATR初始止损及前高/50-100 MA移动止损策略",
+  "research_group": "均線趨勢",
+  "registration_commit": "007b67a"
+ },
+ "updated": "2026-11-19T12:03:38+00:00"
+}
