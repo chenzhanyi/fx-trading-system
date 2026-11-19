@@ -12,7 +12,8 @@ from fx.stratgen.evidence import OHLC_COLUMNS, build_platform_sizing_context, wr
 
 def _m1(rows=30):
     times = pd.date_range("2020-01-01", periods=rows, freq="min", tz="UTC")
-    data = {"time": times, "volume": np.ones(rows)}
+    data = {"time": times, "volume": np.arange(rows, dtype=float) + 1,
+            "source": np.full(rows, "archive", dtype=object)}
     for i, name in enumerate(OHLC_COLUMNS):
         data[name] = np.arange(rows, dtype=float) + i
     return pd.DataFrame(data)
@@ -39,8 +40,18 @@ def test_evidence_writes_raw_and_resampled_ohlc_with_cutoff(tmp_path):
         for col in OHLC_COLUMNS:
             assert np.array_equal(z[f"M15_{col}"], expected[col].to_numpy())
             assert np.array_equal(z[col], frame[col].to_numpy())
+        assert np.array_equal(z["volume"], frame["volume"].to_numpy())
+        assert np.array_equal(z["M15_volume"], expected["volume"].to_numpy())
+        assert np.array_equal(z["source"], frame["source"].to_numpy(dtype=str))
+        assert np.array_equal(z["M15_source"], expected["source"].to_numpy(dtype=str))
         assert not any("pnl" in key or "trade" in key or "indicator" in key for key in z.files)
     assert manifest["rows_by_timeframe"] == {"M1": len(frame), "M15": len(expected)}
+    assert manifest["columns_by_timeframe"]["M1"][-2:] == ["volume", "source"]
+    assert manifest["columns_by_timeframe"]["M15"][-2:] == ["M15_volume", "M15_source"]
+    assert manifest["volume_contract"]["available"] is True
+    assert manifest["volume_contract"]["source_values"] == ["archive"]
+    assert "quote count" in manifest["volume_contract"]["oanda_semantics"]
+    assert "Level 2" in manifest["volume_contract"]["limitations"]
     assert "partial edge bars are preserved" in manifest["higher_timeframe_gap_policy"]
     assert manifest["sha256"] == hashlib.sha256(npz.read_bytes()).hexdigest()
     assert manifest["size_bytes"] == npz.stat().st_size
@@ -72,6 +83,8 @@ def test_manifest_distinguishes_requested_warmup_from_actual_source_start_and_pa
     assert "history only" in manifest["time_contract"]["decision_window"]
     with np.load(npz, allow_pickle=False) as archive:
         assert archive["time"][0] == pd.Timestamp("2020-01-02T00:07Z").value
+        assert archive["volume"][0] == frame["volume"].iloc[0]
+        assert archive["source"][0] == "archive"
         assert archive["D1_open_time"][0] < pd.Timestamp(manifest["warmup_start"]).value
         assert archive["D1_close_time"][0] > pd.Timestamp(manifest["warmup_start"]).value
 
@@ -156,6 +169,32 @@ def test_evidence_refuses_to_silently_omit_rows_over_size_limit(tmp_path):
             cutoff_exclusive="2020-01-01T00:30Z", max_bytes=1,
         )
     assert not path.exists()
+
+
+def test_volume_and_source_are_optional_and_mixed_source_is_explicit(tmp_path):
+    frame = _m1(30)
+    frame.loc[10:, "source"] = "oanda"
+    path, manifest_path = write_ohlc_evidence(
+        frame, tmp_path / "mixed.npz", symbol="EURUSD", tuning_start="2020-01-01T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2019-12-01T00:00Z",
+        cutoff_exclusive="2020-01-01T00:30Z", timeframes=("M15",))
+    manifest = json.loads(manifest_path.read_text())
+    with np.load(path, allow_pickle=False) as archive:
+        assert archive["M15_source"].tolist() == ["mixed", "oanda"]
+        assert archive["M15_volume"].tolist() == [sum(range(1, 16)), sum(range(16, 31))]
+    assert manifest["volume_contract"]["source_values"] == ["archive", "oanda"]
+
+    no_volume = frame.drop(columns=["volume", "source"])
+    path, manifest_path = write_ohlc_evidence(
+        no_volume, tmp_path / "no-volume.npz", symbol="EURUSD", tuning_start="2020-01-01T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2019-12-01T00:00Z",
+        cutoff_exclusive="2020-01-01T00:30Z", timeframes=("M15",))
+    manifest = json.loads(manifest_path.read_text())
+    with np.load(path, allow_pickle=False) as archive:
+        assert "volume" not in archive.files and "M15_volume" not in archive.files
+        assert "source" not in archive.files and "M15_source" not in archive.files
+    assert manifest["volume_contract"]["available"] is False
+    assert "volume" not in manifest["columns_by_timeframe"]["M1"]
 
 
 def test_platform_sizing_context_rebuilds_balance_and_base_lots_with_partial_exit():

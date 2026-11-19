@@ -38,6 +38,10 @@ def test_codex_review_prompts_follow_platform_calculation_contract():
     assert "不可省略任何成交、適用規則" in prepare
     assert "partial edge bar" in prepare
     assert "open_time >= tuning_start" in prepare
+    assert "`volume`、`source`" in prepare
+    assert "<tf>_volume" in prepare and "<tf>_source" in prepare
+    assert "不能跨來源比較" in prepare
+    assert "Level 2" in prepare
     assert "`warmup_start` 是請求下界" in prepare
     assert "上游 verify.py 已按 warmup_start 剪裁 M1 來源列" in prepare
     assert "亦不代表該高週期重採樣曾先過濾更早來源列" not in prepare
@@ -52,6 +56,9 @@ def test_codex_review_prompts_follow_platform_calculation_contract():
     assert "```結論JSON" in conclusion
     assert "不要把它們當作此結論區塊" in conclusion
     dynamic_review = prompts.system_prompt("review")
+    assert "`volume` 與 `source`" in dynamic_review
+    assert "小數值 volume" in dynamic_review and "整數報價次數" in dynamic_review
+    assert "不提供股票市場成交量" in dynamic_review
     assert "```結論JSON" in dynamic_review
     assert "核算腳本準備與輸出規約" in dynamic_review
     assert "不得輸出完整 OHLC/指標數組" in dynamic_review

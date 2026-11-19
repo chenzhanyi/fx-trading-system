@@ -52,6 +52,28 @@ def test_report_uses_locked_denominator_and_verified_freeze(monkeypatch):
     assert "k1" in markdown and "k3" in markdown
 
 
+def test_volume_case_annotations_keep_original_skip_and_both_reasons(monkeypatch):
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda _code: None)
+    manifest = {"manifest_sha256": "m"}
+    keys = ["dRFLAWHhy1s:I01", "W3jXQlgGbBc:I01"]
+    batch = {"number": 1, "sha256": "b", "keys": keys,
+             "family_ids": {key: "f" for key in keys},
+             "idea_snapshots": {key: {"fingerprint": "fp", "index_symbol": "EURUSD"} for key in keys}}
+    final = {"id": "p", "state": "done", "items": [
+        {"key": key, "code": None, "status": "skipped", "note": "engine gap"} for key in keys]}
+    report = coordinator.build_report(manifest, batch, final, {}, {}, [], {}, {})
+    assert report["second_round_native_entry"]["command"] == "python -m fx screen-holdout <family> --symbol <symbol>"
+    assert "holdout" in report["second_round_native_entry"]["result_fields_reserved"]
+    note = report["case_annotations"]["W3jXQlgGbBc:I01"]
+    assert note["original_result_preserved"] is True
+    assert "未提供計算 VWAP 所需的逐根成交量" in note["original_generation_reason"]
+    assert "Level 2" in note["note"] and "不重跑" in note["note"]
+    assert note["readback_evidence"]["EURUSD"]["volume"] == 11.619999885559082
+    markdown = coordinator.report_to_markdown(report)
+    assert "個案補註（保留原生成結論）" in markdown
+    assert "XAUUSD" in markdown and "source=`archive`" in markdown
+
+
 def test_verified_freeze_uses_current_hashes_not_status_label(monkeypatch, tmp_path):
     from fx.stratgen.sheet import file_sha256, sheet_sha256
     code = "FROZEN1"
