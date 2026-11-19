@@ -1,0 +1,210 @@
+# Precommitted v2 candidate and acceptance. Do not retune after observing results.
+schema_version: 2
+ruleset_id: regime_labels_v2_h4
+enabled: true
+activation_requires_reviewed_commit: true
+scope:
+  symbols:
+  - EURUSD
+  - XAUUSD
+  timeframes:
+  - M1
+  - M15
+  label_interval:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+  warmup:
+    target_bars_before_start: 0
+    outputs_before_start: false
+    policy: in_sample_2015_only
+  holdout:
+    start: '2024-01-01T00:00:00Z'
+    read: false
+    label: false
+    report: false
+  input_years:
+  - 2015
+  - 2016
+  - 2017
+  - 2018
+  - 2019
+  - 2020
+price_series:
+  source: existing_m1_store
+  mid_close: (bid_close + ask_close) / 2
+  timeframe_resampling: existing_fx_data_resample
+  only_completed_bars: true
+  timestamp_key: close_time_utc
+features:
+  lookback_bars: 20
+  trend:
+    name: kaufman_efficiency_ratio
+    formula: abs(log(mid_close[t] / mid_close[t-20])) / sum(abs(log_return[t-19:t+1]))
+    zero_path_length_value: 0.0
+  volatility:
+    name: rolling_population_std_log_return
+    formula: std(log_return[t-19:t+1], ddof=0)
+    annualize: false
+  context_timeframe: H4
+  context_alignment: existing_resample_new_york_17_trading_day
+  projection:
+    direction: backward
+    allow_exact_matches: true
+    max_age_exclusive: PT4H
+    include_latest_null_context: true
+    require_matching_source_segment: true
+  candidate_plan:
+    selected: H4_ER20_VOL20
+    not_executed:
+    - D1_ER20_VOL20
+    - H4_ER20_AND_D1_ER20_VOL_H4_20
+    selection: one_preselected_candidate_no_search_no_fallback
+thresholds:
+  method: rolling_quantile_of_prior_valid_feature_values
+  quantile: 0.7
+  history_bars: 250
+  minimum_prior_values: 200
+  quantile_interpolation: linear
+  exclude_current_bar: true
+  trend_strong_comparison: strict_greater
+  volatility_high_comparison: strict_greater
+  ties: classify_as_weak_or_low
+  history_unit: valid_completed_H4_bars
+quadrants:
+  dimensions:
+  - trend_strength
+  - volatility_level
+  labels:
+  - trend_strong_volatility_high
+  - trend_strong_volatility_low
+  - trend_weak_volatility_high
+  - trend_weak_volatility_low
+  insufficient_history: null
+sessions:
+  clock: IANA_local_wall_time
+  timestamp: bar_close_time_utc
+  intervals_half_open:
+    asia:
+      timezone: Asia/Tokyo
+      start: 09:00
+      end: '18:00'
+    europe:
+      timezone: Europe/London
+      start: 08:00
+      end: '17:00'
+    united_states:
+      timezone: America/New_York
+      start: 08:00
+      end: '17:00'
+  record_tzdb_fingerprint: true
+data_quality:
+  fill_missing_bars: false
+  duplicate_m1_timestamp: refuse_run
+  invalid_or_nonpositive_mid_close: null_label_and_reset
+  m1_gap_over: PT1M
+  gap_action: mark_gap_and_keep_history
+  return_after_gap: from_previous_valid_close
+  incomplete_resampled_bar: null_label_skip_feature_history
+  source_id:
+    use_row_source_when_present: true
+    otherwise_use: stable_market_dataset_id_from_import_manifest
+    annual_file_boundary_is_not_source_change: true
+  mixed_source_bar: null_label_and_reset
+  source_change: reset_feature_and_threshold_history
+  warmup_or_reset_reason_recorded: true
+  gap_reason_recorded: true
+  context_completeness: all_nominal_minutes_required
+  future_evaluation: next_20_valid_H4_within_same_reset_segment_and_evaluation_interval;
+    never cross invalid_price,mixed_source,source_change
+output:
+  directory: reports/regime/v2
+  partition_by:
+  - symbol
+  - timeframe
+  - utc_year
+  years:
+  - 2015
+  - 2016
+  - 2017
+  - 2018
+  - 2019
+  - 2020
+  atomic_write: true
+  deterministic: true
+  record_rules_hash: true
+  record_input_m1_sha256: true
+  record_code_sha256: true
+  record_source_and_quality_reason: true
+report:
+  enabled: true
+  join: entry_time_to_exact_latest_completed_bar_with_close_time_lte_entry_time
+  null_quadrant: keep_in_unlabeled_bucket_even_if_an_older_bar_was_labeled
+  initial_window:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+  after_screen_v2_activation:
+    start: '2015-01-01T00:00:00Z'
+    end_exclusive: '2021-01-01T00:00:00Z'
+    require_active_ruleset: two_round_v2
+    require_classification: A
+    require_first_round_passed: true
+    require_matching_version_and_freeze_hashes: true
+  report_period_policy:
+    default_for_legacy_and_v2_B: initial_window
+    nine_year_only_for_matching_active_v2_A_record: disabled_for_regime_v2_acceptance
+    allowed_exit: exit_time < end_exclusive; end_of_data at end_exclusive is attributed
+      to previous in-range bar
+    reject_other_exit_at_or_after_end: true
+  holdout_access: forbidden
+  metrics:
+  - trade_count
+  - win_rate
+  - weighted_expectancy_pips
+  - max_drawdown_pips
+  keep_unlabeled_trade_bucket: true
+  labels_do_not_read_strategy_results: true
+  minimum_group_trades: 30
+  small_sample:
+    label: 樣本不足
+    style: gray
+    display_win_rate: false
+    rank_by_win_rate: false
+  win_rate_sorting: false
+quality_acceptance:
+  start: '2015-01-01T00:00:00Z'
+  end_exclusive: '2021-01-01T00:00:00Z'
+  read_strategy_results: false
+  warmup: within_2015_only
+  future_metric:
+    name: forward_kaufman_efficiency_ratio
+    horizon_valid_H4_bars: 20
+    zero_path_length_value: 0.0
+    sampling: once_per_valid_labeled_H4_close
+    strong_vs_weak: arithmetic_mean
+    minimum_samples_per_state: 200
+    minimum_mean_ratio: 1.15
+    minimum_mean_difference: 0.03
+    zero_weak_mean: fail_ratio_undefined
+  segment_length:
+    timeframe: H4
+    label: quadrant
+    split_on:
+    - label_change
+    - 'null'
+    - source_segment_change
+    - time_gap_over_4_hours
+    include_boundary_segments: true
+    minimum_median_bars: 2
+    M15_projection_median: descriptive_only_no_gate
+  quadrant_occupancy:
+    timeframe: M15
+    denominator: all_nonnull_quadrants
+    minimum_fraction_each: 0.05
+    maximum_fraction_each: 0.7
+  decision: all_gates_for_each_symbol_and_both_symbols_required
+  missing_samples: fail_not_pass
+  retune_after_observation: false
+  statistical_claim: descriptive_effect_thresholds_only_no_independence_or_significance_claim
+preregistration:
+  document: docs/市況標記v2事前方案-2026-11-19.md
+  require_git_committed_config_and_document_before_real_data: true
