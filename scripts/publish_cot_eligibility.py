@@ -328,7 +328,7 @@ def reread_worker_provider(host_name: str, *, proof_path: Path, proof_sha256: st
                            release_receipt: Path, local_reference: Path,
                            local_reference_sha256: str, output: Path,
                            candidate_sha: str | None = None) -> dict:
-    """Re-query the installed worker's native provider and compare six proof rows."""
+    """Re-query the installed worker's native provider and compare pinned proof rows."""
     proof_raw = proof_path.read_bytes()
     if _sha_bytes(proof_raw) != proof_sha256:
         raise ReleaseError("provider reread proof bytes do not match pinned SHA")
@@ -401,10 +401,6 @@ try {{
     return result
 
 
-def _sha_bytes(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
-
-
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="windows-mt4")
@@ -427,7 +423,8 @@ def main(argv=None) -> None:
         print(json.dumps(reread_worker_provider(
             args.host, proof_path=args.proof, proof_sha256=args.proof_sha256,
             release_receipt=args.release_receipt, local_reference=args.local_reference,
-            local_reference_sha256=args.local_reference_sha256, output=args.output),
+            local_reference_sha256=args.local_reference_sha256, output=args.output,
+            candidate_sha=args.candidate_sha),
             ensure_ascii=False, indent=2))
         return
     validated = validate_release(artifact_path=args.artifact, proof_path=args.proof,

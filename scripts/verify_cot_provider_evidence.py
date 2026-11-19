@@ -74,6 +74,14 @@ def _items(document: dict, eligibility_override: str | None = None) -> tuple[str
         return (document.get("candidate_manifest_sha256") or eligibility_override,
                 [dict(item) for item in document.get("items", [])],
                 document.get("extension_manifest_sha256"))
+    if schema == "fx-cot-broad-eurusd-second-wave-candidate-v1":
+        return (document.get("candidate_manifest_sha256") or eligibility_override,
+                [dict(item) for item in document.get("items", [])],
+                document.get("extension_manifest_sha256"))
+    if schema == "fx-cot-final-source-bound-supplement-v1":
+        return (document.get("candidate_manifest_sha256") or eligibility_override,
+                [dict(item) for item in document.get("items", [])],
+                document.get("extension_manifest_sha256"))
     raise ValueError(f"unsupported evidence schema: {schema!r}")
 
 
