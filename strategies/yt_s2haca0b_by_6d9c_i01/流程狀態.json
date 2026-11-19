@@ -1,0 +1,66 @@
+{
+ "code": "yt_s2haca0b_by_6d9c_i01",
+ "title": "MACD 多周期三位一体（定势+形态+动能）策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_s2haca0b_by_6d9c_i01.md",
+ "created": "2026-11-19T18:02:57+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "S2HaCa0b-bY:I01",
+  "path": "收件/視頻md/S2HaCa0b-bY_v2.7.md.docx",
+  "fingerprint": "038e455332be91fe7e4c71897e3a21b3060522d89caadb7099ffb77647eac97f",
+  "plan": "p20261119-174325-307073",
+  "title": "MACD 多周期三位一体（定势+形态+动能）策略",
+  "family_id": "main_s2haca0b-by_i01_2274cba7e1b4",
+  "source_archive": {
+   "sha256": "d78be2c7fd4d34611b0ed7d2df41716f506334e9ea78ad402d4695d300d55de5",
+   "size_bytes": 16941,
+   "archive_ref": "d7/d78be2c7fd4d34611b0ed7d2df41716f506334e9ea78ad402d4695d300d55de5.docx",
+   "filename": "S2HaCa0b-bY_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "S2HaCa0b-bY:I01",
+  "fingerprint": "038e455332be91fe7e4c71897e3a21b3060522d89caadb7099ffb77647eac97f",
+  "normalized_sha256": "362620b48867b7bd755984bc06018c45cd2be40fd241672c0411bae68957cae7",
+  "version": "2.7",
+  "raw_sha256": "d78be2c7fd4d34611b0ed7d2df41716f506334e9ea78ad402d4695d300d55de5",
+  "archive": {
+   "sha256": "d78be2c7fd4d34611b0ed7d2df41716f506334e9ea78ad402d4695d300d55de5",
+   "size_bytes": 16941,
+   "archive_ref": "d7/d78be2c7fd4d34611b0ed7d2df41716f506334e9ea78ad402d4695d300d55de5.docx",
+   "filename": "S2HaCa0b-bY_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "3de6416122d61ec7a029788db53aad51320e2fd46f40bc5b15c7503ce8a4cc72",
+  "prepared_size_bytes": 7444
+ },
+ "updated": "2026-11-19T18:02:57+00:00"
+}
