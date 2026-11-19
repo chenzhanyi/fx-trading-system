@@ -334,7 +334,9 @@ td.clip, .clip { max-width: 280px; white-space: nowrap; overflow: hidden; text-o
 .chart.dd { height: 140px; margin-top: 6px; }
 .screen-history-plot { position: relative; min-width: 0; }
 .screen-history-edge { position: absolute; z-index: 4; top: 1px; right: 58px; bottom: 1px; border-right: 1px dashed var(--warn); pointer-events: none; }
+.screen-history-edge-internal { right: auto; }
 .screen-history-edge-label { position: absolute; top: 4px; right: 4px; padding: 2px 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--warn); font-size: var(--fs-xs); white-space: nowrap; }
+.screen-history-edge-internal .screen-history-edge-label { right: auto; left: 4px; }
 .legend { position: absolute; left: 8px; top: 6px; z-index: 3; font-size: var(--fs-sm); display: flex; gap: 12px; pointer-events: none; background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 2px 6px; border-radius: var(--r-sm); }
 .legend:empty { display: none; }
 .trade-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; height: 520px; overflow-y: auto; }

@@ -74,6 +74,15 @@
         !["開發段", "調參段"].includes(period.label)) {
       return { ok: false, reason: "圖表區間不符合開發段／調參段或 2024 前截止契約，已停止顯示。" };
     }
+    const boundary = data.boundary;
+    const boundaryTime = boundary && typeof boundary.time === "string" ? Date.parse(boundary.time) : NaN;
+    const expectedBoundaryLabel = classification === "A" ? "全系統調參／驗證分界（A 仍以九年整段計）" :
+      classification === "B" ? "調參／驗證分界" : "調參段末";
+    if (!boundary || !Number.isFinite(boundaryTime) || boundary.label !== expectedBoundaryLabel ||
+        (classification === "A" && !(Date.parse(period.start) < boundaryTime && boundaryTime < Date.parse(period.end_exclusive))) ||
+        (classification !== "A" && boundaryTime !== Date.parse(period.end_exclusive))) {
+      return { ok: false, reason: "圖表分界與已記錄區間不一致，已停止顯示。" };
+    }
     if (!["stored", "replayed"].includes(data.source) || !warnings.includes(HISTORY_WARNING) ||
         (data.source === "replayed" && !warnings.includes(REPLAY_WARNING))) {
       return { ok: false, reason: "圖表缺少必要來源警語，已停止顯示。" };
@@ -103,7 +112,7 @@
         typeof g.reason !== "string" || !g.metrics || typeof g.metrics !== "object")) {
       return { ok: false, reason: "篩選門檻資料不符合圖表區間契約，已停止顯示。" };
     }
-    return { ok: true, available: true, period, warnings };
+    return { ok: true, available: true, period, boundary, warnings };
   }
   function historyGateReason(gate) {
     const m = gate?.metrics || {};
@@ -927,9 +936,8 @@
       return panel;
     }
     const p = data.period, s = data.summary;
-    const edgeLabel = data.classification === "B" ? "調參／驗證分界" :
-      data.classification === "A" ? "九年開發段末" : "調參段末";
-    const edgeText = `${edgeLabel} ${p.end_exclusive.slice(0, 10)}（不含）`;
+    const boundary = data.boundary;
+    const edgeText = `${boundary.label} ${boundary.time.slice(0, 10)}${data.classification === "A" ? "" : "（不含）"}`;
     panel.appendChild(h("p.small.muted", null, `${p.label}（UTC）：${utcDate(p.start)} 至 ${utcDate(p.end_exclusive)}，終點不含。`));
     panel.appendChild(h("div.cards", null,
       h("div.card", null, h("div.card-label", null, "成交筆數"), h("div.card-value", null, FX.num(s.n_trades, 0))),
@@ -937,24 +945,80 @@
       h("div.card", null, h("div.card-label", null, "淨盈虧"), h("div.card-value", { class: FX.signClass(s.total_pnl_usd) }, FX.usd(s.total_pnl_usd, true))),
       h("div.card", null, h("div.card-label", null, "最大回撤"), h("div.card-value.neg", null, `${FX.usd(s.max_drawdown_usd)}（${FX.pct(s.max_drawdown_pct)}）`))));
     const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
-    const edgeMarker = () => h("span.screen-history-edge", null,
-      h("span.screen-history-edge-label", null, edgeText));
-    panel.append(h("h4", null, "資金曲線（美元）"), h("div.screen-history-plot", null, eqBox, edgeMarker()),
-      h("h4", null, "距前高回撤（美元）"), h("div.screen-history-plot", null, ddBox, edgeMarker()));
+    const edgeMarker = () => {
+      const marker = h("span.screen-history-edge", null, h("span.screen-history-edge-label", null, edgeText));
+      if (data.classification === "A") marker.classList.add("screen-history-edge-internal");
+      return marker;
+    };
+    const eqMarker = edgeMarker(), ddMarker = edgeMarker();
+    panel.append(h("h4", null, "資金曲線（美元）"), h("div.screen-history-plot", null, eqBox, eqMarker),
+      h("h4", null, "距前高回撤（美元）"), h("div.screen-history-plot", null, ddBox, ddMarker));
     const charts = [];
     if (window.LightweightCharts && data.equity.length && data.drawdown.length) {
       try {
         const eqChart = window.LightweightCharts.createChart(eqBox, { ...FX.wideChart(260), handleScroll: false, handleScale: false });
         charts.push(eqChart);
+        const boundarySecond = Math.floor(Date.parse(boundary.time) / 1000);
+        const withBoundaryAnchor = (rows, valueKey) => {
+          const points = rows.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x[valueKey] }));
+          if (points.some((x) => x.time === boundarySecond)) return points;
+          let prior = points[0];
+          for (const point of points) { if (point.time < boundarySecond) prior = point; else break; }
+          return [...points.filter((x) => x.time < boundarySecond),
+            { time: boundarySecond, value: prior.value }, ...points.filter((x) => x.time > boundarySecond)];
+        };
         const eqLine = eqChart.addLineSeries({ color: "#22c55e", lineWidth: 2, priceLineVisible: false, title: "資金" });
-        eqLine.setData(data.equity.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity_usd })));
+        eqLine.setData(data.classification === "A" ? withBoundaryAnchor(data.equity, "equity_usd") :
+          data.equity.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity_usd })));
         const ddChart = window.LightweightCharts.createChart(ddBox, { ...FX.wideChart(150), handleScroll: false, handleScale: false });
         charts.push(ddChart);
         const ddLine = ddChart.addLineSeries({ color: "#ef4444", lineWidth: 2, priceLineVisible: false, title: "回撤" });
-        ddLine.setData(data.drawdown.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_usd })));
+        ddLine.setData(data.classification === "A" ? withBoundaryAnchor(data.drawdown, "drawdown_usd") :
+          data.drawdown.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_usd })));
         const visibleRange = { from: Math.floor(Date.parse(p.start) / 1000),
           to: Math.floor(Date.parse(p.end_exclusive) / 1000) };
         eqChart.timeScale().setVisibleRange(visibleRange); ddChart.timeScale().setVisibleRange(visibleRange);
+        if (data.classification === "A") {
+          const placeBoundary = (chart, box, marker) => {
+            const x = chart.timeScale().timeToCoordinate(boundarySecond);
+            if (x === null || !Number.isFinite(x) || x <= 0 || x >= box.clientWidth) return false;
+            marker.style.left = `${x}px`;
+            return true;
+          };
+          const positionBoundaries = () => {
+            const eqPlaced = placeBoundary(eqChart, eqBox, eqMarker);
+            const ddPlaced = placeBoundary(ddChart, ddBox, ddMarker);
+            return eqPlaced && ddPlaced;
+          };
+          const updateBoundaries = () => {
+            for (const [chart, box] of [[eqChart, eqBox], [ddChart, ddBox]]) {
+              const width = box.clientWidth, height = box.clientHeight;
+              if (width > 0 && height > 0) {
+                chart.applyOptions({ autoSize: false, width, height });
+                chart.timeScale().setVisibleRange(visibleRange);
+              }
+            }
+            return positionBoundaries();
+          };
+          if (typeof ResizeObserver !== "undefined") {
+            const observer = new ResizeObserver(updateBoundaries);
+            observer.observe(eqBox); observer.observe(ddBox);
+            addCleanup(() => observer.disconnect());
+          }
+          let mountAttempts = 0;
+          const updateWhenMounted = () => {
+            if (!panel.isConnected) {
+              if (mountAttempts++ < 120) requestAnimationFrame(updateWhenMounted);
+              return;
+            }
+            updateBoundaries();
+            const retryPosition = () => {
+              if (!positionBoundaries() && mountAttempts++ < 120) requestAnimationFrame(retryPosition);
+            };
+            retryPosition();
+          };
+          requestAnimationFrame(updateWhenMounted);
+        }
         let syncing = false;
         const sync = (from, to) => from.timeScale().subscribeVisibleLogicalRangeChange((range) => {
           if (!range || syncing) return;

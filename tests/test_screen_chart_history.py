@@ -33,8 +33,8 @@ def test_end_of_data_at_exclusive_2024_boundary_is_attributed_to_2023():
     data = _aggregate([trade], 1000, period)
     assert data["trades"][0]["exit_time"].startswith("2023-12-31T23:59:59")
     assert data["equity"][0]["time"] < period["end_exclusive"]
-    assert data["monthly"][0]["period"] == "2023-12"
-    assert data["yearly"][0]["period"] == "2023"
+    assert data["monthly"][-1]["period"] == "2023-12"
+    assert data["yearly"][-1]["period"] == "2023"
 
 
 def test_period_classifier_rejects_future_ranges_and_v2_class_mismatch():
@@ -66,3 +66,23 @@ def test_empty_trade_history_still_has_initial_balance_and_zero_drawdown():
     assert data["equity"] == [{"time": period["start"], "equity_usd": 2500.0}]
     assert data["drawdown"] == [{"time": period["start"], "drawdown_usd": 0.0, "drawdown_pct": 0.0}]
     assert data["summary"]["final_balance"] == 2500
+    assert len(data["monthly"]) == 72
+    assert data["monthly"][0] == {"period": "2015-01", "pnl_usd": 0.0, "trades": 0}
+    assert data["monthly"][-1] == {"period": "2020-12", "pnl_usd": 0.0, "trades": 0}
+    assert data["yearly"] == [{"period": str(year), "pnl_usd": 0.0, "trades": 0}
+                              for year in range(2015, 2021)]
+
+
+def test_aggregate_pads_only_months_and_years_inside_authorized_period():
+    period = {"id": "tune", "label": "調參段", "start": "2023-11-15T00:00:00Z",
+              "end_exclusive": "2024-01-01T00:00:00Z"}
+    trade = {"entry_time": "2023-12-01T00:00:00Z", "exit_time": "2023-12-02T00:00:00Z",
+             "direction": "long", "lots": 1, "pnl_pips": 1, "pnl_usd": 10}
+    data = _aggregate([trade], 1000, period)
+    assert data["monthly"] == [
+        {"period": "2023-11", "pnl_usd": 0.0, "trades": 0},
+        {"period": "2023-12", "pnl_usd": 10.0, "trades": 1},
+    ]
+    assert data["yearly"] == [{"period": "2023", "pnl_usd": 10.0, "trades": 1}]
+
+

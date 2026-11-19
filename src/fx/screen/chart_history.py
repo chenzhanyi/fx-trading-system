@@ -164,6 +164,20 @@ def _aggregate(trades: list[dict], initial: float, period: dict) -> dict:
                              "pnl_pips": float(t["pnl_pips"]), "pnl_usd": pnl,
                              "n_partials": int(t.get("n_partials", 0)),
                              "exit_reason": str(t.get("exit_reason", ""))})
+    # Emit every calendar bucket touched by the authorized half-open period,
+    # including zero-trade buckets, so the tables show complete coverage.
+    month_cursor = start.tz_localize(None).to_period("M").start_time
+    last_included = (end - pd.Timedelta(nanoseconds=1)).tz_localize(None)
+    last_month = last_included.to_period("M")
+    while month_cursor.to_period("M") <= last_month:
+        key = month_cursor.strftime("%Y-%m")
+        by_month.setdefault(key, {"period": key, "pnl_usd": 0.0, "trades": 0})
+        month_cursor = (month_cursor.to_period("M") + 1).start_time
+    year_cursor = int(start.year)
+    last_year = int(last_included.year)
+    for year in range(year_cursor, last_year + 1):
+        key = str(year)
+        by_year.setdefault(key, {"period": key, "pnl_usd": 0.0, "trades": 0})
     start_second = int(start.value // 10**9)
     start_stamp = pd.Timestamp(start_second, unit="s", tz="UTC").isoformat().replace("+00:00", "Z")
     points = [{"time": start_stamp, "equity_usd": float(initial)}]
@@ -449,7 +463,17 @@ def _build_chart(app, code: str) -> dict:
     if record.get("timeframe") != target.timeframe:
         raise ChartUnavailable("週期指紋不一致")
     period = {"id": period_id, "label": label, "start": _iso(start), "end_exclusive": _iso(end)}
+    if classification == "A":
+        intervals = ((record.get("config") or {}).get("intervals") or {})
+        validation = intervals.get("b_validate") if isinstance(intervals, dict) else None
+        boundary = _utc(validation.get("start")) if isinstance(validation, dict) and validation.get("start") else None
+        if boundary is None or not start < boundary < end:
+            raise ChartUnavailable("缺少有效的全系統調參／驗證分界")
+        boundary_payload = {"time": _iso(boundary), "label": "全系統調參／驗證分界（A 仍以九年整段計）"}
+    else:
+        boundary_payload = {"time": _iso(end), "label": "調參／驗證分界" if classification == "B" else "調參段末"}
     cached = _find_cached_trades(app, code, record, target, (start, end))
+    compatibility = None
     if cached is not None:
         result, initial = cached
         trades = result["trades"]
@@ -499,4 +523,4 @@ def _build_chart(app, code: str) -> dict:
     if source == "replayed":
         warnings.append(REPLAY_WARNING)
     return {"code": code, "classification": classification, "available": True, "source": source,
-            "period": period, **data, "gates": gates, "warnings": warnings}
+            "period": period, "boundary": boundary_payload, **data, "gates": gates, "warnings": warnings}
