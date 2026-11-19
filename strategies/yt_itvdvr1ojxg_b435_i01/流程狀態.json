@@ -1,0 +1,31 @@
+{
+ "code": "yt_itvdvr1ojxg_b435_i01",
+ "title": "日线图突破后按回调深度自适应三分支（BFF：20 MA追上K线低点浅回调突破/支阻转换标准回踩/深回调前低假突破）波段策",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_itvdvr1ojxg_b435_i01.md",
+ "created": "2026-11-19T10:14:40+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "iTVdVR1OJxg:I01",
+  "path": "收件/視頻md/待上传/iTVdVR1OJxg_v2.8.md.docx",
+  "fingerprint": "cc3576b25c58690fe04696b64301ef91774b2d9a749e1ddef5f8bddd22b8f9e1",
+  "plan": "p20261119-101440-276062",
+  "title": "日线图突破后按回调深度自适应三分支（BFF：20 MA追上K线低点浅回调突破/支阻转换标准回踩/深回调前低假突破）波段策略"
+ },
+ "updated": "2026-11-19T10:14:40+00:00"
+}
