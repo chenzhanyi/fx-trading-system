@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_kgfigo2rf2e_c1f9_i01.md",
  "created": "2026-11-19T11:13:18+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -130,6 +130,17 @@
     "verify_record_sha256": "d099958862f1a523acbd26d49d223a242f2eb5e0af796876f260da56d6131bc5",
     "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T11:56:37+00:00",
+   "finished": "2026-11-19T11:56:37+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261119-115637"
   }
  ],
  "lint": {
@@ -216,6 +227,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
