@@ -140,6 +140,19 @@ def test_quota_pause_and_resume_guards_and_dispatch_policy():
     assert not coordinator.may_resume_owned_plan({"plan_id": "p-own"}, own_plan,
         {"used_percent": 10}, model_ok=True, development_busy=False)
 
+    # Known automatic reasons from pre-owner checkpoints remain recoverable;
+    # manual or unknown pauses do not become automatic resumes.
+    old_auto_pause = {"plan_id": "p-own", "paused_reason": "quota_unknown_or_below_25_percent_reserve"}
+    assert coordinator.may_auto_resume_coordinator_plan(old_auto_pause, own_plan,
+        {"used_percent": 10}, model_ok=True, development_busy=False)
+    assert not coordinator.may_auto_resume_coordinator_plan(
+        {"plan_id": "p-own", "paused_reason": "manual_pause"}, own_plan,
+        {"used_percent": 10}, model_ok=True, development_busy=False)
+    assert not coordinator.may_auto_resume_coordinator_plan(
+        {"plan_id": "p-own", "paused_reason": "quota_unknown_or_below_25_percent_reserve",
+         "pause_owner": "operator"}, own_plan, {"used_percent": 10},
+        model_ok=True, development_busy=False)
+
 
 def test_resume_cli_does_not_resume_old_native_quota_pause(monkeypatch):
     active = {"plan_id": "p-old"}  # No paused_reason: this coordinator did not pause it.
@@ -182,6 +195,38 @@ def test_resume_cli_excludes_own_plan_items_from_development_busy(monkeypatch):
     assert "/api/inbox/plan/resume" in routes
     assert "paused_reason" not in active
     assert "pause_owner" not in active
+
+
+@pytest.mark.parametrize("quota,busy,expected_reason", [
+    (None, False, "quota_unknown_or_below_25_percent_reserve"),
+    ({"used_percent": 75}, False, "quota_unknown_or_below_25_percent_reserve"),
+    ({"used_percent": 10}, True, "development_work"),
+])
+def test_resume_cli_transfers_cleared_operator_pause_to_recoverable_guard(
+        monkeypatch, quota, busy, expected_reason):
+    active = {"plan_id": "p-own", "paused_reason": "manual_pause", "pause_owner": "operator"}
+    checkpoint = {"active_batch": active}
+    plan = {"id": "p-own", "state": "paused", "quota": {"active": False}, "items": []}
+    routes = []
+
+    def api(route, body=None):
+        routes.append(route)
+        if route == "/api/inbox/plan":
+            return {"plan": plan}
+        return {"settings": {}}
+
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda value: checkpoint.update(value))
+    monkeypatch.setattr(coordinator, "json_request", api)
+    monkeypatch.setattr(coordinator, "read_quota", lambda: quota)
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
+    monkeypatch.setattr(coordinator, "active_development_work", lambda _own_codes=(): ["DEV"] if busy else [])
+
+    coordinator.resume_entrypoint()
+
+    assert "/api/inbox/plan/resume" not in routes
+    assert active["paused_reason"] == expected_reason
+    assert active["pause_owner"] == "coordinator"
 
 
 def test_wait_reconciles_operator_pause_from_disk_without_auto_resuming(monkeypatch):
