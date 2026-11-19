@@ -6,11 +6,89 @@
  "auto_freeze": true,
  "source_file": "yt_w3jxqlggbbc_2624_i01.md",
  "created": "2026-11-19T17:53:03+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：本次提供的材料與已確認引擎接口未提供計算 VWAP 所需的逐根成交量；改用等權均價會改變核心判定線，沒有可採用的替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T17:53:03+00:00",
+   "finished": "2026-11-19T18:02:56+00:00",
+   "seconds": 593.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：本次提供的材料與已確認引擎接口未提供計算 VWAP 所需的逐根成交量；改用等權均價會改變核心判定線，沒有可採用的替代。",
+   "log": "01-sheet-20261119-175303",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "7096602ab9de3afd0b0083ca99e454b5ba70553ba5e6b34a23e452f9fd05f307",
+     "archive_sha256": "03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 340221,
+      "cached_input_tokens": 306560,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 22472,
+      "reasoning_output_tokens": 12810
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 592.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 340221,
+    "cached_input_tokens": 306560,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 22472,
+    "reasoning_output_tokens": 12810
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 592.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a600e46e3fb2771ca69840e4df0257a195b1014ad1631e147b8728a04442a5e7",
+    "code_sha256": null,
+    "params_sha256": "e1fc6d847618fffdd8db8167c4137f35799214492b3d2cea480f00163a40cc3a",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 8,
+  "warnings": [
+   "規則單第 31 行（D2）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 32 行（D3）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 38 行（E2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 38 行（E2）：正文直接寫了數字「32」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E3）：正文直接寫了數字「004」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E3）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（F1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（F1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -62,5 +140,12 @@
   "prepared_sha256": "7096602ab9de3afd0b0083ca99e454b5ba70553ba5e6b34a23e452f9fd05f307",
   "prepared_size_bytes": 6704
  },
- "updated": "2026-11-19T17:53:03+00:00"
+ "updated": "2026-11-19T18:02:56+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "本次提供的材料與已確認引擎接口未提供計算 VWAP 所需的逐根成交量；改用等權均價會改變核心判定線，沒有可採用的替代。"
+ ]
 }
