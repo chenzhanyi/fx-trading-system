@@ -7,9 +7,11 @@ strategy, current system fingerprint, and recorded interval all agree.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -451,6 +453,108 @@ def _find_cached_trades(app, code: str, record: dict, target, period, *, _refres
     return None
 
 
+def _find_archived_trades(app, code: str, record: dict, target, period: dict,
+                          freeze_path: Path, record_path: Path,
+                          current_system_sha256: str) -> tuple[dict, list[dict], float, float] | None:
+    """Load a compact archive only when both pins and every original M1 SHA match."""
+    from ..data import config as data_config
+    from .chart_compat import PINNED_MANIFEST_SHA256, SCHEMA as COMPAT_SCHEMA, manifest_sha256
+    from .chart_trade_archive import (
+        PINNED_ARCHIVE_MANIFEST_SHA256, PINNED_COMPATIBILITY_MANIFEST_SHA256,
+        load_archived_entry, pinned_archive_root,
+    )
+
+    if (PINNED_MANIFEST_SHA256 != PINNED_COMPATIBILITY_MANIFEST_SHA256
+            or not isinstance(PINNED_ARCHIVE_MANIFEST_SHA256, str)
+            or len(PINNED_ARCHIVE_MANIFEST_SHA256) != 64):
+        return None
+    compatibility_path = Path(getattr(
+        app, "chart_compat_path", data_config.CONFIG_DIR / "screen-chart-compatibility.json"))
+    if compatibility_path.is_symlink() or not compatibility_path.is_file():
+        return None
+    manifest = _read_json(compatibility_path)
+    if (not isinstance(manifest, dict) or manifest.get("schema") != COMPAT_SCHEMA
+            or manifest.get("manifest_sha256") != manifest_sha256(manifest)
+            or manifest.get("manifest_sha256") != PINNED_MANIFEST_SHA256
+            or not isinstance(manifest.get("entries"), list)):
+        return None
+
+    try:
+        freeze_sha = hashlib.sha256(Path(freeze_path).read_bytes()).hexdigest()
+        record_sha = hashlib.sha256(Path(record_path).read_bytes()).hexdigest()
+        old_system = (record.get("system_sha256") or {}).get("combined")
+        expected_period = {"id": period["id"], "start": period["start"],
+                           "end_exclusive": period["end_exclusive"]}
+        start, end = _utc(period["start"]), _utc(period["end_exclusive"])
+        if not start < end <= MAX_END or start >= MAX_END:
+            return None
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+    candidates = [entry for entry in manifest["entries"] if isinstance(entry, dict)
+                  and entry.get("code") == code
+                  and entry.get("version") == record.get("version")
+                  and entry.get("code_sha256") == record.get("code_sha256")
+                  and entry.get("sheet_sha256") == record.get("sheet_sha256")
+                  and entry.get("freeze_sha256") == freeze_sha
+                  and entry.get("old_system_sha256") == old_system
+                  and entry.get("new_system_sha256") == current_system_sha256
+                  and entry.get("period") == expected_period]
+    if len(candidates) != 1:
+        return None
+    receipt = candidates[0]
+
+    # Fail before any file read if a receipt names a modern year. Every year in
+    # the displayed period must also be represented by a present SHA-bound file.
+    files = receipt.get("market_files")
+    if not isinstance(files, list) or not files:
+        return None
+    years = []
+    for item in files:
+        if (not isinstance(item, dict) or type(item.get("year")) is not int
+                or item["year"] >= 2024 or item["year"] in years
+                or item.get("status") not in ("present", "missing")):
+            return None
+        years.append(item["year"])
+    required_years = set(range(start.year, (end - pd.Timedelta(nanoseconds=1)).year + 1))
+    if not required_years.issubset(set(years)):
+        return None
+
+    market_root = Path(app.data_dir) / "m1" / target.symbol
+    for item in files:
+        market_path = market_root / f"{item['year']}.parquet"
+        if market_path.is_symlink():
+            return None
+        if item["status"] == "missing":
+            if market_path.exists():
+                return None
+            continue
+        if not market_path.is_file() or hashlib.sha256(market_path.read_bytes()).hexdigest() != item.get("sha256"):
+            return None
+
+    recorded_lots = (record.get("round1") or {}).get("expectancy_lots")
+    if recorded_lots is None:
+        recorded_lots = (record.get("config") or {}).get("lots")
+    if recorded_lots is None:
+        return None
+    archive_root = pinned_archive_root(Path(data_config.data_dir()))
+    identity = {**receipt, "record_sha256": record_sha}
+    try:
+        archived, trades = load_archived_entry(
+            archive_root, archive_manifest_sha256=PINNED_ARCHIVE_MANIFEST_SHA256,
+            compatibility_manifest_sha256=PINNED_COMPATIBILITY_MANIFEST_SHA256,
+            code=code, expected_identity=identity)
+        if not math.isclose(float(archived["lots"]), float(recorded_lots), rel_tol=0, abs_tol=1e-12):
+            return None
+        initial = float(archived["initial_balance"])
+        lots = float(archived["lots"])
+        if not math.isfinite(initial) or initial <= 0 or not math.isfinite(lots) or lots <= 0:
+            return None
+        return archived, trades, initial, lots
+    except (OSError, TypeError, ValueError, KeyError):
+        return None
+
+
 def build_chart(app, code: str) -> dict:
     """Build read-only history chart data. Market replay is strictly pre-2024."""
     try:
@@ -495,6 +599,12 @@ def _build_chart(app, code: str) -> dict:
     else:
         boundary_payload = {"time": _iso(end), "label": "調參／驗證分界" if classification == "B" else "調參段末"}
     cached = _find_cached_trades(app, code, record, target, (start, end))
+    current_system = None
+    archived = None
+    if cached is None and archived is None:
+        current_system = core.system_sha256()
+        archived = _find_archived_trades(app, code, record, target, period,
+            directory / "凍結.json", directory / core.RECORD_NAME, current_system.get("combined"))
     compatibility = None
     if cached is not None:
         result, initial = cached
@@ -502,11 +612,12 @@ def _build_chart(app, code: str) -> dict:
         lots = float((record.get("round1") or {}).get("expectancy_lots") or
                      (record.get("config") or {}).get("lots") or 1.0)
         source = "stored"
+    elif archived is not None:
+        archive_entry, trades, initial, lots = archived
+        result = {"trades": trades}
+        source = "stored"
     else:
-        current_system = core.system_sha256()
         stored_system = (record.get("system_sha256") or {}).get("combined")
-        if not stored_system or stored_system != current_system.get("combined"):
-            raise ChartUnavailable("沒有匹配逐筆快取，且目前篩選引擎指紋與記錄不同")
         snapshot = _submitted_snapshot(code, record)
         snap_id, snap_label, (snap_start, snap_end), legacy_cfg = _choose_period(record, snapshot)
         if (snap_id != period_id or snap_start != start or snap_end != end):
@@ -525,12 +636,24 @@ def _build_chart(app, code: str) -> dict:
         # No access to market files is possible until this hard bound has passed.
         spec = core._spec(ctx, target, period_id, target.defaults, "data", None, 0.0,
                           "read-only history chart", cacheable=False)
-    if cached is None:
+        if not stored_system or stored_system != current_system.get("combined"):
+            from .chart_compat import replay_receipt
+            compatibility = replay_receipt(app, code, record, target, period,
+                                           directory / "凍結.json", spec, current_system.get("combined"))
+            if compatibility is None:
+                raise ChartUnavailable("沒有匹配逐筆快取或精確的版本相容證據，且目前篩選引擎指紋與記錄不同")
+            if compatibility.get("trade_schema") == "fx-screen-trades-v1":
+                spec = replace(spec, audit_full_trades=True)
+    if cached is None and archived is None:
         if _utc(spec.start) >= MAX_END or _utc(spec.end) > MAX_END:
             raise ChartUnavailable("拒絕讀取 2024 年起的區間")
         if any(year >= 2024 for year in spec.data_years()):
             raise ChartUnavailable("暖機區間觸及 2024 年，拒絕重算")
         result = runs.execute(spec)
+        if compatibility is not None:
+            from .chart_compat import verify_replay
+            if not verify_replay(result, compatibility):
+                raise ChartUnavailable("新版本逐筆結果未與核准的舊版逐筆 SHA 完全相同")
         trades = result.get("trades")
         initial = float(ctx.initial_balance)
         lots = float(ctx.cfg["lots"])

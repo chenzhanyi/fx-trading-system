@@ -226,3 +226,68 @@ def test_chart_compat_rejects_spec_or_market_year_crossing_2024_before_read(tmp_
     spec.end = "2024-01-01T00:00:00Z"
     with pytest.raises(ValueError, match="capped before 2024"):
         _market_files(spec)
+
+
+def test_chart_loads_pinned_legacy_archive_only_for_exact_record_and_market(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    import pandas as pd
+    from fx.data import config
+    from fx.screen import chart_compat, chart_trade_archive, chart_history
+
+    code = "archive_probe"
+    data_dir = tmp_path / "data"
+    market = data_dir / "m1" / "EURUSD" / "2023.parquet"
+    market.parent.mkdir(parents=True)
+    market.write_bytes(b"verified synthetic M1")
+    freeze_path = tmp_path / "freeze.json"
+    freeze_path.write_bytes(b'{"frozen":true}\n')
+    record_path = tmp_path / "record.json"
+    record = {"version": 1, "code_sha256": "a" * 64, "sheet_sha256": "b" * 64,
+              "system_sha256": {"combined": "c" * 64},
+              "round1": {"expectancy_lots": 1.0}}
+    record_path.write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+    period = {"id": "tune", "label": "調參段", "start": "2023-01-01T00:00:00Z",
+              "end_exclusive": "2024-01-01T00:00:00Z"}
+    trade = {"entry_time": "2023-01-03T10:00:00Z", "exit_time": "2023-01-03T11:00:00Z",
+             "direction": "long", "lots": 1.0, "size_factor": 1.0,
+             "pnl_pips": 2.0, "pnl_usd": 20.0, "n_partials": 0,
+             "exit_reason": "take_profit"}
+    spec = SimpleNamespace(data_dir=str(data_dir), symbol="EURUSD", warmup_days=0,
+                           start=period["start"], end=period["end_exclusive"], data_years=lambda: [2023])
+    receipt = chart_compat.make_entry(code=code, record=record, period=period,
+        freeze_path=freeze_path, spec=spec, old_system_sha256="c" * 64,
+        new_system_sha256="d" * 64, baseline_trade_audit={"trades": [trade]})
+    compat = chart_compat.make_manifest([receipt])
+    compat_path = tmp_path / "compat.json"
+    compat_path.write_text(json.dumps(compat, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+    blob, _ = chart_trade_archive.make_trade_blob([trade], receipt)
+    archive_entry = chart_trade_archive.make_archive_entry(receipt,
+        record_sha256=hashlib.sha256(record_path.read_bytes()).hexdigest(),
+        source_cache_sha256="e" * 64, source_spec_sha256="f" * 64,
+        artifact=f"trades/{code}.json", artifact_sha256=hashlib.sha256(blob).hexdigest(),
+        lots=1.0, initial_balance=2500.0)
+    source_manifest_raw = json.dumps(compat, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")
+    archive = chart_trade_archive.make_archive_manifest(compat["manifest_sha256"], [archive_entry],
+        source_manifest_raw=source_manifest_raw)
+    chart_trade_archive.publish_archive(data_dir / "reports" / "screen-chart-trades", archive,
+        {f"trades/{code}.json": blob,
+         chart_trade_archive.SOURCE_COMPATIBILITY_ARTIFACT: source_manifest_raw})
+    monkeypatch.setattr(chart_compat, "PINNED_MANIFEST_SHA256", compat["manifest_sha256"])
+    monkeypatch.setattr(chart_trade_archive, "PINNED_ARCHIVE_MANIFEST_SHA256", archive["manifest_sha256"])
+    monkeypatch.setattr(chart_trade_archive, "PINNED_COMPATIBILITY_MANIFEST_SHA256", compat["manifest_sha256"])
+    monkeypatch.setattr(config, "data_dir", lambda: data_dir)
+    app = SimpleNamespace(chart_compat_path=compat_path, data_dir=data_dir)
+    target = SimpleNamespace(symbol="EURUSD")
+    found = chart_history._find_archived_trades(app, code, record, target, period,
+        freeze_path, record_path, "d" * 64)
+    assert found is not None
+    _, rows, initial, lots = found
+    assert rows == chart_compat.canonical_compact_trades([trade])
+    assert initial == 2500.0 and lots == 1.0
+
+    market.write_bytes(b"market changed")
+    assert chart_history._find_archived_trades(app, code, record, target, period,
+        freeze_path, record_path, "d" * 64) is None
