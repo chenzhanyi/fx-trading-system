@@ -7,8 +7,8 @@
  "source_file": "yt_oxzj1ksye_g_156a_i01.md",
  "created": "2026-11-19T11:48:07+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，59 筆成交",
- "last_step": "review",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -112,6 +112,75 @@
     "verify_record_sha256": "26b785b5708bb36a8f1110cb5f3055299f5749d9c52618ea21f95942843ab426",
     "result_sha256": "9f5ee9a65f5bf676bb014e9fa1091114812d77c5345832ce6af0af5f4d93f154"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T12:02:28+00:00",
+   "finished": "2026-11-19T12:24:26+00:00",
+   "seconds": 1318.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "03-review-20261119-120228",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1365565,
+      "cached_input_tokens": 1248384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 35428,
+      "reasoning_output_tokens": 14099
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 883.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 809595,
+      "cached_input_tokens": 734208,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17459,
+      "reasoning_output_tokens": 4680
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 403.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2175160,
+    "cached_input_tokens": 1982592,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 52887,
+    "reasoning_output_tokens": 18779
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1287.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "432e591175e2b20aa66ce71aa9dff4e0c3c3d5688c9ef0f36367893b83545626",
+    "code_sha256": "0d78999579d16bf704290be7f0693f740eaecec5dc89b4872276088310169dc2",
+    "params_sha256": "2b27ceda25ff8af19b408b6c3f47c7c3f7d8a1b03f5654ea860c20cfbb5a9e40",
+    "verify_record_sha256": "26b785b5708bb36a8f1110cb5f3055299f5749d9c52618ea21f95942843ab426",
+    "result_sha256": "448273c130241a75dffc3d1693ba81461662138860ac7f7b4af60b52fb28a628"
+   }
   }
  ],
  "lint": {
@@ -166,7 +235,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-120258.md",
+  "sample": "抽查-v1-20261119-120234.md",
+  "verdicts": [
+   {
+    "trade": "30",
+    "verdict": "符合",
+    "reason": "做空清掃、吞沒、EMA與空倉條件成立，固定止損止盈、手數及最早止損出場均與樣本一致。"
+   },
+   {
+    "trade": "38",
+    "verdict": "符合",
+    "reason": "做空入場全部條件成立，持倉反向候選未觸發平倉，固定目標、手數及最早止盈出場一致。"
+   },
+   {
+    "trade": "47",
+    "verdict": "符合",
+    "reason": "做多入場全部條件成立，按信號參考價預設目標，固定止損、手數及完整M1最早止損出場一致。"
+   },
+   {
+    "trade": "48",
+    "verdict": "符合",
+    "reason": "做多入場全部條件成立，固定止損止盈、手數及完整M1最早止損出場均與樣本一致。"
+   },
+   {
+    "trade": "52",
+    "verdict": "符合",
+    "reason": "做多入場全部條件成立，固定目標、止損與手數一致，最後一根M1確實觸發止盈。"
+   }
+  ],
+  "overall": "五筆樣本的全部適用規則及平台checks均已核實，結論均為符合；未發現不符或無法核算項。X2的二倍目標以信號參考價計算，實際成交風險回報未必恰為二倍。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "73d8572277ddbf24c4d22d424452507f264e401197874c108d23142b7cadc2d4",
+   "returncode": 0,
+   "duration_s": 0.85,
+   "stdout_sha256": "b69d39a92af01c7c1a7af13a717b107f0e4133ed6d52739247a3d93ad56b012f",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -180,10 +288,10 @@
   "plan": "p20261119-111318-346514",
   "title": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略"
  },
- "updated": "2026-11-19T12:02:28+00:00",
+ "updated": "2026-11-19T12:24:26+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
