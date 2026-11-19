@@ -149,9 +149,122 @@ def test_resume_cli_does_not_resume_old_native_quota_pause(monkeypatch):
         routes.append(route), {"plan": plan} if route == "/api/inbox/plan" else {"settings": {}})[1])
     monkeypatch.setattr(coordinator, "read_quota", lambda: {"used_percent": 10})
     monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
-    monkeypatch.setattr(coordinator, "active_development_work", lambda: [])
+    monkeypatch.setattr(coordinator, "active_development_work", lambda _own_codes=(): [])
     coordinator.resume_entrypoint()
     assert "/api/inbox/plan/resume" not in routes
+
+
+def test_resume_cli_excludes_own_plan_items_from_development_busy(monkeypatch):
+    active = {"plan_id": "p-own", "paused_reason": "manual_pause", "pause_owner": "operator"}
+    checkpoint = {"active_batch": active}
+    plan = {"id": "p-own", "state": "paused", "quota": {"active": False},
+            "items": [{"code": "OWN-CODE"}]}
+    routes, observed_own_codes = [], []
+
+    def api(route, body=None):
+        routes.append(route)
+        if route == "/api/inbox/plan":
+            return {"plan": plan}
+        return {"settings": {}}
+
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _checkpoint: None)
+    monkeypatch.setattr(coordinator, "json_request", api)
+    monkeypatch.setattr(coordinator, "read_quota", lambda: {"used_percent": 10})
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
+    monkeypatch.setattr(coordinator, "active_development_work",
+                        lambda codes=(): (observed_own_codes.extend(codes) or []))
+
+    coordinator.resume_entrypoint()
+
+    assert observed_own_codes == ["OWN-CODE"]
+    assert "/api/inbox/plan/resume" in routes
+    assert "paused_reason" not in active
+    assert "pause_owner" not in active
+
+
+def test_wait_reconciles_operator_pause_from_disk_without_auto_resuming(monkeypatch):
+    class StopPolling(Exception):
+        pass
+
+    disk_checkpoint = {"active_batch": {"plan_id": "p-own", "paused_reason": "manual_pause",
+                                         "pause_owner": "operator"}}
+    plan = {"id": "p-own", "state": "paused", "quota": {"active": False}, "items": []}
+    routes = []
+
+    def api(route, body=None):
+        routes.append(route)
+        if route == "/api/inbox/plan":
+            return {"plan": plan}
+        if route == "/api/gen":
+            return {"queue": {}, "settings": {}}
+        if route == "/api/screen/jobs":
+            return {"jobs": []}
+        return {}
+
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: disk_checkpoint)
+    monkeypatch.setattr(coordinator, "json_request", api)
+    monkeypatch.setattr(coordinator, "active_development_work", lambda _own_codes=(): [])
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
+    monkeypatch.setattr(coordinator, "read_quota", lambda: {"used_percent": 10})
+    monkeypatch.setattr(coordinator.time, "sleep", lambda _seconds: (_ for _ in ()).throw(StopPolling()))
+
+    with pytest.raises(StopPolling):
+        coordinator.wait_for_batch({}, {}, {"active_batch": {"plan_id": "p-own"}}, 1)
+
+    assert "/api/inbox/plan/resume" not in routes
+    assert disk_checkpoint["active_batch"]["pause_owner"] == "operator"
+
+
+def test_wait_auto_resumes_only_its_recorded_quota_pause_after_recovery(monkeypatch):
+    class StopPolling(Exception):
+        pass
+
+    checkpoint = {"active_batch": {"plan_id": "p-own"}}
+    plans = [
+        {"id": "p-own", "state": "running", "quota": {"active": False}, "items": []},
+        {"id": "p-own", "state": "paused", "quota": {"active": False}, "items": []},
+    ]
+    routes, sleep_count, saved_checkpoints = [], 0, []
+
+    def api(route, body=None):
+        routes.append(route)
+        if route == "/api/inbox/plan":
+            return {"plan": plans.pop(0)}
+        if route == "/api/gen":
+            return {"queue": {}, "settings": {}}
+        if route == "/api/screen/jobs":
+            return {"jobs": []}
+        return {}
+
+    def sleep(_seconds):
+        nonlocal sleep_count
+        sleep_count += 1
+        if sleep_count == 2:
+            raise StopPolling()
+
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    def save(value):
+        import copy
+        saved_checkpoints.append(copy.deepcopy(value))
+        checkpoint.update(value)
+
+    monkeypatch.setattr(coordinator, "save_checkpoint", save)
+    monkeypatch.setattr(coordinator, "json_request", api)
+    monkeypatch.setattr(coordinator, "active_development_work", lambda _own_codes=(): [])
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
+    quotas = iter([{"used_percent": 75}, {"used_percent": 74}])
+    monkeypatch.setattr(coordinator, "read_quota", lambda: next(quotas))
+    monkeypatch.setattr(coordinator.time, "sleep", sleep)
+
+    with pytest.raises(StopPolling):
+        coordinator.wait_for_batch({}, {}, checkpoint, 1)
+
+    assert "/api/inbox/plan/pause" in routes
+    assert "/api/inbox/plan/resume" in routes
+    assert saved_checkpoints[0]["active_batch"]["pause_owner"] == "coordinator"
+    assert saved_checkpoints[0]["active_batch"]["paused_reason"] == "quota_unknown_or_below_25_percent_reserve"
+    assert "pause_owner" not in checkpoint["active_batch"]
 
 
 def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
