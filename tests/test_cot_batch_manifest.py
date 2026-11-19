@@ -5,6 +5,7 @@ import importlib.util
 import json
 import pathlib
 import sys
+import subprocess
 
 ROOT = pathlib.Path(__file__).parents[1]
 
@@ -141,6 +142,33 @@ def test_cot_queue_runs_registered_manifests_in_sequence_and_separate_checkpoint
     assert [x[0] for x in calls]==[first["manifest_id"],second["manifest_id"]]
     assert all("--wait-for-queue" in x[2] for x in calls)
     assert result["registered_count"]==2 and result["pending"] is None
+
+
+def test_scheduler_requires_manifest_bytes_to_match_head_not_merely_git_index(tmp_path, monkeypatch):
+    repo=tmp_path/"repo"; docs=repo/"docs"; docs.mkdir(parents=True)
+    subprocess.run(["git","init","-q"],cwd=repo,check=True)
+    subprocess.run(["git","config","user.email","fixture@example.invalid"],cwd=repo,check=True)
+    subprocess.run(["git","config","user.name","Fixture"],cwd=repo,check=True)
+    first_path,first=make_registered_manifest(docs,1,"a"*12)
+    subprocess.run(["git","add",str(first_path.relative_to(repo))],cwd=repo,check=True)
+    subprocess.run(["git","commit","-qm","register first fixture"],cwd=repo,check=True)
+    monkeypatch.setattr(scheduler,"ROOT",repo)
+
+    assert scheduler._tracked(first_path) is True
+    assert [row[2]["manifest_id"] for row in scheduler.registered_manifests(docs=docs)] == [first["manifest_id"]]
+
+    second_path,_second=make_registered_manifest(docs,2,"b"*12)
+    subprocess.run(["git","add",str(second_path.relative_to(repo))],cwd=repo,check=True)
+    assert scheduler._tracked(second_path) is False
+    # A staged edit to a previously committed manifest is also not a release.
+    edited=json.loads(first_path.read_text())
+    edited["operator_note"]="staged-only"
+    edited.pop("manifest_sha256",None)
+    edited["manifest_sha256"]=hashlib.sha256(canonical(edited)).hexdigest()
+    first_path.write_text(json.dumps(edited,ensure_ascii=False,indent=2))
+    subprocess.run(["git","add",str(first_path.relative_to(repo))],cwd=repo,check=True)
+    assert scheduler._tracked(first_path) is False
+    assert scheduler.registered_manifests(docs=docs) == []
 
 
 def test_shared_dispatch_lock_yields_to_main_then_acquires_for_cot(tmp_path,monkeypatch):

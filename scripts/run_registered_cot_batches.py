@@ -19,10 +19,22 @@ COORDINATOR = ROOT / "scripts/main_batch_coordinator.py"
 
 
 def _tracked(path):
-    rel = path.resolve().relative_to(ROOT.resolve())
-    result = subprocess.run(["git", "ls-files", "--error-unmatch", str(rel)], cwd=ROOT,
-                            capture_output=True, text=True)
-    return result.returncode == 0
+    candidate = pathlib.Path(path).absolute()
+    root = ROOT.resolve()
+    try:
+        rel = candidate.relative_to(root).as_posix()
+    except ValueError:
+        return False
+    if candidate.is_symlink() or not candidate.is_file():
+        return False
+    result = subprocess.run(["git", "cat-file", "blob", f"HEAD:{rel}"], cwd=ROOT,
+                            capture_output=True)
+    if result.returncode != 0:
+        return False
+    try:
+        return candidate.read_bytes() == result.stdout
+    except OSError:
+        return False
 
 
 def registered_manifests(*, docs=DOCS, tracked_fn=_tracked):
