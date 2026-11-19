@@ -1,0 +1,1189 @@
+{
+  "group": "均線趨勢",
+  "preregistration": {
+    "baseline_commit": "68268b1",
+    "sample_commit": "007b67a",
+    "sample_seed": 20261119,
+    "eligible_count": 85,
+    "document_sha256": "242c8c88a23cc8b7bd9354732b2765103d984498ca22fca081c50de34d578b0b"
+  },
+  "generated_at_utc": "2026-11-19T13:34:55.330486+00:00",
+  "totals": {
+    "registered_ideas": 12,
+    "frozen": 8,
+    "officially_scored": 7,
+    "round1_passed": 0,
+    "family_n_at_close": {
+      "EURUSD": 5,
+      "XAUUSD": 2
+    },
+    "new_shadow_pipelines": [],
+    "round2_observations": 0
+  },
+  "ledger": {
+    "available": true,
+    "families": 7,
+    "versions": 7,
+    "first_round_reservations": 7,
+    "holdout_reservations": 0
+  },
+  "rows": [
+    {
+      "group": "baseline",
+      "order_in_group": 1,
+      "code": "doc_217d_i01",
+      "title": "EURUSD D1 均線方向基線",
+      "source_key": "doc-217d608bb2:I01",
+      "source_sha256": "db603f00c5f796e8f7c2ab1b55f06f44ca1a9b7a83d439f923b75e0037699cb9",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "doc_217d"
+      },
+      "generation_state": "engine_gap",
+      "generation_note": "這些要求引擎目前做不到，用戶選擇保留：Q1",
+      "frozen_version": null,
+      "frozen_classification": null,
+      "freeze_sheet_sha256": null,
+      "freeze_code_sha256": null,
+      "verify_trades": null,
+      "verify_range": null,
+      "controlled_review_verdicts": 0,
+      "review_note": null,
+      "controlled_calculation": null,
+      "review_file_sha256": null,
+      "screen_jobs": [],
+      "family_n": null,
+      "family_reservations": 0,
+      "round1": {
+        "stopped_at": null,
+        "passed": null,
+        "ranges": null,
+        "rule_hash": null,
+        "gate_status": {},
+        "first_gate": null,
+        "record_file": null,
+        "sha256": null
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "baseline",
+      "order_in_group": 2,
+      "code": "doc_217d_i02",
+      "title": "XAUUSD D1 均線方向基線",
+      "source_key": "doc-217d608bb2:I02",
+      "source_sha256": "e860be0fe8b6d7353d9c264a0f8947518cec8c27408657308deeb3702c4678fb",
+      "symbol": "XAUUSD",
+      "preregistered_family": {
+        "symbol": "XAUUSD",
+        "family_id": "doc_217d"
+      },
+      "generation_state": "engine_gap",
+      "generation_note": "這些要求引擎目前做不到，用戶選擇保留：Q2",
+      "frozen_version": null,
+      "frozen_classification": null,
+      "freeze_sheet_sha256": null,
+      "freeze_code_sha256": null,
+      "verify_trades": null,
+      "verify_range": null,
+      "controlled_review_verdicts": 0,
+      "review_note": null,
+      "controlled_calculation": null,
+      "review_file_sha256": null,
+      "screen_jobs": [],
+      "family_n": null,
+      "family_reservations": 0,
+      "round1": {
+        "stopped_at": null,
+        "passed": null,
+        "ranges": null,
+        "rule_hash": null,
+        "gate_status": {},
+        "first_gate": null,
+        "record_file": null,
+        "sha256": null
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 1,
+      "code": "yt_itvdvr1ojxg_b435_i01",
+      "title": "日线图突破后按回调深度自适应三分支（BFF：20 MA追上K线低点浅回调突破/支阻转换标准回踩/深回调前低假突破）波段策略",
+      "source_key": "iTVdVR1OJxg:I01",
+      "source_sha256": "cc3576b25c58690fe04696b64301ef91774b2d9a749e1ddef5f8bddd22b8f9e1",
+      "symbol": "XAUUSD",
+      "preregistered_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_itvdvr1ojxg_b435"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "1559c7b358ad0bee31e026c9135a4b7cf13bd6e79bfdc0a4909f2b262d3eab26",
+      "freeze_code_sha256": "cfd39a78a5a533c931138afa67b5683f5b104810d1e1ebec7223848a01050da3",
+      "verify_trades": 8,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 7,
+      "review_note": "7 筆均符合規則單與引擎慣例；深回調分支可在收盤已越回原突破價位、均線逆向時入場，另列觀察。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "955cdc93258069477ba4cab8e7d6958ba6299a0e8e28922f94e4e236984bef48",
+        "returncode": 0,
+        "duration_s": 0.532,
+        "stdout_sha256": "4f9f1f2e0e2373b738b1a5ca30b58a173188d1b47e4e4104d3e164595ca01f0a",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "619130299348",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:27:28+00:00",
+          "started": "2026-11-19T12:27:28+00:00",
+          "finished": "2026-11-19T12:27:42+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "619130299348",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 1,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A1",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "fail",
+          "A2": "not_reached",
+          "A3": "not_reached",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 25,
+          "n_rejects": 0,
+          "expectancy_pips": -772.2981600000021,
+          "total_pips": -19307.454000000052,
+          "expectancy_pips_unweighted": -772.2981600000021,
+          "win_rate": 0.16,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -1585.5547669999985,
+            "moving_block_lower_bound": -1525.618660000003,
+            "lower_bound": -1585.5547669999985,
+            "block_length": 5,
+            "n_trades": 25,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 1,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_itvdvr1ojxg_b435_i01/篩選記錄.json",
+        "sha256": "20fda074a1d15d33bd7926f14c9e73c53d131cf212521294a4596febc2a7f220"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 2,
+      "code": "yt_jvkndz0ucsa_a952_i01",
+      "title": "RSI 自适应动能均线 4 小时趋势策略",
+      "source_key": "jvKNDZ0ucSA:I01",
+      "source_sha256": "f9db202a579ee9e20146893a2913da4a7a399d216d5e969befddefcb70955c10",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_jvkndz0ucsa_a952"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "e1bd6d014d9db2341b745079a7218c4d2f1ed922e81f84eb397c21ff334faea1",
+      "freeze_code_sha256": "a0fc01332c85a142cacbcc1a413f32dd535863343848c60d94ccfaabe5100712",
+      "verify_trades": 65,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 7,
+      "review_note": "已完整讀取平台7行結果並核對每筆26項checks，7筆均符合規則單及引擎慣例。另列回踩中軸、既有空頭排列、報價替代成交量、止損代理價與暖機起點的規則觀察。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "109747da2b1fd4bafd033366cb08ea0115984d32440c94e15134cd5a094ca990",
+        "returncode": 0,
+        "duration_s": 0.539,
+        "stdout_sha256": "dfb4d7d2416c745c69e39e33382814c998d6c942a73b0d6c6fd5166b254d080f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "9067b8bf1a87",
+          "worker_requested": "auto",
+          "worker": "windows-mt4",
+          "state": "error",
+          "created": "2026-11-19T10:53:12+00:00",
+          "started": "2026-11-19T10:53:28+00:00",
+          "finished": "2026-11-19T10:53:29+00:00",
+          "message": "篩選失敗：ValueError: 遠端篩選分段或緩存設定不符",
+          "request_id": "9067b8bf1a87",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        },
+        {
+          "id": "14f371704416",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:29:29+00:00",
+          "started": "2026-11-19T12:29:30+00:00",
+          "finished": "2026-11-19T12:29:47+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "14f371704416",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 1,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A1",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "fail",
+          "A2": "not_reached",
+          "A3": "not_reached",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 164,
+          "n_rejects": 0,
+          "expectancy_pips": -5.6979389688596935,
+          "total_pips": -934.4619908929898,
+          "expectancy_pips_unweighted": -5.6979389688596935,
+          "win_rate": 0.20121951219512196,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -17.995667928368356,
+            "moving_block_lower_bound": -18.604992444802395,
+            "lower_bound": -18.604992444802395,
+            "block_length": 5,
+            "n_trades": 164,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 1,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_jvkndz0ucsa_a952_i01/篩選記錄.json",
+        "sha256": "1f3805ba386fc449aad8f3a387313801196c0900762dfa2c4339349fee42bdee"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 3,
+      "code": "yt_sqlk0wtiuw4_e1eb_i01",
+      "title": "四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
+      "source_key": "sQlk0wTiuW4:I01",
+      "source_sha256": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+      "symbol": "XAUUSD",
+      "preregistered_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_sqlk0wtiuw4_e1eb"
+      },
+      "generation_state": "skipped",
+      "generation_note": "引擎做不到，已跳過：作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。",
+      "frozen_version": null,
+      "frozen_classification": null,
+      "freeze_sheet_sha256": null,
+      "freeze_code_sha256": null,
+      "verify_trades": null,
+      "verify_range": null,
+      "controlled_review_verdicts": 0,
+      "review_note": null,
+      "controlled_calculation": null,
+      "review_file_sha256": null,
+      "screen_jobs": [],
+      "family_n": null,
+      "family_reservations": 0,
+      "round1": {
+        "stopped_at": null,
+        "passed": null,
+        "ranges": null,
+        "rule_hash": null,
+        "gate_status": {},
+        "first_gate": null,
+        "record_file": null,
+        "sha256": null
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 4,
+      "code": "yt_ggd9kjghvii_cb1b_i01",
+      "title": "RSI极端背离与趋势线破位回踩策略",
+      "source_key": "GGD9kjgHViI:I01",
+      "source_sha256": "88c16e3dc0695dfd730fa6923898b52adec9e7cb66184a16419a8d655e305c6c",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_ggd9kjghvii_cb1b"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "137749dccf30c08e8ef72f6c7e20c7b83abc02529e978ef1427a6861a6ed188e",
+      "freeze_code_sha256": "56e8615e0f7b4f974ca87f64cb8db23ca3e32e8889e2fc89266f2bf8f544beae",
+      "verify_trades": 13,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 7,
+      "review_note": "7 筆抽樣成交均符合規則單及引擎統一行為；觀察事項不影響逐筆判定。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "b850850dd1820e30592c745eb47357a616e5c8ad5d5d254e824e01a5560c5e93",
+        "returncode": 0,
+        "duration_s": 2.033,
+        "stdout_sha256": "1ea867e6bac5a6938945560082207e7ba4f85cc99a86ba4352ae5f69881f90fa",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "94a51c96464f",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:30:26+00:00",
+          "started": "2026-11-19T12:30:26+00:00",
+          "finished": "2026-11-19T12:32:04+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "94a51c96464f",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 2,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A1",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "fail",
+          "A2": "not_reached",
+          "A3": "not_reached",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 47,
+          "n_rejects": 0,
+          "expectancy_pips": 2.2659574468082604,
+          "total_pips": 106.49999999998823,
+          "expectancy_pips_unweighted": 2.2659574468082604,
+          "win_rate": 0.1702127659574468,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -5.840531914894208,
+            "moving_block_lower_bound": -5.806382978723792,
+            "lower_bound": -5.840531914894208,
+            "block_length": 5,
+            "n_trades": 47,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 2,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_ggd9kjghvii_cb1b_i01/篩選記錄.json",
+        "sha256": "036efef4bf730f8e70e802c4c8db6500682ec52ee6dd33bf5b353de39973f0ba"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 5,
+      "code": "yt_ulh07plxdg_23c2_i03",
+      "title": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损与反向外轨（20期低/高点）移动止损策略",
+      "source_key": "-uLh07PlXDg:I03",
+      "source_sha256": "86d665506af7f1c8616422d6a387f9ba24acf82e5f2293a4aaa590d7e6e9f978",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_ulh07plxdg_23c2"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "e23a0fd59ff1357bcb2b1750fc9df11d4120380616401644c1880e0ffab98de1",
+      "freeze_code_sha256": "0b5332679483d9a98ffafb3167705d091301f4226d9876556070cd1be6e0865f",
+      "verify_trades": 10,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 7,
+      "review_note": "已讀完整平台核算輸出並逐筆核對全部適用規則與checks，7筆均符合。觀察另列暖機長度、觸軌後回撤入場、初始止損保留及跨週末訊號延續的規則效果。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "9aa2f09d5da1c3b98341213826c61cefbd36059e2dbc9781fecdb5e79538778b",
+        "returncode": 0,
+        "duration_s": 0.371,
+        "stdout_sha256": "46ccf56493b36bdcc37b6565ba6c4db64bec188662f0f4a6d43e8de62ff28096",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "c9f86f0dd494",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:32:11+00:00",
+          "started": "2026-11-19T12:32:11+00:00",
+          "finished": "2026-11-19T12:32:28+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "c9f86f0dd494",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 3,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A1",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "fail",
+          "A2": "not_reached",
+          "A3": "not_reached",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 19,
+          "n_rejects": 0,
+          "expectancy_pips": -4.283058717801619,
+          "total_pips": -81.37811563823075,
+          "expectancy_pips_unweighted": -4.283058717801634,
+          "win_rate": 0.21052631578947367,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -81.7052794773734,
+            "moving_block_lower_bound": -79.08452375573016,
+            "lower_bound": -81.7052794773734,
+            "block_length": 5,
+            "n_trades": 19,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 3,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_ulh07plxdg_23c2_i03/篩選記錄.json",
+        "sha256": "b12e416fbf8b5ad62803af589bf7c915c7974a201b61eb91b67bef561f1e5bee"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 6,
+      "code": "yt_kgfigo2rf2e_c1f9_i01",
+      "title": "日线 MACD交叉与 26SMA 趋势跟随量化策略",
+      "source_key": "Kgfigo2RF2E:I01",
+      "source_sha256": "27fa0c238017be34a007edcaa262a9978857c6fc8e47b5f122838602ff4debe4",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_kgfigo2rf2e_c1f9"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": null,
+      "freeze_sheet_sha256": "f88a0d53f90b260af4946b4e528e0d51f4d135005e80137e4030aaf2b63baa7b",
+      "freeze_code_sha256": "a0395a4736bbaf17625cc83ea668ae72aa388d1b73fd90e2df529d31bba97690",
+      "verify_trades": 0,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 0,
+      "review_note": "校驗區間零成交，已跳過成交抽查",
+      "controlled_calculation": null,
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "35056585e344",
+          "worker_requested": "auto",
+          "worker": "windows-mt4",
+          "state": "error",
+          "created": "2026-11-19T11:57:49+00:00",
+          "started": "2026-11-19T11:57:57+00:00",
+          "finished": "2026-11-19T11:57:57+00:00",
+          "message": "拒絕篩選 yt_kgfigo2rf2e_c1f9_i01：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩",
+          "request_id": "35056585e344",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": null,
+      "family_reservations": 0,
+      "round1": {
+        "stopped_at": null,
+        "passed": null,
+        "ranges": null,
+        "rule_hash": null,
+        "gate_status": {},
+        "first_gate": null,
+        "record_file": null,
+        "sha256": null
+      },
+      "validation_use": null,
+      "pre_gate_rejection": "拒絕篩選 yt_kgfigo2rf2e_c1f9_i01：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩"
+    },
+    {
+      "group": "sample",
+      "order_in_group": 7,
+      "code": "yt_oxzj1ksye_g_156a_i01",
+      "title": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略",
+      "source_key": "oxZj1kSye-g:I01",
+      "source_sha256": "cfe921a9f9382a73ebd770befb06568d44aba1130998314617f2e79d33e5f5cf",
+      "symbol": "XAUUSD",
+      "preregistered_family": {
+        "symbol": "XAUUSD",
+        "family_id": "yt_oxzj1ksye_g_156a"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "e7bf4828fa4fb56c84110aa210beddf9c7fbac33b7e5dcd5c664b50984fceaa8",
+      "freeze_code_sha256": "0d78999579d16bf704290be7f0693f740eaecec5dc89b4872276088310169dc2",
+      "verify_trades": 59,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 5,
+      "review_note": "五筆樣本的全部適用規則及平台checks均已核實，結論均為符合；未發現不符或無法核算項。X2的二倍目標以信號參考價計算，實際成交風險回報未必恰為二倍。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "73d8572277ddbf24c4d22d424452507f264e401197874c108d23142b7cadc2d4",
+        "returncode": 0,
+        "duration_s": 0.85,
+        "stdout_sha256": "b69d39a92af01c7c1a7af13a717b107f0e4133ed6d52739247a3d93ad56b012f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "d26a62935547",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:32:33+00:00",
+          "started": "2026-11-19T12:32:33+00:00",
+          "finished": "2026-11-19T12:33:15+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "d26a62935547",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 2,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A3",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "pass",
+          "A2": "pass",
+          "A3": "fail",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "pass",
+          "n_trades": 178,
+          "n_rejects": 0,
+          "expectancy_pips": 253.36769662921412,
+          "total_pips": 45099.45000000011,
+          "expectancy_pips_unweighted": 253.36769662921412,
+          "win_rate": 0.39325842696629215,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": 31.345379213483263,
+            "moving_block_lower_bound": 24.906685393258776,
+            "lower_bound": 24.906685393258776,
+            "block_length": 5,
+            "n_trades": 178,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 2,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_oxzj1ksye_g_156a_i01/篩選記錄.json",
+        "sha256": "8d4c6b5ad782b1385bdce13632bebcff7b2f54ba7b73e09d7ea967c068662a68"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 8,
+      "code": "yt_zz_e9wxarsi_d7bb_i01",
+      "title": "股票布林带超买超卖极端反转策略 (Pendulum Concept)",
+      "source_key": "ZZ-e9wxARSI:I01",
+      "source_sha256": "20274d36d79c3f065764095ea9021d3869b0b3b24cccf26f14640c07b689a75d",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_zz_e9wxarsi_d7bb"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "A",
+      "freeze_sheet_sha256": "823c75bd07891726a1f263ef27867bdafbdf32f1afee0f3e8095b566cbe9748c",
+      "freeze_code_sha256": "a530c9bd3a91983debd0bc796af18e14350479ff7371f1da79aa10459f43c2d2",
+      "verify_trades": 4,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 4,
+      "review_note": "4 筆成交、每筆 21 條 checks 均已完整核對，全部符合規則單及引擎統一行為。未發現不符或無法核算項；觀察中的規則設計提醒不改變結論。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "c5614ad53b307a6e17cee7ea778462955321b5c23539b648ba5a57bd1b4f3e89",
+        "returncode": 0,
+        "duration_s": 0.571,
+        "stdout_sha256": "6f8d265d2e27a10eb1cf8f801320ae2fc6d42bbed12f73cc11069d89ceca1419",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "97424ce2cb72",
+          "worker_requested": "local",
+          "worker": "local",
+          "state": "done",
+          "created": "2026-11-19T12:33:22+00:00",
+          "started": "2026-11-19T12:33:22+00:00",
+          "finished": "2026-11-19T12:33:37+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "97424ce2cb72",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 4,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "A1",
+        "passed": false,
+        "ranges": {
+          "development": [
+            "2015-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "A1": "fail",
+          "A2": "not_reached",
+          "A3": "not_reached",
+          "A4": "not_reached"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 8,
+          "n_rejects": 0,
+          "expectancy_pips": 76.50406249999963,
+          "total_pips": 612.0324999999971,
+          "expectancy_pips_unweighted": 76.50406249999963,
+          "win_rate": 0.75,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -9.815312500000282,
+            "moving_block_lower_bound": 22.63312499999948,
+            "lower_bound": -9.815312500000282,
+            "block_length": 5,
+            "n_trades": 8,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 4,
+          "threshold_trades": 30,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_zz_e9wxarsi_d7bb_i01/篩選記錄.json",
+        "sha256": "a92d51df6c55d4f107f644b2ca9411da8c53b3107276d84a12ddb364ad07aac4"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 9,
+      "code": "yt_sszuiv9anxi_ba66_i01",
+      "title": "日线/8小时图顺势支阻与50 MA叠合区（MAEE）叠加5周期均线收盘突破（5 MA Break）次根开盘入场、1倍ATR初始止损及前高/50-100 MA移动止损策略",
+      "source_key": "SSzUIv9ANXI:I01",
+      "source_sha256": "f67717924a55de6871b7f7abd75173a68c7c56282ce838b7bfacfec7a4b62b6d",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_sszuiv9anxi_ba66"
+      },
+      "generation_state": "frozen",
+      "generation_note": "已凍結 v1",
+      "frozen_version": 1,
+      "frozen_classification": "B",
+      "freeze_sheet_sha256": "1e4babac24c82ec7af15e93cdf58e3cabb648dd18dbf0c63d8ed00efec83b809",
+      "freeze_code_sha256": "da6f55eaa9a330b13c29d5014f39d47fe5e4a0a4cf1104f0cf4ab1ad0b29fa4b",
+      "verify_trades": 7,
+      "verify_range": [
+        "2017-01-01",
+        "2020-01-01"
+      ],
+      "controlled_review_verdicts": 7,
+      "review_note": "7筆均符合，全部適用規則及平台checks已核對，第7筆屬引擎數據結束強平。觀察另列等待狀態與均線保護的規則效果，不影響判定。",
+      "controlled_calculation": {
+        "state": "ok",
+        "sha256": "dea48d079802a548c08c843f3968f47dfb2a2b724b4fea904832ed868aa40df2",
+        "returncode": 0,
+        "duration_s": 0.715,
+        "stdout_sha256": "2501ee6f175f50ed728cf684c3abb0a24119be3a28f28f104b71622342f4722f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "review_file_sha256": null,
+      "screen_jobs": [
+        {
+          "id": "a59ccd1e3f27",
+          "worker_requested": "auto",
+          "worker": "windows-mt4",
+          "state": "done",
+          "created": "2026-11-19T13:27:11+00:00",
+          "started": "2026-11-19T13:27:24+00:00",
+          "finished": "2026-11-19T13:32:04+00:00",
+          "message": "策略篩選已完成",
+          "request_id": "a59ccd1e3f27",
+          "rules_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd"
+        }
+      ],
+      "family_n": 5,
+      "family_reservations": 1,
+      "round1": {
+        "stopped_at": "1",
+        "passed": false,
+        "ranges": {
+          "tune": [
+            "2015-01-01T00:00:00+00:00",
+            "2021-01-01T00:00:00+00:00"
+          ],
+          "validate": [
+            "2021-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+00:00"
+          ]
+        },
+        "rule_hash": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+        "gate_status": {
+          "1": "fail",
+          "2": "not_reached",
+          "3": "not_reached",
+          "4": "not_reached",
+          "5": "not_reached",
+          "A4": "not_applicable",
+          "correlation": "statistical_fail"
+        },
+        "first_gate": {
+          "status": "fail",
+          "n_trades": 18,
+          "n_rejects": 0,
+          "expectancy_pips": -29.854861111111575,
+          "total_pips": -537.3875000000083,
+          "expectancy_pips_unweighted": -29.854861111111575,
+          "win_rate": 0.2777777777777778,
+          "n_scaled": 0,
+          "n_partial": 0,
+          "confidence": 0.95,
+          "bootstrap": {
+            "confidence": 0.95,
+            "replicates": 10000,
+            "seed": 20261118,
+            "iid_lower_bound": -97.48818055555584,
+            "moving_block_lower_bound": -78.67838888888929,
+            "lower_bound": -97.48818055555584,
+            "block_length": 5,
+            "n_trades": 18,
+            "order": "close_time_then_entry_time_then_stable_trade_id",
+            "block_sampling": "circular_contiguous_close_order_blocks_truncated_at_n",
+            "interval": "entry_inclusive_exit_exclusive"
+          },
+          "family_n": 5,
+          "threshold_trades": 20,
+          "threshold_lower_bound": 0.0
+        },
+        "record_file": "strategies/yt_sszuiv9anxi_ba66_i01/篩選記錄.json",
+        "sha256": "5606e17ed25f492efe506d1d3b9e6e8a90d3a764f763768d6246283202084759"
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    },
+    {
+      "group": "sample",
+      "order_in_group": 10,
+      "code": "yt_4_zvygqfzj4_0d41_i01",
+      "title": "日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
+      "source_key": "4_zVygQfzj4:I01",
+      "source_sha256": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+      "symbol": "EURUSD",
+      "preregistered_family": {
+        "symbol": "EURUSD",
+        "family_id": "yt_4_zvygqfzj4_0d41"
+      },
+      "generation_state": "skipped",
+      "generation_note": "引擎做不到，已跳過：引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。",
+      "frozen_version": null,
+      "frozen_classification": null,
+      "freeze_sheet_sha256": null,
+      "freeze_code_sha256": null,
+      "verify_trades": null,
+      "verify_range": null,
+      "controlled_review_verdicts": 0,
+      "review_note": null,
+      "controlled_calculation": null,
+      "review_file_sha256": null,
+      "screen_jobs": [],
+      "family_n": null,
+      "family_reservations": 0,
+      "round1": {
+        "stopped_at": null,
+        "passed": null,
+        "ranges": null,
+        "rule_hash": null,
+        "gate_status": {},
+        "first_gate": null,
+        "record_file": null,
+        "sha256": null
+      },
+      "validation_use": null,
+      "pre_gate_rejection": null
+    }
+  ],
+  "shadow": {
+    "before": {
+      "at": "2026-11-19T10:19:35.191666+00:00",
+      "sha256": {
+        "data/shadow/fxcm-eur-cz1/ledger.sqlite3": "f0655db8b7ee140bc1aaa7484a8932891cf4a7f3a5e161ee2442a5b32dd127b4",
+        "data/shadow/fxcm-eur-cz1/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/fxcm-eur-ma/ledger.sqlite3": "d92d547e568a32ba55630f4671f853da66e5df85adeb1f1851f10b4e6cddfb3a",
+        "data/shadow/fxcm-eur-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/fxcm-xau-ma/ledger.sqlite3": "c875d2b578a8e42be50154bc3f161c7b751e77b976f0d82550ad1db11f06ff5a",
+        "data/shadow/fxcm-xau-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3": "ea64be72f0e4a1e8e4512b06bbe6d3c9f99eb7ff02e08a48d286b65b7cfb4aaa",
+        "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "after": {
+      "at": "2026-11-19T13:34:15.611451+00:00",
+      "sha256": {
+        "data/shadow/fxcm-eur-cz1/ledger.sqlite3": "f0655db8b7ee140bc1aaa7484a8932891cf4a7f3a5e161ee2442a5b32dd127b4",
+        "data/shadow/fxcm-eur-cz1/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/fxcm-eur-ma/ledger.sqlite3": "d92d547e568a32ba55630f4671f853da66e5df85adeb1f1851f10b4e6cddfb3a",
+        "data/shadow/fxcm-eur-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/fxcm-xau-ma/ledger.sqlite3": "c875d2b578a8e42be50154bc3f161c7b751e77b976f0d82550ad1db11f06ff5a",
+        "data/shadow/fxcm-xau-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3": "ea64be72f0e4a1e8e4512b06bbe6d3c9f99eb7ff02e08a48d286b65b7cfb4aaa",
+        "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "all_files_equal": true,
+    "auto_enroll_scan_utc": "2026-11-19T13:34:00+00:00",
+    "auto_enroll_enabled": true,
+    "new_pipelines": []
+  },
+  "quota": {
+    "estimate": {
+      "before_generation_used_pct": 32,
+      "window_minutes": 10080,
+      "resets_at": "2026-11-25T21:33:38+08:00",
+      "historical_codes_with_codex_sheet_impl_and_multistage_review": 17,
+      "median_per_code_tokens": {
+        "uncached_input": 263920,
+        "cached_input": 1830912,
+        "output": 46243
+      },
+      "estimate_for_12_tokens": {
+        "uncached_input": 3167040,
+        "cached_input": 21970944,
+        "output": 554916
+      },
+      "account_window": "codex",
+      "batch_size_initial": 2
+    },
+    "observations": [
+      {
+        "verified_at": "2026-11-19T10:32:05.473757+00:00",
+        "rateLimits": {
+          "primary": {
+            "usedPercent": 33,
+            "windowDurationMins": 10080,
+            "resetsAt": 1795613619
+          },
+          "secondary": null,
+          "limitId": "codex"
+        },
+        "source": "本機 Codex app-server account/rateLimits/read",
+        "remaining_pct": 67
+      },
+      {
+        "verified_at": "2026-11-19T11:05:14.490724+00:00",
+        "rateLimits": {
+          "primary": {
+            "usedPercent": 34,
+            "windowDurationMins": 10080,
+            "resetsAt": 1795613619
+          },
+          "secondary": null,
+          "limitId": "codex"
+        },
+        "source": "本機 Codex app-server account/rateLimits/read",
+        "remaining_pct": 66
+      },
+      {
+        "verified_at": "2026-11-19T12:03:21.771539+00:00",
+        "rateLimits": {
+          "primary": {
+            "usedPercent": 36,
+            "windowDurationMins": 10080,
+            "resetsAt": 1795613619
+          },
+          "secondary": null,
+          "limitId": "codex"
+        },
+        "source": "本機 Codex app-server account/rateLimits/read",
+        "remaining_pct": 64
+      },
+      {
+        "verified_at": "2026-11-19T13:27:57.261394+00:00",
+        "rateLimits": {
+          "primary": {
+            "usedPercent": 40,
+            "windowDurationMins": 10080,
+            "resetsAt": 1795613618
+          },
+          "secondary": null,
+          "limitId": "codex"
+        },
+        "source": "本機 Codex app-server account/rateLimits/read",
+        "remaining_pct": 60
+      }
+    ]
+  },
+  "paired_acceptance": {
+    "case": "yt_itvdvr1ojxg_b435_i01:v1",
+    "protocol_commit_on_main": "c847641",
+    "enable_commit": "2426500",
+    "evidence_file": "均線策略A類九年雙機驗收證據-2026-11-19.zip",
+    "zip_sha256": "8292e003ce1e35a85e474d3444d731b21824cb653684fc4e2b008e704beb8c79",
+    "comparison": {
+      "all_match": true,
+      "capture_sha256": {
+        "after": "e62870016ccca0774508b81be63dcaa1aba34af4989bab16bea123e494fd0476",
+        "before": "f082e0ccc5b2c7cf38595a550cc4ea64c2a5dfc363f8a91430c8120b77f78f36",
+        "home": "ff856ea130e4af7bc9e8fbdbacec154dd103651880da9e04bcef973b7f86c8a8"
+      },
+      "differences": {},
+      "matches_before": {
+        "after": true,
+        "home": true
+      },
+      "schema": "fx-screen-paired-comparison-v1"
+    },
+    "family_state_before": {
+      "families": 6,
+      "versions": 6,
+      "first_round_reservations": 6,
+      "holdout_reservations": 0
+    },
+    "family_state_after_check": {
+      "at": "2026-11-19T13:15:42.086221+00:00",
+      "counts_after_control": {
+        "families": 6,
+        "versions": 6,
+        "first_round_reservations": 6,
+        "holdout_reservations": 0
+      },
+      "same_counts": true,
+      "selected_rows_equal": true,
+      "logs": {
+        "validation_usage.log": "ad0857d65cf73fff96ffa90ad39af948ab1100e3445fa94968bb134fb356cc8f",
+        "holdout_usage.log": "960f40dee1aefb7b9e38f2c00fd74b11584fab0d67d1dc4e756c7035eba25a1a"
+      },
+      "logs_equal": true
+    },
+    "active_rules_raw_sha256": "41c8bb72fa5811a08e5a84da5ae5b04fabec82a3c1e1514755dc4a25853d5c6f",
+    "active_rules_config_sha256": "a872809e263a52f7fb8fa7873f30869a130b599d642e0be7f977e6761fee1cfd",
+    "post_reload": {
+      "a9_enabled": true,
+      "system_sha256": "f9e4a280f2f02913fe4ab249cee92bda5b6ab0f2d55ab1b068c652c35f812ca3",
+      "home_market_cache_only": true,
+      "available_workers": [
+        {
+          "id": "auto",
+          "state": "auto",
+          "enabled": true,
+          "available": true
+        },
+        {
+          "id": "local",
+          "state": "local",
+          "enabled": true,
+          "available": true
+        },
+        {
+          "id": "windows-office",
+          "state": "影子行情專用",
+          "enabled": false,
+          "available": false
+        },
+        {
+          "id": "windows-mt4",
+          "state": "ready",
+          "enabled": true,
+          "available": true
+        }
+      ],
+      "eligible_auto_candidates": [
+        [
+          "windows-mt4",
+          "windows-mt4"
+        ]
+      ]
+    },
+    "console_reload": {
+      "start_utc": "2026-11-19T13:32:59.795+00:00",
+      "end_utc": "2026-11-19T13:33:01.896+00:00",
+      "before_pids": {
+        "console": 19847,
+        "bridge": 44457,
+        "shadow": 44746,
+        "relay-demo": 39437,
+        "relay-office": 44039
+      },
+      "after_pids": {
+        "console": 81406,
+        "bridge": 44457,
+        "shadow": 44746,
+        "relay-demo": 39437,
+        "relay-office": 44039
+      },
+      "active_screen": [],
+      "gen_running": 0
+    },
+    "regression": {
+      "isolated": "1 failed, 1599 passed, 3 deselected in 596.24s (0:09:56)",
+      "main_before_enable": "1601 passed, 3 deselected in 589.60s (0:09:49)",
+      "main_after_enable": "1601 passed, 3 deselected in 598.04s (0:09:58)",
+      "targeted_after_enable": "69 passed in 5.75s"
+    }
+  },
+  "validation_holdout_log_sha256_and_unchanged": {
+    "validation_usage.log": "ad0857d65cf73fff96ffa90ad39af948ab1100e3445fa94968bb134fb356cc8f",
+    "holdout_usage.log": "960f40dee1aefb7b9e38f2c00fd74b11584fab0d67d1dc4e756c7035eba25a1a"
+  }
+}
