@@ -6,11 +6,74 @@
  "auto_freeze": true,
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T12:25:29+00:00",
+   "finished": "2026-11-19T12:34:55+00:00",
+   "seconds": 566.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。",
+   "log": "01-sheet-20261119-122529",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 324612,
+      "cached_input_tokens": 289536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 21124,
+      "reasoning_output_tokens": 11196
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 565.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 324612,
+    "cached_input_tokens": 289536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 21124,
+    "reasoning_output_tokens": 11196
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 565.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "27147d6ede65f618f6f42452e0dd6f7c88dfb3f4644082b73fd5849e3a963728",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 106 行：所需數據的週期「週度 COT」不對，可選 M1、M5、M15、H1、H4、D1"
+  ],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -28,5 +91,12 @@
   "research_group": "均線趨勢",
   "registration_commit": "007b67a"
  },
- "updated": "2026-11-19T12:03:38+00:00"
+ "updated": "2026-11-19T12:34:55+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
+ ]
 }
