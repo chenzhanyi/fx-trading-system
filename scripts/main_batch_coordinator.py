@@ -467,6 +467,18 @@ def may_resume_owned_plan(active, plan, quota, *, model_ok, development_busy):
             and model_ok and not development_busy)
 
 
+def may_auto_resume_coordinator_plan(active, plan, quota, *, model_ok, development_busy):
+    """Only reverse a pause this coordinator recorded for a recoverable guard."""
+    return (active.get("pause_owner") == "coordinator"
+            and active.get("paused_reason") in {
+                "development_work", "model_policy_changed",
+                "quota_unknown_or_below_25_percent_reserve"}
+            and checkpoint_owns_plan(active, plan)
+            and plan.get("state") == "paused"
+            and not (plan.get("quota") or {}).get("active")
+            and quota_has_capacity(quota) and model_ok and not development_busy)
+
+
 def terminal_hold_reason(final, batch, screen):
     rows = final.get("items", [])
     item_keys = [row.get("key") for row in rows]
@@ -928,8 +940,15 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
     plan_id = active.get("plan_id")
     if not plan_id:
         raise RuntimeError("No confirmed plan id; reconcile manually before resuming")
-    coordinator_paused = bool(active.get("paused_reason"))
     while True:
+        # pause/resume CLI instances may update the checkpoint while this process
+        # is waiting. Reconcile only this same native plan; never adopt another
+        # plan's pause ownership or overwrite unrelated checkpoint progress.
+        disk_checkpoint = load_checkpoint()
+        disk_active = disk_checkpoint.get("active_batch") or {}
+        if disk_active.get("plan_id") == plan_id:
+            checkpoint = disk_checkpoint
+            active = disk_active
         response = json_request("/api/inbox/plan")
         plan = response.get("plan")
         last = response.get("last")
@@ -946,13 +965,15 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
                 native_quota = bool((plan.get("quota") or {}).get("active"))
                 if state == "running" and pause_reason and not native_quota:
                     json_request("/api/inbox/plan/pause", {})
-                    coordinator_paused = True
                     active["paused_reason"] = pause_reason
+                    active["pause_owner"] = "coordinator"
                     save_checkpoint(checkpoint)
-                elif state == "paused" and coordinator_paused and not native_quota and not pause_reason:
+                elif (state == "paused" and not native_quota and not pause_reason
+                      and may_auto_resume_coordinator_plan(active, plan, quota,
+                            model_ok=model_ok, development_busy=busy)):
                     json_request("/api/inbox/plan/resume", {})
-                    coordinator_paused = False
                     active.pop("paused_reason", None)
+                    active.pop("pause_owner", None)
                     save_checkpoint(checkpoint)
                 print(json.dumps({"plan_id": plan_id, "state": state,
                                   "counts": plan.get("counts"), "quota": plan.get("quota"),
@@ -1228,6 +1249,7 @@ def pause_entrypoint():
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"]["paused_reason"] = "manual_pause"
+                checkpoint["active_batch"]["pause_owner"] = "operator"
                 save_checkpoint(checkpoint)
     except Exception:
         pass
@@ -1240,13 +1262,16 @@ def resume_entrypoint():
         active = load_checkpoint().get("active_batch") or {}
         plan = json_request("/api/inbox/plan").get("plan")
         quota = read_quota()
+        own_codes = ([row.get("code") for row in plan.get("items", []) if row.get("code")]
+                     if checkpoint_owns_plan(active, plan) else [])
         if may_resume_owned_plan(active, plan, quota,
                 model_ok=model_policy_ok(json_request("/api/gen")),
-                development_busy=bool(active_development_work())):
+                development_busy=bool(active_development_work(own_codes))):
             json_request("/api/inbox/plan/resume", {})
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"].pop("paused_reason", None)
+                checkpoint["active_batch"].pop("pause_owner", None)
                 save_checkpoint(checkpoint)
     except Exception:
         pass
