@@ -1,0 +1,31 @@
+{
+ "code": "yt_zz_e9wxarsi_d7bb_i01",
+ "title": "股票布林带超买超卖极端反转策略 (Pendulum Concept)",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zz_e9wxarsi_d7bb_i01.md",
+ "created": "2026-11-19T11:56:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ZZ-e9wxARSI:I01",
+  "path": "收件/視頻md/ZZ-e9wxARSI_v2.7.md.docx",
+  "fingerprint": "20274d36d79c3f065764095ea9021d3869b0b3b24cccf26f14640c07b689a75d",
+  "plan": "p20261119-111318-346514",
+  "title": "股票布林带超买超卖极端反转策略 (Pendulum Concept)"
+ },
+ "updated": "2026-11-19T11:56:38+00:00"
+}
