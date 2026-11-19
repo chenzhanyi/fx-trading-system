@@ -1075,6 +1075,236 @@
       "zip_sha256": "b6fcda50267348ce083883bafda5b0f02a5977fc7cd79f01d6bf7ff3151ea1c1",
       "market_bytes_uploaded": 0
     },
-    "home_direct_cftc_archive_bytes": 6313137
+    "home_direct_cftc_archive_bytes": 6313137,
+    "eight_contract_history_probes": {
+      "report_type": "legacy",
+      "series": "futures_only",
+      "category": "noncommercial",
+      "assertions": [
+        "strictly available before cutoff",
+        "53 distinct ordered reports",
+        "adjacent previous version and date",
+        "positive open interest",
+        "level and change of net, long and short reconciled"
+      ],
+      "cases": [
+        {
+          "symbol": "AUD",
+          "contract": "232741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "9b29a802d26a89068a701987330ed9a53f5c61f903378dcf99c45cb63b62f045"
+        },
+        {
+          "symbol": "AUD",
+          "contract": "232741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "1f824f7f8dd0691720dffb947d47ff97890c674381f4618c9157dd7808b5321b"
+        },
+        {
+          "symbol": "AUD",
+          "contract": "232741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "1968eb7a2c3d8f56df7216cf99776319c22280cb1fc164ab784de69a4fbefbfe"
+        },
+        {
+          "symbol": "CAD",
+          "contract": "090741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "99f8da7d1df2ca16ba5948bd2f5d207d4b86fc7fcd02b7f7eb7c8a7bc768ec10"
+        },
+        {
+          "symbol": "CAD",
+          "contract": "090741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "fb6ca7c447e6a3b7386997d6cddbbf1a403d9e65a1b87f39771ebbb157ab53a7"
+        },
+        {
+          "symbol": "CAD",
+          "contract": "090741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "55b9c28ffce97f6903eb2453a0b6b1e88f2238b5afc554efa0019f8b6d620fc3"
+        },
+        {
+          "symbol": "CHF",
+          "contract": "092741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "fcddb972bbad172376ee76e9e68c6a2d37c1232eb9f5ed47c2db464ae1640ac1"
+        },
+        {
+          "symbol": "CHF",
+          "contract": "092741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "5492f4b0153899c52bbe7095769acd2d66f2ee9222b59be9fae99bdd3e22b8de"
+        },
+        {
+          "symbol": "CHF",
+          "contract": "092741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "671da86aebcc6bc4f2dfe4dbeedc3213ec958024e49605a2df34996397a362b8"
+        },
+        {
+          "symbol": "EUR",
+          "contract": "099741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "f909eededaf117e5368124dbc7cf4ca6c0ab0fdfd176bd9190f99a7e5d49e593"
+        },
+        {
+          "symbol": "EUR",
+          "contract": "099741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "f320ef52fcdffaf46cee3d1503b59e4307f4f38d6695723670a838879342a068"
+        },
+        {
+          "symbol": "EUR",
+          "contract": "099741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "2f60e30b3535a5e5b70f1d8c1f58f912e69dbb11e7b6cd4bfce3dad3e99503b8"
+        },
+        {
+          "symbol": "GBP",
+          "contract": "096742",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "da2fa419f366a65c0ce5aea93dba576e9cc7aaecb4f9d461d88bcbf1e5a35a28"
+        },
+        {
+          "symbol": "GBP",
+          "contract": "096742",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "506cd58f43de48cd4c558607f6502212dc665c379b21722fd783bbde78ad6271"
+        },
+        {
+          "symbol": "GBP",
+          "contract": "096742",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "d216ea0bf9d9e41e42463b82e26d88073840754b23737d814ea8de6049e7d197"
+        },
+        {
+          "symbol": "GOLD",
+          "contract": "088691",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "b4d64e447d854087a618a9d9a5f4bff6d27475ec0e43754b2ad0ccddc87a2ac7"
+        },
+        {
+          "symbol": "GOLD",
+          "contract": "088691",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "a7741f076838b886a1f3c54932a55309a2f9f1be47b76a7ef8c742dff4bc374b"
+        },
+        {
+          "symbol": "GOLD",
+          "contract": "088691",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "6acde85fa63f4a8fbc6274b865995116cb73fdea2108dc739f2ae89c2595e8bd"
+        },
+        {
+          "symbol": "JPY",
+          "contract": "097741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "dcaba0fe9a29c9e3d2274ee47df6708a86ab60b7a2d796d30b58d6c44f225481"
+        },
+        {
+          "symbol": "JPY",
+          "contract": "097741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "5d5ac946dae1bc9a91c8325ddfdb6b95b5392fcb7db881c797d917a9d6b33d0a"
+        },
+        {
+          "symbol": "JPY",
+          "contract": "097741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "8f38cbc517de17f5b723d9c4a8c306571d35b04489fc6f4957de1f869415dae0"
+        },
+        {
+          "symbol": "NZD",
+          "contract": "112741",
+          "cutoff": "2015-01-02T00:00:00Z",
+          "reports": 53,
+          "first": "2013-12-24",
+          "last": "2014-12-23",
+          "latest_raw_row": "45fbbffbdf5a0310d302174a75fa42ec0c46b2d19323a540f74663e636d6037f"
+        },
+        {
+          "symbol": "NZD",
+          "contract": "112741",
+          "cutoff": "2019-03-15T20:00:00Z",
+          "reports": 53,
+          "first": "2018-03-06",
+          "last": "2019-03-05",
+          "latest_raw_row": "3993c1ea153936ec5af16d561803814429feee3b17066ffc691312e19862847b"
+        },
+        {
+          "symbol": "NZD",
+          "contract": "112741",
+          "cutoff": "2023-12-29T00:00:00Z",
+          "reports": 53,
+          "first": "2022-12-20",
+          "last": "2023-12-19",
+          "latest_raw_row": "04384fb950d8105fa4e9aeed1b135550be42f828cb6b5ac971193d00974347a4"
+        }
+      ]
+    }
   }
 }
