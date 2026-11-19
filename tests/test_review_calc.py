@@ -30,6 +30,8 @@ def test_validate_script_requires_plain_fixed_path(tmp_path):
 def test_codex_review_prompts_follow_platform_calculation_contract():
     prepare = review_calc.prepare_task("alpha", "sample.md")
     assert "在 `calc/audit.py` 腳本中使用 `numpy.load(npz, allow_pickle=False)`" in prepare
+    assert "64 KiB（65,536 bytes）檔案上限" in prepare
+    assert "不要把成批行情" in prepare
     assert "準備階段只寫腳本，不可執行它" in prepare
     assert "both_stop 是止損優先" in prepare
     assert "缺口開盤依開盤價成交" in prepare
