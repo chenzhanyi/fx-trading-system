@@ -85,7 +85,10 @@ def _build_binding(key: str, item: dict, manifest: dict, extension_sha: str | No
             or entry.get("source_requirement_sha256") != item.get("source_requirement_sha256")):
         raise ValueError(f"source identity differs from reviewed manifest: {key}")
     requirements = entry.get("requirements")
-    if _canonical(requirements) != _canonical(item.get("requirements")):
+    item_requirements = item.get("requirements")
+    if isinstance(item_requirements, dict):
+        item_requirements = [item_requirements]
+    if _canonical(requirements) != _canonical(item_requirements):
         raise ValueError(f"requirement contract differs from reviewed manifest: {key}")
     verification = entry.get("verification") or {}
     requirements_sha = _sha(requirements)
