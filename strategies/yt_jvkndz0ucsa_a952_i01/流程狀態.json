@@ -7,8 +7,8 @@
  "source_file": "yt_jvkndz0ucsa_a952_i01.md",
  "created": "2026-11-19T10:14:40+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，65 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -112,6 +112,75 @@
     "verify_record_sha256": "d4e86f863d811903fd4a7205aebe14ac93956dd599dce80f7eb5f38f60b52b7c",
     "result_sha256": "b2a3473df3d377b53174dc1741fb9ab2ae257ffaa5fb48a37464a2f357ecb783"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T10:30:36+00:00",
+   "finished": "2026-11-19T10:52:59+00:00",
+   "seconds": 1343.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261119-103036",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 992791,
+      "cached_input_tokens": 919296,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 37287,
+      "reasoning_output_tokens": 15890
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 834.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1191302,
+      "cached_input_tokens": 1074688,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 20339,
+      "reasoning_output_tokens": 5181
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 479.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2184093,
+    "cached_input_tokens": 1993984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 57626,
+    "reasoning_output_tokens": 21071
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1313.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "fa92872b738072dd1601e44c87ee65c2c66222e6890ab698361532a531755341",
+    "code_sha256": "a0fc01332c85a142cacbcc1a413f32dd535863343848c60d94ccfaabe5100712",
+    "params_sha256": "99e48b1e44156d1391c3d4e389d17559ce46da1f4a55b91a2e98c4e9ddd6a107",
+    "verify_record_sha256": "d4e86f863d811903fd4a7205aebe14ac93956dd599dce80f7eb5f38f60b52b7c",
+    "result_sha256": "d4170b010594ee2ab0e52825dd28028f1997d663df31c5a6b779cb60bd4adcf2"
+   }
   }
  ],
  "lint": {
@@ -170,7 +239,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-103105.md",
+  "sample": "抽查-v1-20261119-103042.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "E1及過濾成立，原始ATR止損、手數與首次M1觸價出場一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "E2回踩狀態及過濾成立，固定止損、手數與首次新死叉全平一致。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "E2回踩及過濾成立，原始止損、手數與首次持倉死叉出場一致。"
+   },
+   {
+    "trade": "25",
+    "verdict": "符合",
+    "reason": "E2入場合規，既有空頭排列不補發出場，後續新死叉全平及倉位一致。"
+   },
+   {
+    "trade": "46",
+    "verdict": "符合",
+    "reason": "E1及過濾成立，固定ATR止損、手數與非跳空首次觸價出場一致。"
+   },
+   {
+    "trade": "52",
+    "verdict": "符合",
+    "reason": "E1及過濾成立，夏令H4時序、原始止損、手數與首次M1止損一致。"
+   },
+   {
+    "trade": "65",
+    "verdict": "符合",
+    "reason": "E1及過濾成立，止損與手數一致，最後M1買價收盤強平符合引擎規則。"
+   }
+  ],
+  "overall": "已完整讀取平台7行結果並核對每筆26項checks，7筆均符合規則單及引擎慣例。另列回踩中軸、既有空頭排列、報價替代成交量、止損代理價與暖機起點的規則觀察。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "109747da2b1fd4bafd033366cb08ea0115984d32440c94e15134cd5a094ca990",
+   "returncode": 0,
+   "duration_s": 0.539,
+   "stdout_sha256": "dfb4d7d2416c745c69e39e33382814c998d6c942a73b0d6c6fd5166b254d080f",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -184,10 +302,10 @@
   "plan": "p20261119-101440-276062",
   "title": "RSI 自适应动能均线 4 小时趋势策略"
  },
- "updated": "2026-11-19T10:30:36+00:00",
+ "updated": "2026-11-19T10:52:59+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
