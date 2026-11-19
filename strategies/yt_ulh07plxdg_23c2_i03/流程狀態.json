@@ -1,0 +1,31 @@
+{
+ "code": "yt_ulh07plxdg_23c2_i03",
+ "title": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ulh07plxdg_23c2_i03.md",
+ "created": "2026-11-19T11:13:18+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "-uLh07PlXDg:I03",
+  "path": "收件/視頻md/待上传/-uLh07PlXDg_v2.8.md.docx",
+  "fingerprint": "86d665506af7f1c8616422d6a387f9ba24acf82e5f2293a4aaa590d7e6e9f978",
+  "plan": "p20261119-111318-346514",
+  "title": "ATR多年低位波动率压缩叠加20周期唐奇安通道（Donchian 20）上下轨突破入场、突破K线极值外1倍ATR初始止损与反向外轨（20期低/高点）移动止损策略"
+ },
+ "updated": "2026-11-19T11:13:18+00:00"
+}
