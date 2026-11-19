@@ -367,7 +367,7 @@ def cmd_bridge(args):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="fx")
     sub = p.add_subparsers(dest="cmd", required=True)
-    from .regime.cli_versions import register as register_regime_cli
+    from .regime.cli_all_versions import register as register_regime_cli
     register_regime_cli(sub)
     for name, fn in [("import-archive", cmd_import_archive), ("fetch-oanda", cmd_fetch_oanda),
                      ("build-derived", cmd_build_derived), ("quality-report", cmd_quality_report)]:

@@ -1,0 +1,121 @@
+/* Versioned regime view. The frozen regime.js remains available as read-only legacy UI. */
+(function () {
+  "use strict";
+  const FX = window.FX, h = FX.h, API = "/api/regime/status";
+  const SESSION = { asia_only: "亞盤", asia_europe_overlap: "亞歐重疊", europe_only: "歐盤",
+    europe_united_states_overlap: "歐美重疊", united_states_only: "美盤", off_session: "盤外", unknown: "未知" };
+  const QUADRANT = { trend_strong_volatility_high: "趨勢強・高波動", trend_strong_volatility_low: "趨勢強・低波動",
+    trend_weak_volatility_high: "趨勢弱・高波動", trend_weak_volatility_low: "趨勢弱・低波動",
+    volatility_high: "高波動", volatility_low: "低波動", high: "高波動", low: "低波動", unlabeled: "未標記" };
+  const title = (v) => ({ v1: "v1（九年）", v2: "v2（2015–2020）", v3: "v3（最後一次趨勢候選）", "v-final": "v-final（波動×時段終版）" }[v] || v);
+  const val = (v, n = 3) => v == null ? "—" : FX.num(v, n);
+  function nullComparisonText(value) {
+    if (!value || typeof value !== "object") return "尚無比較產物";
+    const format = (x) => {
+      if (!x || typeof x !== "object") return "尚無數據";
+      if (x.status !== "matched") return ({ input_hash_mismatch: "輸入 hash 不同", unavailable_frozen_v2_artifact: "凍結 v2 產物不可用", invalid_label_schema: "標籤格式無效" }[x.status] || "待比較");
+      const pct = (n) => n == null ? "—" : FX.num(n * 100, 1) + "%";
+      return `${FX.num(x.timestamp_count || 0, 0)} 個共同時間；v2 ${FX.num(x.v2_null_count || 0, 0)} 筆/${pct(x.v2_null_fraction)} → v3 ${FX.num(x.new_null_count || 0, 0)} 筆/${pct(x.new_null_fraction)}`;
+    };
+    const m15 = value.M15 || value.m15;
+    const gold = value.XAUUSD_NY_17_first_H4 || value.xauusd_ny_17_first_h4;
+    const h4 = value.H4_scheduled_open_common_keys || value.h4_scheduled_open_common_keys;
+    return [`M15 ${format(m15)}`, h4 ? `H4 共通開市桶 ${format(h4)}` : null,
+      gold ? `黃金 NY17 首 H4 ${format(gold)}` : null].filter(Boolean).join("；");
+  }
+  function load(main, version) {
+    FX.setTitle("市況標記"); FX.clear(main).appendChild(FX.loading("讀取市況產物…"));
+    FX.get(API + "?version=" + encodeURIComponent(version)).then((data) => render(main, data, version))
+      .catch((error) => FX.clear(main).appendChild(FX.errorBox(error.message, () => load(main, version))));
+  }
+  function render(main, data, requested) {
+    const v = data.version, isFinal = v === "v-final", isV3 = v === "v3";
+    const select = h("select", { "aria-label": "市況版本", onchange: (e) => load(main, e.target.value) },
+      ...["v1", "v2", "v3", "v-final"].map((x) => h("option", { value: x, selected: x === v }, title(x))));
+    const header = h("section.panel", null,
+      h("div.panel-head", null, h("div", null, h("h2", null, "市況標記"), h("p.small.muted", null, "只顯示既有標籤與報表產物。")),
+        select, h("button.btn.ghost", { type: "button", onclick: () => load(main, requested === "default" ? "default" : v) }, "重新整理")),
+      h("div.toolbar", null, h("span.badge.ok", null, title(v)),
+        h("span.badge." + (data.enabled ? "ok" : "warn"), null, data.enabled ? "標記已啟用" : "尚未啟用"),
+        h("span.badge." + (data.report_enabled ? "ok" : "idle"), null, data.report_enabled ? "報表已啟用" : "報表尚未啟用"),
+        (isV3 || v === "v2") ? h("span.badge." + (data.quality_status === "passed" ? "ok" : data.quality_status === "failed" ? "fault" : "warn"), null,
+          data.quality_status === "passed" ? "品質門檻通過" : data.quality_status === "failed" ? "品質門檻未通過" : "品質證據待確認") : null,
+        h("span.small.muted", null, `規則 ${data.ruleset_id || "—"} · hash ${(data.rules_hash || "").slice(0, 12) || "—"} `)),
+      isFinal ? h("p.notice", null, "趨勢維度已永久退役；本版本只按波動高低與交易時段分組，不提供趨勢排名或 v4。") : null,
+      v === "v2" && data.quality_status !== "passed" ? h("p.notice", null, data.quality_status === "failed" ? "v2 品質驗收不通過，不可作為已驗收推薦版本。" : "v2 品質報告尚未完成驗收。") : null,
+      !data.enabled ? h("p.notice", null, "配置仍為停用狀態。") : null,
+      h("p.small.muted", null, `標籤區間 ${data.interval?.start || "—"} 至 ${data.interval?.end_exclusive || "—"}（UTC 半開）。`));
+
+    const symbols = Object.entries(data.symbols || {}).flatMap(([symbol, tfs]) => Object.entries(tfs || {}).filter(([tf]) => tf !== "H4").map(([timeframe, m]) => ({ symbol, timeframe, state: m?.state || "尚未產生", years: m?.years?.join("–") || "—", rows: m?.rows || 0 })));
+    const labels = h("section.panel", null, h("h3", null, "標籤產物"), symbols.length ? FX.sortableTable([
+      { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" }, { key: "state", label: "狀態" },
+      { key: "years", label: "年份" }, { key: "rows", label: "筆數", num: true, fmt: (n) => FX.num(n, 0) },
+    ], symbols, { sortKey: "symbol", asc: true }) : FX.empty("尚無標籤產物", "此頁不會觸發標記計算。"));
+
+    const qualityRows = Object.values(data.quality_reports || {}).map((q) => ({
+      symbol: q.symbol, passed: q.passed,
+      ratio: q.future_metrics?.mean_ratio,
+      difference: q.future_metrics?.mean_difference,
+      auc: q.future_metrics?.mann_whitney_auc ?? q.future_metrics?.auc,
+      strongN: q.future_metrics?.strong_count, weakN: q.future_metrics?.weak_count,
+      gates: Object.entries(q.gates || {}).map(([key, okay]) => `${({ future_trend_separation: "趨勢區分", trend: "趨勢區分", segments: "H4 段長", h4_median_quadrant_run: "H4 段長", occupancy: "M15 象限佔比", m15_quadrant_occupancy: "M15 象限佔比" }[key] || key)}：${okay ? "通過" : "未通過"}`).join("／"),
+      median: q.segment_length?.median_bars ?? q.h4_median_quadrant_run_bars,
+      occupancy: q.quadrant_occupancy || {},
+      occupancyText: Object.entries(q.quadrant_occupancy?.fractions || {}).map(([key, fraction]) =>
+        `${QUADRANT[key] || key} ${fraction == null ? "—" : FX.num(fraction * 100, 1) + "%"}`).join("／"),
+      nullComparison: q.v2_null_comparison || q.null_comparison || q.v2_v3_null_comparison || {},
+    }));
+    const quality = (isV3 || v === "v2") ? h("section.panel", null, h("h3", null, isV3 ? "v3 事前品質門檻與 v2 空標籤比較" : "價格品質摘要（v2）"),
+      qualityRows.length ? FX.sortableTable([
+        { key: "symbol", label: "品種", sortable: false }, { key: "passed", label: "整體", sortable: false, fmt: (x) => x ? "通過" : "未通過" },
+        ...(isV3 ? [
+          { key: "ratio", label: "趨勢 |t| 均值比（≥1.15）", sortable: false, num: true, fmt: (x) => val(x) },
+          { key: "auc", label: "Mann–Whitney AUC（≥0.55）", sortable: false, num: true, fmt: (x) => val(x) },
+          { key: "strongN", label: "strong 前瞻樣本（≥200）", sortable: false, num: true, fmt: (x) => val(x, 0) },
+          { key: "weakN", label: "weak 前瞻樣本（≥200）", sortable: false, num: true, fmt: (x) => val(x, 0) },
+          { key: "median", label: "H4 段長中位數（≥2）", sortable: false, num: true, fmt: (x) => val(x, 1) },
+          { key: "gates", label: "逐項門檻（含 M15 各象限 5–70%）", sortable: false },
+          { key: "occupancyText", label: "M15 各象限佔比（5–70%）", sortable: false },
+          { key: "nullComparison", label: "v2／v3 空標籤", sortable: false, fmt: nullComparisonText },
+        ] : [
+          { key: "ratio", label: "未來 ER 均值比", sortable: false, num: true, fmt: (x) => val(x) },
+          { key: "difference", label: "均值差", sortable: false, num: true, fmt: (x) => val(x) },
+          { key: "median", label: "H4 象限段長中位數", sortable: false, num: true, fmt: (x) => val(x, 1) },
+          ...Object.entries(qualityRows[0]?.occupancy || {}).map(([key]) => ({ key: "occ_" + key, label: (QUADRANT[key] || key) + " 佔比", sortable: false, num: true,
+            fmt: (_x, row) => row.occupancy[key] == null ? "—" : FX.num(row.occupancy[key] * 100, 1) + "%" })),
+          { key: "gates", label: "品質門檻", sortable: false },
+        ]),
+      ], qualityRows, { tableClass: "regime-version-quality" }) : FX.empty("品質證據尚未就緒", "需要兩個品種完整、且與目前規則及標籤 manifest 綁定的品質報告。")) : null;
+
+    const groupRows = (data.reports || []).flatMap((r) => (r.groups || []).map((g) => ({
+      strategy: r.strategy, symbol: r.symbol, timeframe: r.timeframe,
+      category: isFinal ? (g.volatility_level || g.volatility || g.quadrant) : g.quadrant,
+      session: g.session, trade_count: g.trade_count, win_rate: g.win_rate,
+      sufficient_sample: g.sufficient_sample, expectancy: g.weighted_expectancy_pips, drawdown: g.max_drawdown_pips,
+    })));
+    const filters = {};
+    const controls = h("div.toolbar", null, ...[["strategy", "策略"], ["symbol", "品種"], ["timeframe", "週期"]].map(([key, label]) => {
+      const values = [...new Set(groupRows.map((r) => r[key]).filter(Boolean))].sort();
+      const el = h("select", { "aria-label": label }, h("option", { value: "" }, `全部${label}`), ...values.map((x) => h("option", { value: x }, x)));
+      filters[key] = el; return el;
+    }));
+    const reportGrid = h("div");
+    function drawReports() {
+      const shown = groupRows.filter((r) => Object.entries(filters).every(([k, el]) => !el.value || r[k] === el.value));
+      FX.clear(reportGrid);
+      if (!shown.length) { reportGrid.appendChild(FX.empty("沒有符合的分組", "檢查篩選條件或可用報表。")); return; }
+      reportGrid.appendChild(FX.sortableTable([
+      { key: "strategy", label: "策略" }, { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" },
+      { key: "category", label: isFinal ? "波動" : "市況", fmt: (x) => QUADRANT[x] || x || "未標記" },
+      { key: "session", label: "時段", fmt: (x) => SESSION[x] || x || "—" },
+      { key: "trade_count", label: "成交數", num: true, fmt: (x) => FX.num(x || 0, 0) },
+      { key: "win_rate", label: "勝率", sortable: false, num: true, fmt: (x, r) => !r.sufficient_sample ? "樣本不足" : x == null ? "—" : FX.num(x * 100, 1) + "%" },
+      { key: "expectancy", label: "期望值", num: true, fmt: (x) => val(x, 2) }, { key: "drawdown", label: "最大回撤", num: true, fmt: (x) => val(x, 2) },
+      ], shown, { tableClass: "regime-version-reports", rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
+    }
+    Object.values(filters).forEach((el) => el.addEventListener("change", drawReports)); drawReports();
+    const reports = h("section.panel", null, h("h3", null, "既有策略分組報表"), controls, reportGrid);
+    FX.fill(main, header, quality, labels, reports);
+  }
+  FX.views.regime = (main) => load(main, "default");
+})();

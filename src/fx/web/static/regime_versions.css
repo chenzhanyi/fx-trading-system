@@ -1,0 +1,5 @@
+/* Styling isolated from frozen v1/v2 regime view. */
+.regime-version-quality, .regime-version-reports { min-width: 1180px; }
+.regime-version-quality th, .regime-version-quality td { white-space: nowrap; }
+.regime-version-reports th:nth-child(5), .regime-version-reports td:nth-child(5),
+.regime-version-reports th:nth-child(7), .regime-version-reports td:nth-child(7) { white-space: nowrap; }
