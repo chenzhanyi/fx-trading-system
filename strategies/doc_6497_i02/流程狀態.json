@@ -6,11 +6,88 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i02.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T15:23:49+00:00",
+   "finished": "2026-11-19T15:29:11+00:00",
+   "seconds": 322.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261119-152349",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
+     "archive_sha256": "a3033987a5b873ef88a54e1e195066afb210ea3e5ad69a00b7f42e513384d57f",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "02-平台計算口徑.md",
+     "staged_sha256": "132932d8863bd7251c1ef7846beca5312565c7f00e73f596e4286075a15e0833",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 234750,
+      "cached_input_tokens": 206336,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13395,
+      "reasoning_output_tokens": 8176
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 321.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 234750,
+    "cached_input_tokens": 206336,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13395,
+    "reasoning_output_tokens": 8176
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 321.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e644f437badcda9084407f13f5d4b5ae3a098ae96f655f47f0f64e18f6c351e1",
+    "code_sha256": null,
+    "params_sha256": "1d642a0c9e81e65df88ffb15cd5149ab23360f08d4f34e4c576e99d6e2318505",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 79 行（atr_multiple）：atr_multiple 的預設值是整數，允許範圍兩端也要寫整數"
+  ],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -54,5 +131,9 @@
   "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T15:23:49+00:00"
+ "updated": "2026-11-19T15:29:11+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
