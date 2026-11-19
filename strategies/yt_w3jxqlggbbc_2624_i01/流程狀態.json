@@ -1,0 +1,66 @@
+{
+ "code": "yt_w3jxqlggbbc_2624_i01",
+ "title": "Sub-VWAP 陷阱与均价线突破逼空策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_w3jxqlggbbc_2624_i01.md",
+ "created": "2026-11-19T17:53:03+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "W3jXQlgGbBc:I01",
+  "path": "收件/視頻md/W3jXQlgGbBc_v2.7.md.docx",
+  "fingerprint": "5ce6f803ad4014f283e4c71b7cf5687667954e27d50481452094107fe0ba8156",
+  "plan": "p20261119-174325-307073",
+  "title": "Sub-VWAP 陷阱与均价线突破逼空策略",
+  "family_id": "main_w3jxqlggbbc_i01_e46e21ffd1cf",
+  "source_archive": {
+   "sha256": "03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812",
+   "size_bytes": 656331,
+   "archive_ref": "03/03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812.docx",
+   "filename": "W3jXQlgGbBc_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "W3jXQlgGbBc:I01",
+  "fingerprint": "5ce6f803ad4014f283e4c71b7cf5687667954e27d50481452094107fe0ba8156",
+  "normalized_sha256": "ee86bf01b9fa7bfba50736cdc81ad0a352c266b6b388f8a847aba255daa2bb86",
+  "version": "2.7",
+  "raw_sha256": "03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812",
+  "archive": {
+   "sha256": "03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812",
+   "size_bytes": 656331,
+   "archive_ref": "03/03adf955e00cdb3ca0697f48d408726b51d1c0fe5738bc0015edb309b9c95812.docx",
+   "filename": "W3jXQlgGbBc_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "7096602ab9de3afd0b0083ca99e454b5ba70553ba5e6b34a23e452f9fd05f307",
+  "prepared_size_bytes": 6704
+ },
+ "updated": "2026-11-19T17:53:03+00:00"
+}
