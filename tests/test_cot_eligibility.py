@@ -145,7 +145,9 @@ def test_three_source_review_manifest_pins_actual_warmup_prefix_contract():
     digest = "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285"
     path = (eligibility.config.CONFIG_DIR / "cot" / "eligibility-history" / f"{digest}.json")
     manifest = eligibility.load_manifest(path)
-    assert digest == eligibility.current_eligibility_manifest_sha256()
+    # This immutable release remains valid as a historical artifact after an
+    # additive current manifest supersedes it.
+    assert digest in eligibility._read_registry()["reviewed_manifest_sha256s"]
     assert manifest["manifest_sha256"] == digest
     verified = {key: entry for key, entry in manifest["entries"].items()
                 if entry["status"] == "verified"}
