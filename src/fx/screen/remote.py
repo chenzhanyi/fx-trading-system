@@ -174,7 +174,9 @@ def _make_bundle(bundle: Path, spec: RunSpec) -> None:
             store = CotStore.from_manifest_sha(snapshot_root, cot_binding.get("cot_data_manifest_sha256"))
             if store.manifest_sha256 != cot_binding.get("cot_data_manifest_sha256"):
                 raise ValueError("遠端派工取消：本機 COT snapshot 與凍結來源授權 SHA 不符")
-            from ..inbox.cot_eligibility import load_manifest, verify_source_binding
+            from ..inbox import cot_eligibility
+            load_manifest = cot_eligibility.load_manifest
+            verify_source_binding = cot_eligibility.verify_source_binding
             eligibility = load_manifest(expected_sha256=cot_binding.get("eligibility_manifest_sha256"))
             eligibility_sha = eligibility.get("manifest_sha256")
             if not isinstance(eligibility_sha, str):
@@ -185,6 +187,12 @@ def _make_bundle(bundle: Path, spec: RunSpec) -> None:
                     if k != "manifest_sha256"}, ensure_ascii=False, sort_keys=True,
                     separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest() != eligibility_sha:
                 raise ValueError("遠端派工取消：凍結的 COT 資格索引 SHA 核驗失敗")
+            registry = config.CONFIG_DIR / "cot" / "eligibility-registry.json"
+            if registry.is_symlink() or not registry.is_file():
+                raise ValueError("遠端派工取消：缺少 tracked COT eligibility registry")
+            if eligibility_sha not in cot_eligibility.reviewed_eligibility_manifest_sha256s():
+                raise ValueError("遠端派工取消：凍結的 COT 資格 SHA 不在 reviewed registry")
+            zf.write(registry, "config/cot/eligibility-registry.json")
             zf.writestr(f"config/cot/eligibility-history/{eligibility_sha}.json", eligibility_bytes)
             state_path = Path(spec.code_dir) / "流程狀態.json"
             if state_path.is_symlink() or not state_path.is_file() or not verify_source_binding(

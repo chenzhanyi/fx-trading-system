@@ -95,8 +95,8 @@ def source_requirement_sha256(idea: dict, packet: dict) -> str:
     return hashlib.sha256(_canonical_bytes(_source_requirement_payload(idea, packet))).hexdigest()
 
 
-def _read_registry() -> dict:
-    path = config.CONFIG_DIR / "cot" / "eligibility-registry.json"
+def _read_registry(path: Path | None = None) -> dict:
+    path = Path(path) if path is not None else config.CONFIG_DIR / "cot" / "eligibility-registry.json"
     if path.is_symlink() or not path.is_file():
         raise CotEligibilityError("缺少 tracked COT eligibility registry")
     try:
@@ -120,12 +120,12 @@ def _read_registry() -> dict:
     return registry
 
 
-def current_eligibility_manifest_sha256() -> str:
-    return _read_registry()["current_manifest_sha256"]
+def current_eligibility_manifest_sha256(*, registry_path: Path | None = None) -> str:
+    return _read_registry(registry_path)["current_manifest_sha256"]
 
 
-def reviewed_eligibility_manifest_sha256s() -> tuple[str, ...]:
-    return tuple(_read_registry()["reviewed_manifest_sha256s"])
+def reviewed_eligibility_manifest_sha256s(*, registry_path: Path | None = None) -> tuple[str, ...]:
+    return tuple(_read_registry(registry_path)["reviewed_manifest_sha256s"])
 
 
 def _manifest_path() -> Path:
@@ -137,9 +137,9 @@ def _manifest_path() -> Path:
     return _archived_manifest_path(current_eligibility_manifest_sha256())
 
 
-def _archived_manifest_path(digest: str) -> Path:
+def _archived_manifest_path(digest: str, *, config_dir: Path | None = None) -> Path:
     local = config.cot_data_dir() / "eligibility-history" / f"{digest}.json"
-    tracked = config.CONFIG_DIR / "cot" / "eligibility-history" / f"{digest}.json"
+    tracked = Path(config_dir or config.CONFIG_DIR) / "cot" / "eligibility-history" / f"{digest}.json"
     if local.exists() or local.is_symlink():
         return local
     return tracked
@@ -188,15 +188,17 @@ def archive_current_manifest() -> Path:
     return destination
 
 
-def _reviewed_hashes() -> set[str]:
-    return set(reviewed_eligibility_manifest_sha256s())
+def _reviewed_hashes(*, registry_path: Path | None = None) -> set[str]:
+    return set(reviewed_eligibility_manifest_sha256s(registry_path=registry_path))
 
 
-def load_manifest(path: Path | None = None, *, expected_sha256: str | None = None) -> dict:
+def load_manifest(path: Path | None = None, *, expected_sha256: str | None = None,
+                  registry_path: Path | None = None) -> dict:
     if expected_sha256 is not None:
-        if expected_sha256 not in _reviewed_hashes():
+        if expected_sha256 not in _reviewed_hashes(registry_path=registry_path):
             raise CotEligibilityError("COT 資格歷史 SHA 未由目前程式版本核准")
-        path = _archived_manifest_path(expected_sha256)
+        tracked_config = (Path(registry_path).parent.parent if registry_path is not None else None)
+        path = _archived_manifest_path(expected_sha256, config_dir=tracked_config)
     elif path is None:
         path = _manifest_path()
     else:
@@ -215,20 +217,22 @@ def load_manifest(path: Path | None = None, *, expected_sha256: str | None = Non
     actual = hashlib.sha256(_canonical_bytes(body)).hexdigest()
     if not isinstance(expected, str) or expected != actual or not isinstance(manifest.get("entries"), dict):
         raise CotEligibilityError("COT 逐鍵資格索引 SHA-256 不符")
-    current_sha = current_eligibility_manifest_sha256()
-    allowed = _reviewed_hashes() if expected_sha256 is not None or path.parent.name == "eligibility-history" else {current_sha}
+    current_sha = current_eligibility_manifest_sha256(registry_path=registry_path)
+    allowed = (_reviewed_hashes(registry_path=registry_path)
+               if expected_sha256 is not None or path.parent.name == "eligibility-history"
+               else {current_sha})
     if actual not in allowed or (expected_sha256 is not None and actual != expected_sha256):
         raise CotEligibilityError("COT 逐鍵資格索引未由目前程式版本核准")
     return manifest
 
 
-def _validate_manifest_commitment(manifest: dict) -> bool:
+def _validate_manifest_commitment(manifest: dict, *, registry_path: Path | None = None) -> bool:
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA:
         return False
     body = dict(manifest)
     expected = body.pop("manifest_sha256", None)
     actual = hashlib.sha256(_canonical_bytes(body)).hexdigest()
-    return (expected == actual and actual in _reviewed_hashes()
+    return (expected == actual and actual in _reviewed_hashes(registry_path=registry_path)
             and isinstance(manifest.get("entries"), dict))
 
 

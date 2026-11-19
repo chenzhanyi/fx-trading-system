@@ -30,7 +30,7 @@ def _verified_manifest():
 
 
 def _trust_fixture(monkeypatch, *digests):
-    monkeypatch.setattr(eligibility, "_reviewed_hashes", lambda: set(digests))
+    monkeypatch.setattr(eligibility, "_reviewed_hashes", lambda **_kwargs: set(digests))
 
 
 def test_source_digest_is_bound_and_only_exact_attested_manifest_unblocks(monkeypatch):
@@ -91,7 +91,8 @@ def test_frozen_binding_uses_reviewed_historical_manifest_after_current_advances
     (history / f"{current['manifest_sha256']}.json").write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
 
     monkeypatch.setattr(eligibility.config, "cot_data_dir", lambda: tmp_path)
-    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256", lambda: current["manifest_sha256"])
+    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256",
+                        lambda **_kwargs: current["manifest_sha256"])
     _trust_fixture(monkeypatch, current["manifest_sha256"], old["manifest_sha256"])
     assert eligibility.verify_binding(old_binding)
 
@@ -127,7 +128,8 @@ def test_binding_carries_pinned_warmup_only_for_explicit_history_requirements(mo
 def test_archive_current_manifest_preserves_exact_immutable_bytes(tmp_path, monkeypatch):
     manifest = _verified_manifest()
     _trust_fixture(monkeypatch, manifest["manifest_sha256"])
-    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256", lambda: manifest["manifest_sha256"])
+    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256",
+                        lambda **_kwargs: manifest["manifest_sha256"])
     monkeypatch.setattr(eligibility.config, "cot_data_dir", lambda: tmp_path)
     current = tmp_path / "eligibility.json"
     raw = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
