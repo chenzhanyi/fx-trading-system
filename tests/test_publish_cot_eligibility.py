@@ -42,6 +42,43 @@ def test_tracked_release_transition_is_exactly_proof_matched_keys(tmp_path, monk
     assert len(release["predecessor"]["entries"]) == len(release["artifact"]["entries"]) == 187
 
 
+def test_release_supports_seventeen_key_supplement_without_six_key_assumptions(tmp_path, monkeypatch):
+    receipt = json.loads((ROOT / "docs/cot-final-source-bound-acceptance-2026-11-20.json").read_text())
+    candidate_sha = receipt["candidate_manifest_sha256"]
+    predecessor_sha = receipt["predecessor_manifest_sha256"]
+    proof = {
+        "schema": "fx-cot-final-source-bound-supplement-v1",
+        "candidate_manifest_sha256": candidate_sha,
+        "predecessor_manifest_sha256": predecessor_sha,
+        "candidate_manifest": json.loads((ROOT / "config/cot/eligibility-history" /
+                                           f"{candidate_sha}.json").read_text()),
+        "candidate_registry_for_review_only": json.loads(
+            (ROOT / "config/cot/eligibility-registry.json").read_text()),
+        "items": receipt["items"],
+    }
+    proof_path = tmp_path / "proof.json"
+    proof_path.write_text(json.dumps(proof), encoding="utf-8")
+    proof_raw = proof_path.read_bytes()
+    registry = tmp_path / "eligibility-registry.json"
+    registry.write_text(json.dumps(proof["candidate_registry_for_review_only"]), encoding="utf-8")
+    artifact = tmp_path / f"{proof['candidate_manifest_sha256']}.json"
+    artifact.write_text(json.dumps(proof["candidate_manifest"]), encoding="utf-8")
+    history = tmp_path / "history"
+    history.mkdir()
+    old = publisher.HISTORY / f"{proof['predecessor_manifest_sha256']}.json"
+    (history / old.name).write_bytes(old.read_bytes())
+    monkeypatch.setattr(publisher, "HISTORY", history)
+    monkeypatch.setattr(publisher, "_committed", lambda _path: None)
+
+    release = publisher.validate_release(
+        registry_path=registry, artifact_path=artifact, proof_path=proof_path,
+        proof_sha256=publisher._sha_bytes(proof_raw),
+        predecessor_sha=predecessor_sha, candidate_sha=candidate_sha)
+
+    assert len(release["keys"]) == 17
+    assert len(release["predecessor"]["entries"]) == len(release["artifact"]["entries"]) == 187
+
+
 def test_release_rejects_changed_frozen_proof_bytes(tmp_path, monkeypatch):
     registry, artifact, _proof = _release_fixture(tmp_path, monkeypatch)
     proof = tmp_path / "proof.json"
