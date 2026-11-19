@@ -1,0 +1,1931 @@
+{
+  "schema_version": 1,
+  "created_at_local": "2026-11-20",
+  "purpose": "fixed main-only generation batches; not submitted",
+  "inventory": {
+    "index_scanned_at": "2026-11-19T14:38:41+00:00",
+    "index_sha256": "fcd1e953d51b0e452c4f40f2a4427e566fb9b49d632a3020816a0134b080e8a1",
+    "store_sha256": "8495251d653f6ef92f974b7f47c3242a6e9000cec8c4c8541070d45d42d61cff",
+    "main_total": 429,
+    "main_generation_eligible_total": 252,
+    "main_unimported_generation_eligible": 196,
+    "variant_generation_eligible_unimported": 71,
+    "imported_store_keys": 67,
+    "active_plan_on_snapshot": false,
+    "latest_plan_id": "p20261119-111318-346514",
+    "latest_plan_state": "done"
+  },
+  "selection": {
+    "type": "main",
+    "eligible_field": "generation_eligible == true",
+    "unimported_test": "key not in strategies/_收件庫.json ideas",
+    "seed": "20261120-main-v1",
+    "ordering": "SHA256(seed + NUL + key), ascending digest",
+    "batch_size": 30,
+    "parallel": 2,
+    "keyset_sha256": "51af4d64e5b3d06678729bf9d547eda58d617e4968c0f5f4e2dd348f5c9999f2",
+    "total": 196,
+    "batch_count": 7,
+    "excluded_variant_count": 71,
+    "symbol_policy": "Preserve each indexed/source idea conditions; index symbol may be default EURUSD and must not rewrite source rules."
+  },
+  "plan_settings": {
+    "max_items": 30,
+    "parallel": 1,
+    "ruling_mode": "ai",
+    "auto_freeze": true,
+    "add_to_screen": true,
+    "auto_resume": true,
+    "auto_retry": true,
+    "resume_interval_min": 30,
+    "window_limit": null,
+    "window_hours": 5,
+    "hours": null,
+    "models": {}
+  },
+  "batches": [
+    {
+      "number": 1,
+      "keys": [
+        "dRFLAWHhy1s:I01",
+        "W3jXQlgGbBc:I01",
+        "S2HaCa0b-bY:I01",
+        "6nMqpn8O9NE:I01",
+        "icYe2SS3-4M:I01",
+        "E9lxz6H-m54:I01",
+        "o0v4KQxZbpU:I01",
+        "NC8-iqmSiyw:I01",
+        "D2P-0xh6aEM:I01",
+        "G1Cq-GYhOEs:I01",
+        "s8Ixj6NJUC0:I01",
+        "tSg-oc0J4F0:I01",
+        "mfGQr2tHoX0:I01",
+        "JL7HdUKRxfI:I01",
+        "W8VoccEfvJU:I03",
+        "a8IXjTPIWQ0:I01",
+        "IAmobSNn_OA:I01",
+        "ggnIGZiDoFY:I01",
+        "ir3XB3CGdYU:I01",
+        "FPiaLigfI0Y:I01",
+        "VayX0BEdAoQ:I01",
+        "bQp37aD1JLE:I01",
+        "QUFAaWw3kU0:I02",
+        "fPSQ_NnmqWI:I01",
+        "Z9y8X7w6V5u:I01",
+        "k_kSCjdf8D0:I01",
+        "FRHE-ft4dVo:I04",
+        "nudje7WT-Vs:I01",
+        "1AzedMTVSJU:I01",
+        "c9-SIpy3dEw:I01"
+      ],
+      "sha256": "252329903e57d8da3761b24d6ab0ae10d1a7c1da764988a7fd75d48eb3af4d51",
+      "family_ids": {
+        "dRFLAWHhy1s:I01": "main_drflawhhy1s_i01_558728183bbf",
+        "W3jXQlgGbBc:I01": "main_w3jxqlggbbc_i01_e46e21ffd1cf",
+        "S2HaCa0b-bY:I01": "main_s2haca0b-by_i01_2274cba7e1b4",
+        "6nMqpn8O9NE:I01": "main_6nmqpn8o9ne_i01_4773c2b7c2ba",
+        "icYe2SS3-4M:I01": "main_icye2ss3-4m_i01_3b4414fb4220",
+        "E9lxz6H-m54:I01": "main_e9lxz6h-m54_i01_9cab5accb614",
+        "o0v4KQxZbpU:I01": "main_o0v4kqxzbpu_i01_17eb7af26a25",
+        "NC8-iqmSiyw:I01": "main_nc8-iqmsiyw_i01_318186858f3b",
+        "D2P-0xh6aEM:I01": "main_d2p-0xh6aem_i01_863aa05f61f8",
+        "G1Cq-GYhOEs:I01": "main_g1cq-gyhoes_i01_419c958f471e",
+        "s8Ixj6NJUC0:I01": "main_s8ixj6njuc0_i01_4fb9bb140bcd",
+        "tSg-oc0J4F0:I01": "main_tsg-oc0j4f0_i01_69b2e784ec7e",
+        "mfGQr2tHoX0:I01": "main_mfgqr2thox0_i01_894859067afc",
+        "JL7HdUKRxfI:I01": "main_jl7hdukrxfi_i01_add7bab9a792",
+        "W8VoccEfvJU:I03": "main_w8voccefvju_i03_1e363f7141a9",
+        "a8IXjTPIWQ0:I01": "main_a8ixjtpiwq0_i01_61d52129cdcc",
+        "IAmobSNn_OA:I01": "main_iamobsnn_oa_i01_af2a71d00e36",
+        "ggnIGZiDoFY:I01": "main_ggnigzidofy_i01_414c7246950e",
+        "ir3XB3CGdYU:I01": "main_ir3xb3cgdyu_i01_d8c7dae7b764",
+        "FPiaLigfI0Y:I01": "main_fpialigfi0y_i01_4adb56fbb3e5",
+        "VayX0BEdAoQ:I01": "main_vayx0bedaoq_i01_196cba707844",
+        "bQp37aD1JLE:I01": "main_bqp37ad1jle_i01_9172178a7247",
+        "QUFAaWw3kU0:I02": "main_qufaaww3ku0_i02_c85aa0d32550",
+        "fPSQ_NnmqWI:I01": "main_fpsq_nnmqwi_i01_f95c536c51af",
+        "Z9y8X7w6V5u:I01": "main_z9y8x7w6v5u_i01_196b9cf65465",
+        "k_kSCjdf8D0:I01": "main_k_kscjdf8d0_i01_76ca2a4b632a",
+        "FRHE-ft4dVo:I04": "main_frhe-ft4dvo_i04_5f5724cd5d73",
+        "nudje7WT-Vs:I01": "main_nudje7wt-vs_i01_2f1069d9cd83",
+        "1AzedMTVSJU:I01": "main_1azedmtvsju_i01_19d3481f4f5f",
+        "c9-SIpy3dEw:I01": "main_c9-sipy3dew_i01_fef42d1e4061"
+      },
+      "idea_snapshots": {
+        "dRFLAWHhy1s:I01": {
+          "fingerprint": "b83325dfb08440ecc161e38a312a022c3a6c131d00a057ecf6a55c7f845aa9f6",
+          "index_symbol": "EURUSD",
+          "group": "dRFLAWHhy1s",
+          "idea_id": "I01",
+          "family_id": "main_drflawhhy1s_i01_558728183bbf"
+        },
+        "W3jXQlgGbBc:I01": {
+          "fingerprint": "5ce6f803ad4014f283e4c71b7cf5687667954e27d50481452094107fe0ba8156",
+          "index_symbol": "EURUSD",
+          "group": "W3jXQlgGbBc",
+          "idea_id": "I01",
+          "family_id": "main_w3jxqlggbbc_i01_e46e21ffd1cf"
+        },
+        "S2HaCa0b-bY:I01": {
+          "fingerprint": "038e455332be91fe7e4c71897e3a21b3060522d89caadb7099ffb77647eac97f",
+          "index_symbol": "EURUSD",
+          "group": "S2HaCa0b-bY",
+          "idea_id": "I01",
+          "family_id": "main_s2haca0b-by_i01_2274cba7e1b4"
+        },
+        "6nMqpn8O9NE:I01": {
+          "fingerprint": "c6b5eb578ac7326312b263ef030c22fb98736cd71090a94b46e656556a953002",
+          "index_symbol": "EURUSD",
+          "group": "6nMqpn8O9NE",
+          "idea_id": "I01",
+          "family_id": "main_6nmqpn8o9ne_i01_4773c2b7c2ba"
+        },
+        "icYe2SS3-4M:I01": {
+          "fingerprint": "86c5b53cdc795dc0b8c166e43cb3438b061ab11a0594b42728f65e995f97e735",
+          "index_symbol": "EURUSD",
+          "group": "icYe2SS3-4M",
+          "idea_id": "I01",
+          "family_id": "main_icye2ss3-4m_i01_3b4414fb4220"
+        },
+        "E9lxz6H-m54:I01": {
+          "fingerprint": "e2b668e18df75d1d23412a224866b8035c29f0e6c038308940c1f985ee7bee9d",
+          "index_symbol": "EURUSD",
+          "group": "E9lxz6H-m54",
+          "idea_id": "I01",
+          "family_id": "main_e9lxz6h-m54_i01_9cab5accb614"
+        },
+        "o0v4KQxZbpU:I01": {
+          "fingerprint": "ac4f7c4f3c00adf9b90980508c897251d660d3c11fb4a97d0d3f0449454f29e4",
+          "index_symbol": "EURUSD",
+          "group": "o0v4KQxZbpU",
+          "idea_id": "I01",
+          "family_id": "main_o0v4kqxzbpu_i01_17eb7af26a25"
+        },
+        "NC8-iqmSiyw:I01": {
+          "fingerprint": "897412479c490ab5ff4b875e2fedf46221c733763eee3bc3f9f27de2f0061ac1",
+          "index_symbol": "XAUUSD",
+          "group": "NC8-iqmSiyw",
+          "idea_id": "I01",
+          "family_id": "main_nc8-iqmsiyw_i01_318186858f3b"
+        },
+        "D2P-0xh6aEM:I01": {
+          "fingerprint": "e131d8fa33f4fd854e70667e6c1be062ed8c2835d92136acaf18a1a48357975b",
+          "index_symbol": "EURUSD",
+          "group": "D2P-0xh6aEM",
+          "idea_id": "I01",
+          "family_id": "main_d2p-0xh6aem_i01_863aa05f61f8"
+        },
+        "G1Cq-GYhOEs:I01": {
+          "fingerprint": "a3ad8cdb8e8f23543a8ac57d74b9326c246e9866552e337315c7272b304fc9d6",
+          "index_symbol": "EURUSD",
+          "group": "G1Cq-GYhOEs",
+          "idea_id": "I01",
+          "family_id": "main_g1cq-gyhoes_i01_419c958f471e"
+        },
+        "s8Ixj6NJUC0:I01": {
+          "fingerprint": "d988d81c7c4861f98f1ef681fb38ae830b66b15df551f30ca7edb97e6e94ea03",
+          "index_symbol": "EURUSD",
+          "group": "s8Ixj6NJUC0",
+          "idea_id": "I01",
+          "family_id": "main_s8ixj6njuc0_i01_4fb9bb140bcd"
+        },
+        "tSg-oc0J4F0:I01": {
+          "fingerprint": "19fac209ec885453927b51974749465cec8ba017e1724c096a7e002130c6c10c",
+          "index_symbol": "XAUUSD",
+          "group": "tSg-oc0J4F0",
+          "idea_id": "I01",
+          "family_id": "main_tsg-oc0j4f0_i01_69b2e784ec7e"
+        },
+        "mfGQr2tHoX0:I01": {
+          "fingerprint": "4d0b8967cd4c9c3cffcc08ff37a6258396eaf01ecf5bbc6302f5d54f07d1a238",
+          "index_symbol": "EURUSD",
+          "group": "mfGQr2tHoX0",
+          "idea_id": "I01",
+          "family_id": "main_mfgqr2thox0_i01_894859067afc"
+        },
+        "JL7HdUKRxfI:I01": {
+          "fingerprint": "8a83b2a9989a8c8c5fd7d43ccf8d51b6c3637d21b7df773740aac0276994e05f",
+          "index_symbol": "XAUUSD",
+          "group": "JL7HdUKRxfI",
+          "idea_id": "I01",
+          "family_id": "main_jl7hdukrxfi_i01_add7bab9a792"
+        },
+        "W8VoccEfvJU:I03": {
+          "fingerprint": "e05127e02d2504c6bf5bd73b93319e8ed2259032e9922322a47cc07787b1c444",
+          "index_symbol": "EURUSD",
+          "group": "W8VoccEfvJU",
+          "idea_id": "I03",
+          "family_id": "main_w8voccefvju_i03_1e363f7141a9"
+        },
+        "a8IXjTPIWQ0:I01": {
+          "fingerprint": "43b97743050e638b5969a11288ee2d33db91a9df3650160d737508a5cdab106b",
+          "index_symbol": "EURUSD",
+          "group": "a8IXjTPIWQ0",
+          "idea_id": "I01",
+          "family_id": "main_a8ixjtpiwq0_i01_61d52129cdcc"
+        },
+        "IAmobSNn_OA:I01": {
+          "fingerprint": "94b21b40ab608f272f1b1a2215047e89f8df29001d435809d468b675bc0d34ba",
+          "index_symbol": "EURUSD",
+          "group": "IAmobSNn_OA",
+          "idea_id": "I01",
+          "family_id": "main_iamobsnn_oa_i01_af2a71d00e36"
+        },
+        "ggnIGZiDoFY:I01": {
+          "fingerprint": "f343de8f3a7fc51bc9bb4d20fd136f6e5d7d62c11c75dbf823883f37210620ed",
+          "index_symbol": "XAUUSD",
+          "group": "ggnIGZiDoFY",
+          "idea_id": "I01",
+          "family_id": "main_ggnigzidofy_i01_414c7246950e"
+        },
+        "ir3XB3CGdYU:I01": {
+          "fingerprint": "e489a2db88f00da7446b174e7dd63da9f3a9b7585a8b60fcd2d8833327394019",
+          "index_symbol": "EURUSD",
+          "group": "ir3XB3CGdYU",
+          "idea_id": "I01",
+          "family_id": "main_ir3xb3cgdyu_i01_d8c7dae7b764"
+        },
+        "FPiaLigfI0Y:I01": {
+          "fingerprint": "04f071b97d802e6952d72f3a6043d74d513abfb2ab42ed9a3ade4814d31d1afe",
+          "index_symbol": "EURUSD",
+          "group": "FPiaLigfI0Y",
+          "idea_id": "I01",
+          "family_id": "main_fpialigfi0y_i01_4adb56fbb3e5"
+        },
+        "VayX0BEdAoQ:I01": {
+          "fingerprint": "eccad30ea392ef3bf7b9014983911e4cb3c68a2660615d2b25a09563a73d00aa",
+          "index_symbol": "EURUSD",
+          "group": "VayX0BEdAoQ",
+          "idea_id": "I01",
+          "family_id": "main_vayx0bedaoq_i01_196cba707844"
+        },
+        "bQp37aD1JLE:I01": {
+          "fingerprint": "6bc8a9b1ae6adfc1842cda3db941e6b09687ac8affdf20d79ddd6aadfcfea17f",
+          "index_symbol": "EURUSD",
+          "group": "bQp37aD1JLE",
+          "idea_id": "I01",
+          "family_id": "main_bqp37ad1jle_i01_9172178a7247"
+        },
+        "QUFAaWw3kU0:I02": {
+          "fingerprint": "e66b4132c45059d9952a3c9043c47387b0e95abef539094a6e0227677660b79b",
+          "index_symbol": "EURUSD",
+          "group": "QUFAaWw3kU0",
+          "idea_id": "I02",
+          "family_id": "main_qufaaww3ku0_i02_c85aa0d32550"
+        },
+        "fPSQ_NnmqWI:I01": {
+          "fingerprint": "3a37896714390d492d6a8eebeedeb16b0a4e645e4827c956d17d991fa4847172",
+          "index_symbol": "EURUSD",
+          "group": "fPSQ_NnmqWI",
+          "idea_id": "I01",
+          "family_id": "main_fpsq_nnmqwi_i01_f95c536c51af"
+        },
+        "Z9y8X7w6V5u:I01": {
+          "fingerprint": "b84e73997d3ac4d236e72cfa9c5d960bed214ec0ff11c45721b083aa38c4e3c7",
+          "index_symbol": "EURUSD",
+          "group": "Z9y8X7w6V5u",
+          "idea_id": "I01",
+          "family_id": "main_z9y8x7w6v5u_i01_196b9cf65465"
+        },
+        "k_kSCjdf8D0:I01": {
+          "fingerprint": "4b2fe5f85071ab0b3ebba51cc427e0cd5cc7c0ef3c0924acf925fcd1689449f0",
+          "index_symbol": "EURUSD",
+          "group": "k_kSCjdf8D0",
+          "idea_id": "I01",
+          "family_id": "main_k_kscjdf8d0_i01_76ca2a4b632a"
+        },
+        "FRHE-ft4dVo:I04": {
+          "fingerprint": "7c33e595056a89d488e979cd2e63e58790040143fcc657cd93e6e6c5f52d2874",
+          "index_symbol": "EURUSD",
+          "group": "FRHE-ft4dVo",
+          "idea_id": "I04",
+          "family_id": "main_frhe-ft4dvo_i04_5f5724cd5d73"
+        },
+        "nudje7WT-Vs:I01": {
+          "fingerprint": "a2b434951774410baa814d41150299667df802e4d2cae68adcd87b9c26f626ad",
+          "index_symbol": "EURUSD",
+          "group": "nudje7WT-Vs",
+          "idea_id": "I01",
+          "family_id": "main_nudje7wt-vs_i01_2f1069d9cd83"
+        },
+        "1AzedMTVSJU:I01": {
+          "fingerprint": "b73581f1c2662bc841b67f276f554a209b8c18b06ea341b020014cce80a1d16e",
+          "index_symbol": "EURUSD",
+          "group": "1AzedMTVSJU",
+          "idea_id": "I01",
+          "family_id": "main_1azedmtvsju_i01_19d3481f4f5f"
+        },
+        "c9-SIpy3dEw:I01": {
+          "fingerprint": "f796bfcad472275c3a9dcb36357182ef81c71ba81e42f607fba77f544640b4dd",
+          "index_symbol": "EURUSD",
+          "group": "c9-SIpy3dEw",
+          "idea_id": "I01",
+          "family_id": "main_c9-sipy3dew_i01_fef42d1e4061"
+        }
+      }
+    },
+    {
+      "number": 2,
+      "keys": [
+        "Qu9_ugsG6Z8:I01",
+        "ir3XB3CGdYU:I02",
+        "qlQM7EUyKlo:I01",
+        "F61GtR_CAvE:I01",
+        "SeqVUNanFeY:I01",
+        "RnP08K2SAZs:I01",
+        "C3KRwfj9F8Q:I01",
+        "lI9ORz0M5fA:I02",
+        "S6l3nZ3YkWw:I01",
+        "PF4XUgXInkw:I01",
+        "bd1oIPQ2YWk:I01",
+        "A4DjMwtefvE:I01",
+        "zwvtv0gBSdc:I01",
+        "uSFxr4jT230:I01",
+        "R2hZlnh37fQ:I01",
+        "aQW9J70UCQs:I01",
+        "rAVEsHLnr9o:I01",
+        "RV4QjlOnoXk:I01",
+        "NzsXWwqH56M:I01",
+        "lRMFcsqhYBU:I01",
+        "pSog5mibYWE:I01",
+        "y12uFeBqHf0:I01",
+        "yxrG13_wfRA:I01",
+        "ewStE5irXBA:I01",
+        "D-5e_sSQwqc:I01",
+        "ZoCpme03sVI:I01",
+        "Bkww01hqrfQ:I01",
+        "s8Ixj6NJUC0:I02",
+        "vb0Aj5wcPhI:I01",
+        "H3AeKS2APdk:I01"
+      ],
+      "sha256": "850e9fa8984cc52865d127ef42f2407b82e640859a03c3e36e7c318f12f769bf",
+      "family_ids": {
+        "Qu9_ugsG6Z8:I01": "main_qu9_ugsg6z8_i01_73dcdb7b4995",
+        "ir3XB3CGdYU:I02": "main_ir3xb3cgdyu_i02_40dcb8beea7e",
+        "qlQM7EUyKlo:I01": "main_qlqm7euyklo_i01_3751886f12e5",
+        "F61GtR_CAvE:I01": "main_f61gtr_cave_i01_4962af483c15",
+        "SeqVUNanFeY:I01": "main_seqvunanfey_i01_b6b0a417f8ee",
+        "RnP08K2SAZs:I01": "main_rnp08k2sazs_i01_c070e6029653",
+        "C3KRwfj9F8Q:I01": "main_c3krwfj9f8q_i01_dddda2c3c312",
+        "lI9ORz0M5fA:I02": "main_li9orz0m5fa_i02_62d76838ee24",
+        "S6l3nZ3YkWw:I01": "main_s6l3nz3ykww_i01_8b2d8ca7787b",
+        "PF4XUgXInkw:I01": "main_pf4xugxinkw_i01_7784630cb660",
+        "bd1oIPQ2YWk:I01": "main_bd1oipq2ywk_i01_acb8ec4a0b17",
+        "A4DjMwtefvE:I01": "main_a4djmwtefve_i01_e83b8cb91d61",
+        "zwvtv0gBSdc:I01": "main_zwvtv0gbsdc_i01_2b3f7aa0f05d",
+        "uSFxr4jT230:I01": "main_usfxr4jt230_i01_eef1ca15847d",
+        "R2hZlnh37fQ:I01": "main_r2hzlnh37fq_i01_6c311b2d4a6f",
+        "aQW9J70UCQs:I01": "main_aqw9j70ucqs_i01_71d341b0d762",
+        "rAVEsHLnr9o:I01": "main_raveshlnr9o_i01_015ecf0da3f0",
+        "RV4QjlOnoXk:I01": "main_rv4qjlonoxk_i01_4fa11260b1d2",
+        "NzsXWwqH56M:I01": "main_nzsxwwqh56m_i01_9c50a9c7202c",
+        "lRMFcsqhYBU:I01": "main_lrmfcsqhybu_i01_740c3ac9b3a0",
+        "pSog5mibYWE:I01": "main_psog5mibywe_i01_bc252e2aac3e",
+        "y12uFeBqHf0:I01": "main_y12ufebqhf0_i01_cea1cde5b801",
+        "yxrG13_wfRA:I01": "main_yxrg13_wfra_i01_e6b77d250af0",
+        "ewStE5irXBA:I01": "main_ewste5irxba_i01_371057e2c3ce",
+        "D-5e_sSQwqc:I01": "main_d-5e_ssqwqc_i01_3ceef8a821aa",
+        "ZoCpme03sVI:I01": "main_zocpme03svi_i01_067139df01fa",
+        "Bkww01hqrfQ:I01": "main_bkww01hqrfq_i01_a90c2e0b3d82",
+        "s8Ixj6NJUC0:I02": "main_s8ixj6njuc0_i02_60e912e87cbf",
+        "vb0Aj5wcPhI:I01": "main_vb0aj5wcphi_i01_e11a7751466d",
+        "H3AeKS2APdk:I01": "main_h3aeks2apdk_i01_1273a3a521ae"
+      },
+      "idea_snapshots": {
+        "Qu9_ugsG6Z8:I01": {
+          "fingerprint": "c203bf3d557d35989cad846d71c4d916d6ff66dbb1ce48c88e760a8347fd185a",
+          "index_symbol": "EURUSD",
+          "group": "Qu9_ugsG6Z8",
+          "idea_id": "I01",
+          "family_id": "main_qu9_ugsg6z8_i01_73dcdb7b4995"
+        },
+        "ir3XB3CGdYU:I02": {
+          "fingerprint": "fc68557314f7af352b6f3ae15c281cc70afb30c10829ae3224c5649e77b95950",
+          "index_symbol": "EURUSD",
+          "group": "ir3XB3CGdYU",
+          "idea_id": "I02",
+          "family_id": "main_ir3xb3cgdyu_i02_40dcb8beea7e"
+        },
+        "qlQM7EUyKlo:I01": {
+          "fingerprint": "1d55e71059eb9cc58e4f324861ca73421eaa9df39aadd2b086e8364e7e4b52e6",
+          "index_symbol": "EURUSD",
+          "group": "qlQM7EUyKlo",
+          "idea_id": "I01",
+          "family_id": "main_qlqm7euyklo_i01_3751886f12e5"
+        },
+        "F61GtR_CAvE:I01": {
+          "fingerprint": "ac4b5a28f7ecabfe3c44b68017168d661c9ca7843031b47a88cb77c88741c749",
+          "index_symbol": "EURUSD",
+          "group": "F61GtR_CAvE",
+          "idea_id": "I01",
+          "family_id": "main_f61gtr_cave_i01_4962af483c15"
+        },
+        "SeqVUNanFeY:I01": {
+          "fingerprint": "a3dcc51a80454f159663ff2ae864b485f62532c15bcfe41b6eb2771aeade1b91",
+          "index_symbol": "EURUSD",
+          "group": "SeqVUNanFeY",
+          "idea_id": "I01",
+          "family_id": "main_seqvunanfey_i01_b6b0a417f8ee"
+        },
+        "RnP08K2SAZs:I01": {
+          "fingerprint": "cbeca395ac0be1c174c609f6be61583b128cde64dca0099fa31832bc5e672f21",
+          "index_symbol": "EURUSD",
+          "group": "RnP08K2SAZs",
+          "idea_id": "I01",
+          "family_id": "main_rnp08k2sazs_i01_c070e6029653"
+        },
+        "C3KRwfj9F8Q:I01": {
+          "fingerprint": "52b97daf7475614659dcaaf49a2a974c835aab9db3aaf20eabe9abafff53e51b",
+          "index_symbol": "EURUSD",
+          "group": "C3KRwfj9F8Q",
+          "idea_id": "I01",
+          "family_id": "main_c3krwfj9f8q_i01_dddda2c3c312"
+        },
+        "lI9ORz0M5fA:I02": {
+          "fingerprint": "b2859749fb8ce96d4b86f161778c714fb8ef7a7e3f8d224cbb2e2d18c5f70ff5",
+          "index_symbol": "EURUSD",
+          "group": "lI9ORz0M5fA",
+          "idea_id": "I02",
+          "family_id": "main_li9orz0m5fa_i02_62d76838ee24"
+        },
+        "S6l3nZ3YkWw:I01": {
+          "fingerprint": "55c2cf422af99fa6b98a043452a33ad8bb3c1a192847ccd05973cbdf9d134623",
+          "index_symbol": "EURUSD",
+          "group": "S6l3nZ3YkWw",
+          "idea_id": "I01",
+          "family_id": "main_s6l3nz3ykww_i01_8b2d8ca7787b"
+        },
+        "PF4XUgXInkw:I01": {
+          "fingerprint": "e2e311d9862d35020e77b3ac321d8ca38b5abf13d5ef33c329f141c7e97492e8",
+          "index_symbol": "EURUSD",
+          "group": "PF4XUgXInkw",
+          "idea_id": "I01",
+          "family_id": "main_pf4xugxinkw_i01_7784630cb660"
+        },
+        "bd1oIPQ2YWk:I01": {
+          "fingerprint": "dad2edeaad0823a7e277c2c1127a8fa2f0b0f40d1ad0caed76f1c8914189f9a0",
+          "index_symbol": "EURUSD",
+          "group": "bd1oIPQ2YWk",
+          "idea_id": "I01",
+          "family_id": "main_bd1oipq2ywk_i01_acb8ec4a0b17"
+        },
+        "A4DjMwtefvE:I01": {
+          "fingerprint": "7bff036b06cb66cdf2ef228c2bb3c4c1117556a308d18b9078f9dd99119313f5",
+          "index_symbol": "EURUSD",
+          "group": "A4DjMwtefvE",
+          "idea_id": "I01",
+          "family_id": "main_a4djmwtefve_i01_e83b8cb91d61"
+        },
+        "zwvtv0gBSdc:I01": {
+          "fingerprint": "c911d73538bc437cadbb3514f82db872d58475978a04a12097b483e2109d82e0",
+          "index_symbol": "XAUUSD",
+          "group": "zwvtv0gBSdc",
+          "idea_id": "I01",
+          "family_id": "main_zwvtv0gbsdc_i01_2b3f7aa0f05d"
+        },
+        "uSFxr4jT230:I01": {
+          "fingerprint": "f747988087a483ccc0d3417ff644fc9baef3feac8add2e725ea6151edfb95786",
+          "index_symbol": "EURUSD",
+          "group": "uSFxr4jT230",
+          "idea_id": "I01",
+          "family_id": "main_usfxr4jt230_i01_eef1ca15847d"
+        },
+        "R2hZlnh37fQ:I01": {
+          "fingerprint": "fd03ef256551888c73d8855069139646534af53d3806f8da893883dfd25501a8",
+          "index_symbol": "EURUSD",
+          "group": "R2hZlnh37fQ",
+          "idea_id": "I01",
+          "family_id": "main_r2hzlnh37fq_i01_6c311b2d4a6f"
+        },
+        "aQW9J70UCQs:I01": {
+          "fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+          "index_symbol": "EURUSD",
+          "group": "aQW9J70UCQs",
+          "idea_id": "I01",
+          "family_id": "main_aqw9j70ucqs_i01_71d341b0d762"
+        },
+        "rAVEsHLnr9o:I01": {
+          "fingerprint": "85bbec7a3af46d3c173321fa3b2e830149196286bac728eac25376895d3a314e",
+          "index_symbol": "EURUSD",
+          "group": "rAVEsHLnr9o",
+          "idea_id": "I01",
+          "family_id": "main_raveshlnr9o_i01_015ecf0da3f0"
+        },
+        "RV4QjlOnoXk:I01": {
+          "fingerprint": "3bfa2b3dad4311813918b6b5eb84231bbd0e83315a23a176ea3ad2b14c62dfa8",
+          "index_symbol": "EURUSD",
+          "group": "RV4QjlOnoXk",
+          "idea_id": "I01",
+          "family_id": "main_rv4qjlonoxk_i01_4fa11260b1d2"
+        },
+        "NzsXWwqH56M:I01": {
+          "fingerprint": "b3d3482049a33e060b374b8121911e0b34b8ba9581a1d3d630f9a6b28a72cd9f",
+          "index_symbol": "EURUSD",
+          "group": "NzsXWwqH56M",
+          "idea_id": "I01",
+          "family_id": "main_nzsxwwqh56m_i01_9c50a9c7202c"
+        },
+        "lRMFcsqhYBU:I01": {
+          "fingerprint": "989c3862d569b69e47e7d8a22fbc7aefa2f0920eaa1b62ce306773dffe11a046",
+          "index_symbol": "EURUSD",
+          "group": "lRMFcsqhYBU",
+          "idea_id": "I01",
+          "family_id": "main_lrmfcsqhybu_i01_740c3ac9b3a0"
+        },
+        "pSog5mibYWE:I01": {
+          "fingerprint": "db055f04afedfcacc680d0fcb3621020976c7264e20544292e5319080e12e065",
+          "index_symbol": "EURUSD",
+          "group": "pSog5mibYWE",
+          "idea_id": "I01",
+          "family_id": "main_psog5mibywe_i01_bc252e2aac3e"
+        },
+        "y12uFeBqHf0:I01": {
+          "fingerprint": "ea7e00a707d3d2867ee5ba965945a604871f8e6b12f9aab81b16ee50f1b10248",
+          "index_symbol": "EURUSD",
+          "group": "y12uFeBqHf0",
+          "idea_id": "I01",
+          "family_id": "main_y12ufebqhf0_i01_cea1cde5b801"
+        },
+        "yxrG13_wfRA:I01": {
+          "fingerprint": "89646bb894649ad59815b6454afcfd4c0628acd3b4badc9ac031234189dc315f",
+          "index_symbol": "EURUSD",
+          "group": "yxrG13_wfRA",
+          "idea_id": "I01",
+          "family_id": "main_yxrg13_wfra_i01_e6b77d250af0"
+        },
+        "ewStE5irXBA:I01": {
+          "fingerprint": "4d95ca1c56d4120fbc052f491ef3d33bba6b65ee97c366ca9e4ca2102007448d",
+          "index_symbol": "XAUUSD",
+          "group": "ewStE5irXBA",
+          "idea_id": "I01",
+          "family_id": "main_ewste5irxba_i01_371057e2c3ce"
+        },
+        "D-5e_sSQwqc:I01": {
+          "fingerprint": "b8a5bc6969ade12327dc1ef20a9aab5691492ee56bdb40b22a41bd7f754c97ff",
+          "index_symbol": "EURUSD",
+          "group": "D-5e_sSQwqc",
+          "idea_id": "I01",
+          "family_id": "main_d-5e_ssqwqc_i01_3ceef8a821aa"
+        },
+        "ZoCpme03sVI:I01": {
+          "fingerprint": "f6b11e6185b90f3b932b93c225644c33c8812a4caca086614e5651fc0f26ba49",
+          "index_symbol": "EURUSD",
+          "group": "ZoCpme03sVI",
+          "idea_id": "I01",
+          "family_id": "main_zocpme03svi_i01_067139df01fa"
+        },
+        "Bkww01hqrfQ:I01": {
+          "fingerprint": "d6a09cdd7256c56e756ab8346e6407c4bead9140d404ecd9580ea66c316c4ed5",
+          "index_symbol": "EURUSD",
+          "group": "Bkww01hqrfQ",
+          "idea_id": "I01",
+          "family_id": "main_bkww01hqrfq_i01_a90c2e0b3d82"
+        },
+        "s8Ixj6NJUC0:I02": {
+          "fingerprint": "40fced7bb16d8d2c3782aaf8a40e8b0dbdbf85ca6525712a95956d65a6af7a46",
+          "index_symbol": "EURUSD",
+          "group": "s8Ixj6NJUC0",
+          "idea_id": "I02",
+          "family_id": "main_s8ixj6njuc0_i02_60e912e87cbf"
+        },
+        "vb0Aj5wcPhI:I01": {
+          "fingerprint": "d2b4757cfc362d8ecdc323d3b4d513c020bb57c27e45640f0d201c709adbdf13",
+          "index_symbol": "XAUUSD",
+          "group": "vb0Aj5wcPhI",
+          "idea_id": "I01",
+          "family_id": "main_vb0aj5wcphi_i01_e11a7751466d"
+        },
+        "H3AeKS2APdk:I01": {
+          "fingerprint": "3efa520c07ddde5f69fd4eda14e51570e321ea033e536c0f303aa6baa3073a60",
+          "index_symbol": "EURUSD",
+          "group": "H3AeKS2APdk",
+          "idea_id": "I01",
+          "family_id": "main_h3aeks2apdk_i01_1273a3a521ae"
+        }
+      }
+    },
+    {
+      "number": 3,
+      "keys": [
+        "ELMtUQuQ4R4:I02",
+        "2CSDcCoi_IU:I01",
+        "DKohGRr18ZA:I01",
+        "Z2uJRbkb2pA:I01",
+        "a5f5capdZ84:I01",
+        "cSWC2WwbhHE:I01",
+        "DspOXf3Ll3M:I01",
+        "HfZTCZTDfWk:I01",
+        "2R-mUP9a79Y:I01",
+        "FRHE-ft4dVo:I03",
+        "EmaDWRpTQOg:I01",
+        "V74UTB-zcvk:I01",
+        "QUFAaWw3kU0:I03",
+        "ZF8uKPqAu8M:I01",
+        "QQijkhheJ9g:I01",
+        "kozesVBKkg4:I02",
+        "R01q--5M4SA:I01",
+        "w3nwil4KV-8:I02",
+        "sSAGIzQAhuM:I01",
+        "v4qwe618tuw:I01",
+        "B1ALxAVtFfI:I01",
+        "Tb1CLQuJOsE:I01",
+        "Y8DkNYhq0X0:I01",
+        "bItfkMUC490:I01",
+        "FECH6DxTQu4:I01",
+        "xTd6nlbcIZc:I01",
+        "oDOCBTYgCQM:I01",
+        "RG4qEMp2XcU:I01",
+        "ig0ozehO9Yk:I01",
+        "-RTpm9ZNV-M:I01"
+      ],
+      "sha256": "7be17a951c6ca330b424d2d49969c8b98d41ff5ff0596f46fa81a5813801b967",
+      "family_ids": {
+        "ELMtUQuQ4R4:I02": "main_elmtuquq4r4_i02_7f64b9ddfc16",
+        "2CSDcCoi_IU:I01": "main_2csdccoi_iu_i01_8ee4b7e5a9b4",
+        "DKohGRr18ZA:I01": "main_dkohgrr18za_i01_638a52774bc5",
+        "Z2uJRbkb2pA:I01": "main_z2ujrbkb2pa_i01_62f8c74f55da",
+        "a5f5capdZ84:I01": "main_a5f5capdz84_i01_02b50511621a",
+        "cSWC2WwbhHE:I01": "main_cswc2wwbhhe_i01_a8deee055126",
+        "DspOXf3Ll3M:I01": "main_dspoxf3ll3m_i01_05e123ef1bc3",
+        "HfZTCZTDfWk:I01": "main_hfztcztdfwk_i01_3363be7cb6fe",
+        "2R-mUP9a79Y:I01": "main_2r-mup9a79y_i01_e0463d7cfd7c",
+        "FRHE-ft4dVo:I03": "main_frhe-ft4dvo_i03_ab75f77eff9b",
+        "EmaDWRpTQOg:I01": "main_emadwrptqog_i01_a5fe0a3afd0b",
+        "V74UTB-zcvk:I01": "main_v74utb-zcvk_i01_1455265527c4",
+        "QUFAaWw3kU0:I03": "main_qufaaww3ku0_i03_618158fb5f3c",
+        "ZF8uKPqAu8M:I01": "main_zf8ukpqau8m_i01_beca0679ea35",
+        "QQijkhheJ9g:I01": "main_qqijkhhej9g_i01_d42100ba9623",
+        "kozesVBKkg4:I02": "main_kozesvbkkg4_i02_5abe086cc258",
+        "R01q--5M4SA:I01": "main_r01q--5m4sa_i01_caf11446933a",
+        "w3nwil4KV-8:I02": "main_w3nwil4kv-8_i02_cd23a73a5d5b",
+        "sSAGIzQAhuM:I01": "main_ssagizqahum_i01_2f198c034a85",
+        "v4qwe618tuw:I01": "main_v4qwe618tuw_i01_bd1959aba5aa",
+        "B1ALxAVtFfI:I01": "main_b1alxavtffi_i01_78e94469923d",
+        "Tb1CLQuJOsE:I01": "main_tb1clqujose_i01_7eaa2556cfe7",
+        "Y8DkNYhq0X0:I01": "main_y8dknyhq0x0_i01_cd2180615677",
+        "bItfkMUC490:I01": "main_bitfkmuc490_i01_1446f19995e8",
+        "FECH6DxTQu4:I01": "main_fech6dxtqu4_i01_70f7811aa37d",
+        "xTd6nlbcIZc:I01": "main_xtd6nlbcizc_i01_db3f1db255b7",
+        "oDOCBTYgCQM:I01": "main_odocbtygcqm_i01_753f162d7c56",
+        "RG4qEMp2XcU:I01": "main_rg4qemp2xcu_i01_a2eba21c42ab",
+        "ig0ozehO9Yk:I01": "main_ig0ozeho9yk_i01_5d6a2bdf1346",
+        "-RTpm9ZNV-M:I01": "main_-rtpm9znv-m_i01_2408a9b8c11d"
+      },
+      "idea_snapshots": {
+        "ELMtUQuQ4R4:I02": {
+          "fingerprint": "da064c828c04de0d86760b89ffc5ec9d06663ae1bb8b3d732b07d078c637b993",
+          "index_symbol": "EURUSD",
+          "group": "ELMtUQuQ4R4",
+          "idea_id": "I02",
+          "family_id": "main_elmtuquq4r4_i02_7f64b9ddfc16"
+        },
+        "2CSDcCoi_IU:I01": {
+          "fingerprint": "933d5395561a1ed0671fbaace1801d64151756622fbcae873518d3782923f473",
+          "index_symbol": "EURUSD",
+          "group": "2CSDcCoi_IU",
+          "idea_id": "I01",
+          "family_id": "main_2csdccoi_iu_i01_8ee4b7e5a9b4"
+        },
+        "DKohGRr18ZA:I01": {
+          "fingerprint": "b3ce9bbc52b2eb8dd86e24cb9cb4cf7f674537a813a644a690a0c925f187a3b7",
+          "index_symbol": "EURUSD",
+          "group": "DKohGRr18ZA",
+          "idea_id": "I01",
+          "family_id": "main_dkohgrr18za_i01_638a52774bc5"
+        },
+        "Z2uJRbkb2pA:I01": {
+          "fingerprint": "67ec2c3b08d8cc5bc8bbe59f0533746672a3f2be4cd77dde40ddb1d8fdf34a7f",
+          "index_symbol": "EURUSD",
+          "group": "Z2uJRbkb2pA",
+          "idea_id": "I01",
+          "family_id": "main_z2ujrbkb2pa_i01_62f8c74f55da"
+        },
+        "a5f5capdZ84:I01": {
+          "fingerprint": "60296587b02c5e527dd1ab12a18cbf008f6b0365dd28bd33579d69108b90dd33",
+          "index_symbol": "EURUSD",
+          "group": "a5f5capdZ84",
+          "idea_id": "I01",
+          "family_id": "main_a5f5capdz84_i01_02b50511621a"
+        },
+        "cSWC2WwbhHE:I01": {
+          "fingerprint": "31cddc7e0ccaac7ffcd8af04462f4b70c62963165d0baf4ebd8473a23b1b587a",
+          "index_symbol": "EURUSD",
+          "group": "cSWC2WwbhHE",
+          "idea_id": "I01",
+          "family_id": "main_cswc2wwbhhe_i01_a8deee055126"
+        },
+        "DspOXf3Ll3M:I01": {
+          "fingerprint": "ba681f84838580885727f2eb86a8db7fd52c4e0f45d0f7b34b34e8c70cf5ce95",
+          "index_symbol": "XAUUSD",
+          "group": "DspOXf3Ll3M",
+          "idea_id": "I01",
+          "family_id": "main_dspoxf3ll3m_i01_05e123ef1bc3"
+        },
+        "HfZTCZTDfWk:I01": {
+          "fingerprint": "9a84f2f9ccd85121a622c2a18b3c03a1b986dea9f1f4061857340ffc08a0dd68",
+          "index_symbol": "EURUSD",
+          "group": "HfZTCZTDfWk",
+          "idea_id": "I01",
+          "family_id": "main_hfztcztdfwk_i01_3363be7cb6fe"
+        },
+        "2R-mUP9a79Y:I01": {
+          "fingerprint": "7fb8c59a0dbbea2d11d8eb5f0afc4448730c0f0062a16d92f48e5bd11f257d4d",
+          "index_symbol": "EURUSD",
+          "group": "2R-mUP9a79Y",
+          "idea_id": "I01",
+          "family_id": "main_2r-mup9a79y_i01_e0463d7cfd7c"
+        },
+        "FRHE-ft4dVo:I03": {
+          "fingerprint": "aa32a84cef0f9405c21f1f9d33741cfdccc67daa6ad1675e7f215cf364b7c0c1",
+          "index_symbol": "EURUSD",
+          "group": "FRHE-ft4dVo",
+          "idea_id": "I03",
+          "family_id": "main_frhe-ft4dvo_i03_ab75f77eff9b"
+        },
+        "EmaDWRpTQOg:I01": {
+          "fingerprint": "82a5954ba3b399d0efd6728ab2fa172ba262da4eace30e90b3b7a51d840dc925",
+          "index_symbol": "EURUSD",
+          "group": "EmaDWRpTQOg",
+          "idea_id": "I01",
+          "family_id": "main_emadwrptqog_i01_a5fe0a3afd0b"
+        },
+        "V74UTB-zcvk:I01": {
+          "fingerprint": "2a7c548de202b362444786b5d807b9eb8b168abd75e0fa8188c10301bd2f7b50",
+          "index_symbol": "EURUSD",
+          "group": "V74UTB-zcvk",
+          "idea_id": "I01",
+          "family_id": "main_v74utb-zcvk_i01_1455265527c4"
+        },
+        "QUFAaWw3kU0:I03": {
+          "fingerprint": "860e4a7c38bf3078e1d8fbab5cac2e70cb450225cd4c053c2d4e154290ec1728",
+          "index_symbol": "EURUSD",
+          "group": "QUFAaWw3kU0",
+          "idea_id": "I03",
+          "family_id": "main_qufaaww3ku0_i03_618158fb5f3c"
+        },
+        "ZF8uKPqAu8M:I01": {
+          "fingerprint": "c02025baa4208c6ed9f50e2a82eeed7b8d976629b8a9e761b11dbe67201ccaf9",
+          "index_symbol": "EURUSD",
+          "group": "ZF8uKPqAu8M",
+          "idea_id": "I01",
+          "family_id": "main_zf8ukpqau8m_i01_beca0679ea35"
+        },
+        "QQijkhheJ9g:I01": {
+          "fingerprint": "83620392f5b72abba22ac8e732a0b6d19e2ebb1bbc8cd5bab2d1c63c76e8577b",
+          "index_symbol": "EURUSD",
+          "group": "QQijkhheJ9g",
+          "idea_id": "I01",
+          "family_id": "main_qqijkhhej9g_i01_d42100ba9623"
+        },
+        "kozesVBKkg4:I02": {
+          "fingerprint": "c5f0d87385d544320af7fcc7a368ccca4f87ed6f6178dfa4a7e8674ff566fb8a",
+          "index_symbol": "EURUSD",
+          "group": "kozesVBKkg4",
+          "idea_id": "I02",
+          "family_id": "main_kozesvbkkg4_i02_5abe086cc258"
+        },
+        "R01q--5M4SA:I01": {
+          "fingerprint": "d15aa2fddb7f619809251fab4ab02cfa12c8a247d54f8b3a8125f2c1fda749a8",
+          "index_symbol": "EURUSD",
+          "group": "R01q--5M4SA",
+          "idea_id": "I01",
+          "family_id": "main_r01q--5m4sa_i01_caf11446933a"
+        },
+        "w3nwil4KV-8:I02": {
+          "fingerprint": "01c6bc81050e1030329b67f456bb975e3098d5f703abbf5f88622631c2fdb9dd",
+          "index_symbol": "EURUSD",
+          "group": "w3nwil4KV-8",
+          "idea_id": "I02",
+          "family_id": "main_w3nwil4kv-8_i02_cd23a73a5d5b"
+        },
+        "sSAGIzQAhuM:I01": {
+          "fingerprint": "72041df9c437496370a8195856d0c3f8d8cba0da38bb2ed2f5a77aef2d8c917a",
+          "index_symbol": "EURUSD",
+          "group": "sSAGIzQAhuM",
+          "idea_id": "I01",
+          "family_id": "main_ssagizqahum_i01_2f198c034a85"
+        },
+        "v4qwe618tuw:I01": {
+          "fingerprint": "5e961309f536fda8a50daef862add408b397ffdd80daf74cdf4308938cddb3db",
+          "index_symbol": "EURUSD",
+          "group": "v4qwe618tuw",
+          "idea_id": "I01",
+          "family_id": "main_v4qwe618tuw_i01_bd1959aba5aa"
+        },
+        "B1ALxAVtFfI:I01": {
+          "fingerprint": "bb26cb56aceb05c034d55f3c3cabac783b312d81855fc396eb57da2b5630b455",
+          "index_symbol": "EURUSD",
+          "group": "B1ALxAVtFfI",
+          "idea_id": "I01",
+          "family_id": "main_b1alxavtffi_i01_78e94469923d"
+        },
+        "Tb1CLQuJOsE:I01": {
+          "fingerprint": "9c54a05a552eb5fa8934ae4ca2c522c5b66e7d01386a529b5948d99135bcf8ff",
+          "index_symbol": "EURUSD",
+          "group": "Tb1CLQuJOsE",
+          "idea_id": "I01",
+          "family_id": "main_tb1clqujose_i01_7eaa2556cfe7"
+        },
+        "Y8DkNYhq0X0:I01": {
+          "fingerprint": "b4a49eb181e1a10cdbab47b34950e5d6caf0478b82efa42bfb137628d80cbbc9",
+          "index_symbol": "EURUSD",
+          "group": "Y8DkNYhq0X0",
+          "idea_id": "I01",
+          "family_id": "main_y8dknyhq0x0_i01_cd2180615677"
+        },
+        "bItfkMUC490:I01": {
+          "fingerprint": "c243f4de7184c3b840026e8a8d7cdca18cd9a7c1a3b2c2f734fa71b1bcc4c21e",
+          "index_symbol": "EURUSD",
+          "group": "bItfkMUC490",
+          "idea_id": "I01",
+          "family_id": "main_bitfkmuc490_i01_1446f19995e8"
+        },
+        "FECH6DxTQu4:I01": {
+          "fingerprint": "030f4dc0a5e560f9ca875b773770e3e7f584518a7721b9879b19c82d05a404db",
+          "index_symbol": "EURUSD",
+          "group": "FECH6DxTQu4",
+          "idea_id": "I01",
+          "family_id": "main_fech6dxtqu4_i01_70f7811aa37d"
+        },
+        "xTd6nlbcIZc:I01": {
+          "fingerprint": "48c0569ef9a78efa495d2fdb607b044e82e7bece46a42b9b40049632a84b198c",
+          "index_symbol": "EURUSD",
+          "group": "xTd6nlbcIZc",
+          "idea_id": "I01",
+          "family_id": "main_xtd6nlbcizc_i01_db3f1db255b7"
+        },
+        "oDOCBTYgCQM:I01": {
+          "fingerprint": "b8dbc1aba4a4f62864f67a57e1631e57be7500b14434b0b0616e41ee32dae134",
+          "index_symbol": "XAUUSD",
+          "group": "oDOCBTYgCQM",
+          "idea_id": "I01",
+          "family_id": "main_odocbtygcqm_i01_753f162d7c56"
+        },
+        "RG4qEMp2XcU:I01": {
+          "fingerprint": "f9d9c4a8f499cbf7259abf4447dbe37cbee4a3e080e1f62b2f691c56f859d755",
+          "index_symbol": "EURUSD",
+          "group": "RG4qEMp2XcU",
+          "idea_id": "I01",
+          "family_id": "main_rg4qemp2xcu_i01_a2eba21c42ab"
+        },
+        "ig0ozehO9Yk:I01": {
+          "fingerprint": "03aea54e45f49b31cde3ded5b7f8215973217685361898b41882c8c3120b43aa",
+          "index_symbol": "EURUSD",
+          "group": "ig0ozehO9Yk",
+          "idea_id": "I01",
+          "family_id": "main_ig0ozeho9yk_i01_5d6a2bdf1346"
+        },
+        "-RTpm9ZNV-M:I01": {
+          "fingerprint": "af76fb1e22c580b906e3edfcf05b7f931ac46862c6340778d5af53578356bbb9",
+          "index_symbol": "EURUSD",
+          "group": "-RTpm9ZNV-M",
+          "idea_id": "I01",
+          "family_id": "main_-rtpm9znv-m_i01_2408a9b8c11d"
+        }
+      }
+    },
+    {
+      "number": 4,
+      "keys": [
+        "Lvn9p3crlGY:I01",
+        "k_kSCjdf8D0:I03",
+        "F7zCaLnf25k:I01",
+        "pVGKg9yrwnA:I01",
+        "N0p26z6p-iw:I01",
+        "qLtq73bTPBA:I03",
+        "WEhmadJArQo:I01",
+        "jVomJTjmxL4:I01",
+        "z97PnFIPoFg:I01",
+        "RTbVZfriRrw:I01",
+        "xWlQQ62oRNk:I01",
+        "w3nwil4KV-8:I03",
+        "8nIoOnGOZU8:I02",
+        "jVs9BMIWyn4:I01",
+        "r7gzyEnPTwg:I01",
+        "jIqtzTnfNHY:I01",
+        "X9bz--vwhvo:I01",
+        "8nIoOnGOZU8:I01",
+        "wVof35ErhEY:I01",
+        "4X5E3pMHss4:I01",
+        "3hcrDDqRnq4:I03",
+        "bc6kkTMEJVw:I01",
+        "td5TjsqDCKw:I03",
+        "4MPR-7bickE:I01",
+        "NojfYk31_xI:I01",
+        "6K2lZiXUEto:I01",
+        "RYAyLEcQD3w:I01",
+        "isilta0rtgk:I01",
+        "Bkww01hqrfQ:I03",
+        "xd1N7Eb4PEs:I02"
+      ],
+      "sha256": "ad7bac9383f0648c49713bf4b602d023934d21106e2034bc7af37d7c6f760f9c",
+      "family_ids": {
+        "Lvn9p3crlGY:I01": "main_lvn9p3crlgy_i01_9d8936daa8ea",
+        "k_kSCjdf8D0:I03": "main_k_kscjdf8d0_i03_446cc07d0e2f",
+        "F7zCaLnf25k:I01": "main_f7zcalnf25k_i01_99da27dc4066",
+        "pVGKg9yrwnA:I01": "main_pvgkg9yrwna_i01_32e1e5240d11",
+        "N0p26z6p-iw:I01": "main_n0p26z6p-iw_i01_144c0e5e3299",
+        "qLtq73bTPBA:I03": "main_qltq73btpba_i03_1ecbb044e48a",
+        "WEhmadJArQo:I01": "main_wehmadjarqo_i01_7e96091b2eb5",
+        "jVomJTjmxL4:I01": "main_jvomjtjmxl4_i01_afb8ee91b38f",
+        "z97PnFIPoFg:I01": "main_z97pnfipofg_i01_f22ba597e39e",
+        "RTbVZfriRrw:I01": "main_rtbvzfrirrw_i01_5a9ee0422d0c",
+        "xWlQQ62oRNk:I01": "main_xwlqq62ornk_i01_2491613c3348",
+        "w3nwil4KV-8:I03": "main_w3nwil4kv-8_i03_c2652cdf5ec7",
+        "8nIoOnGOZU8:I02": "main_8nioongozu8_i02_51d327e8b5f3",
+        "jVs9BMIWyn4:I01": "main_jvs9bmiwyn4_i01_200257197749",
+        "r7gzyEnPTwg:I01": "main_r7gzyenptwg_i01_46cbcc2eeb66",
+        "jIqtzTnfNHY:I01": "main_jiqtztnfnhy_i01_23f022dc7048",
+        "X9bz--vwhvo:I01": "main_x9bz--vwhvo_i01_a3e6ba826508",
+        "8nIoOnGOZU8:I01": "main_8nioongozu8_i01_470d1cab83de",
+        "wVof35ErhEY:I01": "main_wvof35erhey_i01_44f2cde67f22",
+        "4X5E3pMHss4:I01": "main_4x5e3pmhss4_i01_ff511700c87d",
+        "3hcrDDqRnq4:I03": "main_3hcrddqrnq4_i03_918479bbfe80",
+        "bc6kkTMEJVw:I01": "main_bc6kktmejvw_i01_7052c8f2a8b8",
+        "td5TjsqDCKw:I03": "main_td5tjsqdckw_i03_e0dca459f504",
+        "4MPR-7bickE:I01": "main_4mpr-7bicke_i01_1ad5387b2113",
+        "NojfYk31_xI:I01": "main_nojfyk31_xi_i01_302d0d84f28c",
+        "6K2lZiXUEto:I01": "main_6k2lzixueto_i01_52502fcc4865",
+        "RYAyLEcQD3w:I01": "main_ryaylecqd3w_i01_b0563932e3dd",
+        "isilta0rtgk:I01": "main_isilta0rtgk_i01_4f9d26077bf9",
+        "Bkww01hqrfQ:I03": "main_bkww01hqrfq_i03_4f59575af4ab",
+        "xd1N7Eb4PEs:I02": "main_xd1n7eb4pes_i02_fd5ddfea20f3"
+      },
+      "idea_snapshots": {
+        "Lvn9p3crlGY:I01": {
+          "fingerprint": "8e354fe9ac16d9ea33ca7ecf87fbd04fca0e78043a2106b871b5225eaf0b9e9b",
+          "index_symbol": "XAUUSD",
+          "group": "Lvn9p3crlGY",
+          "idea_id": "I01",
+          "family_id": "main_lvn9p3crlgy_i01_9d8936daa8ea"
+        },
+        "k_kSCjdf8D0:I03": {
+          "fingerprint": "18e18e243fcd271dd5da1a7fb4b1dba47446d5946a8b721eff5e461db2596d03",
+          "index_symbol": "EURUSD",
+          "group": "k_kSCjdf8D0",
+          "idea_id": "I03",
+          "family_id": "main_k_kscjdf8d0_i03_446cc07d0e2f"
+        },
+        "F7zCaLnf25k:I01": {
+          "fingerprint": "fb370f819fe6ff4edc0aefe8e51d563fe27a7d17b234f4c2ab95cb2713d9900e",
+          "index_symbol": "EURUSD",
+          "group": "F7zCaLnf25k",
+          "idea_id": "I01",
+          "family_id": "main_f7zcalnf25k_i01_99da27dc4066"
+        },
+        "pVGKg9yrwnA:I01": {
+          "fingerprint": "b2616ae3dbf9c4a451facb275ef34c33353a14f20a14c6aa7bad89edc7ae2c3f",
+          "index_symbol": "EURUSD",
+          "group": "pVGKg9yrwnA",
+          "idea_id": "I01",
+          "family_id": "main_pvgkg9yrwna_i01_32e1e5240d11"
+        },
+        "N0p26z6p-iw:I01": {
+          "fingerprint": "0be2f3c1fc5832014dafeafdcc68d832d09d7fdfd3e3f40cfa211e115cb03873",
+          "index_symbol": "EURUSD",
+          "group": "N0p26z6p-iw",
+          "idea_id": "I01",
+          "family_id": "main_n0p26z6p-iw_i01_144c0e5e3299"
+        },
+        "qLtq73bTPBA:I03": {
+          "fingerprint": "b9a3845ac7a8dd7de32fcd61ec9f87939d0fd4df0f2903f83e04681ad165be7c",
+          "index_symbol": "EURUSD",
+          "group": "qLtq73bTPBA",
+          "idea_id": "I03",
+          "family_id": "main_qltq73btpba_i03_1ecbb044e48a"
+        },
+        "WEhmadJArQo:I01": {
+          "fingerprint": "e050b5ea67e8710fc8c5604cd1f1cdaf26e2eb42ed073760c948a049b7bc6045",
+          "index_symbol": "EURUSD",
+          "group": "WEhmadJArQo",
+          "idea_id": "I01",
+          "family_id": "main_wehmadjarqo_i01_7e96091b2eb5"
+        },
+        "jVomJTjmxL4:I01": {
+          "fingerprint": "914d2abd0da6fe4fdd0534b00cc5db729595573fd5126ecfbbeea5f007e3f721",
+          "index_symbol": "EURUSD",
+          "group": "jVomJTjmxL4",
+          "idea_id": "I01",
+          "family_id": "main_jvomjtjmxl4_i01_afb8ee91b38f"
+        },
+        "z97PnFIPoFg:I01": {
+          "fingerprint": "11d4908f74bc72d95b6f089aaf040e01b5fc08862057d1bdb0e8f3821b20dfce",
+          "index_symbol": "EURUSD",
+          "group": "z97PnFIPoFg",
+          "idea_id": "I01",
+          "family_id": "main_z97pnfipofg_i01_f22ba597e39e"
+        },
+        "RTbVZfriRrw:I01": {
+          "fingerprint": "27a1c757ecb6747ae13c798df0a44aa0cdca0238786f908b03cd4e16f09efafc",
+          "index_symbol": "XAUUSD",
+          "group": "RTbVZfriRrw",
+          "idea_id": "I01",
+          "family_id": "main_rtbvzfrirrw_i01_5a9ee0422d0c"
+        },
+        "xWlQQ62oRNk:I01": {
+          "fingerprint": "5571d7c82751b89631a7a129badcfe38fd31dd2da7051fadc4dbd5a3290679b0",
+          "index_symbol": "EURUSD",
+          "group": "xWlQQ62oRNk",
+          "idea_id": "I01",
+          "family_id": "main_xwlqq62ornk_i01_2491613c3348"
+        },
+        "w3nwil4KV-8:I03": {
+          "fingerprint": "1ec7a7c07e31a1542ebd4daa7dc01d4a95503d468e5e1d48273574933aab2359",
+          "index_symbol": "EURUSD",
+          "group": "w3nwil4KV-8",
+          "idea_id": "I03",
+          "family_id": "main_w3nwil4kv-8_i03_c2652cdf5ec7"
+        },
+        "8nIoOnGOZU8:I02": {
+          "fingerprint": "4d3058b46b4e983a8f83bec805d332de5b0842b8eaa445efdacd9dfbd66d6de2",
+          "index_symbol": "EURUSD",
+          "group": "8nIoOnGOZU8",
+          "idea_id": "I02",
+          "family_id": "main_8nioongozu8_i02_51d327e8b5f3"
+        },
+        "jVs9BMIWyn4:I01": {
+          "fingerprint": "b4fafd958cf22f3f845f6334f7a82e5f907cd7d1d7f0d99c15cc514cc8f6ae82",
+          "index_symbol": "EURUSD",
+          "group": "jVs9BMIWyn4",
+          "idea_id": "I01",
+          "family_id": "main_jvs9bmiwyn4_i01_200257197749"
+        },
+        "r7gzyEnPTwg:I01": {
+          "fingerprint": "a107d7ce7ab428eac48683fcfe4217b8a4120ff295702570dbba7c8ec76e00dc",
+          "index_symbol": "EURUSD",
+          "group": "r7gzyEnPTwg",
+          "idea_id": "I01",
+          "family_id": "main_r7gzyenptwg_i01_46cbcc2eeb66"
+        },
+        "jIqtzTnfNHY:I01": {
+          "fingerprint": "5740521e3ea1e37fd368fb0c49970553521f8371044cb5f5b324d3508f996dbc",
+          "index_symbol": "EURUSD",
+          "group": "jIqtzTnfNHY",
+          "idea_id": "I01",
+          "family_id": "main_jiqtztnfnhy_i01_23f022dc7048"
+        },
+        "X9bz--vwhvo:I01": {
+          "fingerprint": "d51a045a3cc0a1679da6b6fb55c2b19c55868fc7bef3b571ef41bd730e2165b6",
+          "index_symbol": "EURUSD",
+          "group": "X9bz--vwhvo",
+          "idea_id": "I01",
+          "family_id": "main_x9bz--vwhvo_i01_a3e6ba826508"
+        },
+        "8nIoOnGOZU8:I01": {
+          "fingerprint": "6002208c53001de6b6d8e183d3b79de47a392fc8954fdc45617b24215674f3ba",
+          "index_symbol": "EURUSD",
+          "group": "8nIoOnGOZU8",
+          "idea_id": "I01",
+          "family_id": "main_8nioongozu8_i01_470d1cab83de"
+        },
+        "wVof35ErhEY:I01": {
+          "fingerprint": "ac220e43d6b7e1fcd4963551c9a875a8805e05e68cacdea7bcfe91aa8fa2ce85",
+          "index_symbol": "EURUSD",
+          "group": "wVof35ErhEY",
+          "idea_id": "I01",
+          "family_id": "main_wvof35erhey_i01_44f2cde67f22"
+        },
+        "4X5E3pMHss4:I01": {
+          "fingerprint": "c8d1e0562665841ff6e16e8ffc0e7da9a84ee3bbc0154a5a7f795c23f6797789",
+          "index_symbol": "EURUSD",
+          "group": "4X5E3pMHss4",
+          "idea_id": "I01",
+          "family_id": "main_4x5e3pmhss4_i01_ff511700c87d"
+        },
+        "3hcrDDqRnq4:I03": {
+          "fingerprint": "37c105aaf32a1fc26a65759880a7d9524c23056b06c399bf27bf575fcb544d71",
+          "index_symbol": "EURUSD",
+          "group": "3hcrDDqRnq4",
+          "idea_id": "I03",
+          "family_id": "main_3hcrddqrnq4_i03_918479bbfe80"
+        },
+        "bc6kkTMEJVw:I01": {
+          "fingerprint": "c74c1cf2948ead910d39f7adbacda9deca351dfcb7eadffd8be27c4c346924fb",
+          "index_symbol": "EURUSD",
+          "group": "bc6kkTMEJVw",
+          "idea_id": "I01",
+          "family_id": "main_bc6kktmejvw_i01_7052c8f2a8b8"
+        },
+        "td5TjsqDCKw:I03": {
+          "fingerprint": "bd95627702555e9a620b6bb7ff7a48330b8e7caeb9663a34c378bec12a48bcaf",
+          "index_symbol": "EURUSD",
+          "group": "td5TjsqDCKw",
+          "idea_id": "I03",
+          "family_id": "main_td5tjsqdckw_i03_e0dca459f504"
+        },
+        "4MPR-7bickE:I01": {
+          "fingerprint": "8796df4983159c68c3e29e5706cb02bb7ef778e4b68477304fa73447f3cf2a59",
+          "index_symbol": "XAUUSD",
+          "group": "4MPR-7bickE",
+          "idea_id": "I01",
+          "family_id": "main_4mpr-7bicke_i01_1ad5387b2113"
+        },
+        "NojfYk31_xI:I01": {
+          "fingerprint": "b6e5fbd28935c05c1a5877ebcb1330c7d444398091366ae3d425289c8a8d1594",
+          "index_symbol": "EURUSD",
+          "group": "NojfYk31_xI",
+          "idea_id": "I01",
+          "family_id": "main_nojfyk31_xi_i01_302d0d84f28c"
+        },
+        "6K2lZiXUEto:I01": {
+          "fingerprint": "32b96a479fb361951f7d4f581584b3a98bc7376aa25833beacff766b2b67e40f",
+          "index_symbol": "EURUSD",
+          "group": "6K2lZiXUEto",
+          "idea_id": "I01",
+          "family_id": "main_6k2lzixueto_i01_52502fcc4865"
+        },
+        "RYAyLEcQD3w:I01": {
+          "fingerprint": "c9669446d5d23a58c81ec73214f5189179d939102ee8d77f91462eb7546dcf9e",
+          "index_symbol": "EURUSD",
+          "group": "RYAyLEcQD3w",
+          "idea_id": "I01",
+          "family_id": "main_ryaylecqd3w_i01_b0563932e3dd"
+        },
+        "isilta0rtgk:I01": {
+          "fingerprint": "6d5806226167fa158a333280d1f1a7e302f5a1efb4e49f9f086ce1a3e2217d75",
+          "index_symbol": "EURUSD",
+          "group": "isilta0rtgk",
+          "idea_id": "I01",
+          "family_id": "main_isilta0rtgk_i01_4f9d26077bf9"
+        },
+        "Bkww01hqrfQ:I03": {
+          "fingerprint": "f097f0e2a1a77093844134a5fc88d9adcf3bb76692d73a7515c227dd6c1525c3",
+          "index_symbol": "EURUSD",
+          "group": "Bkww01hqrfQ",
+          "idea_id": "I03",
+          "family_id": "main_bkww01hqrfq_i03_4f59575af4ab"
+        },
+        "xd1N7Eb4PEs:I02": {
+          "fingerprint": "e79f46caa04bf15b52a94263d907610f19b3fbae97350fd5619452ef3cddae9a",
+          "index_symbol": "EURUSD",
+          "group": "xd1N7Eb4PEs",
+          "idea_id": "I02",
+          "family_id": "main_xd1n7eb4pes_i02_fd5ddfea20f3"
+        }
+      }
+    },
+    {
+      "number": 5,
+      "keys": [
+        "FjxG1-dGzyU:I01",
+        "xd1N7Eb4PEs:I03",
+        "UKUTDpjFq1k:I01",
+        "vbM2R2CM96Q:I02",
+        "2h5ryPi6ZYo:I01",
+        "Qfz5TqUOb9o:I01",
+        "YIaga0UvsiQ:I01",
+        "Z6lKUPUEYJQ:I01",
+        "ZRqBLPlLeTU:I01",
+        "S6l906N5tXY:I01",
+        "8nIoOnGOZU8:I03",
+        "T3AyXqau_QA:I01",
+        "jDmbTFBq1m8:I01",
+        "QUFAaWw3kU0:I01",
+        "UGkR7_tq9ZA:I01",
+        "xd1N7Eb4PEs:I01",
+        "KP0qO6ytnSU:I01",
+        "7cUVqSkqzOA:I01",
+        "cKKLujAdvzk:I01",
+        "en8RMFRqSME:I01",
+        "XUJR9e8dtb4:I01",
+        "FOMJlCLj8Lc:I01",
+        "PF4XUgXInkw:I02",
+        "W8VoccEfvJU:I01",
+        "w3nwil4KV-8:I01",
+        "Skn0eSmryO8:I01",
+        "XMQkS9o18LM:I01",
+        "ELMtUQuQ4R4:I01",
+        "KpcOixL_CaE:I01",
+        "RBXaN6pt1lY:I01"
+      ],
+      "sha256": "430356706a16a7437957eed19ecc70997f230a210a7e3b71fc4ac692be1ff2dc",
+      "family_ids": {
+        "FjxG1-dGzyU:I01": "main_fjxg1-dgzyu_i01_f86c35e75633",
+        "xd1N7Eb4PEs:I03": "main_xd1n7eb4pes_i03_578fb6ea18b1",
+        "UKUTDpjFq1k:I01": "main_ukutdpjfq1k_i01_b9a0fd8752a4",
+        "vbM2R2CM96Q:I02": "main_vbm2r2cm96q_i02_316e685548dc",
+        "2h5ryPi6ZYo:I01": "main_2h5rypi6zyo_i01_ca5f143c678f",
+        "Qfz5TqUOb9o:I01": "main_qfz5tquob9o_i01_37b4315a025f",
+        "YIaga0UvsiQ:I01": "main_yiaga0uvsiq_i01_93676205037a",
+        "Z6lKUPUEYJQ:I01": "main_z6lkupueyjq_i01_081c7d79eece",
+        "ZRqBLPlLeTU:I01": "main_zrqblplletu_i01_5cd0fcb96f17",
+        "S6l906N5tXY:I01": "main_s6l906n5txy_i01_aa7b7b17b7d0",
+        "8nIoOnGOZU8:I03": "main_8nioongozu8_i03_935f72e7f228",
+        "T3AyXqau_QA:I01": "main_t3ayxqau_qa_i01_59e56682d663",
+        "jDmbTFBq1m8:I01": "main_jdmbtfbq1m8_i01_18c950d10573",
+        "QUFAaWw3kU0:I01": "main_qufaaww3ku0_i01_d4c84e9dd571",
+        "UGkR7_tq9ZA:I01": "main_ugkr7_tq9za_i01_bcc635ae7b2e",
+        "xd1N7Eb4PEs:I01": "main_xd1n7eb4pes_i01_fa5fce341b4c",
+        "KP0qO6ytnSU:I01": "main_kp0qo6ytnsu_i01_e6726590d911",
+        "7cUVqSkqzOA:I01": "main_7cuvqskqzoa_i01_6f9e70887f3b",
+        "cKKLujAdvzk:I01": "main_ckklujadvzk_i01_095f46d42b1f",
+        "en8RMFRqSME:I01": "main_en8rmfrqsme_i01_5d80d8af5d6f",
+        "XUJR9e8dtb4:I01": "main_xujr9e8dtb4_i01_03693744ecd9",
+        "FOMJlCLj8Lc:I01": "main_fomjlclj8lc_i01_6eaaf8da5a71",
+        "PF4XUgXInkw:I02": "main_pf4xugxinkw_i02_a083a2bea283",
+        "W8VoccEfvJU:I01": "main_w8voccefvju_i01_40d6d87f49f1",
+        "w3nwil4KV-8:I01": "main_w3nwil4kv-8_i01_e24e4bdfbabc",
+        "Skn0eSmryO8:I01": "main_skn0esmryo8_i01_eab9acbea109",
+        "XMQkS9o18LM:I01": "main_xmqks9o18lm_i01_9fc5006954bc",
+        "ELMtUQuQ4R4:I01": "main_elmtuquq4r4_i01_00f5f9f3cb10",
+        "KpcOixL_CaE:I01": "main_kpcoixl_cae_i01_d31143187763",
+        "RBXaN6pt1lY:I01": "main_rbxan6pt1ly_i01_2efd7f8aa8aa"
+      },
+      "idea_snapshots": {
+        "FjxG1-dGzyU:I01": {
+          "fingerprint": "ed3172236cf110a328fc31afe5b80a208d3be96a5174f8f1838af2b6c7cd8eb7",
+          "index_symbol": "EURUSD",
+          "group": "FjxG1-dGzyU",
+          "idea_id": "I01",
+          "family_id": "main_fjxg1-dgzyu_i01_f86c35e75633"
+        },
+        "xd1N7Eb4PEs:I03": {
+          "fingerprint": "2d69cfe15af1790ba153d317316d442439f6c3ae72347fff54847fec2fd0ffe1",
+          "index_symbol": "EURUSD",
+          "group": "xd1N7Eb4PEs",
+          "idea_id": "I03",
+          "family_id": "main_xd1n7eb4pes_i03_578fb6ea18b1"
+        },
+        "UKUTDpjFq1k:I01": {
+          "fingerprint": "a43401246424279d92abe1799856a9b677443333a8e9372acfc0d4985183e78c",
+          "index_symbol": "XAUUSD",
+          "group": "UKUTDpjFq1k",
+          "idea_id": "I01",
+          "family_id": "main_ukutdpjfq1k_i01_b9a0fd8752a4"
+        },
+        "vbM2R2CM96Q:I02": {
+          "fingerprint": "2ceefe7a7c5839370d6ca6aae5ece5987f2579ca5c68d6dc1636dcc9bdd44d57",
+          "index_symbol": "EURUSD",
+          "group": "vbM2R2CM96Q",
+          "idea_id": "I02",
+          "family_id": "main_vbm2r2cm96q_i02_316e685548dc"
+        },
+        "2h5ryPi6ZYo:I01": {
+          "fingerprint": "0b8b02849d024dd98c59cbe6944bfb6b1f1e3d065ca019ba3e1dd84ad404ffde",
+          "index_symbol": "EURUSD",
+          "group": "2h5ryPi6ZYo",
+          "idea_id": "I01",
+          "family_id": "main_2h5rypi6zyo_i01_ca5f143c678f"
+        },
+        "Qfz5TqUOb9o:I01": {
+          "fingerprint": "835dfb91117787c587e9267f9071c3c2dcdfceddd29cd22744cc0c3a5762b1c4",
+          "index_symbol": "EURUSD",
+          "group": "Qfz5TqUOb9o",
+          "idea_id": "I01",
+          "family_id": "main_qfz5tquob9o_i01_37b4315a025f"
+        },
+        "YIaga0UvsiQ:I01": {
+          "fingerprint": "b7cf00c38e6baffa42a353d2d5d0877cadd2a769d3d303869ed68942deb4c197",
+          "index_symbol": "XAUUSD",
+          "group": "YIaga0UvsiQ",
+          "idea_id": "I01",
+          "family_id": "main_yiaga0uvsiq_i01_93676205037a"
+        },
+        "Z6lKUPUEYJQ:I01": {
+          "fingerprint": "a4d133dd1d02cbcc375388dcab1397645a7353fa5eeab2c68138e3a05f7e49f8",
+          "index_symbol": "EURUSD",
+          "group": "Z6lKUPUEYJQ",
+          "idea_id": "I01",
+          "family_id": "main_z6lkupueyjq_i01_081c7d79eece"
+        },
+        "ZRqBLPlLeTU:I01": {
+          "fingerprint": "fa9921e7db96b7f560005b38997dcf15d1c0b63fc406b579fde10257ca5b1f3f",
+          "index_symbol": "EURUSD",
+          "group": "ZRqBLPlLeTU",
+          "idea_id": "I01",
+          "family_id": "main_zrqblplletu_i01_5cd0fcb96f17"
+        },
+        "S6l906N5tXY:I01": {
+          "fingerprint": "759d380560204d21c426b78916427658d9eacc0133b8355e912997e117514c33",
+          "index_symbol": "EURUSD",
+          "group": "S6l906N5tXY",
+          "idea_id": "I01",
+          "family_id": "main_s6l906n5txy_i01_aa7b7b17b7d0"
+        },
+        "8nIoOnGOZU8:I03": {
+          "fingerprint": "4a4276c7db8a942610ec7e41679a5579c2bd5444d29ba8dadb42aca5f04a9f17",
+          "index_symbol": "EURUSD",
+          "group": "8nIoOnGOZU8",
+          "idea_id": "I03",
+          "family_id": "main_8nioongozu8_i03_935f72e7f228"
+        },
+        "T3AyXqau_QA:I01": {
+          "fingerprint": "cbc9c00a9c66fe297869f5c5467881a8aac217b6774af2380c58c8c90dc36421",
+          "index_symbol": "XAUUSD",
+          "group": "T3AyXqau_QA",
+          "idea_id": "I01",
+          "family_id": "main_t3ayxqau_qa_i01_59e56682d663"
+        },
+        "jDmbTFBq1m8:I01": {
+          "fingerprint": "4cf41064cacc5d6ea00c886a33af40547e8f552728b4e2985ad32f38750c971d",
+          "index_symbol": "EURUSD",
+          "group": "jDmbTFBq1m8",
+          "idea_id": "I01",
+          "family_id": "main_jdmbtfbq1m8_i01_18c950d10573"
+        },
+        "QUFAaWw3kU0:I01": {
+          "fingerprint": "516cd6441b828bf8db55e01e237c46a75deb8898a793c3c1dfdbd051df471953",
+          "index_symbol": "EURUSD",
+          "group": "QUFAaWw3kU0",
+          "idea_id": "I01",
+          "family_id": "main_qufaaww3ku0_i01_d4c84e9dd571"
+        },
+        "UGkR7_tq9ZA:I01": {
+          "fingerprint": "baefa3cc25c2e9e7d19c60b657edf1069b3b5dedec6cc014217e27e4870a6595",
+          "index_symbol": "XAUUSD",
+          "group": "UGkR7_tq9ZA",
+          "idea_id": "I01",
+          "family_id": "main_ugkr7_tq9za_i01_bcc635ae7b2e"
+        },
+        "xd1N7Eb4PEs:I01": {
+          "fingerprint": "b0a1b7197a049d65ef0e304ec8a44ac262fc9c4ec09a5e7f9a59c69fcf1ae042",
+          "index_symbol": "EURUSD",
+          "group": "xd1N7Eb4PEs",
+          "idea_id": "I01",
+          "family_id": "main_xd1n7eb4pes_i01_fa5fce341b4c"
+        },
+        "KP0qO6ytnSU:I01": {
+          "fingerprint": "008a5c95dabe49af3c54d14a841d409be7d40d9c12c8efcadcf056070e2c9b48",
+          "index_symbol": "EURUSD",
+          "group": "KP0qO6ytnSU",
+          "idea_id": "I01",
+          "family_id": "main_kp0qo6ytnsu_i01_e6726590d911"
+        },
+        "7cUVqSkqzOA:I01": {
+          "fingerprint": "fbe98ca205886fa4f2a26ff4792ab0a4ececeec49fd087b37a10102b1d3f53c1",
+          "index_symbol": "EURUSD",
+          "group": "7cUVqSkqzOA",
+          "idea_id": "I01",
+          "family_id": "main_7cuvqskqzoa_i01_6f9e70887f3b"
+        },
+        "cKKLujAdvzk:I01": {
+          "fingerprint": "8124b6b6bf644ae11201f31bf0e4af81e013071cebe0d96376393d4e1eac7623",
+          "index_symbol": "EURUSD",
+          "group": "cKKLujAdvzk",
+          "idea_id": "I01",
+          "family_id": "main_ckklujadvzk_i01_095f46d42b1f"
+        },
+        "en8RMFRqSME:I01": {
+          "fingerprint": "f9d29b2d3868cf61fcd9e03b5ff39ba23291a6c95a84c31e261c1e68e61f196a",
+          "index_symbol": "XAUUSD",
+          "group": "en8RMFRqSME",
+          "idea_id": "I01",
+          "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f"
+        },
+        "XUJR9e8dtb4:I01": {
+          "fingerprint": "f5b904eb774cb335eeef1b0518d934d34b80968b5ae405cf7f8947aabff856fc",
+          "index_symbol": "EURUSD",
+          "group": "XUJR9e8dtb4",
+          "idea_id": "I01",
+          "family_id": "main_xujr9e8dtb4_i01_03693744ecd9"
+        },
+        "FOMJlCLj8Lc:I01": {
+          "fingerprint": "2cb8cf9c18d7a0f027f77342c397454d9de0ac0c73939f0938818b01ed43a860",
+          "index_symbol": "EURUSD",
+          "group": "FOMJlCLj8Lc",
+          "idea_id": "I01",
+          "family_id": "main_fomjlclj8lc_i01_6eaaf8da5a71"
+        },
+        "PF4XUgXInkw:I02": {
+          "fingerprint": "de14604b0a7b9b7ec362d45fa2f44ce6a70d0c11b35e1888ad2fda80226ac43b",
+          "index_symbol": "EURUSD",
+          "group": "PF4XUgXInkw",
+          "idea_id": "I02",
+          "family_id": "main_pf4xugxinkw_i02_a083a2bea283"
+        },
+        "W8VoccEfvJU:I01": {
+          "fingerprint": "a48f386ea62365a42ab6ecb10f6f945a0ef51ef1f93733bedeac4072ddc8a627",
+          "index_symbol": "EURUSD",
+          "group": "W8VoccEfvJU",
+          "idea_id": "I01",
+          "family_id": "main_w8voccefvju_i01_40d6d87f49f1"
+        },
+        "w3nwil4KV-8:I01": {
+          "fingerprint": "cc5e19345db1654e1ecd6e4c1e9d6bb3fd53e199fb28010b27e86a26d18e1f78",
+          "index_symbol": "EURUSD",
+          "group": "w3nwil4KV-8",
+          "idea_id": "I01",
+          "family_id": "main_w3nwil4kv-8_i01_e24e4bdfbabc"
+        },
+        "Skn0eSmryO8:I01": {
+          "fingerprint": "287472a538162a8cb358fdce132241561d7d49d0b32e594ed1489a463a097bdd",
+          "index_symbol": "EURUSD",
+          "group": "Skn0eSmryO8",
+          "idea_id": "I01",
+          "family_id": "main_skn0esmryo8_i01_eab9acbea109"
+        },
+        "XMQkS9o18LM:I01": {
+          "fingerprint": "59a981b4c275aaf905f5d21fb53e2d7fc71276f586127b3f7a7a7fec8d1c7a8d",
+          "index_symbol": "EURUSD",
+          "group": "XMQkS9o18LM",
+          "idea_id": "I01",
+          "family_id": "main_xmqks9o18lm_i01_9fc5006954bc"
+        },
+        "ELMtUQuQ4R4:I01": {
+          "fingerprint": "f668630b88e6a7e8b7f0e7dd39e5f198593ae36687df88bb152a6f0c4178181a",
+          "index_symbol": "XAUUSD",
+          "group": "ELMtUQuQ4R4",
+          "idea_id": "I01",
+          "family_id": "main_elmtuquq4r4_i01_00f5f9f3cb10"
+        },
+        "KpcOixL_CaE:I01": {
+          "fingerprint": "f70b16954202093a0606a62ec9a763490765df05e09c8ed5d46b06fb880734d8",
+          "index_symbol": "EURUSD",
+          "group": "KpcOixL_CaE",
+          "idea_id": "I01",
+          "family_id": "main_kpcoixl_cae_i01_d31143187763"
+        },
+        "RBXaN6pt1lY:I01": {
+          "fingerprint": "11ccaf7563564bffe1fd813a3d1be1e968d0b3d84c1812dca820c29581538dc3",
+          "index_symbol": "XAUUSD",
+          "group": "RBXaN6pt1lY",
+          "idea_id": "I01",
+          "family_id": "main_rbxan6pt1ly_i01_2efd7f8aa8aa"
+        }
+      }
+    },
+    {
+      "number": 6,
+      "keys": [
+        "FRHE-ft4dVo:I01",
+        "PQxLrUZkZtY:I01",
+        "E_m8LwjiL30:I01",
+        "DXfsZ0hGL98:I01",
+        "3tXRyoidAxw:I01",
+        "WoY_tI10jCs:I01",
+        "2z-NqbunHeo:I01",
+        "Z1m66Is8lJ4:I01",
+        "Dnh1uya1QAg:I01",
+        "OWalunjHxeU:I01",
+        "cV7jNJ9pOAw:I02",
+        "Atyyh3xlVaI:I01",
+        "AY7fWmE1CBk:I01",
+        "kozesVBKkg4:I01",
+        "TcfPUQgZYow:I01",
+        "ytuOZW3LNXs:I01",
+        "TOpg1R0QqTA:I01",
+        "68HBYHeOxm0:I01",
+        "td5TjsqDCKw:I01",
+        "pCmJ8wsAS_w:I01",
+        "nYKpik-o8zI:I01",
+        "Bkww01hqrfQ:I02",
+        "A-Ga3GMWNwo:I01",
+        "-Y26fS3DSB8:I01",
+        "2z-NqbunHeo:I02",
+        "X1gtbGZHJJM:I01",
+        "8GAmhAiRJ8o:I01",
+        "9vxIqO62GoA:I01",
+        "isilta0rtgk:I02",
+        "dI9BwR3mwp4:I01"
+      ],
+      "sha256": "0a45092ba1033603c8d593954a93675b1c0cef4ba6facb30b201b10fd40c30fd",
+      "family_ids": {
+        "FRHE-ft4dVo:I01": "main_frhe-ft4dvo_i01_7e49c42f6384",
+        "PQxLrUZkZtY:I01": "main_pqxlruzkzty_i01_2ffc56e5631c",
+        "E_m8LwjiL30:I01": "main_e_m8lwjil30_i01_dd10845f5543",
+        "DXfsZ0hGL98:I01": "main_dxfsz0hgl98_i01_e1c89e9fae75",
+        "3tXRyoidAxw:I01": "main_3txryoidaxw_i01_2a74042bc624",
+        "WoY_tI10jCs:I01": "main_woy_ti10jcs_i01_0747cdb7c9c9",
+        "2z-NqbunHeo:I01": "main_2z-nqbunheo_i01_a5570e0ba571",
+        "Z1m66Is8lJ4:I01": "main_z1m66is8lj4_i01_f782ba175f5f",
+        "Dnh1uya1QAg:I01": "main_dnh1uya1qag_i01_3b9e51e0de5f",
+        "OWalunjHxeU:I01": "main_owalunjhxeu_i01_8abc56bd8c22",
+        "cV7jNJ9pOAw:I02": "main_cv7jnj9poaw_i02_2eb32767600d",
+        "Atyyh3xlVaI:I01": "main_atyyh3xlvai_i01_02c57acdc2ae",
+        "AY7fWmE1CBk:I01": "main_ay7fwme1cbk_i01_455ae1400e68",
+        "kozesVBKkg4:I01": "main_kozesvbkkg4_i01_084813b50a48",
+        "TcfPUQgZYow:I01": "main_tcfpuqgzyow_i01_5b616b3f8773",
+        "ytuOZW3LNXs:I01": "main_ytuozw3lnxs_i01_6c6ae00a4fd5",
+        "TOpg1R0QqTA:I01": "main_topg1r0qqta_i01_ea9902adbc70",
+        "68HBYHeOxm0:I01": "main_68hbyheoxm0_i01_a80cbe66817d",
+        "td5TjsqDCKw:I01": "main_td5tjsqdckw_i01_db360a57aaa4",
+        "pCmJ8wsAS_w:I01": "main_pcmj8wsas_w_i01_48689a6f5a72",
+        "nYKpik-o8zI:I01": "main_nykpik-o8zi_i01_3ee835cae773",
+        "Bkww01hqrfQ:I02": "main_bkww01hqrfq_i02_42bab5d3d66b",
+        "A-Ga3GMWNwo:I01": "main_a-ga3gmwnwo_i01_354ca40932a8",
+        "-Y26fS3DSB8:I01": "main_-y26fs3dsb8_i01_44b672971963",
+        "2z-NqbunHeo:I02": "main_2z-nqbunheo_i02_287f34ab68d4",
+        "X1gtbGZHJJM:I01": "main_x1gtbgzhjjm_i01_dce756662398",
+        "8GAmhAiRJ8o:I01": "main_8gamhairj8o_i01_60688034b1c2",
+        "9vxIqO62GoA:I01": "main_9vxiqo62goa_i01_f1ade5a42531",
+        "isilta0rtgk:I02": "main_isilta0rtgk_i02_f4f3bd54efef",
+        "dI9BwR3mwp4:I01": "main_di9bwr3mwp4_i01_ebb2847437a1"
+      },
+      "idea_snapshots": {
+        "FRHE-ft4dVo:I01": {
+          "fingerprint": "da548b4d546250b79f1a9c0cc8587d4baf4bce03149813d5b58a65e29882a535",
+          "index_symbol": "XAUUSD",
+          "group": "FRHE-ft4dVo",
+          "idea_id": "I01",
+          "family_id": "main_frhe-ft4dvo_i01_7e49c42f6384"
+        },
+        "PQxLrUZkZtY:I01": {
+          "fingerprint": "cedc7964976681354310eded1e07619291b8fb33111a95f16d1a846525077520",
+          "index_symbol": "XAUUSD",
+          "group": "PQxLrUZkZtY",
+          "idea_id": "I01",
+          "family_id": "main_pqxlruzkzty_i01_2ffc56e5631c"
+        },
+        "E_m8LwjiL30:I01": {
+          "fingerprint": "3962e6da58c244c4004d313e1a59180c69c7f47c44f764e32028d39a6319a57d",
+          "index_symbol": "EURUSD",
+          "group": "E_m8LwjiL30",
+          "idea_id": "I01",
+          "family_id": "main_e_m8lwjil30_i01_dd10845f5543"
+        },
+        "DXfsZ0hGL98:I01": {
+          "fingerprint": "94110a3910035c0d66cd9cf59d0f38a3a99b917c3606c3672df1bd1fe0e83bd8",
+          "index_symbol": "EURUSD",
+          "group": "DXfsZ0hGL98",
+          "idea_id": "I01",
+          "family_id": "main_dxfsz0hgl98_i01_e1c89e9fae75"
+        },
+        "3tXRyoidAxw:I01": {
+          "fingerprint": "bdd66b913fb141f1254b0f5978fe44df22f595e3ec224120d1ccfec7fa370723",
+          "index_symbol": "EURUSD",
+          "group": "3tXRyoidAxw",
+          "idea_id": "I01",
+          "family_id": "main_3txryoidaxw_i01_2a74042bc624"
+        },
+        "WoY_tI10jCs:I01": {
+          "fingerprint": "807da32b02ac424b12e2855cb23400ac92903572acc1949453d7b10c7910b90e",
+          "index_symbol": "EURUSD",
+          "group": "WoY_tI10jCs",
+          "idea_id": "I01",
+          "family_id": "main_woy_ti10jcs_i01_0747cdb7c9c9"
+        },
+        "2z-NqbunHeo:I01": {
+          "fingerprint": "f41899867c25d6601f7e3faabe9a769a2bace7670ca795a54d016af9037adf97",
+          "index_symbol": "EURUSD",
+          "group": "2z-NqbunHeo",
+          "idea_id": "I01",
+          "family_id": "main_2z-nqbunheo_i01_a5570e0ba571"
+        },
+        "Z1m66Is8lJ4:I01": {
+          "fingerprint": "dd34171903e6773f44e5d74f5dc991ff48c4f1d6c76bae851a4c5a7f4e694764",
+          "index_symbol": "EURUSD",
+          "group": "Z1m66Is8lJ4",
+          "idea_id": "I01",
+          "family_id": "main_z1m66is8lj4_i01_f782ba175f5f"
+        },
+        "Dnh1uya1QAg:I01": {
+          "fingerprint": "cdf15b096f60c1fc58b3bb7feac78fcef56ea0121eab0ecbbf3be52fe2db064d",
+          "index_symbol": "EURUSD",
+          "group": "Dnh1uya1QAg",
+          "idea_id": "I01",
+          "family_id": "main_dnh1uya1qag_i01_3b9e51e0de5f"
+        },
+        "OWalunjHxeU:I01": {
+          "fingerprint": "7c97591d30757adcc5b0f7649f9599b3a8699c7dfee88e6840919982e223ba8a",
+          "index_symbol": "EURUSD",
+          "group": "OWalunjHxeU",
+          "idea_id": "I01",
+          "family_id": "main_owalunjhxeu_i01_8abc56bd8c22"
+        },
+        "cV7jNJ9pOAw:I02": {
+          "fingerprint": "bf28e298ec11ce323ee37b68d0415dc98852d2c8dce6beb797daf673702fb9ad",
+          "index_symbol": "EURUSD",
+          "group": "cV7jNJ9pOAw",
+          "idea_id": "I02",
+          "family_id": "main_cv7jnj9poaw_i02_2eb32767600d"
+        },
+        "Atyyh3xlVaI:I01": {
+          "fingerprint": "06635eacae288f62332fde659ad090abbe31c7e701f07759e33bbfdd08ca2faf",
+          "index_symbol": "XAUUSD",
+          "group": "Atyyh3xlVaI",
+          "idea_id": "I01",
+          "family_id": "main_atyyh3xlvai_i01_02c57acdc2ae"
+        },
+        "AY7fWmE1CBk:I01": {
+          "fingerprint": "af1470d03bf062b31c55612ba2ff55f5b299407dd5251235a780b03803e8bbb6",
+          "index_symbol": "XAUUSD",
+          "group": "AY7fWmE1CBk",
+          "idea_id": "I01",
+          "family_id": "main_ay7fwme1cbk_i01_455ae1400e68"
+        },
+        "kozesVBKkg4:I01": {
+          "fingerprint": "d5b42f7db19034da3ac6d5b488b5c7441de27b91b18cc6922b004c76fc8a38e4",
+          "index_symbol": "EURUSD",
+          "group": "kozesVBKkg4",
+          "idea_id": "I01",
+          "family_id": "main_kozesvbkkg4_i01_084813b50a48"
+        },
+        "TcfPUQgZYow:I01": {
+          "fingerprint": "ca1875cc5c573005a4ed42279f8778849825643a1265bed3ed85e43b51d6315e",
+          "index_symbol": "EURUSD",
+          "group": "TcfPUQgZYow",
+          "idea_id": "I01",
+          "family_id": "main_tcfpuqgzyow_i01_5b616b3f8773"
+        },
+        "ytuOZW3LNXs:I01": {
+          "fingerprint": "7624bd3007cbb9f4d99eecce768c2d8b1f7cbafe1bbe7fdd49bcc3ffe400cf30",
+          "index_symbol": "EURUSD",
+          "group": "ytuOZW3LNXs",
+          "idea_id": "I01",
+          "family_id": "main_ytuozw3lnxs_i01_6c6ae00a4fd5"
+        },
+        "TOpg1R0QqTA:I01": {
+          "fingerprint": "162cf63cc279bb6c346b44a1ac30d44b74e4b820fe92fa02d84deb061afcc091",
+          "index_symbol": "EURUSD",
+          "group": "TOpg1R0QqTA",
+          "idea_id": "I01",
+          "family_id": "main_topg1r0qqta_i01_ea9902adbc70"
+        },
+        "68HBYHeOxm0:I01": {
+          "fingerprint": "7b85799e0d6287ff4afa6fdef8e3168e6ab406f87a35998e5bd13f5da47b417f",
+          "index_symbol": "EURUSD",
+          "group": "68HBYHeOxm0",
+          "idea_id": "I01",
+          "family_id": "main_68hbyheoxm0_i01_a80cbe66817d"
+        },
+        "td5TjsqDCKw:I01": {
+          "fingerprint": "6a54329a6ae17a4af09160443c545f6a46513c14e69a4f59c064453b2dc42913",
+          "index_symbol": "EURUSD",
+          "group": "td5TjsqDCKw",
+          "idea_id": "I01",
+          "family_id": "main_td5tjsqdckw_i01_db360a57aaa4"
+        },
+        "pCmJ8wsAS_w:I01": {
+          "fingerprint": "6f6334ab8400b6f5793a1d8e0d0373ac41e33f38f3dc7cc51ba56df8ad81dc5c",
+          "index_symbol": "EURUSD",
+          "group": "pCmJ8wsAS_w",
+          "idea_id": "I01",
+          "family_id": "main_pcmj8wsas_w_i01_48689a6f5a72"
+        },
+        "nYKpik-o8zI:I01": {
+          "fingerprint": "d173ce9237ae13c8544c015f8883ae6550260a85c88ac08350f196314e827051",
+          "index_symbol": "EURUSD",
+          "group": "nYKpik-o8zI",
+          "idea_id": "I01",
+          "family_id": "main_nykpik-o8zi_i01_3ee835cae773"
+        },
+        "Bkww01hqrfQ:I02": {
+          "fingerprint": "a42b92eb129db61fd3da17986133b36a19f465f9bbe35ee01e86e1dbb8274c81",
+          "index_symbol": "EURUSD",
+          "group": "Bkww01hqrfQ",
+          "idea_id": "I02",
+          "family_id": "main_bkww01hqrfq_i02_42bab5d3d66b"
+        },
+        "A-Ga3GMWNwo:I01": {
+          "fingerprint": "8aa84bad70727acc493cd028b71df471ac5c7b9f4553cc6ce23f4d893e3b613f",
+          "index_symbol": "EURUSD",
+          "group": "A-Ga3GMWNwo",
+          "idea_id": "I01",
+          "family_id": "main_a-ga3gmwnwo_i01_354ca40932a8"
+        },
+        "-Y26fS3DSB8:I01": {
+          "fingerprint": "897b4cde80408c5c711c9004d8c82280a18535fde58bbfc96dd648260820cf84",
+          "index_symbol": "EURUSD",
+          "group": "-Y26fS3DSB8",
+          "idea_id": "I01",
+          "family_id": "main_-y26fs3dsb8_i01_44b672971963"
+        },
+        "2z-NqbunHeo:I02": {
+          "fingerprint": "00b198e5826f8db398a01615f2456f447536afb95b317b6a7df4d24269ce9771",
+          "index_symbol": "EURUSD",
+          "group": "2z-NqbunHeo",
+          "idea_id": "I02",
+          "family_id": "main_2z-nqbunheo_i02_287f34ab68d4"
+        },
+        "X1gtbGZHJJM:I01": {
+          "fingerprint": "ce0210f437386602fa230f500d7fe9440835e9abcf88c07ce17ec0c90c59d254",
+          "index_symbol": "XAUUSD",
+          "group": "X1gtbGZHJJM",
+          "idea_id": "I01",
+          "family_id": "main_x1gtbgzhjjm_i01_dce756662398"
+        },
+        "8GAmhAiRJ8o:I01": {
+          "fingerprint": "581fbba9f20ca4ffb06c2785ff1a32877659dab7faf0bdb7972100cf4e720b8f",
+          "index_symbol": "EURUSD",
+          "group": "8GAmhAiRJ8o",
+          "idea_id": "I01",
+          "family_id": "main_8gamhairj8o_i01_60688034b1c2"
+        },
+        "9vxIqO62GoA:I01": {
+          "fingerprint": "f5a9f2522c50409168e02106d2f11e1a25c2994c4b9899d2c9a8fb3509dcb828",
+          "index_symbol": "EURUSD",
+          "group": "9vxIqO62GoA",
+          "idea_id": "I01",
+          "family_id": "main_9vxiqo62goa_i01_f1ade5a42531"
+        },
+        "isilta0rtgk:I02": {
+          "fingerprint": "f5b94ba9e48d552691c879d2a68d1f9a6486f353fda1e5f14d4a061cdc239ce2",
+          "index_symbol": "EURUSD",
+          "group": "isilta0rtgk",
+          "idea_id": "I02",
+          "family_id": "main_isilta0rtgk_i02_f4f3bd54efef"
+        },
+        "dI9BwR3mwp4:I01": {
+          "fingerprint": "8ae5777c55826975f0d5e07daecd39a0cb7fcfa92ef248e7909d9e7865e4adc8",
+          "index_symbol": "EURUSD",
+          "group": "dI9BwR3mwp4",
+          "idea_id": "I01",
+          "family_id": "main_di9bwr3mwp4_i01_ebb2847437a1"
+        }
+      }
+    },
+    {
+      "number": 7,
+      "keys": [
+        "JEkkndyhOcs:I01",
+        "j0KmwbW8pzE:I01",
+        "tvYVFk_9OUQ:I01",
+        "OkwrhkWfFC0:I01",
+        "qLtq73bTPBA:I01",
+        "-uLh07PlXDg:I01",
+        "k_kSCjdf8D0:I02",
+        "Q7Ryv1M7CvI:I01",
+        "ctH45oEyXUo:I01",
+        "z3Qn3fBoe2I:I01",
+        "3hcrDDqRnq4:I01",
+        "kaAGGG0b8eg:I01",
+        "NBN3iZOK6Ow:I01",
+        "3BLzP1A_eYs:I01",
+        "e1tDL61JzfM:I01",
+        "vGyREXEwLIk:I01"
+      ],
+      "sha256": "bd6511afe30d8032849213c104d33e35903972034799be42c11a6059deb7e331",
+      "family_ids": {
+        "JEkkndyhOcs:I01": "main_jekkndyhocs_i01_334b68809e99",
+        "j0KmwbW8pzE:I01": "main_j0kmwbw8pze_i01_c3c657d26a96",
+        "tvYVFk_9OUQ:I01": "main_tvyvfk_9ouq_i01_4644fdc19ef0",
+        "OkwrhkWfFC0:I01": "main_okwrhkwffc0_i01_c8e9f708f26c",
+        "qLtq73bTPBA:I01": "main_qltq73btpba_i01_06e6fb2902c3",
+        "-uLh07PlXDg:I01": "main_-ulh07plxdg_i01_eda1a2022a80",
+        "k_kSCjdf8D0:I02": "main_k_kscjdf8d0_i02_6f59bcee4b27",
+        "Q7Ryv1M7CvI:I01": "main_q7ryv1m7cvi_i01_5d8c1d9602a3",
+        "ctH45oEyXUo:I01": "main_cth45oeyxuo_i01_3d89900dea99",
+        "z3Qn3fBoe2I:I01": "main_z3qn3fboe2i_i01_a5b2450c9445",
+        "3hcrDDqRnq4:I01": "main_3hcrddqrnq4_i01_38e2f3286877",
+        "kaAGGG0b8eg:I01": "main_kaaggg0b8eg_i01_8dbdc06413da",
+        "NBN3iZOK6Ow:I01": "main_nbn3izok6ow_i01_73aae79b04e3",
+        "3BLzP1A_eYs:I01": "main_3blzp1a_eys_i01_2747679025a1",
+        "e1tDL61JzfM:I01": "main_e1tdl61jzfm_i01_51038e103a87",
+        "vGyREXEwLIk:I01": "main_vgyrexewlik_i01_a145b969d306"
+      },
+      "idea_snapshots": {
+        "JEkkndyhOcs:I01": {
+          "fingerprint": "de6454e1c3816f140e4da29954483ea2b6838007b33d7f10a4bf5a38cc51763c",
+          "index_symbol": "XAUUSD",
+          "group": "JEkkndyhOcs",
+          "idea_id": "I01",
+          "family_id": "main_jekkndyhocs_i01_334b68809e99"
+        },
+        "j0KmwbW8pzE:I01": {
+          "fingerprint": "61400c28a58ff7bcc646617742109f2d950a15e3c635719176a170bc43e6798b",
+          "index_symbol": "XAUUSD",
+          "group": "j0KmwbW8pzE",
+          "idea_id": "I01",
+          "family_id": "main_j0kmwbw8pze_i01_c3c657d26a96"
+        },
+        "tvYVFk_9OUQ:I01": {
+          "fingerprint": "a5c43a1f0f0f97d1d86f8972130ef69be52c9087532e0479702f101492e9e598",
+          "index_symbol": "EURUSD",
+          "group": "tvYVFk_9OUQ",
+          "idea_id": "I01",
+          "family_id": "main_tvyvfk_9ouq_i01_4644fdc19ef0"
+        },
+        "OkwrhkWfFC0:I01": {
+          "fingerprint": "c57a1123197af3137c55205d9f3d2513a9ae48cb41a2825571436d0df3ab4932",
+          "index_symbol": "XAUUSD",
+          "group": "OkwrhkWfFC0",
+          "idea_id": "I01",
+          "family_id": "main_okwrhkwffc0_i01_c8e9f708f26c"
+        },
+        "qLtq73bTPBA:I01": {
+          "fingerprint": "7ba658d1473249115e15f9385cd0dbe8773a964ac446b5c9d6edcbd666f6cb38",
+          "index_symbol": "EURUSD",
+          "group": "qLtq73bTPBA",
+          "idea_id": "I01",
+          "family_id": "main_qltq73btpba_i01_06e6fb2902c3"
+        },
+        "-uLh07PlXDg:I01": {
+          "fingerprint": "c18c71a0f3700ccbdc1e1ae921fbedb2aaff6a4a3c768e32a032154aebad2e90",
+          "index_symbol": "EURUSD",
+          "group": "-uLh07PlXDg",
+          "idea_id": "I01",
+          "family_id": "main_-ulh07plxdg_i01_eda1a2022a80"
+        },
+        "k_kSCjdf8D0:I02": {
+          "fingerprint": "6958171509f45a7a6ae5e5a3243b7fe8a6fb71d820cc4f0269017f7b7950b34f",
+          "index_symbol": "EURUSD",
+          "group": "k_kSCjdf8D0",
+          "idea_id": "I02",
+          "family_id": "main_k_kscjdf8d0_i02_6f59bcee4b27"
+        },
+        "Q7Ryv1M7CvI:I01": {
+          "fingerprint": "ed7c5bc76df131dc47637077e159948b67f04629658b750143e43148b296e654",
+          "index_symbol": "EURUSD",
+          "group": "Q7Ryv1M7CvI",
+          "idea_id": "I01",
+          "family_id": "main_q7ryv1m7cvi_i01_5d8c1d9602a3"
+        },
+        "ctH45oEyXUo:I01": {
+          "fingerprint": "dc62eabf0a27109d498947e4c08e2490b64047518f21d0d00928eb36736ec121",
+          "index_symbol": "EURUSD",
+          "group": "ctH45oEyXUo",
+          "idea_id": "I01",
+          "family_id": "main_cth45oeyxuo_i01_3d89900dea99"
+        },
+        "z3Qn3fBoe2I:I01": {
+          "fingerprint": "e066e6e82f556d473e92a67f5c7a9ae08b672be8b495a07bff79e37c4cc8c4b2",
+          "index_symbol": "EURUSD",
+          "group": "z3Qn3fBoe2I",
+          "idea_id": "I01",
+          "family_id": "main_z3qn3fboe2i_i01_a5b2450c9445"
+        },
+        "3hcrDDqRnq4:I01": {
+          "fingerprint": "3bbf35ec3e9dcece4b889fb72d722e302074764f959501d029e4893f4388fae6",
+          "index_symbol": "EURUSD",
+          "group": "3hcrDDqRnq4",
+          "idea_id": "I01",
+          "family_id": "main_3hcrddqrnq4_i01_38e2f3286877"
+        },
+        "kaAGGG0b8eg:I01": {
+          "fingerprint": "f9511b922f525626e4a5cd39ca3316adc32d465d8f245acf966291bc26092309",
+          "index_symbol": "EURUSD",
+          "group": "kaAGGG0b8eg",
+          "idea_id": "I01",
+          "family_id": "main_kaaggg0b8eg_i01_8dbdc06413da"
+        },
+        "NBN3iZOK6Ow:I01": {
+          "fingerprint": "a5098ad9f661f119a66576fc51b6b1c7ce3c9b988b26a02948381c93d882ec4f",
+          "index_symbol": "EURUSD",
+          "group": "NBN3iZOK6Ow",
+          "idea_id": "I01",
+          "family_id": "main_nbn3izok6ow_i01_73aae79b04e3"
+        },
+        "3BLzP1A_eYs:I01": {
+          "fingerprint": "810fd4276731371c923d18a2fdd343652b8727fd402d56a251db348afea26bf5",
+          "index_symbol": "EURUSD",
+          "group": "3BLzP1A_eYs",
+          "idea_id": "I01",
+          "family_id": "main_3blzp1a_eys_i01_2747679025a1"
+        },
+        "e1tDL61JzfM:I01": {
+          "fingerprint": "c04c201c763b85ff92dc0c39e931ff9648873180bc3d61f95b1f358e7e9b7c84",
+          "index_symbol": "EURUSD",
+          "group": "e1tDL61JzfM",
+          "idea_id": "I01",
+          "family_id": "main_e1tdl61jzfm_i01_51038e103a87"
+        },
+        "vGyREXEwLIk:I01": {
+          "fingerprint": "a4360c558548ae34129812d1e6950cad47c720f87f1d8949a82cca9c39205df1",
+          "index_symbol": "EURUSD",
+          "group": "vGyREXEwLIk",
+          "idea_id": "I01",
+          "family_id": "main_vgyrexewlik_i01_a145b969d306"
+        }
+      }
+    }
+  ],
+  "manifest_sha256": "27981f8aece70f8af5cbfb61ec9c43a81878bf51e40072ba951657de9bc8075f",
+  "family_identity": {
+    "rule": "same exact source idea key => same family_id across versions; distinct key/I-number => distinct family; symbol is ledger composite key",
+    "mapping_source": "readonly lineage families+versions joined to store strategy code -> exact Inbox key; candidate without exact prior key gets deterministic ID containing key plus digest",
+    "lineage_sqlite_sha256": "e1c7dec152bb14263d023959337444a4bba42a1bbe747e756cbac80e7f999b4c",
+    "lineage_counts_read": {
+      "families": 9,
+      "versions": 9,
+      "first_round_reservations": 9
+    },
+    "exact_candidate_prior_reuse_count": 0,
+    "unmatched_candidate_count": 196,
+    "same_packet_same_symbol_groups": 17,
+    "candidate_rows_in_those_groups": 40,
+    "distinct_families_across_these_groups": 40,
+    "collision_examples": [
+      {
+        "group": "s8Ixj6NJUC0",
+        "symbol": "EURUSD",
+        "count": 2,
+        "distinct_family_ids": 2
+      },
+      {
+        "group": "W8VoccEfvJU",
+        "symbol": "EURUSD",
+        "count": 2,
+        "distinct_family_ids": 2
+      },
+      {
+        "group": "ir3XB3CGdYU",
+        "symbol": "EURUSD",
+        "count": 2,
+        "distinct_family_ids": 2
+      },
+      {
+        "group": "QUFAaWw3kU0",
+        "symbol": "EURUSD",
+        "count": 3,
+        "distinct_family_ids": 3
+      },
+      {
+        "group": "k_kSCjdf8D0",
+        "symbol": "EURUSD",
+        "count": 3,
+        "distinct_family_ids": 3
+      }
+    ],
+    "holdout_table_read": false
+  }
+}
