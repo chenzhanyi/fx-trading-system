@@ -807,17 +807,101 @@ class ScreenJobManager:
             waiting = f"等待工作站 {requested} 空出運算位置"
         return candidates, waiting
 
+    def _a9_auto_home_worker(self, job):
+        """Return the configured home worker only for a frozen automatic A9 first-round job."""
+        if job.get("worker_requested") != "auto":
+            return None
+        try:
+            from ..data import config as data_config
+            from ..screen.core import validate_submission_snapshot, validation_log_path
+            cfg = data_config.settings()
+            if (cfg.get("screen_v2") or {}).get("remote_a9_enabled") is not True:
+                return None
+            submission = validate_submission_snapshot(job.get("rules_submission"))
+            if submission["rules"].get("mode") != "v2" or submission["rules"].get("enabled") is not True:
+                return None
+            _name, frozen, _record, _reasons = strategy_snapshot(
+                self.strategies_dir, job.get("code"), validation_log=validation_log_path())
+            if (frozen.get("status") != "frozen" or frozen.get("deps_changed")
+                    or frozen.get("version") != job.get("version")
+                    or frozen.get("sheet_sha256") != job.get("sheet_sha256")
+                    or frozen.get("code_sha256") != job.get("code_sha256")):
+                return None
+            freeze_path = self.strategies_dir / job["code"] / "凍結.json"
+            if freeze_path.is_symlink():
+                return None
+            frozen_json = json.loads(freeze_path.read_text(encoding="utf-8"))
+            current = frozen_json.get("current") if isinstance(frozen_json, dict) else None
+            metadata = current.get("screen_v2") if isinstance(current, dict) else None
+            timeframe = _sheet_info(self.strategies_dir / job["code"]).get("timeframe")
+            def valid_evidence(value):
+                refs = value.get("references") if isinstance(value, dict) else None
+                return (isinstance(refs, list) and bool(refs) and all(
+                    isinstance(ref, dict) and isinstance(ref.get("uri"), str) and ref["uri"].strip()
+                    and isinstance(ref.get("sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+                    for ref in refs))
+
+            if (not isinstance(metadata, dict) or metadata.get("classification") != "A"
+                    or not isinstance(metadata.get("family_id"), str)
+                    or not valid_evidence(metadata.get("source_evidence"))
+                    or not valid_evidence(metadata.get("family_source_evidence"))
+                    or metadata["source_evidence"].get("fixed_parameters") is not True
+                    or metadata["source_evidence"].get("no_result_driven_edits") is not True
+                    or timeframe in (None, "M1")):
+                return None
+            home = ((cfg.get("shadow") or {}).get("home_network") or {}).get("worker_id")
+            if not isinstance(home, str) or home in ("", "local", "auto"):
+                return None
+            from ..shadow.hosts import load_hosts
+            trusted = load_hosts(cfg).get(home)
+            if trusted is None or not trusted.enabled or not trusted.research_enabled or not trusted.market_cache_only:
+                return None
+            return home
+        except Exception:
+            # Queue routing is fail-closed. Any inability to recheck the snapshot
+            # leaves the existing automatic path unchanged.
+            return None
+
     def _dispatch_jobs(self, hosts, *, include_remote=True):
         waiting_changed = False
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
                 continue
             candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
+            a9_home = self._a9_auto_home_worker(job)
+            if a9_home is not None:
+                home_row = next((row for row in hosts or [] if row.get("id") == a9_home), None)
+                home_candidate = next((item for item in candidates if item[0] == a9_home), None)
+                if home_candidate is not None:
+                    if home_row is not None:
+                        # A9 auto work is pinned to the known home research cache first;
+                        # it must never spill to an office or a different research host.
+                        candidates = [home_candidate]
+                    else:
+                        candidates = []
+                        waiting = f"家中 A9 工作站 {a9_home} 不是市場快取唯讀接收端"
+                else:
+                    # Keep the existing automatic local path when no remote worker is
+                    # ready; filter out any other remote so A9 cannot spill to an office.
+                    candidates = [item for item in candidates if item[0] == "local"]
+                    if not candidates:
+                        waiting = f"等待家中 A9 工作站 {a9_home} 就緒"
+            home_pool_refused = False
             for wid, label in candidates:
                 if not self.worker_slots.acquire(wid, "screen"):
+                    if a9_home == wid:
+                        owners = self.worker_slots.owners()
+                        if wid not in owners:
+                            # Reuse the same queued job and the same ordinary pool
+                            # admission check for one local fallback attempt.
+                            home_pool_refused = True
+                            if not any(candidate_id == "local" for candidate_id, _ in candidates):
+                                candidates.append(("local", "本機（A9 家中運算池不足備援）"))
                     continue
                 previous, clock = copy.deepcopy(job), self._clock.get(job["id"])
-                description = f"{label}，目前沒有可用工作站" if wid == "local" and job["worker_requested"] == "auto" else label
+                description = (f"{label}，目前沒有可用工作站" if wid == "local"
+                               and job["worker_requested"] == "auto" and not home_pool_refused else label)
                 self._change(job, state="running", message=f"篩選正在運行（{description}）",
                              started=_now(), progress="檢查凍結版本", worker=wid, worker_label=label)
                 thread = threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"screen-{job['id']}")
@@ -839,6 +923,8 @@ class ScreenJobManager:
                     raise
                 break
             else:
+                if home_pool_refused:
+                    waiting = "家中 A9 運算池容量不足；等待本機運算池空出位置"
                 if job["message"] == waiting:
                     continue
                 self._change(job, message=waiting, progress=waiting)
@@ -875,6 +961,13 @@ class ScreenJobManager:
             # burst job and not filled by shadow pipelines).
             if not candidates or any(self.worker_slots.can_start(wid, "screen") for wid, _ in candidates):
                 return True
+            # A9 auto jobs normally prefer their ready home worker. If that worker's compute
+            # pool refused for capacity, a newly free Mac slot must wake dispatch so the same
+            # job can retry through the ordinary local pool admission path.
+            if job["worker_requested"] == "auto" and self.worker_slots.can_start("local", "screen"):
+                home = self._a9_auto_home_worker(job)
+                if home is not None and any(wid == home for wid, _ in candidates):
+                    return True
         return False
 
     def _work(self):
