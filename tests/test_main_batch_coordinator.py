@@ -419,3 +419,11 @@ def test_preflight_matches_live_api_fixture_schema(monkeypatch):
     assert snapshot["plan"]["id"] == "p-fixture"
     assert snapshot["model_policy_ok"] is True
     assert snapshot["quota"]["used_percent"] == 20
+
+
+def test_quota_app_server_read_failure_is_unknown(monkeypatch):
+    def unavailable(*_a, **_kw):
+        raise OSError("codex app-server unavailable")
+    monkeypatch.setattr(coordinator.subprocess, "Popen", unavailable)
+    assert coordinator.read_quota() is None
+    assert not coordinator.quota_has_capacity(None)

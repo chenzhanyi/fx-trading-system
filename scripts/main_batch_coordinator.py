@@ -136,11 +136,24 @@ def read_quota():
                     "reset_at_epoch": max((w.get("resetsAt") or 0) for w in windows),
                     "rate_limit_reached_type": limits.get("rateLimitReachedType"),
                     "window_duration_mins": [w.get("windowDurationMins") for w in windows]}
-    except (OSError, RuntimeError, TimeoutError, ValueError, KeyError):
+    except Exception:
+        # External quota reads are occasionally slow or unavailable. Unknown is
+        # never capacity; callers keep waiting and do not start new work.
         return None
     finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+        except Exception:
+            # Cleanup failure must not abort the coordinator's fail-closed wait.
+            pass
 
 
 def load_manifest():
