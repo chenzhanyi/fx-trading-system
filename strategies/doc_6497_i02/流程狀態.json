@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i02.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤",
- "last_step": "sheet",
+ "state": "impl_failed",
+ "state_note": "格式檢查有 1 個錯誤",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -74,18 +74,69 @@
     "params_sha256": "1d642a0c9e81e65df88ffb15cd5149ab23360f08d4f34e4c576e99d6e2318505",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-19T15:32:08+00:00",
+   "finished": "2026-11-19T15:35:17+00:00",
+   "seconds": 189.0,
+   "outcome": "ok",
+   "message": "格式檢查有 1 個錯誤",
+   "log": "02-impl-20261119-153208",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 195074,
+      "cached_input_tokens": 158848,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8706,
+      "reasoning_output_tokens": 5101
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 189.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 195074,
+    "cached_input_tokens": 158848,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 8706,
+    "reasoning_output_tokens": 5101
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 189.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a23c81783d91485e720d0ed8c27b482e399041159d183bdfe4c12d04cf0a677d",
+    "code_sha256": "b2a2dc4b53b90b06365d18c4d6e1985f931be75726e2e0877ee6887d223ae1b7",
+    "params_sha256": "c899d497a522565406b4b6fd59e2804407477dfbc56ea3ec6f7e794aa045fac6",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": false,
   "errors": [
-   "規則單第 79 行（atr_multiple）：atr_multiple 的預設值是整數，允許範圍兩端也要寫整數"
+   "strategy.py 第 21 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
   ],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
  "verify": null,
@@ -131,9 +182,12 @@
   "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T15:29:11+00:00",
+ "updated": "2026-11-19T15:35:17+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤",
+ "running_step": null,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 21 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
 }
