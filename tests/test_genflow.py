@@ -1421,7 +1421,12 @@ def test_inbox_scan_mark_and_convert(server, env):
     assert _req(server, "POST", "/api/inbox/scan", {}, token)[1]["ideas"][0]["mark"] == "todo"
     assert _req(server, "POST", "/api/inbox/plan", {"keys": [first, "missing"]}, token)[0] == 400
 
-    settings = {"parallel": 1, "window_limit": 1, "auto_freeze": False}
+    from fx.inbox.lineage import family_id_for_key
+    first_family = family_id_for_key(first)
+    forged = {"parallel": 1, "origin_family_ids": {first: "another-family"}}
+    assert _req(server, "POST", "/api/inbox/plan", {"keys": [first], "settings": forged}, token)[0] == 400
+    settings = {"parallel": 1, "window_limit": 1, "auto_freeze": False,
+                "origin_family_ids": {first: first_family}}
     status, _ = _req(server, "POST", "/api/inbox/plan", {"keys": [first, second], "settings": settings}, token)
     assert status == 200 and env.flow.wait_idle(15)
     server.inbox.plan.tick()
@@ -1431,6 +1436,7 @@ def test_inbox_scan_mark_and_convert(server, env):
     code = plan["items"][0]["code"]
     strategy = stt.read(env.root / code)
     assert strategy["ruling_mode"] == "ai" and strategy["origin"]["key"] == first
+    assert strategy["origin"]["family_id"] == first_family
     assert len(list(env.root.iterdir())) == 2  # 一個策略和收件庫記錄
     assert _req(server, "POST", "/api/inbox/plan/pause", {}, token)[0] == 200
     assert _req(server, "POST", "/api/inbox/plan/resume", {}, token)[0] == 200

@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ..genflow import state as gst
 from ..genflow.flow import FlowError, check_models
 from . import dependencies
+from .lineage import family_id_for_key
 
 TERMINAL = {"done", "failed", "skipped", "cancelled", "waiting"}
 ITEM_LABEL = {"pending": "已排隊", "running": "轉換中", "done": "完成", "failed": "失敗", "skipped": "跳過",
@@ -253,6 +254,26 @@ class PlanManager:
             out["models"] = check_models(s.get("models"))
         except gst.ImportError_ as e:
             raise PlanError(400, str(e)) from None
+        # Optional native origin mapping. The trusted Inbox key remains the source
+        # of truth; this only carries its predeclared family identity into freeze.
+        if "origin_family_ids" in s:
+            mapping = s.get("origin_family_ids")
+            invalid = not isinstance(mapping, dict) or len(mapping) > 1000
+            if not invalid:
+                for key, value in mapping.items():
+                    try:
+                        expected = family_id_for_key(key)
+                    except ValueError:
+                        invalid = True
+                        break
+                    if (not isinstance(value, str)
+                            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}", value)
+                            or value != expected):
+                        invalid = True
+                        break
+            if invalid:
+                raise PlanError(400, "origin_family_ids 必須是收件庫 key 到 family_id 的有效映射")
+            out["origin_family_ids"] = dict(mapping)
         return out
 
     # ── 操作 ────────────────────────────────────────────
@@ -265,6 +286,9 @@ class PlanManager:
             if cur and cur["state"] in ("running", "paused"):
                 raise PlanError(409, "請先完成或取消目前的轉換計劃")
             s = self.check_settings(settings, len(keys))
+            family_ids = s.get("origin_family_ids", {})
+            if set(family_ids) - set(keys):
+                raise PlanError(400, "origin_family_ids 只能包含本次計劃的收件庫 key")
             blocked = []
             # Validate the full submitted batch before applying the max-item cap;
             # a blocked key must not be silently hidden among dropped selections.
@@ -550,6 +574,9 @@ class PlanManager:
                 "origin": {"kind": "收件庫", "key": key, "path": src.get("path"), "fingerprint": src["fingerprint"],
                            "plan": p["id"], "title": (src.get("title") or "")[:300]}
             }
+            family_id = (s.get("origin_family_ids") or {}).get(key)
+            if family_id:
+                import_item["origin"]["family_id"] = family_id
             # Native Inbox always installs the trusted resolver on Flow. Keep the
             # legacy callback shape for isolated PlanManager users and test doubles
             # that have no resolver; it cannot bypass the native authority path.

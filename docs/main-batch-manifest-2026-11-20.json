@@ -22,7 +22,7 @@
     "seed": "20261120-main-v1",
     "ordering": "SHA256(seed + NUL + key), ascending digest",
     "batch_size": 30,
-    "parallel": 2,
+    "parallel": 1,
     "keyset_sha256": "51af4d64e5b3d06678729bf9d547eda58d617e4968c0f5f4e2dd348f5c9999f2",
     "total": 196,
     "batch_count": 7,
@@ -1879,7 +1879,7 @@
       }
     }
   ],
-  "manifest_sha256": "27981f8aece70f8af5cbfb61ec9c43a81878bf51e40072ba951657de9bc8075f",
+  "manifest_sha256": "0bef95d95d6d9304a069cfefb7e76a48990808b4a7a197ae60524913905f8e3b",
   "family_identity": {
     "rule": "same exact source idea key => same family_id across versions; distinct key/I-number => distinct family; symbol is ledger composite key",
     "mapping_source": "readonly lineage families+versions joined to store strategy code -> exact Inbox key; candidate without exact prior key gets deterministic ID containing key plus digest",
