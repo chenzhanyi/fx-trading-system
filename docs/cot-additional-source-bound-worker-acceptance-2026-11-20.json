@@ -12914,8 +12914,23 @@
       "returned_type": "tuple"
     }
   ],
-  "acceptance_status": "source_archive_binding_and_native_cot_context_passed; full_native_a9_remote_worker_and_runs_execute_pending",
+  "acceptance_status": "source_binding_native_cot_context_and_isolated_native_a9_remote_worker_passed; home_reread_pending",
   "pending_acceptance": [
-    "isolated native A9 remote_worker.compute and runs.execute per-key proof by screen_transport; no formal service or data activation until this completes"
-  ]
+    "parent/home runner independent exact provider reread and installation review before formal data/cot/eligibility.json activation"
+  ],
+  "native_a9_remote_worker_qa": {
+    "status": "passed",
+    "scope": "31/31 candidates through remote._make_bundle -> optimize_worker._execute_screen -> remote_worker.compute -> runs.execute",
+    "receipt_path": ".cache/chain-20261120/native-cot-candidates-5007.json",
+    "receipt_sha256": "2b7cdd652b79457a4670b0267b475c453e13412b8cb77ba246d75f02c95c537f",
+    "provider_reread_local_receipt_path": ".cache/chain-20261120/cot-candidate-5007-provider-reread-local.json",
+    "provider_reread_local_receipt_sha256": "6e121d903d423f1733498c48237970d650e3afc353fc559f6013f20a46ad8714",
+    "per_key": "one synthetic A9 H1 decision, zero trades; row counts: 1 row x 11, 2 rows x 16, 6 rows x 2, 53 rows x 2",
+    "cutoff": "2015-01-05T13:00:00Z",
+    "cache_pins": {
+      "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "warmup": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e"
+    },
+    "isolation": "temporary worker/cache; 112 referenced COT source files; M1 sparse synthetic OHLC; no service/API/formal writes/market jobs"
+  }
 }
