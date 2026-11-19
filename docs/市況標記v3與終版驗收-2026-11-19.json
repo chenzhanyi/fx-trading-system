@@ -1,0 +1,696 @@
+{
+  "configuration_sha256": {
+    "config/regime_default.yaml": "ef5c35912e6af560256ced6834b3980ecc56e35feafc9081f39f93478c8b3984",
+    "config/regime_final.yaml": "1a806cdc16e1a598deafd7aeae3881059c5ac5ec919055a91db561019b584f00",
+    "config/regime_v3.yaml": "e6ebb8019e3834551ee3b62e72b45ccc1048b24650a22106016afce0cc3128fc"
+  },
+  "console_reload": {
+    "after_pids": {
+      "bridge": 44457,
+      "console": 19847,
+      "relay-demo": 39437,
+      "relay-office": 44039,
+      "shadow": 44746
+    },
+    "after_sources": [
+      {
+        "id": "fxcm-usddemo02",
+        "instance": null,
+        "server": "FXCM-USDDemo02",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      },
+      {
+        "id": "fxcm-usdreal03",
+        "instance": null,
+        "server": "FXCM-USDReal03",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      }
+    ],
+    "before_pids": {
+      "bridge": 44457,
+      "console": 99332,
+      "relay-demo": 39437,
+      "relay-office": 44039,
+      "shadow": 44746
+    },
+    "before_sources": [
+      {
+        "id": "fxcm-usddemo02",
+        "instance": null,
+        "server": "FXCM-USDDemo02",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      },
+      {
+        "id": "fxcm-usdreal03",
+        "instance": null,
+        "server": "FXCM-USDReal03",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      }
+    ],
+    "end": "2026-11-19T08:05:03.763075+00:00",
+    "manager_ok": true,
+    "queues_before": {
+      "generation": {
+        "awaiting": 0,
+        "awaiting_questions": 0,
+        "awaiting_required": 0,
+        "by_state": {
+          "error": 8,
+          "frozen": 36,
+          "impl_failed": 1,
+          "review_failed": 5,
+          "review_mismatch": 2,
+          "skipped": 2
+        },
+        "enabled": true,
+        "failed": 14,
+        "freezable": 0,
+        "frozen": 36,
+        "max_parallel": 2,
+        "needs_you": 2,
+        "pause_reason": "",
+        "paused": false,
+        "queued": 0,
+        "running": 0,
+        "total": 54
+      },
+      "jobs_active": [],
+      "optimization_states": {
+        "04fa71c9216d": "done",
+        "92bc0949bbfb": "done",
+        "ac2daed20abc": "failed",
+        "cb45731669a4": "done"
+      },
+      "screen": {
+        "active": [],
+        "cancelled": 1,
+        "done": 32,
+        "error": 2,
+        "interrupted": 0,
+        "queued": 0,
+        "running": 0,
+        "total": 35
+      }
+    },
+    "start": "2026-11-19T08:05:01.505102+00:00"
+  },
+  "decision": {
+    "decision": "v3_failed_trend_permanently_retired_no_v4",
+    "independent_method": "numpy.linalg.lstsq + pooled average ranks",
+    "locked_at": "2026-11-19T07:58:54.295625+00:00",
+    "preregistration_commit": "3c85ee39eae4f849b2e76c5bef8f8ae1c307fe9a",
+    "statistical_claim": "descriptive overlapping-window effect sizes only",
+    "symbols": {
+      "EURUSD": {
+        "future_metrics": {
+          "excluded": {
+            "degenerate": 0,
+            "insufficient_horizon": 120,
+            "nonfinite": 0,
+            "segment_boundary": 0
+          },
+          "horizon_valid_h4_bars": 120,
+          "mann_whitney_auc": 0.4736819082264374,
+          "mean_ratio": 0.8888229176838652,
+          "passed": false,
+          "strong_count": 2744,
+          "strong_mean": 9.29284221290312,
+          "weak_count": 6115,
+          "weak_mean": 10.455223451167107
+        },
+        "h4_median": 7.0,
+        "independent": {
+          "mann_whitney_auc": 0.4736819082264374,
+          "mean_ratio": 0.8888229176838655
+        },
+        "occupancy": {
+          "fractions": {
+            "trend_strong_volatility_high": 0.09017512270205907,
+            "trend_strong_volatility_low": 0.22516916911102722,
+            "trend_weak_volatility_high": 0.20472366625039934,
+            "trend_weak_volatility_low": 0.4799320419365144
+          },
+          "nonnull_count": 137732,
+          "null_count": 11832,
+          "passed": true,
+          "timeframe": "M15"
+        },
+        "passed": false,
+        "quality_sha256": "12d21449e814135bb1f407ba5740ab2dbbd0e2b17c9bb4584a80dc51cae78543"
+      },
+      "XAUUSD": {
+        "future_metrics": {
+          "excluded": {
+            "degenerate": 0,
+            "insufficient_horizon": 120,
+            "nonfinite": 0,
+            "segment_boundary": 0
+          },
+          "horizon_valid_h4_bars": 120,
+          "mann_whitney_auc": 0.5465200616198818,
+          "mean_ratio": 1.2061579706030479,
+          "passed": false,
+          "strong_count": 2829,
+          "strong_mean": 12.99633516716094,
+          "weak_count": 5957,
+          "weak_mean": 10.77498593377707
+        },
+        "h4_median": 7.0,
+        "independent": {
+          "mann_whitney_auc": 0.5465200616198818,
+          "mean_ratio": 1.206157970603053
+        },
+        "occupancy": {
+          "fractions": {
+            "trend_strong_volatility_high": 0.09913832337146151,
+            "trend_strong_volatility_low": 0.22571224855123032,
+            "trend_weak_volatility_high": 0.18340210564640919,
+            "trend_weak_volatility_low": 0.49174732243089897
+          },
+          "nonnull_count": 131836,
+          "null_count": 9995,
+          "passed": true,
+          "timeframe": "M15"
+        },
+        "passed": false,
+        "quality_sha256": "6201936942bd7708d89ceb4702d836d84f492f3a998944296cfdab68bd5e8652"
+      }
+    }
+  },
+  "final_dimensions": {
+    "EURUSD": {
+      "final_no_trend_values": true,
+      "output_scope": "2015-2020 only",
+      "partitions_checked": 18,
+      "v3_final_volatility_and_calendar_exact_equal": true
+    },
+    "XAUUSD": {
+      "final_no_trend_values": true,
+      "output_scope": "2015-2020 only",
+      "partitions_checked": 18,
+      "v3_final_volatility_and_calendar_exact_equal": true
+    },
+    "frozen_v1_v2_unchanged": 103
+  },
+  "final_policy_commit": "412fa4c",
+  "formal_code_sha256": {
+    "data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9",
+    "regime/calendar_v3.py": "365be4728f7b0674d85912f7e6c52744047b740b4a5a20048e05114bf0d51bd3",
+    "regime/cli_all_versions.py": "f6716d855c4db39a082f9ca1b3f8da688c60408047078cf7eae7d9d2d2ad2d69",
+    "regime/labels_v2.py": "85c67639d6a2bdf6346b94386e77ed51378c2324e8e73ec57fb178135f3a392e",
+    "regime/labels_v3.py": "f83e91a11528fcb71e4f1cced320cf87df0d09c8ea842e0f0ee43a33e8c53131",
+    "regime/quality_v3.py": "3015d1ecdc61cc6828f22637e5dbed07e4874234b87d00c88959fe1c4282ba5a",
+    "regime/report.py": "5419469cf5b652d01d55e7787ec8d26483241ef8790c69bd42ae190545282c16",
+    "regime/service.py": "0c56a3b08c09c921f5ec723fa380359998f11f8f802be34ad97b757e34bcf110",
+    "regime/service_v3.py": "b5328486a416dae45c7f7dbc36e361288ac1eba8d2fc314068ac8988a9e60a36"
+  },
+  "frozen_v1_v2": {
+    "before_after_equal": true,
+    "count": 103,
+    "sha256": {
+      "config/regime.yaml": "916edd7f5d7b96f5d82b3534fa9c4c77d5663aba6f904fdcec2153a08d56a3ee",
+      "config/regime_v2.yaml": "850665ab93c502559fd87f0612432e6dd6e6ab8af2d2cfbfeed9a39a17e1ad24",
+      "reports/regime/v1/EURUSD/M1/2015.parquet": "8e4ded26ab3fd52b1e9f073c0ad7eb8ae01e5ad2b17f8c2d2e4cc276ad24fae5",
+      "reports/regime/v1/EURUSD/M1/2016.parquet": "7e923f5e6c368b47832ca23cbd9c3d65b7a5916c2600967106bd54a47ff6cce6",
+      "reports/regime/v1/EURUSD/M1/2017.parquet": "2c211d3f878dda7324d5927cf77b37d42df9d2fde5b7ad507231381ee5fbde50",
+      "reports/regime/v1/EURUSD/M1/2018.parquet": "5620d78ced29ce6e3226cdc44013cb3aa2479fb37fd6bc80817ffaef93a0dfec",
+      "reports/regime/v1/EURUSD/M1/2019.parquet": "bf814fbb7cfdcddf3c515f9e074def70e8b591a2244da63cfd30c4d62f4cae4c",
+      "reports/regime/v1/EURUSD/M1/2020.parquet": "019d81ca598fbc1b3b4275e1d2a73612c8835ddcb4b2c6100aa967e3c1cf53ae",
+      "reports/regime/v1/EURUSD/M1/2021.parquet": "26de788e5b95a9078b1daffcf393fe9454cce24564fdccb8a20e43b62a82d8cf",
+      "reports/regime/v1/EURUSD/M1/2022.parquet": "23b640270c012b15a43dc93f9992d683896555fd68a4c99d78a597fed2ff90ea",
+      "reports/regime/v1/EURUSD/M1/2023.parquet": "19bf206be9e123069f5badadeb766c9637607f453600d9503dc0698effdcaee0",
+      "reports/regime/v1/EURUSD/M1/manifest.json": "f6063f61e3639f264fe506d889e0358c4d1a5b996836d75b99ced3f068ff917e",
+      "reports/regime/v1/EURUSD/M15/2015.parquet": "68346d64b8c9264a2af5896db754e5ae10e114eff260c65d1e7147557ca31fc2",
+      "reports/regime/v1/EURUSD/M15/2016.parquet": "274d3143cf152707eb24e77ad6f3954150461ccdc4b2702381641e49bff37144",
+      "reports/regime/v1/EURUSD/M15/2017.parquet": "6cb2a16670207ec5c21f732a338a61348695931b786cbaa2bf6ef7815f185309",
+      "reports/regime/v1/EURUSD/M15/2018.parquet": "795cc6ff417ef361afc2aaa8132ecc18a5faa8d183049467a3f0bf4212fdaa47",
+      "reports/regime/v1/EURUSD/M15/2019.parquet": "7a71ccf073e104f5904d1485c5c0557c26a150aac34faa3756bbb94046e67023",
+      "reports/regime/v1/EURUSD/M15/2020.parquet": "a58a4687b8116d2441c4c7ec3f6858ce04805ed0eb074b34a72f034de2861982",
+      "reports/regime/v1/EURUSD/M15/2021.parquet": "f193a2b30c93fe7a633b218feadaf9546e56a4b8e12962b4d03c6c6feab98b58",
+      "reports/regime/v1/EURUSD/M15/2022.parquet": "97fb82cbbbde5ad71d480db15536572eed57973b110e7826da95c25a8b2148b7",
+      "reports/regime/v1/EURUSD/M15/2023.parquet": "0d99f2c60740a980d75225f68e324bcafbe7cdb0eb1e84d30c78e6463bae8203",
+      "reports/regime/v1/EURUSD/M15/manifest.json": "1f1944297129af785969f67010977275d6761dbc5b15fc160d424fae9906297c",
+      "reports/regime/v1/XAUUSD/M1/2015.parquet": "e6a74e5dab67403f3e1a15b9da477283e36f9b78fe66e22df726d4db3cc23349",
+      "reports/regime/v1/XAUUSD/M1/2016.parquet": "1a148b88aa9428a0b72f933c2f576a9fd477fbe0aeef3a0b2306692207872643",
+      "reports/regime/v1/XAUUSD/M1/2017.parquet": "56a0d613d8c5f0ce3a0d4e68bc568a9a68133bf726a7e5271bc62b9cb391c254",
+      "reports/regime/v1/XAUUSD/M1/2018.parquet": "8bdd37f6f0816d68927b5e295deb04a5e3db433d581db2b9ac59d4f0c55c767c",
+      "reports/regime/v1/XAUUSD/M1/2019.parquet": "2817e580739bdcbb783ea2c4ab6e9a40c809298b2f15632adb9bb37dd27340c3",
+      "reports/regime/v1/XAUUSD/M1/2020.parquet": "fed11c6ec7efb170fd617813b34ff5ee1347a92fb3a40a1546c8342012916710",
+      "reports/regime/v1/XAUUSD/M1/2021.parquet": "9dfd7023bcb91b976eb94eaf5bdcfdec859008e99a83d03c6503cc39bda4547e",
+      "reports/regime/v1/XAUUSD/M1/2022.parquet": "cf265b1128eebd4b0e06c2d256757b0ab481f18216658ac11f618b3c33c70592",
+      "reports/regime/v1/XAUUSD/M1/2023.parquet": "6885f340acd105f3408d55fde0a45f3d707bd683e8d5c5253cc26d5c6e321fc4",
+      "reports/regime/v1/XAUUSD/M1/manifest.json": "77cb3b1575d8eda196d5e42ec96c5ab58140db7384e322d2833c923625ea89c1",
+      "reports/regime/v1/XAUUSD/M15/2015.parquet": "39b0c7a7a93d5f5fba683d6b794f6c1bff89304cb6adc78030f8fc4a5f564137",
+      "reports/regime/v1/XAUUSD/M15/2016.parquet": "5ac2234f2d8fe062b5edca87c1e146f2342e77f98a7245420e43058a8419d5c9",
+      "reports/regime/v1/XAUUSD/M15/2017.parquet": "cdbb9f75c8a22d9c17356b858080025487bf41b205646f4942aac26678106467",
+      "reports/regime/v1/XAUUSD/M15/2018.parquet": "6acb698e16ed3c8d3d23ff2f28ea93be774094cd724c5dadb3d1afe7cec892cd",
+      "reports/regime/v1/XAUUSD/M15/2019.parquet": "f5d83dc348b7d67a5056611ff8c5e1c87c6b105541adb8879c9fccee527dac4b",
+      "reports/regime/v1/XAUUSD/M15/2020.parquet": "da8f74f481a3af34ae5a81039bbb0435c007cb2f6b6fe5f2d8f06d2f726e646a",
+      "reports/regime/v1/XAUUSD/M15/2021.parquet": "070ee0017dd5d9ab5ea72751307ccd6e7acae033841ed1baeec7b86a532645b6",
+      "reports/regime/v1/XAUUSD/M15/2022.parquet": "2cd8e8231ad6c651debe372ec5520031434d6560b3f3cd3fdd6687da630aa5f9",
+      "reports/regime/v1/XAUUSD/M15/2023.parquet": "2cd7414bc310fddf95655a86069a020c2dafebfbb9d9201d0398093fe7b81d92",
+      "reports/regime/v1/XAUUSD/M15/manifest.json": "aaee7674da90f59d58003e2a59b50fff0d7f4d9cb4ff8995c4d049a0b15eee24",
+      "reports/regime/v1/strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "9f25dca9ea98d3763cb3e9897a2da9b6df0cfc8cca663d1cf9ac92d58cbb06ce",
+      "reports/regime/v1/strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "6445df65e73c6b854fc4c1f51a3637f75b4e3e10b92ae1f47cf9311b9908f4bb",
+      "reports/regime/v1/strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "eac7fe7d6ddc893e305b4cf2f0e2b32dc1c54993276220d8ed25f4bd6a19baf9",
+      "reports/regime/v2/EURUSD/H4/2015.parquet": "09b4da6951beab576dc6d56181a885492c707c61869dc565730a37d0896e0612",
+      "reports/regime/v2/EURUSD/H4/2016.parquet": "cfd3e022133b9e26ada27304d75166e455ab1e1ed51575bde5a57c551cd95e21",
+      "reports/regime/v2/EURUSD/H4/2017.parquet": "b303dd968f44a823fa69ce9e0be5416ce746ad8ce4f0a9e640295670e085cb24",
+      "reports/regime/v2/EURUSD/H4/2018.parquet": "c63ba9f39bec0998a1aebbe888b2f4874aaa141fa157dd2871e7a0b5ae7ce643",
+      "reports/regime/v2/EURUSD/H4/2019.parquet": "4816c69a30b6c2702186f2781344487cc2df7d9d6cbeed19a108c96d884a19e6",
+      "reports/regime/v2/EURUSD/H4/2020.parquet": "e523452761be049d74f69d9d5859835169776538bd2483f139eeaeb36cd15d7e",
+      "reports/regime/v2/EURUSD/H4/manifest.json": "f513755cfc50816c8614f5dee75be7067836632d9fa4289091cce091e2ecdd6b",
+      "reports/regime/v2/EURUSD/M1/2015.parquet": "3db6b71b16823573afb5891f3d40990c806c0f8330cef759b9cd0d9dc6b9183c",
+      "reports/regime/v2/EURUSD/M1/2016.parquet": "ff65116e67397597419670ddb9ca4e1c0ab56965c0a3fcb5e467642588b8bb1f",
+      "reports/regime/v2/EURUSD/M1/2017.parquet": "53582f7a6f1f37bd3684642bdceb280117a245616b93940576ef7492333c8724",
+      "reports/regime/v2/EURUSD/M1/2018.parquet": "d91a8610cff784ce531692cf8910cf38796921159c093c1967d91f8e9809abe2",
+      "reports/regime/v2/EURUSD/M1/2019.parquet": "ac37f588a9b617c6c1a59b34bbe7f9e64137e777ebb734f6285d6e2237fac671",
+      "reports/regime/v2/EURUSD/M1/2020.parquet": "f1da2aa93b45ef3dd4961a853e219d343230619fc2cb472d769b0c751da74fe2",
+      "reports/regime/v2/EURUSD/M1/manifest.json": "b4bdfd5291ab99421b49b8a831b1150ebfe62b445d9548439e2019899d9e55ab",
+      "reports/regime/v2/EURUSD/M15/2015.parquet": "ed08919ba48dff6bc446a9a5cb34cdd4062f0c54b91dfddb6195a872e01e67db",
+      "reports/regime/v2/EURUSD/M15/2016.parquet": "33845c00b61ae558590c26938386a0d8c7fb60775cb8aacc8b998b9c4e663cdf",
+      "reports/regime/v2/EURUSD/M15/2017.parquet": "a380f6400ff18466506ecea586fb3e6fc3f28e77ca6943c72fdbed12fbb3f7de",
+      "reports/regime/v2/EURUSD/M15/2018.parquet": "3a7577a0b322d2510fe39e448dc393c92caef4912c2f2718b0678846aaf7404c",
+      "reports/regime/v2/EURUSD/M15/2019.parquet": "081fc1ac246379def26de438d2c1cf2bd716ccb6f400289f4a793809e46fc8e9",
+      "reports/regime/v2/EURUSD/M15/2020.parquet": "b90d01fd5547f56d489baf1316fd8dee74fca4323a18b077cce9fb6f6aafccd8",
+      "reports/regime/v2/EURUSD/M15/manifest.json": "1e3f6a0706b9c5a6a9dcc8c7452ac0d433328458b0f3ec3581556dbf3d732012",
+      "reports/regime/v2/XAUUSD/H4/2015.parquet": "ee008f959c14326c4bf73dc182a0d8637c813e99b3847eb3698d3dbafc9aaebe",
+      "reports/regime/v2/XAUUSD/H4/2016.parquet": "a3f3989e1a24969c173a925943743fcb2b3193f01fb9e18d59c1bfcb29722a8e",
+      "reports/regime/v2/XAUUSD/H4/2017.parquet": "e64fca3c7211b764d7fce951192af25bddfdf3693904aa3d86e519e6a145a255",
+      "reports/regime/v2/XAUUSD/H4/2018.parquet": "da817bf1428560e5d011392d7ade22e0415a335f424ed1fdba9d2e54d2b5506a",
+      "reports/regime/v2/XAUUSD/H4/2019.parquet": "4fbace148388c3123f99aac928167499e63b93a93942d8825c24d30fe5840817",
+      "reports/regime/v2/XAUUSD/H4/2020.parquet": "2e523c2ce3f63ad5096eb620cc65eb65341838c79e38d7e2f048d7606f60e7e7",
+      "reports/regime/v2/XAUUSD/H4/manifest.json": "eb90a7f2c3ea3df72bb0334b33b59f95526e37c88736c9b0306f4a64b14c1256",
+      "reports/regime/v2/XAUUSD/M1/2015.parquet": "77f418da01e581e0e2a6bfc8488b647c4719accba915efe55aebe190d851ece8",
+      "reports/regime/v2/XAUUSD/M1/2016.parquet": "1696297aeab30f5bb6ed7ef7cd6700be5e45ac60700a8d38a21a81cdf2eb80fc",
+      "reports/regime/v2/XAUUSD/M1/2017.parquet": "3675603433c9c22a6938b2f1ebd72fb2defb2ecd156cd0ccb4be04b3684c3254",
+      "reports/regime/v2/XAUUSD/M1/2018.parquet": "8fdcab7fd892c4513f9c6f872bd4d4e45fc6421ae94abccf939e52d3fe84480d",
+      "reports/regime/v2/XAUUSD/M1/2019.parquet": "68542e4885b56e98d9cd069ffbdb970c3826135d6331f7ab9562f262a3a5494c",
+      "reports/regime/v2/XAUUSD/M1/2020.parquet": "fbf356547e7422262c33b066b36529527946b6f60815a88c7314a921af632d7e",
+      "reports/regime/v2/XAUUSD/M1/manifest.json": "d41b846e33f42a0dc343f8334adf2e9dc6ce37c45acf34292fc477d19ec8fa25",
+      "reports/regime/v2/XAUUSD/M15/2015.parquet": "4b8e49f4664975dc4a0c23b359f5bf308262543ed33a91b59ae9c755dc395b0e",
+      "reports/regime/v2/XAUUSD/M15/2016.parquet": "ba2ba64002d77cf396217852d435d48f3dadc3c3705c547f0d9f6327478ab3cb",
+      "reports/regime/v2/XAUUSD/M15/2017.parquet": "05b56cdfe939a879cb8e85d2e88e18d736e57ea5f66842c70dad6af8422d6e35",
+      "reports/regime/v2/XAUUSD/M15/2018.parquet": "254b64d1ee7bc7328455495e4e3b76632b1e74d3f88ff27a276d389fb70ff73f",
+      "reports/regime/v2/XAUUSD/M15/2019.parquet": "a89b26101b7c5180a8777f75d1ecab66d1cbfed9646f2f7725c322f0dd50a1a3",
+      "reports/regime/v2/XAUUSD/M15/2020.parquet": "9fbe1d7f7e5dd0f98f3bc00517d02ff437294e26ca5a6732bcefd2875291fee3",
+      "reports/regime/v2/XAUUSD/M15/manifest.json": "b10e8270f988fec769abcd27f3951f5e6aa15edc885b841618aec2d9e5b38c35",
+      "reports/regime/v2/quality/EURUSD.json": "d5d8473bb0f2f5060c4d0d029cf036153602e8aa1f259059184b96a49cbcd869",
+      "reports/regime/v2/quality/XAUUSD.json": "2b91c6c1edda8adc6210b7a8aba8fcf37d66e68eb4080268e440e864209eeac4",
+      "reports/regime/v2/strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "306748e0de6fab8bd387f2c97b498136f9f2cd451fc13dc5102c5eb4fb4acf78",
+      "reports/regime/v2/strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "8b025e31e815ec00c1d99af552a8f087566f3d464df60a7ba58b7486a9494cf2",
+      "reports/regime/v2/strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "c1a03cc07abe2b21eafd3f8061f9efdc37f75c5cca9148387e38fc11ff45b58d",
+      "src/fx/regime/__init__.py": "eacc684a08bd34cb6ba4b4e315db757850c4377d3e85d6d282348670468b46fc",
+      "src/fx/regime/cli.py": "cdb0e0c44f968565a2cd498894a808d8dfd23223ebba88b636f0aa2aaba66f64",
+      "src/fx/regime/cli_versions.py": "99919d315551e93d900000e7f1f22f9569d69ebbc63357c2f56f2796c56e4b83",
+      "src/fx/regime/labels.py": "ee711276c2bae9be08c521d0d96f4f6a2d9b30495945a6a8d74cea2b760e7b50",
+      "src/fx/regime/labels_v2.py": "85c67639d6a2bdf6346b94386e77ed51378c2324e8e73ec57fb178135f3a392e",
+      "src/fx/regime/quality_v2.py": "e15fe017087e5f9fdb3737cdacc2804502e9f81d2bd1ea91481257ea5165f446",
+      "src/fx/regime/report.py": "5419469cf5b652d01d55e7787ec8d26483241ef8790c69bd42ae190545282c16",
+      "src/fx/regime/service.py": "0c56a3b08c09c921f5ec723fa380359998f11f8f802be34ad97b757e34bcf110",
+      "src/fx/regime/service_v2.py": "f0dafbfc611a8850b1eefbc29fbfb412aa392fa76fa84f69e03e6c21de82e368",
+      "src/fx/web/regime_api.py": "87d1710cb7e695a4f2a2dc428574dcaa245d89a8baad0176f11dbc8c7e93e310",
+      "src/fx/web/static/js/regime.js": "e038a32f20f20327b1e6dc486c402cc3d4903a05e0909c8967962d2a1a9e9798"
+    }
+  },
+  "implementation_commit": "5cc8f65",
+  "independent_audit": {
+    "EURUSD": {
+      "context_sha256": {
+        "2015.parquet": "772524fd08c9492436ed927d8bffb33ea4a416f951895d4594cf27dc31acb71a",
+        "2016.parquet": "ac7b6c549e009f0bd020a79e58d1dbf8bcb1bdd89ba6257c05e226df4c91b988",
+        "2017.parquet": "7be75543a58057171271f4309e6ce3fa241491d90c2befaa99ebbccdb76a486a",
+        "2018.parquet": "d9ba8166599f3835ca92e05533c948b8a4fc4fcc681662373ec9ae8ffea28398",
+        "2019.parquet": "2d4d8f458ad2df06645a0d9fe0655e0ee29d91759a8665ef2ea512469a934f4b",
+        "2020.parquet": "419d5d1882e7f0c5de8e332e7a2d239ae2bd07155fddf8690cd1a89c5dada39f"
+      },
+      "mann_whitney_auc": 0.4736819082264374,
+      "mean_ratio": 0.8888229176838655,
+      "method": "Independent numpy.linalg.lstsq with intercept; covariance inverse(X.T X)*SSE/118; pooled average-rank Mann–Whitney U. Next120 excludes current, same segment, valid H4 only.",
+      "strong_count": 2744,
+      "strong_mean": 9.292842212903123,
+      "weak_count": 6115,
+      "weak_mean": 10.45522345116711
+    },
+    "XAUUSD": {
+      "context_sha256": {
+        "2015.parquet": "30dbd05d57d117da230de8459b2efed054e99d40bb8031fa85c8fff1c07262e2",
+        "2016.parquet": "cfbf780cbf9f96520be6abf53c42cc6a54df11298998853982928ca1a0839d2c",
+        "2017.parquet": "090c3eebdccb4d5817ab9a09f4e8c7c1cad34f644b948bb42ec5e1f1852f8d1c",
+        "2018.parquet": "9ec11585ffdea8c1ebce0b2b6b1ff2653f53a324feada745d2143f63ba0d59c2",
+        "2019.parquet": "1c8e815ea545ca61c3505a3d08748b38c5b396112fb3c3cdda2d440e1e2b1cec",
+        "2020.parquet": "f9ea8031c69b9847cf04d12b2b9cd50d7f4004113400f25ab1da2d71327dccc7"
+      },
+      "mann_whitney_auc": 0.5465200616198818,
+      "mean_ratio": 1.206157970603053,
+      "method": "Independent numpy.linalg.lstsq with intercept; covariance inverse(X.T X)*SSE/118; pooled average-rank Mann–Whitney U. Next120 excludes current, same segment, valid H4 only.",
+      "strong_count": 2829,
+      "strong_mean": 12.996335167161025,
+      "weak_count": 5957,
+      "weak_mean": 10.774985933777097
+    }
+  },
+  "preregistration_commit": "3c85ee39eae4f849b2e76c5bef8f8ae1c307fe9a",
+  "runtime_final": {
+    "at": "2026-11-19T08:10:53.753225+00:00",
+    "bridge_sources": [
+      {
+        "id": "fxcm-usddemo02",
+        "instance": null,
+        "server": "FXCM-USDDemo02",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      },
+      {
+        "id": "fxcm-usdreal03",
+        "instance": null,
+        "server": "FXCM-USDReal03",
+        "session_status": "open",
+        "state": "online",
+        "state_label": "EA 在線"
+      }
+    ],
+    "service_pids": {
+      "bridge": 44457,
+      "console": 19847,
+      "relay-demo": 39437,
+      "relay-office": 44039,
+      "shadow": 44746
+    }
+  },
+  "validation": {
+    "browser": {
+      "console_errors": [],
+      "default_version": "v-final",
+      "final_group_rows": 53,
+      "small_sample_gray_rows": 45,
+      "small_sample_win_rate": "樣本不足",
+      "strategy_symbol_timeframe_filters": true,
+      "versions_switchable": [
+        "v1",
+        "v2",
+        "v3",
+        "v-final"
+      ],
+      "win_rate_header_click_no_sort": true
+    },
+    "final_service_web_tests": "17 passed",
+    "full_pytest": "1581 passed, 3 deselected in 593.82s",
+    "javascript_syntax_files": 16
+  },
+  "versions": {
+    "v-final": {
+      "all_sha_identical": true,
+      "artifact_count": 47,
+      "label_run_times": [
+        {
+          "artifact_count": 44,
+          "end": "2026-11-19T08:05:51.925386+00:00",
+          "run": 1,
+          "start": "2026-11-19T08:03:59.141643+00:00"
+        },
+        {
+          "artifact_count": 44,
+          "end": "2026-11-19T08:07:42.305897+00:00",
+          "run": 2,
+          "start": "2026-11-19T08:05:51.925448+00:00"
+        }
+      ],
+      "pass_1_sha256": {
+        "EURUSD/H4/2015.parquet": "cda7f2dd71ca5ac0b36c59a2c995c3274d961d21815b6cc08c85aaeb69f896f0",
+        "EURUSD/H4/2016.parquet": "0bf6f8b758d96df3b09a86d61a756d800d028347a5450777e861c7d57e07d724",
+        "EURUSD/H4/2017.parquet": "adc1e6992ec318ae1414d029ab98f305d0b30fb0e11fe31b2f370b65c011b149",
+        "EURUSD/H4/2018.parquet": "ea3ea34c479a026a4c7148e337ff3c2274dc085f86768428cc091686602e1403",
+        "EURUSD/H4/2019.parquet": "941ccda20f05da6df5087733b7cd43a61dcd486fe1dda9b0b99991fc5aa24ffb",
+        "EURUSD/H4/2020.parquet": "838ecd0e59efe79939929c8cd1c7452430698df6834b14bd738c75f186d06bb6",
+        "EURUSD/H4/manifest.json": "445fb0a63335be11f8abb20b7b400df983d58f6b2059b9d313750ed63f757ec1",
+        "EURUSD/M1/2015.parquet": "f657c112da7adc93c35e47901013fa63a223b02e5415378cfa554edb652e2d7f",
+        "EURUSD/M1/2016.parquet": "dc3ca3faccf32b0c2bc0ee54f4348fe38d561118b80398690bbd7906e1a5d5b9",
+        "EURUSD/M1/2017.parquet": "c5d9730ea9188d3e2becdab83597616146b72089d979177994be2a6bbb364aaf",
+        "EURUSD/M1/2018.parquet": "5bcca28ba611360737432098979eb08f5324c7b2a3dbb4dd9e6e124dd5bab2b6",
+        "EURUSD/M1/2019.parquet": "df174aabbd5e5f2173d127c60897cc75dd2420915104354161568af2d659d481",
+        "EURUSD/M1/2020.parquet": "9951f45684e2650dc40014e7ceaf39d3331bc5cd629ada67e9c769912736dd76",
+        "EURUSD/M1/manifest.json": "615d0136cdf0ad31c70194ec9de2a1fa45491ca9bf5255266ad8ac205f4d131f",
+        "EURUSD/M15/2015.parquet": "c9f4e2d2d88e94e59b0791fc63694b40a7839b415636af884ab7217a815e8bff",
+        "EURUSD/M15/2016.parquet": "116158f866dad30fdea8df4135dada07e430a96323c7b5fd8e58229e458f4045",
+        "EURUSD/M15/2017.parquet": "91fb556fc5f3fc6ed4fa3327a1c139e9b10d462c7d61aafde68049108b643d85",
+        "EURUSD/M15/2018.parquet": "1b3ec7a4fb2e387bc9c02690963bd9eed1ccf9f953ecbc94648dac79f94ea819",
+        "EURUSD/M15/2019.parquet": "be0741864de2cfbf052f0e7cb4383368a0d87da1491aa21844b8c1f8fbc73ee4",
+        "EURUSD/M15/2020.parquet": "0d5f56cf61c335efb9bd768713ac75077fdc3f9b328098fe112121134c5c9b5a",
+        "EURUSD/M15/manifest.json": "2a90fa9d8ad7a129c47ee87223384d14ce353607c9a94c984ec815b074f7b031",
+        "XAUUSD/H4/2015.parquet": "45dddc251f8bce1f8e3360bff8a723a908176ecde16ed093710cf66b8d3abeb3",
+        "XAUUSD/H4/2016.parquet": "213a8815a220fa601fa453a05ce1dc6593c476d52c8d1d65ac428ade83c45a9f",
+        "XAUUSD/H4/2017.parquet": "ef06b8e8c749da753a30bd8247636de490f19e9cfbd2d638500a6317b53df49d",
+        "XAUUSD/H4/2018.parquet": "969a45df744850d77091b0ff4313108d041e7a605db604c13fbed62f01f10d20",
+        "XAUUSD/H4/2019.parquet": "a077fc2e53279ee03a305e6a2c6ef3da989dd5c2f914c5f3dad356d2114b2d8a",
+        "XAUUSD/H4/2020.parquet": "e4e9c4b605c14676cb5b12d433fcd6efc27cd0775f8e17bee517e5c3f43cb041",
+        "XAUUSD/H4/manifest.json": "eba63d97d3ea6c0a9267c195daf8ca6484391736f3273e76bf2daf062e9bcd7a",
+        "XAUUSD/M1/2015.parquet": "09549f6627487051011dd92ed1abe0644dd5dd45d1fee4b657ca1e189df168e7",
+        "XAUUSD/M1/2016.parquet": "6b45732d82897a517d5470ca30737d7e509b2c6c04260e79abdb893e75232eaf",
+        "XAUUSD/M1/2017.parquet": "127e5030d3671a1a9de2ebcfa09a72795ac4ec103126ddf345d576756aad5177",
+        "XAUUSD/M1/2018.parquet": "0a4994fa9f5dd070fe42ef2c14ec8ca2dc11ce840813dd8d27d675bd276346ed",
+        "XAUUSD/M1/2019.parquet": "dcd3847406b957173633dafac5d87edf343270f3407ab3ceda2144fbce5bf12e",
+        "XAUUSD/M1/2020.parquet": "4ad994583b2b7bc39191674ab0705557a8f5f49119fec6bb0a979be88ec8346b",
+        "XAUUSD/M1/manifest.json": "e46e1fd851829549d537f96ffebd977d914ea9d70e1997d2b24a027288de982c",
+        "XAUUSD/M15/2015.parquet": "e30b2beab103e56e5f93b136830b5204064bc90b1b94fc60d05288dc76302f13",
+        "XAUUSD/M15/2016.parquet": "0f79b04114767d10b1529a4290422d4823ee5fc3ff078ee78bbb26a1fb5fcedb",
+        "XAUUSD/M15/2017.parquet": "79cd4b8ce8c85f97a82c66454b933ff186379182cf3c2d0d7884e1a4b619564f",
+        "XAUUSD/M15/2018.parquet": "cbb5b0fc7bfa80f5f5e2ce46d5f7ad1175652bf31e336b1885973552591b35de",
+        "XAUUSD/M15/2019.parquet": "cbca57a6e692eba25db04169be70ca347d5ddfd4a37a7687880ab1f7baf934ab",
+        "XAUUSD/M15/2020.parquet": "814cbdce55f33253dc40787fc51b7dc682b262fa1d667f8b2d5ddc64e8912b8e",
+        "XAUUSD/M15/manifest.json": "0e8d1dedbb01fbf9b9666be36c43cd1b2b2eef749beeac44538de09ee0f76c24",
+        "quality/EURUSD.json": "645a1397ee7e9fcbf577753feb16445ed34d3503100b326dd23b2d4c6a10483b",
+        "quality/XAUUSD.json": "ded06736089f867a5809a651d7120dd45414cd3d0f01db7178a897f7b01983b0",
+        "strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "99d327509320657d92a5b9fcdeffef68791d81337955b07a134f4ca4953e7e34",
+        "strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "0238efa0483750638a0238ea95acf60de29625e11855f405c25317af82a24dc6",
+        "strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "8a12aa47f06315e468ecf994d080ea9e7f0ffb4549ba7eca98e9d40eb750b9a4"
+      },
+      "pass_2_sha256": {
+        "EURUSD/H4/2015.parquet": "cda7f2dd71ca5ac0b36c59a2c995c3274d961d21815b6cc08c85aaeb69f896f0",
+        "EURUSD/H4/2016.parquet": "0bf6f8b758d96df3b09a86d61a756d800d028347a5450777e861c7d57e07d724",
+        "EURUSD/H4/2017.parquet": "adc1e6992ec318ae1414d029ab98f305d0b30fb0e11fe31b2f370b65c011b149",
+        "EURUSD/H4/2018.parquet": "ea3ea34c479a026a4c7148e337ff3c2274dc085f86768428cc091686602e1403",
+        "EURUSD/H4/2019.parquet": "941ccda20f05da6df5087733b7cd43a61dcd486fe1dda9b0b99991fc5aa24ffb",
+        "EURUSD/H4/2020.parquet": "838ecd0e59efe79939929c8cd1c7452430698df6834b14bd738c75f186d06bb6",
+        "EURUSD/H4/manifest.json": "445fb0a63335be11f8abb20b7b400df983d58f6b2059b9d313750ed63f757ec1",
+        "EURUSD/M1/2015.parquet": "f657c112da7adc93c35e47901013fa63a223b02e5415378cfa554edb652e2d7f",
+        "EURUSD/M1/2016.parquet": "dc3ca3faccf32b0c2bc0ee54f4348fe38d561118b80398690bbd7906e1a5d5b9",
+        "EURUSD/M1/2017.parquet": "c5d9730ea9188d3e2becdab83597616146b72089d979177994be2a6bbb364aaf",
+        "EURUSD/M1/2018.parquet": "5bcca28ba611360737432098979eb08f5324c7b2a3dbb4dd9e6e124dd5bab2b6",
+        "EURUSD/M1/2019.parquet": "df174aabbd5e5f2173d127c60897cc75dd2420915104354161568af2d659d481",
+        "EURUSD/M1/2020.parquet": "9951f45684e2650dc40014e7ceaf39d3331bc5cd629ada67e9c769912736dd76",
+        "EURUSD/M1/manifest.json": "615d0136cdf0ad31c70194ec9de2a1fa45491ca9bf5255266ad8ac205f4d131f",
+        "EURUSD/M15/2015.parquet": "c9f4e2d2d88e94e59b0791fc63694b40a7839b415636af884ab7217a815e8bff",
+        "EURUSD/M15/2016.parquet": "116158f866dad30fdea8df4135dada07e430a96323c7b5fd8e58229e458f4045",
+        "EURUSD/M15/2017.parquet": "91fb556fc5f3fc6ed4fa3327a1c139e9b10d462c7d61aafde68049108b643d85",
+        "EURUSD/M15/2018.parquet": "1b3ec7a4fb2e387bc9c02690963bd9eed1ccf9f953ecbc94648dac79f94ea819",
+        "EURUSD/M15/2019.parquet": "be0741864de2cfbf052f0e7cb4383368a0d87da1491aa21844b8c1f8fbc73ee4",
+        "EURUSD/M15/2020.parquet": "0d5f56cf61c335efb9bd768713ac75077fdc3f9b328098fe112121134c5c9b5a",
+        "EURUSD/M15/manifest.json": "2a90fa9d8ad7a129c47ee87223384d14ce353607c9a94c984ec815b074f7b031",
+        "XAUUSD/H4/2015.parquet": "45dddc251f8bce1f8e3360bff8a723a908176ecde16ed093710cf66b8d3abeb3",
+        "XAUUSD/H4/2016.parquet": "213a8815a220fa601fa453a05ce1dc6593c476d52c8d1d65ac428ade83c45a9f",
+        "XAUUSD/H4/2017.parquet": "ef06b8e8c749da753a30bd8247636de490f19e9cfbd2d638500a6317b53df49d",
+        "XAUUSD/H4/2018.parquet": "969a45df744850d77091b0ff4313108d041e7a605db604c13fbed62f01f10d20",
+        "XAUUSD/H4/2019.parquet": "a077fc2e53279ee03a305e6a2c6ef3da989dd5c2f914c5f3dad356d2114b2d8a",
+        "XAUUSD/H4/2020.parquet": "e4e9c4b605c14676cb5b12d433fcd6efc27cd0775f8e17bee517e5c3f43cb041",
+        "XAUUSD/H4/manifest.json": "eba63d97d3ea6c0a9267c195daf8ca6484391736f3273e76bf2daf062e9bcd7a",
+        "XAUUSD/M1/2015.parquet": "09549f6627487051011dd92ed1abe0644dd5dd45d1fee4b657ca1e189df168e7",
+        "XAUUSD/M1/2016.parquet": "6b45732d82897a517d5470ca30737d7e509b2c6c04260e79abdb893e75232eaf",
+        "XAUUSD/M1/2017.parquet": "127e5030d3671a1a9de2ebcfa09a72795ac4ec103126ddf345d576756aad5177",
+        "XAUUSD/M1/2018.parquet": "0a4994fa9f5dd070fe42ef2c14ec8ca2dc11ce840813dd8d27d675bd276346ed",
+        "XAUUSD/M1/2019.parquet": "dcd3847406b957173633dafac5d87edf343270f3407ab3ceda2144fbce5bf12e",
+        "XAUUSD/M1/2020.parquet": "4ad994583b2b7bc39191674ab0705557a8f5f49119fec6bb0a979be88ec8346b",
+        "XAUUSD/M1/manifest.json": "e46e1fd851829549d537f96ffebd977d914ea9d70e1997d2b24a027288de982c",
+        "XAUUSD/M15/2015.parquet": "e30b2beab103e56e5f93b136830b5204064bc90b1b94fc60d05288dc76302f13",
+        "XAUUSD/M15/2016.parquet": "0f79b04114767d10b1529a4290422d4823ee5fc3ff078ee78bbb26a1fb5fcedb",
+        "XAUUSD/M15/2017.parquet": "79cd4b8ce8c85f97a82c66454b933ff186379182cf3c2d0d7884e1a4b619564f",
+        "XAUUSD/M15/2018.parquet": "cbb5b0fc7bfa80f5f5e2ce46d5f7ad1175652bf31e336b1885973552591b35de",
+        "XAUUSD/M15/2019.parquet": "cbca57a6e692eba25db04169be70ca347d5ddfd4a37a7687880ab1f7baf934ab",
+        "XAUUSD/M15/2020.parquet": "814cbdce55f33253dc40787fc51b7dc682b262fa1d667f8b2d5ddc64e8912b8e",
+        "XAUUSD/M15/manifest.json": "0e8d1dedbb01fbf9b9666be36c43cd1b2b2eef749beeac44538de09ee0f76c24",
+        "quality/EURUSD.json": "645a1397ee7e9fcbf577753feb16445ed34d3503100b326dd23b2d4c6a10483b",
+        "quality/XAUUSD.json": "ded06736089f867a5809a651d7120dd45414cd3d0f01db7178a897f7b01983b0",
+        "strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "99d327509320657d92a5b9fcdeffef68791d81337955b07a134f4ca4953e7e34",
+        "strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "0238efa0483750638a0238ea95acf60de29625e11855f405c25317af82a24dc6",
+        "strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "8a12aa47f06315e468ecf994d080ea9e7f0ffb4549ba7eca98e9d40eb750b9a4"
+      },
+      "reports": [
+        {
+          "groups": 18,
+          "run_spec_key": "5b16d98cc994d88b03cce0b4b559868fd5bb5d098057bf9d1ea0f989140cf1b0",
+          "small_sample_groups": 13,
+          "strategy": "yt_7ju3m9bzasm_7662_i01",
+          "trade_cache_identity_sha256": "b8c21d5eaa23af2e971251f791e33e7bdfe41eeac1e53164eb9b895183d7348c",
+          "trades": 453
+        },
+        {
+          "groups": 18,
+          "run_spec_key": "0601a408e0907f8986c8752f792dbb762e3867fd1ec4224bb3daaf0fac963a1f",
+          "small_sample_groups": 17,
+          "strategy": "yt_b60b_zn_3ne_639d_i01",
+          "trade_cache_identity_sha256": "f7e25f821235beb244cf4680482606bd15ef0d26a2f484db8dd6df8006c8518b",
+          "trades": 195
+        },
+        {
+          "groups": 17,
+          "run_spec_key": "b3779a37bfdb2ccd0cab8135bbd824942971bbf6c3a743a1977df293b511bbc4",
+          "small_sample_groups": 15,
+          "strategy": "yt_ozhooajr3ms_c6d8_i01",
+          "trade_cache_identity_sha256": "20dc1adf67da5bcf55651c8433809516df4741b67142b5115838b77442990d01",
+          "trades": 271
+        }
+      ]
+    },
+    "v3": {
+      "all_sha_identical": true,
+      "artifact_count": 47,
+      "label_run_times": [
+        {
+          "artifact_count": 44,
+          "end": "2026-11-19T07:56:48.324235+00:00",
+          "run": 1,
+          "start": "2026-11-19T07:55:01.188438+00:00"
+        },
+        {
+          "artifact_count": 44,
+          "end": "2026-11-19T07:58:35.180337+00:00",
+          "run": 2,
+          "start": "2026-11-19T07:56:48.324285+00:00"
+        }
+      ],
+      "pass_1_sha256": {
+        "EURUSD/H4/2015.parquet": "772524fd08c9492436ed927d8bffb33ea4a416f951895d4594cf27dc31acb71a",
+        "EURUSD/H4/2016.parquet": "ac7b6c549e009f0bd020a79e58d1dbf8bcb1bdd89ba6257c05e226df4c91b988",
+        "EURUSD/H4/2017.parquet": "7be75543a58057171271f4309e6ce3fa241491d90c2befaa99ebbccdb76a486a",
+        "EURUSD/H4/2018.parquet": "d9ba8166599f3835ca92e05533c948b8a4fc4fcc681662373ec9ae8ffea28398",
+        "EURUSD/H4/2019.parquet": "2d4d8f458ad2df06645a0d9fe0655e0ee29d91759a8665ef2ea512469a934f4b",
+        "EURUSD/H4/2020.parquet": "419d5d1882e7f0c5de8e332e7a2d239ae2bd07155fddf8690cd1a89c5dada39f",
+        "EURUSD/H4/manifest.json": "cc24ce800725176fbe1ce8de300722f6dd49c971e46c56c06bdf2e4be866b51b",
+        "EURUSD/M1/2015.parquet": "f01f7228221d78978922a3839f3493a0587136bd8f28e4ae3ffdd33bf43fc582",
+        "EURUSD/M1/2016.parquet": "52aff3dadc87c442f5d6869a15ffaabab43e747b5f99a8a4818cd4bc5ad84e01",
+        "EURUSD/M1/2017.parquet": "1979619fdceb790503bcde17ca8f8e3c1f5c4cf066804df843aad818627b634b",
+        "EURUSD/M1/2018.parquet": "813ce1af48904e3dde2b68f85cc535f1bd728e4f22a72a6adf8bb4bd5ca53c56",
+        "EURUSD/M1/2019.parquet": "65ec27c10cdb62344889c0cc598f0b7a593993886991f37fe0adc42a2680c742",
+        "EURUSD/M1/2020.parquet": "e34e21c176e6aecbd075773dc8b4f034df5c3734e9295244d42f7276bc189150",
+        "EURUSD/M1/manifest.json": "32f944cb96a447c4b6d361db181e6cee63a91d332570931cffab528db13a9f12",
+        "EURUSD/M15/2015.parquet": "16c631c8cd7b4f2307c300e38e284aa198418d37ba010946d8e3a0aed555340b",
+        "EURUSD/M15/2016.parquet": "7cec2628d614685f05797177b4e16293b540e4717810dfb428bd06d4c420e0d4",
+        "EURUSD/M15/2017.parquet": "b2c38f061891bdd3b01302e00e48da027590b0d3e8396481d0b8f2de2ec9b420",
+        "EURUSD/M15/2018.parquet": "70ee9c068194431d18b07919fe5085349bbba78bc97b63eac26c14561fbe7eda",
+        "EURUSD/M15/2019.parquet": "b579283b45ee01dcc55e69cf26fcfb0e89d8731caa0bcc697cbc13df0a0a9a5d",
+        "EURUSD/M15/2020.parquet": "0a183ddf7c48cd4709cf82fa3aa08355396d81ab57881567c10d83ca4b447566",
+        "EURUSD/M15/manifest.json": "7d44b7d9281f82bdfc8ccdcb22797edcb673401e28d4d3db9c2730f37576c1b8",
+        "XAUUSD/H4/2015.parquet": "30dbd05d57d117da230de8459b2efed054e99d40bb8031fa85c8fff1c07262e2",
+        "XAUUSD/H4/2016.parquet": "cfbf780cbf9f96520be6abf53c42cc6a54df11298998853982928ca1a0839d2c",
+        "XAUUSD/H4/2017.parquet": "090c3eebdccb4d5817ab9a09f4e8c7c1cad34f644b948bb42ec5e1f1852f8d1c",
+        "XAUUSD/H4/2018.parquet": "9ec11585ffdea8c1ebce0b2b6b1ff2653f53a324feada745d2143f63ba0d59c2",
+        "XAUUSD/H4/2019.parquet": "1c8e815ea545ca61c3505a3d08748b38c5b396112fb3c3cdda2d440e1e2b1cec",
+        "XAUUSD/H4/2020.parquet": "f9ea8031c69b9847cf04d12b2b9cd50d7f4004113400f25ab1da2d71327dccc7",
+        "XAUUSD/H4/manifest.json": "cc54f61d6dbba252ffd27ccf09e4c1f0d247b22097686855252a59dad8c5ef17",
+        "XAUUSD/M1/2015.parquet": "06411733f8d5127fbdd28ce1f3e3a86afa64242e7b031421ab390a6e76e85122",
+        "XAUUSD/M1/2016.parquet": "2da2c271032ebf36f3e8735f05407d320d4305bcce33fa552eed99ba388a19d9",
+        "XAUUSD/M1/2017.parquet": "2905ff0cb559fe006e6a253a10086040422b03659a2dbd6f9796d2d5ef33accd",
+        "XAUUSD/M1/2018.parquet": "b8f7b8a5e8273d786122838664e28a525007e60cbec5a839abf70c12f519d824",
+        "XAUUSD/M1/2019.parquet": "7f7983db6e4d34d23b2a09e1f75c64f72c8f18e309ba39e7752bb5168e50108a",
+        "XAUUSD/M1/2020.parquet": "ae6944b43f7d9068a2f677f19a0f23b4e9ce878ce5853ddcd0c5a0fd8bfae3f1",
+        "XAUUSD/M1/manifest.json": "12da8306f667ed9c92babc177a41a2994e93e109986c933adf5b5d88e48cfdff",
+        "XAUUSD/M15/2015.parquet": "48ff9dba6e7bb0829962020864f9a82e46d63fe5385f1d90118c048a9b3fa520",
+        "XAUUSD/M15/2016.parquet": "d8b367ce892935f1f8482d10454b124957091d56fed2b0abd15b371e6992408b",
+        "XAUUSD/M15/2017.parquet": "3ca3717e030d47ff88b496a7b19a62aa658636d10f237a538b6fb21e3bb3caca",
+        "XAUUSD/M15/2018.parquet": "639096ffc4205e1eda780f0143988f13f52293ac8da2f052facea15dea83168a",
+        "XAUUSD/M15/2019.parquet": "ff40282a6cb44f0d9d26e32fa29639b0b3e519a6ec4cda59ead7e6290b4ecf94",
+        "XAUUSD/M15/2020.parquet": "9c4ebea41c1bb53eb55ab24c1f169bd3d3ffe0d5f35953aa9f2bb9e120791bff",
+        "XAUUSD/M15/manifest.json": "dc0e4095411ed3caa53b22d568efcede6401a876205cd70aaf9ff35b0d21a5e9",
+        "quality/EURUSD.json": "12d21449e814135bb1f407ba5740ab2dbbd0e2b17c9bb4584a80dc51cae78543",
+        "quality/XAUUSD.json": "6201936942bd7708d89ceb4702d836d84f492f3a998944296cfdab68bd5e8652",
+        "strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "71fd95b8bf7e817ce74de77ea03589b47c06f7a8eea214ec21c240981ec467b3",
+        "strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "71d5a7c6b65eba5bc81e44aa79cc9560ebd976eba30ed2703131b043c0e2b960",
+        "strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "c23548ebeca62774364fedbf1363ab9d451ee7fa9e85d95b590f296155273f83"
+      },
+      "pass_2_sha256": {
+        "EURUSD/H4/2015.parquet": "772524fd08c9492436ed927d8bffb33ea4a416f951895d4594cf27dc31acb71a",
+        "EURUSD/H4/2016.parquet": "ac7b6c549e009f0bd020a79e58d1dbf8bcb1bdd89ba6257c05e226df4c91b988",
+        "EURUSD/H4/2017.parquet": "7be75543a58057171271f4309e6ce3fa241491d90c2befaa99ebbccdb76a486a",
+        "EURUSD/H4/2018.parquet": "d9ba8166599f3835ca92e05533c948b8a4fc4fcc681662373ec9ae8ffea28398",
+        "EURUSD/H4/2019.parquet": "2d4d8f458ad2df06645a0d9fe0655e0ee29d91759a8665ef2ea512469a934f4b",
+        "EURUSD/H4/2020.parquet": "419d5d1882e7f0c5de8e332e7a2d239ae2bd07155fddf8690cd1a89c5dada39f",
+        "EURUSD/H4/manifest.json": "cc24ce800725176fbe1ce8de300722f6dd49c971e46c56c06bdf2e4be866b51b",
+        "EURUSD/M1/2015.parquet": "f01f7228221d78978922a3839f3493a0587136bd8f28e4ae3ffdd33bf43fc582",
+        "EURUSD/M1/2016.parquet": "52aff3dadc87c442f5d6869a15ffaabab43e747b5f99a8a4818cd4bc5ad84e01",
+        "EURUSD/M1/2017.parquet": "1979619fdceb790503bcde17ca8f8e3c1f5c4cf066804df843aad818627b634b",
+        "EURUSD/M1/2018.parquet": "813ce1af48904e3dde2b68f85cc535f1bd728e4f22a72a6adf8bb4bd5ca53c56",
+        "EURUSD/M1/2019.parquet": "65ec27c10cdb62344889c0cc598f0b7a593993886991f37fe0adc42a2680c742",
+        "EURUSD/M1/2020.parquet": "e34e21c176e6aecbd075773dc8b4f034df5c3734e9295244d42f7276bc189150",
+        "EURUSD/M1/manifest.json": "32f944cb96a447c4b6d361db181e6cee63a91d332570931cffab528db13a9f12",
+        "EURUSD/M15/2015.parquet": "16c631c8cd7b4f2307c300e38e284aa198418d37ba010946d8e3a0aed555340b",
+        "EURUSD/M15/2016.parquet": "7cec2628d614685f05797177b4e16293b540e4717810dfb428bd06d4c420e0d4",
+        "EURUSD/M15/2017.parquet": "b2c38f061891bdd3b01302e00e48da027590b0d3e8396481d0b8f2de2ec9b420",
+        "EURUSD/M15/2018.parquet": "70ee9c068194431d18b07919fe5085349bbba78bc97b63eac26c14561fbe7eda",
+        "EURUSD/M15/2019.parquet": "b579283b45ee01dcc55e69cf26fcfb0e89d8731caa0bcc697cbc13df0a0a9a5d",
+        "EURUSD/M15/2020.parquet": "0a183ddf7c48cd4709cf82fa3aa08355396d81ab57881567c10d83ca4b447566",
+        "EURUSD/M15/manifest.json": "7d44b7d9281f82bdfc8ccdcb22797edcb673401e28d4d3db9c2730f37576c1b8",
+        "XAUUSD/H4/2015.parquet": "30dbd05d57d117da230de8459b2efed054e99d40bb8031fa85c8fff1c07262e2",
+        "XAUUSD/H4/2016.parquet": "cfbf780cbf9f96520be6abf53c42cc6a54df11298998853982928ca1a0839d2c",
+        "XAUUSD/H4/2017.parquet": "090c3eebdccb4d5817ab9a09f4e8c7c1cad34f644b948bb42ec5e1f1852f8d1c",
+        "XAUUSD/H4/2018.parquet": "9ec11585ffdea8c1ebce0b2b6b1ff2653f53a324feada745d2143f63ba0d59c2",
+        "XAUUSD/H4/2019.parquet": "1c8e815ea545ca61c3505a3d08748b38c5b396112fb3c3cdda2d440e1e2b1cec",
+        "XAUUSD/H4/2020.parquet": "f9ea8031c69b9847cf04d12b2b9cd50d7f4004113400f25ab1da2d71327dccc7",
+        "XAUUSD/H4/manifest.json": "cc54f61d6dbba252ffd27ccf09e4c1f0d247b22097686855252a59dad8c5ef17",
+        "XAUUSD/M1/2015.parquet": "06411733f8d5127fbdd28ce1f3e3a86afa64242e7b031421ab390a6e76e85122",
+        "XAUUSD/M1/2016.parquet": "2da2c271032ebf36f3e8735f05407d320d4305bcce33fa552eed99ba388a19d9",
+        "XAUUSD/M1/2017.parquet": "2905ff0cb559fe006e6a253a10086040422b03659a2dbd6f9796d2d5ef33accd",
+        "XAUUSD/M1/2018.parquet": "b8f7b8a5e8273d786122838664e28a525007e60cbec5a839abf70c12f519d824",
+        "XAUUSD/M1/2019.parquet": "7f7983db6e4d34d23b2a09e1f75c64f72c8f18e309ba39e7752bb5168e50108a",
+        "XAUUSD/M1/2020.parquet": "ae6944b43f7d9068a2f677f19a0f23b4e9ce878ce5853ddcd0c5a0fd8bfae3f1",
+        "XAUUSD/M1/manifest.json": "12da8306f667ed9c92babc177a41a2994e93e109986c933adf5b5d88e48cfdff",
+        "XAUUSD/M15/2015.parquet": "48ff9dba6e7bb0829962020864f9a82e46d63fe5385f1d90118c048a9b3fa520",
+        "XAUUSD/M15/2016.parquet": "d8b367ce892935f1f8482d10454b124957091d56fed2b0abd15b371e6992408b",
+        "XAUUSD/M15/2017.parquet": "3ca3717e030d47ff88b496a7b19a62aa658636d10f237a538b6fb21e3bb3caca",
+        "XAUUSD/M15/2018.parquet": "639096ffc4205e1eda780f0143988f13f52293ac8da2f052facea15dea83168a",
+        "XAUUSD/M15/2019.parquet": "ff40282a6cb44f0d9d26e32fa29639b0b3e519a6ec4cda59ead7e6290b4ecf94",
+        "XAUUSD/M15/2020.parquet": "9c4ebea41c1bb53eb55ab24c1f169bd3d3ffe0d5f35953aa9f2bb9e120791bff",
+        "XAUUSD/M15/manifest.json": "dc0e4095411ed3caa53b22d568efcede6401a876205cd70aaf9ff35b0d21a5e9",
+        "quality/EURUSD.json": "12d21449e814135bb1f407ba5740ab2dbbd0e2b17c9bb4584a80dc51cae78543",
+        "quality/XAUUSD.json": "6201936942bd7708d89ceb4702d836d84f492f3a998944296cfdab68bd5e8652",
+        "strategy_reports/yt_7ju3m9bzasm_7662_i01.json": "71fd95b8bf7e817ce74de77ea03589b47c06f7a8eea214ec21c240981ec467b3",
+        "strategy_reports/yt_b60b_zn_3ne_639d_i01.json": "71d5a7c6b65eba5bc81e44aa79cc9560ebd976eba30ed2703131b043c0e2b960",
+        "strategy_reports/yt_ozhooajr3ms_c6d8_i01.json": "c23548ebeca62774364fedbf1363ab9d451ee7fa9e85d95b590f296155273f83"
+      },
+      "reports": [
+        {
+          "groups": 30,
+          "run_spec_key": "5b16d98cc994d88b03cce0b4b559868fd5bb5d098057bf9d1ea0f989140cf1b0",
+          "small_sample_groups": 25,
+          "strategy": "yt_7ju3m9bzasm_7662_i01",
+          "trade_cache_identity_sha256": "b8c21d5eaa23af2e971251f791e33e7bdfe41eeac1e53164eb9b895183d7348c",
+          "trades": 453
+        },
+        {
+          "groups": 26,
+          "run_spec_key": "0601a408e0907f8986c8752f792dbb762e3867fd1ec4224bb3daaf0fac963a1f",
+          "small_sample_groups": 25,
+          "strategy": "yt_b60b_zn_3ne_639d_i01",
+          "trade_cache_identity_sha256": "f7e25f821235beb244cf4680482606bd15ef0d26a2f484db8dd6df8006c8518b",
+          "trades": 195
+        },
+        {
+          "groups": 28,
+          "run_spec_key": "b3779a37bfdb2ccd0cab8135bbd824942971bbf6c3a743a1977df293b511bbc4",
+          "small_sample_groups": 27,
+          "strategy": "yt_ozhooajr3ms_c6d8_i01",
+          "trade_cache_identity_sha256": "20dc1adf67da5bcf55651c8433809516df4741b67142b5115838b77442990d01",
+          "trades": 271
+        }
+      ]
+    }
+  }
+}

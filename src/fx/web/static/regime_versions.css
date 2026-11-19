@@ -1,5 +1,14 @@
 /* Styling isolated from frozen v1/v2 regime view. */
 .regime-version-quality, .regime-version-reports { min-width: 1180px; }
-.regime-version-quality th, .regime-version-quality td { white-space: nowrap; }
+.regime-version-quality th:nth-child(-n+7), .regime-version-quality td:nth-child(-n+7) { white-space: nowrap; }
+.regime-version-quality th:nth-child(8), .regime-version-quality td:nth-child(8) {
+  min-width: 200px; max-width: 240px; white-space: normal; overflow-wrap: anywhere;
+}
+.regime-version-quality th:nth-child(9), .regime-version-quality td:nth-child(9) {
+  min-width: 260px; max-width: 320px; white-space: normal; overflow-wrap: anywhere;
+}
+.regime-version-quality th:nth-child(10), .regime-version-quality td:nth-child(10) {
+  min-width: 340px; max-width: 420px; white-space: normal; overflow-wrap: anywhere;
+}
 .regime-version-reports th:nth-child(5), .regime-version-reports td:nth-child(5),
 .regime-version-reports th:nth-child(7), .regime-version-reports td:nth-child(7) { white-space: nowrap; }
