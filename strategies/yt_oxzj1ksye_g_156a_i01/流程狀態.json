@@ -1,0 +1,31 @@
+{
+ "code": "yt_oxzj1ksye_g_156a_i01",
+ "title": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_oxzj1ksye_g_156a_i01.md",
+ "created": "2026-11-19T11:48:07+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "oxZj1kSye-g:I01",
+  "path": "收件/視頻md/oxZj1kSye-g_v2.7.md.docx",
+  "fingerprint": "cfe921a9f9382a73ebd770befb06568d44aba1130998314617f2e79d33e5f5cf",
+  "plan": "p20261119-111318-346514",
+  "title": "4H 操纵清扫与反向吞没(Sweeping Engulf)反转策略"
+ },
+ "updated": "2026-11-19T11:48:07+00:00"
+}
