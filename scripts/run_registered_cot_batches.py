@@ -19,6 +19,12 @@ FORMAL_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統")
 DOCS = ROOT / "docs"
 COORDINATOR = ROOT / "scripts/main_batch_coordinator.py"
 TRACKER = ROOT / "scripts/track_main_batch_second_round.py"
+COALESCED_PARENTS = (
+    (1, "cot-main-batch-001-7af9f629076f.json", "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"),
+    (2, "cot-main-batch-002-c687dacfeb41.json", "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"),
+    (3, "cot-main-batch-003-66ec7d72ca6f.json", "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"),
+    (4, "cot-main-batch-004-942711fd0d7c.json", "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"),
+)
 
 
 def _tracked(path):
@@ -64,6 +70,81 @@ def registered_manifests(*, docs=DOCS, tracked_fn=_tracked):
     return rows
 
 
+def validate_supersession(manifests):
+    """Validate an aggregate registration against the exact immutable parents."""
+    by_id = {row[2]["manifest_id"]: row for row in manifests}
+    superseded = set()
+    for _sequence, _path, aggregate in manifests:
+        spec = aggregate.get("supersedes")
+        if not spec:
+            continue
+        if (aggregate.get("sequence") != 5 or spec.get("unique_key_count") != 44
+                or spec.get("must_be_unstarted_at_first_dispatch") is not True):
+            raise RuntimeError("invalid COT coalescing registration")
+        parents = spec.get("source_manifests")
+        if not isinstance(parents, list) or len(parents) != 4:
+            raise RuntimeError("coalescing manifest must name exactly four parents")
+        if [(row.get("sequence"), row.get("filename"), row.get("manifest_sha256"))
+                for row in parents] != list(COALESCED_PARENTS):
+            raise RuntimeError("coalescing manifest does not pin the four approved registrations")
+        exact_keys = {}
+        for expected_sequence, parent in enumerate(parents, 1):
+            found = by_id.get(parent.get("manifest_id"))
+            if not found:
+                raise RuntimeError("coalescing parent registration is missing")
+            _seq, path, data = found
+            if (_seq != expected_sequence or path.name != parent.get("filename")
+                    or data.get("manifest_sha256") != parent.get("manifest_sha256")
+                    or data.get("source_bindings") != parent.get("source_bindings")):
+                raise RuntimeError("coalescing parent immutable binding mismatch")
+            keys = [key for batch in data.get("batches", []) for key in batch.get("keys", [])]
+            if keys != parent.get("keys"):
+                raise RuntimeError("coalescing parent key list mismatch")
+            for batch in data.get("batches", []):
+                for key in batch.get("keys", []):
+                    exact_keys[key] = (batch["family_ids"][key], batch["idea_snapshots"][key])
+            superseded.add(data["manifest_id"])
+        aggregate_keys = {}
+        for batch in aggregate.get("batches", []):
+            for key in batch.get("keys", []):
+                aggregate_keys[key] = (batch["family_ids"][key], batch["idea_snapshots"][key])
+        if len(exact_keys) != 44 or aggregate_keys != exact_keys:
+            raise RuntimeError("aggregate must preserve exact parent keys, families and snapshots")
+        if [len(batch.get("keys", [])) for batch in aggregate.get("batches", [])] != [30, 14]:
+            raise RuntimeError("aggregate COT cohorts must be exactly 30 + 14")
+    return superseded
+
+
+def assert_unstarted_aggregate(data, *, formal_root=FORMAL_ROOT, preflight=None):
+    """Fail closed if any parent was touched before this aggregate's first run."""
+    spec = data["supersedes"]
+    if preflight is not None:
+        preflight(data)
+        return
+    root = pathlib.Path(formal_root)
+    for parent in spec["source_manifests"]:
+        namespace = parent["manifest_id"]
+        state = root / ".cache" / f"{namespace}-coordinator"
+        if any((state / name).exists() for name in ("checkpoint.json", "run.log")):
+            raise RuntimeError(f"superseded COT registration has execution state: {namespace}")
+        if (root / "reports" / f"{namespace}-reports").exists():
+            raise RuntimeError(f"superseded COT registration has reports: {namespace}")
+    # Detect generated/imported members even if an old process lost its checkpoint.
+    store_path = root / "strategies" / "_收件庫.json"
+    if store_path.exists():
+        store = json.loads(store_path.read_text(encoding="utf-8")).get("ideas", {})
+        started = sorted(set(spec.get("keyset", [])) & set(store))
+        if started:
+            raise RuntimeError("superseded COT members already imported: " + ",".join(started))
+    # A live or last native plan is an additional receipt source for uncertain POSTs.
+    from main_batch_coordinator import json_request
+    plans = json_request("/api/inbox/plan")
+    expected = set(spec.get("keyset", []))
+    for plan in (plans.get("plan"), plans.get("last")):
+        if isinstance(plan, dict) and any(item.get("key") in expected for item in plan.get("items", [])):
+            raise RuntimeError("superseded COT members appear in a native plan receipt")
+
+
 
 def _tracker_lock_busy(namespace, formal_root=FORMAL_ROOT):
     import fcntl
@@ -97,9 +178,10 @@ def start_tracker(args, *, formal_root=FORMAL_ROOT, popen=subprocess.Popen):
 def _ensure_supplemental_trackers(manifests, processes, *, formal_root=FORMAL_ROOT,
                                   tracker_start=None):
     start = tracker_start or (lambda args: start_tracker(args, formal_root=formal_root))
+    superseded = validate_supersession(manifests)
     for _sequence, manifest_path, data in manifests:
         namespace = data["coordinator_namespace"]
-        if namespace == "main":
+        if namespace == "main" or namespace in superseded:
             continue
         process = processes.get(namespace)
         if process is not None and process.poll() is None:
@@ -117,19 +199,25 @@ def completed_checkpoint(data, formal_root=FORMAL_ROOT):
 
 def run_registered(*, docs=DOCS, formal_root=FORMAL_ROOT, tracked_fn=_tracked,
                    child_run=None, follow=False, poll_seconds=60, sleep_fn=time.sleep,
-                   tracker_start=None):
+                   tracker_start=None, supersession_preflight=None):
     run_child=child_run or (lambda args: subprocess.run([sys.executable,str(COORDINATOR),*args],cwd=ROOT).returncode)
     ran=[]
     tracker_processes = {}
     while True:
         manifests=registered_manifests(docs=docs,tracked_fn=tracked_fn)
+        superseded = validate_supersession(manifests)
         _ensure_supplemental_trackers(manifests, tracker_processes, formal_root=formal_root,
                                       tracker_start=tracker_start)
-        pending=[row for row in manifests if not completed_checkpoint(row[2],formal_root=formal_root)]
+        pending=[row for row in manifests if row[2]["manifest_id"] not in superseded
+                 and not completed_checkpoint(row[2],formal_root=formal_root)]
         if pending:
             _sequence,path,data=pending[0]
             if tracked_fn is _tracked and not _tracked(path):
                 raise RuntimeError("only tracked immutable COT manifests can be run")
+            if data.get("supersedes") and not (pathlib.Path(formal_root) / ".cache" /
+                    f"{data['coordinator_namespace']}-coordinator" / "checkpoint.json").exists():
+                assert_unstarted_aggregate(data, formal_root=formal_root,
+                                           preflight=supersession_preflight)
             args=["--run","--namespace",data["coordinator_namespace"],"--manifest-path",str(path),
                   "--manifest-sha256",data["manifest_sha256"],"--wait-for-queue","--poll-seconds",str(max(1,poll_seconds))]
             code=run_child(args)
