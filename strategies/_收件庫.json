@@ -168,6 +168,20 @@
    "plan": "p20261113-173325-340607",
    "source_file": "收件/視頻md/gemini-code-1793816926965.md"
   },
+  "doc-649792210d:I01": {
+   "code": "doc_6497_i01",
+   "fingerprint": "43d535627b6fb5871c28358ea27782f37710017d753ee8e432f8ea523d532b74",
+   "imported_at": "2026-11-19T15:23:49+00:00",
+   "plan": null,
+   "source_file": "收件/均線趨勢-D1基線-2026-11-19.md"
+  },
+  "doc-649792210d:I02": {
+   "code": "doc_6497_i02",
+   "fingerprint": "009f0f49a9d0a06c11f1d4b5449daeec64ffcf92083bf465730142cfb508fb16",
+   "imported_at": "2026-11-19T15:23:49+00:00",
+   "plan": null,
+   "source_file": "收件/均線趨勢-D1基線-2026-11-19.md"
+  },
   "doc-cdeae47556:I01": {
    "code": "doc_cdea_i01",
    "fingerprint": "55db6de595e3ca4b45a01972d3d257676bc10635d8edf1c74204185c50a65a34",
