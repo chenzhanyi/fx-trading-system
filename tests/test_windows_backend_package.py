@@ -1,0 +1,53 @@
+import hashlib
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+
+import deploy_windows_client as deploy
+
+
+def test_backend_update_package_carries_reviewed_cot_runtime_and_no_data(tmp_path):
+    bundle = tmp_path / "backend.zip"
+    deploy._package(bundle, install=True, backend_only=True)
+
+    with zipfile.ZipFile(bundle) as archive:
+        names = set(archive.namelist())
+        manifest = json.loads(archive.read("backend-manifest.json"))
+
+        required = {
+            "src/fx/shadow/worker.py",
+            "src/fx/shadow/runner.py",
+            "src/fx/strategies/loader.py",
+            "src/fx/data/cot.py",
+            "src/fx/data/cot_context.py",
+            "src/fx/data/cot_live.py",
+            "src/fx/data/cot_extension.py",
+            "src/fx/data/cot_index.py",
+            "src/fx/inbox/cot_eligibility.py",
+            "src/fx/inbox/ingest.py",
+            "src/fx/genflow/state.py",
+            "src/fx/stratgen/freeze.py",
+            "config/cot/eligibility-history/"
+            "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7.json",
+        }
+        assert required <= names
+        assert not any(name.startswith(("data/", "cache/")) for name in names)
+        assert "config/settings.yaml" not in names
+        assert not any(name.lower().endswith((".parquet", ".csv", ".zip")) for name in names)
+
+        for row in manifest["sources"] + manifest["eligibility_artifacts"]:
+            raw = archive.read(row["path"])
+            assert hashlib.sha256(raw).hexdigest() == row["sha256"]
+
+        assert manifest["schema"] == "fx-windows-cot-backend-package-v1"
+        assert "market data" in manifest["excluded"]
+        assert manifest["prerequisites"] == {
+            "worker_cot_root": "cache/cot",
+            "second_round_extension_manifest_sha256":
+            "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        }
