@@ -1,0 +1,265 @@
+{
+  "schema": "cot-platform-acceptance-progress-v1",
+  "data_as_of": "2026-11-20",
+  "status": "historical corpus and actual cross-machine queries checked; source-key activation recorded separately",
+  "formal_snapshot_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+  "independent_builds_match": true,
+  "cftc_archive_years": [
+    2014,
+    2023
+  ],
+  "archive_evidence": {
+    "cftc_annual_files": 60,
+    "numeric_rows": 16672,
+    "reconciled_to_pre": 16672,
+    "mismatches": 0,
+    "availability": {
+      "official_footer_date": 16511,
+      "wayback_capture_upper_bound": 147
+    },
+    "excluded_unknown_keys": {
+      "2015-06-23|tff|combined": 7,
+      "2015-07-07|tff|combined": 7
+    },
+    "row_audit_sha256": "d156c9e7d1eb16872f7d5829f2cf1ae9cd08f42046d09d1a37842200e003ce18",
+    "source_files": 9383
+  },
+  "installed": {
+    "mac": {
+      "snapshot_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "refs_verified": 9386,
+      "reused": 63,
+      "installed": 9323,
+      "row_audit": "d156c9e7d1eb16872f7d5829f2cf1ae9cd08f42046d09d1a37842200e003ce18",
+      "at_utc": "2026-11-19T19:27:39.379860+00:00",
+      "isolated_files": 9323
+    },
+    "home": {
+      "result": {
+        "snapshot": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+        "verified": 9386,
+        "existing": 60,
+        "added": 9326,
+        "zip_sha256": "6f519eb2d66a3006b73a7e3180fdcfe47d2cb0e88d33ec680561eb356d64ff3b",
+        "market_bytes_uploaded": 0
+      },
+      "transfer": {
+        "artifact_upload_attempts": 2,
+        "artifact_upload_resumptions": 0,
+        "artifact_wire_bytes_upper_bound": 61902517,
+        "data_objects_total": 0,
+        "data_bytes_required": 0,
+        "data_cache_hit_objects": 0,
+        "data_cache_hit_bytes": 0,
+        "data_objects_uploaded": 0,
+        "data_bytes_uploaded": 0,
+        "data_cache_missing_objects": 0,
+        "data_cache_missing_bytes": 0,
+        "artifact_bytes_uploaded": 61902517,
+        "result_bytes_downloaded": null,
+        "result_download_state": "not_started",
+        "transfer_bytes_completed": 61902517,
+        "transfer_bytes_unknown": 0
+      }
+    }
+  },
+  "release_boundary_comparison": {
+    "assertion": "Mac and home verified identical numerical values, report and version SHAs before, at, and after the confirmed public availability upper bound",
+    "rows_common_to_both": [
+      {
+        "code": "088691",
+        "date": "2023-03-07",
+        "long": 215574,
+        "long_delta": 7155,
+        "net": 98474,
+        "precision": "official_footer_date",
+        "relative_seconds": -1,
+        "release_bound": "2023-03-22T04:00:00+00:00",
+        "short": 117100,
+        "short_delta": 17274,
+        "source": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+        "source_row_sha": "a2de6c48fe16d7934436a98271df8a19be77d4edd9f95c4e8e1e64612e4a44b6",
+        "time": "2023-03-22T03:59:59+00:00",
+        "version": "0e342f16a031fd6ebc7a17830a7e305bc05246474de9ddace3c2a49300728a57"
+      },
+      {
+        "code": "088691",
+        "date": "2023-03-07",
+        "long": 215574,
+        "long_delta": 7155,
+        "net": 98474,
+        "precision": "official_footer_date",
+        "relative_seconds": 0,
+        "release_bound": "2023-03-22T04:00:00+00:00",
+        "short": 117100,
+        "short_delta": 17274,
+        "source": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+        "source_row_sha": "a2de6c48fe16d7934436a98271df8a19be77d4edd9f95c4e8e1e64612e4a44b6",
+        "time": "2023-03-22T04:00:00+00:00",
+        "version": "0e342f16a031fd6ebc7a17830a7e305bc05246474de9ddace3c2a49300728a57"
+      },
+      {
+        "code": "088691",
+        "date": "2023-03-14",
+        "long": 230823,
+        "long_delta": 15249,
+        "net": 140331,
+        "precision": "official_footer_date",
+        "relative_seconds": 1,
+        "release_bound": "2023-03-22T04:00:00+00:00",
+        "short": 90492,
+        "short_delta": -26608,
+        "source": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+        "source_row_sha": "f95d01f9ee7cfc9a37c1a43465bdae4e5ab7939bac6fc7eb64217b4e7d447f01",
+        "time": "2023-03-22T04:00:01+00:00",
+        "version": "b9a14154182f8ea6de8b37333a3e5b9bdcc125bac633e84ecebe4ba4f4b6e08a"
+      },
+      {
+        "code": "090741",
+        "date": "2021-01-12",
+        "long": 43386,
+        "long_delta": 1826,
+        "net": 12073,
+        "precision": "official_footer_date",
+        "relative_seconds": -1,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 31313,
+        "short_delta": 4277,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "114845f835637277e79de98714a867174c13be005a24d352d28855cd89a4b31d",
+        "time": "2021-01-23T04:59:59+00:00",
+        "version": "eb292b40b52d8ba631fd6b8c10f8948a51ada8d3bbb8a4e8d5548e5b7d62910d"
+      },
+      {
+        "code": "090741",
+        "date": "2021-01-12",
+        "long": 43386,
+        "long_delta": 1826,
+        "net": 12073,
+        "precision": "official_footer_date",
+        "relative_seconds": 0,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 31313,
+        "short_delta": 4277,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "114845f835637277e79de98714a867174c13be005a24d352d28855cd89a4b31d",
+        "time": "2021-01-23T05:00:00+00:00",
+        "version": "eb292b40b52d8ba631fd6b8c10f8948a51ada8d3bbb8a4e8d5548e5b7d62910d"
+      },
+      {
+        "code": "090741",
+        "date": "2021-01-19",
+        "long": 43633,
+        "long_delta": 247,
+        "net": 10326,
+        "precision": "official_footer_date",
+        "relative_seconds": 1,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 33307,
+        "short_delta": 1994,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "202ac01d0f58336ced222c3fb4b14b1688f3329c98c243a6a22840ea742030ed",
+        "time": "2021-01-23T05:00:01+00:00",
+        "version": "5754ac7c4a7647a3a1ed87bc02560c9e9a2c39b2d0d5fe16569b2a3625215e37"
+      },
+      {
+        "code": "112741",
+        "date": "2021-01-12",
+        "long": 26131,
+        "long_delta": -421,
+        "net": 14707,
+        "precision": "official_footer_date",
+        "relative_seconds": -1,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 11424,
+        "short_delta": -3132,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "99dd5b1f2d14394874b0aa0519245ca8d90a9ff5701092c6489bb526a159ff9d",
+        "time": "2021-01-23T04:59:59+00:00",
+        "version": "45a051c1b369ede7105377ee143ba2423c20b7cdb1884040dd198b402b332642"
+      },
+      {
+        "code": "112741",
+        "date": "2021-01-12",
+        "long": 26131,
+        "long_delta": -421,
+        "net": 14707,
+        "precision": "official_footer_date",
+        "relative_seconds": 0,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 11424,
+        "short_delta": -3132,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "99dd5b1f2d14394874b0aa0519245ca8d90a9ff5701092c6489bb526a159ff9d",
+        "time": "2021-01-23T05:00:00+00:00",
+        "version": "45a051c1b369ede7105377ee143ba2423c20b7cdb1884040dd198b402b332642"
+      },
+      {
+        "code": "112741",
+        "date": "2021-01-19",
+        "long": 27997,
+        "long_delta": 1866,
+        "net": 15983,
+        "precision": "official_footer_date",
+        "relative_seconds": 1,
+        "release_bound": "2021-01-23T05:00:00+00:00",
+        "short": 12014,
+        "short_delta": 590,
+        "source": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+        "source_row_sha": "203e0acf04b00b9442b1f6a26d3294b9232ca18c5ef2448d4e41f4dac794ca55",
+        "time": "2021-01-23T05:00:01+00:00",
+        "version": "ddc3c4f8608cf007d07345a38ea27b89f8e28b7713f81c40aff9d015e42c3623"
+      }
+    ],
+    "provider_sha256": "96a52b1361befb932bcdffd51cfb3e1c227e35c1274d2ad2ee10e8f5cdc14eae",
+    "transport": {
+      "artifact_upload_attempts": 2,
+      "artifact_upload_resumptions": 0,
+      "artifact_wire_bytes_upper_bound": 25066,
+      "data_objects_total": 0,
+      "data_bytes_required": 0,
+      "data_cache_hit_objects": 0,
+      "data_cache_hit_bytes": 0,
+      "data_objects_uploaded": 0,
+      "data_bytes_uploaded": 0,
+      "data_cache_missing_objects": 0,
+      "data_cache_missing_bytes": 0,
+      "artifact_bytes_uploaded": 25066,
+      "result_bytes_downloaded": null,
+      "result_download_state": "not_started",
+      "transfer_bytes_completed": 25066,
+      "transfer_bytes_unknown": 0
+    }
+  },
+  "physical_cot_truncation": {
+    "instrument": "XAUUSD",
+    "timeframe": "D1",
+    "engine": "native backtest with QA-only exposure probe",
+    "source_use": "legacy futures_only 088691 noncommercial, previous and current report at each decision",
+    "comparison": "all report values/publication bounds and row versions, decision times, submitted actions, and canonical full-trade records compared across each full and physically truncated view",
+    "experiments": [
+      {
+        "end": "2023-03-20T00:00:00+00:00",
+        "prefix_rows": 479,
+        "decision_count": 48,
+        "trade_count": 5,
+        "trades_sha256": "3622e3f5e8277fdb1be454e5c73db61415a80fe5346ced80ddf1def37437ad28"
+      },
+      {
+        "end": "2023-03-23T00:00:00+00:00",
+        "prefix_rows": 480,
+        "decision_count": 51,
+        "trade_count": 6,
+        "trades_sha256": "9ef0bdc209b491e0ba1999ffc5f3963c74fe86a04b678dd7c25d2cc8f1044fbb"
+      },
+      {
+        "end": "2023-04-14T00:00:00+00:00",
+        "prefix_rows": 483,
+        "decision_count": 66,
+        "trade_count": 7,
+        "trades_sha256": "11a20adbd7cc500b4c331372e6a18140b1eeeb51c7612a72abaf8b1d93098bf7"
+      }
+    ],
+    "detailed_sha256": "bb402851910377f457fcc079698672c8586a1bb16dc96f432c267ba16cdc8bd6"
+  }
+}
