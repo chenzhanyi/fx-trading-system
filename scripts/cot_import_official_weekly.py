@@ -182,6 +182,100 @@ def annual_lookup(archive_dir: Path, report_type: str, series: str, year: int) -
     return values, path, file_sha
 
 
+def capture_index_refs(root: Path, receipt: dict) -> dict:
+    """Resolve and verify the archived official index pages named by a report receipt."""
+    index_dir = root / "indexes"
+    report_date = receipt.get("report_date_in_request")
+    weekly_sha = receipt.get("weekly_index_sha256")
+    weekly_url = receipt.get("weekly_index_url")
+    historical_sha = receipt.get("historical_index_sha256")
+    if not any((weekly_sha, weekly_url, historical_sha)):
+        # Older already captured weekly source sets predate retention of the
+        # dated-index bytes. Their report HTML remains auditable, but do not
+        # fabricate an index chain that the receipt did not record.
+        return {}
+    if not all(isinstance(value, str) and value for value in
+               (report_date, weekly_sha, weekly_url, historical_sha)):
+        raise ValueError("report receipt lacks its official dated-index chain")
+    weekly_match = None
+    for receipt_path in sorted(index_dir.glob("cot*-*.json")):
+        try:
+            candidate = json.loads(receipt_path.read_text(encoding="utf-8"))
+            html_path = receipt_path.with_suffix(".htm")
+            raw = html_path.read_bytes()
+        except (OSError, ValueError, UnicodeError):
+            continue
+        if (candidate.get("report_date") == report_date
+                and candidate.get("sha256") == weekly_sha
+                and candidate.get("source_url") == weekly_url
+                and candidate.get("parent_index_sha256") == historical_sha
+                and sha(raw) == weekly_sha and len(raw) == candidate.get("bytes")):
+            weekly_match = (html_path, receipt_path, raw, receipt_path.read_bytes())
+            break
+    if weekly_match is None:
+        raise ValueError("weekly official index page/receipt is absent or mismatched")
+    historical_match = None
+    for receipt_path in sorted(index_dir.glob("historical-viewable-index-*.json")):
+        try:
+            candidate = json.loads(receipt_path.read_text(encoding="utf-8"))
+            html_path = receipt_path.with_suffix(".htm")
+            raw = html_path.read_bytes()
+        except (OSError, ValueError, UnicodeError):
+            continue
+        if (candidate.get("sha256") == historical_sha and sha(raw) == historical_sha
+                and len(raw) == candidate.get("bytes")):
+            historical_match = (html_path, receipt_path, raw, receipt_path.read_bytes())
+            break
+    if historical_match is None:
+        raise ValueError("historical official index page/receipt is absent or mismatched")
+    return {
+        "weekly_index_file": str(weekly_match[0].relative_to(root)),
+        "weekly_index_receipt_file": str(weekly_match[1].relative_to(root)),
+        "weekly_index_sha256": weekly_sha,
+        "weekly_index_receipt_sha256": sha(weekly_match[3]),
+        "historical_index_file": str(historical_match[0].relative_to(root)),
+        "historical_index_receipt_file": str(historical_match[1].relative_to(root)),
+        "historical_index_sha256": historical_sha,
+        "historical_index_receipt_sha256": sha(historical_match[3]),
+    }
+
+
+def collect_index_sources(root: Path) -> list[dict]:
+    """Return the complete, byte-verified official index set for offline audit."""
+    output = []
+    for receipt_path in sorted((root / "indexes").glob("*.json")):
+        html_path = receipt_path.with_suffix(".htm")
+        try:
+            receipt_raw = receipt_path.read_bytes()
+            receipt = json.loads(receipt_raw)
+            raw = html_path.read_bytes()
+        except (OSError, ValueError, UnicodeError):
+            continue
+        if (receipt.get("sha256") != sha(raw) or receipt.get("bytes") != len(raw)
+                or not isinstance(receipt.get("final_url"), str)
+                or not receipt["final_url"].startswith("https://www.cftc.gov/")):
+            continue
+        latest_report_date = None
+        if html_path.name.startswith("historical-viewable-index-"):
+            stamps = re.findall(rb"href=[\"'][^\"']*/cot(\d{6})(?:\.html?)?[\"']", raw, re.I)
+            dates = []
+            for stamp in stamps:
+                try:
+                    dates.append(datetime.strptime(stamp.decode("ascii"), "%m%d%y").date().isoformat())
+                except ValueError:
+                    continue
+            latest_report_date = max(dates, default=None)
+        output.append({"file": str(html_path.relative_to(root)), "sha256": sha(raw),
+                       "receipt_file": str(receipt_path.relative_to(root)),
+                       "receipt_sha256": sha(receipt_raw),
+                       "source_url": receipt.get("source_url"),
+                       "retrieved_at_utc": receipt.get("retrieved_at_utc"),
+                       "observed_through_report_date": latest_report_date,
+                       "role": "official_historical_index" if html_path.name.startswith("historical-viewable-index-")
+                              else "official_weekly_index"})
+    return output
+
+
 def compare_record(record: dict, annual_row: dict, report_type: str) -> list[str]:
     expected_categories = normalized_category_values(report_type, annual_row)
     mismatches = []
@@ -219,6 +313,7 @@ def import_root(root: Path, archive_dir: Path, *, start_year: int = 2014, end_ye
             if not (start_year <= year <= end_year):
                 continue
             report_type, series, code_pattern, _group = classify_path(html_path)
+            index_refs = capture_index_refs(root, receipt)
             records, updated_date = parse_page(html_path, receipt, report_type, series, code_pattern, report_date)
             if not records:
                 rejected.append({"file": str(html_path.relative_to(root)),
@@ -258,6 +353,7 @@ def import_root(root: Path, archive_dir: Path, *, start_year: int = 2014, end_ye
                                "evidence_file": str(html_path.relative_to(root)), "evidence_sha256": receipt["sha256"],
                                "receipt_file": str(receipt_path.relative_to(root)),
                                "receipt_sha256": sha(receipt_path.read_bytes()),
+                               **index_refs,
                                "annual_archive": archive_path.name, "annual_archive_sha256": archive_sha,
                                "verified_fields": 1 + sum(len(values) for values in record["categories"].values()),
                                "verified_values": {"open_interest": record["open_interest"],
@@ -292,6 +388,7 @@ def import_root(root: Path, archive_dir: Path, *, start_year: int = 2014, end_ye
             "source": "dated official CFTC weekly report files and their CFTC Updated footer",
             "time_semantics": "footer calendar date only; available_after is following America/New_York midnight, not an asserted release instant",
             "files_parsed": seen_files, "availability": availability, "proofs": proofs,
+            "index_sources": collect_index_sources(root),
             "rejected": rejected, "revision_conflicts": conflicts}
 
 

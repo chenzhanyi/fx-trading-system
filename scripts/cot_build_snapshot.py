@@ -245,7 +245,11 @@ def reconcile_pre(report_type, archive_row, pre_row):
 def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path | None,
                requirements_path: Path | None, start_year: int, end_year: int,
                weekly_evidence_path: Path | None = None, weekly_root: Path | None = None,
-               methodology_dir: Path | None = None):
+               methodology_dir: Path | None = None,
+               extension_of_base_manifest_sha256: str | None = None):
+    if extension_of_base_manifest_sha256 is not None and not re.fullmatch(
+            r"[0-9a-f]{64}", extension_of_base_manifest_sha256):
+        raise ValueError("extension base manifest SHA-256 is malformed")
     root.mkdir(parents=True, exist_ok=True)
     sources: dict[str, dict] = {}
     source_paths: dict[str, Path] = {}
@@ -259,9 +263,10 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
         sources[f"official-originals/{path.name}"] = {"sha256": item["sha256"], "size_bytes": len(raw), "role": "official_cftc_annual_archive", "url": item["url"]}
         source_paths[f"official-originals/{path.name}"] = path
     pindex, pfiles = pre_index(pre_dir)
+    pre_source_prefix = f"pre-{start_year}-{str(end_year)[-2:]}"
     for name, entry in pfiles.items():
-        sources[f"pre-2014-23/{name}"] = entry
-        source_paths[f"pre-2014-23/{name}"] = pre_dir / name
+        sources[f"{pre_source_prefix}/{name}"] = entry
+        source_paths[f"{pre_source_prefix}/{name}"] = pre_dir / name
     release_candidates: dict[tuple[str, str, str, str], list[dict]] = {}
     weekly_import_audit = {"rejected": [], "revision_conflicts": []}
     if release_path:
@@ -319,17 +324,55 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
         weekly_obj = read_json(weekly_evidence_path)
         weekly_import_audit = {"rejected": weekly_obj.get("rejected", []),
                                "revision_conflicts": weekly_obj.get("revision_conflicts", [])}
+        official_indexes = [item for item in weekly_obj.get("index_sources", [])
+                            if item.get("role") == "official_historical_index"
+                            and isinstance(item.get("observed_through_report_date"), str)
+                            and isinstance(item.get("retrieved_at_utc"), str)]
+        if official_indexes:
+            official_indexes.sort(key=lambda item: (item["retrieved_at_utc"], item["sha256"]))
+            index = official_indexes[-1]
+            coverage_watermark = {"source": "official_cftc_historical_viewable_index",
+                                  "index_sha256": index["sha256"],
+                                  "index_receipt_sha256": index["receipt_sha256"],
+                                  "source_url": index.get("source_url"),
+                                  "retrieved_at_utc": index["retrieved_at_utc"],
+                                  "observed_through_report_date": index["observed_through_report_date"]}
+        else:
+            coverage_watermark = None
         weekly_raw = weekly_evidence_path.read_bytes()
         weekly_index_rel = versioned_evidence_path("release-evidence/indexes", digest(weekly_raw),
                                                    "official-weekly-evidence.json")
         sources[weekly_index_rel] = {"sha256": digest(weekly_raw), "size_bytes": len(weekly_raw),
                                      "role": "official_weekly_release_evidence_index"}
         source_paths[weekly_index_rel] = weekly_evidence_path
+        for index_source in weekly_obj.get("index_sources", []):
+            for field, sha_field, role in (("file", "sha256", index_source.get("role", "official_index")),
+                                           ("receipt_file", "receipt_sha256", "official_index_receipt")):
+                rel_input = Path(index_source[field])
+                if rel_input.is_absolute() or ".." in rel_input.parts:
+                    raise ValueError(f"unsafe official index evidence path: {rel_input}")
+                file_path = (weekly_root / rel_input).resolve()
+                if weekly_root not in file_path.parents:
+                    raise ValueError(f"official index evidence escaped input root: {rel_input}")
+                raw = file_path.read_bytes()
+                expected_sha = index_source[sha_field]
+                if digest(raw) != expected_sha:
+                    raise ValueError(f"official index evidence digest mismatch: {file_path}")
+                src_rel = versioned_evidence_path("release-evidence/official-indexes", expected_sha,
+                                                  rel_input.as_posix())
+                sources[src_rel] = {"sha256": expected_sha, "size_bytes": len(raw), "role": role}
+                source_paths[src_rel] = file_path
         # Pin every imported weekly report and receipt, including duplicate proofs that
         # were not selected. This makes re-running and auditing the import reproducible.
         for proof in weekly_obj.get("proofs", []):
             for field, sha_field, role in (("evidence_file", "evidence_sha256", "official_weekly_report"),
-                                           ("receipt_file", "receipt_sha256", "official_weekly_receipt")):
+                                           ("receipt_file", "receipt_sha256", "official_weekly_receipt"),
+                                           ("weekly_index_file", "weekly_index_sha256", "official_weekly_index"),
+                                           ("weekly_index_receipt_file", "weekly_index_receipt_sha256", "official_weekly_index_receipt"),
+                                           ("historical_index_file", "historical_index_sha256", "official_historical_index"),
+                                           ("historical_index_receipt_file", "historical_index_receipt_sha256", "official_historical_index_receipt")):
+                if field not in proof or sha_field not in proof:
+                    continue
                 rel_input = Path(proof[field])
                 if rel_input.is_absolute() or ".." in rel_input.parts:
                     raise ValueError(f"unsafe official weekly evidence path: {rel_input}")
@@ -467,8 +510,8 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
                             "source_file": f"official-originals/{path.name}", "source_sha256": archive_sha,
                             "source_member": member, "source_row": item["source_row"],
                             "raw_row_sha256": item["raw_row_sha256"], "version_sha256": version_sha,
-                            "pre_source_sha256": sources.get(f"pre-2014-23/pre-{report_type}-000000.json", {}).get("sha256"),
-                            "pre_source_file": f"pre-2014-23/pre-{report_type}-000000.json" if pre_row else None,
+                            "pre_source_sha256": sources.get(f"{pre_source_prefix}/pre-{report_type}-000000.json", {}).get("sha256"),
+                            "pre_source_file": f"{pre_source_prefix}/pre-{report_type}-000000.json" if pre_row else None,
                             "pre_write_created_at": pre_creation, "pre_write_updated_at": pre_update,
                             "pre_value_mismatches": mismatch or [],
                             "contract_units": row.get("Contract Units", row.get("Contract_Units"))}
@@ -492,6 +535,10 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
     body = {"schema": "fx-cot-snapshot-v1", "requirements": requirements,
             "report_dates": report_dates, "source_files": sources, "observations": rows,
             "build_info": {"coverage_years": [start_year, end_year], "contract_codes": sorted(CODES),
+                           **({"extension_of_base_manifest_sha256": extension_of_base_manifest_sha256}
+                              if extension_of_base_manifest_sha256 else {}),
+                           **({"official_coverage_watermark": coverage_watermark}
+                              if weekly_evidence_path else {}),
                            "archive_row_reconciliation": counts, "coverage_by_report_code_year": coverage,
                            "excluded_release_sources": release_source_issues,
                            "official_methodology": methodology_evidence,
@@ -544,10 +591,13 @@ def main():
     parser.add_argument("--requirements", type=Path)
     parser.add_argument("--start-year", type=int, default=2014)
     parser.add_argument("--end-year", type=int, default=2023)
+    parser.add_argument("--extension-of-base-manifest-sha256",
+                        help="bind this independent year-range snapshot to a frozen base manifest SHA")
     args = parser.parse_args()
     summary = main_build(args.root, args.archives, args.pre, args.release_evidence,
                          args.requirements, args.start_year, args.end_year,
-                         args.weekly_evidence, args.weekly_root, args.methodology_dir)
+                         args.weekly_evidence, args.weekly_root, args.methodology_dir,
+                         args.extension_of_base_manifest_sha256)
     print(json.dumps({key: value for key, value in summary.items() if key != "coverage_by_report_code_year"},
                      ensure_ascii=False, indent=2))
 

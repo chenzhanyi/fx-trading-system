@@ -82,6 +82,7 @@ class CotObservation:
     change_reason: str | None
     values: Mapping[str, Any]
     base_manifest_sha256: str | None = None
+    extension_manifest_sha256: str | None = None
     live_manifest_sha256: str | None = None
     composite_manifest_sha256: str | None = None
     live_release_receipt_sha256: str | None = None
@@ -346,6 +347,7 @@ class CotStore:
             change_net=change_net, change_spread=change_spread, change_available=change_available,
             change_reason=change_reason, values=values,
             base_manifest_sha256=row.get("_base_manifest_sha256", self.manifest_sha256),
+            extension_manifest_sha256=row.get("_extension_manifest_sha256"),
             live_manifest_sha256=row.get("_live_manifest_sha256"),
             composite_manifest_sha256=row.get("_composite_manifest_sha256", self.manifest_sha256),
             live_release_receipt_sha256=row.get("_live_release_receipt_sha256"),
