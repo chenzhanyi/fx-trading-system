@@ -78,6 +78,7 @@ def _cot_evidence(execution, binding, config=None):
     if not validate_cot_evidence(
             evidence, binding, require_live=binding.get("cot_live_feed_id") is not None,
             expected_live_manifest_sha256=config.get("cot_live_manifest_sha256"),
+            expected_extension_manifest_sha256=config.get("cot_extension_manifest_sha256"),
             expected_composite_manifest_sha256=config.get("cot_composite_manifest_sha256")):
         raise ValueError("shadow COT evidence does not match frozen binding")
     return evidence
@@ -136,7 +137,8 @@ def _init_compute(request):
         # Strategy code is user supplied; never let its prints corrupt protocol stdout.
         with contextlib.redirect_stdout(sys.stderr):
             binding = config.get("cot_binding")
-            cot_store = (open_live_cot_store(binding, index_sha256=config.get("cot_live_manifest_sha256"))
+            cot_store = (open_live_cot_store(binding, index_sha256=config.get("cot_live_manifest_sha256"),
+                        extension_manifest_sha256=config.get("cot_extension_manifest_sha256"))
                          if binding is not None else None)
             strategy_class = load_class(code_dir, cot_binding=binding, cot_store=cot_store)
             execution = ForwardExecution(config, strategy_class())

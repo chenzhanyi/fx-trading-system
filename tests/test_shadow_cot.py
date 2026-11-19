@@ -154,6 +154,7 @@ def test_shadow_refresh_pins_new_live_index_and_rebuilds_local_state(monkeypatch
     replay.snapshot = lambda: {"state": "same"}
     replay.ledgers = lambda: {"trades": [], "orders": [], "rejects": []}
     monkeypatch.setattr("fx.strategies.loader.open_live_cot_store", lambda _binding: current_store)
+    monkeypatch.setattr("fx.strategies.loader.peek_live_cot_head_sha256", lambda _binding: "1" * 64)
     monkeypatch.setattr(runner, "_new_execution", lambda _journal, settings: replay)
     monkeypatch.setattr(runner, "_check_cot_replay", lambda *_args: None)
     existing = pd.DataFrame({"time": [pd.Timestamp("2023-01-01T00:00:00Z")]})
@@ -169,6 +170,19 @@ def test_shadow_refresh_pins_new_live_index_and_rebuilds_local_state(monkeypatch
     assert replay.advanced is existing
     assert pipeline.run_settings["cot_live_manifest_sha256"] == "1" * 64
     assert pipeline.run_settings["cot_composite_manifest_sha256"] == "2" * 64
+
+
+def test_shadow_refresh_same_small_head_pin_skips_timeline_rebuild(monkeypatch):
+    from fx.shadow import runner
+
+    binding = {"cot_data_manifest_sha256": "a" * 64, "cot_live_feed_id": "f" * 64}
+    settings = {"cot_binding": binding, "cot_live_manifest_sha256": "1" * 64,
+                "cot_extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2"}
+    monkeypatch.setattr("fx.strategies.loader.peek_live_cot_head_sha256", lambda _binding: "1" * 64)
+    monkeypatch.setattr("fx.strategies.loader.open_live_cot_store",
+                        lambda *_args, **_kwargs: pytest.fail("same HEAD must skip timeline reconstruction"))
+    pipeline = SimpleNamespace(config=settings, run_settings=dict(settings))
+    runner.Pipeline._refresh_cot_index(pipeline)
 
 
 def test_non_cot_shadow_refresh_does_not_resolve_any_cot_path(monkeypatch):

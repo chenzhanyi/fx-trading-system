@@ -23,13 +23,15 @@ from ..data.config import ROOT
 STRATEGIES_DIR = Path(os.environ["FX_STRATEGIES_DIR"]).resolve() if os.environ.get("FX_STRATEGIES_DIR") else ROOT / "strategies"
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 PACKAGE = "fx.strategies"
+REVIEWED_SHADOW_COT_EXTENSION_SHA256 = "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2"
 
 
 class StrategyLoadError(Exception):
     pass
 
 
-def open_live_cot_store(binding: dict, *, index_sha256: str | None = None):
+def open_live_cot_store(binding: dict, *, index_sha256: str | None = None,
+                        extension_manifest_sha256: str | None = None):
     """Open a worker-local composite feed using only the code-authorized feed id."""
     from ..data import config
     from ..data.cot import CotStore
@@ -48,9 +50,58 @@ def open_live_cot_store(binding: dict, *, index_sha256: str | None = None):
         raise StrategyLoadError("worker COT live feed path must not be a symlink")
     history = CotStore.from_manifest_sha(cot_root, base_sha)
     store = CotLiveStore(history, live_root, index_sha256=index_sha256)
-    if store.feed_id != feed_id or store.base_manifest_sha256 != base_sha:
+    if (getattr(store, "feed_id", None) or getattr(store, "live_feed_id", None)) != feed_id or store.base_manifest_sha256 != base_sha:
         raise StrategyLoadError("worker COT live feed does not match frozen source binding")
+    if extension_manifest_sha256 is not None:
+        if extension_manifest_sha256 != REVIEWED_SHADOW_COT_EXTENSION_SHA256:
+            raise StrategyLoadError("shadow COT extension is not the reviewed immutable manifest")
+        from ..data.cot_extension import CotExtensionStore
+        extension = CotStore.from_manifest_sha(cot_root, extension_manifest_sha256)
+        store = CotExtensionStore(history, extension, live_store=store,
+            expected_base_manifest_sha256=base_sha,
+            expected_extension_manifest_sha256=extension_manifest_sha256,
+            expected_live_manifest_sha256=index_sha256)
     return store
+
+
+def peek_live_cot_head_sha256(binding: dict) -> str:
+    """Hash the small local HEAD envelope without loading its source timeline.
+
+    A caller may skip expensive timeline reconstruction only when this exact
+    current-head hash matches a previously verified run pin. A changed head is
+    always reopened through CotLiveStore's complete chain/source validation.
+    """
+    import hashlib
+    from ..data import config
+    from ..data.cot_live import _genesis
+
+    base_sha = binding.get("cot_data_manifest_sha256")
+    feed_id = binding.get("cot_live_feed_id")
+    if (not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", base_sha)
+            or not isinstance(feed_id, str) or not re.fullmatch(r"[0-9a-f]{64}", feed_id)):
+        raise StrategyLoadError("COT shadow binding lacks a valid history/feed identity")
+    root = config.cot_data_dir()
+    live_root = root / "live" / feed_id
+    head_path = live_root / "HEAD.json"
+    if root.is_symlink() or (root / "live").is_symlink() or live_root.is_symlink() or head_path.is_symlink():
+        raise StrategyLoadError("worker COT cache paths must not be symlinks")
+    if not head_path.exists():
+        return hashlib.sha256(_genesis(base_sha)).hexdigest()
+    raw = head_path.read_bytes()
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise StrategyLoadError("COT live HEAD is unreadable") from exc
+    if (not isinstance(value, dict) or value.get("schema") != "fx-cot-live-head-v1"
+            or value.get("base_manifest_sha256") != base_sha
+            or type(value.get("sequence")) is not int
+            or not isinstance(value.get("releases"), list)
+            or value["sequence"] != len(value["releases"])):
+        raise StrategyLoadError("COT live HEAD does not match frozen binding")
+    if raw != json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                         allow_nan=False).encode("utf-8"):
+        raise StrategyLoadError("COT live HEAD is not canonical JSON")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def open_second_round_cot_store(binding: dict, extension_manifest_sha256: str, *,
@@ -198,7 +249,8 @@ def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=Non
         if base_sha != binding.get("cot_data_manifest_sha256"):
             raise ValueError("本機 COT 資料 manifest 與來源核准版本不同")
         expected_feed = binding.get("cot_live_feed_id")
-        if expected_feed is not None and getattr(store, "feed_id", None) != expected_feed:
+        actual_feed = getattr(store, "feed_id", None) or getattr(store, "live_feed_id", None)
+        if expected_feed is not None and actual_feed is not None and actual_feed != expected_feed:
             raise ValueError("COT live feed identity 與逐鍵核准契約不同")
     except Exception as exc:
         raise StrategyLoadError(f"{Path(code_dir).name}：COT 契約或核實資料不可用：{exc}") from None

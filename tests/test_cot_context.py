@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from fx.data.cot_context import (CotContextError, adapt_strategy, interval_coverage,
-                                 validate_cot_evidence)
+                                 validate_cot_evidence, _canonical_hash)
 from fx.data.cot import CotStore
 
 
@@ -30,6 +30,7 @@ class Observation:
     version_sha256: str = "a" * 64
     raw_row_sha256: str = "b" * 64
     source_sha256: str = "c" * 64
+    source_sha256s: tuple[str, ...] = ("c" * 64,)
     base_manifest_sha256: str | None = None
     extension_manifest_sha256: str | None = None
     live_manifest_sha256: str | None = None
@@ -45,6 +46,10 @@ class Observation:
 
     def __post_init__(self):
         object.__setattr__(self, "values", {"long": 10, "short": 4, "net": 6})
+        object.__setattr__(self, "long", 10)
+        object.__setattr__(self, "short", 4)
+        object.__setattr__(self, "spread", 2)
+        object.__setattr__(self, "open_interest", 100)
 
 
 class Store:
@@ -95,10 +100,29 @@ def test_cot_facade_uses_engine_decision_time_and_proves_source():
     evidence = adapted.evidence()
     assert evidence["schema"] == "fx-cot-use-v1"
     assert evidence["manifest_sha256"] == store.manifest_sha256
-    assert evidence["source_file_sha256s"] == [store.source_file_sha256s[0]]
+    assert evidence["source_file_sha256s"] == ["c" * 64]
     assert evidence["observations"][0]["available_at_utc"] == "2020-01-10T20:30:00Z"
     assert evidence["decision_count"] == 1 and evidence["decision_chain_sha256"]
     assert evidence["evidence_sha256"]
+
+
+def test_cot_pct_fields_are_derived_from_pinned_row_and_reject_zero_oi():
+    requirement = {**REQ[0], "fields": ["pct_long", "pct_short", "pct_spreading"]}
+
+    class Percentages(Strategy):
+        COT_REQUIREMENTS = [requirement]
+        def on_bar(self, ctx):
+            return ctx.cot.as_of("eur_noncommercial")
+
+    adapted = adapt_strategy(Percentages(), Store())
+    adapted.on_bar(Context("2020-01-10T20:31:00Z"))
+    values = adapted.evidence()["observations"][0]["required_values"]
+    assert values == {"pct_long": 10.0, "pct_short": 4.0, "pct_spreading": 2.0}
+
+    bad = Observation()
+    object.__setattr__(bad, "open_interest", 0)
+    with pytest.raises(CotContextError, match="OI 分母無效"):
+        adapt_strategy(Percentages(), Store(bad)).on_bar(Context("2020-01-10T20:31:00Z"))
 
 
 def test_cot_equal_to_decision_time_is_rejected():
@@ -140,8 +164,11 @@ def test_compact_evidence_and_review_action_evidence_validate_against_binding():
                "requirements_sha256": evidence["requirements_sha256"],
                "requirements": REQ}
     assert validate_cot_evidence(evidence, binding, require_actions=True)
+    legacy_large_manifest = dict(evidence, source_file_sha256s=sorted({"c" * 64, "e" * 64}))
+    legacy_large_manifest["evidence_sha256"] = _canonical_hash({
+        k: v for k, v in legacy_large_manifest.items() if k != "evidence_sha256"})
+    assert validate_cot_evidence(legacy_large_manifest, binding, require_actions=True)
     evidence["action_decisions"] = []
-    from fx.data.cot_context import _canonical_hash
     evidence["evidence_sha256"] = _canonical_hash({k: v for k, v in evidence.items() if k != "evidence_sha256"})
     assert not validate_cot_evidence(evidence, binding, require_actions=True)
 
@@ -258,10 +285,21 @@ def test_authorized_consecutive_report_requirement_rejects_short_or_gapped_histo
 
     assert len(adapt_strategy(RequiresFour(), FullHistoryStore()).on_bar(
         Context("2020-01-10T20:31:00Z"))) == 4
-
     rows[2] = Observation(report_date=dates[2], previous_report_date="2019-12-18")
     with pytest.raises(CotContextError, match="報告序列不連續"):
         adapt_strategy(RequiresFour(), FullHistoryStore()).on_bar(Context("2020-01-10T20:31:00Z"))
+
+
+def test_as_of_read_cannot_satisfy_minimum_history_requirement():
+    requirement = {**REQ[0], "minimum_history_reports": 52}
+
+    class AsOfOnly(Strategy):
+        COT_REQUIREMENTS = [requirement]
+        def on_bar(self, ctx):
+            return ctx.cot.as_of("eur_noncommercial")
+
+    with pytest.raises(CotContextError, match="未核實作者要求的連續歷史報告"):
+        adapt_strategy(AsOfOnly(), Store()).on_bar(Context("2020-01-10T20:31:00Z"))
 
 
 def test_history_decision_chain_covers_earlier_rows_and_previous_versions():

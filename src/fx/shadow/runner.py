@@ -108,8 +108,12 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         # Resolve the immutable snapshot before creating any journal/reservation.
         # This makes missing or mismatched worker/local COT data a registration error.
         from ..strategies.loader import load_class, open_live_cot_store
-        cot_store = open_live_cot_store(cot_binding)
-        load_class(code_dir, cot_store=cot_store)
+        extension_sha = ((config.settings().get("screen_v2") or {}).get(
+            "second_round_cot_extension_manifest_sha256"))
+        if extension_sha is None:
+            raise ValueError("新 COT 影子需設定已審核的歷史延伸 SHA，避免跨 2023 缺週")
+        cot_store = open_live_cot_store(cot_binding, extension_manifest_sha256=extension_sha)
+        load_class(code_dir, cot_binding=cot_binding, cot_store=cot_store)
     strategy_bytes = (code_dir / "strategy.py").read_bytes()
     if hashlib.sha256(strategy_bytes).hexdigest() != frozen["code_sha256"]:
         raise ValueError("註冊時策略檔案有變更，請重試")
@@ -124,6 +128,7 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         settings["cot_binding"] = cot_binding
         settings["cot_live_manifest_sha256"] = cot_store.live_manifest_sha256
         settings["cot_composite_manifest_sha256"] = cot_store.composite_manifest_sha256
+        settings["cot_extension_manifest_sha256"] = getattr(cot_store, "extension_manifest_sha256", None)
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".new-", dir=root) as work:
         pending = Journal(Path(work) / name)
@@ -145,7 +150,10 @@ def _new_execution(journal: Journal, settings):
         code_dir.mkdir()
         (code_dir / "strategy.py").write_bytes(code)
         binding = settings.get("cot_binding")
-        cot_store = (open_live_cot_store(binding, index_sha256=settings.get("cot_live_manifest_sha256"))
+        cot_options = {"index_sha256": settings.get("cot_live_manifest_sha256")}
+        if settings.get("cot_extension_manifest_sha256") is not None:
+            cot_options["extension_manifest_sha256"] = settings["cot_extension_manifest_sha256"]
+        cot_store = (open_live_cot_store(binding, **cot_options)
                      if binding is not None else None)
         strategy = load_class(code_dir, cot_binding=binding, cot_store=cot_store)()
         return ForwardExecution(settings, strategy)
@@ -165,6 +173,7 @@ def _cot_evidence(execution, binding, settings=None):
     if not validate_cot_evidence(
             evidence, binding, require_live=binding.get("cot_live_feed_id") is not None,
             expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+            expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
             expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256")):
         raise ValueError("影子 COT 逐決策證據缺失或與凍結來源不符")
     return evidence
@@ -414,7 +423,8 @@ class Pipeline:
         self.market = saved["market"]
         self.skips = saved["skips"]
         self.run_settings = dict(self.config)
-        for field in ("cot_live_manifest_sha256", "cot_composite_manifest_sha256"):
+        for field in ("cot_live_manifest_sha256", "cot_extension_manifest_sha256",
+                      "cot_composite_manifest_sha256"):
             if self.status.get(field):
                 self.run_settings[field] = self.status[field]
         self.execution = None if host is not None else _new_execution(journal, self.run_settings)
@@ -431,14 +441,25 @@ class Pipeline:
         if binding is None:
             self.run_settings = self.config
             return
-        from ..strategies.loader import open_live_cot_store
+        from ..strategies.loader import open_live_cot_store, peek_live_cot_head_sha256
 
-        latest = open_live_cot_store(binding)
+        current_head_sha = peek_live_cot_head_sha256(binding)
+        extension_sha = (self.run_settings.get("cot_extension_manifest_sha256")
+                        or self.config.get("cot_extension_manifest_sha256"))
+        if (current_head_sha == self.run_settings.get("cot_live_manifest_sha256")
+                and self.run_settings.get("cot_extension_manifest_sha256") == extension_sha):
+            return
+
+        cot_options = {}
+        if extension_sha is not None:
+            cot_options["extension_manifest_sha256"] = extension_sha
+        latest = open_live_cot_store(binding, **cot_options)
         if (latest.live_manifest_sha256 == self.run_settings.get("cot_live_manifest_sha256")
                 and latest.composite_manifest_sha256 == self.run_settings.get("cot_composite_manifest_sha256")):
             return
-        refreshed = {**self.config,
+        refreshed = {**self.run_settings,
                      "cot_live_manifest_sha256": latest.live_manifest_sha256,
+                     "cot_extension_manifest_sha256": getattr(latest, "extension_manifest_sha256", None),
                      "cot_composite_manifest_sha256": latest.composite_manifest_sha256}
         if self.host is None:
             replay = _new_execution(self.journal, refreshed)
@@ -622,6 +643,7 @@ class Pipeline:
                             if self.status.get("execution", {}).get("n_decisions", 0):
                                 if (not validate_cot_evidence(evidence, settings["cot_binding"], require_live=True,
                                         expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+                                        expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
                                         expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256"))
                                         or encode(evidence) != encode(self.status.get("cot_evidence"))):
                                     raise RemoteError("worker_cot_replay_mismatch")
@@ -642,6 +664,7 @@ class Pipeline:
                         if execution_state.get("n_decisions", 0) and not validate_cot_evidence(
                                 cot_evidence, settings["cot_binding"], require_live=True,
                                 expected_live_manifest_sha256=settings.get("cot_live_manifest_sha256"),
+                                expected_extension_manifest_sha256=settings.get("cot_extension_manifest_sha256"),
                                 expected_composite_manifest_sha256=settings.get("cot_composite_manifest_sha256")):
                             raise RemoteError("invalid_worker_cot_evidence")
                     executor = self.host.id
@@ -703,16 +726,19 @@ class Pipeline:
         if settings.get("cot_binding") is not None:
             status["cot_evidence"] = cot_evidence
             status["cot_live_manifest_sha256"] = settings["cot_live_manifest_sha256"]
+            status["cot_extension_manifest_sha256"] = settings.get("cot_extension_manifest_sha256")
             status["cot_composite_manifest_sha256"] = settings["cot_composite_manifest_sha256"]
             segments = list(self.status.get("cot_segments") or [])
             segment = {"feed_id": settings["cot_binding"]["cot_live_feed_id"],
                        "live_manifest_sha256": settings["cot_live_manifest_sha256"],
+                       "extension_manifest_sha256": settings.get("cot_extension_manifest_sha256"),
                        "composite_manifest_sha256": settings["cot_composite_manifest_sha256"],
                        "start": str(self.status.get("as_of") or settings["start"]),
                        "end_exclusive": str(status["as_of"]),
                        "evidence_sha256": cot_evidence.get("evidence_sha256") if cot_evidence else None,
                        "decision_chain_sha256": cot_evidence.get("decision_chain_sha256") if cot_evidence else None}
             if (segments and segments[-1].get("live_manifest_sha256") == segment["live_manifest_sha256"]
+                    and segments[-1].get("extension_manifest_sha256") == segment["extension_manifest_sha256"]
                     and segments[-1].get("composite_manifest_sha256") == segment["composite_manifest_sha256"]):
                 segment["start"] = segments[-1]["start"]
                 segments[-1] = segment

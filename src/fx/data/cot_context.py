@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -94,11 +95,25 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
     valid_rows = all(isinstance(row, dict) and row.get("requirement_id") in requirements
                      and all(isinstance(row.get(name), str) and re.fullmatch(r"[0-9a-f]{64}", row[name])
                              for name in ("version_sha256", "raw_row_sha256", "source_sha256"))
+                     and isinstance(row.get("source_sha256s"), list)
+                     and all(isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item)
+                             for item in row["source_sha256s"])
                      and isinstance(row.get("required_values"), dict)
                      and set(row["required_values"]) == requirements_by_id.get(row.get("requirement_id"))
                      and bool(row.get("available_at_utc") or row.get("available_after_utc"))
                      for row in observations)
     if not (valid_rows and {row["requirement_id"] for row in observations} == requirements):
+        return False
+    source_files = evidence.get("source_file_sha256s")
+    if (not isinstance(source_files, list)
+            or any(not isinstance(item, str) or not re.fullmatch(r"[0-9a-f]{64}", item)
+                   for item in source_files)
+            or source_files != sorted(set(source_files))):
+        return False
+    referenced_sources = {sha for row in observations for sha in row.get("source_sha256s", [])}
+    # Older evidence carried the full manifest list; new evidence lists only
+    # source objects selected by this run.
+    if not referenced_sources.issubset(set(source_files)):
         return False
     for row in observations:
         for field in ("base_manifest_sha256", "extension_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
@@ -362,15 +377,18 @@ class CotRunEvidence:
 
 
 class _BoundCot:
-    __slots__ = ("_store", "_requirements", "_decision_time", "_evidence", "_used", "_decision_uses")
+    __slots__ = ("_store", "_requirements", "_decision_time", "_evidence", "_used", "_decision_uses",
+                 "_history_satisfied")
 
-    def __init__(self, store, requirements, decision_time, evidence, used, decision_uses):
+    def __init__(self, store, requirements, decision_time, evidence, used, decision_uses,
+                 history_satisfied):
         self._store = store
         self._requirements = requirements
         self._decision_time = _utc(decision_time)
         self._evidence = evidence
         self._used = used
         self._decision_uses = decision_uses
+        self._history_satisfied = history_satisfied
 
     def _requirement(self, requirement_id: str) -> dict:
         try:
@@ -393,6 +411,22 @@ class _BoundCot:
             value = getattr(observation, name, None)
             if value is None:
                 value = (getattr(observation, "values", {}) or {}).get(field)
+            if field in {"pct_long", "pct_short", "pct_spreading"}:
+                numerator_name = {"pct_long": "long", "pct_short": "short",
+                                  "pct_spreading": "spreading"}[field]
+                numerator = getattr(observation, numerator_name, None)
+                if numerator_name == "spreading" and numerator is None:
+                    numerator = getattr(observation, "spread", None)
+                denominator = getattr(observation, "open_interest", None)
+                if numerator is None or denominator is None:
+                    raise CotContextError(f"COT {requirement_id} 缺少計算 {field} 的持倉或 OI")
+                try:
+                    numerator, denominator = float(numerator), float(denominator)
+                except (TypeError, ValueError, OverflowError):
+                    raise CotContextError(f"COT {requirement_id} 的 {field} 輸入非數值") from None
+                if not math.isfinite(numerator) or not math.isfinite(denominator) or denominator <= 0:
+                    raise CotContextError(f"COT {requirement_id} 的 {field} OI 分母無效")
+                value = round(100.0 * numerator / denominator, 1)
             if value is None:
                 raise CotContextError(f"COT {requirement_id} 缺少原作者要求欄位 {field}")
             required_values[field] = value
@@ -435,6 +469,7 @@ class _BoundCot:
             if any(getattr(required_window[index], "previous_report_date", None)
                    != required_window[index - 1].report_date for index in range(1, minimum)):
                 raise CotContextError(f"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求")
+            self._history_satisfied.add(requirement_id)
         result = []
         for row in rows:
             result.append(self._record(row, requirement_id))
@@ -479,16 +514,12 @@ class CotAwareStrategy:
             manifest_sha = getattr(store, "base_manifest_sha256", None) or getattr(store, "manifest_sha256", None)
             if not isinstance(manifest_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_sha):
                 raise CotContextError("COT 資料庫缺少已核實 manifest SHA-256")
-            source_shas = getattr(store, "source_file_sha256s", ())
-            if not isinstance(source_shas, (tuple, list)) or any(
-                    not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x) for x in source_shas):
-                raise CotContextError("COT 資料庫來源 SHA 清單無效")
             self._manifest_sha = manifest_sha
             self._live_manifest_sha = getattr(store, "live_manifest_sha256", None)
             self._extension_manifest_sha = getattr(store, "extension_manifest_sha256", None)
             self._composite_manifest_sha = getattr(store, "composite_manifest_sha256", None)
             self._live_feed_id = getattr(store, "live_feed_id", None) or getattr(store, "feed_id", None)
-            self._source_shas = tuple(sorted(set(source_shas)))
+            self._source_shas = ()
             self._requirements_sha = _canonical_hash([dict(req) for req in requirements])
         else:
             self._manifest_sha = None
@@ -503,12 +534,19 @@ class CotAwareStrategy:
     def on_bar(self, ctx):
         if not self._requirements:
             return self._strategy.on_bar(ctx)
-        used, decision_uses = set(), {}
-        bound = _BoundCot(self._store, self._requirements, ctx.now, self._observations, used, decision_uses)
+        used, decision_uses, history_satisfied = set(), {}, set()
+        bound = _BoundCot(self._store, self._requirements, ctx.now, self._observations,
+                          used, decision_uses, history_satisfied)
         result = self._strategy.on_bar(_ContextProxy(ctx, bound))
         missing = set(self._requirements) - used
         if missing:
             raise CotContextError("本次策略決策未讀取所有已核准的 COT 依賴：" + ", ".join(sorted(missing)))
+        missing_history = {key for key, req in self._requirements.items()
+                           if req.get("minimum_history_reports", 1) > 1
+                           and key not in history_satisfied}
+        if missing_history:
+            raise CotContextError("本次策略決策未核實作者要求的連續歷史報告："
+                                  + ", ".join(sorted(missing_history)))
         decision = {"time": _utc(ctx.now).isoformat().replace("+00:00", "Z"),
                     "requirements": {key: decision_uses[key] for key in sorted(decision_uses)}}
         self._decision_chain = hashlib.sha256(bytes.fromhex(self._decision_chain) +
@@ -526,7 +564,9 @@ class CotAwareStrategy:
     def evidence(self, *, include_actions: bool = False) -> dict | None:
         if not self._requirements:
             return None
-        body = CotRunEvidence(self._manifest_sha, self._requirements_sha, self._source_shas,
+        used_sources = tuple(sorted({sha for observation in self._observations.values()
+                                     for sha in observation.get("source_sha256s", [])}))
+        body = CotRunEvidence(self._manifest_sha, self._requirements_sha, used_sources,
                               tuple(self._observations[key] for key in sorted(self._observations)),
                               self._live_manifest_sha, self._composite_manifest_sha,
                               self._live_feed_id, self._extension_manifest_sha).as_dict()

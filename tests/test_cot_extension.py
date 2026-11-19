@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+import hashlib
+
 import pytest
 from types import SimpleNamespace
 
@@ -48,6 +51,61 @@ def test_extension_is_pinned_independent_and_strictly_as_of(tmp_path):
     assert store.history("099741", "legacy", "noncommercial", "2024-01-13T05:00:01Z")[-1].report_date == "2024-01-09"
     at_bound = store.as_of("099741", "legacy", "noncommercial", "2024-01-13T05:00:00Z")
     assert at_bound.report_date == "2024-01-02"  # equality is excluded
+
+
+def test_shadow_extension_keeps_52_report_history_continuous_across_years(tmp_path):
+    base_date = date(2023, 12, 26)
+    base = _store(tmp_path / "base", [_row(base_date.isoformat(), "2023-12-30T05:00:00Z", 100)],
+                  [base_date.isoformat()])
+    rows, dates = [], []
+    start = date(2024, 1, 2)
+    for index in range(104):
+        day = start + timedelta(days=7 * index)
+        day_text = day.isoformat()
+        dates.append(day_text)
+        row = _row(day_text, (day + timedelta(days=4)).isoformat() + "T05:00:00Z", 100 + index)
+        row["version_sha256"] = hashlib.sha256(f"version-{index}".encode()).hexdigest()
+        row["raw_row_sha256"] = hashlib.sha256(f"row-{index}".encode()).hexdigest()
+        row["source_sha256"] = hashlib.sha256(f"source-{index}".encode()).hexdigest()
+        rows.append(row)
+    extension = _store(tmp_path / "extension", rows, dates,
+        build_info={"extension_of_base_manifest_sha256": base.manifest_sha256})
+    store = CotExtensionStore(base, extension,
+        expected_base_manifest_sha256=base.manifest_sha256,
+        expected_extension_manifest_sha256=extension.manifest_sha256)
+    history = store.history("099741", "legacy", "noncommercial", "2026-01-01T00:00:00Z", count=52)
+    assert len(history) == 52
+    assert history[0].report_date == "2024-12-31"
+    assert history[-1].report_date == "2025-12-23"
+    assert all(history[i].previous_report_date == history[i - 1].report_date
+               for i in range(1, len(history)))
+
+
+def test_shadow_loader_opens_reviewed_base_extension_and_live_pin(tmp_path, monkeypatch):
+    from fx.data.cot_live import feed_id_for_manifest_sha
+    from fx.data import config
+    from fx.strategies import loader
+
+    base = _store(tmp_path / "base-fixture", [_row("2023-12-26", "2023-12-30T05:00:00Z", 100)],
+                  ["2023-12-26"])
+    extension = _store(tmp_path / "extension-fixture", [
+        _row("2024-01-02", "2024-01-06T05:00:00Z", 120),
+        _row("2024-01-09", "2024-01-13T05:00:00Z", 140)],
+        ["2024-01-02", "2024-01-09"],
+        build_info={"extension_of_base_manifest_sha256": base.manifest_sha256})
+    root = tmp_path / "cot"
+    for store in (base, extension):
+        path = root / "snapshots" / store.manifest_sha256 / "manifest.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(store._manifest_bytes)
+    monkeypatch.setattr(config, "cot_data_dir", lambda: root)
+    monkeypatch.setattr(loader, "REVIEWED_SHADOW_COT_EXTENSION_SHA256", extension.manifest_sha256)
+    feed_id = feed_id_for_manifest_sha(base.manifest_sha256)
+    binding = {"cot_data_manifest_sha256": base.manifest_sha256, "cot_live_feed_id": feed_id}
+    store = loader.open_live_cot_store(binding, extension_manifest_sha256=extension.manifest_sha256)
+    assert store.base_manifest_sha256 == base.manifest_sha256
+    assert store.extension_manifest_sha256 == extension.manifest_sha256
+    assert store.live_feed_id == feed_id
 
 
 def test_extension_rejects_wrong_base_pin_and_calendar_overlap(tmp_path):
