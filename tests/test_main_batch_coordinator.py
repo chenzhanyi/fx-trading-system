@@ -99,7 +99,7 @@ def test_quota_pause_and_resume_guards_and_dispatch_policy():
         "verify": {"passed": True, "current": True}}, freeze_evidence)
     assert not coordinator.strategy_verified_for_screen({"freeze": {"status": "frozen", "version": 1},
         "verify": {"passed": False, "current": True}}, freeze_evidence)
-    active = {"plan_id": "p-own"}
+    active = {"plan_id": "p-own", "paused_reason": "quota_unknown_or_below_25_percent_reserve"}
     own_plan = {"id": "p-own", "state": "paused", "quota": {"active": False}}
     other_plan = {"id": "p-other", "state": "paused", "quota": {"active": False}}
     assert coordinator.may_resume_owned_plan(active, own_plan, {"used_percent": 74},
@@ -114,6 +114,22 @@ def test_quota_pause_and_resume_guards_and_dispatch_policy():
         model_ok=True, development_busy=False)
     assert not coordinator.may_resume_owned_plan(active, {**own_plan, "quota": {"active": True}},
         {"used_percent": 10}, model_ok=True, development_busy=False)
+    assert not coordinator.may_resume_owned_plan({"plan_id": "p-own"}, own_plan,
+        {"used_percent": 10}, model_ok=True, development_busy=False)
+
+
+def test_resume_cli_does_not_resume_old_native_quota_pause(monkeypatch):
+    active = {"plan_id": "p-old"}  # No paused_reason: this coordinator did not pause it.
+    plan = {"id": "p-old", "state": "paused", "quota": {"active": False}}
+    routes = []
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: {"active_batch": active})
+    monkeypatch.setattr(coordinator, "json_request", lambda route: (
+        routes.append(route), {"plan": plan} if route == "/api/inbox/plan" else {"settings": {}})[1])
+    monkeypatch.setattr(coordinator, "read_quota", lambda: {"used_percent": 10})
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _gen: True)
+    monkeypatch.setattr(coordinator, "active_development_work", lambda: [])
+    coordinator.resume_entrypoint()
+    assert "/api/inbox/plan/resume" not in routes
 
 
 def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
@@ -133,15 +149,16 @@ def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
 def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(monkeypatch):
     batch = {"keys": ["k1"], "family_ids": {"k1": "f1"},
              "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}
+    manifest = {"plan_settings": {"auto_freeze": True}}
     candidate = {"id": "p-existing", "created": "2026-11-20T00:00:01+00:00",
                  "items": [{"key": "k1", "code": "A1"}],
-                 "settings": {"origin_family_ids": {"k1": "f1"}}}
+                 "settings": coordinator.expected_plan_settings(manifest, batch)}
     responses = {"/api/inbox/plan": {"plan": None, "last": candidate},
                  "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
     calls = []
     monkeypatch.setattr(coordinator, "json_request", lambda route: (calls.append(route), responses[route])[1])
     checkpoint = {"active_batch": {"started_at": "2026-11-20T00:00:00+00:00"}}
-    found = coordinator.reconcile_uncertain_submission({}, batch, checkpoint)
+    found = coordinator.reconcile_uncertain_submission(manifest, batch, checkpoint)
     assert found["id"] == "p-existing"
     assert checkpoint["active_batch"]["plan_id"] == "p-existing"
     assert calls == ["/api/inbox/plan", "/api/gen/A1"]
@@ -171,6 +188,75 @@ def test_run_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_pat
     monkeypatch.setattr(sys, "argv", ["coordinator", "--run", "--manifest-sha256", "fixture-sha"])
     assert coordinator.main() == 0
     assert calls == ["resume-existing"]
+
+
+def test_main_reconciles_uncertain_post_before_validating_imported_keys(monkeypatch, tmp_path):
+    batch = {"number": 1, "sha256": "batch-sha", "keys": ["k1"],
+             "family_ids": {"k1": "f1"},
+             "idea_snapshots": {"k1": {"fingerprint": "fp1", "index_symbol": "EURUSD"}}}
+    manifest = {"manifest_sha256": "fixture-sha", "batches": [batch]}
+    checkpoint = {"manifest_sha256": "fixture-sha", "next_batch": 1,
+        "active_batch": {"number": 1, "batch_sha256": "batch-sha", "state": "submission_uncertain",
+            "started_at": "2026-11-20T00:00:00+00:00", "keys": ["k1"],
+            "origin_family_ids": {"k1": "f1"}, "fingerprints": {"k1": "fp1"}}, "completed": {}}
+    manifest["plan_settings"] = {"auto_freeze": True}
+    candidate = {"id": "p-reconciled", "created": "2026-11-20T00:00:01+00:00",
+        "items": [{"key": "k1", "code": "A1"}],
+        "settings": coordinator.expected_plan_settings(manifest, batch)}
+    fixtures = {"/api/inbox/plan": {"plan": None, "last": candidate},
+        "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
+    calls = []
+    monkeypatch.setattr(coordinator, "json_request", lambda route: (calls.append(route), fixtures[route])[1])
+    monkeypatch.setattr(coordinator, "load_manifest", lambda: manifest)
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "verify_batch_still_eligible",
+        lambda _batch, *, allow_imported_plan_id: calls.append("verify:" + str(allow_imported_plan_id)))
+    monkeypatch.setattr(coordinator, "start_batch", lambda *_a: (_ for _ in ()).throw(AssertionError("duplicate POST")))
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _c: None)
+    def wait(*_args):
+        assert checkpoint["active_batch"]["plan_id"] == "p-reconciled"
+        checkpoint["next_batch"] = 2
+        checkpoint["active_batch"] = None
+    monkeypatch.setattr(coordinator, "wait_for_batch", wait)
+    monkeypatch.setattr(sys, "argv", ["coordinator", "--run", "--manifest-sha256", "fixture-sha"])
+    assert coordinator.main() == 0
+    assert calls == ["/api/inbox/plan", "/api/gen/A1", "verify:p-reconciled"]
+
+
+def test_shadow_evidence_matches_exact_identity_and_records_source_location(monkeypatch):
+    candidate = {"key": "k1", "code": "A1", "version": 3, "symbol": "EURUSD",
+                 "classification": "A", "timeframe": "M15"}
+    pipeline = {"config": {"id": "auto-a1-v3-eurusd", "strategy": "A1", "version": 3,
+                           "symbol": "EURUSD", "source": "fxcm-live"},
+                "status": {"last_bar_source": "fxcm-live", "sources_admitted": {"fxcm-live": 88},
+                           "executor": "remote", "state": "running", "as_of": "2026-11-20T00:10:00Z"}}
+    evidence = coordinator.match_shadow_evidence([candidate], [pipeline],
+        {"auto": ["auto-a1-v3-eurusd"]}, {"assignments": {"auto-a1-v3-eurusd": "win-worker-1"}})
+    row = evidence["k1"]
+    assert row["state"] == "auto_enrolled"
+    assert row["configured_market_source"] == "fxcm-live"
+    assert row["observed_market_source"] == "fxcm-live"
+    assert row["calculation_location"] == "win-worker-1"
+    wrong = {**pipeline, "config": {**pipeline["config"], "version": 2}}
+    unmatched = coordinator.match_shadow_evidence([candidate], [wrong], {"auto": []}, {"assignments": {}})
+    assert unmatched["k1"]["state"] == "awaiting_native_scan"
+
+
+def test_shadow_wait_observes_auto_pipeline_and_old_ledger_hash(monkeypatch):
+    screen = {"k1": {"code": "A1", "version": 3, "symbol": "EURUSD", "category": "first_round_pass",
+                      "first_round_passed": True, "screened_at": "2026-11-20T00:00:00Z"}}
+    pipeline = {"config": {"id": "auto-a1-v3-eurusd", "strategy": "A1", "version": 3,
+                           "symbol": "EURUSD", "source": "fxcm-live"},
+                "status": {"executor": "mac", "state": "waiting"}}
+    api = {"/api/shadow/_auto": {"enabled": True, "auto": ["auto-a1-v3-eurusd"], "pending": [],
+                                  "skipped": [], "last_scan": "2026-11-20T00:01:00Z"},
+           "/api/shadow": [pipeline], "/api/shadow/workers": {"assignments": {}}}
+    monkeypatch.setattr(coordinator, "json_request", lambda route: api[route])
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers", lambda: {"sha256": {"old.sqlite3": "same"}})
+    result = coordinator.wait_for_shadow_evidence(screen, timeout_seconds=0,
+        ledger_baseline={"sha256": {"old.sqlite3": "same"}})
+    assert result["k1"]["state"] == "auto_enrolled"
+    assert result["k1"]["old_ledger_unchanged_at_observation"] is True
 
 
 def test_preflight_matches_live_api_fixture_schema(monkeypatch):
