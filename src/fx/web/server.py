@@ -732,6 +732,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {"jobs": jobs.list()}
             if path == "/api/screen":
                 return api.screen_list(app)
+            m = re.fullmatch(r"/api/screen/([a-z][a-z0-9_]{0,47})/chart", path)
+            if m:
+                return api.screen_chart(app, m.group(1))
             m = re.fullmatch(r"/api/screen/([a-z][a-z0-9_]{0,47})", path)
             if m:
                 return api.screen_detail(app, m.group(1))

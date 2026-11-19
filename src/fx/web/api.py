@@ -483,6 +483,7 @@ def screen_detail(app: App, code: str) -> tuple[int, dict]:
                                         "correlation", "cohort", "stopped_at",
                                         "ranges", "weighting", "config")}
         keep["system_sha256"] = sys_sha
+        keep["history_chart"] = {"available": None, "endpoint": f"/api/screen/{code}/chart"}
         gate_rows = rec.get("gates") or {}
         keep["gates"] = {i: _safe_gate(g, i) for i, g in gate_rows.items()}
         gate5 = keep["gates"].get("5")
@@ -492,3 +493,11 @@ def screen_detail(app: App, code: str) -> tuple[int, dict]:
         if out["record_state"] == "current":
             out["correlation"] = clean(_record_correlation(_summary(app), rec))
     return 200, out
+
+
+def screen_chart(app: App, code: str) -> tuple[int, dict]:
+    """Return strictly bounded, read-only screen history chart data."""
+    if not isinstance(code, str) or not CODE_RE.fullmatch(code):
+        raise ApiError(400, "策略代號格式不對")
+    from ..screen.chart_history import build_chart
+    return 200, clean(build_chart(app, code))

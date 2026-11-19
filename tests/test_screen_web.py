@@ -140,6 +140,10 @@ def test_http_routes_and_no_trigger(site):
         assert req("GET", "/api/screen")[0] == 200
         st, body = req("GET", "/api/screen/good_a")
         assert st == 200 and body["record"]["passed"]
+        st, chart = req("GET", "/api/screen/good_a/chart")
+        assert st == 200 and chart["code"] == "good_a" and chart["available"] is False
+        assert chart["warnings"] == ["無法確認凍結版本與實際計算完全一致，圖表不可用。"]
+        assert "holdout" not in json.dumps(chart).lower() and "validate" not in json.dumps(chart).lower()
         assert req("GET", "/api/screen/..%2Fx")[0] == 400
         assert req("POST", "/api/screen")[0] == 405           # 平台不觸發篩選
     finally:

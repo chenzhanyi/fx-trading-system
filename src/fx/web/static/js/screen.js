@@ -35,6 +35,97 @@
     return r.record_state === "stale" ? h("div.small.neg", null, `記錄是 v${r.record_version} 的，與現在的策略不符，需重新篩選`) : null;
   }
 
+  const HISTORY_WARNING = "僅顯示已使用的開發／調參區間；不含保留段。";
+  const REPLAY_WARNING = "未保存逐筆結果；依相同凍結與設定重新計算。";
+  const UNAVAILABLE_WARNING = "無法確認凍結版本與實際計算完全一致，圖表不可用。";
+  const SCREEN_INTENT_WARNING = "圖示用於理解結果；修改策略須升版本並計入家族與多重比較，不得為通過門檻調參。";
+  const HOLDOUT_KEY = /holdout|validation|validate/i;
+  function hasForbiddenHistoryKey(value, depth = 0) {
+    if (!value || typeof value !== "object" || depth > 8) return false;
+    return Object.entries(value).some(([key, child]) => HOLDOUT_KEY.test(key) || hasForbiddenHistoryKey(child, depth + 1));
+  }
+  function historyTime(value, period) {
+    if (typeof value !== "string") return false;
+    const t = Date.parse(value), start = Date.parse(period.start), end = Date.parse(period.end_exclusive);
+    return Number.isFinite(t) && t >= start && t < end;
+  }
+  function historyGroupInside(value, grain, period) {
+    if (typeof value !== "string" || (grain === "month" ? !/^\d{4}-\d{2}$/.test(value) : !/^\d{4}$/.test(value))) return false;
+    const parts = value.split("-"), year = Number(parts[0]), month = parts.length > 1 ? Number(parts[1]) : 1;
+    if (!Number.isInteger(year) || year < 1 || !Number.isInteger(month) || month < 1 || month > 12) return false;
+    const start = Date.UTC(year, month - 1, 1), end = grain === "month"
+      ? Date.UTC(year, month, 1) : Date.UTC(year + 1, 0, 1);
+    return start < Date.parse(period.end_exclusive) && end > Date.parse(period.start);
+  }
+  function validHistoryChart(data, code) {
+    if (!data || typeof data !== "object" || data.code !== code) return { ok: false, reason: "圖表回應與策略代號不符。" };
+    if (hasForbiddenHistoryKey(data)) return { ok: false, reason: "圖表資料範圍欄位不符合安全契約，已停止顯示。" };
+    const warnings = Array.isArray(data.warnings) && data.warnings.every((x) => typeof x === "string") ? data.warnings : [];
+    if (data.available !== true) return { ok: true, available: false, warnings, reason: data.reason || "目前無法確認資料來源。" };
+    const period = data.period;
+    const classification = data.classification;
+    const expectedPeriod = classification === "A" ? "development" :
+      (classification === "B" || classification === "legacy") ? "tune" : null;
+    if (!period || !["development", "tune"].includes(period.id) || period.id !== expectedPeriod ||
+        typeof period.start !== "string" || typeof period.end_exclusive !== "string" ||
+        !Number.isFinite(Date.parse(period.start)) || !Number.isFinite(Date.parse(period.end_exclusive)) ||
+        Date.parse(period.start) >= Date.parse(period.end_exclusive) ||
+        Date.parse(period.end_exclusive) > Date.parse("2024-01-01T00:00:00Z") ||
+        !["開發段", "調參段"].includes(period.label)) {
+      return { ok: false, reason: "圖表區間不符合開發段／調參段或 2024 前截止契約，已停止顯示。" };
+    }
+    if (!["stored", "replayed"].includes(data.source) || !warnings.includes(HISTORY_WARNING) ||
+        (data.source === "replayed" && !warnings.includes(REPLAY_WARNING))) {
+      return { ok: false, reason: "圖表缺少必要來源警語，已停止顯示。" };
+    }
+    const arrays = [data.trades, data.equity, data.drawdown, data.monthly, data.yearly, data.gates];
+    if (arrays.some((x) => !Array.isArray(x)) || !data.summary || typeof data.summary !== "object") {
+      return { ok: false, reason: "圖表資料不完整，已停止顯示。" };
+    }
+    if (data.trades.some((t) => !historyTime(t.entry_time, period) || !historyTime(t.exit_time, period)) ||
+        data.equity.some((p) => !historyTime(p.time, period)) ||
+        data.drawdown.some((p) => !historyTime(p.time, period)) ||
+        data.monthly.some((x) => !historyGroupInside(x.period, "month", period)) ||
+        data.yearly.some((x) => !historyGroupInside(x.period, "year", period))) {
+      return { ok: false, reason: "圖表資料超出所示區間，已停止顯示。" };
+    }
+    const ordered = (rows) => rows.every((row, i) => i === 0 || Date.parse(row.time) > Date.parse(rows[i - 1].time));
+    if (!ordered(data.equity) || !ordered(data.drawdown) ||
+        data.equity.some((p) => !Number.isFinite(p.equity_usd)) ||
+        data.drawdown.some((p) => !Number.isFinite(p.drawdown_usd) || !Number.isFinite(p.drawdown_pct))) {
+      return { ok: false, reason: "資金曲線或回撤序列無效，已停止顯示。" };
+    }
+    if (data.gates.some((g) => !g ||
+        (classification === "A" && !["A1", "A2", "A3", "A4"].includes(String(g.id))) ||
+        (classification !== "A" && !["1", "2", "3", "4"].includes(String(g.id))) ||
+        !g.period || g.period.id !== period.id || g.period.label !== period.label ||
+        g.period.start !== period.start || g.period.end_exclusive !== period.end_exclusive ||
+        typeof g.reason !== "string" || !g.metrics || typeof g.metrics !== "object")) {
+      return { ok: false, reason: "篩選門檻資料不符合圖表區間契約，已停止顯示。" };
+    }
+    return { ok: true, available: true, period, warnings };
+  }
+  function historyGateReason(gate) {
+    const m = gate?.metrics || {};
+    if (!["A1", "1"].includes(String(gate?.id))) return gate?.reason || "沒有補充原因。";
+    const trades = m.n_trades ?? m.bootstrap?.sample_size;
+    const thresholdTrades = m.threshold_trades;
+    const lower = m.bootstrap?.lower_bound;
+    const thresholdLower = m.threshold_lower_bound;
+    if (![trades, thresholdTrades, lower, thresholdLower].every((x) => typeof x === "number" && Number.isFinite(x)))
+      return gate?.reason || "沒有足夠的已記錄數值說明此門。";
+    return `已記錄狀態：${stText(gate.status)}。成交 ${FX.num(trades, 0)} 筆（門檻至少 ${FX.num(thresholdTrades, 0)} 筆）；bootstrap 採用下界 ${FX.pips(lower, true)}（門檻大於 ${FX.pips(thresholdLower, true)}）。`;
+  }
+  function screenRecordedRangeText(rec, isV2) {
+    const key = isV2 ? (rec.lineage?.classification === "A" ? "development" : rec.lineage?.classification === "B" ? "tune" : null)
+      : (rec.gates?.["1"] || rec.gates?.["2"] ? "tune" : null);
+    const pair = key && rec.ranges?.[key];
+    return Array.isArray(pair) && pair.length === 2 ? `${key} ${FX.rangeText(pair[0], pair[1])}` : "";
+  }
+  FX.screenHistoryChart = { validate: validHistoryChart, gateReason: historyGateReason,
+    recordedRangeText: screenRecordedRangeText,
+    HISTORY_WARNING, REPLAY_WARNING, UNAVAILABLE_WARNING, SCREEN_INTENT_WARNING };
+
   // ── 批次篩選表：篩選、排序預設、全選（純函數，便於單獨驗證） ──
   const BATCH_CAP = 50;
   const STATUS_FILTERS = [
@@ -801,6 +892,121 @@
     return h("section.group", null, title, body);
   }
 
+  function historyNumber(key, value) {
+    if (typeof value === "number") {
+      if (/_usd$|balance|drawdown/i.test(key)) return FX.usd(value, /pnl|profit|expectancy/i.test(key));
+      if (/_pct$|win_rate|ratio|fraction/i.test(key)) return FX.pct(value);
+      if (/pips/i.test(key)) return FX.pips(value, true);
+      return FX.num(value, Number.isInteger(value) ? 0 : 3);
+    }
+    if (typeof value === "boolean") return value ? "是" : "否";
+    if (value === null || value === undefined) return "—";
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+  function historyMetrics(metrics) {
+    return Object.entries(metrics || {}).map(([key, value]) =>
+      h("div", null, h("dt", null, key), h("dd", null, historyNumber(key, value))));
+  }
+  function utcDate(iso) { return new Date(iso).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC"); }
+  function historyChartPanel(data, code, error, retry, addCleanup) {
+    const panel = h("section.panel.screen-history", null, h("h3", null, "篩選區間圖表與逐筆結果"));
+    panel.appendChild(h("p.warn.small", { role: "note" }, SCREEN_INTENT_WARNING));
+    if (error) {
+      panel.append(h("p.neg.small", { role: "alert" }, `圖表讀取失敗：${error}`),
+        h("button.btn", { type: "button", onclick: retry }, "重試讀取圖表"));
+      return panel;
+    }
+    const check = validHistoryChart(data, code);
+    if (!check.ok) {
+      panel.appendChild(h("p.warn", { role: "alert" }, check.reason));
+      return panel;
+    }
+    for (const warning of check.warnings) panel.appendChild(h("p.warn.small", { role: "note" }, warning));
+    if (!check.available) {
+      panel.appendChild(h("p.small.muted", null, data.reason || check.reason));
+      return panel;
+    }
+    const p = data.period, s = data.summary;
+    const edgeLabel = data.classification === "B" ? "調參／驗證分界" :
+      data.classification === "A" ? "九年開發段末" : "調參段末";
+    const edgeText = `${edgeLabel} ${p.end_exclusive.slice(0, 10)}（不含）`;
+    panel.appendChild(h("p.small.muted", null, `${p.label}（UTC）：${utcDate(p.start)} 至 ${utcDate(p.end_exclusive)}，終點不含。`));
+    panel.appendChild(h("div.cards", null,
+      h("div.card", null, h("div.card-label", null, "成交筆數"), h("div.card-value", null, FX.num(s.n_trades, 0))),
+      h("div.card", null, h("div.card-label", null, "期初 → 期末資金"), h("div.card-value", null, `${FX.usd(s.initial_balance)} → ${FX.usd(s.final_balance)}`)),
+      h("div.card", null, h("div.card-label", null, "淨盈虧"), h("div.card-value", { class: FX.signClass(s.total_pnl_usd) }, FX.usd(s.total_pnl_usd, true))),
+      h("div.card", null, h("div.card-label", null, "最大回撤"), h("div.card-value.neg", null, `${FX.usd(s.max_drawdown_usd)}（${FX.pct(s.max_drawdown_pct)}）`))));
+    const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
+    const edgeMarker = () => h("span.screen-history-edge", null,
+      h("span.screen-history-edge-label", null, edgeText));
+    panel.append(h("h4", null, "資金曲線（美元）"), h("div.screen-history-plot", null, eqBox, edgeMarker()),
+      h("h4", null, "距前高回撤（美元）"), h("div.screen-history-plot", null, ddBox, edgeMarker()));
+    const charts = [];
+    if (window.LightweightCharts && data.equity.length && data.drawdown.length) {
+      try {
+        const eqChart = window.LightweightCharts.createChart(eqBox, { ...FX.wideChart(260), handleScroll: false, handleScale: false });
+        charts.push(eqChart);
+        const eqLine = eqChart.addLineSeries({ color: "#22c55e", lineWidth: 2, priceLineVisible: false, title: "資金" });
+        eqLine.setData(data.equity.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity_usd })));
+        const ddChart = window.LightweightCharts.createChart(ddBox, { ...FX.wideChart(150), handleScroll: false, handleScale: false });
+        charts.push(ddChart);
+        const ddLine = ddChart.addLineSeries({ color: "#ef4444", lineWidth: 2, priceLineVisible: false, title: "回撤" });
+        ddLine.setData(data.drawdown.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_usd })));
+        const visibleRange = { from: Math.floor(Date.parse(p.start) / 1000),
+          to: Math.floor(Date.parse(p.end_exclusive) / 1000) };
+        eqChart.timeScale().setVisibleRange(visibleRange); ddChart.timeScale().setVisibleRange(visibleRange);
+        let syncing = false;
+        const sync = (from, to) => from.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+          if (!range || syncing) return;
+          syncing = true; to.timeScale().setVisibleLogicalRange(range); syncing = false;
+        });
+        sync(eqChart, ddChart); sync(ddChart, eqChart);
+        const onTz = () => { for (const chart of charts) chart.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } }); };
+        document.addEventListener("fx-tz", onTz);
+        addCleanup(() => { document.removeEventListener("fx-tz", onTz); for (const chart of charts) chart.remove(); });
+      } catch (e) {
+        for (const chart of charts) { try { chart.remove(); } catch (_) { /* chart 初始化失敗 */ } }
+        panel.appendChild(h("p.small.muted", null, "圖表套件無法顯示這組已驗證的序列。"));
+      }
+    } else {
+      panel.appendChild(h("p.small.muted", null, "此區間沒有可繪製的完整資金曲線。"));
+    }
+
+    const periodTable = (title, rows) => h("div.group", null, h("h4", null, title), rows.length ? FX.sortableTable([
+      { key: "period", label: "期間" },
+      { key: "pnl_usd", label: "盈虧（美元）", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
+      { key: "trades", label: "成交筆數", num: true, fmt: (v) => FX.num(v, 0) },
+    ], rows, { sortKey: "period", asc: true }) : h("p.small.muted", null, "沒有成交。"));
+    panel.append(h("div.groups", null, periodTable("按月（出場時間，UTC）", data.monthly),
+      periodTable("按年（出場時間，UTC）", data.yearly)));
+
+    panel.appendChild(h("h4", null, "各道篩選門與原因"));
+    if (!data.gates.length) panel.appendChild(h("p.small.muted", null, "沒有可顯示的篩選門資料。"));
+    for (const gate of data.gates) {
+      const id = String(gate.id), metrics = historyMetrics(gate.metrics);
+      panel.appendChild(h("section.group.screen-history-gate", null,
+        h("h4", null, `${/^[A-D]\d$/.test(id) ? id : `第 ${id} 門`}　${v2GateName(id)}　`, stCell(gate.status)),
+        h("p.small.muted", null, `${gate.period.label}（UTC）：${utcDate(gate.period.start)} 至 ${utcDate(gate.period.end_exclusive)}，終點不含。`),
+        h("p", null, historyGateReason(gate)),
+        metrics.length ? h("dl.kv", null, metrics) : h("p.small.muted", null, "沒有額外門檻數值。")));
+    }
+
+    const trades = data.trades || [];
+    panel.appendChild(h("details.screen-history-trades", null,
+      h("summary", null, `逐筆成交（${FX.num(trades.length, 0)} 筆）`),
+      trades.length ? FX.sortableTable([
+        { key: "entry_time", label: "入場（UTC）", fmt: (v) => utcDate(v) },
+        { key: "exit_time", label: "出場（UTC）", fmt: (v) => utcDate(v) },
+        { key: "direction", label: "方向", fmt: (v) => FX.dirText(v) },
+        { key: "lots", label: "手數", num: true, fmt: (v) => FX.num(v, 3) },
+        { key: "pnl_pips", label: "盈虧（點）", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },
+        { key: "pnl_usd", label: "盈虧（美元）", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
+        { key: "n_partials", label: "分批平倉", num: true, fmt: (v) => FX.num(v, 0) },
+        { key: "exit_reason", label: "出場原因" },
+      ], trades) : h("p.small.muted", null, "此區間沒有成交。")));
+    return panel;
+  }
+
   FX.views.screen = function (main, code) {
     FX.setTitle(code, "策略篩選");
     const box = h("div", null, FX.loading());
@@ -811,6 +1017,11 @@
     let timer = null, destroyed = false, submitting = false, loading = false;
     let flash = "", flashError = "";
     let lastDetail = null, workers = [], workersLoaded = false, workerChoice = "auto", detailKey = "";
+    let historyKey = "", historyData = null, historyError = "";
+    let historyCleanups = [];
+    function clearHistoryCharts() {
+      for (const cleanup of historyCleanups.splice(0)) { try { cleanup(); } catch (_) { /* ignore chart teardown errors */ } }
+    }
     async function load() {
       if (destroyed || loading) return;
       clearTimeout(timer);
@@ -832,6 +1043,18 @@
           taskLink.hidden = false;
         } else if (workerResult.reason?.status === 404) workersLoaded = true;
         if (lastDetail) {
+          const record = lastDetail.record;
+          const nextHistoryKey = record ? JSON.stringify([record.version, record.screened_at, lastDetail.record_state]) : "";
+          if (nextHistoryKey !== historyKey) {
+            historyKey = nextHistoryKey; historyData = null; historyError = "";
+            if (record) {
+              const advertised = record.history_chart?.endpoint;
+              const allowedPath = "/api/screen/" + encodeURIComponent(code) + "/chart";
+              const path = typeof advertised === "string" && advertised === allowedPath ? advertised : allowedPath;
+              try { historyData = await FX.get(path); }
+              catch (e) { historyError = e.message; }
+            }
+          }
           render(lastDetail, job, jobError || detailError);
         } else FX.fill(box, FX.errorBox(detailError, load));
       } finally {
@@ -840,9 +1063,10 @@
       }
     }
     function render(d, job, jobError) {
-      const key = JSON.stringify([d, job, jobError, workers, flash, flashError]);
+      const key = JSON.stringify([d, job, jobError, workers, flash, flashError, historyKey, historyError]);
       if (key === detailKey) { updateElapsed(box); return; }
       detailKey = key;
+      clearHistoryCharts();
       FX.clear(box);
       box.appendChild(h("dl.kv.screen-detail-meta", null,
         h("dt", null, "名稱"), h("dd", null, d.name || "—"),
@@ -873,13 +1097,15 @@
             : FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）")))));
       if (redundant) box.appendChild(h("p.small.muted", null, "既有影子管道繼續累積；此狀態只影響後續候選資格。"));
       const cfg = rec.config || {};
-      const rangeText = Object.entries(rec.ranges || {}).map(([key, value]) => `${key} ${FX.rangeText(value[0], value[1])}`).join("；");
+      const rangeText = screenRecordedRangeText(rec, isV2);
       box.appendChild(h("p.small.muted", null, isV2 ? `口徑：${rec.weighting || "按固定手數折算期望點數"}。${rangeText}`
         : `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。${rangeText}`));
       for (const [id, gate] of Object.entries(rec.gates || {})) {
         if (rec.ruleset_id === "two_round_v2") box.appendChild(v2GateBlock(id, { ...gate, id }));
         else if (["1", "2", "3", "4", "5"].includes(id)) box.appendChild(gateBlock(gate, rec));
       }
+      box.appendChild(historyChartPanel(historyData, code, historyError, () => { historyKey = ""; load(); },
+        (cleanup) => historyCleanups.push(cleanup)));
     }
     function jobPanel(d, job, jobError) {
       const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略篩選"));
@@ -966,6 +1192,6 @@
       }
     }
     load();
-    return { destroy() { destroyed = true; if (timer) clearTimeout(timer); } };
+    return { destroy() { destroyed = true; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
   };
 })();
