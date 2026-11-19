@@ -1,0 +1,315 @@
+{
+  "schema_version": 1,
+  "format": "numpy.npz",
+  "timeframe": "M1",
+  "time_encoding": "UTC epoch nanoseconds, int64",
+  "price_encoding": "float64",
+  "columns": [
+    "time",
+    "bid_open",
+    "bid_high",
+    "bid_low",
+    "bid_close",
+    "ask_open",
+    "ask_high",
+    "ask_low",
+    "ask_close"
+  ],
+  "timeframes": [
+    "D1",
+    "M1"
+  ],
+  "rows_by_timeframe": {
+    "M1": 1149782,
+    "D1": 802
+  },
+  "timeframe_bounds": {
+    "M1": {
+      "rows": 1149782,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T00:01:00+00:00",
+      "last_open_time": "2019-12-31T21:59:00+00:00",
+      "last_close_time": "2019-12-31T22:00:00+00:00",
+      "first_bar_crosses_warmup": false
+    },
+    "D1": {
+      "rows": 802,
+      "first_open_time": "2016-12-01T22:00:00+00:00",
+      "first_close_time": "2016-12-02T22:00:00+00:00",
+      "last_open_time": "2019-12-30T22:00:00+00:00",
+      "last_close_time": "2019-12-31T22:00:00+00:00",
+      "first_bar_crosses_warmup": true
+    }
+  },
+  "columns_by_timeframe": {
+    "M1": [
+      "time",
+      "bid_open",
+      "bid_high",
+      "bid_low",
+      "bid_close",
+      "ask_open",
+      "ask_high",
+      "ask_low",
+      "ask_close"
+    ],
+    "D1": [
+      "D1_open_time",
+      "D1_close_time",
+      "D1_bid_open",
+      "D1_bid_high",
+      "D1_bid_low",
+      "D1_bid_close",
+      "D1_ask_open",
+      "D1_ask_high",
+      "D1_ask_low",
+      "D1_ask_close"
+    ]
+  },
+  "higher_timeframe_gap_policy": "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; source gaps and partial edge bars are preserved, with no synthetic minutes or edge filtering.",
+  "size_bytes": 25574365,
+  "symbol": "EURUSD",
+  "tuning_start": "2017-01-01T00:00:00+00:00",
+  "end_exclusive": "2020-01-01T00:00:00+00:00",
+  "warmup_start": "2016-12-02T00:00:00+00:00",
+  "warmup_contract": "warmup_start is the requested lower bound, not a claim that every timeframe has a row at that instant; this writer retains supplied rows through cutoff_exclusive; upstream verify.py clips supplied M1 rows at warmup_start before they reach this writer. Higher-timeframe bars are resampled directly from available source M1 rows, so a first bar may open before warmup_start and close after it; it can be a partial edge bar because upstream M1 rows were clipped at warmup_start. A bar is available to a decision only when close_time <= decision_time.",
+  "time_contract": {
+    "encoding": "All attachment timestamps are UTC; M1 time is bar open and its close is open + 60 seconds.",
+    "decision_window": "A platform decision bar must have open_time >= tuning_start and close_time <= end_exclusive; the decision occurs at that bar's close_time. A higher-timeframe bar whose open_time < tuning_start is history only, even if it closes after tuning_start; it is not a decision bar. Do not emit decisions or hold positions before tuning_start. warmup_start is the requested history lower bound and is separate from actual starts.",
+    "source_m1": "Every supplied source M1 row with open_time < cutoff_exclusive is included; source gaps are preserved.",
+    "higher_timeframes": "M5/M15/H1 buckets align to UTC; H4/D1 use America/New_York trading-day boundaries at 17:00 local with daylight-saving conversion. These platform resampling boundaries do not define any strategy-specific clock.",
+    "strategy_clock": "Not inferred or exported: strategy-specific session/day boundaries must be read from its explicit rules; do not assume they equal platform resampling boundaries.",
+    "decision_availability": "A timeframe bar may be used only when its close_time <= decision_time.",
+    "cutoff_exclusive": "M1 rows have open_time < cutoff_exclusive; higher-timeframe rows have close_time <= cutoff_exclusive."
+  },
+  "cutoff_exclusive": "2019-12-31T22:01:00+00:00",
+  "last_m1_open_time": "2019-12-31T21:59:00+00:00",
+  "last_m1_close_time": "2019-12-31T22:00:00+00:00",
+  "cutoff_contract": {
+    "rule": "cutoff_exclusive = min(last sampled trade exit_time + 1 minute, end_exclusive); the NPZ holds every M1 row with open time < cutoff_exclusive",
+    "last_sampled_exit_reason": "end_of_data",
+    "data_end_forced_exit": true,
+    "cutoff_minus_last_m1_close_seconds": 60.0,
+    "note": "A normal exit fills at an M1 open T, so cutoff_exclusive = T + 1 minute = that bar's close and cutoff_minus_last_m1_close_seconds is 0. When the last sampled trade is a data-end forced exit (end_of_data), its exit_time is already the CLOSE of the last M1 bar, so cutoff_exclusive may exceed last_m1_close_time by up to 60 seconds (capped by end_exclusive). Locate the last bar with last_m1_open_time; do not assert last_m1_open_time + 1 minute == cutoff_exclusive."
+  },
+  "rows": 1149782,
+  "sha256": "726720ee5c3f8f48f8c5f99e59ba402422a4e1d925ae0e4ccf3a6365ba3988a9",
+  "platform_context": {
+    "initial_balance": 10000.0,
+    "cost_model": {
+      "mode": "data",
+      "spread_pips": null,
+      "slippage_pips": 0.0
+    },
+    "sizing": {
+      "mode": "risk",
+      "lots": 0.1,
+      "risk_pct": 1.0
+    },
+    "instrument_spec": {
+      "digits": 5,
+      "pip_size": 0.0001,
+      "contract_size": 100000,
+      "pip_value_usd": 10.0,
+      "quote_currency": "USD",
+      "min_lot": 0.01,
+      "lot_step": 0.01,
+      "oanda_instrument": "EUR_USD",
+      "archive": {
+        "zip": "EURGBP.zip",
+        "dir": "EURUSD"
+      },
+      "session": {
+        "week_open": "Sun 17:00",
+        "week_close": "Fri 17:00",
+        "daily_break": null
+      }
+    },
+    "base_lots_formula": "fixed: floor(lots/lot_step + 1e-9)*lot_step; risk: floor((balance_before_entry*risk_pct/100)/(abs(sizing_entry_price-initial_stop)*contract_size)/lot_step + 1e-9)*lot_step",
+    "time_encoding": "UTC epoch nanoseconds, int64",
+    "trade_entries_columns": [
+      "trade_id",
+      "entry_time_ns",
+      "balance_before_entry"
+    ],
+    "balance_timeline_columns": [
+      "event_time_ns",
+      "seq",
+      "trade_id",
+      "type",
+      "balance_after"
+    ],
+    "trade_entries": [
+      [
+        1,
+        1497474000000000000,
+        10000.0
+      ],
+      [
+        2,
+        1502398800000000000,
+        9903.157499999998
+      ],
+      [
+        3,
+        1544652000000000000,
+        9987.317499999997
+      ],
+      [
+        4,
+        1557262800000000000,
+        9981.367499999998
+      ],
+      [
+        5,
+        1568667600000000000,
+        9885.3735
+      ],
+      [
+        6,
+        1574373600000000000,
+        9799.360999999999
+      ],
+      [
+        7,
+        1577397600000000000,
+        9702.301999999994
+      ]
+    ],
+    "balance_timeline": [
+      [
+        1483228800000000000,
+        0,
+        0,
+        "initial",
+        10000.0
+      ],
+      [
+        1497972300000000000,
+        1,
+        1,
+        "final",
+        9903.157499999998
+      ],
+      [
+        1519855200000000000,
+        2,
+        2,
+        "final",
+        9987.317499999997
+      ],
+      [
+        1548021600000000000,
+        3,
+        3,
+        "final",
+        9981.367499999998
+      ],
+      [
+        1559631000000000000,
+        4,
+        4,
+        "final",
+        9885.3735
+      ],
+      [
+        1571431980000000000,
+        5,
+        5,
+        "final",
+        9799.360999999999
+      ],
+      [
+        1576094100000000000,
+        6,
+        6,
+        "final",
+        9702.301999999994
+      ],
+      [
+        1577829600000000000,
+        7,
+        7,
+        "final",
+        9842.831999999995
+      ]
+    ],
+    "cutoff_exclusive": 1577829660000000000,
+    "balance_lookup_rule": "For a candidate fill at M1 open T, use the latest balance event with event_time_ns < T. The fill happens before scanning that M1 bar, so no same-bar intrabar settlement is available.",
+    "sampled_entries": [
+      {
+        "trade_id": 1,
+        "entry_time_ns": 1497474000000000000,
+        "balance_before_entry": 10000.0,
+        "sizing_entry_price": 1.12183,
+        "initial_stop": 1.1121457499999998,
+        "base_lots": 0.1,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 2,
+        "entry_time_ns": 1502398800000000000,
+        "balance_before_entry": 9903.157499999998,
+        "sizing_entry_price": 1.17728,
+        "initial_stop": 1.1386889999999998,
+        "base_lots": 0.02,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 3,
+        "entry_time_ns": 1544652000000000000,
+        "balance_before_entry": 9987.317499999997,
+        "sizing_entry_price": 1.13688,
+        "initial_stop": 1.1226447499999999,
+        "base_lots": 0.07,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 4,
+        "entry_time_ns": 1557262800000000000,
+        "balance_before_entry": 9981.367499999998,
+        "sizing_entry_price": 1.11899,
+        "initial_stop": 1.1269894999999999,
+        "base_lots": 0.12,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 5,
+        "entry_time_ns": 1568667600000000000,
+        "balance_before_entry": 9885.3735,
+        "sizing_entry_price": 1.09984,
+        "initial_stop": 1.1170425000000002,
+        "base_lots": 0.05,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 6,
+        "entry_time_ns": 1574373600000000000,
+        "balance_before_entry": 9799.360999999999,
+        "sizing_entry_price": 1.1058,
+        "initial_stop": 1.1138882500000002,
+        "base_lots": 0.12,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 7,
+        "entry_time_ns": 1577397600000000000,
+        "balance_before_entry": 9702.301999999994,
+        "sizing_entry_price": 1.10995,
+        "initial_stop": 1.102852,
+        "base_lots": 0.13,
+        "size_factor": 1.0
+      }
+    ],
+    "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported."
+  },
+  "rounding_contract": {
+    "function": "fx.backtest.strategy.round_to_digits",
+    "digits": 5,
+    "guard_digits": 4,
+    "guard_stage": "Decimal ROUND_HALF_EVEN to digits + guard_digits",
+    "final_stage": "Decimal ROUND_HALF_UP to digits",
+    "halfway": "away from zero",
+    "input_conversion": "Decimal(repr(float(x)))"
+  }
+}
