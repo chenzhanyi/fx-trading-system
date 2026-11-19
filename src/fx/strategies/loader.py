@@ -14,6 +14,7 @@ import re
 import sys
 import traceback
 from pathlib import Path
+import json
 
 from ..data.config import ROOT
 
@@ -26,6 +27,30 @@ PACKAGE = "fx.strategies"
 
 class StrategyLoadError(Exception):
     pass
+
+
+def open_live_cot_store(binding: dict, *, index_sha256: str | None = None):
+    """Open a worker-local composite feed using only the code-authorized feed id."""
+    from ..data import config
+    from ..data.cot import CotStore
+    from ..data.cot_live import CotLiveStore
+
+    base_sha = binding.get("cot_data_manifest_sha256")
+    feed_id = binding.get("cot_live_feed_id")
+    if (not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", base_sha)
+            or not isinstance(feed_id, str) or not re.fullmatch(r"[0-9a-f]{64}", feed_id)):
+        raise StrategyLoadError("COT shadow binding lacks a valid pinned history/feed identity")
+    cot_root = config.cot_data_dir()
+    if cot_root.is_symlink():
+        raise StrategyLoadError("worker COT root must not be a symlink")
+    live_root = cot_root / "live" / feed_id
+    if (cot_root / "live").is_symlink() or live_root.is_symlink():
+        raise StrategyLoadError("worker COT live feed path must not be a symlink")
+    history = CotStore.from_manifest_sha(cot_root, base_sha)
+    store = CotLiveStore(history, live_root, index_sha256=index_sha256)
+    if store.feed_id != feed_id or store.base_manifest_sha256 != base_sha:
+        raise StrategyLoadError("worker COT live feed does not match frozen source binding")
+    return store
 
 
 def module_name(code: str) -> str:
@@ -79,8 +104,83 @@ def _restore(name, old):
         sys.modules[name] = old
 
 
-def load_class(code_dir: Path):
-    return load_module(code_dir).Strategy
+def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=None):
+    cls = load_module(code_dir).Strategy
+    requirements = getattr(cls, "COT_REQUIREMENTS", None)
+    code_dir = Path(code_dir)
+    frozen_binding = state_binding = None
+    freeze_path = code_dir / "凍結.json"
+    state_path = code_dir / "流程狀態.json"
+    try:
+        if freeze_path.is_file() and not freeze_path.is_symlink():
+            frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+            frozen_binding = ((frozen.get("current") or {}).get("cot_binding")
+                              if isinstance(frozen, dict) else None)
+        if state_path.is_file() and not state_path.is_symlink():
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            state_binding = ((state.get("source_capture") or {}).get("cot_binding")
+                             or (state.get("origin") or {}).get("cot_binding"))
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise StrategyLoadError(f"{code_dir.name}：COT 來源／凍結綁定無法讀取：{exc}") from None
+    if frozen_binding is not None and state_binding is not None and frozen_binding != state_binding:
+        raise StrategyLoadError(f"{code_dir.name}：凍結 COT 綁定與來源收件綁定不一致")
+    saved_binding = frozen_binding or state_binding
+    if cot_binding is not None and saved_binding is not None and cot_binding != saved_binding:
+        raise StrategyLoadError(f"{code_dir.name}：呼叫端 COT 綁定與凍結／收件來源不同")
+    binding = cot_binding or saved_binding
+    if requirements is None:
+        if binding is not None:
+            raise StrategyLoadError(f"{code_dir.name}：來源要求 COT，但 Strategy 未宣告 COT_REQUIREMENTS")
+        return cls
+    try:
+        from ..data import config
+        from ..data.cot import CotStore
+        from ..data.cot_context import CotContextError, adapt_strategy, normalize_requirements
+        from ..inbox.cot_eligibility import verify_binding, verify_source_binding
+        from ..stratgen.freeze import FREEZE_NAME
+
+        if not isinstance(binding, dict) or not verify_binding(binding):
+            raise ValueError("COT 策略缺少來源逐鍵核准的凍結／收件綁定")
+        if state_binding is not None and not verify_source_binding(code_dir, binding):
+            raise ValueError("收件封存原件與 COT 來源逐鍵授權不一致")
+        declared = [dict(item) for item in normalize_requirements(requirements)]
+        normalized_binding = [dict(item) for item in normalize_requirements(binding.get("requirements"))]
+        if json.dumps(declared, ensure_ascii=False, sort_keys=True, separators=(",", ":")) != \
+                json.dumps(normalized_binding, ensure_ascii=False, sort_keys=True, separators=(",", ":")):
+            raise ValueError("策略 COT_REQUIREMENTS 與來源逐鍵核准契約不同")
+        if cot_store is not None:
+            from ..data.cot_live import CotLiveStore
+            if not isinstance(cot_store, CotLiveStore):
+                raise ValueError("shadow COT store must be the trusted CotLiveStore implementation")
+        store = cot_store or CotStore.from_manifest_sha(config.cot_data_dir(), binding["cot_data_manifest_sha256"])
+        base_sha = getattr(store, "base_manifest_sha256", None) or getattr(store, "manifest_sha256", None)
+        if base_sha != binding.get("cot_data_manifest_sha256"):
+            raise ValueError("本機 COT 資料 manifest 與來源核准版本不同")
+        expected_feed = binding.get("cot_live_feed_id")
+        if expected_feed is not None and getattr(store, "feed_id", None) != expected_feed:
+            raise ValueError("COT live feed identity 與逐鍵核准契約不同")
+    except Exception as exc:
+        raise StrategyLoadError(f"{Path(code_dir).name}：COT 契約或核實資料不可用：{exc}") from None
+
+    class CotBoundStrategy(cls):
+        COT_REQUIREMENTS = requirements
+
+        def __init__(self, *args, **kwargs):
+            object.__setattr__(self, "_cot_delegate", adapt_strategy(cls(*args, **kwargs), store))
+
+        def on_bar(self, ctx):
+            return self._cot_delegate.on_bar(ctx)
+
+        def cot_evidence(self, *, include_actions=False):
+            return self._cot_delegate.evidence(include_actions=include_actions)
+
+        def __getattr__(self, name):
+            return getattr(self._cot_delegate._strategy, name)
+
+    CotBoundStrategy.__name__ = cls.__name__
+    CotBoundStrategy.__qualname__ = cls.__qualname__
+    CotBoundStrategy.__module__ = cls.__module__
+    return CotBoundStrategy
 
 
 def discover(root: Path = STRATEGIES_DIR, reserved=()) -> tuple[dict, dict]:

@@ -234,24 +234,33 @@ def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLed
             "deps_sha256": (current.get("deps") or {}).get("combined"),
             "rules_hash": rules.config_sha256,
             "cohort_id": (first.get("cohort") or {}).get("cohort_id"),
-            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof}
+            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof,
+            "cot_binding": current.get("cot_binding")}
 
 
 def _production_holdout_provider(qualification: dict, reservation: HoldoutReservation, *,
-                                 settings: dict, ledger_path: Path) -> dict:
+                                 settings: dict, ledger_path: Path, cot_store=None) -> dict:
     """The only production data path: reserve first, then load configured OANDA M1 and run."""
     import numpy as np
     from ..backtest import CostModel, HoldoutPass, Sizing, run_backtest
     from ..backtest.ledger import summarize
     from ..data import store
-    from ..strategies.loader import load_module
+    from ..strategies.loader import load_class, load_module
 
     symbol, code = qualification["symbol"], qualification["strategy_code"]
     code_dir = data_config.ROOT / "strategies" / code
     _assert_frozen_version(code_dir, qualification)
     _assert_current_candidate(qualification, settings)
+    binding = qualification.get("cot_binding")
     module = load_module(code_dir)
-    strategy = module.Strategy(**dict(module.DEFAULTS))
+    if binding is not None:
+        from ..data.cot_live import CotLiveStore
+        if not isinstance(cot_store, CotLiveStore):
+            raise SecondRoundError("COT 保留段執行缺少預約前釘住的 live feed")
+        strategy_class = load_class(code_dir, cot_binding=binding, cot_store=cot_store)
+    else:
+        strategy_class = module.Strategy
+    strategy = strategy_class(**dict(module.DEFAULTS))
     start, end = _datetime(reservation.start), _datetime(reservation.end_exclusive)
     warmup = int(settings["backtest"]["warmup_days"])
     warm = pd.Timestamp(start) - pd.Timedelta(days=warmup)
@@ -285,13 +294,23 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
                           initial_balance=float(settings["backtest"]["initial_balance"]),
                           segments=segments, holdout=holdout)
     _assert_frozen_version(code_dir, qualification)
+    cot_evidence = None
+    if binding is not None:
+        from ..data.cot_context import validate_cot_evidence
+        evidence_fn = getattr(strategy, "cot_evidence", None)
+        cot_evidence = evidence_fn(include_actions=True) if callable(evidence_fn) else None
+        if not validate_cot_evidence(cot_evidence, binding, require_actions=True, require_live=True,
+                expected_live_manifest_sha256=cot_store.live_manifest_sha256,
+                expected_composite_manifest_sha256=cot_store.composite_manifest_sha256):
+            raise SecondRoundError("COT 保留段缺少與預約前 pin 相同的逐決策使用證據")
     trades = result.trades
     spec = frozen_spec
     denom = float(spec["pip_size"]) * float(spec["contract_size"]) * screen_lots
     values = np.asarray([float(t["pnl_usd"]) / denom for t in trades], dtype=float)
     summary = summarize(trades, float(settings["backtest"]["initial_balance"]))
     return {"n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
-            "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd")}
+            "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd"),
+            "cot_evidence": cot_evidence}
 
 
 def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
@@ -305,6 +324,8 @@ def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
             or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]
             or (current.get("screen_v2") or {}).get("family_id") != qualification.get("family_id")):
         raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
+    if current.get("cot_binding") != qualification.get("cot_binding"):
+        raise SecondRoundError("COT 來源授權在第二輪期間改變，家族已封閉")
 
 
 def _cohort_dir(settings: dict) -> Path:
@@ -334,6 +355,21 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                                            rules=rules, now=now)
     start = rules.config["intervals"]["holdout"]["start"]
     end = _iso(now)
+    cot_store = None
+    cot_coverage = None
+    cot_binding = qualification.get("cot_binding")
+    if cot_binding is not None:
+        from ..data.cot_context import interval_coverage
+        from ..strategies.loader import open_live_cot_store
+        from ..inbox.cot_eligibility import verify_binding, verify_source_binding
+        code_dir = data_config.ROOT / "strategies" / qualification["strategy_code"]
+        if not verify_binding(cot_binding) or not verify_source_binding(code_dir, cot_binding):
+            raise SecondRoundError("COT 第二輪來源原件或資格 manifest 無法核實；拒絕保留段預約")
+        cot_store = open_live_cot_store(cot_binding)
+        from ..strategies.loader import load_class
+        load_class(code_dir, cot_binding=cot_binding, cot_store=cot_store)
+        cot_coverage = interval_coverage(cot_store, cot_binding["requirements"], start, end)
+        qualification["cot_coverage"] = cot_coverage
     request_id = uuid.uuid4().hex
     reservation = ledger.reserve_holdout(symbol, family_id, qualification["version_id"], request_id,
                                          start, end, rules.as_dict())
@@ -344,9 +380,16 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                   "reserved_at": reservation.created_at, "qualification": qualification["shadow"],
                   "cohort_id": qualification.get("cohort_id"),
                   "first_round_floor_pips": qualification["first_round_floor_pips"]}
+    if cot_binding is not None:
+        base_audit.update(cot_binding=cot_binding, cot_coverage=cot_coverage)
     try:
         _append_audit(audit_path, {"event": "reserved", **base_audit})
-        result = holdout_provider(qualification, reservation, settings=settings, ledger_path=ledger_path)
+        provider_kwargs = {"settings": settings, "ledger_path": ledger_path}
+        if cot_binding is not None:
+            if holdout_provider is not _production_holdout_provider:
+                raise SecondRoundError("COT 保留段不允許使用非正式 provider")
+            provider_kwargs["cot_store"] = cot_store
+        result = holdout_provider(qualification, reservation, **provider_kwargs)
         required = minimum_holdout_trades(rules.config, reservation.start, reservation.end_exclusive)
         n_trades = result.get("n_trades")
         expectancy = result.get("expectancy_pips")
@@ -354,13 +397,25 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
             raise SecondRoundError(f"保留段成交不足：{n_trades!r} / {required}")
         if isinstance(expectancy, bool) or not isinstance(expectancy, (int, float)) or not math.isfinite(expectancy) or expectancy <= 0:
             raise SecondRoundError("保留段每筆期望必須為正")
+        cot_evidence = result.get("cot_evidence")
+        if cot_binding is not None:
+            from ..data.cot_context import validate_cot_evidence
+            if not validate_cot_evidence(cot_evidence, cot_binding, require_actions=True, require_live=True,
+                    expected_live_manifest_sha256=cot_store.live_manifest_sha256,
+                    expected_composite_manifest_sha256=cot_store.composite_manifest_sha256):
+                raise SecondRoundError("保留段結果沒有與預約前 COT pin 一致的驗證證據")
         durable = ledger.holdout_reservation(reservation.reservation_id)
         if durable is None or durable.get("status") != "consumed":
             raise SecondRoundError("回測守衛沒有消耗此次保留段收據")
+        holdout_result = {"n_trades": n_trades, "minimum_trades": required,
+                          "expectancy_pips": float(expectancy), "passed": True,
+                          "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}
+        if cot_store is not None:
+            holdout_result.update(cot_evidence_sha256=cot_evidence["evidence_sha256"],
+                cot_live_manifest_sha256=cot_store.live_manifest_sha256,
+                cot_composite_manifest_sha256=cot_store.composite_manifest_sha256)
         report = {"event": "complete", **base_audit, "completed_at": _iso(_utc_now()),
-                  "holdout": {"n_trades": n_trades, "minimum_trades": required,
-                              "expectancy_pips": float(expectancy), "passed": True,
-                              "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}}
+                  "holdout": holdout_result}
         _append_audit(audit_path, report)
         return report
     except Exception as exc:

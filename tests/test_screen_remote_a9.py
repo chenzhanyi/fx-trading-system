@@ -12,7 +12,7 @@ import pytest
 
 from fx.data import config
 from fx.screen import core, remote
-from fx.screen.remote_worker import frozen_identity, validate_spec
+from fx.screen.remote_worker import configure_worker_cot_cache, frozen_identity, validate_spec
 from fx.screen.audit import make_trade_audit
 from fx.screen.runs import RunSpec
 from test_screen_v2_core_cohort import _freeze_v2, _v2_snapshot
@@ -85,6 +85,31 @@ def test_a9_requires_controlled_frozen_a_identity(tmp_path):
         frozen_identity(spec)
 
 
+def test_remote_worker_only_resolves_pinned_cot_cache_for_bound_strategy(tmp_path, monkeypatch):
+    worker_root = tmp_path / ".fx-shadow-worker"
+    job = worker_root / "jobs" / "job-a"
+    code_dir = tmp_path / "project" / "strategies" / "plain"
+    job.mkdir(parents=True)
+    code_dir.mkdir(parents=True)
+    (code_dir / "凍結.json").write_text('{"current":{}}', encoding="utf-8")
+    monkeypatch.setenv("FX_COT_DATA_DIR", "preserved-for-ordinary-task")
+    assert configure_worker_cot_cache(job, code_dir) is None
+    assert __import__("os").environ["FX_COT_DATA_DIR"] == "preserved-for-ordinary-task"
+    assert not (worker_root / "cache").exists()
+
+    (code_dir / "凍結.json").write_text(
+        '{"current":{"cot_binding":{"cot_live_feed_id":"' + "a" * 64 + '"}}}',
+        encoding="utf-8")
+    resolved = configure_worker_cot_cache(job, code_dir)
+    assert resolved == worker_root / "cache" / "cot"
+    assert __import__("os").environ["FX_COT_DATA_DIR"] == str(resolved)
+    assert not resolved.exists()  # cache identity is selected; no fetch or data creation
+
+    (worker_root / "cache").symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        configure_worker_cot_cache(job, code_dir)
+
+
 def test_a9_bundle_contains_code_contract_but_no_market_payload(tmp_path):
     spec = _a9_spec(tmp_path)
     archive = tmp_path / "bundle.zip"
@@ -97,6 +122,51 @@ def test_a9_bundle_contains_code_contract_but_no_market_payload(tmp_path):
         assert not any(name.startswith("data/m1/") for name in names)
         setting = yaml.safe_load(bundle.read("config/settings.yaml"))
         assert setting["screen_v2"]["remote_a9_enabled"] is True
+
+
+def test_cot_bundle_carries_only_the_frozen_reviewed_eligibility_artifact(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fx.data import cot
+    from fx.inbox import cot_eligibility
+    from fx.inbox.ingest import SourceArchive
+
+    spec = _a9_spec(tmp_path)
+    manifest = {"schema": cot_eligibility.SCHEMA, "entries": {}}
+    manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                   allow_nan=False).encode("utf-8")).hexdigest()
+    binding = {"cot_data_manifest_sha256": "a" * 64,
+               "eligibility_manifest_sha256": manifest["manifest_sha256"]}
+    freeze_path = Path(spec.code_dir) / "凍結.json"
+    frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+    frozen["current"]["cot_binding"] = binding
+    freeze_path.write_text(json.dumps(frozen, ensure_ascii=False), encoding="utf-8")
+    source_root = tmp_path / "source-data"
+    receipt = SourceArchive(source_root / "source_archive").put(
+        b"Original idea requiring COT", filename="original.md")
+    state = {"source_capture": {"kind": "inbox", "key": "doc-1234567890:I01",
+        "fingerprint": "fp", "raw_sha256": receipt["sha256"], "archive": receipt,
+        "cot_binding": binding}, "origin": {"cot_binding": binding}}
+    (Path(spec.code_dir) / "流程狀態.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(config, "data_dir", lambda: source_root)
+    monkeypatch.setattr(cot_eligibility, "verify_source_binding", lambda *_args: True)
+    monkeypatch.setattr(cot.CotStore, "from_manifest_sha",
+                        classmethod(lambda _cls, _root, digest: SimpleNamespace(manifest_sha256=digest)))
+    monkeypatch.setattr(cot_eligibility, "load_manifest",
+                        lambda *, expected_sha256: manifest if expected_sha256 == manifest["manifest_sha256"] else None)
+
+    archive = tmp_path / "cot-bundle.zip"
+    remote._make_bundle(archive, spec)
+    import zipfile
+    with zipfile.ZipFile(archive) as bundle:
+        names = bundle.namelist()
+        auth_path = f"config/cot/eligibility-history/{manifest['manifest_sha256']}.json"
+        assert auth_path in names
+        assert not any(name.startswith("data/cot/") for name in names)
+        assert f"strategies/{spec.code}/流程狀態.json" in names
+        assert f"data/source_archive/{receipt['archive_ref']}" in names
+        assert bundle.read(f"data/source_archive/{receipt['archive_ref']}") == b"Original idea requiring COT"
+        assert json.loads(bundle.read(auth_path)) == manifest
 
 
 def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monkeypatch):

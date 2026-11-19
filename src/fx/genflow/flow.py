@@ -369,14 +369,18 @@ class Flow:
                                       "normalized_sha256": prepared.get("normalized_sha256"),
                                       "version": prepared.get("version"),
                                       "raw_sha256": prepared.get("raw_sha256"), "archive": receipt,
+                                      "cot_binding": prepared.get("cot_binding"),
                                       "prepared_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                                       "prepared_size_bytes": len(text.encode("utf-8"))}
                     origin = dict(supplied_origin or {})
+                    origin.pop("cot_binding", None)
                     # Index-owned identity/path replace values supplied by a caller;
                     # explicit lineage fields such as family_id remain intact.
                     origin.update({"kind": "收件庫", "key": source_ref.get("key"),
                                    "fingerprint": prepared.get("fingerprint"),
                                    "path": prepared.get("path")})
+                    if prepared.get("cot_binding") is not None:
+                        origin["cot_binding"] = prepared["cot_binding"]
                     if receipt:
                         origin["source_archive"] = receipt
                     source_filename = safe_fname or f"{code}.md"
@@ -1354,7 +1358,17 @@ class Flow:
                     raise FlowError(409, "封存原件的想法 fingerprint 不一致，已阻止重試")
                 cot = __import__("fx.inbox.dependencies", fromlist=["classify_idea"]).classify_idea(ideas[0], parsed)
                 if cot.get("blocked") is True:
+                    from ..inbox import cot_eligibility
+                    try:
+                        cot = cot_eligibility.apply_dependency(cot, key=source_ref["key"],
+                            fingerprint=capture.get("fingerprint"), idea=ideas[0], packet=parsed,
+                            manifest=cot_eligibility.load_manifest())
+                    except cot_eligibility.CotEligibilityError:
+                        pass
+                if cot.get("blocked") is True:
                     raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
+                if cot.get("cot_binding") != capture.get("cot_binding"):
+                    raise FlowError(409, "收件來源的 COT 授權綁定已變更，已阻止重試")
                 expected = None
                 if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
                     expected = render.render_user_authored_single_idea(parsed, ideas[0])
@@ -1604,6 +1618,19 @@ class Flow:
                     shutil.copyfile(DEMO_DIR / n, demo / n)
             s0, e0 = self.cfg.verify_start, self.cfg.verify_end
             task = prompts.task_impl(code, s0, e0, st.get("rerun_note"))
+            cot_binding = ((st.get("source_capture") or {}).get("cot_binding")
+                           or (st.get("origin") or {}).get("cot_binding"))
+            if cot_binding is not None:
+                (wd / "COT_REQUIREMENTS.json").write_text(
+                    json.dumps(cot_binding, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                task += ("\n\n## 已核准 COT 資料契約\n"
+                         "只能按 `COT_REQUIREMENTS.json` 的原作者逐鍵核准契約實作；"
+                         "在 Strategy 類上宣告完全相同的 `COT_REQUIREMENTS`。"
+                         "每個策略決策都必須透過 `ctx.cot.as_of(requirement_id)` 或有界的"
+                         "`ctx.cot.history(requirement_id, lookback_reports=N)` 取得實際報告；"
+                         "時間由引擎 `ctx.now` 綁定，發布時間必須早於決策時間。"
+                         "不得用品種推斷 CFTC 合約、不得用其他指標或 AI 文字替代 COT，"
+                         "不得省略任何已核准 requirement。\n")
             allow = [f"Edit(strategies/{code}/strategy.py)",
                      f"Bash(python -m fx strategy lint {code})", f"Bash(python -m fx strategy lint {code} --json)",
                      f"Bash(python -m fx strategy verify {code} --start {s0} --end {e0})",
@@ -1703,6 +1730,22 @@ class Flow:
         code = d.name
         st = stt.read(d) or {}
         ver = st.get("verify") or {}
+        cot_binding = ((st.get("source_capture") or {}).get("cot_binding")
+                       or (st.get("origin") or {}).get("cot_binding"))
+        if cot_binding is not None:
+            from ..data.cot_context import validate_cot_evidence
+            if not validate_cot_evidence(ver.get("cot_evidence"), cot_binding, require_actions=True):
+                rec, _ = self._new_step(d, "review", uses_agent=False)
+                self._finish_step(d, rec, state="impl_failed",
+                                  note="校驗缺少可對照成交訊號的逐決策 COT 使用證據，不能抽查或凍結",
+                                  last_step="impl")
+                return None
+        elif ver.get("cot_evidence") is not None:
+            rec, _ = self._new_step(d, "review", uses_agent=False)
+            self._finish_step(d, rec, state="impl_failed",
+                              note="校驗回傳未經來源核准的 COT 證據，不能抽查或凍結",
+                              last_step="impl")
+            return None
         if not ver.get("passed"):
             rec, _ = self._new_step(d, "review", uses_agent=False)
             self._finish_step(d, rec, state="impl_failed", note="還沒有通過校驗，不能抽查", last_step="impl")
@@ -1735,6 +1778,11 @@ class Flow:
         try:
             wd = ws / "strategies" / code
             shutil.copyfile(d / "規則單.md", wd / "規則單.md")
+            if cot_binding is not None:
+                (wd / "COT_REQUIREMENTS.json").write_text(
+                    json.dumps(cot_binding, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                (wd / "COT_RUNTIME_EVIDENCE.json").write_text(
+                    json.dumps(ver["cot_evidence"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             (wd / "抽查").mkdir()
             shutil.copyfile(sample, wd / "抽查" / sample.name)
             evidence_files = [sample.with_suffix(suffix) for suffix in (".json", ".npz")]
@@ -1788,6 +1836,12 @@ class Flow:
                     return False
 
             task = review_calc.prepare_task(code, sample.name) if codex_review else prompts.task_review(code, sample.name, report)
+            if cot_binding is not None:
+                task += ("\n\n本策略依賴 COT。另讀 `strategies/" + code + "/COT_REQUIREMENTS.json` "
+                         "及 `strategies/" + code + "/COT_RUNTIME_EVIDENCE.json`。"
+                         "核對抽樣成交的訊號時間是否有相同 requirement id 的 action decision，"
+                         "並核對所選報告版本、來源 SHA 及其 available_at_utc/available_after_utc 嚴格早於訊號時間；"
+                         "資料來源不得以 release date 或下載時間替代發布時刻。缺少可對應證據時，該成交標算不出來。")
             allow = ["Edit(calc/audit.py)"] if codex_review else ["Edit(calc/**)", f"Edit(strategies/{code}/抽查/{report})", "Bash(python calc/*)"]
             prof = sandbox.calc_profile(ws) if self.cfg.os_sandbox else None
             if codex_review:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +17,28 @@ from ..strategies.loader import CODE_RE
 from ..stratgen.freeze import FREEZE_NAME, freeze_status
 from .core import ScreenRefused, system_sha256
 from .runs import RunSpec
+
+
+# Persistent worker-local COT cache, separate from its market-cache contents.
+# It is derived from the deployed worker root, never from a request field.
+WORKER_COT_CACHE_RELATIVE = Path("cache") / "cot"
+
+
+def configure_worker_cot_cache(root: Path, code_dir: Path) -> Path | None:
+    """Resolve the trusted worker COT cache only for a frozen, bound strategy."""
+    freeze_path = Path(code_dir) / FREEZE_NAME
+    frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+    binding = ((frozen.get("current") or {}).get("cot_binding")
+               if isinstance(frozen, dict) else None)
+    if binding is None:
+        return None
+    job_root = Path(root).absolute()
+    worker_root = job_root.parent.parent
+    cot_cache = worker_root / WORKER_COT_CACHE_RELATIVE
+    if any(path.is_symlink() for path in (job_root, worker_root, worker_root / "cache", cot_cache)):
+        raise ValueError("worker COT cache path must not be a symbolic link")
+    os.environ["FX_COT_DATA_DIR"] = str(cot_cache)
+    return cot_cache
 
 
 def json_bytes(value) -> bytes:
@@ -115,6 +138,24 @@ def frozen_identity(spec: RunSpec) -> dict:
     if system["deps_combined"] != spec.deps_combined or system["combined"] != spec.system_combined:
         raise ValueError("遠端篩選計算程式與派發版本不符")
     freeze_sha = hashlib.sha256((Path(spec.code_dir) / FREEZE_NAME).read_bytes()).hexdigest()
+    frozen_record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+    cot_binding = ((frozen_record.get("current") or {}).get("cot_binding")
+                   if isinstance(frozen_record, dict) else None)
+    cot_identity = None
+    from ..strategies.loader import load_module
+    strategy_cls = load_module(Path(spec.code_dir)).Strategy
+    if cot_binding is None and (getattr(strategy_cls, "COT_REQUIREMENTS", None) is not None
+                                or "ctx.cot" in (Path(spec.code_dir) / "strategy.py").read_text(encoding="utf-8")):
+        raise ValueError("遠端篩選策略使用 COT，但凍結版沒有來源逐鍵授權")
+    if cot_binding is not None:
+        from ..inbox.cot_eligibility import verify_binding
+        if not verify_binding(cot_binding):
+            raise ValueError("遠端篩選凍結的 COT 來源逐鍵授權核驗失敗")
+        from ..strategies.loader import load_class
+        load_class(Path(spec.code_dir))  # verifies declared contract and the worker's pinned CotStore
+        cot_identity = {"eligibility_manifest_sha256": cot_binding.get("eligibility_manifest_sha256"),
+                        "requirements_sha256": cot_binding.get("requirements_sha256"),
+                        "cot_data_manifest_sha256": cot_binding.get("cot_data_manifest_sha256")}
     if spec.screen_authorization is not None:
         record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
         metadata = ((record.get("current") or {}).get("screen_v2")
@@ -142,9 +183,12 @@ def frozen_identity(spec: RunSpec) -> dict:
                 or set(target.defaults) != {parameter.name for parameter in target.params}
                 or any(not parameter.fixed for parameter in target.params)):
             raise ValueError("遠端 A9 RunSpec 與凍結策略品種/週期/固定預設不符")
-    return {"version": expected_version, "freeze_sha256": freeze_sha,
+    identity = {"version": expected_version, "freeze_sha256": freeze_sha,
             "sheet_sha256": spec.sheet_sha256, "code_sha256": spec.code_sha256,
             "system_sha256": system["combined"]}
+    if cot_identity is not None:
+        identity["cot_identity"] = cot_identity
+    return identity
 
 
 def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
@@ -159,6 +203,7 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     validate_spec(spec, settings["segments"], config.symbols(),
                   a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
     spec = replace(spec, code_dir=str(project / "strategies" / spec.code), data_dir=str(project / "data"))
+    configure_worker_cot_cache(root, Path(spec.code_dir))
     freeze = frozen_identity(spec)
     if freeze != manifest["freeze"]:
         raise ValueError("遠端篩選凍結指紋與清單不符")

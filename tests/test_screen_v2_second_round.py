@@ -220,6 +220,37 @@ def test_execute_family_exception_leaves_irrevocable_reservation(tmp_path):
                            "2026-11-19T00:00:00Z", rules.as_dict())
 
 
+def test_cot_coverage_gap_is_rejected_before_holdout_reservation(tmp_path, monkeypatch):
+    from fx.data.cot_context import CotContextError
+    from fx.data import cot_context
+    from fx.inbox import cot_eligibility
+    from fx.strategies import loader
+
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    binding = {"cot_live_feed_id": "a" * 64,
+               "requirements": [{"id": "eur", "contract_code": "099741", "report_type": "legacy",
+                   "category": "noncommercial", "series": "futures_only", "fields": ["net"]}]}
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": {}, "cot_binding": binding}
+    fake_store = type("IncompleteStore", (), {"_view": type("View", (), {"_report_date_index": {}})()})()
+    monkeypatch.setattr(cot_eligibility, "verify_binding", lambda *_args: True)
+    monkeypatch.setattr(cot_eligibility, "verify_source_binding", lambda *_args: True)
+    monkeypatch.setattr(loader, "open_live_cot_store", lambda *_args, **_kwargs: fake_store)
+    monkeypatch.setattr(loader, "load_class", lambda *_args, **_kwargs: object)
+    with pytest.raises(CotContextError, match="缺少官方報期日曆"):
+        _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=lambda *_args, **_kwargs: qualification,
+                        holdout_provider=lambda *_args, **_kwargs: pytest.fail("must not run"),
+                        now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0] == 0
+    assert not audit_path.exists()
+
+
 def test_production_provider_reads_only_the_injected_fake_data_file(tmp_path, monkeypatch):
     # Provider integration check with a fake disk-backed M1 file and the real durable receipt guard.
     root = tmp_path / "project"

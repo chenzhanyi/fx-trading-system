@@ -19,10 +19,13 @@ from pathlib import Path
 from .resources import ComputeSlot, configure_worker, check_capacity_if_enabled, diagnostics
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
+_WORKER_ROOT_RE = re.compile(r"\.fx-shadow-worker(?:-[a-z0-9-]+)?")
 _execution = None
 _market = None
 _name = None
 _session_slot = None
+_cot_binding = None
+_cot_config = None
 
 
 def _strict_loads(line: str):
@@ -48,6 +51,38 @@ def _counts(execution):
     return {kind: len(items) for kind, items in execution.ledgers().items()}
 
 
+def _set_worker_cot_cache(binding):
+    """Resolve COT only for a COT-bound request, under the trusted worker root."""
+    if binding is None:
+        return None
+    import os
+    root = Path.cwd().resolve()
+    if not _WORKER_ROOT_RE.fullmatch(root.name):
+        raise ValueError("COT worker must run from its private .fx-shadow-worker root")
+    cache_root, cot_root = root / "cache", root / "cache" / "cot"
+    if cache_root.is_symlink() or cot_root.is_symlink():
+        raise ValueError("worker COT cache path must not be a symlink")
+    os.environ["FX_COT_DATA_DIR"] = str(cot_root)
+    return cot_root
+
+
+def _cot_evidence(execution, binding, config=None):
+    if binding is None:
+        return None
+    from ..data.cot_context import validate_cot_evidence
+    evidence_fn = getattr(getattr(execution, "strategy", None), "cot_evidence", None)
+    evidence = evidence_fn() if callable(evidence_fn) else None
+    if evidence is None and getattr(execution, "n_decisions", 0) == 0:
+        return None
+    config = config or {}
+    if not validate_cot_evidence(
+            evidence, binding, require_live=binding.get("cot_live_feed_id") is not None,
+            expected_live_manifest_sha256=config.get("cot_live_manifest_sha256"),
+            expected_composite_manifest_sha256=config.get("cot_composite_manifest_sha256")):
+        raise ValueError("shadow COT evidence does not match frozen binding")
+    return evidence
+
+
 def _init(request):
     global _execution, _market, _name, _session_slot
     if _execution is not None:
@@ -64,14 +99,15 @@ def _init(request):
 
 
 def _init_compute(request):
-    global _execution, _market, _name
+    global _execution, _market, _name, _cot_binding, _cot_config
     from ..stratgen.freeze import deps_sha256
-    from ..strategies.loader import CODE_RE, load_class
+    from ..strategies.loader import CODE_RE, load_class, open_live_cot_store
     from .execution import ForwardExecution
     from .journal import encode
     config = request.get("config")
     if not isinstance(config, dict):
         raise ValueError("config must be an object")
+    _set_worker_cot_cache(config.get("cot_binding"))
     name = config.get("id")
     if not isinstance(name, str) or not _ID_RE.fullmatch(name):
         raise ValueError("invalid pipeline name")
@@ -99,14 +135,20 @@ def _init_compute(request):
         (code_dir / "strategy.py").write_bytes(strategy_bytes)
         # Strategy code is user supplied; never let its prints corrupt protocol stdout.
         with contextlib.redirect_stdout(sys.stderr):
-            strategy_class = load_class(code_dir)
+            binding = config.get("cot_binding")
+            cot_store = (open_live_cot_store(binding, index_sha256=config.get("cot_live_manifest_sha256"))
+                         if binding is not None else None)
+            strategy_class = load_class(code_dir, cot_binding=binding, cot_store=cot_store)
             execution = ForwardExecution(config, strategy_class())
     market = _market_frame(request.get("market", []))
     if not market.empty:
         with contextlib.redirect_stdout(sys.stderr):
             execution.advance(market)
     _execution, _market, _name = execution, market, name
+    _cot_binding = config.get("cot_binding")
+    _cot_config = config
     return {"execution": json.loads(encode(execution.snapshot())), "counts": _counts(execution),
+            "cot_evidence": _cot_evidence(execution, _cot_binding, _cot_config),
             "ledger_sha256": {kind: hashlib.sha256(encode(rows).encode("utf-8")).hexdigest()
                               for kind, rows in execution.ledgers().items()}}
 
@@ -138,6 +180,7 @@ def _advance_compute(request):
     deltas = {kind: json.loads(encode(items[previous[kind]:])) for kind, items in all_ledgers.items()}
     _market = combined
     return {"execution": json.loads(encode(_execution.snapshot())), "counts": _counts(_execution),
+            "cot_evidence": _cot_evidence(_execution, _cot_binding, _cot_config),
             "ledgers": deltas}
 
 
