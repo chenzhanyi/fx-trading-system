@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_6nmqpn8o9ne_89fe_i01.md",
  "created": "2026-11-19T18:48:26+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
- "last_step": "review",
+ "state": "running",
+ "state_note": "4 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -172,6 +172,75 @@
     "verify_record_sha256": "95acf6b36fadee412254cfbed6eb1615f660ccb7f89bbb18dfabd2968025f895",
     "result_sha256": "046066f8458eb30fb998c33a2ee1c4d931ece7b282a9ea7de073d49d9908226e"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T19:34:23+00:00",
+   "finished": "2026-11-19T19:56:48+00:00",
+   "seconds": 1345.0,
+   "outcome": "ok",
+   "message": "4 筆抽查均符合規則單",
+   "log": "04-review-20261119-193423",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1081521,
+      "cached_input_tokens": 1002624,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 36867,
+      "reasoning_output_tokens": 14595
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 856.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1493135,
+      "cached_input_tokens": 1382144,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15727,
+      "reasoning_output_tokens": 3606
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 363.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2574656,
+    "cached_input_tokens": 2384768,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 52594,
+    "reasoning_output_tokens": 18201
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1220.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "66e7dda9ead38afa42e1281e8ded16348a9abc37c325b42017097fb5b714a9a4",
+    "code_sha256": "025ccddb5d6b21cb9c752a998003661289cdb99cdd4af47dc3c27562b812d78c",
+    "params_sha256": "e7d9974e5f949a2619fc7811d1ed8d12efb429eebc1b2f78a2f08933973bbe57",
+    "verify_record_sha256": "95acf6b36fadee412254cfbed6eb1615f660ccb7f89bbb18dfabd2968025f895",
+    "result_sha256": "98ba14db7c0a8dea4df7f344ee67b30bf7589743141e53a8cea6c09a0425a514"
+   }
   }
  ],
  "lint": {
@@ -237,15 +306,38 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261119-191820.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261119-193625.md",
+  "sample": "抽查-v1-20261119-193549.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多頭吞沒序列、全部過濾、固定止損止盈、倉位及首次止盈成交均核對一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多頭Pinbar序列、全部過濾、訊號報價3R目標、倉位及首次止損成交均核對一致。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "同收盤生效需求區的使用符合D8，多頭序列、全部過濾、倉位及首次止盈成交均核對一致。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "空頭Pinbar序列、全部過濾、固定止損止盈、倉位及首次止損成交均核對一致。"
+   }
+  ],
+  "overall": "4筆均符合規則單及引擎慣例；平台逐條核算與完整成交序列重放未見差異。",
   "calculation": {
-   "state": "invalid",
-   "sha256": null,
-   "returncode": null,
-   "duration_s": 0.0,
-   "error": "計算腳本超過 65536 bytes 上限"
+   "state": "ok",
+   "sha256": "176c826d5d86763c61b0902945cd1ebe131aeaa7652e9c7d1d31bdb232ba40c0",
+   "returncode": 0,
+   "duration_s": 2.57,
+   "stdout_sha256": "17f785baeb81e9bd79215a28d2ef260f6b3085c72e9af3c446999d270d680b98",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -261,7 +353,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -296,10 +388,10 @@
   "prepared_sha256": "fc2ae9cc734483ca0c053033526c48dc6d3b5ae2dc92aa914f8b750b9e022bdc",
   "prepared_size_bytes": 7077
  },
- "updated": "2026-11-19T19:34:23+00:00",
+ "updated": "2026-11-19T19:56:48+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
+ "running_step": "freeze",
  "rerun_note": null
 }
