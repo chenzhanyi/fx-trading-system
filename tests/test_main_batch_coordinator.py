@@ -1,0 +1,172 @@
+import importlib.util
+import json
+import pathlib
+import sys
+
+
+SCRIPT = pathlib.Path(__file__).parents[1] / "scripts" / "main_batch_coordinator.py"
+spec = importlib.util.spec_from_file_location("main_batch_coordinator", SCRIPT)
+coordinator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(coordinator)
+
+
+def test_report_uses_locked_denominator_and_verified_freeze(monkeypatch):
+    monkeypatch.setattr(coordinator, "verified_freeze",
+                        lambda code: {"version": 1} if code == "A1" else None)
+    manifest = {"manifest_sha256": "manifest-fixture"}
+    batch = {"number": 1, "sha256": "batch-fixture", "keys": ["k1", "k2", "k3"],
+             "family_ids": {"k1": "f1", "k2": "f2", "k3": "f3"},
+             "idea_snapshots": {key: {"fingerprint": key, "index_symbol": "EURUSD"}
+                                for key in ("k1", "k2", "k3")}}
+    final = {"id": "plan-fixture", "state": "done", "items": [
+        {"key": "k1", "code": "A1", "status": "done"},
+        {"key": "k2", "code": "A2", "status": "skipped", "note": "prompt gap"},
+        {"key": "k3", "code": None, "status": "failed", "note": "timeout"}]}
+    report = coordinator.build_report(manifest, batch, final, {}, {}, [], {}, {})
+    assert report["freeze_rate"] == {
+        "numerator": 1, "denominator": 3,
+        "basis": "凍結.json.current 與當前規則單/strategy.py SHA256 一致"}
+    assert report["generation_counts"]["done"] == 1
+    assert report["reason_category_counts"]["提示詞缺口"] == 1
+    assert report["reason_category_counts"]["資源時限"] == 1
+    markdown = coordinator.report_to_markdown(report)
+    assert "已核實凍結：1/3" in markdown
+    assert "四本既有影子賬本 SHA256" in markdown
+    assert "k1" in markdown and "k3" in markdown
+
+
+def test_verified_freeze_uses_current_hashes_not_status_label(monkeypatch, tmp_path):
+    from fx.stratgen.sheet import file_sha256, sheet_sha256
+    code = "FROZEN1"
+    directory = tmp_path / "strategies" / code
+    directory.mkdir(parents=True)
+    sheet = directory / "規則單.md"
+    source = directory / "strategy.py"
+    sheet.write_text("## 狀態\n| 狀態 | 已凍結 |\n", encoding="utf-8")
+    source.write_text("def strategy(): pass\n", encoding="utf-8")
+    freeze = {"current": {"version": 1, "frozen_at": "2026-11-20T00:00:00Z",
+                          "sheet_sha256": sheet_sha256(sheet), "code_sha256": file_sha256(source),
+                          "screen_v2": {"classification": "A"}}}
+    (directory / "凍結.json").write_text(json.dumps(freeze), encoding="utf-8")
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    assert coordinator.verified_freeze(code)["version"] == 1
+    source.write_text("def strategy(): return 2\n", encoding="utf-8")
+    assert coordinator.verified_freeze(code) is None
+
+
+def test_terminal_reason_categories_require_evidence_and_ignore_duration():
+    assert coordinator.generation_failure_category({"status": "failed", "note": "服務內部錯誤",
+        "generation_evidence": {"state": "error", "state_note": "服務內部錯誤"}}) == "平台缺陷"
+    assert coordinator.generation_failure_category({"status": "failed", "note": "提示詞指令缺失"}) == "提示詞缺口"
+    assert coordinator.generation_failure_category({"status": "skipped", "note": "耗時 576s；數據無法核實",
+        "generation_evidence": {"state": "engine_gap"}}) == "材料本身"
+    assert coordinator.generation_failure_category({"status": "failed", "note": "quota timeout"}) == "資源時限"
+    assert coordinator.generation_failure_category({"status": "failed", "note": "finished in 576s"}) == "待核實原因"
+    assert coordinator.generation_failure_category({"status": "pending"}) == "未執行/仍在運行"
+
+
+def test_quota_pause_and_resume_guards_and_dispatch_policy():
+    assert coordinator.coordinator_pause_reason(manual_pause=False, development_busy=False,
+        model_ok=True, quota={"used_percent": 75}) == "quota_unknown_or_below_25_percent_reserve"
+    assert coordinator.coordinator_pause_reason(manual_pause=False, development_busy=False,
+        model_ok=True, quota={"used_percent": 74.9}) is None
+    assert coordinator.coordinator_pause_reason(manual_pause=False, development_busy=False,
+        model_ok=True, quota=None) == "quota_unknown_or_below_25_percent_reserve"
+    assert coordinator.coordinator_pause_reason(manual_pause=True, development_busy=False,
+        model_ok=True, quota={"used_percent": 10}) == "manual_pause"
+    assert coordinator.dispatch_worker("M1") == "local"
+    assert coordinator.dispatch_worker("M15") == "auto"
+    assert coordinator.dispatch_worker("H1") == "auto"
+    active = {"plan_id": "p-own"}
+    own_plan = {"id": "p-own", "state": "paused", "quota": {"active": False}}
+    other_plan = {"id": "p-other", "state": "paused", "quota": {"active": False}}
+    assert coordinator.may_resume_owned_plan(active, own_plan, {"used_percent": 74},
+        model_ok=True, development_busy=False)
+    assert not coordinator.may_resume_owned_plan(active, own_plan, {"used_percent": 75},
+        model_ok=True, development_busy=False)
+    assert not coordinator.may_resume_owned_plan(active, own_plan, None,
+        model_ok=True, development_busy=False)
+    assert not coordinator.may_resume_owned_plan(active, own_plan, {"used_percent": 10},
+        model_ok=True, development_busy=True)
+    assert not coordinator.may_resume_owned_plan(active, other_plan, {"used_percent": 10},
+        model_ok=True, development_busy=False)
+    assert not coordinator.may_resume_owned_plan(active, {**own_plan, "quota": {"active": True}},
+        {"used_percent": 10}, model_ok=True, development_busy=False)
+
+
+def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
+    batch = {"keys": ["material", "ready"]}
+    final = {"state": "done", "items": [
+        {"key": "material", "code": None, "status": "skipped",
+         "generation_evidence": {"state": "engine_gap"}},
+        {"key": "ready", "code": "A1", "status": "done"}]}
+    assert coordinator.terminal_hold_reason(final, batch, {"ready": {"state": "already_screened"}}) == (None, {})
+    final["items"][1]["status"] = "pending"
+    assert coordinator.terminal_hold_reason(final, batch, {})[0] == "有未執行或狀態未知的生成項目"
+    final["items"][1]["status"] = "done"
+    assert coordinator.terminal_hold_reason(final, batch,
+        {"ready": {"state": "held", "category": "source_integrity_mismatch"}})[0] == "派工/來源完整性尚未核實"
+
+
+def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(monkeypatch):
+    batch = {"keys": ["k1"], "family_ids": {"k1": "f1"},
+             "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}
+    candidate = {"id": "p-existing", "created": "2026-11-20T00:00:01+00:00",
+                 "items": [{"key": "k1", "code": "A1"}],
+                 "settings": {"origin_family_ids": {"k1": "f1"}}}
+    responses = {"/api/inbox/plan": {"plan": None, "last": candidate},
+                 "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
+    calls = []
+    monkeypatch.setattr(coordinator, "json_request", lambda route: (calls.append(route), responses[route])[1])
+    checkpoint = {"active_batch": {"started_at": "2026-11-20T00:00:00+00:00"}}
+    found = coordinator.reconcile_uncertain_submission({}, batch, checkpoint)
+    assert found["id"] == "p-existing"
+    assert checkpoint["active_batch"]["plan_id"] == "p-existing"
+    assert calls == ["/api/inbox/plan", "/api/gen/A1"]
+
+
+def test_run_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_path):
+    batch = {"number": 1, "sha256": "batch-sha", "keys": ["k1"],
+             "family_ids": {"k1": "f1"}, "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}
+    manifest = {"manifest_sha256": "fixture-sha", "batches": [batch]}
+    checkpoint = {"manifest_sha256": "fixture-sha", "next_batch": 1,
+                  "active_batch": {"number": 1, "batch_sha256": "batch-sha", "plan_id": "p1",
+                    "keys": ["k1"], "origin_family_ids": {"k1": "f1"}, "fingerprints": {"k1": "fp1"}},
+                  "completed": {}}
+    calls = []
+    monkeypatch.setattr(coordinator, "load_manifest", lambda: manifest)
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _value: None)
+    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(coordinator, "verify_batch_still_eligible", lambda *_a, **_kw: {})
+    monkeypatch.setattr(coordinator, "start_batch", lambda *_a: (_ for _ in ()).throw(AssertionError("must not POST")))
+    def wait(*_args):
+        calls.append("resume-existing")
+        checkpoint["completed"]["1"] = {"plan_id": "p1"}
+        checkpoint["next_batch"] = 2
+        checkpoint["active_batch"] = None
+    monkeypatch.setattr(coordinator, "wait_for_batch", wait)
+    monkeypatch.setattr(sys, "argv", ["coordinator", "--run", "--manifest-sha256", "fixture-sha"])
+    assert coordinator.main() == 0
+    assert calls == ["resume-existing"]
+
+
+def test_preflight_matches_live_api_fixture_schema(monkeypatch):
+    fixture = {
+        "/api/inbox": {"scanned_at": "2026-11-20T00:00:00Z",
+                       "counts": {"ideas_sampling_eligible": 196}},
+        "/api/inbox/plan": {"plan": {"id": "p-fixture", "state": "running"}, "last": None},
+        "/api/gen": {"queue": {"queued": [], "running": {}, "paused": False},
+                      "settings": {"provider": "codex", "agent_roles": {
+                          "sheet": "codex-sol", "impl": "codex-sol", "review": "codex-sol"},
+                          "agents": {"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol",
+                                                      "available": True}}}},
+        "/api/screen/jobs": {"summary": {"running": 0}, "jobs": [], "workers": []},
+    }
+    monkeypatch.setattr(coordinator, "json_request", lambda route: fixture[route])
+    monkeypatch.setattr(coordinator, "read_quota", lambda: {"used_percent": 20})
+    snapshot = coordinator.preflight({"manifest_sha256": "fixture"})
+    assert snapshot["inventory"]["eligible_counts"] == 196
+    assert snapshot["plan"]["id"] == "p-fixture"
+    assert snapshot["model_policy_ok"] is True
+    assert snapshot["quota"]["used_percent"] == 20

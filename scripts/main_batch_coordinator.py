@@ -1,0 +1,882 @@
+#!/usr/bin/env python3
+"""Restartable coordinator for the registered main idea manifest."""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import selectors
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "http://127.0.0.1:8801"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+FORMAL_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統")
+MANIFEST = ROOT / "docs/main-batch-manifest-2026-11-20.json"
+STATE_DIR = FORMAL_ROOT / ".cache/main-batch-coordinator"
+CHECKPOINT = STATE_DIR / "checkpoint.json"
+PAUSE_FILE = STATE_DIR / "PAUSE"
+REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
+QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
+POLL_SECONDS = 5
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def json_request(route: str, body=None):
+    headers = {}
+    data = None
+    if body is not None:
+        with urllib.request.urlopen(BASE + "/", timeout=10) as response:
+            page = response.read().decode("utf-8")
+        match = re.search(r'<meta name="fx-token" content="([^"]+)"', page)
+        if not match:
+            raise RuntimeError("Console token metadata is unavailable")
+        headers = {"X-FX-Token": match.group(1), "Content-Type": "application/json"}
+        data = json.dumps(body, ensure_ascii=False).encode()
+    request = urllib.request.Request(BASE + route, data=data, headers=headers)
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:400]
+            if body is None and exc.code >= 500:
+                time.sleep(min(2 ** min(attempt, 6), 60))
+                attempt += 1
+                continue
+            raise RuntimeError(f"{route} HTTP {exc.code}: {detail}") from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if body is None:
+                time.sleep(min(2 ** min(attempt, 6), 60))
+                attempt += 1
+                continue
+            raise RuntimeError(f"{route} request failed: {type(exc).__name__}") from None
+
+
+def read_quota():
+    """Read Codex app-server rate limits without writing a measurement file."""
+    try:
+        proc = subprocess.Popen(["codex", "app-server", "--stdio"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return None
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+
+            def call(req_id, method, params):
+                proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": req_id,
+                                             "method": method, "params": params}) + "\n")
+                proc.stdin.flush()
+                deadline = time.monotonic() + 18
+                while time.monotonic() < deadline:
+                    ready = selector.select(deadline - time.monotonic())
+                    if not ready:
+                        break
+                    message = json.loads(proc.stdout.readline())
+                    if message.get("id") == req_id:
+                        if "error" in message:
+                            raise RuntimeError("Codex rate-limit read returned an error")
+                        return message["result"]
+                raise TimeoutError("Codex rate-limit read timed out")
+
+            call(1, "initialize", {"clientInfo": {"name": "fx-batch-preflight", "version": "1"},
+                                    "capabilities": {}})
+            proc.stdin.write('{"jsonrpc":"2.0","method":"initialized"}\n')
+            proc.stdin.flush()
+            result = call(2, "account/rateLimits/read", {})
+            limits = result.get("rateLimits") or {}
+            windows = [limits.get(name) for name in ("primary", "secondary") if limits.get(name)]
+            if not windows or not all(type(w.get("usedPercent")) in (int, float) for w in windows):
+                return None
+            return {"verified_at_utc": now(), "used_percent": max(w["usedPercent"] for w in windows),
+                    "remaining_percent": min(100 - w["usedPercent"] for w in windows),
+                    "reset_at_epoch": max((w.get("resetsAt") or 0) for w in windows),
+                    "rate_limit_reached_type": limits.get("rateLimitReachedType"),
+                    "window_duration_mins": [w.get("windowDurationMins") for w in windows]}
+    except (OSError, RuntimeError, TimeoutError, ValueError, KeyError):
+        return None
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def load_manifest():
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    stated = data.pop("manifest_sha256", None)
+    actual = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
+                                      separators=(",", ":")).encode()).hexdigest()
+    data["manifest_sha256"] = stated
+    if stated != actual:
+        raise RuntimeError("Manifest hash mismatch")
+    return data
+
+
+def load_checkpoint():
+    if CHECKPOINT.exists():
+        return json.loads(CHECKPOINT.read_text(encoding="utf-8"))
+    return {"schema_version": 1, "manifest_sha256": None, "next_batch": 1,
+            "active_batch": None, "completed": {}, "updated_at": None}
+
+
+def save_checkpoint(value):
+    value["updated_at"] = now()
+    CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CHECKPOINT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, CHECKPOINT)
+
+
+OLD_SHADOWS = ("fxcm-eur-cz1", "fxcm-eur-ma", "fxcm-xau-ma",
+               "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd")
+
+
+def snapshot_old_ledgers():
+    """Stable physical SHA snapshot of the four protected SQLite files and WALs."""
+    root = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
+
+    def capture():
+        files = {}
+        for name in OLD_SHADOWS:
+            folder = root / name
+            for leaf in ("ledger.sqlite3", "ledger.sqlite3-wal"):
+                path = folder / leaf
+                if path.is_symlink():
+                    raise RuntimeError(f"old ledger is symlinked: {path}")
+                if leaf == "ledger.sqlite3" and not path.is_file():
+                    raise FileNotFoundError(path)
+                files[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        return files
+
+    for _ in range(4):
+        first = capture()
+        if first == capture():
+            return {"at_utc": now(), "sha256": first}
+    raise RuntimeError("old ledgers are changing; refusing an unstable snapshot")
+
+
+def _active_gen(gen):
+    queue = gen.get("queue") or {}
+    return bool(queue.get("queued") or queue.get("running"))
+
+
+def preflight(manifest):
+    inbox = json_request("/api/inbox")
+    plan = json_request("/api/inbox/plan")
+    gen = json_request("/api/gen")
+    screen = json_request("/api/screen/jobs")
+    quota = read_quota()
+    return {"at_utc": now(), "inventory": {
+                "scanned_at": inbox.get("scanned_at"),
+                "eligible_counts": inbox.get("counts", {}).get("ideas_sampling_eligible"),
+            },
+            "plan": plan.get("plan"), "last_plan": plan.get("last"),
+            "generation_queue": gen.get("queue"),
+            "screen_summary": screen.get("summary"),
+            "screen_active": [{k: j.get(k) for k in ("id", "code", "state", "worker_requested", "worker")}
+                              for j in screen.get("jobs", []) if j.get("state") in ("queued", "running")],
+            "workers": [{k: w.get(k) for k in ("id", "label", "state", "enabled", "admission")}
+                        for w in screen.get("workers", [])],
+            "quota": quota,
+            "model_policy_ok": model_policy_ok(gen),
+            "manifest_sha256": manifest["manifest_sha256"]}
+
+
+def verify_batch_still_eligible(batch, *, allow_imported_plan_id=None):
+    inbox = json_request("/api/inbox")
+    by_key = {row.get("key"): row for row in inbox.get("ideas", [])}
+    index_path = FORMAL_ROOT / "收件" / "_索引.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index_rows = {row.get("key"): row for row in index.get("ideas", [])}
+    store_path = FORMAL_ROOT / "strategies" / "_收件庫.json"
+    store = json.loads(store_path.read_text(encoding="utf-8")).get("ideas", {})
+    invalid = []
+    for key in batch["keys"]:
+        row = by_key.get(key)
+        indexed = index_rows.get(key)
+        locked = batch.get("idea_snapshots", {}).get(key) or {}
+        imported_by_this_plan = (allow_imported_plan_id is not None
+                                  and (store.get(key) or {}).get("plan") == allow_imported_plan_id)
+        if (not row or row.get("type") != "main"
+                or (row.get("sampling_eligible") is not True and not imported_by_this_plan)):
+            invalid.append({"key": key, "reason": "no longer eligible main or not imported by this plan"})
+        elif not indexed or indexed.get("type") != "main":
+            invalid.append({"key": key, "reason": "missing main row in trusted index"})
+        elif indexed.get("fingerprint") != locked.get("fingerprint"):
+            invalid.append({"key": key, "reason": "fingerprint changed"})
+        elif indexed.get("symbol") != locked.get("index_symbol"):
+            invalid.append({"key": key, "reason": "indexed symbol changed"})
+    if invalid:
+        raise RuntimeError("Locked source validation failed: " + json.dumps(invalid, ensure_ascii=False))
+    return {"api_scanned_at": inbox.get("scanned_at"), "index_scanned_at": index.get("scanned_at"),
+            "index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest()}
+
+
+def quota_has_capacity(quota):
+    return bool(quota and not quota.get("rate_limit_reached_type")
+                and type(quota.get("used_percent")) in (int, float)
+                and quota["used_percent"] < QUOTA_USED_STOP_PERCENT)
+
+
+def coordinator_pause_reason(*, manual_pause, development_busy, model_ok, quota):
+    if manual_pause:
+        return "manual_pause"
+    if development_busy:
+        return "development_work"
+    if not model_ok:
+        return "model_policy_changed"
+    if not quota_has_capacity(quota):
+        return "quota_unknown_or_below_25_percent_reserve"
+    return None
+
+
+def dispatch_worker(timeframe):
+    if timeframe not in ("M1", "M5", "M15", "H1", "H4", "D1"):
+        raise ValueError("unsupported timeframe")
+    return "local" if timeframe == "M1" else "auto"
+
+
+def checkpoint_owns_plan(active, plan):
+    return bool(active and active.get("plan_id") and plan
+                and plan.get("id") == active.get("plan_id"))
+
+
+def may_resume_owned_plan(active, plan, quota, *, model_ok, development_busy):
+    return (checkpoint_owns_plan(active, plan) and plan.get("state") == "paused"
+            and not (plan.get("quota") or {}).get("active") and quota_has_capacity(quota)
+            and model_ok and not development_busy)
+
+
+def terminal_hold_reason(final, batch, screen):
+    rows = final.get("items", [])
+    item_keys = [row.get("key") for row in rows]
+    missing_keys = sorted(set(batch["keys"]) - set(item_keys))
+    duplicates = sorted(key for key, count in collections.Counter(item_keys).items() if count > 1)
+    if duplicates or missing_keys:
+        return "生成項目清單與鎖定鍵集不一致", {"missing_keys": missing_keys, "duplicate_keys": duplicates}
+    if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
+        return "生成計畫終態未知", {"last_error": final.get("last_error")}
+    pending = [row.get("key") for row in rows
+               if generation_failure_category(row) in ("未執行/仍在運行", "狀態未知")]
+    if pending:
+        return "有未執行或狀態未知的生成項目", {"uncompleted_items": pending}
+    unverified = {key: row for key, row in screen.items()
+                  if row.get("category") == "source_integrity_mismatch"
+                  or row.get("state") in ("held", "queued", "running")}
+    if unverified:
+        return "派工/來源完整性尚未核實", {"screen_items_requiring_review": sorted(unverified)}
+    unaccounted = [row.get("key") for row in rows
+                   if row.get("status") == "done" and row.get("code") and row.get("key") not in screen]
+    if unaccounted:
+        return "生成完成項目缺少篩查收據", {"screen_items_requiring_review": unaccounted}
+    return None, {}
+
+
+def model_policy_ok(gen):
+    settings = gen.get("settings") or {}
+    if settings.get("provider") != "codex":
+        return False
+    roles = settings.get("agent_roles") or {}
+    agents = settings.get("agents") or {}
+    return (all(roles.get(role) == "codex-sol" for role in ("sheet", "impl", "review"))
+            and (agents.get("codex-sol") or {}).get("provider") == "codex"
+            and (agents.get("codex-sol") or {}).get("model") == "gpt-6.1-sol"
+            and (agents.get("codex-sol") or {}).get("available") is True)
+
+
+def wait_for_dispatch_window():
+    while True:
+        if PAUSE_FILE.exists():
+            time.sleep(30)
+            continue
+        plan = json_request("/api/inbox/plan")
+        gen = json_request("/api/gen")
+        screen = json_request("/api/screen/jobs")
+        quota = read_quota()
+        if plan.get("plan"):
+            time.sleep(15)
+            continue
+        if (gen.get("queue") or {}).get("paused") or _active_gen(gen) or any(
+                row.get("state") in ("queued", "running") for row in screen.get("jobs", [])):
+            time.sleep(15)
+            continue
+        if not model_policy_ok(gen):
+            time.sleep(60)
+            continue
+        if not quota_has_capacity(quota):
+            time.sleep(60)
+            continue
+        return quota
+
+
+def start_batch(manifest, batch, checkpoint):
+    quota = wait_for_dispatch_window()
+    verify_batch_still_eligible(batch)
+    ledgers_before = snapshot_old_ledgers()
+    checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
+    checkpoint["active_batch"] = {"number": batch["number"], "batch_sha256": batch["sha256"],
+                                   "state": "submitting", "started_at": now(),
+                                   "quota_before": quota, "old_ledgers_before": ledgers_before,
+                                   "keys": list(batch["keys"]), "origin_family_ids": batch["family_ids"],
+                                   "fingerprints": {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}}
+    save_checkpoint(checkpoint)
+    try:
+        settings = dict(manifest["plan_settings"])
+        settings["max_items"] = len(batch["keys"])
+        settings["parallel"] = 1
+        settings["origin_family_ids"] = batch["family_ids"]
+        settings["source_fingerprints"] = {key: row["fingerprint"]
+                                            for key, row in batch["idea_snapshots"].items()}
+        settings["models"] = {role: {"model": "gpt-6.1-sol"} for role in ("sheet", "impl", "review")}
+        result = json_request("/api/inbox/plan", {"keys": batch["keys"],
+                                                  "settings": settings})
+    except Exception:
+        # A transport error can happen after the server accepted the plan. Never retry blindly.
+        checkpoint["active_batch"]["state"] = "submission_uncertain"
+        checkpoint["active_batch"]["error"] = "POST outcome uncertain; reconcile with GET before any retry"
+        save_checkpoint(checkpoint)
+        raise
+    plan = result.get("plan") or {}
+    if not plan.get("id"):
+        checkpoint["active_batch"]["state"] = "submission_uncertain"
+        save_checkpoint(checkpoint)
+        raise RuntimeError("Plan creation response omitted plan id; reconcile before retry")
+    checkpoint["active_batch"].update(state="running", plan_id=plan["id"])
+    save_checkpoint(checkpoint)
+    return plan["id"]
+
+
+def active_development_work(own_codes=()):
+    own_codes = set(own_codes)
+    gen = json_request("/api/gen")
+    screen = json_request("/api/screen/jobs")
+    queue = gen.get("queue") or {}
+    queued = {code for code in queue.get("queued", []) if code not in own_codes}
+    running = set((queue.get("running") or {}).keys()) - own_codes
+    screening = {job.get("code") for job in screen.get("jobs", [])
+                if job.get("state") in ("queued", "running") and job.get("code") not in own_codes}
+    return sorted(queued | running | screening)
+
+
+def screen_and_wait(manifest, batch, items, poll_seconds):
+    dispositions, receipts = {}, []
+    groups = collections.defaultdict(list)
+    family_ids = batch.get("family_ids", {})
+    for item in items:
+        key, code = item.get("key"), item.get("code")
+        if not code or item.get("status") != "done":
+            if code:
+                try:
+                    detail = json_request("/api/gen/" + urllib.parse.quote(code))
+                    item["generation_evidence"] = {k: detail.get(k) for k in
+                        ("state", "state_note", "last_step_label", "symbol", "origin")}
+                except Exception as exc:
+                    item["generation_evidence"] = {"read_error": str(exc)[:300]}
+            dispositions[key or "?"] = {"code": code, "state": item.get("status"),
+                                           "reason": item.get("note") or "generation incomplete"}
+            continue
+        directory = FORMAL_ROOT / "strategies" / code
+        try:
+            if directory.is_symlink():
+                raise RuntimeError("strategy directory is a symlink")
+            state_path, freeze_path = directory / "流程狀態.json", directory / "凍結.json"
+            if state_path.is_symlink() or freeze_path.is_symlink():
+                raise RuntimeError("strategy metadata is a symlink")
+            flow = json.loads(state_path.read_text(encoding="utf-8"))
+            frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+            origin = flow.get("origin") or {}
+            current = frozen.get("current") or {}
+            v2 = current.get("screen_v2") or {}
+            strategy = json_request("/api/strategies/" + urllib.parse.quote(code))
+            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
+            if (origin.get("key") != key or origin.get("family_id") != family_ids.get(key)
+                    or v2.get("family_id") != family_ids.get(key)
+                    or origin.get("fingerprint") != batch["idea_snapshots"][key]["fingerprint"]):
+                dispositions[key] = {"code": code, "state": "held", "category": "source_integrity_mismatch",
+                                      "reason": "origin/family/fingerprint mismatch"}
+                continue
+            classification, timeframe = v2.get("classification"), strategy.get("timeframe")
+            if classification not in ("A", "B") or timeframe not in ("M1", "M5", "M15", "H1", "H4", "D1"):
+                dispositions[key] = {"code": code, "state": "held", "category": "classification_missing",
+                                     "reason": "frozen classification/timeframe missing"}
+                continue
+            if detail.get("record_state") == "current":
+                outcome = json_request("/api/screen/" + urllib.parse.quote(code))
+                record = outcome.get("record") or {}
+                verify = (json_request("/api/strategies/" + urllib.parse.quote(code)).get("verify") or {})
+                stopped = record.get("stopped_at")
+                category = ("A3_fail" if classification == "A" and stopped == "A3" else
+                            "zero_trades" if verify.get("n_trades") == 0 else
+                            "first_round_pass" if record.get("first_round_passed") is True else
+                            "screen_record_present")
+                dispositions[key] = {"code": code, "state": "already_screened", "job_id": detail.get("id"),
+                    "category": category, "classification": classification,
+                    "timeframe": timeframe, "family_id": family_ids[key], "stopped_at": stopped,
+                    "first_round_passed": record.get("first_round_passed"),
+                    "statistical_passed": record.get("statistical_passed"),
+                    "family_n": record.get("family_n"), "gates": record.get("gates"),
+                    "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
+                    "dispatch_worker": detail.get("worker"), "message": detail.get("message")}
+                continue
+            if detail.get("state") in ("queued", "running"):
+                groups["_existing"].append({"key": key, "code": code, "version": strategy.get("version"),
+                    "classification": classification, "timeframe": timeframe,
+                    "family_id": family_ids[key], "existing_job_id": detail.get("id")})
+                continue
+            if detail.get("state") in ("error", "cancelled", "interrupted"):
+                dispositions[key] = {"code": code, "state": detail.get("state"),
+                    "category": "screen_error", "job_id": detail.get("id"),
+                    "reason": detail.get("message"), "classification": classification,
+                    "timeframe": timeframe, "family_id": family_ids[key],
+                    "dispatch_worker": detail.get("worker")}
+                continue
+            if detail.get("eligible") is not True:
+                reasons = detail.get("reasons") or []
+                reason_text = " ".join(str(x) for x in reasons).lower()
+                category = "family_pre_refusal" if "family" in reason_text or "家族" in reason_text else "screen_guard_refused"
+                dispositions[key] = {"code": code, "state": "guarded", "category": category,
+                                     "reason": reasons, "classification": classification,
+                                     "timeframe": timeframe, "family_id": family_ids[key]}
+                continue
+            worker = dispatch_worker(timeframe)
+            groups[worker].append({"key": key, "code": code, "version": strategy.get("version"),
+                                   "classification": classification, "timeframe": timeframe,
+                                   "family_id": family_ids[key]})
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            dispositions[key or code] = {"code": code, "state": "held", "reason": str(exc)[:400]}
+
+    submitted = {}
+    for worker, rows in groups.items():
+        if worker == "_existing":
+            submitted.update({row["code"]: row for row in rows})
+            continue
+        for offset in range(0, len(rows), 50):
+            subset = rows[offset:offset + 50]
+            while PAUSE_FILE.exists() or active_development_work():
+                time.sleep(max(5, poll_seconds))
+            receipt = json_request("/api/screen/jobs", {
+                "worker": worker,
+                "items": [{"code": row["code"], "version": row["version"]} for row in subset],
+            })
+            receipts.append({"worker": worker, "keys": [row["key"] for row in subset],
+                             "jobs": receipt.get("jobs", []), "rejected": receipt.get("rejected", [])})
+            accepted_codes = {job.get("code") for job in receipt.get("jobs", [])}
+            rejected_codes = {item.get("code") for item in receipt.get("rejected", [])}
+            for row in subset:
+                if row["code"] in accepted_codes:
+                    submitted[row["code"]] = row
+                elif row["code"] in rejected_codes:
+                    rejection = next(x for x in receipt.get("rejected", []) if x.get("code") == row["code"])
+                    dispositions[row["key"]] = {"code": row["code"], "state": "screen_rejected",
+                                                 "category": "screen_guard_refused",
+                                                 "reason": rejection.get("reason"),
+                                                 "classification": row["classification"],
+                                                 "timeframe": row["timeframe"], "family_id": row["family_id"]}
+    while submitted:
+        finished = []
+        for code, row in submitted.items():
+            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
+            if detail.get("state") in ("queued", "running"):
+                continue
+            outcome = json_request("/api/screen/" + urllib.parse.quote(code))
+            record = outcome.get("record") or {}
+            strategy = json_request("/api/strategies/" + urllib.parse.quote(code))
+            stopped = record.get("stopped_at")
+            if row["classification"] == "A" and stopped == "A3":
+                category = "A3_fail"
+            elif (strategy.get("verify") or {}).get("n_trades") == 0:
+                category = "zero_trades"
+            elif record.get("first_round_passed") is True:
+                category = "first_round_pass"
+            elif detail.get("state") == "error":
+                category = "screen_error"
+            else:
+                category = "screen_record_present"
+            dispositions[row["key"]] = {"code": code, "job_id": detail.get("id"),
+                "state": detail.get("state"), "category": category,
+                "classification": row["classification"], "timeframe": row["timeframe"],
+                "family_id": row["family_id"], "stopped_at": stopped,
+                "first_round_passed": record.get("first_round_passed"),
+                "statistical_passed": record.get("statistical_passed"),
+                "family_n": record.get("family_n"), "gates": record.get("gates"),
+                "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
+                "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
+                "message": detail.get("message")}
+            finished.append(code)
+        for code in finished:
+            submitted.pop(code, None)
+        if submitted:
+            time.sleep(max(5, poll_seconds))
+    return dispositions, receipts
+
+
+def verified_freeze(code):
+    """Count only a current freeze record whose file fingerprints still match."""
+    directory = FORMAL_ROOT / "strategies" / code
+    freeze_path = directory / "凍結.json"
+    sheet_path, code_path = directory / "規則單.md", directory / "strategy.py"
+    if any(path.is_symlink() for path in (directory, freeze_path, sheet_path, code_path)):
+        return None
+    try:
+        current = json.loads(freeze_path.read_text(encoding="utf-8")).get("current") or {}
+        if not current or not sheet_path.is_file() or not code_path.is_file():
+            return None
+        from fx.stratgen.sheet import sheet_sha256, file_sha256
+        if (current.get("sheet_sha256") != sheet_sha256(sheet_path)
+                or current.get("code_sha256") != file_sha256(code_path)):
+            return None
+        return {"version": current.get("version"), "frozen_at": current.get("frozen_at"),
+                "screen_v2": current.get("screen_v2"), "sheet_sha256": current.get("sheet_sha256"),
+                "code_sha256": current.get("code_sha256")}
+    except (OSError, ValueError, ImportError):
+        return None
+
+
+def generation_failure_category(row):
+    """Classify from terminal API evidence; elapsed time is never treated as timeout."""
+    status = row.get("status")
+    evidence = row.get("generation_evidence") or {}
+    state = str(evidence.get("state") or "").lower()
+    note = (str(row.get("note") or "") + " " + str(evidence.get("state_note") or "")
+            + " " + str(evidence.get("last_step_label") or "")).lower()
+    if status in ("pending", "running"):
+        return "未執行/仍在運行"
+    if status == "done":
+        return "已生成"
+    if status == "waiting":
+        return "待核實"
+    if state in ("quota", "interrupted") or any(word in note for word in
+            ("timeout", "timed out", "rate limit", "quota", "額度用盡", "資源時限", "逾時")):
+        return "資源時限"
+    if (state in ("error", "sheet_failed", "impl_failed", "review_failed")
+            and any(word in note for word in ("internal", "exception", "traceback", "服務內部", "平台錯誤", "內部錯誤"))):
+        return "平台缺陷"
+    if any(word in note for word in ("prompt", "提示詞", "指令缺失", "輸出格式要求", "提示要求")):
+        return "提示詞缺口"
+    if state in ("engine_gap", "skipped") or any(word in note for word in
+            ("材料不足", "原文不足", "無法核實", "無法取得", "來源不足", "數據無法取得", "不可用數據")):
+        return "材料本身"
+    if status in ("failed", "skipped", "cancelled", "error"):
+        return "待核實原因"
+    return "狀態未知"
+
+
+def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
+    active = checkpoint.get("active_batch") or {}
+    plan_id = active.get("plan_id")
+    if not plan_id:
+        raise RuntimeError("No confirmed plan id; reconcile manually before resuming")
+    coordinator_paused = bool(active.get("paused_reason"))
+    while True:
+        response = json_request("/api/inbox/plan")
+        plan = response.get("plan")
+        last = response.get("last")
+        if plan and plan.get("id") == plan_id:
+            state = plan.get("state")
+            if state in ("running", "paused"):
+                codes = [row.get("code") for row in plan.get("items", []) if row.get("code")]
+                busy = bool(active_development_work(codes))
+                model_ok = model_policy_ok(json_request("/api/gen"))
+                quota = read_quota()
+                pause_reason = coordinator_pause_reason(manual_pause=PAUSE_FILE.exists(),
+                    development_busy=busy, model_ok=model_ok, quota=quota)
+                active["last_quota"] = quota
+                native_quota = bool((plan.get("quota") or {}).get("active"))
+                if state == "running" and pause_reason and not native_quota:
+                    json_request("/api/inbox/plan/pause", {})
+                    coordinator_paused = True
+                    active["paused_reason"] = pause_reason
+                    save_checkpoint(checkpoint)
+                elif state == "paused" and coordinator_paused and not native_quota and not pause_reason:
+                    json_request("/api/inbox/plan/resume", {})
+                    coordinator_paused = False
+                    active.pop("paused_reason", None)
+                    save_checkpoint(checkpoint)
+                print(json.dumps({"plan_id": plan_id, "state": state,
+                                  "counts": plan.get("counts"), "quota": plan.get("quota"),
+                                  "coordinator_pause": active.get("paused_reason")}, ensure_ascii=False),
+                      flush=True)
+                time.sleep(poll_seconds)
+                continue
+            final = plan
+        elif last and last.get("id") == plan_id:
+            final = last
+        else:
+            raise RuntimeError("Expected plan is neither active nor latest; refusing to submit or guess")
+        if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
+            raise RuntimeError(f"Unknown terminal plan state: {final.get('state')}")
+        rows = final.get("items", [])
+        screen, receipts = screen_and_wait(manifest, batch, rows, poll_seconds)
+        old_after = snapshot_old_ledgers()
+        source_check = verify_batch_still_eligible(batch, allow_imported_plan_id=plan_id)
+        report = build_report(manifest, batch, final, active, screen, receipts, source_check, old_after)
+        hold_reason, hold_details = terminal_hold_reason(final, batch, screen)
+        if hold_reason:
+            report["stopped_at"] = hold_reason
+            report.update(hold_details)
+        path = write_report(report)
+        if report.get("stopped_at"):
+            checkpoint["halted"] = {"batch": batch["number"], "report": str(path),
+                                    "reason": report["stopped_at"]}
+            checkpoint["active_batch"] = None
+            save_checkpoint(checkpoint)
+            raise RuntimeError(f"Batch held for review: {report['stopped_at']}")
+        checkpoint.setdefault("completed", {})[str(batch["number"])] = {"plan_id": plan_id,
+                                                                     "report": str(path),
+                                                                     "batch_sha256": batch["sha256"]}
+        checkpoint["next_batch"] = batch["number"] + 1
+        checkpoint["active_batch"] = None
+        save_checkpoint(checkpoint)
+        print(f"Completed batch {batch['number']}; report: {path}")
+        return
+
+
+def write_report(report):
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"batch-{report['batch']:02d}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    md = report_to_markdown(report)
+    md_path = REPORTS / f"batch-{report['batch']:02d}.md"
+    md_tmp = md_path.with_suffix(".tmp")
+    md_tmp.write_text(md, encoding="utf-8")
+    os.replace(md_tmp, md_path)
+    return path
+
+
+def report_to_markdown(report):
+    freeze = report.get("freeze_rate") or {"numerator": 0, "denominator": len(report.get("items", []))}
+    lines = [f"# 第 {report['batch']:02d} 批報告", "",
+             f"- Manifest：`{report.get('manifest_sha256', '')}`",
+             f"- 計畫：`{report.get('plan_id', '')}`；生成狀態：`{report.get('generation_state', report.get('state', 'unknown'))}`",
+             f"- 已核實凍結：{freeze.get('numerator', 0)}/{freeze.get('denominator', 0)}",
+             f"- 停止點：`{report.get('stopped_at') or '無'}`",
+             f"- 配額使用（批前/批後）：`{(report.get('quota_before') or {}).get('used_percent', '未知')}%` / `"
+             f"{(report.get('quota_after') or {}).get('used_percent', '未知')}%`", "",
+             "## 生成項目狀態", "", "| 狀態 | 數量 |", "|---|---:|"]
+    for category, count in sorted((report.get("generation_counts") or {}).items()):
+        lines.append(f"| {category} | {count} |")
+    lines.extend(["", "## 四類生成原因", "", "| 分類 | 數量 |", "|---|---:|"])
+    for category, count in sorted((report.get("reason_category_counts") or {}).items()):
+        lines.append(f"| {category} | {count} |")
+    lines.extend(["", "## 尚待核實的生成項目", "", "| 分類 | 數量 |", "|---|---:|"])
+    for category, count in sorted((report.get("unresolved_generation_counts") or {}).items()):
+        lines.append(f"| {category} | {count} |")
+    lines.extend(["", "## 篩查門序分布", "", "| 篩查結果 | 數量 |", "|---|---:|"])
+    for category, count in sorted((report.get("screen_category_counts") or {}).items()):
+        lines.append(f"| {category} | {count} |")
+    lines.extend(["", "## 逐項結果", "", "| Key | 品種 | 代號 | 指紋 | 凍結 | 生成原因 | A/B | 篩查結果 | 停門 | 家族 N | 派工位置 |",
+                  "|---|---|---|---|---:|---|---|---|---|---:|---|"])
+    locks, screen = report.get("source_locks") or {}, report.get("screen") or {}
+    items = {row.get("key"): row for row in report.get("items", [])}
+    for key in report.get("keys", []):
+        item, outcome, lock = items.get(key, {}), screen.get(key, {}), locks.get(key, {})
+        code = item.get("code") or outcome.get("code") or ""
+        category = outcome.get("category", outcome.get("state", "not_screened"))
+        lines.append(f"| {key} | {lock.get('index_symbol', '')} | {code} | {lock.get('fingerprint', '')} | "
+                     f"{'是' if item.get('freeze_evidence') else '否'} | "
+                     f"{item.get('generation_category', '未生成')} | {outcome.get('classification', '')} | "
+                     f"{category} | {outcome.get('stopped_at', '')} | "
+                     f"{outcome.get('family_n', '')} | "
+                     f"{outcome.get('dispatch_worker', '')} |")
+    lines.extend(["", "## 四本既有影子賬本 SHA256（含 WAL）", "",
+                  "本工具僅讀取實體檔案，沒有寫入這些賬本。", ""])
+    before = (report.get("old_ledgers_before") or {}).get("sha256", {})
+    after = (report.get("old_ledgers_after") or {}).get("sha256", {})
+    lines.extend(["| File | Before SHA256 | After SHA256 |", "|---|---|---|"])
+    for path in sorted(set(before) | set(after)):
+        lines.append(f"| `{path}` | `{before.get(path)}` | `{after.get(path)}` |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_report(manifest, batch, final, active, screen, receipts, source_check, old_after):
+    items = final.get("items", [])
+    item_by_key = {row.get("key"): row for row in items}
+    for key, row in item_by_key.items():
+        code = row.get("code")
+        if code and row.get("status") != "done" and not row.get("generation_evidence"):
+            try:
+                detail = json_request("/api/gen/" + urllib.parse.quote(code))
+                row["generation_evidence"] = {k: detail.get(k) for k in
+                    ("state", "state_note", "last_step_label", "symbol", "origin")}
+            except Exception as exc:
+                row["generation_evidence"] = {"read_error": str(exc)[:300]}
+        row["freeze_evidence"] = verified_freeze(code) if code else None
+        row["generation_category"] = generation_failure_category(row)
+    frozen = sum(1 for row in item_by_key.values() if row.get("freeze_evidence"))
+    reason_names = ("平台缺陷", "提示詞缺口", "材料本身", "資源時限")
+    categories = collections.Counter({name: 0 for name in reason_names})
+    unresolved_generation = collections.Counter()
+    for row in item_by_key.values():
+        category = row.get("generation_category", "狀態未知")
+        if category in reason_names:
+            categories[category] += 1
+        elif category != "已生成":
+            unresolved_generation[category] += 1
+    screen_categories = collections.Counter(outcome.get("category", outcome.get("state", "未送篩"))
+                                            for outcome in screen.values())
+    generation_counts = collections.Counter(row.get("status", "unknown") for row in items)
+    return {"batch": batch["number"], "batch_sha256": batch["sha256"],
+            "manifest_sha256": manifest["manifest_sha256"],
+            "plan_id": final.get("id"), "started_at": active.get("started_at"), "finished_at": now(),
+            "generation_state": final.get("state"), "generation_counts": dict(generation_counts),
+            "freeze_rate": {"numerator": frozen, "denominator": len(batch["keys"]),
+                            "basis": "凍結.json.current 與當前規則單/strategy.py SHA256 一致"},
+            "items": items, "keys": batch["keys"], "source_locks": {
+                key: {**value, "family_id": batch["family_ids"][key]}
+                for key, value in batch["idea_snapshots"].items()},
+            "source_validation": source_check, "quota_before": active.get("quota_before"),
+            "quota_after": read_quota(), "old_ledgers_before": active.get("old_ledgers_before"),
+            "old_ledgers_after": old_after, "screen_receipts": receipts, "screen": screen,
+            "reason_category_counts": dict(categories),
+            "unresolved_generation_counts": dict(unresolved_generation),
+            "screen_category_counts": dict(screen_categories),
+            "second_round_pending": {key: {"state": "waiting_for_shadow_qualification",
+                "required": "first-round pass, at least 3 calendar months and 20 closed shadow trades, all reconciliation checks, expectancy floor"}
+                for key, outcome in screen.items() if outcome.get("category") == "first_round_pass"},
+            "stopped_at": None,
+            "next_action": "second round remains under the native guarded entry; coordinator does not race it"}
+
+
+def reconcile_uncertain_submission(manifest, batch, checkpoint):
+    active = checkpoint.get("active_batch") or {}
+    response = json_request("/api/inbox/plan")
+    candidates = [x for x in (response.get("plan"), response.get("last")) if isinstance(x, dict)]
+    expected_map = batch.get("family_ids", {})
+    expected_keys = batch["keys"]
+    for candidate in candidates:
+        if [row.get("key") for row in candidate.get("items", [])] != expected_keys:
+            continue
+        if (candidate.get("settings", {}).get("origin_family_ids") != expected_map
+                or len(expected_keys) != len(candidate.get("items", []))
+                or candidate.get("created", "") < active.get("started_at", "")):
+            continue
+        # Verify each already-imported row against the trusted key, family and fingerprint.
+        valid = True
+        for item in candidate.get("items", []):
+            code = item.get("code")
+            if not code:
+                continue
+            detail = json_request("/api/gen/" + urllib.parse.quote(code))
+            origin = detail.get("origin") or {}
+            expected_key = item.get("key")
+            if (origin.get("key") != expected_key or origin.get("family_id") != expected_map.get(expected_key)
+                    or origin.get("fingerprint") != batch["idea_snapshots"][expected_key]["fingerprint"]):
+                valid = False
+                break
+        if valid:
+            active.update(state="running", plan_id=candidate["id"], reconciled_at=now())
+            save_checkpoint(checkpoint)
+            return candidate
+    raise RuntimeError("Uncertain POST has no matching API receipt; will not submit duplicate work")
+
+
+def pause_entrypoint():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    PAUSE_FILE.write_text("manual pause requested at " + now() + "\n", encoding="utf-8")
+    try:
+        active = load_checkpoint().get("active_batch") or {}
+        plan = json_request("/api/inbox/plan").get("plan")
+        if checkpoint_owns_plan(active, plan) \
+                and plan.get("state") == "running":
+            json_request("/api/inbox/plan/pause", {})
+    except Exception:
+        pass
+    print(f"Paused new dispatch. Resume after development is idle: {PAUSE_FILE}")
+
+
+def resume_entrypoint():
+    PAUSE_FILE.unlink(missing_ok=True)
+    try:
+        active = load_checkpoint().get("active_batch") or {}
+        plan = json_request("/api/inbox/plan").get("plan")
+        quota = read_quota()
+        if may_resume_owned_plan(active, plan, quota,
+                model_ok=model_policy_ok(json_request("/api/gen")),
+                development_busy=bool(active_development_work())):
+            json_request("/api/inbox/plan/resume", {})
+    except Exception:
+        pass
+    print("Manual pause cleared; live quota, model and queue guards still apply")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", action="store_true", help="read-only live status and quota snapshot")
+    parser.add_argument("--run", action="store_true", help="run/resume the complete manifest until paused or blocked")
+    parser.add_argument("--pause", action="store_true", help="persist a pause request and pause active dispatch")
+    parser.add_argument("--resume", action="store_true", help="clear pause; resume only when all guards pass")
+    parser.add_argument("--manifest-sha256", help="must equal the committed manifest hash for --run")
+    parser.add_argument("--poll-seconds", type=int, default=POLL_SECONDS)
+    args = parser.parse_args()
+    if args.pause:
+        pause_entrypoint()
+        return 0
+    if args.resume:
+        resume_entrypoint()
+        return 0
+    manifest = load_manifest()
+    if args.preflight or not args.run:
+        print(json.dumps(preflight(manifest), ensure_ascii=False, indent=2))
+        if not args.run:
+            return 0
+    if args.manifest_sha256 != manifest["manifest_sha256"]:
+        raise RuntimeError("--run requires the committed --manifest-sha256")
+    import fcntl
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = (STATE_DIR / "coordinator.lock").open("a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise RuntimeError("another coordinator instance is already running") from None
+    checkpoint = load_checkpoint()
+    if checkpoint.get("manifest_sha256") not in (None, manifest["manifest_sha256"]):
+        raise RuntimeError("Checkpoint belongs to another manifest; manual reconciliation required")
+    if checkpoint.get("halted"):
+        raise RuntimeError("Checkpoint is halted for review; reconcile its report before resuming")
+    while checkpoint.get("next_batch", 1) <= len(manifest["batches"]):
+        batch = manifest["batches"][checkpoint["next_batch"] - 1]
+        active = checkpoint.get("active_batch")
+        if active:
+            if active.get("number") != batch["number"] or active.get("batch_sha256") != batch["sha256"]:
+                raise RuntimeError("Checkpoint active batch differs from fixed manifest")
+            if (active.get("keys") != batch["keys"]
+                    or active.get("origin_family_ids") != batch["family_ids"]
+                    or active.get("fingerprints") != {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}):
+                raise RuntimeError("Checkpoint keys/family IDs/fingerprints differ from fixed manifest")
+            verify_batch_still_eligible(batch, allow_imported_plan_id=active.get("plan_id"))
+            if not active.get("plan_id"):
+                reconcile_uncertain_submission(manifest, batch, checkpoint)
+        else:
+            start_batch(manifest, batch, checkpoint)
+        wait_for_batch(manifest, batch, checkpoint, args.poll_seconds)
+    print("All fixed batches completed.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Interrupted. Checkpoint is preserved; rerun with the same approved hash to resume.", file=sys.stderr)
+        raise SystemExit(130)
+    except Exception as exc:
+        print(f"Stopped safely: {exc}", file=sys.stderr)
+        raise SystemExit(2)
