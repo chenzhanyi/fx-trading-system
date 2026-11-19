@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_icye2ss3_4m_f514_i01.md",
  "created": "2026-11-19T19:58:06+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -248,6 +248,17 @@
     "verify_record_sha256": "89b6bd73e6224eaf17a5fe3bd87d3b08f71e804d67d43aeb86ad5e368c7ab0dd",
     "result_sha256": "fefb1c122c02944e7bf4d8282ffc62afe06c53b0da1871d504c038c544255eb3"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T20:33:32+00:00",
+   "finished": "2026-11-19T20:33:32+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261119-203332"
   }
  ],
  "lint": {
@@ -407,6 +418,6 @@
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 5 個錯誤",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
