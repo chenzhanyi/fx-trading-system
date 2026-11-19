@@ -1,0 +1,66 @@
+{
+ "code": "yt_icye2ss3_4m_f514_i01",
+ "title": "唐奇安通道（Donchian Channels）+ 200 EMA 顺势突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_icye2ss3_4m_f514_i01.md",
+ "created": "2026-11-19T19:58:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "icYe2SS3-4M:I01",
+  "path": "收件/視頻md/icYe2SS3-4M_v2.7.md.docx",
+  "fingerprint": "86c5b53cdc795dc0b8c166e43cb3438b061ab11a0594b42728f65e995f97e735",
+  "plan": "p20261119-174325-307073",
+  "title": "唐奇安通道（Donchian Channels）+ 200 EMA 顺势突破策略",
+  "family_id": "main_icye2ss3-4m_i01_3b4414fb4220",
+  "source_archive": {
+   "sha256": "7647290d1c5a05d360c6ece7465246c045c175834743558c77b4171f05bd2438",
+   "size_bytes": 657005,
+   "archive_ref": "76/7647290d1c5a05d360c6ece7465246c045c175834743558c77b4171f05bd2438.docx",
+   "filename": "icYe2SS3-4M_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "icYe2SS3-4M:I01",
+  "fingerprint": "86c5b53cdc795dc0b8c166e43cb3438b061ab11a0594b42728f65e995f97e735",
+  "normalized_sha256": "cacb8c492064d692ad1ab4c4b28688d77b97a9bd743a76c76a8ac2aa4cb6c580",
+  "version": "2.7",
+  "raw_sha256": "7647290d1c5a05d360c6ece7465246c045c175834743558c77b4171f05bd2438",
+  "archive": {
+   "sha256": "7647290d1c5a05d360c6ece7465246c045c175834743558c77b4171f05bd2438",
+   "size_bytes": 657005,
+   "archive_ref": "76/7647290d1c5a05d360c6ece7465246c045c175834743558c77b4171f05bd2438.docx",
+   "filename": "icYe2SS3-4M_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "3dacc402d06aa6293c9bb652dc95bac16269975a333a9871b8b502126ec5f184",
+  "prepared_size_bytes": 6207
+ },
+ "updated": "2026-11-19T19:58:06+00:00"
+}
