@@ -322,5 +322,21 @@
       "native_decision_chain_sha256": "e06b6ef09fd563b9af67721eea74551ead317ec67a375ab9e0794c36a2ad381d",
       "trades_sha256": "11a20adbd7cc500b4c331372e6a18140b1eeeb51c7612a72abaf8b1d93098bf7"
     }
-  ]
+  ],
+  "isolated_forward_journal": {
+    "engine": "fx.shadow.execution.ForwardExecution",
+    "storage": "new temporary SQLite journal, closed and reopened",
+    "market": "synthetic M1 only, no historical or live customer prices",
+    "cot_feed": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+    "previous_head": "10bc165f8095eda63dd40dce98eef2d1c321982246260203f0e317432bdf9199",
+    "new_head": "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3",
+    "decision_count": 7,
+    "closed_trades": 1,
+    "chain_sha256": "194fd863d13a820edafd4b3d779288b247b32de1efebcfc53a6b8e048731d3a7",
+    "ledger_hashes": {
+      "trades": "c96bf1e116426392b606f1908bcc65c0d21cae8700ee29c2cd13f5c9ab5b9d13",
+      "orders": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "rejects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  }
 }
