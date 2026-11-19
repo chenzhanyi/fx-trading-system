@@ -1,0 +1,32 @@
+{
+ "code": "yt_sqlk0wtiuw4_e1eb_i01",
+ "title": "四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS A",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
+ "created": "2026-11-19T11:05:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "sQlk0wTiuW4:I01",
+  "path": "收件/視頻md/待上传/sQlk0wTiuW4_v2.8.md.docx",
+  "fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+  "title": "四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
+  "research_group": "均線趨勢",
+  "registration_commit": "007b67a"
+ },
+ "updated": "2026-11-19T11:05:48+00:00"
+}
