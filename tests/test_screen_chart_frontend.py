@@ -45,6 +45,9 @@ def _chart(classification: str = "A", period_id: str = "development") -> dict:
     period = {"id": period_id, "label": label, "start": "2015-01-01T00:00:00Z", "end_exclusive": "2024-01-01T00:00:00Z"}
     return {
         "code": "sample", "classification": classification, "available": True, "source": "stored", "period": period,
+        "boundary": ({"time": "2021-01-01T00:00:00Z", "label": "全系統調參／驗證分界（A 仍以九年整段計）"}
+                     if classification == "A" else
+                     {"time": period["end_exclusive"], "label": "調參／驗證分界" if classification == "B" else "調參段末"}),
         "trades": [{"entry_time": "2015-01-02T01:00:00Z", "exit_time": "2015-01-02T02:00:00Z", "direction": "long",
                     "lots": 0.1, "pnl_pips": 2.0, "pnl_usd": 20.0, "n_partials": 0, "exit_reason": "止盈"}],
         "equity": [{"time": "2015-01-02T02:00:00Z", "equity_usd": 10020.0}],
@@ -62,7 +65,7 @@ def _chart(classification: str = "A", period_id: str = "development") -> dict:
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
 def test_valid_history_payload_accepts_failed_results_in_only_class_period(tmp_path):
     a = _run(tmp_path, _chart("A", "development"))
-    assert a == {"ok": True, "available": True, "period": _chart()["period"],
+    assert a == {"ok": True, "available": True, "period": _chart()["period"], "boundary": _chart()["boundary"],
                  "warnings": ["僅顯示已使用的開發／調參區間；不含保留段。"]}
     bdata = _chart("B", "tune")
     bdata["gates"] = [{**bdata["gates"][0], "id": "4"}]
@@ -92,6 +95,14 @@ def test_history_payload_rejects_range_after_2024_cutoff(tmp_path):
     data["period"]["end_exclusive"] = "2024-01-02T00:00:00Z"
     result = _run(tmp_path, data)
     assert not result["ok"] and "2024 前截止" in result["reason"]
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_history_payload_requires_class_specific_recorded_boundary(tmp_path):
+    data = _chart()
+    data["boundary"]["time"] = data["period"]["end_exclusive"]
+    result = _run(tmp_path, data)
+    assert not result["ok"] and "分界" in result["reason"]
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
@@ -126,8 +137,8 @@ console.log(JSON.stringify(window.FX.screenHistoryChart.SCREEN_INTENT_WARNING));
     assert json.loads(run.stdout) == "圖示用於理解結果；修改策略須升版本並計入家族與多重比較，不得為通過門檻調參。"
     source = SCREEN_JS.read_text(encoding="utf-8")
     assert '"調參／驗證分界"' in source
-    assert '"九年開發段末"' in source
-    assert "p.end_exclusive.slice(0, 10)" in source
+    assert '"全系統調參／驗證分界（A 仍以九年整段計）"' in source
+    assert "timeToCoordinate(boundarySecond)" in source
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
