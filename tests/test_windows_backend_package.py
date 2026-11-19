@@ -33,6 +33,9 @@ def test_backend_update_package_carries_reviewed_cot_runtime_and_no_data(tmp_pat
             "src/fx/inbox/ingest.py",
             "src/fx/genflow/state.py",
             "src/fx/stratgen/freeze.py",
+            "config/cot/eligibility-registry.json",
+            "config/cot/eligibility-history/"
+            "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285.json",
             "config/cot/eligibility-history/"
             "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7.json",
         }

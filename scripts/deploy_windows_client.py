@@ -268,20 +268,21 @@ def _backend_sources():
     # These packages are loaded transitively by the COT source-binding verifier.
     sources.update((ROOT / "src" / "fx" / "data").glob("*.py"))
     sources.update((ROOT / "src" / "fx" / "inbox").glob("*.py"))
+    sources.add(ROOT / "config" / "cot" / "eligibility-registry.json")
     return sorted(path for path in sources if path.is_file())
 
 
 def _reviewed_eligibility_artifacts():
     from fx.inbox import cot_eligibility
 
-    hashes = sorted({cot_eligibility.PINNED_ELIGIBILITY_MANIFEST_SHA256,
-                     *cot_eligibility.REVIEWED_ELIGIBILITY_MANIFEST_SHA256S})
+    hashes = sorted({cot_eligibility.current_eligibility_manifest_sha256(),
+                     *cot_eligibility.reviewed_eligibility_manifest_sha256s()})
     artifacts = []
     for digest in hashes:
         path = ROOT / "config" / "cot" / "eligibility-history" / f"{digest}.json"
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"缺少已核准的不可變 COT eligibility artifact：{path}")
-        manifest = cot_eligibility.load_manifest(path)
+        manifest = cot_eligibility.load_manifest(expected_sha256=digest)
         if manifest.get("manifest_sha256") != digest:
             raise RuntimeError(f"COT eligibility artifact SHA 名稱不符：{path}")
         artifacts.append((digest, path))
@@ -432,7 +433,7 @@ try {{
     try {{
         if ($backendOnly) {{
             $env:FX_COT_DATA_DIR = Join-Path $WorkerRoot 'cache\cot'
-            $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; from fx.strategies.loader import open_live_cot_store, REVIEWED_SHADOW_COT_EXTENSION_SHA256; from fx.data.cot import CotStore; from fx.data.cot_context import validate_cot_evidence; from fx.data.cot_live import CotLiveStore; from fx.data.cot_extension import CotExtensionStore; from fx.data.cot_prefix import CotWarmupStore; from fx.data.cot_index import verify_current_reports_proof; from fx.inbox import cot_eligibility as e; [e.load_manifest(e.config.CONFIG_DIR / "cot" / "eligibility-history" / (d + ".json")) for d in (e.PINNED_ELIGIBILITY_MANIFEST_SHA256, *e.REVIEWED_ELIGIBILITY_MANIFEST_SHA256S)]; CotStore.from_manifest_sha(e.config.cot_data_dir(), REVIEWED_SHADOW_COT_EXTENSION_SHA256); print(deps_sha256()[''combined''])'
+            $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; from fx.strategies.loader import open_live_cot_store, REVIEWED_SHADOW_COT_EXTENSION_SHA256; from fx.data.cot import CotStore; from fx.data.cot_context import validate_cot_evidence; from fx.data.cot_live import CotLiveStore; from fx.data.cot_extension import CotExtensionStore; from fx.data.cot_prefix import CotWarmupStore; from fx.data.cot_index import verify_current_reports_proof; from fx.inbox import cot_eligibility as e; [e.load_manifest(expected_sha256=d) for d in set((e.current_eligibility_manifest_sha256(), *e.reviewed_eligibility_manifest_sha256s()))]; CotStore.from_manifest_sha(e.config.cot_data_dir(), REVIEWED_SHADOW_COT_EXTENSION_SHA256); print(deps_sha256()[''combined''])'
         }} else {{
             $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
         }}
