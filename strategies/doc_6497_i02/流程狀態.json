@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i02.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 1 個錯誤",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，21 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -125,13 +125,29 @@
     "params_sha256": "c899d497a522565406b4b6fd59e2804407477dfbc56ea3ec6f7e794aa045fac6",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-11-19T15:41:02+00:00",
+   "finished": "2026-11-19T15:41:42+00:00",
+   "seconds": 40.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，21 筆成交",
+   "log": "03-verify-20261119-154102",
+   "artifact_fingerprints": {
+    "sheet_sha256": "a23c81783d91485e720d0ed8c27b482e399041159d183bdfe4c12d04cf0a677d",
+    "code_sha256": "01187e291cd97ddc3cd5968ba98e9c51952992bf9bd0ca80cc25455e77d5a1cb",
+    "params_sha256": "c899d497a522565406b4b6fd59e2804407477dfbc56ea3ec6f7e794aa045fac6",
+    "verify_record_sha256": "088d62ff755e53b1c036d395910f1a14219cf56f36de4ee1cc61b740e40b236b",
+    "result_sha256": "ff47daed0268af2682b8802e0a2bb421a38e11934d55487e7f679a5afd25f9c9"
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "strategy.py 第 21 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [],
@@ -139,7 +155,44 @@
   "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 21,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2018-03-06T22:00:00+00:00 event=end elapsed_seconds=1.780 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2018-03-07T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2018-03-07T22:00:00+00:00 event=end elapsed_seconds=1.698 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-09T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-09T21:00:00+00:00 event=end elapsed_seconds=1.918 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.922 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=2.520 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.139 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-05-31T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-05-31T21:00:00+00:00 event=end elapsed_seconds=3.539 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=3.986 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-01T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-01T21:00:00+00:00 event=end elapsed_seconds=4.229 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、2 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=26.649\n  通過：試跑成交數——21 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 21 筆成交（多 18、空 3），出場原因：數據結束強平、策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/doc_6497_i02/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 7 個參數、10 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 21 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 6 個切在持倉中、2 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "21 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "manual",
@@ -182,12 +235,13 @@
   "prepared_sha256": "510a5c2ef9353b1ea798831c464aba93cad53f07ecbdd380d4dc403b50f34801",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T15:35:17+00:00",
+ "updated": "2026-11-19T15:41:42+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
- "running_step": null,
+ "resume_state": "impl_failed",
+ "resume_note": "格式檢查有 1 個錯誤",
+ "running_step": "review",
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 21 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
+ "rerun_note": null,
+ "repair_verify_range": null
 }

@@ -17,20 +17,11 @@ DEFAULTS = {
 }
 
 # 參數表：長線 150–250、短線 30–70、ATR 倍數 1.5–3。
-# 邊界從不可變的預設值表達，不隨傳入參數改變。
+# 邊界固定寫成字面值，不隨傳入參數改變。
 RANGES = {
-    "long_period": (
-        DEFAULTS["long_period"] - DEFAULTS["short_period"],
-        DEFAULTS["long_period"] + DEFAULTS["short_period"],
-    ),
-    "short_period": (
-        DEFAULTS["short_period"] - DEFAULTS["slope_lookback"],
-        DEFAULTS["short_period"] + DEFAULTS["slope_lookback"],
-    ),
-    "atr_multiple": (
-        DEFAULTS["atr_multiple"] - 0.5,
-        DEFAULTS["atr_multiple"] + 1,
-    ),
+    "long_period": (150, 250),
+    "short_period": (30, 70),
+    "atr_multiple": (1.5, 3.0),
 }
 
 
