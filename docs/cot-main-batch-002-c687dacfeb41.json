@@ -1,0 +1,303 @@
+{
+  "schema_version": 1,
+  "manifest_id": "cot-main-002-5007e315b3c4",
+  "coordinator_namespace": "cot-main-002-5007e315b3c4",
+  "created_at_utc": "2026-11-19T23:10:30+00:00",
+  "purpose": "additive COT-qualified main ideas; no COT key is selected until code-pinned eligibility is verified",
+  "source_bindings": {
+    "eligibility_manifest_sha256": "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
+    "semantic_review_sha256": "1c3606b6ca7291c913d9c3e78e0437a8e78fb08442ef9f87cf8b5c1eb9593847",
+    "source_index_sha256": "fcd1e953d51b0e452c4f40f2a4427e566fb9b49d632a3020816a0134b080e8a1",
+    "source_index_scanned_at": "2026-11-19T14:38:41+00:00",
+    "inbox_api_scanned_at": "2026-11-19T14:38:41+00:00",
+    "strategy_store_sha256": "cb3183fca05f3b597c2aaf7851732fe5ec4aed0752f208ea6c041b9f5747bb5d"
+  },
+  "sequence": 2,
+  "selection": {
+    "type": "main",
+    "requirement": "eligibility.status == verified and native Inbox sampling_eligible == true",
+    "exclude": [
+      "variant",
+      "already imported",
+      "previously registered COT key"
+    ],
+    "seed": "20261120-cot-main-v1",
+    "ordering": "SHA256(seed + NUL + key), ascending digest; key ascending tie-break",
+    "batch_size": 30,
+    "parallel": 1,
+    "keyset_sha256": "7bc6949d385bc280d4a952281f989d0a4cf402d7f0274d4b4dd2dda8d37915dc",
+    "total": 27,
+    "batch_count": 1,
+    "symbol_policy": "preserve trusted index symbol; do not rewrite original market conditions"
+  },
+  "plan_settings": {
+    "max_items": 30,
+    "parallel": 1,
+    "ruling_mode": "ai",
+    "auto_freeze": true,
+    "add_to_screen": true,
+    "auto_resume": true,
+    "auto_retry": true,
+    "resume_interval_min": 30,
+    "window_limit": null,
+    "window_hours": 5,
+    "hours": null,
+    "models": {}
+  },
+  "batches": [
+    {
+      "number": 1,
+      "keys": [
+        "cR-2EMNtJPw:I01",
+        "aqgegmtpWDE:I01",
+        "mGlM1dHxDns:I01",
+        "tUZWV82LQ_s:I01",
+        "8wfoKR-6fw0:I01",
+        "hJY5rU1otSI:I01",
+        "oh2Co4rymPE:I01",
+        "8i79bRQEEfc:I01",
+        "HNoE6yywi50:I01",
+        "bCtXonliiaI:I01",
+        "k8RDNt8NoTI:I01",
+        "3Wh63ytxRYI:I02",
+        "YPXbibpeUsk:I01",
+        "CEm3c28MGFg:I01",
+        "fVhB5itb3N8:I01",
+        "8wfoKR-6fw0:I02",
+        "OQzzinOtoxY:I01",
+        "xSTDRrkuP1Y:I01",
+        "z6JhopCTST4:I01",
+        "jINlXagXlOk:I01",
+        "kA-9j1Dd6r8:I01",
+        "Rz3-M53FYCM:I01",
+        "qJfUS5zvtzY:I01",
+        "PQe26_IbYjo:I01",
+        "6hC-sUx_2fk:I01",
+        "KBcirGaLsyg:I01",
+        "tJt_Lb-N-sA:I01"
+      ],
+      "family_ids": {
+        "cR-2EMNtJPw:I01": "main_cr-2emntjpw_i01_4c51427f8ecc",
+        "aqgegmtpWDE:I01": "main_aqgegmtpwde_i01_0ba986076373",
+        "mGlM1dHxDns:I01": "main_mglm1dhxdns_i01_a487891c1f0d",
+        "tUZWV82LQ_s:I01": "main_tuzwv82lq_s_i01_22efba0f3ff6",
+        "8wfoKR-6fw0:I01": "main_8wfokr-6fw0_i01_2021813fc94a",
+        "hJY5rU1otSI:I01": "main_hjy5ru1otsi_i01_500add6a0c5c",
+        "oh2Co4rymPE:I01": "main_oh2co4rympe_i01_037f0d100d8c",
+        "8i79bRQEEfc:I01": "main_8i79brqeefc_i01_4216869df0c5",
+        "HNoE6yywi50:I01": "main_hnoe6yywi50_i01_6b075d0e2c1d",
+        "bCtXonliiaI:I01": "main_bctxonliiai_i01_8333910e5cbb",
+        "k8RDNt8NoTI:I01": "main_k8rdnt8noti_i01_88c77609e2fd",
+        "3Wh63ytxRYI:I02": "main_3wh63ytxryi_i02_4e841c3febb3",
+        "YPXbibpeUsk:I01": "main_ypxbibpeusk_i01_c52034834d4e",
+        "CEm3c28MGFg:I01": "main_cem3c28mgfg_i01_2114c3c9099a",
+        "fVhB5itb3N8:I01": "main_fvhb5itb3n8_i01_8e6aff087d83",
+        "8wfoKR-6fw0:I02": "main_8wfokr-6fw0_i02_2cbcde763dbe",
+        "OQzzinOtoxY:I01": "main_oqzzinotoxy_i01_ee66d0e8e2dd",
+        "xSTDRrkuP1Y:I01": "main_xstdrrkup1y_i01_02a6b9c897e3",
+        "z6JhopCTST4:I01": "main_z6jhopctst4_i01_14826c544169",
+        "jINlXagXlOk:I01": "main_jinlxagxlok_i01_616dcfc509d8",
+        "kA-9j1Dd6r8:I01": "main_ka-9j1dd6r8_i01_ff3ed4e08fe8",
+        "Rz3-M53FYCM:I01": "main_rz3-m53fycm_i01_c5387fbca155",
+        "qJfUS5zvtzY:I01": "main_qjfus5zvtzy_i01_8812d87c9c2c",
+        "PQe26_IbYjo:I01": "main_pqe26_ibyjo_i01_b056a8db1e90",
+        "6hC-sUx_2fk:I01": "main_6hc-sux_2fk_i01_855629e80255",
+        "KBcirGaLsyg:I01": "main_kbcirgalsyg_i01_dac9a2a528cb",
+        "tJt_Lb-N-sA:I01": "main_tjt_lb-n-sa_i01_6cd071e6b580"
+      },
+      "idea_snapshots": {
+        "cR-2EMNtJPw:I01": {
+          "fingerprint": "443e6438e168193ba822ba5ebe21d879b7138883c9445561876601ee4a565d3f",
+          "index_symbol": "EURUSD",
+          "group": "cR-2EMNtJPw",
+          "idea_id": "I01",
+          "family_id": "main_cr-2emntjpw_i01_4c51427f8ecc"
+        },
+        "aqgegmtpWDE:I01": {
+          "fingerprint": "a7212d7ed490fdb320566bd694a7d56ab275be54668727d0c0accd0609aaaa98",
+          "index_symbol": "XAUUSD",
+          "group": "aqgegmtpWDE",
+          "idea_id": "I01",
+          "family_id": "main_aqgegmtpwde_i01_0ba986076373"
+        },
+        "mGlM1dHxDns:I01": {
+          "fingerprint": "c6c76ca8207359d0736b151456460c5ec6e8f64ffc1119f550c41b909b076b24",
+          "index_symbol": "EURUSD",
+          "group": "mGlM1dHxDns",
+          "idea_id": "I01",
+          "family_id": "main_mglm1dhxdns_i01_a487891c1f0d"
+        },
+        "tUZWV82LQ_s:I01": {
+          "fingerprint": "dadbc54d9dfd36d19da339da38e9905a08dbb07b7d06c4b0a64c9558ee9482db",
+          "index_symbol": "EURUSD",
+          "group": "tUZWV82LQ_s",
+          "idea_id": "I01",
+          "family_id": "main_tuzwv82lq_s_i01_22efba0f3ff6"
+        },
+        "8wfoKR-6fw0:I01": {
+          "fingerprint": "731bda56953701dee07b9ae2d475bcc329b53d04fdab83fb84a9f763d1f8008e",
+          "index_symbol": "EURUSD",
+          "group": "8wfoKR-6fw0",
+          "idea_id": "I01",
+          "family_id": "main_8wfokr-6fw0_i01_2021813fc94a"
+        },
+        "hJY5rU1otSI:I01": {
+          "fingerprint": "4ce9996f3a0005c2b0ee168cf578ee7ced9f651ed15df269238ab895feb9f796",
+          "index_symbol": "EURUSD",
+          "group": "hJY5rU1otSI",
+          "idea_id": "I01",
+          "family_id": "main_hjy5ru1otsi_i01_500add6a0c5c"
+        },
+        "oh2Co4rymPE:I01": {
+          "fingerprint": "e3d77be538168abfc5641e87f2dbc173edbd6353fcdcd63fc8164a2315078b11",
+          "index_symbol": "EURUSD",
+          "group": "oh2Co4rymPE",
+          "idea_id": "I01",
+          "family_id": "main_oh2co4rympe_i01_037f0d100d8c"
+        },
+        "8i79bRQEEfc:I01": {
+          "fingerprint": "39be7a8b35196b80d8832d3b5065f9a89d59218e2433d57e2073b5bf05773e77",
+          "index_symbol": "XAUUSD",
+          "group": "8i79bRQEEfc",
+          "idea_id": "I01",
+          "family_id": "main_8i79brqeefc_i01_4216869df0c5"
+        },
+        "HNoE6yywi50:I01": {
+          "fingerprint": "e98c469b4c3a01a3a0e5b2aafa25483d63ab69bda002349843acfe56a8bfcf32",
+          "index_symbol": "EURUSD",
+          "group": "HNoE6yywi50",
+          "idea_id": "I01",
+          "family_id": "main_hnoe6yywi50_i01_6b075d0e2c1d"
+        },
+        "bCtXonliiaI:I01": {
+          "fingerprint": "99fa9ff5b8db780830c573f0dbd8fb9099e10ee695afb63c6605b04e7c774431",
+          "index_symbol": "XAUUSD",
+          "group": "bCtXonliiaI",
+          "idea_id": "I01",
+          "family_id": "main_bctxonliiai_i01_8333910e5cbb"
+        },
+        "k8RDNt8NoTI:I01": {
+          "fingerprint": "867afd06fddc66ee3e882d1ed01da0bc8813798610625228e512d5d1c23f77a8",
+          "index_symbol": "XAUUSD",
+          "group": "k8RDNt8NoTI",
+          "idea_id": "I01",
+          "family_id": "main_k8rdnt8noti_i01_88c77609e2fd"
+        },
+        "3Wh63ytxRYI:I02": {
+          "fingerprint": "81fcaf2262d2c6767dd79820aef6bcce619b6252ceebf33ba943285998d749ec",
+          "index_symbol": "EURUSD",
+          "group": "3Wh63ytxRYI",
+          "idea_id": "I02",
+          "family_id": "main_3wh63ytxryi_i02_4e841c3febb3"
+        },
+        "YPXbibpeUsk:I01": {
+          "fingerprint": "18bc969b9da954a464fa4ad0ce47ac03a0cc049326472199b25b860455428aa5",
+          "index_symbol": "EURUSD",
+          "group": "YPXbibpeUsk",
+          "idea_id": "I01",
+          "family_id": "main_ypxbibpeusk_i01_c52034834d4e"
+        },
+        "CEm3c28MGFg:I01": {
+          "fingerprint": "152cd19fb243bf83197640da4065656bb6580e72fd8cc9ac83a463ed0edf50d1",
+          "index_symbol": "XAUUSD",
+          "group": "CEm3c28MGFg",
+          "idea_id": "I01",
+          "family_id": "main_cem3c28mgfg_i01_2114c3c9099a"
+        },
+        "fVhB5itb3N8:I01": {
+          "fingerprint": "a169b498749e0dfc252f2ee5ba7a0a5b00fab942637b24f1e4ae1f28cfc087ac",
+          "index_symbol": "XAUUSD",
+          "group": "fVhB5itb3N8",
+          "idea_id": "I01",
+          "family_id": "main_fvhb5itb3n8_i01_8e6aff087d83"
+        },
+        "8wfoKR-6fw0:I02": {
+          "fingerprint": "b09600750f7ee9ba94dbc05edc5dfa7dee374e5ca1dcf02d61b70da872e544ff",
+          "index_symbol": "EURUSD",
+          "group": "8wfoKR-6fw0",
+          "idea_id": "I02",
+          "family_id": "main_8wfokr-6fw0_i02_2cbcde763dbe"
+        },
+        "OQzzinOtoxY:I01": {
+          "fingerprint": "d087f1bbcb8665bd883e4861146c662704e6788e8af246248b9036d3f1317940",
+          "index_symbol": "EURUSD",
+          "group": "OQzzinOtoxY",
+          "idea_id": "I01",
+          "family_id": "main_oqzzinotoxy_i01_ee66d0e8e2dd"
+        },
+        "xSTDRrkuP1Y:I01": {
+          "fingerprint": "73adc043ca924af0a009258531755a353e59bb0704d5f97a17537fd3ecc69889",
+          "index_symbol": "EURUSD",
+          "group": "xSTDRrkuP1Y",
+          "idea_id": "I01",
+          "family_id": "main_xstdrrkup1y_i01_02a6b9c897e3"
+        },
+        "z6JhopCTST4:I01": {
+          "fingerprint": "56c24bcafead1db5babb4d4407186224a6d8e73cabe97e48adb9d52343ef114f",
+          "index_symbol": "XAUUSD",
+          "group": "z6JhopCTST4",
+          "idea_id": "I01",
+          "family_id": "main_z6jhopctst4_i01_14826c544169"
+        },
+        "jINlXagXlOk:I01": {
+          "fingerprint": "e948064653cf13454e1af994dc1878c340689546021781538696f89657160cae",
+          "index_symbol": "EURUSD",
+          "group": "jINlXagXlOk",
+          "idea_id": "I01",
+          "family_id": "main_jinlxagxlok_i01_616dcfc509d8"
+        },
+        "kA-9j1Dd6r8:I01": {
+          "fingerprint": "30590865170ddba45436264379cd9cfa1f14f3457a8695eb85855d6f5e808aba",
+          "index_symbol": "XAUUSD",
+          "group": "kA-9j1Dd6r8",
+          "idea_id": "I01",
+          "family_id": "main_ka-9j1dd6r8_i01_ff3ed4e08fe8"
+        },
+        "Rz3-M53FYCM:I01": {
+          "fingerprint": "12c43fa121e3c9b3efde1ff96ae475cba7a3c0b13cead3189cc49de66d70cf69",
+          "index_symbol": "XAUUSD",
+          "group": "Rz3-M53FYCM",
+          "idea_id": "I01",
+          "family_id": "main_rz3-m53fycm_i01_c5387fbca155"
+        },
+        "qJfUS5zvtzY:I01": {
+          "fingerprint": "5c829a0048897b0b26cd0b6febda0edb6559387c669e8565b67acbff63d6d838",
+          "index_symbol": "EURUSD",
+          "group": "qJfUS5zvtzY",
+          "idea_id": "I01",
+          "family_id": "main_qjfus5zvtzy_i01_8812d87c9c2c"
+        },
+        "PQe26_IbYjo:I01": {
+          "fingerprint": "5ddc8b0424162c4944c06a932572a82352078ea2a3b46850c8ecc20cda3f1620",
+          "index_symbol": "XAUUSD",
+          "group": "PQe26_IbYjo",
+          "idea_id": "I01",
+          "family_id": "main_pqe26_ibyjo_i01_b056a8db1e90"
+        },
+        "6hC-sUx_2fk:I01": {
+          "fingerprint": "0b2a451578f6d07a4818cffcb7a81cda7ea996c6af79acd036a1946238ff15cc",
+          "index_symbol": "XAUUSD",
+          "group": "6hC-sUx_2fk",
+          "idea_id": "I01",
+          "family_id": "main_6hc-sux_2fk_i01_855629e80255"
+        },
+        "KBcirGaLsyg:I01": {
+          "fingerprint": "c6386a8154ea421ee9f1b4f2c4c04d45bea4bed3ecd19a0745a65b54d39149b5",
+          "index_symbol": "XAUUSD",
+          "group": "KBcirGaLsyg",
+          "idea_id": "I01",
+          "family_id": "main_kbcirgalsyg_i01_dac9a2a528cb"
+        },
+        "tJt_Lb-N-sA:I01": {
+          "fingerprint": "cd838fe401f98d783414d51b8d55fb9fb4719fe8cbc56e571df5414d70f24126",
+          "index_symbol": "XAUUSD",
+          "group": "tJt_Lb-N-sA",
+          "idea_id": "I01",
+          "family_id": "main_tjt_lb-n-sa_i01_6cd071e6b580"
+        }
+      },
+      "sha256": "027dd1902a90d0e6d859f5276adaae8120186a16444a313da95ced037d3ffa2a"
+    }
+  ],
+  "manifest_sha256": "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"
+}
