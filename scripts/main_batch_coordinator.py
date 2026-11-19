@@ -251,6 +251,14 @@ def dispatch_worker(timeframe):
     return "local" if timeframe == "M1" else "auto"
 
 
+def strategy_verified_for_screen(strategy, freeze_evidence):
+    verify = strategy.get("verify") or {}
+    freeze = strategy.get("freeze") or {}
+    return bool(freeze_evidence and freeze.get("status") == "frozen"
+                and freeze.get("version") == freeze_evidence.get("version")
+                and verify.get("passed") is True and verify.get("current") is True)
+
+
 def checkpoint_owns_plan(active, plan):
     return bool(active and active.get("plan_id") and plan
                 and plan.get("id") == active.get("plan_id"))
@@ -277,6 +285,7 @@ def terminal_hold_reason(final, batch, screen):
         return "有未執行或狀態未知的生成項目", {"uncompleted_items": pending}
     unverified = {key: row for key, row in screen.items()
                   if row.get("category") == "source_integrity_mismatch"
+                  or row.get("category") == "freeze_verify_mismatch"
                   or row.get("state") in ("held", "queued", "running")}
     if unverified:
         return "派工/來源完整性尚未核實", {"screen_items_requiring_review": sorted(unverified)}
@@ -404,6 +413,11 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
             v2 = current.get("screen_v2") or {}
             strategy = json_request("/api/strategies/" + urllib.parse.quote(code))
             detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
+            freeze_evidence = verified_freeze(code)
+            if not strategy_verified_for_screen(strategy, freeze_evidence):
+                dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
+                                     "reason": "current freeze hash/verification evidence does not match"}
+                continue
             if (origin.get("key") != key or origin.get("family_id") != family_ids.get(key)
                     or v2.get("family_id") != family_ids.get(key)
                     or origin.get("fingerprint") != batch["idea_snapshots"][key]["fingerprint"]):
