@@ -82,6 +82,37 @@ def _family_id(key):
     return family_id_for_key(key)
 
 
+def _verified_retail_gate(key, gate, indexed, live, index):
+    """Recognize only the native, fingerprint-bound independent retail block.
+
+    A COT-verified key with a different/unknown reason remains an error. This
+    exception only excludes sources whose exact packet matches the tracked
+    retail-dependency registry and whose live Inbox row reports that same gate.
+    """
+    from fx.inbox import retail_dependency
+    packet_sha = indexed.get("sha")
+    packet = (index.get("packets") or {}).get(packet_sha)
+    if not isinstance(packet, dict):
+        return False
+    idea_id = key.rsplit(":", 1)[-1]
+    idea = next((row for row in packet.get("ideas", [])
+                 if isinstance(row, dict) and row.get("id") == idea_id), None)
+    if not isinstance(idea, dict):
+        return False
+    result = retail_dependency.classify(idea, packet)
+    live_dependency = live.get("dependency")
+    return bool(
+        isinstance(result, dict) and result.get("blocked") is True
+        and result.get("label") == retail_dependency.LABEL
+        and result.get("source_fingerprint") == gate.get("source_fingerprint")
+        and result.get("source_requirement_sha256") == gate.get("source_requirement_sha256")
+        and isinstance(live_dependency, dict) and live_dependency.get("blocked") is True
+        and live_dependency.get("label") == result.get("label")
+        and live_dependency.get("source_fingerprint") == result.get("source_fingerprint")
+        and live_dependency.get("source_requirement_sha256") == result.get("source_requirement_sha256")
+    )
+
+
 def build_manifest(*, eligibility, review, index, inbox, store, main_manifest,
                    existing_manifests=(), index_sha256, store_sha256, scanned_at,
                    sequence=None, prepared_at=None):
@@ -139,6 +170,8 @@ def build_manifest(*, eligibility, review, index, inbox, store, main_manifest,
         if key in imported or key in previously_reserved:
             continue
         if live.get("sampling_eligible") is not True:
+            if _verified_retail_gate(key, gate, indexed, live, index):
+                continue
             raise RuntimeError(f"verified key is not currently sampling-eligible in native Inbox API: {key}")
         symbol = indexed.get("symbol")
         if not isinstance(symbol, str) or not symbol:

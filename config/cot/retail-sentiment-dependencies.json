@@ -1,0 +1,51 @@
+{
+  "schema": "fx-author-retail-sentiment-gates-v1",
+  "items": {
+    "52e5cb91a5d1476b3c586834f2ebd4af2bd41a1770707db80f6dc676037efe5c": {
+      "key": "8y8jHXKVXPg:I02",
+      "idea_id": "I02",
+      "source_fingerprint": "52e5cb91a5d1476b3c586834f2ebd4af2bd41a1770707db80f6dc676037efe5c",
+      "source_requirement_sha256": "9ef4fead0a6cf7e5d7b57778bf6d6be53543a3fab177cf868f3c4e0563c924a3",
+      "field_path": "core/一句话假设",
+      "evidence_excerpt": "此策略把散户仍在逆势做多、随后转为追空列为当前反弹入场前的独立条件。",
+      "reason": "需散户持仓/情绪序列确认多头退出并转空；没有来源时保留原规则并阻止生成。",
+      "missing_data": "No verified retail-position/sentiment provider is registered for this exact source condition.",
+      "status": "blocked_until_independent_source_review"
+    },
+    "dc3c15811e932bd0ce72714c4aec983bf04e51a050ce74d86a6addf17b3ab1b9": {
+      "key": "Ig215mikdu0:I01",
+      "idea_id": "I01",
+      "source_fingerprint": "dc3c15811e932bd0ce72714c4aec983bf04e51a050ce74d86a6addf17b3ab1b9",
+      "source_requirement_sha256": "3cf4aabce09d622700e7facc9b95f5b14fdaa220f3f747201370a4e4e07e4c28",
+      "field_path": "core/三重右侧扳机锁（E005）",
+      "evidence_excerpt": "作者明列三项同时触发，其中一项是散户减多加空，与 COT 聪明钱方向形成背离。",
+      "reason": "需作者所说的散户多空敞口时间序列；不可用 CFTC COT 仓位替代。",
+      "missing_data": "No verified retail-position/sentiment provider is registered for this exact source condition.",
+      "status": "blocked_until_independent_source_review"
+    },
+    "10e1f68ae397e3db17028c87dc051fa4c845013033bd728f4c21b7d400d6f32c": {
+      "key": "klxX91-zBvM:I01",
+      "idea_id": "I01",
+      "source_fingerprint": "10e1f68ae397e3db17028c87dc051fa4c845013033bd728f4c21b7d400d6f32c",
+      "source_requirement_sha256": "e595f67b82bba41afd7d9363e1388879ff5c60c4e257263260c160c171df9730",
+      "field_path": "rules[0]/content",
+      "evidence_excerpt": "规则明确使用散户多头占比及由净多转净空作为诱空陷阱条件。",
+      "reason": "需散户多空持仓/情绪来源，含原文引用的多空比例/净差值口径；没有核定来源时保留阻挡。",
+      "missing_data": "No verified retail-position/sentiment provider is registered for this exact source condition.",
+      "status": "blocked_until_independent_source_review"
+    },
+    "64c6a993336af4a9160113ec01d257582aff0700994d242bcd5becce3c74737f": {
+      "key": "r0-lcrT_Exw:I01",
+      "idea_id": "I01",
+      "source_fingerprint": "64c6a993336af4a9160113ec01d257582aff0700994d242bcd5becce3c74737f",
+      "source_requirement_sha256": "bf46dcbb869ad1da3c956c68f94f9337def0179c1bd358b011f18600ac80d218",
+      "field_path": "rules[0]/content",
+      "evidence_excerpt": "规则明确要求散户 85% 做多、14% 做空并与 COT 聪明钱信号交叉背离。",
+      "reason": "需独立散户多空比来源；不可把 COT 机构持仓误作散户情绪。",
+      "missing_data": "No verified retail-position/sentiment provider is registered for this exact source condition.",
+      "status": "blocked_until_independent_source_review"
+    }
+  },
+  "policy": "Exact source fingerprints only. COT authorization cannot clear these separate author requirements; retain the source rule and keep generation/sampling blocked.",
+  "registry_sha256": "2fd62760ce6696ce43f1a30f6dd959500a7e7fe45673305a7748181b5ba6a85b"
+}

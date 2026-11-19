@@ -147,6 +147,51 @@ def test_manifest_checks_fingerprint_then_skips_imported_or_reserved_before_samp
             prepared_at="2026-11-20T00:02:00Z")
 
 
+def test_manifest_skips_only_native_source_bound_retail_gate(monkeypatch):
+    from fx.inbox import retail_dependency
+    mains = reviewed_main_sources()[:2]
+    keys = {row["key"]: row["fingerprint"] for row in mains}
+    eligibility = fake_eligibility(keys, monkeypatch)
+    review = signed_review(eligibility)
+    first, second = mains
+    first_gate = eligibility["entries"][first["key"]]
+    packet = {"ideas": [{"id": row["key"].rsplit(":", 1)[1], "core": {}, "rules": []}
+                       for row in mains], "evidence": []}
+    monkeypatch.setattr(retail_dependency, "classify", lambda idea, _packet: {
+        "blocked": True, "label": retail_dependency.LABEL,
+        "source_fingerprint": first_gate["source_fingerprint"],
+        "source_requirement_sha256": first_gate["source_requirement_sha256"],
+    } if idea["id"] == first["key"].rsplit(":", 1)[1] else None)
+    rows = [{"key": row["key"], "type": "main", "fingerprint": row["fingerprint"],
+             "symbol": "EURUSD", "sha": "packet-sha"} for row in mains]
+    native_retail = {"blocked": True, "label": retail_dependency.LABEL,
+                     "source_fingerprint": first_gate["source_fingerprint"],
+                     "source_requirement_sha256": first_gate["source_requirement_sha256"]}
+    inbox = {"ideas": [
+        {"key": first["key"], "type": "main", "sampling_eligible": False,
+         "dependency": native_retail},
+        {"key": second["key"], "type": "main", "sampling_eligible": True},
+    ]}
+    main = json.loads((ROOT / "docs/main-batch-manifest-2026-11-20.json").read_text())
+    kwargs = dict(eligibility=eligibility, review=review,
+                  index={"ideas": rows, "packets": {"packet-sha": packet}}, inbox=inbox,
+                  store={"ideas": {}}, main_manifest=main, index_sha256="b"*64,
+                  store_sha256="c"*64, scanned_at="now", prepared_at="now")
+    manifest = builder.build_manifest(**kwargs)
+    assert manifest["selection"]["total"] == 1
+    assert manifest["batches"][0]["keys"] == [second["key"]]
+
+    # A generic/non-source-bound block cannot be silently treated as an
+    # independent retail exclusion.
+    kwargs["inbox"] = {"ideas": [
+        {"key": first["key"], "type": "main", "sampling_eligible": False,
+         "dependency": {"blocked": True, "label": retail_dependency.LABEL}},
+        inbox["ideas"][1],
+    ]}
+    with __import__("pytest").raises(RuntimeError, match="not currently sampling-eligible"):
+        builder.build_manifest(**kwargs)
+
+
 def test_prepare_returns_empty_without_writing_when_no_verified_keys(monkeypatch,tmp_path):
     from fx.inbox import cot_eligibility as mod
     index=tmp_path/"index.json";store=tmp_path/"store.json";out=tmp_path/"docs"

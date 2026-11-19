@@ -146,10 +146,24 @@ class Inbox:
         packet = index["packets"][row["sha"]]
         idea = next(idea for idea in packet["ideas"] if idea["id"] == row["idea_id"])
         result = row.get("dependency") or dependencies.classify_idea(idea, packet)
+        cot_required = result.get("label") == dependencies.COT_LABEL
         if result.get("blocked") is True and manifest is not None:
             from . import cot_eligibility
             result = cot_eligibility.apply_dependency(result, key=row["key"],
                 fingerprint=row["fingerprint"], idea=idea, packet=packet, manifest=manifest)
+        # COT authorization covers only the COT leg. Keep author-required
+        # retail positioning/sentiment as a separate exact-fingerprint gate.
+        return Inbox._retail_gate(result, idea, packet, required=cot_required)
+
+    @staticmethod
+    def _retail_gate(result, idea, packet, *, required):
+        # Remember the original COT dependency before an eligibility release
+        # clears its label; release applies only to COT, not retail sentiment.
+        if required:
+            from . import retail_dependency
+            retail_gate = retail_dependency.classify(idea, packet)
+            if retail_gate is not None and retail_gate.get("blocked") is True:
+                return retail_gate
         return result
 
     @staticmethod
@@ -239,6 +253,7 @@ class Inbox:
         archive = SourceArchive(self.flow.data_dir / "source_archive")
         receipt = archive.put(raw, filename=original.name)
         cot = dependencies.classify_idea(idea, parsed)
+        cot_required = cot.get("label") == dependencies.COT_LABEL
         if cot.get("blocked") is True:
             from . import cot_eligibility
             try:
@@ -246,6 +261,7 @@ class Inbox:
                     idea=idea, packet=parsed, manifest=cot_eligibility.load_manifest())
             except cot_eligibility.CotEligibilityError:
                 pass
+        cot = self._retail_gate(cot, idea, parsed, required=cot_required)
         if cot.get("blocked") is True:
             raise PlanError(422, f"{cot.get('label') or dependencies.COT_LABEL}：{cot.get('reason') or '此想法依賴未接入的外部數據'}")
         source_text = None
