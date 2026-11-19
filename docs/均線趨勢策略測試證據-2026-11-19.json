@@ -921,7 +921,27 @@
         "sha256": "5606e17ed25f492efe506d1d3b9e6e8a90d3a764f763768d6246283202084759"
       },
       "validation_use": null,
-      "pre_gate_rejection": null
+      "pre_gate_rejection": null,
+      "formal_remote_transport": {
+        "source": "coordinator application payload accounting",
+        "job_id": "a59ccd1e3f27",
+        "run_id": "a99d39529a7d4798b25db68d164f4724",
+        "status": "success",
+        "stage": "complete",
+        "cleanup_failed": false,
+        "worker_compute_seconds": 21.32438850001199,
+        "worker_id": "windows-mt4",
+        "timeframe": "D1",
+        "start": "2015-01-01T00:00:00+00:00",
+        "end": "2021-01-01T00:00:00+00:00",
+        "data_bytes_required": 59319817,
+        "data_cache_hit_bytes": 59319817,
+        "data_cache_hit_objects": 6,
+        "data_bytes_uploaded": 0,
+        "data_objects_uploaded": 0,
+        "artifact_bytes_uploaded": 618951,
+        "result_bytes_downloaded": 4322
+      }
     },
     {
       "group": "sample",
