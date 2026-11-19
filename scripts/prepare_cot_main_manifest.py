@@ -134,10 +134,12 @@ def build_manifest(*, eligibility, review, index, inbox, store, main_manifest,
             raise RuntimeError(f"verified main key missing trusted source-index row: {key}")
         if indexed.get("fingerprint") != gate.get("source_fingerprint"):
             raise RuntimeError(f"source fingerprint differs from signed COT eligibility: {key}")
-        if not live or live.get("type") != "main" or live.get("sampling_eligible") is not True:
-            raise RuntimeError(f"verified key is not currently sampling-eligible in native Inbox API: {key}")
+        if not live or live.get("type") != "main":
+            raise RuntimeError(f"verified key is not a main idea in native Inbox API: {key}")
         if key in imported or key in previously_reserved:
             continue
+        if live.get("sampling_eligible") is not True:
+            raise RuntimeError(f"verified key is not currently sampling-eligible in native Inbox API: {key}")
         symbol = indexed.get("symbol")
         if not isinstance(symbol, str) or not symbol:
             raise RuntimeError(f"trusted index symbol is missing: {key}")

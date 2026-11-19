@@ -108,6 +108,45 @@ def test_manifest_fail_closes_on_index_fingerprint_or_live_inbox_drift(monkeypat
             inbox={"ideas":[{"key":key,"type":"main","sampling_eligible":False}]},**{k:v for k,v in kwargs.items() if k!="inbox"})
 
 
+def test_manifest_checks_fingerprint_then_skips_imported_or_reserved_before_sampling_gate(monkeypatch):
+    mains = reviewed_main_sources()[:3]
+    imported, reserved, pending = mains
+    selected = {row["key"]: row["fingerprint"] for row in mains}
+    eligibility = fake_eligibility(selected, monkeypatch)
+    review = signed_review(eligibility)
+    index = {"ideas": [{"key": row["key"], "type": "main",
+                        "fingerprint": row["fingerprint"], "symbol": "EURUSD"}
+                       for row in mains]}
+    inbox = {"ideas": [
+        {"key": imported["key"], "type": "main", "sampling_eligible": False},
+        {"key": reserved["key"], "type": "main", "sampling_eligible": False},
+        {"key": pending["key"], "type": "main", "sampling_eligible": True},
+    ]}
+    prior = {"schema_version": 1, "sequence": 1, "manifest_id": "cot-main-001-test",
+             "coordinator_namespace": "cot-main-001-test", "batches": [{"keys": [reserved["key"]]}]}
+    prior["manifest_sha256"] = hashlib.sha256(canonical(prior)).hexdigest()
+    main_manifest = json.loads((ROOT / "docs/main-batch-manifest-2026-11-20.json").read_text())
+    built = builder.build_manifest(
+        eligibility=eligibility, review=review, index=index, inbox=inbox,
+        store={"ideas": {imported["key"]: {"imported_at": "already"}}},
+        main_manifest=main_manifest, existing_manifests=[prior],
+        index_sha256="b" * 64, store_sha256="c" * 64, scanned_at="now",
+        prepared_at="2026-11-20T00:02:00Z")
+    assert built["sequence"] == 2
+    assert built["selection"]["total"] == 1
+    assert [key for batch in built["batches"] for key in batch["keys"]] == [pending["key"]]
+
+    bad_index = copy.deepcopy(index)
+    bad_index["ideas"][0]["fingerprint"] = "0" * 64
+    with __import__("pytest").raises(RuntimeError, match="fingerprint"):
+        builder.build_manifest(
+            eligibility=eligibility, review=review, index=bad_index, inbox=inbox,
+            store={"ideas": {imported["key"]: {"imported_at": "already"}}},
+            main_manifest=main_manifest, existing_manifests=[prior],
+            index_sha256="b" * 64, store_sha256="c" * 64, scanned_at="now",
+            prepared_at="2026-11-20T00:02:00Z")
+
+
 def test_prepare_returns_empty_without_writing_when_no_verified_keys(monkeypatch,tmp_path):
     from fx.inbox import cot_eligibility as mod
     index=tmp_path/"index.json";store=tmp_path/"store.json";out=tmp_path/"docs"
