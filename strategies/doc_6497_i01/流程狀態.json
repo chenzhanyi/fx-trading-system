@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "doc_6497_i01.md",
  "created": "2026-11-19T15:23:49+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，35 筆成交",
- "last_step": "review",
+ "state": "freezable",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -143,6 +143,75 @@
     "verify_record_sha256": "2eed5616dca41c7d62ea088f0e13b6fd6148463ebbca78a9eb86e2220ec5c2e0",
     "result_sha256": "0ac8b62fc7fb8bc5dc5323a4cfcb0d4e04326a142b7d52855a279b2e162d0fd8"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T15:41:36+00:00",
+   "finished": "2026-11-19T16:01:46+00:00",
+   "seconds": 1210.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "04-review-20261119-154136",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 595850,
+      "cached_input_tokens": 490624,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34570,
+      "reasoning_output_tokens": 14123
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 795.2,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 867199,
+      "cached_input_tokens": 756480,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17709,
+      "reasoning_output_tokens": 4643
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 390.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1463049,
+    "cached_input_tokens": 1247104,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 52279,
+    "reasoning_output_tokens": 18766
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1185.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "018203ac380d184065ca42f9490f1099aac50ef0ffafb67e3d8742f970b896a8",
+    "code_sha256": "4b682c7bce2f83d340b559fd8c117f7bca04d2d2abf3c8d880c5cabe20a03de4",
+    "params_sha256": "9206973ef9b1d894ac4ce0b6d93a05cc393d993c51737ec2c0e5277cf8e233c9",
+    "verify_record_sha256": "2eed5616dca41c7d62ea088f0e13b6fd6148463ebbca78a9eb86e2220ec5c2e0",
+    "result_sha256": "b0a581c324a7011814c40da6638aae1c24c7b11fcf9967b182c99ff588a096ef"
+   }
   }
  ],
  "lint": {
@@ -194,7 +263,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261119-154200.md",
+  "sample": "抽查-v1-20261119-154142.md",
+  "verdicts": [
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "已收盤日線上穿及多頭方向成立，止損、固定持有止損、首次反向穿越出場與風險手數均匹配。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "多頭入場條件、信號錨定止損及風險手數均匹配，週末後首根M1入場與反向穿越平倉符合引擎規定。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "多頭入場與歷史門檻成立，止損、持倉期間未觸損、首次反向穿越出場及手數均核對一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "空頭入場、止損及手數均匹配，首次反向上穿後於週末後首根M1整筆平倉符合規定。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "空頭入場、止損及手數均匹配，下一根日線反向上穿後按賣價開盤平倉，並非數據結束強平。"
+   }
+  ],
+  "overall": "五筆樣本的全部適用規則及平台checks均已核對，結論均為符合。短期反覆穿越及跨週末執行的觀察不影響合規判定。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "2099b8f292d19d773aa7b2bc2d7b5e687ce9e7d956efe23a7d727fd65ecf7930",
+   "returncode": 0,
+   "duration_s": 0.495,
+   "stdout_sha256": "bd27bbcd638a48c3e613b0b11a92af6659635fda58b3bf4e1af61e1065c7e104",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "manual",
  "models": {},
  "auto_retry": false,
@@ -235,11 +343,11 @@
   "prepared_sha256": "ed35c8ff5683ceaa2f713c47f6eaba65b8e6e570bff89e6fdb63e440cea90fe3",
   "prepared_size_bytes": 1647
  },
- "updated": "2026-11-19T15:41:36+00:00",
+ "updated": "2026-11-19T16:01:46+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 1 個錯誤",
- "running_step": "review",
+ "running_step": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "rerun_note": null,
