@@ -1384,5 +1384,71 @@
     "a9_frozen_trade_sha256": "bed00326f91f0489a43e485d7c44ec2a4ddf729303f3f71d4be103f2f600e165",
     "a9_trade_count": 25,
     "a9_fields_per_trade": 34
+  },
+  "native_a9_cot_mixed_path_acceptance": {
+    "a9_classification": "A",
+    "a9_interval": {
+      "end_exclusive": "2024-01-01T00:00:00+00:00",
+      "start": "2015-01-01T00:00:00+00:00"
+    },
+    "cot_base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+    "cot_requirement": {
+      "category": "noncommercial",
+      "contract_code": "088691",
+      "fields": [
+        "long",
+        "short",
+        "net",
+        "change_long",
+        "change_short"
+      ],
+      "id": "gold_noncommercial",
+      "minimum_history_reports": 4,
+      "report_type": "legacy",
+      "series": "futures_only"
+    },
+    "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+    "eligibility_manifest_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+    "input_bundle_sha256": "3606a5df26b5c34b7cfb47ec588b27cf3256e2b8d94fc92b4b1b6444dbad869a",
+    "input_manifest_sha256": "77ecee7d74d780da5986189d6b7b2890e22aeff54093ccd324476589a9f3cdde",
+    "m1": {
+      "real_market_data": false,
+      "type": "synthetic sparse valid parquet",
+      "uploaded": false,
+      "years": [
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023
+      ]
+    },
+    "native_result": {
+      "cot_decision_count": 1,
+      "cot_evidence_sha256": "6610b768e99a98f2d116e85cc805ed167cbfb9f1ff785a296ce8cf40cb7dcec6",
+      "cot_report_dates": [
+        "2014-12-09",
+        "2014-12-16",
+        "2014-12-23",
+        "2014-12-30"
+      ],
+      "n_decisions": 1,
+      "n_trades": 0
+    },
+    "native_source_freeze_verified": true,
+    "registry_sha256": "a7fd2371a9d31f0b9d10ae8e3dcf5ec5db166144cdd15c7de78541a534d2e3c5",
+    "result_envelope_sha256": "73eebf283f812526095a596f60cbc640fd523dbdecc4ee3c42350298a405300c",
+    "result_sha256": "73eebf283f812526095a596f60cbc640fd523dbdecc4ee3c42350298a405300c",
+    "schema": "fx-isolated-native-a9-cot-remote-qa-v1",
+    "source_document_sha256": "ed821cd87053ec9a034544aeced0e7bf41c3ebf9caa781639357bd20c46a734e",
+    "source_fingerprint": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+    "source_key": "i0obul0-TtM:I01",
+    "worker_entry": "optimize_worker._execute_screen → remote_worker.compute → runs.execute",
+    "writes": "temporary directory only"
   }
 }
