@@ -106,7 +106,7 @@ def test_prepare_returns_empty_without_writing_when_no_verified_keys(monkeypatch
     index=tmp_path/"index.json";store=tmp_path/"store.json";out=tmp_path/"docs"
     index.write_text(json.dumps({"scanned_at":"fixture","ideas":[]}));store.write_text(json.dumps({"ideas":{}}))
     called=[]
-    result=builder.prepare(eligibility_path=ROOT/"data/cot/eligibility.json", review_path=ROOT/"docs/cot-187-semantic-review-2026-11-20.json",
+    result=builder.prepare(eligibility_path=ROOT/"config/cot/eligibility-history/9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7.json", review_path=ROOT/"docs/cot-187-semantic-review-2026-11-20.json",
         index_path=index,store_path=store,manifest_root=out,formal_root=tmp_path,
         api=lambda route:(called.append(route),{"scanned_at":"fixture","ideas":[]})[1])
     assert result["prepared"] is False and result["count"]==0
@@ -138,8 +138,16 @@ def test_cot_queue_runs_registered_manifests_in_sequence_and_separate_checkpoint
         state=formal/".cache"/(ns+"-coordinator")/"checkpoint.json";state.parent.mkdir(parents=True,exist_ok=True)
         state.write_text(json.dumps({"manifest_sha256":data["manifest_sha256"],"active_batch":None,"next_batch":1}))
         return 0
-    result=scheduler.run_registered(docs=docs,formal_root=formal,tracked_fn=lambda _p:True,child_run=child)
+    tracker_calls=[]
+    class Alive:
+        def poll(self): return None
+    result=scheduler.run_registered(docs=docs,formal_root=formal,tracked_fn=lambda _p:True,
+                                    child_run=child,
+                                    tracker_start=lambda args:(tracker_calls.append(args),Alive())[1])
     assert [x[0] for x in calls]==[first["manifest_id"],second["manifest_id"]]
+    assert [args[args.index("--namespace")+1] for args in tracker_calls] == [
+        first["manifest_id"], second["manifest_id"]]
+    assert all("--follow" in args and "--manifest-path" in args for args in tracker_calls)
     assert all("--wait-for-queue" in x[2] for x in calls)
     assert result["registered_count"]==2 and result["pending"] is None
 
@@ -219,3 +227,41 @@ def test_second_round_cli_accepts_separate_supplemental_report_namespace(monkeyp
     assert tracker.REPORTS==tmp_path/"reports"
     assert tracker.STATE_DIR==tmp_path/"state"
     assert tracker.LOCK_FILE==tmp_path/"state/second-round-tracker.lock"
+
+
+def test_supplemental_scheduler_tracks_each_committed_namespace_once(tmp_path):
+    docs=tmp_path/"docs";docs.mkdir();formal=tmp_path/"formal"
+    first_path,first=make_registered_manifest(docs,1,"a"*12)
+    second_path,second=make_registered_manifest(docs,2,"b"*12)
+    starts=[]
+    class Alive:
+        def poll(self): return None
+    processes={}
+    scheduler._ensure_supplemental_trackers(
+        scheduler.registered_manifests(docs=docs,tracked_fn=lambda _p:True), processes,
+        formal_root=formal, tracker_start=lambda args:(starts.append(args),Alive())[1])
+    scheduler._ensure_supplemental_trackers(
+        scheduler.registered_manifests(docs=docs,tracked_fn=lambda _p:True), processes,
+        formal_root=formal, tracker_start=lambda args:(starts.append(args),Alive())[1])
+    assert [args[args.index("--namespace")+1] for args in starts] == [
+        first["manifest_id"],second["manifest_id"]]
+    assert all(str(path) in str(args) for args,path in zip(starts,[first_path,second_path]))
+
+
+def test_second_round_cli_selects_matching_supplemental_namespace(monkeypatch,tmp_path):
+    import types
+    calls=[]
+    namespace="cot-main-002-aaaaaaaaaaaa"
+    reports=tmp_path/"reports";state=tmp_path/"state"
+    coordinator=types.SimpleNamespace(REPORTS=reports,STATE_DIR=state)
+    coordinator.configure_namespace=lambda ns,path:calls.append((ns,path))
+    monkeypatch.setitem(sys.modules,"main_batch_coordinator",coordinator)
+    monkeypatch.setattr(tracker,"run_tracker",lambda **kw:(calls.append(kw),0)[1])
+    manifest=tmp_path/"manifest.json"
+    monkeypatch.setattr(sys,"argv",["tracker","--follow","--namespace",namespace,
+        "--manifest-path",str(manifest),"--poll-seconds","9"])
+    assert tracker.main()==0
+    assert calls[0]==(namespace,manifest)
+    assert calls[1]=={"follow":True,"poll_seconds":9}
+    assert tracker.REPORTS==reports and tracker.STATE_DIR==state
+    assert tracker.LOCK_FILE==state/"second-round-tracker.lock"

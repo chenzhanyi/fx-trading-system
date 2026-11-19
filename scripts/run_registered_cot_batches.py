@@ -2,7 +2,9 @@
 """Run tracked, signed COT supplemental manifests in registration order.
 
 The child coordinator owns the shared main/COT dispatch lock and per-manifest checkpoint.
-This scheduler never writes a manifest, checkpoint, strategy, or report itself.
+This scheduler never writes a manifest, checkpoint, strategy, or report itself. It keeps
+one detached second-round tracker per released COT namespace; main tracking remains owned
+by the original main tracker.
 """
 from __future__ import annotations
 import argparse
@@ -16,6 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 FORMAL_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統")
 DOCS = ROOT / "docs"
 COORDINATOR = ROOT / "scripts/main_batch_coordinator.py"
+TRACKER = ROOT / "scripts/track_main_batch_second_round.py"
 
 
 def _tracked(path):
@@ -61,6 +64,49 @@ def registered_manifests(*, docs=DOCS, tracked_fn=_tracked):
     return rows
 
 
+
+def _tracker_lock_busy(namespace, formal_root=FORMAL_ROOT):
+    import fcntl
+    state = pathlib.Path(formal_root) / ".cache" / f"{namespace}-coordinator"
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / "second-round-tracker.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    return False
+
+
+def start_tracker(args, *, formal_root=FORMAL_ROOT, popen=subprocess.Popen):
+    """Start one detached R2 tracker for a released supplemental namespace."""
+    namespace = args[args.index("--namespace") + 1]
+    if _tracker_lock_busy(namespace, formal_root=formal_root):
+        return None
+    state = pathlib.Path(formal_root) / ".cache" / f"{namespace}-coordinator"
+    state.mkdir(parents=True, exist_ok=True)
+    log = (state / "second-round-tracker.log").open("ab")
+    try:
+        return popen([sys.executable, str(TRACKER), *args], cwd=ROOT,
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+    finally:
+        log.close()
+
+
+def _ensure_supplemental_trackers(manifests, processes, *, formal_root=FORMAL_ROOT,
+                                  tracker_start=None):
+    start = tracker_start or (lambda args: start_tracker(args, formal_root=formal_root))
+    for _sequence, manifest_path, data in manifests:
+        namespace = data["coordinator_namespace"]
+        if namespace == "main":
+            continue
+        process = processes.get(namespace)
+        if process is not None and process.poll() is None:
+            continue
+        args = ["--follow", "--namespace", namespace, "--manifest-path", str(manifest_path)]
+        processes[namespace] = start(args)
+
 def completed_checkpoint(data, formal_root=FORMAL_ROOT):
     path=pathlib.Path(formal_root)/".cache"/(data["coordinator_namespace"]+"-coordinator")/"checkpoint.json"
     if not path.is_file():return False
@@ -70,11 +116,15 @@ def completed_checkpoint(data, formal_root=FORMAL_ROOT):
 
 
 def run_registered(*, docs=DOCS, formal_root=FORMAL_ROOT, tracked_fn=_tracked,
-                   child_run=None, follow=False, poll_seconds=60, sleep_fn=time.sleep):
+                   child_run=None, follow=False, poll_seconds=60, sleep_fn=time.sleep,
+                   tracker_start=None):
     run_child=child_run or (lambda args: subprocess.run([sys.executable,str(COORDINATOR),*args],cwd=ROOT).returncode)
     ran=[]
+    tracker_processes = {}
     while True:
         manifests=registered_manifests(docs=docs,tracked_fn=tracked_fn)
+        _ensure_supplemental_trackers(manifests, tracker_processes, formal_root=formal_root,
+                                      tracker_start=tracker_start)
         pending=[row for row in manifests if not completed_checkpoint(row[2],formal_root=formal_root)]
         if pending:
             _sequence,path,data=pending[0]
