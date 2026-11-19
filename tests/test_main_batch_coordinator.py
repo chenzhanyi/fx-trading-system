@@ -168,6 +168,94 @@ def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
         {"ready": {"state": "held", "category": "source_integrity_mismatch"}})[0] == "派工/來源完整性尚未核實"
 
 
+def test_already_screened_reuses_native_receipt_n_and_gates_without_post(monkeypatch, tmp_path):
+    code = "EXIST1"
+    directory = tmp_path / "strategies" / code
+    directory.mkdir(parents=True)
+    (directory / "流程狀態.json").write_text(json.dumps({"origin": {
+        "key": "idea:I01", "family_id": "family-1", "fingerprint": "fp-1"}}), encoding="utf-8")
+    (directory / "凍結.json").write_text(json.dumps({"current": {"screen_v2": {
+        "family_id": "family-1", "classification": "B"}}}), encoding="utf-8")
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda _code: {"version": 1})
+    monkeypatch.setattr(coordinator, "strategy_verified_for_screen", lambda *_a: True)
+    strategy = {"version": 1, "symbol": "EURUSD", "timeframe": "M5"}
+    record = {"first_round_passed": True, "statistical_passed": True, "family_n": None,
+              "lineage": {"family_n": 7, "family_id": "family-1"}, "gates": {
+                  "A1": {"status": "pass", "expectancy_pips": 2.3},
+                  "A2": {"status": "pass", "p_value": 0.01}}, "screened_at": "2026-11-20T00:00:00Z"}
+    calls = []
+    def api(route, body=None):
+        calls.append((route, body))
+        if route == f"/api/strategies/{code}":
+            return {**strategy, "freeze": {"status": "frozen", "version": 1},
+                    "verify": {"passed": True, "current": True, "n_trades": 10}}
+        if route == f"/api/screen/{code}/job":
+            return {"id": "native-job-741", "state": "done", "version": 1,
+                    "record_state": "current", "worker": "auto", "worker_requested": "auto"}
+        if route == f"/api/screen/{code}":
+            return {"symbol": "EURUSD", "record": record}
+        raise AssertionError(f"unexpected request {route}")
+    monkeypatch.setattr(coordinator, "json_request", api)
+    manifest = {"plan_settings": {"parallel": 1, "max_failures": 1}}
+    batch = {"family_ids": {"idea:I01": "family-1"},
+             "idea_snapshots": {"idea:I01": {"fingerprint": "fp-1"}}}
+    dispositions, receipts = coordinator.screen_and_wait(manifest, batch,
+        [{"key": "idea:I01", "code": code, "status": "done"}], poll_seconds=1)
+    row = dispositions["idea:I01"]
+    assert row["job_id"] == "native-job-741"
+    assert row["dispatch_worker"] == "auto"
+    assert row["family_n"] == 7
+    assert row["gates"] == record["gates"]
+    assert receipts == []
+    assert not any(route == "/api/screen/jobs" for route, _body in calls)
+
+
+def test_existing_native_job_is_taken_over_and_not_redispatched(monkeypatch, tmp_path):
+    code = "RUNNING1"
+    directory = tmp_path / "strategies" / code
+    directory.mkdir(parents=True)
+    (directory / "流程狀態.json").write_text(json.dumps({"origin": {
+        "key": "idea:I01", "family_id": "family-1", "fingerprint": "fp-1"}}), encoding="utf-8")
+    (directory / "凍結.json").write_text(json.dumps({"current": {"screen_v2": {
+        "family_id": "family-1", "classification": "B"}}}), encoding="utf-8")
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda _code: {"version": 1})
+    monkeypatch.setattr(coordinator, "strategy_verified_for_screen", lambda *_a: True)
+    strategy = {"version": 1, "symbol": "EURUSD", "timeframe": "M5"}
+    record = {"first_round_passed": True, "family_n": None, "lineage": {"family_n": 4},
+              "gates": {"A1": {"status": "pass"}}, "screened_at": "2026-11-20T00:00:00Z"}
+    job_reads = iter([
+        {"id": "native-job-812", "state": "running", "version": 1,
+         "record_state": "current", "worker": "auto", "worker_requested": "auto"},
+        {"id": "native-job-812", "state": "done", "version": 1,
+         "record_state": "current", "worker": "auto", "worker_requested": "auto"},
+    ])
+    calls = []
+    def api(route, body=None):
+        calls.append((route, body))
+        if route == f"/api/strategies/{code}":
+            return {**strategy, "freeze": {"status": "frozen", "version": 1},
+                    "verify": {"passed": True, "current": True, "n_trades": 10}}
+        if route == f"/api/screen/{code}/job":
+            return next(job_reads)
+        if route == f"/api/screen/{code}":
+            return {"symbol": "EURUSD", "record": record}
+        raise AssertionError(f"unexpected request {route}")
+    monkeypatch.setattr(coordinator, "json_request", api)
+    batch = {"family_ids": {"idea:I01": "family-1"},
+             "idea_snapshots": {"idea:I01": {"fingerprint": "fp-1"}}}
+    dispositions, receipts = coordinator.screen_and_wait({}, batch,
+        [{"key": "idea:I01", "code": code, "status": "done"}], poll_seconds=1)
+    row = dispositions["idea:I01"]
+    assert row["job_id"] == "native-job-812"
+    assert row["dispatch_worker"] == "auto"
+    assert row["family_n"] == 4
+    assert row["gates"] == record["gates"]
+    assert receipts == []
+    assert not any(route == "/api/screen/jobs" for route, _body in calls)
+
+
 def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(monkeypatch):
     batch = {"keys": ["k1"], "family_ids": {"k1": "f1"},
              "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}
@@ -279,6 +367,37 @@ def test_shadow_wait_observes_auto_pipeline_and_old_ledger_hash(monkeypatch):
         ledger_baseline={"sha256": {"old.sqlite3": "same"}})
     assert result["k1"]["state"] == "auto_enrolled"
     assert result["k1"]["old_ledger_unchanged_at_observation"] is True
+
+
+def test_shadow_wait_records_new_pipeline_ledger_and_wal_sha_read_only(monkeypatch, tmp_path):
+    import hashlib
+    screen = {"k1": {"code": "A1", "version": 3, "symbol": "EURUSD", "category": "first_round_pass",
+                      "first_round_passed": True, "screened_at": "2026-11-20T00:00:00Z"}}
+    pipeline_id = "auto-a1-v3-eurusd"
+    pipeline = {"config": {"id": pipeline_id, "strategy": "A1", "version": 3,
+                            "symbol": "EURUSD", "source": "fxcm-live"},
+                "status": {"executor": "mac", "state": "running"}}
+    api = {"/api/shadow/_auto": {"enabled": True, "auto": [pipeline_id], "pending": [], "skipped": []},
+           "/api/shadow": [pipeline], "/api/shadow/workers": {"assignments": {}}}
+    monkeypatch.setattr(coordinator, "json_request", lambda route: api[route])
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers", lambda: {"sha256": {"old.sqlite3": "same"}})
+    directory = tmp_path / pipeline_id
+    directory.mkdir()
+    ledger_bytes, wal_bytes = b"new-ledger", b"new-wal"
+    (directory / "ledger.sqlite3").write_bytes(ledger_bytes)
+    (directory / "ledger.sqlite3-wal").write_bytes(wal_bytes)
+    result = coordinator.wait_for_shadow_evidence(screen, timeout_seconds=0,
+        ledger_baseline={"sha256": {"old.sqlite3": "same"}}, shadow_root=tmp_path)
+    observation = result["k1"]["new_pipeline_sha_observation"]
+    assert observation["stable"] is True
+    assert observation["files"]["ledger.sqlite3"]["sha256"] == hashlib.sha256(ledger_bytes).hexdigest()
+    assert observation["files"]["ledger.sqlite3-wal"]["sha256"] == hashlib.sha256(wal_bytes).hexdigest()
+    assert (directory / "ledger.sqlite3").read_bytes() == ledger_bytes
+    report = {"batch": 1, "keys": [], "shadow_evidence": result,
+              "old_ledgers_before": {"sha256": {}}, "old_ledgers_after": {"sha256": {}}}
+    markdown = coordinator.report_to_markdown(report)
+    assert "New pipeline SHA" in markdown
+    assert observation["files"]["ledger.sqlite3"]["sha256"][:12] in markdown
 
 
 def test_preflight_matches_live_api_fixture_schema(monkeypatch):
