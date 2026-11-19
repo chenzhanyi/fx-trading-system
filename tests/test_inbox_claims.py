@@ -131,9 +131,35 @@ def test_negative_controls_keep_market_precision_and_partial_close_rules():
         "根据剩余仓位浮动利润设置出场。",
         "理论收益按1:3风险回报计算。",
         "核心逻辑使得在趋势中途即使均线未死叉也能提前保护利润。",
-        "通过 MACD 顺势交叉确认，可获取高胜率波段收益。",
     ]
     assert all(not is_result_claim(s) and scrub(s) == s for s in safe_rules)
+
+
+def test_promotional_high_win_claim_and_hypothetical_rr_with_realized_followup():
+    promo = "等待 MACD 顺势交叉确认，可获取高胜率波段收益。"
+    assert is_result_claim(promo)
+    assert "获取高胜率波段收益" not in scrub(promo)
+    hypothetical = "以1:3盈亏比，即使胜率仅30%仍可每10笔净赚+2%；本次实盘实际获得+8%收益。"
+    result = scrub(hypothetical)
+    assert "即使胜率仅30%仍可每10笔净赚+2%" in result
+    assert "实际获得+8%收益" not in result
+    bracketed = "将止盈设为固定 1:3 风险回报比（即使胜率仅30%仍可每10笔净赚+2%）。"
+    assert scrub(bracketed) == bracketed
+    unparenthesized = "即使胜率仅30%，按 1:3 仍可每10笔净赚+2%。"
+    assert scrub(unparenthesized) == unparenthesized
+
+
+def test_prior_author_take_profit_is_removed_without_removing_market_fact():
+    text = (
+        "COT shows GBP and AUD positioning both weakened; the ranging market allows only W and M setups "
+        "(正如作者此前在 GBP/AUD 日线箱体下沿打印出日线M形态时带学员做多精准止盈于日线M颈线那样；"
+        "若箱体内未出现新的W或M形态则保持空仓观望)。"
+    )
+    result = scrub(text)
+    assert "COT shows GBP and AUD positioning both weakened" in result
+    assert "作者此前" not in result
+    assert "精准止盈" not in result
+    assert "保持空仓观望" in result
 
 
 def test_render_scrubs_title_core_rules_evidence_ai_and_parent_tables():

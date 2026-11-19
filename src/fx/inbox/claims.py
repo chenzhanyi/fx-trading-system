@@ -63,8 +63,8 @@ _PARTIAL_POSITION_RULE = re.compile(
 _EXECUTION_PROFIT_RULE = re.compile(
     r"(?:(?:rely\s+on|use|using|via|through)\b.{0,100}(?:exit\s+)?(?:signal|cross|exit)"
     r".{0,80}(?:capture|protect|lock\s+in).{0,40}(?:profit|profits|gain)|"
-    r"(?:依靠|利用|通过|透過).{0,100}(?:出局|出场|出場|退出|信号|訊號|交叉)"
-    r".{0,80}(?:榨取|获取|獲取|锁定|鎖定|保护|保護).{0,40}(?:利润|利潤|收益|回报|回報))", re.I,
+    r"(?:依靠|利用|透過).{0,100}(?:出局|出场|出場|退出|信号|訊號|交叉)"
+    r".{0,80}(?:榨取|锁定|鎖定|保护|保護).{0,40}(?:利润|利潤|收益|回报|回報))", re.I,
 )
 _PROFIT_PROTECTION_RULE = re.compile(
     r"(?:(?:ATR\s+)?(?:追踪|追蹤)?止损.{0,150}(?:唯一出场|出场手段|出場手段|exit|stop)"
@@ -169,14 +169,14 @@ def _is_hypothetical_math(text: str) -> bool:
         return False
     return bool(
         re.search(r"(?:1\s*[:：]\s*3|1\s+to\s+3|\bRR\b|risk\s*(?:to|/)\s*reward)", text, re.I)
-        and re.search(r"(?:win\s*-?rate|胜率|勝率|\b\d+\s+trades?\b|\b\d+\s+out\s+of\s+\d+|\+\s*\d\s*R|数学|數學|expectancy)", text, re.I)
+        and re.search(r"(?:win\s*-?rate|胜率|勝率|\b\d+\s+trades?\b|每\s*\d+\s*(?:笔|筆)|\b\d+\s+out\s+of\s+\d+|\+\s*\d\s*R|数学|數學|expectancy)", text, re.I)
     )
 
 
 def _is_math_clause(text: str) -> bool:
     return bool(re.search(
         r"(?:win\s*-?rate|胜率|勝率|lose up to|come out on top|"
-        r"\d+\s+out\s+of\s+\d+|\b\d+\s+trades?\b|expectancy|数学|數學)",
+        r"\d+\s+out\s+of\s+\d+|\b\d+\s+trades?\b|每\s*\d+\s*(?:笔|筆)|expectancy|数学|數學)",
         text, re.I,
     ))
 
@@ -234,11 +234,18 @@ def _sanitize_chunk(chunk: str, math_context: bool = False) -> str:
         # Some narration states the outcome first and then names the prior
         # call ("exactly what happened ... which I anticipated"). Keep that
         # trailing attribution inside the same redaction.
-        later_attribution = re.search(r"\banticipated\b|预判|預判", chunk[end:end + 260], re.I)
+        later_attribution = re.search(
+            r"\banticipated\b|预判|預判|止盈[^。！？!?；;\n]{0,40}(?:颈线|頸線|目标|目標)(?:那样|那樣|这一笔|這一筆)?",
+            chunk[end:end + 260], re.I,
+        )
         if later_attribution:
             end += later_attribution.end()
         prefix, suffix = chunk[:accuracy.start()], chunk[end:]
         return _sanitize_chunk(prefix, math_context) + RESULT_CUT + _sanitize_chunk(suffix, math_context)
+
+    # Propagate a sentence-level hypothetical context into parenthetical
+    # expectancy arithmetic before cleaning parentheses.
+    math_context = math_context or _is_hypothetical_math(chunk)
 
     # Remove a claim isolated in parentheses while retaining the executable
     # rule around it, e.g. “target at 1.4R (live example made 160 pips)”.
@@ -249,7 +256,6 @@ def _sanitize_chunk(chunk: str, math_context: bool = False) -> str:
         return left + _sanitize_chunk(inner, math_context or _is_hypothetical_math(inner)) + right
 
     chunk = _PAREN_RE.sub(clean_paren, chunk)
-    math_context = math_context or _is_hypothetical_math(chunk)
     partial_rule_context = bool(_PARTIAL_POSITION_RULE.search(chunk))
     execution_profit_context = bool(_EXECUTION_PROFIT_RULE.search(chunk))
     profit_protection_context = bool(_PROFIT_PROTECTION_RULE.search(chunk))

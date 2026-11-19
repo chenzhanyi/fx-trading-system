@@ -281,4 +281,3 @@ def test_public_start_cannot_resume_cot_dependent_legacy_strategy(tmp_path):
     assert COT_LABEL in state["state_note"]
     assert not any(step.get("step") == "impl" and step.get("usage") for step in state.get("steps", []))
     flow.shutdown()
-
