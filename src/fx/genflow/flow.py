@@ -166,6 +166,8 @@ class Flow:
                  data_dir: Path | None = None, start_workers: bool = True, git: bool | None = None):
         from ..data import config
         self.root = Path(strategies_dir).resolve()
+        self.data_dir = Path(data_dir or (self.root.parent / "data")).resolve()
+        self.inbox_source_resolver = None
         self.cfg = cfg or GenConfig.from_settings(config.settings().get("gen"))
         self.symbols = symbols if symbols is not None else config.symbols()
         self.tools = tools or ProcTools(data_dir=data_dir, timeout_s=1800,
@@ -320,33 +322,109 @@ class Flow:
             try:
                 if fname and not fname.lower().endswith(stt.TEXT_SUFFIXES):
                     raise stt.ImportError_("只收 .md / .markdown / .txt 文本文件")
-                text = stt.check_text(it.get("text"), max_bytes)
+                from ..inbox.claims import scrub
+                safe_fname = scrub(fname).strip()
+                if "〔成績宣稱已裁掉〕" in safe_fname or not re.sub(r"[^A-Za-z0-9]", "", safe_fname):
+                    safe_fname = ""
                 code = it.get("code") or ""
                 if not isinstance(code, str):
                     raise stt.ImportError_("代號格式不對")
-                code = code.strip() or stt.code_from_filename(fname, taken)
-                sym = it.get("symbol") or "EURUSD"
+                code = code.strip() or stt.code_from_filename(safe_fname, taken)
+                source_ref = it.get("source_ref")
+                source_capture = None
+                supplied_origin = it.get("origin")
+                if supplied_origin is not None and (not isinstance(supplied_origin, dict)
+                        or len(json.dumps(supplied_origin, ensure_ascii=False)) > 4000):
+                    raise stt.ImportError_("來源信息格式不對")
+                if source_ref is not None:
+                    if "text" in it:
+                        raise stt.ImportError_("收件庫 key 導入不能同時帶 caller text")
+                    if not callable(self.inbox_source_resolver):
+                        raise stt.ImportError_("收件庫來源解析器未啟用")
+                    try:
+                        prepared = self.inbox_source_resolver(source_ref)
+                    except Exception as e:
+                        message = getattr(e, "message", None) or str(e)
+                        raise stt.ImportError_(message) from None
+                    text = prepared.get("text")
+                    if not isinstance(text, str):
+                        raise stt.ImportError_("收件庫來源沒有可導入的單想法文本")
+                    text = stt.check_text(text, max_bytes)
+                    sym = prepared.get("symbol")
+                    if it.get("symbol") not in (None, "", sym):
+                        raise stt.ImportError_("caller 品種與收件庫來源不一致")
+                    if it.get("tf_hint") not in (None, "", prepared.get("tf_hint")):
+                        raise stt.ImportError_("caller 週期與收件庫來源不一致")
+                    receipt = prepared.get("archive")
+                    source_capture = {"kind": "inbox", "key": source_ref.get("key"),
+                                      "fingerprint": prepared.get("fingerprint"),
+                                      "normalized_sha256": prepared.get("normalized_sha256"),
+                                      "version": prepared.get("version"),
+                                      "raw_sha256": prepared.get("raw_sha256"), "archive": receipt,
+                                      "prepared_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                                      "prepared_size_bytes": len(text.encode("utf-8"))}
+                    origin = dict(supplied_origin or {})
+                    # Index-owned identity/path replace values supplied by a caller;
+                    # explicit lineage fields such as family_id remain intact.
+                    origin.update({"kind": "收件庫", "key": source_ref.get("key"),
+                                   "fingerprint": prepared.get("fingerprint"),
+                                   "path": prepared.get("path")})
+                    if receipt:
+                        origin["source_archive"] = receipt
+                    source_filename = safe_fname or f"{code}.md"
+                    tf = prepared.get("tf_hint") or None
+                else:
+                    if isinstance(supplied_origin, dict) and (supplied_origin.get("key") or supplied_origin.get("kind") == "收件庫"):
+                        raise stt.ImportError_("收件庫來源必須使用 key/fingerprint 解析，不能用 origin/text 代替原件")
+                    raw_text = it.get("text")
+                    if not isinstance(raw_text, str):
+                        raise stt.ImportError_("內容不是文本")
+                    raw_bytes = raw_text.encode("utf-8")
+                    # Validate the received string before normalization, but archive
+                    # its exact UTF-8 representation (including original CRLF).
+                    stt.check_text(raw_text, max_bytes)
+                    from ..inbox.claims import scrub
+                    from ..inbox.dependencies import COT_LABEL, classify_manual
+                    from ..inbox.ingest import SourceArchive
+                    archive = SourceArchive(self.data_dir / "source_archive")
+                    try:
+                        receipt = archive.put(raw_bytes, filename=fname or "manual.txt")
+                    except OSError as e:
+                        raise stt.ImportError_(f"原文封存失敗：{e}") from None
+                    text = stt.check_text(scrub(raw_text), max_bytes)
+                    cot = classify_manual(text)
+                    if cot.get("blocked") is True:
+                        raise stt.ImportError_(f"{cot.get('label') or COT_LABEL}：{cot.get('reason') or '來源條件依賴未接入外部數據'}")
+                    source_capture = {"kind": "manual", "raw_sha256": receipt["sha256"],
+                                      "received_utf8_sha256": receipt["sha256"], "archive": receipt,
+                                      "prepared_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                                      "prepared_size_bytes": len(text.encode("utf-8")), "cot": cot}
+                    origin = dict(supplied_origin or {})
+                    origin.pop("path", None)
+                    origin["source_archive"] = receipt
+                    sym = it.get("symbol") or "EURUSD"
+                    tf = it.get("tf_hint") or None
+                    source_filename = safe_fname
+                if not sym:
+                    sym = it.get("symbol") or "EURUSD"
                 if sym not in self.symbols:
                     raise stt.ImportError_(f"品種 {sym} 不在配置裡")
-                tf = it.get("tf_hint") or None
                 if tf is not None and tf not in ("M1", "M5", "M15", "H1", "H4", "D1"):
                     raise stt.ImportError_("判定週期提示只能是 M1、M5、M15、H1、H4、D1 或留空")
                 mode = it.get("ruling_mode") or ruling_mode or "manual"
                 if mode not in stt.RULING_MODES:
                     raise stt.ImportError_("未決問題處理方式只能是「等我裁定」或「AI 補完」")
                 models = check_models(it.get("models"))
-                origin = it.get("origin")
-                if origin is not None and (not isinstance(origin, dict) or len(json.dumps(origin, ensure_ascii=False)) > 4000):
-                    raise stt.ImportError_("來源信息格式不對")
                 self.root.mkdir(parents=True, exist_ok=True)
                 d = stt.create(self.root, code=code, text=text, symbol=sym, tf_hint=tf,
-                               auto_freeze=bool(it.get("auto_freeze", auto_freeze)), filename=fname or None,
+                               auto_freeze=bool(it.get("auto_freeze", auto_freeze)), filename=source_filename or None,
                                reserved=self.reserved, ruling_mode=mode, models=models,
-                               auto_retry=bool(it.get("auto_retry", False)), origin=origin)
+                               auto_retry=bool(it.get("auto_retry", False)), origin=origin,
+                               source_capture=source_capture)
                 taken.add(code)
                 commit = self._commit(d, "導入思路說明")
                 out.append({"ok": True, "filename": fname, "code": code, "commit": commit})
-            except stt.ImportError_ as e:
+            except (stt.ImportError_, ValueError) as e:
                 out.append({"ok": False, "filename": fname, "error": str(e)})
         return {"results": out}
 
@@ -1214,6 +1292,101 @@ class Flow:
     def _cleanup(self, base: Path):
         shutil.rmtree(base, ignore_errors=True)
 
+    def _copy_safe_sources(self, d: Path, dst: Path) -> tuple[set[str], list[dict]]:
+        """Stage only sanitized UTF-8 source text; never copy archived raw bytes."""
+        from ..inbox.claims import scrub
+        from ..inbox.dependencies import COT_LABEL, classify_manual
+        from ..inbox.ingest import IngestError, SourceArchive
+
+        st = stt.read(d) or {}
+        capture = st.get("source_capture")
+        primary_override = None
+        if isinstance(capture, dict):
+            receipt = capture.get("archive")
+            try:
+                raw = SourceArchive(self.data_dir / "source_archive").verify(receipt)
+            except IngestError as exc:
+                raise FlowError(409, f"原始來源封存驗證失敗：{exc}") from None
+            if hashlib.sha256(raw).hexdigest() != capture.get("raw_sha256"):
+                raise FlowError(409, "原始來源封存摘要不一致，已阻止重試")
+            primary = d / stt.SOURCE_DIR / stt.ORIGINAL_NAME
+            if primary.is_symlink() or not primary.is_file():
+                raise FlowError(409, "原始來源的安全副本不存在，已阻止重試")
+            current = primary.read_bytes()
+            if (len(current) != capture.get("prepared_size_bytes") or
+                    hashlib.sha256(current).hexdigest() != capture.get("prepared_sha256")):
+                raise FlowError(409, "已準備來源在導入後改變，已阻止重試")
+            # Recompute the one-idea/manual-safe view from the immutable archive.
+            if capture.get("kind") == "manual":
+                try:
+                    raw_text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    raise FlowError(409, "手動來源封存不是 UTF-8，已阻止重試") from None
+                expected = stt.check_text(scrub(raw_text), int(self.cfg.upload_max_kb) * 1024)
+                from ..inbox.dependencies import COT_LABEL as _COT_LABEL, classify_manual
+                cot = classify_manual(expected)
+                if cot.get("blocked") is True:
+                    raise FlowError(422, f"{cot.get('label') or _COT_LABEL}：{cot.get('reason')}")
+                primary_override = expected
+            elif capture.get("kind") == "inbox":
+                from ..inbox import extract, packet, render, scan
+                source_ref = {"key": capture.get("key"), "fingerprint": capture.get("fingerprint")}
+                group, idea_id = str(source_ref["key"]).rsplit(":", 1)
+                blocks = extract.extract_bytes(raw, receipt.get("suffix"))
+                parsed_text = extract.blocks_to_text(blocks)
+                parsed_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
+                if parsed_sha != capture.get("normalized_sha256"):
+                    raise FlowError(409, "收件原件與封存解析摘要不一致，已阻止重試")
+                parsed = packet.parse(blocks)
+                video_id, _ = scan.file_video_id(Path(receipt.get("filename") or ""), parsed)
+                if (video_id or f"doc-{parsed_sha[:10]}") != group:
+                    raise FlowError(409, "封存原件的 inbox key 不一致，已阻止重試")
+                ideas = [idea for idea in parsed.get("ideas", []) if idea.get("id") == idea_id]
+                if len(ideas) != 1 or scan.idea_fingerprint(parsed, ideas[0]) != capture.get("fingerprint"):
+                    raise FlowError(409, "封存原件的想法 fingerprint 不一致，已阻止重試")
+                cot = __import__("fx.inbox.dependencies", fromlist=["classify_idea"]).classify_idea(ideas[0], parsed)
+                if cot.get("blocked") is True:
+                    raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
+                expected = None
+                if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
+                    expected = render.render_user_authored_single_idea(parsed, ideas[0])
+                if expected is None:
+                    expected = render.render_source(parsed, ideas[0], video_id=video_id,
+                        url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                        version=capture.get("version"), fingerprint=capture.get("fingerprint"),
+                        source_path="")
+                expected = scrub(expected)
+                primary_override = expected
+            else:
+                raise FlowError(409, "未知原始來源類型，已阻止重試")
+
+        src = d / stt.SOURCE_DIR
+        before = set()
+        if not src.is_dir() or src.is_symlink():
+            return before, []
+        dst.mkdir(parents=True, exist_ok=True)
+        audit_rows = []
+        for path in sorted(src.iterdir()):
+            if path.is_symlink() or not path.is_file() or path.suffix.lower() not in (".md", ".markdown", ".txt"):
+                continue
+            data = path.read_bytes()
+            try:
+                text = primary_override if path.name == stt.ORIGINAL_NAME and primary_override is not None else data.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            safe = scrub(text)
+            cot = classify_manual(safe)
+            if cot.get("blocked") is True:
+                raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
+            target = dst / path.name
+            target.write_text(safe, encoding="utf-8")
+            before.add(path.name)
+            audit_rows.append({"name": path.name,
+                               "staged_sha256": hashlib.sha256(safe.encode("utf-8")).hexdigest(),
+                               "archive_sha256": capture.get("raw_sha256") if path.name == stt.ORIGINAL_NAME and capture else None,
+                               "reprocessed_from_archive": bool(path.name == stt.ORIGINAL_NAME and primary_override is not None)})
+        return before, audit_rows
+
     # 角色一：寫規則單、併入裁定
     def _role1(self, d: Path, step: str, task_fn) -> str | None:
         code = d.name
@@ -1221,13 +1394,17 @@ class Flow:
         base, ws = self._prepare(d, step, log_dir)
         try:
             wd = ws / "strategies" / code
-            _copy_tree_files(d / stt.SOURCE_DIR, wd / stt.SOURCE_DIR)
+            try:
+                before, audit_rows = self._copy_safe_sources(d, wd / stt.SOURCE_DIR)
+                rec["ai_source_materials"] = audit_rows
+            except FlowError as exc:
+                self._finish_step(d, rec, state="error", note=exc.message, last_step=step)
+                return None
             if (d / "規則單.md").is_file():
                 shutil.copyfile(d / "規則單.md", wd / "規則單.md")
             self._ws_common_docs(ws)
             (ws / "config").mkdir()
             shutil.copyfile(ROOT / "config" / "symbols.yaml", ws / "config" / "symbols.yaml")
-            before = {p.name for p in (d / stt.SOURCE_DIR).iterdir()} if (d / stt.SOURCE_DIR).is_dir() else set()
             task = task_fn(sorted(before))
             allow = [f"Edit(strategies/{code}/規則單.md)", f"Edit(strategies/{code}/來源/**)",
                      f"Bash(python -m fx strategy lint {code})", f"Bash(python -m fx strategy lint {code} --json)"]
@@ -1380,6 +1557,23 @@ class Flow:
     def _step_impl(self, d: Path):
         code = d.name
         st = stt.read(d) or {}
+        try:
+            # Legacy/imported states may be resumed directly at implementation;
+            # re-check source and the written sheet before launching an AI worker.
+            with tempfile.TemporaryDirectory(prefix="fx-source-gate-") as scratch:
+                self._copy_safe_sources(d, Path(scratch) / "來源")
+            sheet = d / "規則單.md"
+            if sheet.is_file() and not sheet.is_symlink():
+                from ..inbox.claims import scrub
+                from ..inbox.dependencies import COT_LABEL, classify_manual
+                result = classify_manual(scrub(sheet.read_text(encoding="utf-8")))
+                if result.get("blocked") is True:
+                    raise FlowError(422, f"{result.get('label') or COT_LABEL}：{result.get('reason')}")
+        except (FlowError, OSError, UnicodeError, ValueError) as exc:
+            rec, _ = self._new_step(d, "impl")
+            message = exc.message if isinstance(exc, FlowError) else str(exc)
+            self._finish_step(d, rec, state="error", note=message, last_step="impl")
+            return None
         if st.get("repair_pending_impl"):
             stt.update(d, repair_pending_impl=False)
             st["repair_pending_impl"] = False

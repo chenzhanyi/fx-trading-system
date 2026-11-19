@@ -19,7 +19,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import extract, packet, score
+from . import dependencies, extract, packet, score
 
 INDEX_VERSION = 3
 SUFFIXES = (".docx", ".md", ".markdown", ".txt")
@@ -208,6 +208,7 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                 tags.append("解析不完整")
             if not vid:
                 tags.append("沒有視頻 ID")
+            dependency = dependencies.classify_idea(idea, pk)
             ideas.append({
                 "key": f"{g}:{idea['id']}", "group": g, "video_id": vid, "url": url,
                 "title": mat.get("视频标题") or "", "uploader": mat.get("上传者发布者") or "",
@@ -225,6 +226,8 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                 "score": a["score"], "score_parts": a["parts"], "tags": tags, "instrument": a["instrument"],
                 "elements": a["elements"], "symbol": score.symbol_for(idea), "n_dups": len(dups), "dups": dups,
                 "siblings": [i["id"] for i in pk.get("ideas") or [] if i["id"] != idea["id"]],
+                "dependency": dependency, "blocked": dependency["blocked"],
+                "generation_eligible": not dependency["blocked"],
             })
 
     counts = {k: sum(1 for f in files if f["kind"] == k) for k in KIND_LABEL}
@@ -233,6 +236,8 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                    "duplicates": sum(1 for f in files if f.get("role") == "dup"),
                    "ideas": len(ideas), "ideas_main": sum(1 for i in ideas if i["type"] == "main"),
                    "ideas_incomplete": sum(1 for i in ideas if not i["complete"]),
+                   "ideas_cot_blocked": sum(1 for i in ideas if i.get("blocked")),
+                   "ideas_generation_eligible": sum(1 for i in ideas if i.get("generation_eligible")),
                    "parsed": parsed, "reused": reused})
     idx = {"version": INDEX_VERSION, "scanned_at": _now(), "duration_s": round(time.monotonic() - t0, 2),
            "dirs": [str(d) for d in dirs], "counts": counts, "files": files, "packets": packets, "ideas": ideas}
@@ -254,4 +259,23 @@ def read_index(path: Path) -> dict | None:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return d if isinstance(d, dict) and d.get("version") == INDEX_VERSION else None
+    if not isinstance(d, dict) or d.get("version") != INDEX_VERSION:
+        return None
+    # v3 indexes predate dependency labels. Recompute from their cached parsed
+    # packets without reopening source files, and persist the compatible upgrade.
+    changed = False
+    packets = d.get("packets") or {}
+    for row in d.get("ideas") or []:
+        if "dependency" in row and "generation_eligible" in row:
+            continue
+        pk = packets.get(row.get("sha"))
+        idea = next((i for i in (pk or {}).get("ideas") or [] if i.get("id") == row.get("idea_id")), None)
+        result = dependencies.classify_idea(idea or {}, pk or {})
+        row.update(dependency=result, blocked=result["blocked"], generation_eligible=not result["blocked"])
+        changed = True
+    if changed:
+        count = d.setdefault("counts", {})
+        count["ideas_cot_blocked"] = sum(bool(i.get("blocked")) for i in d.get("ideas") or [])
+        count["ideas_generation_eligible"] = sum(bool(i.get("generation_eligible")) for i in d.get("ideas") or [])
+        write_index(path, d)
+    return d

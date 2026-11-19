@@ -161,7 +161,8 @@ def title_from_text(text: str, fallback: str) -> str:
 
 def create(root: Path, *, code: str, text: str, symbol: str, tf_hint: str | None, auto_freeze: bool,
            filename: str | None, reserved: set[str] = frozenset(), ruling_mode: str = "manual",
-           models: dict | None = None, auto_retry: bool = False, origin: dict | None = None) -> Path:
+           models: dict | None = None, auto_retry: bool = False, origin: dict | None = None,
+           source_capture: dict | None = None) -> Path:
     """建 strategies/<代號>/來源/01-原始說明.md 與流程狀態文件。重名拒絕。"""
     if not CODE_RE.fullmatch(code or ""):
         raise ImportError_(f"代號「{code}」不合法：只能用小寫英文、數字、底線，英文開頭，最多 48 個字符")
@@ -179,6 +180,8 @@ def create(root: Path, *, code: str, text: str, symbol: str, tf_hint: str | None
           "auto_retry": bool(auto_retry), "auto_retries": 0, "ai_fill_rounds": 0}
     if origin:
         st["origin"] = origin
+    if source_capture:
+        st["source_capture"] = source_capture
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".import-", dir=root) as staging:
         pending = Path(staging) / code

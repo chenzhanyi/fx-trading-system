@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..genflow import state as gst
 from ..genflow.flow import FlowError, check_models
+from . import dependencies
 
 TERMINAL = {"done", "failed", "skipped", "cancelled", "waiting"}
 ITEM_LABEL = {"pending": "已排隊", "running": "轉換中", "done": "完成", "failed": "失敗", "skipped": "跳過",
@@ -264,6 +265,15 @@ class PlanManager:
             if cur and cur["state"] in ("running", "paused"):
                 raise PlanError(409, "請先完成或取消目前的轉換計劃")
             s = self.check_settings(settings, len(keys))
+            blocked = []
+            # Validate the full submitted batch before applying the max-item cap;
+            # a blocked key must not be silently hidden among dropped selections.
+            for key in keys:
+                dep = self._dependency(key)
+                if dep.get("blocked"):
+                    blocked.append(key)
+            if blocked:
+                raise PlanError(409, f"{dependencies.COT_LABEL}：已拒絕 {len(blocked)} 個需 COT 的想法（{', '.join(blocked[:8])}）")
             now = self.clock()
             plan = {"id": "p" + now.strftime("%Y%m%d-%H%M%S-%f"), "created": _iso(now), "state": "running", "settings": s,
                     "items": [], "starts": [], "quota": None, "finished": None, "note": "", "last_error": None}
@@ -500,6 +510,8 @@ class PlanManager:
                 self._save()
 
     def _start(self, it) -> bool:
+        if self._block_if_dependency(it):
+            return False
         try:
             r = self.flow.start([it["code"]])
         except FlowError as e:
@@ -514,6 +526,8 @@ class PlanManager:
 
     def _import_and_start(self, p, it, now) -> bool:
         key = it["key"]
+        if self._block_if_dependency(it, now=now):
+            return False
         saved = self.store.read()["ideas"].get(key) or {}
         code = saved.get("code")
         existing_state = self._flow_state(code)
@@ -528,12 +542,26 @@ class PlanManager:
                 code = self.store.assign_code(key, existing | set(self.flow.reserved))
             it["code"] = code
             s = p["settings"]
-            r = self.flow.import_items([{
-                "filename": f"{code}.md", "text": src["text"], "code": code, "symbol": src["symbol"],
+            import_item = {
+                "filename": f"{code}.md",
+                "code": code, "symbol": src["symbol"],
                 "auto_freeze": s["auto_freeze"], "ruling_mode": s["ruling_mode"], "models": s["models"],
                 "auto_retry": s["auto_retry"],
                 "origin": {"kind": "收件庫", "key": key, "path": src.get("path"), "fingerprint": src["fingerprint"],
-                           "plan": p["id"], "title": (src.get("title") or "")[:300]}}])
+                           "plan": p["id"], "title": (src.get("title") or "")[:300]}
+            }
+            # Native Inbox always installs the trusted resolver on Flow. Keep the
+            # legacy callback shape for isolated PlanManager users and test doubles
+            # that have no resolver; it cannot bypass the native authority path.
+            if callable(getattr(self.flow, "inbox_source_resolver", None)):
+                import_item["source_ref"] = {"key": key, "fingerprint": src["fingerprint"]}
+            else:
+                import_item["text"] = src.get("text")
+                # This standalone callback has no authoritative inbox identity;
+                # don't stamp one that Flow correctly requires a source_ref for.
+                import_item["origin"] = {"kind": "plan_callback", "plan": p["id"],
+                                         "title": (src.get("title") or "")[:300]}
+            r = self.flow.import_items([import_item])
             res = r["results"][0]
             if not res.get("ok"):
                 it.update(status="failed", note="導入失敗：" + str(res.get("error")), finished=_iso(now))
@@ -568,6 +596,26 @@ class PlanManager:
         if st and st not in RESTART_STATES:
             self._sync(p)
         return False
+
+    def _dependency(self, key):
+        """Read the current authoritative source before first submission or retry."""
+        source = self.source(key)
+        result = source.get("dependency") if isinstance(source, dict) else None
+        if isinstance(result, dict) and type(result.get("blocked")) is bool:
+            return result
+        return dependencies.classify_manual((source or {}).get("text", ""))
+
+    def _block_if_dependency(self, item, *, now=None) -> bool:
+        """Fail closed on pending/restarted plan work if its source now needs COT."""
+        try:
+            result = self._dependency(item["key"])
+        except KeyError:
+            return False  # The ordinary source-missing path reports this below.
+        if not result.get("blocked"):
+            return False
+        item.update(status="waiting", note=f"{result.get('label') or dependencies.COT_LABEL}：{result.get('reason') or '來源條件依賴 COT'}",
+                    finished=_iso(now or self.clock()))
+        return True
 
     # ── 讀 ──────────────────────────────────────────────
     def status(self) -> dict:

@@ -14,55 +14,14 @@ from __future__ import annotations
 
 import re
 
+from .claims import RESULT_CUT, is_result_claim, scrub
 from .packet import TYPE_LABEL, level_of
 
-RESULT_CUT = "〔成績宣稱已裁掉〕"
 RESULTS_DROPPED = "（原材料中作者宣稱的成績已在導入時裁掉）"
 LAYER_NOTE = ("本材料是第三方 AI 對視頻的轉寫整理，不是作者逐字原文；只有「證據索引」裡帶時間戳的短原句是原話。"
               "寫規則單時：直接出自證據索引短原句的規則可標〔原文〕，其餘依據本材料整理出的規則一律標〔轉述〕。")
 AI_NOTE = ("以下是交接包作者（另一個 AI）的建議，不是原作者內容，僅供參考；採用時按〔AI補完〕處理，"
            "並在 AI 補完記錄裡寫明依據。")
-
-_RESULT_RES = [
-    re.compile(r"\d+(?:\.\d+)?\s*[%％]\s*(?:的)?\s*(?:胜率|勝率|win\s*-?\s*rate|winrate|winning|wins?\b|profit|returns?|gains?|ROI|收益|回报|盈利|利润|up\b|增长)", re.I),
-    re.compile(r"(?:胜率|勝率|win\s*-?\s*rate|winrate|盈利率|收益率|回报率|准确率|成功率|profit\s*factor|盈利因子|盈亏因子)[\s(（:：为是达約约在~～了高至到]*\d", re.I),
-    re.compile(r"\d+\s*[胜勝]\s*\d+\s*[负負平败]"),
-    re.compile(r"(?:赚了|赚取|盈利了?|获利|净利|净赚|利润|翻倍|profited|made|gained|returned)\s*(?:了|约|近|超过|over|about|around)?\s*[$＄€£]?\s*\d", re.I),
-    re.compile(r"[$＄€£]\s?\d[\d,]*(?:\.\d+)?\s*(?:k|K|万|千)?\s*(?:的)?\s*(?:profit|利润|盈利|收益)", re.I),
-    re.compile(r"\d+(?:\.\d+)?\s*R\s*(?:的)?\s*(?:总)?(?:利润|盈利|收益|profit|gain)", re.I),
-    re.compile(r"\b\d+\s+(?:winning|losing|winners|losers)\b", re.I),
-    re.compile(r"(?:account|账户|资金)\s*(?:grew|增长|翻|涨)", re.I),
-    re.compile(r"(?:回测|backtest)[^。；;\n]{0,20}(?:结果|显示|证明|表现)[^。；;\n]{0,20}\d", re.I),
-]
-_SENT_RE = re.compile(r"[^。！？!?；;\n]*(?:[。！？!?；;\n]|$)")
-
-
-def is_result_claim(s: str) -> bool:
-    return any(r.search(s or "") for r in _RESULT_RES)
-
-
-def scrub(text: str) -> str:
-    """按句裁掉成績宣稱（整句換成標記，連續的合併成一個）。"""
-    if not text:
-        return text or ""
-    out, last_cut = [], False
-    for m in _SENT_RE.finditer(text):
-        s = m.group(0)
-        if not s:
-            continue
-        # 英文長句再按「. 」細分
-        pieces = re.split(r"(?<=[.])\s+(?=[A-Z])", s) if re.search(r"[A-Za-z]{4,}", s) else [s]
-        for p in pieces:
-            if is_result_claim(p):
-                if not last_cut:
-                    tail = p[-1] if p and p[-1] in "。！？!?；;\n" else ""
-                    out.append(RESULT_CUT + tail)
-                last_cut = True
-            else:
-                out.append(p + (" " if len(pieces) > 1 and p is not pieces[-1] else ""))
-                last_cut = False
-    return "".join(out).strip()
-
 
 def cell(s) -> str:
     s = scrub(str(s or "")).replace("\r", "")
@@ -227,6 +186,40 @@ def render_source(pk: dict, idea: dict, *, video_id: str | None, url: str | None
         L.append("無。")
     L += ["", "## 成績", "", RESULTS_DROPPED, ""]
     return "\n".join(L)
+
+
+def render_user_authored_single_idea(pk: dict, idea: dict) -> str | None:
+    """Render the narrowly defined compact self-authored format, or return None."""
+    mat = pk.get("material") or {}
+    if mat.get("实际输入") != "我方自寫的策略測試說明。":
+        return None
+    core = idea.get("core") or {}
+    allowed_core = {"方法适用品种", "一句话假设", "周期及用途"}
+    rules = idea.get("rules") or []
+    if (set(core) != allowed_core or idea.get("questions") or idea.get("hypotheses") or
+            idea.get("extra") or idea.get("missing") or
+            any(set(rule) != {"id", "stage", "content", "level", "evidence"} for rule in rules)):
+        return None
+    handoff = idea.get("handoff") or {}
+    if set(handoff) - {"材料规则缺口"}:
+        return None
+    coverage = mat.get("覆盖限制") or ""
+    match = re.search(r"研究組為「([^」]+)」", coverage)
+    own_authored_line = f"我方自寫。研究組「{match.group(1)}」。" if match else "我方自寫。"
+    L = [f"# {_line(idea.get('name') or idea['id'])}", "", own_authored_line, "",
+         "核心想法", ""]
+    for key, label in (("方法适用品种", "方法适用品种"), ("一句话假设", "一句话假设"),
+                       ("周期及用途", "周期及用途")):
+        if core.get(key):
+            L.append(f"{label}：{_line(core[key])}")
+    L += ["", "原作者规则", "", "| 规则号 | 环节 | 内容 | 定义程度 | 证据号 |", "|---|---|---|---|---|"]
+    for rule in idea.get("rules") or []:
+        L.append("| " + " | ".join(cell(rule.get(k)) for k in ("id", "stage", "content", "level", "evidence")) + " |")
+    L += ["", "人工接入交接", ""]
+    gap = handoff.get("材料规则缺口")
+    if gap:
+        L.append(f"材料规则缺口：{_line(gap)}")
+    return "\n".join(L) + "\n"
 
 
 def level_counts(rules: list) -> dict:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -61,9 +62,9 @@ def _walk(el, out: list):
             _walk(ch, out)
 
 
-def read_docx_xml(path: Path, *, max_xml_bytes: int = MAX_XML_BYTES, max_entries: int = MAX_ENTRIES) -> bytes:
+def read_docx_xml(path: Path | bytes, *, max_xml_bytes: int = MAX_XML_BYTES, max_entries: int = MAX_ENTRIES) -> bytes:
     try:
-        zf = zipfile.ZipFile(path)
+        zf = zipfile.ZipFile(BytesIO(path) if isinstance(path, bytes) else path)
     except (zipfile.BadZipFile, OSError) as e:
         raise ExtractError(f"不是有效的 Word 文件（zip 打不開：{type(e).__name__}）") from None
     with zf:
@@ -87,8 +88,7 @@ def read_docx_xml(path: Path, *, max_xml_bytes: int = MAX_XML_BYTES, max_entries
     return data
 
 
-def docx_blocks(path: Path, **kw) -> list:
-    data = read_docx_xml(path, **kw)
+def _docx_blocks_from_xml(data: bytes) -> list:
     head = data[:4096]
     if b"<!DOCTYPE" in head or b"<!ENTITY" in data:
         raise ExtractError("正文 XML 帶實體聲明，拒絕解析")
@@ -103,11 +103,25 @@ def docx_blocks(path: Path, **kw) -> list:
     return out
 
 
+def docx_blocks(path: Path, **kw) -> list:
+    return _docx_blocks_from_xml(read_docx_xml(path, **kw))
+
+
+def docx_blocks_bytes(raw: bytes, **kw) -> list:
+    return _docx_blocks_from_xml(read_docx_xml(raw, **kw))
+
+
 def text_file_blocks(path: Path, max_bytes: int = MAX_TEXT_BYTES) -> list:
     st = path.stat()
     if st.st_size > max_bytes:
         raise ExtractError(f"文件過大（{st.st_size // 1024} KB）")
     raw = path.read_bytes()
+    return text_bytes_blocks(raw, max_bytes=max_bytes)
+
+
+def text_bytes_blocks(raw: bytes, max_bytes: int = MAX_TEXT_BYTES) -> list:
+    if len(raw) > max_bytes:
+        raise ExtractError(f"文件過大（{len(raw) // 1024} KB）")
     for enc in ("utf-8-sig", "gb18030"):
         try:
             text = raw.decode(enc)
@@ -227,3 +241,15 @@ def extract(path: Path, **kw) -> list:
     else:
         raise ExtractError("不支持的文件類型")
     return normalize(raw)
+
+
+def extract_bytes(raw: bytes, suffix: str, **kw) -> list:
+    """與 extract(path) 同樣解析，但直接從單次讀取的原始 bytes 解析。"""
+    suf = str(suffix).lower()
+    if suf == ".docx":
+        blocks = docx_blocks_bytes(raw, **kw)
+    elif suf in (".md", ".txt", ".markdown"):
+        blocks = text_bytes_blocks(raw)
+    else:
+        raise ExtractError("不支持的文件類型")
+    return normalize(blocks)

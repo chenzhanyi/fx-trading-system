@@ -30,7 +30,8 @@
   }
   function lockReason(idea) {
     const st = stage(idea);
-    return st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
+    return idea.blocked ? (idea.dependency?.label || "需外部數據（COT），暫不可生成")
+      : st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
       : st === "failed" ? "轉換失敗的請到策略生成頁重跑；批量轉換不會重複導入" : "";
   }
 
@@ -131,7 +132,9 @@
       const imported = data.ideas.filter((idea) => idea.code).length;
       FX.fill(summary, Object.entries({
         "來源檔案": counts.files, "去重後材料": counts.groups, "策略想法": counts.ideas,
-        "重複檔案": counts.duplicates, "已導入生成": imported, "未導入生成": data.ideas.length - imported,
+        "重複檔案": counts.duplicates, "COT 暫不可生成": counts.ideas_cot_blocked || 0,
+        "未導入可抽樣": counts.ideas_sampling_eligible || 0,
+        "已導入生成": imported, "未導入生成": data.ideas.length - imported,
       }).map(([label, value]) => h("div.inbox-stat", null, h("span.small.muted", null, label),
         h("b.mono", null, value === undefined ? "—" : FX.num(value, 0)))));
       const invalid = (counts.empty || 0) + (counts.archived || 0) + (counts.not_packet || 0) + (counts.error || 0);
@@ -159,7 +162,8 @@
         (instrument.value === "all" || (instrument.value === "other" ? idea.instrument === "other" : idea.symbol === instrument.value)) &&
         (mark.value === "all" ||
           (idea.mark || "none") === mark.value) &&
-        (!term || [idea.name, idea.title, idea.key, ...idea.tags].some((value) => value.toLowerCase().includes(term))));
+        (!term || [idea.name, idea.title, idea.key, idea.dependency?.label, ...idea.tags]
+          .filter(Boolean).some((value) => value.toLowerCase().includes(term))));
       matching.sort((a, b) => (sort.value === "score" ? b.score - a.score : 0) ||
         (a.name || a.title).localeCompare(b.name || b.title, "zh-Hant"));
       const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -218,6 +222,7 @@
       });
       return h("tr", null, h("td", null, check),
         h("td", null, h("button.inbox-title", { type: "button", onclick: () => showIdea(idea.key) }, name),
+          idea.blocked ? h("div.small.neg", { title: idea.dependency?.reason || "" }, idea.dependency?.label || "需外部數據（COT），暫不可生成") : null,
           idea.title && idea.title !== name ? h("div.small.muted", null, idea.title) : null),
         h("td", null, TYPES[idea.type] || TYPES.unknown, h("div.small.muted", null, idea.instrument === "other" ? "非外匯素材" : idea.symbol)),
         h("td", null, score(idea.score)),
@@ -249,6 +254,8 @@
         FX.fill(contents, h("h2", null, title),
           h("p.small.muted", null, idea.path, idea.version ? ` · v${idea.version}` : ""),
           idea.url ? h("a", { href: idea.url, target: "_blank", rel: "noopener noreferrer" }, "原始影片") : null,
+          idea.blocked ? h("div.warn", null, idea.dependency?.label || "需外部數據（COT），暫不可生成",
+            h("div.small", null, idea.dependency?.reason || "必要 COT 數據目前不可用。")) : null,
           h("div.toolbar", null, score(idea.score), h("span.small.muted", null, idea.tags.join(" · "))),
           h("details", null, h("summary", null, "可轉換度評分依據"), h("div.table-wrap", null,
             h("table.grid", null, h("tbody", null, parts)))),

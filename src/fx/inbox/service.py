@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import threading
+import hashlib
+import os
+import stat
 from pathlib import Path
 
 from ..genflow import state as gstate
-from . import render, scan
+from . import dependencies, extract, packet, render, scan
+from .ingest import SourceArchive
 from .plan import PlanError, PlanManager
 from .store import KEY_RE, MARKS, STORE_NAME, Store
 
@@ -37,6 +41,7 @@ class Inbox:
         self._scanning = threading.Lock()
         self._index = scan.read_index(self.index_path)
         self.plan = PlanManager(flow, self.store, plan_path, self.source)
+        flow.inbox_source_resolver = self.resolve_source
 
     def shutdown(self):
         self.plan.shutdown()
@@ -55,10 +60,12 @@ class Inbox:
     @staticmethod
     def _row(idea, record):
         fields = ("key", "title", "name", "type", "symbol", "instrument", "score", "tags",
-                  "complete", "n_questions", "elements")
+                  "complete", "n_questions", "elements", "dependency", "blocked", "generation_eligible")
         row = {key: idea[key] for key in fields}
         row.update(mark=record.get("mark"), code=record.get("code") if record.get("imported_at") else None,
-                   changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]))
+                   changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]),
+                   sampling_eligible=bool(idea.get("generation_eligible", not idea.get("blocked"))
+                                          and not record.get("imported_at")))
         return row
 
     def _conversions(self, rows):
@@ -84,7 +91,9 @@ class Inbox:
         records = saved["ideas"]
         rows = [self._row(idea, records.get(idea["key"], {})) for idea in index.get("ideas", [])]
         self._conversions(rows)
-        return {"scanned_at": index.get("scanned_at"), "counts": index.get("counts", {}),
+        counts = dict(index.get("counts", {}))
+        counts["ideas_sampling_eligible"] = sum(bool(row.get("sampling_eligible")) for row in rows)
+        return {"scanned_at": index.get("scanned_at"), "counts": counts,
                 "ideas": rows,
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
                 "screen_list": saved["screen_list"]}
@@ -103,10 +112,100 @@ class Inbox:
         return {"text": render.render_source(packet, idea, video_id=row["video_id"], url=row["url"],
                                              version=row["version"], fingerprint=row["fingerprint"]),
                 "symbol": row["symbol"], "fingerprint": row["fingerprint"], "path": row["path"],
-                "title": row["name"] or row["title"]}
+                "title": row["name"] or row["title"],
+                "dependency": row.get("dependency") or dependencies.classify_idea(idea, packet)}
 
     def source(self, key):
         return self._source(*self._idea(key))
+
+    def resolve_source(self, source_ref: dict) -> dict:
+        """Resolve a Flow key through the server-owned index and revalidate its bytes."""
+        if not isinstance(source_ref, dict):
+            raise PlanError(400, "收件庫來源引用格式不對")
+        key, expected = source_ref.get("key"), source_ref.get("fingerprint")
+        try:
+            index, row = self._idea(key)
+        except (KeyError, TypeError):
+            raise PlanError(404, "收件庫來源 key 不存在；請重新掃描") from None
+        if not isinstance(expected, str) or expected != row.get("fingerprint"):
+            raise PlanError(409, "收件庫來源 fingerprint 已變更；請重新掃描並確認想法")
+        group, idea_id = key.rsplit(":", 1)
+        file_row = next((f for f in index.get("files", [])
+                         if f.get("rel") == row.get("path") and f.get("role") == "rep"
+                         and f.get("sha") == row.get("sha")), None)
+        if not file_row:
+            raise PlanError(409, "收件庫索引缺少代表原檔；請重新掃描")
+        original = Path(file_row.get("abs", ""))
+        try:
+            lexical = Path(os.path.abspath(original))
+            relative_parts = lexical.relative_to(self.directory).parts
+            cursor = self.directory
+            for part in relative_parts:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    raise ValueError
+            resolved = original.resolve(strict=True)
+            resolved.relative_to(self.directory)
+            if not resolved.is_file():
+                raise ValueError
+        except (OSError, ValueError):
+            raise PlanError(409, "收件庫索引原檔路徑越界或不是普通文件") from None
+
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(resolved, flags)
+            with os.fdopen(fd, "rb") as f:
+                before = os.fstat(f.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size > 64 * 1024 * 1024:
+                    raise PlanError(413, "收件原檔不是普通文件或超過 64 MB")
+                raw = f.read(64 * 1024 * 1024 + 1)
+                after = os.fstat(f.fileno())
+            current = resolved.stat()
+        except OSError:
+            raise PlanError(409, "收件原檔讀取失敗；請重新掃描") from None
+        stamp_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        stamp_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        stamp_current = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+        if len(raw) > 64 * 1024 * 1024 or stamp_before != stamp_after or stamp_after != stamp_current:
+            raise PlanError(409, "收件原檔在讀取期間改變；請重新掃描")
+
+        blocks = extract.extract_bytes(raw, resolved.suffix)
+        parsed_text = extract.blocks_to_text(blocks)
+        normalized_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
+        if normalized_sha != row.get("sha") or normalized_sha != file_row.get("sha"):
+            raise PlanError(409, "收件原檔內容已改變；請重新掃描")
+        parsed = packet.parse(blocks)
+        if not parsed.get("is_packet"):
+            raise PlanError(409, "收件原檔已不再是有效交接包")
+        video_id, _ = scan.file_video_id(original, parsed)
+        if (video_id or f"doc-{normalized_sha[:10]}") != group:
+            raise PlanError(409, "收件原檔的想法 key 已改變；請重新掃描")
+        matches = [idea for idea in parsed.get("ideas", []) if idea.get("id") == idea_id]
+        if len(matches) != 1:
+            raise PlanError(409, "收件原檔找不到唯一想法；請重新掃描")
+        idea = matches[0]
+        if scan.idea_fingerprint(parsed, idea) != expected:
+            raise PlanError(409, "收件原檔想法 fingerprint 已改變；請重新掃描")
+
+        archive = SourceArchive(self.flow.data_dir / "source_archive")
+        receipt = archive.put(raw, filename=original.name)
+        cot = dependencies.classify_idea(idea, parsed)
+        if cot.get("blocked") is True:
+            raise PlanError(422, f"{cot.get('label') or dependencies.COT_LABEL}：{cot.get('reason') or '此想法依賴未接入的外部數據'}")
+        source_text = None
+        if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
+            source_text = render.render_user_authored_single_idea(parsed, idea)
+        if source_text is None:
+            source_text = render.render_source(parsed, idea, video_id=video_id,
+                url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                version=row.get("version"), fingerprint=expected, source_path=row.get("path", ""))
+        from .claims import scrub
+        timeframe = row.get("timeframe")
+        timeframe_hint = timeframe if timeframe in {"M1", "M5", "M15", "H1", "H4", "D1"} else None
+        return {"text": scrub(source_text), "symbol": row["symbol"], "tf_hint": timeframe_hint,
+                "fingerprint": expected, "path": row.get("path"), "title": row.get("name") or row["title"],
+                "archive": receipt, "raw_sha256": receipt["sha256"],
+                "normalized_sha256": normalized_sha, "version": row.get("version"), "cot": cot}
 
     def detail(self, key):
         try:
@@ -115,6 +214,9 @@ class Inbox:
             raise PlanError(404, "找不到這個策略想法") from None
         saved = self.store.read()["ideas"].get(key, {})
         detail = {key: idea[key] for key in ("url", "path", "version", "score_parts", "missing", "dups", "timeframe")}
+        detail["dependency"] = idea.get("dependency") or dependencies.classify_idea(
+            next((i for i in index["packets"][idea["sha"]]["ideas"] if i["id"] == idea["idea_id"]), {}),
+            index["packets"][idea["sha"]])
         return {**self._row(idea, saved), **detail, "preview": self._source(index, idea)["text"]}
 
     def _keys(self, keys):
