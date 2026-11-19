@@ -268,7 +268,7 @@ def _metrics_match(record: dict, result: dict, symbol_spec: dict, lots: float) -
     if isinstance(daily, dict):
         per_pip = float(symbol_spec["pip_size"]) * float(symbol_spec["contract_size"]) * float(lots)
         a, b = _utc(series["start"]), _utc(series["end_exclusive"])
-        computed = {}
+        computed: dict[str, float] = {}
         for trade in result["trades"]:
             exit_at = _utc(trade["exit_time"])
             if exit_at == b and trade.get("exit_reason") == "end_of_data":
@@ -276,14 +276,30 @@ def _metrics_match(record: dict, result: dict, symbol_spec: dict, lots: float) -
             if a <= exit_at < b and exit_at.day_of_week < 5:
                 day = exit_at.normalize().isoformat()
                 computed[day] = computed.get(day, 0.0) + float(trade["pnl_usd"]) / per_pip
-        # Recorded stable series includes zero weekdays, so compare nonzero keys only.
-        recorded_nonzero = {day for day, value in daily.items() if float(value) != 0.0}
-        if set(computed) != recorded_nonzero:
+        # Normalize the stored series once. It includes every weekday, including
+        # net-zero days where multiple fills offset; only nonzero days decide the
+        # compact comparison. This avoids scanning the full series once per trade.
+        recorded: dict[str, float] = {}
+        try:
+            for raw_day, value in daily.items():
+                day_time = _utc(raw_day).normalize()
+                amount = float(value)
+                if not math.isfinite(amount):
+                    return False
+                if day_time.day_of_week < 5:
+                    day = day_time.isoformat()
+                    if day in recorded and not math.isclose(recorded[day], amount,
+                                                            rel_tol=1e-10, abs_tol=1e-8):
+                        return False
+                    recorded[day] = amount
+        except (TypeError, ValueError, OverflowError):
             return False
-        for day, value in computed.items():
-            matches = [float(expected_value) for raw_day, expected_value in daily.items()
-                       if _utc(raw_day).normalize().isoformat() == day]
-            if not matches or not math.isclose(value, matches[0], rel_tol=1e-10, abs_tol=1e-8):
+        recorded_nonzero = {day: value for day, value in recorded.items() if abs(value) > 1e-10}
+        computed_nonzero = {day: value for day, value in computed.items() if abs(value) > 1e-10}
+        if set(computed_nonzero) != set(recorded_nonzero):
+            return False
+        for day, value in computed_nonzero.items():
+            if not math.isclose(value, recorded_nonzero[day], rel_tol=1e-10, abs_tol=1e-8):
                 return False
     return True
 
@@ -318,13 +334,13 @@ def _cache_header(path: Path) -> dict | None:
         return None
 
 
-def _cache_paths_by_code(root: Path, code: str) -> tuple[Path, ...]:
+def _cache_paths_by_code(root: Path, code: str, *, force_refresh: bool = False) -> tuple[Path, ...]:
     """Index compact RunSpec headers once per minute; results are loaded only for this code."""
     key = str(root.resolve())
     now = time.monotonic()
     with _CACHE_INDEX_LOCK:
         cached = _CACHE_INDEX.get(key)
-        if cached and now - cached[0] < 60.0:
+        if cached and now - cached[0] < 60.0 and not force_refresh:
             return cached[1].get(code, ())
         index: dict[str, list[Path]] = {}
         if root.is_dir():
@@ -365,7 +381,7 @@ def _validate_gate_tree(value, path="gate") -> None:
             _validate_gate_tree(child, path)
 
 
-def _find_cached_trades(app, code: str, record: dict, target, period) -> tuple[dict, float] | None:
+def _find_cached_trades(app, code: str, record: dict, target, period, *, _refreshed: bool = False) -> tuple[dict, float] | None:
     """Find an exact baseline RunSpec cache entry and validate its stored metrics."""
     from ..data import config as data_config
     from ..screen import core
@@ -426,6 +442,12 @@ def _find_cached_trades(app, code: str, record: dict, target, period) -> tuple[d
         if result_metrics["n_trades"] != len(result["trades"]):
             continue
         return result, initial
+    if not _refreshed:
+        # A newly written cache can appear while this process retains a recent
+        # negative index (or an older list for the same code). Refresh headers
+        # once on an exact-match miss before considering an expensive replay.
+        _cache_paths_by_code(root, code, force_refresh=True)
+        return _find_cached_trades(app, code, record, target, period, _refreshed=True)
     return None
 
 
