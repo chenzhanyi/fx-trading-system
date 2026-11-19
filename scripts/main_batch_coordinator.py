@@ -30,6 +30,12 @@ PAUSE_FILE = STATE_DIR / "PAUSE"
 REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
 GLOBAL_COORDINATOR_LOCK = FORMAL_ROOT / ".cache/main-batch-coordinator/global-dispatch.lock"
 NAMESPACE = "main"
+COALESCED_COT_PARENTS = (
+    (1, "cot-main-batch-001-7af9f629076f.json", "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"),
+    (2, "cot-main-batch-002-c687dacfeb41.json", "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"),
+    (3, "cot-main-batch-003-66ec7d72ca6f.json", "66ec7d72ca6fdc3114835443a544cabee5e1815086d21134a47322f9de0daab4"),
+    (4, "cot-main-batch-004-942711fd0d7c.json", "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"),
+)
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
 POLL_SECONDS = 5
 SHADOW_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
@@ -214,6 +220,132 @@ def verify_main_manifest_completed():
             or checkpoint.get("active_batch") is not None
             or checkpoint.get("next_batch", 1) <= len(data.get("batches") or [])):
         raise RuntimeError("COT dispatch waits until all original main batches are complete")
+
+
+def verify_cot_registration_not_superseded(manifest):
+    """Reject direct CLI runs of immutable COT registrations replaced by an aggregate."""
+    if NAMESPACE == "main":
+        return
+    own_spec = manifest.get("supersedes")
+    if own_spec:
+        body = dict(manifest); stated = body.pop("manifest_sha256", None)
+        digest = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        if stated != digest or MANIFEST.name != f"cot-main-batch-{manifest.get('sequence'):03d}-{digest[:12]}.json":
+            raise RuntimeError("aggregate manifest hash/filename is not canonical")
+        rel = MANIFEST.resolve().relative_to(ROOT.resolve()).as_posix()
+        head = subprocess.run(["git", "cat-file", "blob", f"HEAD:{rel}"], cwd=ROOT,
+                              capture_output=True)
+        if head.returncode != 0 or head.stdout != MANIFEST.read_bytes():
+            raise RuntimeError("aggregate manifest must be committed before dispatch")
+        parents = own_spec.get("source_manifests") or []
+        if len(parents) != 4 or own_spec.get("unique_key_count") != 44:
+            raise RuntimeError("aggregate must supersede exactly four fixed registrations")
+        if [(row.get("sequence"), row.get("filename"), row.get("manifest_sha256"))
+                for row in parents] != list(COALESCED_COT_PARENTS):
+            raise RuntimeError("aggregate does not pin the four approved registrations")
+        expected = {}
+        for parent in parents:
+            source = ROOT / "docs" / parent["filename"]
+            data = json.loads(source.read_text(encoding="utf-8"))
+            raw = dict(data); source_hash = raw.pop("manifest_sha256", None)
+            actual_hash = hashlib.sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+            if (source_hash != parent.get("manifest_sha256") or actual_hash != source_hash
+                    or data.get("manifest_id") != parent.get("manifest_id")
+                    or data.get("source_bindings") != parent.get("source_bindings")):
+                raise RuntimeError("aggregate parent is not the exact immutable registration")
+            parent_keys = [key for batch in data.get("batches", []) for key in batch.get("keys", [])]
+            if parent_keys != parent.get("keys"):
+                raise RuntimeError("aggregate parent key set changed")
+            for batch in data.get("batches", []):
+                for key in batch.get("keys", []):
+                    expected[key] = (batch["family_ids"][key], batch["idea_snapshots"][key])
+        actual = {key: (batch["family_ids"][key], batch["idea_snapshots"][key])
+                  for batch in manifest.get("batches", []) for key in batch.get("keys", [])}
+        if (len(expected) != 44 or actual != expected
+                or [len(batch.get("keys", [])) for batch in manifest.get("batches", [])] != [30, 14]
+                or own_spec.get("keyset") != [key for batch in manifest["batches"] for key in batch["keys"]]):
+            raise RuntimeError("aggregate fails exact 44-key/family/fingerprint or 30+14 validation")
+    for path in (ROOT / "docs").glob("cot-main-batch-*.json"):
+        if path.resolve() == MANIFEST.resolve():
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        spec = candidate.get("supersedes")
+        if not isinstance(spec, dict):
+            continue
+        if spec.get("must_be_unstarted_at_first_dispatch") is not True:
+            raise RuntimeError("aggregate has invalid supersession policy")
+        body = dict(candidate); stated = body.pop("manifest_sha256", None)
+        digest = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        if stated != digest or path.name != f"cot-main-batch-{candidate.get('sequence'):03d}-{digest[:12]}.json":
+            raise RuntimeError("superseding aggregate is not canonical")
+        # A staged/untracked aggregate cannot alter the meaning of an old registration.
+        rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
+        head = subprocess.run(["git", "cat-file", "blob", f"HEAD:{rel}"], cwd=ROOT,
+                              capture_output=True)
+        if head.returncode != 0 or head.stdout != path.read_bytes():
+            continue
+        parents = spec.get("source_manifests") or []
+        if [(row.get("sequence"), row.get("filename"), row.get("manifest_sha256"))
+                for row in parents] != list(COALESCED_COT_PARENTS):
+            raise RuntimeError("superseding aggregate does not pin approved registrations")
+        parent_ids = {row.get("manifest_id") for row in parents}
+        if NAMESPACE in parent_ids:
+            parent = next(row for row in parents if row.get("manifest_id") == NAMESPACE)
+            if (parent.get("manifest_sha256") != manifest.get("manifest_sha256")
+                    or parent.get("filename") != MANIFEST.name):
+                raise RuntimeError("this COT registration was superseded by a different source")
+            raise RuntimeError(f"COT registration {NAMESPACE} was superseded; run the aggregate namespace")
+        if NAMESPACE == candidate.get("coordinator_namespace"):
+            expected = {}
+            for parent in parents:
+                source = ROOT / "docs" / parent["filename"]
+                data = json.loads(source.read_text(encoding="utf-8"))
+                raw = dict(data); source_hash = raw.pop("manifest_sha256", None)
+                actual = hashlib.sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+                if source_hash != parent.get("manifest_sha256") or actual != source_hash:
+                    raise RuntimeError("superseded source manifest changed")
+                for batch in data.get("batches", []):
+                    for key in batch.get("keys", []):
+                        expected[key] = (batch["family_ids"][key], batch["idea_snapshots"][key])
+            actual = {}
+            for batch in manifest.get("batches", []):
+                for key in batch.get("keys", []):
+                    actual[key] = (batch["family_ids"][key], batch["idea_snapshots"][key])
+            if len(expected) != 44 or actual != expected or [len(x.get("keys", [])) for x in manifest.get("batches", [])] != [30, 14]:
+                raise RuntimeError("aggregate does not preserve the exact 44 source bindings and 30+14 cohorts")
+
+
+def verify_aggregate_first_dispatch_unstarted(manifest):
+    """A first aggregate run requires all superseded namespaces to remain untouched."""
+    spec = manifest.get("supersedes")
+    if not spec:
+        return
+    keys = set(spec.get("keyset", []))
+    if len(keys) != 44 or len(keys) != spec.get("unique_key_count"):
+        raise RuntimeError("aggregate source keyset is incomplete")
+    for parent in spec.get("source_manifests", []):
+        namespace = parent["manifest_id"]
+        state = FORMAL_ROOT / ".cache" / f"{namespace}-coordinator"
+        if any((state / name).exists() for name in ("checkpoint.json", "run.log")):
+            raise RuntimeError(f"superseded registration has execution state: {namespace}")
+        if (FORMAL_ROOT / "reports" / f"{namespace}-reports").exists():
+            raise RuntimeError(f"superseded registration has reports: {namespace}")
+    store_path = FORMAL_ROOT / "strategies" / "_收件庫.json"
+    if store_path.is_file():
+        store = json.loads(store_path.read_text(encoding="utf-8")).get("ideas", {})
+        if keys.intersection(store):
+            raise RuntimeError("aggregate members already imported; reconcile before dispatch")
+    plans = json_request("/api/inbox/plan")
+    for plan in (plans.get("plan"), plans.get("last")):
+        if isinstance(plan, dict) and any(item.get("key") in keys for item in plan.get("items", [])):
+            raise RuntimeError("aggregate members appear in a native plan receipt")
 
 
 def acquire_global_dispatch_lock(*, namespace, wait_for_queue, poll_seconds,
@@ -549,7 +681,11 @@ def wait_for_dispatch_window():
 
 
 def start_batch(manifest, batch, checkpoint):
+    verify_cot_registration_not_superseded(manifest)
     quota = wait_for_dispatch_window()
+    # Recheck after waits: an older process may have acquired the global lock
+    # before the aggregate registration was committed.
+    verify_cot_registration_not_superseded(manifest)
     verify_batch_still_eligible(batch)
     ledgers_before = snapshot_old_ledgers()
     checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
@@ -1343,6 +1479,10 @@ def main():
             fcntl.flock(local_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("another coordinator instance for this manifest is already running") from None
+        checkpoint_existed = CHECKPOINT.is_file()
+        verify_cot_registration_not_superseded(manifest)
+        if manifest.get("supersedes") and not checkpoint_existed:
+            verify_aggregate_first_dispatch_unstarted(manifest)
         checkpoint = load_checkpoint()
         if checkpoint.get("manifest_sha256") not in (None, manifest["manifest_sha256"]):
             raise RuntimeError("Checkpoint belongs to another manifest; manual reconciliation required")

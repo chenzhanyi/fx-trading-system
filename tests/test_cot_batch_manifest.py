@@ -216,6 +216,59 @@ def make_registered_manifest(docs, sequence, eligibility_prefix):
     return path,body
 
 
+def _signed_manifest(docs, body):
+    body = copy.deepcopy(body)
+    body["manifest_sha256"] = hashlib.sha256(canonical(body)).hexdigest()
+    path = docs / f"cot-main-batch-{body['sequence']:03d}-{body['manifest_sha256'][:12]}.json"
+    path.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n")
+    return path, body
+
+
+def make_aggregate_fixture(docs):
+    eligibility = "e" * 64
+    groups = [3, 27, 6, 8]
+    parents = []
+    key_rows = []
+    for sequence, count in enumerate(groups, 1):
+        namespace = f"cot-main-{sequence:03d}-{eligibility[:12]}"
+        bindings = {"eligibility_manifest_sha256": eligibility,
+                    "semantic_review_sha256": "s" * 64, "source_index_sha256": "i" * 64,
+                    "strategy_store_sha256": "t" * 64}
+        keys = [f"key-{sequence}-{i}" for i in range(count)]
+        snapshots = {key: {"fingerprint": hashlib.sha256(key.encode()).hexdigest(),
+                           "index_symbol": "EURUSD", "family_id": f"family-{key}"}
+                     for key in keys}
+        families = {key: snapshots[key]["family_id"] for key in keys}
+        batch = {"number": 1, "keys": keys, "family_ids": families,
+                 "idea_snapshots": snapshots}
+        batch["sha256"] = hashlib.sha256(canonical(batch)).hexdigest()
+        path, parent = _signed_manifest(docs, {"schema_version": 1, "sequence": sequence,
+            "manifest_id": namespace, "coordinator_namespace": namespace,
+            "source_bindings": bindings, "plan_settings": {"parallel": 1, "max_items": 30},
+            "batches": [batch]})
+        parents.append({"sequence": sequence, "manifest_id": namespace,
+            "manifest_sha256": parent["manifest_sha256"], "filename": path.name,
+            "keys": keys, "source_bindings": bindings})
+        key_rows.extend((key, families[key], snapshots[key]) for key in keys)
+    ordered = [row[0] for row in key_rows]
+    aggregate_batches = []
+    for number, section in enumerate((key_rows[:30], key_rows[30:]), 1):
+        keys = [row[0] for row in section]
+        batch = {"number": number, "keys": keys,
+                 "family_ids": {row[0]: row[1] for row in section},
+                 "idea_snapshots": {row[0]: row[2] for row in section}}
+        batch["sha256"] = hashlib.sha256(canonical(batch)).hexdigest()
+        aggregate_batches.append(batch)
+    namespace = f"cot-main-005-{eligibility[:12]}"
+    aggregate, data = _signed_manifest(docs, {"schema_version": 1, "sequence": 5,
+        "manifest_id": namespace, "coordinator_namespace": namespace,
+        "source_bindings": {"eligibility_manifest_sha256": eligibility},
+        "supersedes": {"must_be_unstarted_at_first_dispatch": True,
+            "source_manifests": parents, "unique_key_count": 44, "keyset": ordered},
+        "batches": aggregate_batches})
+    return parents, ordered, aggregate, data
+
+
 def test_cot_queue_runs_registered_manifests_in_sequence_and_separate_checkpoints(tmp_path):
     docs=tmp_path/"docs";docs.mkdir();formal=tmp_path/"formal"
     first_path,first=make_registered_manifest(docs,1,"a"*12)
@@ -241,6 +294,85 @@ def test_cot_queue_runs_registered_manifests_in_sequence_and_separate_checkpoint
     assert all("--follow" in args and "--manifest-path" in args for args in tracker_calls)
     assert all("--wait-for-queue" in x[2] for x in calls)
     assert result["registered_count"]==2 and result["pending"] is None
+
+
+def test_coalesced_cot_registration_skips_parents_and_resumes_aggregate_only(tmp_path):
+    docs = tmp_path / "docs"; docs.mkdir(); formal = tmp_path / "formal"
+    parents, _keys, aggregate_path, aggregate = make_aggregate_fixture(docs)
+    scheduler.COALESCED_PARENTS = tuple((x["sequence"], x["filename"], x["manifest_sha256"])
+                                        for x in parents)
+    rows = scheduler.registered_manifests(docs=docs, tracked_fn=lambda _p: True)
+    assert scheduler.validate_supersession(rows) == {f"cot-main-{i:03d}-{'e'*12}" for i in range(1, 5)}
+    calls, tracker_calls, preflights = [], [], []
+    class Alive:
+        def poll(self): return None
+    def child(args):
+        ns = args[args.index("--namespace") + 1]
+        calls.append(ns)
+        state = formal / ".cache" / (ns + "-coordinator") / "checkpoint.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"manifest_sha256": aggregate["manifest_sha256"],
+                                     "active_batch": None, "next_batch": 3}))
+        return 0
+    result = scheduler.run_registered(docs=docs, formal_root=formal,
+        tracked_fn=lambda _p: True, child_run=child,
+        tracker_start=lambda args: (tracker_calls.append(args), Alive())[1],
+        supersession_preflight=lambda data: preflights.append(data["manifest_id"]))
+    assert calls == [aggregate["manifest_id"]]
+    assert preflights == [aggregate["manifest_id"]]
+    assert [args[args.index("--namespace") + 1] for args in tracker_calls] == [aggregate["manifest_id"]]
+    assert result["pending"] is None
+    # Restart sees the aggregate checkpoint as complete and never re-dispatches or
+    # repeats the destructive first-run eligibility check.
+    again = scheduler.run_registered(docs=docs, formal_root=formal,
+        tracked_fn=lambda _p: True, child_run=lambda args: calls.append("unexpected") or 0,
+        tracker_start=lambda _args: Alive(),
+        supersession_preflight=lambda data: preflights.append("unexpected"))
+    assert again["pending"] is None and calls == [aggregate["manifest_id"]]
+    assert preflights == [aggregate["manifest_id"]]
+
+
+def test_coalesced_registration_fails_closed_if_parent_started(tmp_path):
+    docs = tmp_path / "docs"; docs.mkdir(); formal = tmp_path / "formal"
+    parents, _keys, _path, _aggregate = make_aggregate_fixture(docs)
+    old_state = formal / ".cache" / (parents[0]["manifest_id"] + "-coordinator")
+    old_state.mkdir(parents=True); (old_state / "checkpoint.json").write_text("{}")
+    dispatched = []
+    with __import__("pytest").raises(RuntimeError, match="still-unstarted"):
+        scheduler.assert_unstarted_aggregate(_aggregate, formal_root=formal,
+            preflight=lambda _data: dispatched.append(True) or (_ for _ in ()).throw(
+                RuntimeError("still-unstarted check failed")))
+    assert dispatched == [True]
+
+
+def test_direct_old_cot_cli_is_rejected_after_committed_aggregate(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"; docs = repo / "docs"; docs.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "fixture@example.invalid"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Fixture"], cwd=repo, check=True)
+    parents, _keys, aggregate_path, aggregate = make_aggregate_fixture(docs)
+    monkeypatch.setattr(coordinator, "COALESCED_COT_PARENTS", tuple(
+        (x["sequence"], x["filename"], x["manifest_sha256"]) for x in parents))
+    subprocess.run(["git", "add", "docs"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "commit aggregate fixture"], cwd=repo, check=True)
+    monkeypatch.setattr(coordinator, "ROOT", repo)
+    monkeypatch.setattr(coordinator, "NAMESPACE", parents[0]["manifest_id"])
+    monkeypatch.setattr(coordinator, "MANIFEST", docs / parents[0]["filename"])
+    old_manifest = json.loads(coordinator.MANIFEST.read_text())
+    with __import__("pytest").raises(RuntimeError, match="was superseded"):
+        coordinator.verify_cot_registration_not_superseded(old_manifest)
+    # Direct aggregate use independently validates the committed parent union.
+    monkeypatch.setattr(coordinator, "NAMESPACE", aggregate["manifest_id"])
+    monkeypatch.setattr(coordinator, "MANIFEST", aggregate_path)
+    coordinator.verify_cot_registration_not_superseded(aggregate)
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path / "formal")
+    monkeypatch.setattr(coordinator, "json_request", lambda route: {"plan": None, "last": None})
+    coordinator.verify_aggregate_first_dispatch_unstarted(aggregate)
+    store_path = coordinator.FORMAL_ROOT / "strategies" / "_收件庫.json"
+    store_path.parent.mkdir(parents=True)
+    store_path.write_text(json.dumps({"ideas": {aggregate["batches"][0]["keys"][0]: {}}}))
+    with __import__("pytest").raises(RuntimeError, match="already imported"):
+        coordinator.verify_aggregate_first_dispatch_unstarted(aggregate)
 
 
 def test_scheduler_requires_manifest_bytes_to_match_head_not_merely_git_index(tmp_path, monkeypatch):
