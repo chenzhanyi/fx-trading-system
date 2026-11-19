@@ -2,7 +2,11 @@
 
 ## Current disposition
 
-The author's COT teaching example is an exact official-source match, and the strategy has a testable candidate COT contract. The key is **not eligible for promotion yet**: the active pinned COT history has no reports for 2024 or 2025, although the XAUUSD price data covers those years. The paired 2024–26 COT extension is being built; it is not yet pinned into this active snapshot. The key remains `blocked_unverified`, and no generation, freeze, or formal job was started.
+**Current status:** `1q2OhsZVCBU:I01` is verified in the current COT eligibility manifest `4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285`. Its source-bound worker acceptance is recorded in [`cot-three-key-source-bound-worker-acceptance-2026-11-20.json`](cot-three-key-source-bound-worker-acceptance-2026-11-20.json). This authorization binds the COT data contract; it does not by itself establish a generation, screening, or strategy-performance outcome.
+
+The paragraph below is preserved as the **pre-promotion snapshot** from the earlier `9c6af5…` manifest state. Read its `blocked_unverified` status and pending worker checks as historical, not as the current disposition.
+
+The author's COT teaching example is an exact official-source match, and the strategy has a testable candidate COT contract. At that snapshot the key was `blocked_unverified`, and no generation, freeze, or formal job had been started. The separately pinned 2024–26 extension fills the historical gap through 2026-11-03 without changing the 2014–2023 base. The 2026-11-10 rows have no static release bound; they cannot be used unless verified live receipts provide availability.
 
 ## Source-faithful translation candidate
 
@@ -25,12 +29,12 @@ The source package states a publication date of **2023-03-29**, but no recording
 ## Active market data coverage
 
 - `XAUUSD` M1 has 2015–2026 annual files. Read-only row inspection found 2015-01-01 23:00 UTC through 2026-11-10 16:02 UTC. `source=archive` for 2015–2023 and `source=oanda` for 2024–2026. `config/symbols.yaml` maps XAUUSD to `XAU_USD` for OANDA and to the XAUUSD archive directory. The active `H4` and `D1` derived files also cover 2015–2026; weekly and monthly bars are resampled from M1. Strategy-specific gap/quality checks still apply.
-- The pinned COT base snapshot is `652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580`; the current live head is `81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3`; composite is `b4980619e37b5bbc3df3b0b55366611a60225178ad88c8e6264e7075267f9c42`.
-- Gold Legacy futures-only Non-Commercial has 530 report dates in the active composite: 2014-01-07 through 2023-12-26, then 2026-09-15 through 2026-11-10. It has **0 reports in 2024 and 0 in 2025**. An as-of request in either gap returns the stale 2023-12-26 report. This cannot cover a 6-year window ending in 2026. The original annual CFTC archives exist separately, but do not count as active strategy data until the separately pinned extension and its publication/revision proof pass.
+- The pinned COT base snapshot is `652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580`; separate historical extension is `d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2`; current live head is `81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3`; composite is `b4980619e37b5bbc3df3b0b55366611a60225178ad88c8e6264e7075267f9c42`.
+- The base contains 2014-01-07 through 2023-12-26; the pinned extension adds continuous CFTC-verified coverage through 2026-11-03 and does not overlap the base. The 2026-11-10 rows are retained but have no static availability bound. Querying the base alone still returns a stale 2023 row after its end; authorized timelines must explicitly compose base + extension + verified live feed.
 
-## Remaining promotion evidence
+## Evidence limits after promotion
 
-- Complete and pin the 2024–26 extension without rewriting the historical base; verify continuous report dates for 2014 warmup and the complete strategy date range, including the 2024/25 gap.
-- Reconcile date-level CFTC `Updated` footers into conservative `available_after_utc` values for historical reports, and retain exact live receipt times going forward; test strict as-of and no-lookahead at both sides of the boundary.
-- Bind this exact source fingerprint and candidate requirements to the code-pinned eligibility entry, then verify live provider/cache/freeze/worker source commitments. The current forward-journal proof shows the adapter can replay seven decisions and one synthetic-market trade identically across two COT heads; it does not certify this key's complete historical coverage or strategy-specific result.
+- Use the pinned, two-host verified extension `d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2` over base `652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580`; both are immutable and non-overlapping.
+- Historical reports use verified `available_after_utc` release bounds; the strategy must continue using strict `available < decision_time`. Rows dated 2026-11-10 lack static bound and remain excluded unless a pinned live receipt proves release availability.
+- The current pin and source-bound worker acceptance bind this key's source fingerprint and requirements. The forward-journal proof shows the adapter can replay seven decisions and one synthetic-market trade identically across two COT heads; it does not certify this key's strategy-specific result.
 - Preserve the native generation's determination of whether the technical sequence is fully specified. Source translation does not predetermine that judgment.

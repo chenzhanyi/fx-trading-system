@@ -1,6 +1,6 @@
 # Gold I01 COT source binding candidate
 
-This is a reproducible evidence capsule for `1q2OhsZVCBU:I01`; it is **not** an eligibility authorization. The pinned eligibility entry remains `blocked_unverified` and contains no authorized runtime requirements.
+**Historical capsule:** this reproducible evidence record was captured against the earlier `9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7` eligibility snapshot, where `1q2OhsZVCBU:I01` was `blocked_unverified`. Its JSON and embedded hashes retain that historical state; they are not the current disposition. The key is verified in the current `4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285` manifest. See [`cot-gold-I01-qualification-2026-11-20.md`](cot-gold-I01-qualification-2026-11-20.md) and [`cot-three-key-source-bound-worker-acceptance-2026-11-20.json`](cot-three-key-source-bound-worker-acceptance-2026-11-20.json) for current authorization and worker evidence. Authorization binds the COT data contract; it does not assert generation or strategy results.
 
 ## Identity and candidate contract
 
@@ -18,12 +18,12 @@ The paired official weekly files, annual archives, source URLs, footer evidence 
 
 ## Same-author tool cross-check
 
-The author’s first-party site states that YouTube analysis uses the same Smart Money COT Data tool. The pinned tool exhibit checks 8 DXY weeks (40 displayed long/short/change/net values) and 15 comparison groups, each with 0/8 exact weeks; only Legacy futures-only Non-Commercial matched. This supports the author’s same-tool long/short/change/net field convention. It does not validate percentage denominators, 52-week percentage calculations, or a per-strategy lookback. The image and HTML hashes are included in `docs/COT作者工具欄位核對-2026-11-20.json`.
+The author’s first-party site states that YouTube analysis uses the same Smart Money COT Data tool. The pinned tool exhibit checks 8 DXY weeks (40 displayed long/short/change/net values) and 15 comparison groups, each with 0/8 exact weeks; only Legacy futures-only Non-Commercial matched. This supports the author’s same-tool long/short/change/net field convention. A separate first-party 8-week DXY cross-check now verifies the displayed current % of OI long/short columns against official CFTC fields and independent recomputation (16/16). That does not define 52-week saturation/range labels or a per-strategy lookback. The image and HTML hashes are included in `docs/COT作者工具欄位核對-2026-11-20.json`.
 
-## Remaining blockers
+## Historical evidence boundaries
 
-- Paired 2024–26 CFTC extension has not yet been pinned and passed the complete source/revision/coverage checks. No 2024+ price data was read for this review.
+- The paired 2024–26 CFTC extension is now pinned as `d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2`, bound to base `652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580`, and validated on both hosts. Gold reports are available through 2026-11-03; 32 rows for 2026-11-10 have no static release bound and require verified live evidence. No 2024+ price data was read for this review.
 - The exact example is a dated teaching example, not a threshold. Video publication date is 2023-03-29; the recording date is unknown. The source policy therefore uses only rows whose verified availability is strictly before each strategy decision. Do not assume the 2023-03-14 row was latest at recording/upload.
-- Trusted source-freeze/worker binding, native as-of and truncation acceptance, and end-to-end generation evidence are pending.
+- Exact-key trusted source-freeze/worker binding and native per-key generation receipt evidence remain pending. The verified platform acceptance file documents native as-of/truncation and forward-journal behavior; it does not by itself authorize this key.
 
 No eligibility state, strategy, COT dataset, or formal work was changed by preparing this capsule.
