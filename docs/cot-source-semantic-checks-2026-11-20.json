@@ -1,0 +1,266 @@
+{
+  "schema": "cot-semantic-source-checks-v1",
+  "created_from": "read-only local official CFTC archives and weekly report snapshots",
+  "method": "Exact labelled row matching across same instrument/code/category and adjacent report dates; all figures in a claim must be explained with one consistent displayed precision; alternative report formats/categories are checked as negative controls; ambiguous rows remain blocked.",
+  "scope_note": "Manual semantic verification uses exact official weekly HTML row plus date-only CFTC Updated footer and source-package publisher date; this bounds prior-publication availability by calendar date, not exact intraday release time. Formal live eligibility still requires exact release proof.",
+  "items": [
+    {
+      "key": "1q2OhsZVCBU:I01",
+      "symbol": "XAUUSD",
+      "status": "semantic_source_match_verified; generation remains blocked pending provider/shadow trust-chain acceptance",
+      "source_claim": "COT E004: weekly +15,000 non-commercial gold longs, -26,600 shorts; net +98k to +140k; gross 230k long vs 90k short.",
+      "fixed_match": {
+        "series": "Legacy futures-only (CFTC weekly CME/COMEX file)",
+        "category": "Non-Commercial",
+        "market": "GOLD - COMMODITY EXCHANGE INC.",
+        "cftc_contract_market_code": "088691",
+        "report_date": "2023-03-14",
+        "previous_report_date": "2023-03-07",
+        "long_now": 230823,
+        "short_now": 90492,
+        "net_now": 140331,
+        "change_long": 15249,
+        "change_short": -26608,
+        "long_previous": 215574,
+        "short_previous": 117100,
+        "net_previous": 98474,
+        "rounding": "Single consistent toward-zero convention reproduces the abbreviated k figures: current 230k/90k and net 140k; previous net 98k; changes +15k and -26.6k (100-hand precision for the latter).",
+        "uniqueness_checks": [
+          "weekly legacy futures-only file exact row matches all six labelled quantities and change row",
+          "same-date disaggregated futures report gives Managed Money 118560/58839, not source tuple",
+          "same-date disaggregated combined report gives Managed Money 140846/55484, not source tuple",
+          "same-date legacy combined archive is a distinct series and its gold long/short row differs; not interchangeable",
+          "neighbor report dates checked: 2023-03-07 row provides the source change comparison; 2023-03-21 row is distinct",
+          "annual archives identify deacot2023.zip as legacy_futures_only and deahistfo2023.zip as legacy_combined; combined values 247133/92579 (2023-03-14), 219469/121338 (2023-03-07), so the exact six-number claim belongs to futures-only",
+          "same-date disaggregated futures-only Managed Money is 118560/58839; disaggregated combined Managed Money is 140846/55484; neither matches the labelled legacy Non-Commercial tuple"
+        ]
+      },
+      "sources": [
+        {
+          "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf031423.htm",
+          "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf031423.htm",
+            "report_date_in_request": "2023-03-14",
+            "file": "deacmxlf031423.htm",
+            "sha256": "4ca8ee035380a8b55ce768b3bf5d7a414af1dd5a7c9994259927fb6e493623f8",
+            "bytes": 31704,
+            "retrieved_at_utc": "2026-11-19T18:47:10.510416+00:00"
+          },
+          "updated_local_date": "2023-03-21",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf030723.htm",
+          "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf030723.htm",
+            "report_date_in_request": "2023-03-07",
+            "file": "deacmxlf030723.htm",
+            "sha256": "4d88c04fec288d6b7651073edce51662926a49e616fe0135d6b9775703d42207",
+            "bytes": 31704,
+            "retrieved_at_utc": "2026-11-19T18:46:56.793714+00:00"
+          },
+          "updated_local_date": "2023-03-16",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-weekly/2023/futures/deacmxlf032123.htm",
+          "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2023/futures/deacmxlf032123.htm",
+            "report_date_in_request": "2023-03-21",
+            "file": "deacmxlf032123.htm",
+            "sha256": "843a99618f61f86e662e1ec3b0c1be18639db33d70e36a439c7ebc60d8837e29",
+            "bytes": 35414,
+            "retrieved_at_utc": "2026-11-19T18:47:28.356949+00:00"
+          },
+          "updated_local_date": "2023-03-24",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-originals/deacot2023.zip",
+          "sha256": "fd17a44cb7c9acb068515380f5c9ff450052d4a89f45d6b97f0d71ca2d69425c",
+          "updated_local_date": null,
+          "available_by_publication_date": false
+        },
+        {
+          "path": ".cache/cot-intake/official-originals/deahistfo2023.zip",
+          "sha256": "daee0cee7fbead2fe091f7da11e4ad0007d772adfb43c0d72c4c0e751886476a",
+          "updated_local_date": null,
+          "available_by_publication_date": false
+        }
+      ],
+      "publication_date": "2023-03-29",
+      "publication_evidence": [
+        "上传者／发布者：Transparent Fx Academy（2023-03-29 发布）"
+      ],
+      "temporal_source_state": "publication date is earlier than CFTC weekly Updated footer dates for selected reports"
+    },
+    {
+      "key": "-EmyT5j6rbg:I01",
+      "symbol": "NZD/CAD",
+      "status": "semantic_source_match_verified; generation remains blocked pending provider/shadow trust-chain acceptance",
+      "source_claim": "COT E004: NZD net +14.7k to +15.9k with +1.8k longs and +590 shorts; CAD from -21.2k (49.9k short / 28.7k long) to +10.3k (43.6k long / 33.3k short).",
+      "fixed_match": {
+        "series": "Legacy futures-only (CFTC weekly CME file)",
+        "categories": "Non-Commercial",
+        "markets": [
+          {
+            "market": "NEW ZEALAND DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+            "cftc_contract_market_code": "112741",
+            "report_date": "2021-01-19",
+            "previous_report_date": "2021-01-12",
+            "long_now": 27997,
+            "short_now": 12014,
+            "net_now": 15983,
+            "change_long": 1866,
+            "change_short": 590,
+            "long_previous": 26131,
+            "short_previous": 11424,
+            "net_previous": 14707,
+            "rounding": "Toward zero to 0.1k: net 14.7k→15.9k; +1.8k long; +590 short exact."
+          },
+          {
+            "market": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+            "cftc_contract_market_code": "090741",
+            "endpoint_from_date": "2020-12-01",
+            "endpoint_to_date": "2021-01-19",
+            "long_now": 43633,
+            "short_now": 33307,
+            "net_now": 10326,
+            "long_then": 28702,
+            "short_then": 49945,
+            "net_then": -21243,
+            "rounding": "Toward zero to 0.1k: current +10.3k net, 43.6k long/33.3k short; earlier -21.2k net, 28.7k long/49.9k short. These endpoints are seven report weeks apart, not adjacent reports."
+          }
+        ],
+        "uniqueness_checks": [
+          "NZD weekly 2021-01-12 and 2021-01-19 match both long/short, net, and weekly changes on same code/category",
+          "CAD 2020-12-01 and 2021-01-19 match both endpoint long/short/net values on same code/category",
+          "the CAD transition spans 2020-12-01→2021-01-19; all intervening report rows are distinct, so no claim that the inversion happened in one week",
+          "source quantifier is the standard Legacy Non-Commercial group; do not relabel as Managed Money",
+          "control: legacy_combined NZD rows are 27997/12011 (2021-01-19) and 26131/11419 (2021-01-12); the broad abbreviated k values alone could round similarly, so NZD by itself is not enough to discriminate series",
+          "control: corresponding legacy_combined CAD row is 41650/33307 (2021-01-19), and the 2020-12-01 endpoint is 28538/51274; these conflict with the source CAD tuple, so the combined NZD+CAD statement jointly identifies legacy_futures_only"
+        ],
+        "cad_intervening_weekly_net_positions": [
+          {
+            "date": "2020-12-01",
+            "long": 28702,
+            "short": 49945,
+            "net": -21243
+          },
+          {
+            "date": "2020-12-08",
+            "long": 34713,
+            "short": 55451,
+            "net": -20738
+          },
+          {
+            "date": "2020-12-15",
+            "long": 39856,
+            "short": 55572,
+            "net": -15716
+          },
+          {
+            "date": "2020-12-21",
+            "long": 43198,
+            "short": 33113,
+            "net": 10085
+          },
+          {
+            "date": "2020-12-29",
+            "long": 42178,
+            "short": 26810,
+            "net": 15368
+          },
+          {
+            "date": "2021-01-05",
+            "long": 41560,
+            "short": 27036,
+            "net": 14524
+          },
+          {
+            "date": "2021-01-12",
+            "long": 43386,
+            "short": 31313,
+            "net": 12073
+          },
+          {
+            "date": "2021-01-19",
+            "long": 43633,
+            "short": 33307,
+            "net": 10326
+          }
+        ]
+      },
+      "sources": [
+        {
+          "path": ".cache/cot-intake/official-weekly/2021/futures/deacmelf011221.htm",
+          "sha256": "3c8c3634ef68076aa04d9d6db3f925cf57ad047128d949b4130173c655cc96d1",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmelf011221.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmelf011221.htm",
+            "report_date_in_request": "2021-01-12",
+            "file": "deacmelf011221.htm",
+            "sha256": "3c8c3634ef68076aa04d9d6db3f925cf57ad047128d949b4130173c655cc96d1",
+            "bytes": 150431,
+            "retrieved_at_utc": "2026-11-19T18:50:24.294102+00:00"
+          },
+          "updated_local_date": "2021-01-15",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-weekly/2021/futures/deacmelf011921.htm",
+          "sha256": "bfff4ff8d807d2549bcab9fed419e6f21589a96c22a6033c665d0b3e46ce49b2",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmelf011921.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2021/futures/deacmelf011921.htm",
+            "report_date_in_request": "2021-01-19",
+            "file": "deacmelf011921.htm",
+            "sha256": "bfff4ff8d807d2549bcab9fed419e6f21589a96c22a6033c665d0b3e46ce49b2",
+            "bytes": 143011,
+            "retrieved_at_utc": "2026-11-19T18:50:28.815306+00:00"
+          },
+          "updated_local_date": "2021-01-22",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-weekly/2020/futures/deacmelf120120.htm",
+          "sha256": "ec4d0fe566316269be2ee11ce3a200619297fc149231d8ce72961569d40d360d",
+          "receipt": {
+            "source_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2020/futures/deacmelf120120.htm",
+            "final_url": "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/2020/futures/deacmelf120120.htm",
+            "report_date_in_request": "2020-12-01",
+            "file": "deacmelf120120.htm",
+            "sha256": "ec4d0fe566316269be2ee11ce3a200619297fc149231d8ce72961569d40d360d",
+            "bytes": 161562,
+            "retrieved_at_utc": "2026-11-19T18:50:02.294987+00:00"
+          },
+          "updated_local_date": "2020-12-04",
+          "available_by_publication_date": true
+        },
+        {
+          "path": ".cache/cot-intake/official-originals/deacot2021.zip",
+          "sha256": "423d20412ec3fb629500fcbfbaa7b6973c5868965000d13963e9b63700c90952",
+          "updated_local_date": null,
+          "available_by_publication_date": false
+        },
+        {
+          "path": ".cache/cot-intake/official-originals/deacot2020.zip",
+          "sha256": "8c83c820e5f6fd193a0923aa02cfe520d20dbe74bba571a576c92baf7a186317",
+          "updated_local_date": null,
+          "available_by_publication_date": false
+        }
+      ],
+      "publication_date": "2021-01-26",
+      "publication_evidence": [
+        "上传者／发布者：Transparent Fx Academy（2021-01-26 发布）"
+      ],
+      "temporal_source_state": "publication date is earlier than CFTC weekly Updated footer dates for selected reports"
+    }
+  ]
+}

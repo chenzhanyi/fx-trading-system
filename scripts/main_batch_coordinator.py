@@ -28,6 +28,8 @@ STATE_DIR = FORMAL_ROOT / ".cache/main-batch-coordinator"
 CHECKPOINT = STATE_DIR / "checkpoint.json"
 PAUSE_FILE = STATE_DIR / "PAUSE"
 REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
+GLOBAL_COORDINATOR_LOCK = FORMAL_ROOT / ".cache/main-batch-coordinator/global-dispatch.lock"
+NAMESPACE = "main"
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
 POLL_SECONDS = 5
 SHADOW_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
@@ -165,6 +167,89 @@ def load_manifest():
     if stated != actual:
         raise RuntimeError("Manifest hash mismatch")
     return data
+
+
+def configure_namespace(namespace, manifest_path=None):
+    """Select an isolated immutable manifest namespace without touching main state."""
+    global MANIFEST, STATE_DIR, CHECKPOINT, PAUSE_FILE, REPORTS, NAMESPACE
+    if namespace == "main":
+        if manifest_path is not None and pathlib.Path(manifest_path).resolve() != (ROOT / "docs/main-batch-manifest-2026-11-20.json").resolve():
+            raise RuntimeError("the registered main manifest path is fixed")
+        MANIFEST = ROOT / "docs/main-batch-manifest-2026-11-20.json"
+        STATE_DIR = FORMAL_ROOT / ".cache/main-batch-coordinator"
+        CHECKPOINT = STATE_DIR / "checkpoint.json"
+        PAUSE_FILE = STATE_DIR / "PAUSE"
+        REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
+        NAMESPACE = "main"
+        return
+    if not re.fullmatch(r"cot-main-[0-9]{3}-[0-9a-f]{12}", namespace or ""):
+        raise RuntimeError("COT namespace must be cot-main-NNN-<eligibility SHA prefix>")
+    if manifest_path is None:
+        raise RuntimeError("a COT manifest path is required for a COT namespace")
+    path = pathlib.Path(manifest_path).resolve()
+    docs = (ROOT / "docs").resolve()
+    if path.parent != docs or not path.name.startswith("cot-main-batch-") or path.suffix != ".json":
+        raise RuntimeError("COT manifests must be immutable files directly under docs/cot-main-batch-*.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("coordinator_namespace") != namespace or data.get("manifest_id") != namespace:
+        raise RuntimeError("COT manifest identity does not match the requested namespace")
+    MANIFEST = path
+    NAMESPACE = namespace
+    STATE_DIR = FORMAL_ROOT / ".cache" / f"{namespace}-coordinator"
+    CHECKPOINT = STATE_DIR / "checkpoint.json"
+    PAUSE_FILE = STATE_DIR / "PAUSE"
+    REPORTS = FORMAL_ROOT / "reports" / f"{namespace}-reports"
+
+
+def verify_main_manifest_completed():
+    """COT batches start only after the original 196-key manifest is fully terminal."""
+    main_path = ROOT / "docs/main-batch-manifest-2026-11-20.json"
+    data = json.loads(main_path.read_text(encoding="utf-8"))
+    expected = data.get("manifest_sha256")
+    checkpoint_path = FORMAL_ROOT / ".cache/main-batch-coordinator/checkpoint.json"
+    if not checkpoint_path.is_file():
+        raise RuntimeError("COT dispatch waits for the original main manifest checkpoint")
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    if (checkpoint.get("manifest_sha256") != expected
+            or checkpoint.get("active_batch") is not None
+            or checkpoint.get("next_batch", 1) <= len(data.get("batches") or [])):
+        raise RuntimeError("COT dispatch waits until all original main batches are complete")
+
+
+def acquire_global_dispatch_lock(*, namespace, wait_for_queue, poll_seconds,
+                                 queue_check=None, flock_fn=None, sleep_fn=time.sleep):
+    """Acquire the one cross-manifest dispatcher lock; supplemental work yields to main."""
+    import fcntl
+    check_queue = queue_check or verify_main_manifest_completed
+    acquire = flock_fn or fcntl.flock
+    while True:
+        if namespace != "main":
+            try:
+                check_queue()
+            except RuntimeError:
+                if not wait_for_queue:
+                    raise
+                sleep_fn(max(1, poll_seconds))
+                continue
+        handle = GLOBAL_COORDINATOR_LOCK.open("a+")
+        try:
+            acquire(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            if not wait_for_queue:
+                raise RuntimeError("another main/COT coordinator holds the shared dispatch lock") from None
+            sleep_fn(max(1, poll_seconds))
+            continue
+        if namespace != "main":
+            try:
+                check_queue()
+            except RuntimeError:
+                handle.close()
+                if not wait_for_queue:
+                    raise
+                sleep_fn(max(1, poll_seconds))
+                continue
+        return handle
 
 
 def load_checkpoint():
@@ -1174,9 +1259,15 @@ def main():
     parser.add_argument("--run", action="store_true", help="run/resume the complete manifest until paused or blocked")
     parser.add_argument("--pause", action="store_true", help="persist a pause request and pause active dispatch")
     parser.add_argument("--resume", action="store_true", help="clear pause; resume only when all guards pass")
+    parser.add_argument("--namespace", default="main", help="main or a prepared cot-main-NNN-<sha12> cohort")
+    parser.add_argument("--manifest-path", help="immutable COT manifest under docs/; main path is fixed")
     parser.add_argument("--manifest-sha256", help="must equal the committed manifest hash for --run")
     parser.add_argument("--poll-seconds", type=int, default=POLL_SECONDS)
+    parser.add_argument("--wait-for-queue", action="store_true",
+                        help="for a supplemental namespace, wait until the original main manifest and shared dispatch lock are free")
     args = parser.parse_args()
+    if args.namespace != "main" or args.manifest_path:
+        configure_namespace(args.namespace, args.manifest_path)
     if args.pause:
         pause_entrypoint()
         return 0
@@ -1192,35 +1283,45 @@ def main():
         raise RuntimeError("--run requires the committed --manifest-sha256")
     import fcntl
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    lock = (STATE_DIR / "coordinator.lock").open("a+")
+    GLOBAL_COORDINATOR_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    global_lock = acquire_global_dispatch_lock(namespace=NAMESPACE,
+        wait_for_queue=args.wait_for_queue or NAMESPACE != "main",
+        poll_seconds=args.poll_seconds)
+    local_lock = None
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise RuntimeError("another coordinator instance is already running") from None
-    checkpoint = load_checkpoint()
-    if checkpoint.get("manifest_sha256") not in (None, manifest["manifest_sha256"]):
-        raise RuntimeError("Checkpoint belongs to another manifest; manual reconciliation required")
-    if checkpoint.get("halted"):
-        raise RuntimeError("Checkpoint is halted for review; reconcile its report before resuming")
-    while checkpoint.get("next_batch", 1) <= len(manifest["batches"]):
-        batch = manifest["batches"][checkpoint["next_batch"] - 1]
-        active = checkpoint.get("active_batch")
-        if active:
-            if active.get("number") != batch["number"] or active.get("batch_sha256") != batch["sha256"]:
-                raise RuntimeError("Checkpoint active batch differs from fixed manifest")
-            if (active.get("keys") != batch["keys"]
-                    or active.get("origin_family_ids") != batch["family_ids"]
-                    or active.get("fingerprints") != {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}):
-                raise RuntimeError("Checkpoint keys/family IDs/fingerprints differ from fixed manifest")
-            if not active.get("plan_id"):
-                reconcile_uncertain_submission(manifest, batch, checkpoint)
-                active = checkpoint.get("active_batch") or {}
-            verify_batch_still_eligible(batch, allow_imported_plan_id=active.get("plan_id"))
-        else:
-            start_batch(manifest, batch, checkpoint)
-        wait_for_batch(manifest, batch, checkpoint, args.poll_seconds)
-    print("All fixed batches completed.")
-    return 0
+        local_lock = (STATE_DIR / "coordinator.lock").open("a+")
+        try:
+            fcntl.flock(local_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("another coordinator instance for this manifest is already running") from None
+        checkpoint = load_checkpoint()
+        if checkpoint.get("manifest_sha256") not in (None, manifest["manifest_sha256"]):
+            raise RuntimeError("Checkpoint belongs to another manifest; manual reconciliation required")
+        if checkpoint.get("halted"):
+            raise RuntimeError("Checkpoint is halted for review; reconcile its report before resuming")
+        while checkpoint.get("next_batch", 1) <= len(manifest["batches"]):
+            batch = manifest["batches"][checkpoint["next_batch"] - 1]
+            active = checkpoint.get("active_batch")
+            if active:
+                if active.get("number") != batch["number"] or active.get("batch_sha256") != batch["sha256"]:
+                    raise RuntimeError("Checkpoint active batch differs from fixed manifest")
+                if (active.get("keys") != batch["keys"]
+                        or active.get("origin_family_ids") != batch["family_ids"]
+                        or active.get("fingerprints") != {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}):
+                    raise RuntimeError("Checkpoint keys/family IDs/fingerprints differ from fixed manifest")
+                if not active.get("plan_id"):
+                    reconcile_uncertain_submission(manifest, batch, checkpoint)
+                    active = checkpoint.get("active_batch") or {}
+                verify_batch_still_eligible(batch, allow_imported_plan_id=active.get("plan_id"))
+            else:
+                start_batch(manifest, batch, checkpoint)
+            wait_for_batch(manifest, batch, checkpoint, args.poll_seconds)
+        print(f"All fixed batches completed for namespace {NAMESPACE}.")
+        return 0
+    finally:
+        if local_lock is not None:
+            local_lock.close()
+        global_lock.close()
 
 
 if __name__ == "__main__":

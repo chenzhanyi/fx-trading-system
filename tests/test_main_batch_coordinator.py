@@ -16,6 +16,7 @@ def isolate_coordinator_side_effects(monkeypatch, tmp_path):
     state_dir = tmp_path / ".cache" / "main-batch-coordinator"
     monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
     monkeypatch.setattr(coordinator, "STATE_DIR", state_dir)
+    monkeypatch.setattr(coordinator, "GLOBAL_COORDINATOR_LOCK", state_dir / "global-dispatch.lock")
     monkeypatch.setattr(coordinator, "CHECKPOINT", state_dir / "checkpoint.json")
     monkeypatch.setattr(coordinator, "PAUSE_FILE", state_dir / "PAUSE")
     monkeypatch.setattr(coordinator, "REPORTS", tmp_path / "reports" / "main-batches-20261120")
