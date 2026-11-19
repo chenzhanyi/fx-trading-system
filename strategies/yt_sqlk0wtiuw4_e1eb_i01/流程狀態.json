@@ -6,11 +6,72 @@
  "auto_freeze": true,
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-19T11:05:48+00:00",
+   "finished": "2026-11-19T11:15:03+00:00",
+   "seconds": 555.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。",
+   "log": "01-sheet-20261119-110548",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 355098,
+      "cached_input_tokens": 310016,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 21927,
+      "reasoning_output_tokens": 11542
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 555.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 355098,
+    "cached_input_tokens": 310016,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 21927,
+    "reasoning_output_tokens": 11542
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 555.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "842f5978837bb2aba7ade08aa8504e5b55a2ab4652eb991aa23945cbe6d2aacc",
+    "code_sha256": null,
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -28,5 +89,12 @@
   "research_group": "均線趨勢",
   "registration_commit": "007b67a"
  },
- "updated": "2026-11-19T11:05:48+00:00"
+ "updated": "2026-11-19T11:15:03+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
+ ]
 }
