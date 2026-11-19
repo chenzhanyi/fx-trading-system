@@ -384,10 +384,16 @@ def may_resume_owned_plan(active, plan, quota, *, model_ok, development_busy):
 
 def may_auto_resume_coordinator_plan(active, plan, quota, *, model_ok, development_busy):
     """Only reverse a pause this coordinator recorded for a recoverable guard."""
-    return (active.get("pause_owner") == "coordinator"
-            and active.get("paused_reason") in {
-                "development_work", "model_policy_changed",
-                "quota_unknown_or_below_25_percent_reserve"}
+    recoverable_reasons = {
+        "development_work", "model_policy_changed",
+        "quota_unknown_or_below_25_percent_reserve",
+    }
+    reason = active.get("paused_reason")
+    owner = active.get("pause_owner")
+    # Older coordinator checkpoints predate pause_owner. Their explicit reason
+    # is enough to identify an automatic guard; manual/unknown reasons are not.
+    owned_pause = owner == "coordinator" or (owner is None and reason in recoverable_reasons)
+    return (owned_pause and reason in recoverable_reasons
             and checkpoint_owns_plan(active, plan)
             and plan.get("state") == "paused"
             and not (plan.get("quota") or {}).get("active")
@@ -1159,8 +1165,9 @@ def pause_entrypoint():
         active = load_checkpoint().get("active_batch") or {}
         plan = json_request("/api/inbox/plan").get("plan")
         if checkpoint_owns_plan(active, plan) \
-                and plan.get("state") == "running":
-            json_request("/api/inbox/plan/pause", {})
+                and plan.get("state") in ("running", "paused"):
+            if plan.get("state") == "running":
+                json_request("/api/inbox/plan/pause", {})
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"]["paused_reason"] = "manual_pause"
@@ -1179,15 +1186,32 @@ def resume_entrypoint():
         quota = read_quota()
         own_codes = ([row.get("code") for row in plan.get("items", []) if row.get("code")]
                      if checkpoint_owns_plan(active, plan) else [])
-        if may_resume_owned_plan(active, plan, quota,
-                model_ok=model_policy_ok(json_request("/api/gen")),
-                development_busy=bool(active_development_work(own_codes))):
+        model_ok = model_policy_ok(json_request("/api/gen"))
+        development_busy = bool(active_development_work(own_codes))
+        if may_resume_owned_plan(active, plan, quota, model_ok=model_ok,
+                                  development_busy=development_busy):
             json_request("/api/inbox/plan/resume", {})
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"].pop("paused_reason", None)
                 checkpoint["active_batch"].pop("pause_owner", None)
                 save_checkpoint(checkpoint)
+        elif (checkpoint_owns_plan(active, plan) and plan.get("state") == "paused"
+              and not (plan.get("quota") or {}).get("active")
+              and active.get("paused_reason") in {
+                  "manual_pause", "development_work", "model_policy_changed",
+                  "quota_unknown_or_below_25_percent_reserve"}):
+            # The operator explicitly cleared PAUSE_FILE. If another guard is
+            # still active, transfer the same owned plan to a recoverable
+            # coordinator pause so the resident loop can resume it later.
+            guard_reason = coordinator_pause_reason(manual_pause=False,
+                development_busy=development_busy, model_ok=model_ok, quota=quota)
+            if guard_reason:
+                checkpoint = load_checkpoint()
+                if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
+                    checkpoint["active_batch"]["paused_reason"] = guard_reason
+                    checkpoint["active_batch"]["pause_owner"] = "coordinator"
+                    save_checkpoint(checkpoint)
     except Exception:
         pass
     print("Manual pause cleared; live quota, model and queue guards still apply")
