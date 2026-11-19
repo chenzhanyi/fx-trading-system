@@ -1,0 +1,66 @@
+{
+ "code": "yt_drflawhhy1s_beeb_i01",
+ "title": "HTF趋势与成交量分布(Money Flow)过滤的SMC入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_drflawhhy1s_beeb_i01.md",
+ "created": "2026-11-19T17:43:25+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "dRFLAWHhy1s:I01",
+  "path": "收件/視頻md/dRFLAWHhy1s_v2.7.md(1).docx",
+  "fingerprint": "b83325dfb08440ecc161e38a312a022c3a6c131d00a057ecf6a55c7f845aa9f6",
+  "plan": "p20261119-174325-307073",
+  "title": "HTF趋势与成交量分布(Money Flow)过滤的SMC入场策略",
+  "family_id": "main_drflawhhy1s_i01_558728183bbf",
+  "source_archive": {
+   "sha256": "58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843",
+   "size_bytes": 657047,
+   "archive_ref": "58/58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843.docx",
+   "filename": "dRFLAWHhy1s_v2.7.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "dRFLAWHhy1s:I01",
+  "fingerprint": "b83325dfb08440ecc161e38a312a022c3a6c131d00a057ecf6a55c7f845aa9f6",
+  "normalized_sha256": "fdf4508c6e25a51c9625e5a3cb65b916dadbfde0c78264efd31eb78655960cfa",
+  "version": "2.7",
+  "raw_sha256": "58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843",
+  "archive": {
+   "sha256": "58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843",
+   "size_bytes": 657047,
+   "archive_ref": "58/58ab3eab89e64cbaba252309f8e99bba2fb744882c546f2ebd1ab5e9ac457843.docx",
+   "filename": "dRFLAWHhy1s_v2.7.md(1).docx",
+   "suffix": ".docx"
+  },
+  "prepared_sha256": "e6c0661c206b3ed0e6551ffc3db3d97a4cf103f2a1d38185edefccb229a6759e",
+  "prepared_size_bytes": 7486
+ },
+ "updated": "2026-11-19T17:43:25+00:00"
+}
