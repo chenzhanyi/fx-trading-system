@@ -20,10 +20,12 @@ SCHEMA = "fx-cot-eligibility-v1"
 # Release-reviewed source eligibility is pinned by code as well as by the
 # manifest's self-check. Updating this value requires reviewing the corresponding
 # per-key source, rule, and verification evidence change.
-PINNED_ELIGIBILITY_MANIFEST_SHA256 = "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7"
+PINNED_ELIGIBILITY_MANIFEST_SHA256 = "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285"
 # Older reviewed digests remain valid for frozen bindings after the current
 # intake index advances. Each artifact is stored immutably by its SHA filename.
-REVIEWED_ELIGIBILITY_MANIFEST_SHA256S: tuple[str, ...] = ()
+REVIEWED_ELIGIBILITY_MANIFEST_SHA256S: tuple[str, ...] = (
+    "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
+)
 _COT_TEXT = re.compile(
     r"\bCOT\b|CFTC|commitments?\s+of\s+traders?|non[- ]commercial|noncommercial|"
     r"traders?\s+in\s+financial\s+futures|非商業|非商业|持倉報告|持仓报告|淨持倉|净持仓|淨多|净多|淨空|净空",
@@ -44,9 +46,22 @@ def _canonical_bytes(value) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+def _same_binding(left, right) -> bool:
+    try:
+        return isinstance(left, dict) and isinstance(right, dict) and _canonical_bytes(left) == _canonical_bytes(right)
+    except (TypeError, ValueError):
+        return False
+
+
 def _live_feed_id(base_manifest_sha256: str) -> str:
     return hashlib.sha256(_canonical_bytes({"schema": "fx-cot-live-feed-id-v1",
                                             "base_manifest_sha256": base_manifest_sha256})).hexdigest()
+
+
+def _warmup_requirement_ids(requirements):
+    return sorted(item["id"] for item in requirements
+                  if item.get("minimum_history_reports", 1) > 1
+                  or any(field.startswith("change_") for field in item.get("fields", ())))
 
 
 def _flatten(value, path=""):
@@ -228,7 +243,17 @@ def authorize(key: str, fingerprint: str, idea: dict, packet: dict, *, manifest:
     req_sha = hashlib.sha256(_canonical_bytes(normalized)).hexdigest()
     if verification.get("requirements_sha256") != req_sha:
         return None
-    return {
+    warmup_sha = verification.get("cot_warmup_manifest_sha256")
+    warmup_ids = verification.get("cot_warmup_requirement_ids")
+    required_warmup = _warmup_requirement_ids(normalized)
+    if warmup_sha is not None:
+        if (not isinstance(warmup_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", warmup_sha)
+                or verification.get("historical_warmup_prefix") is not True
+                or warmup_ids != required_warmup or not required_warmup):
+            return None
+    elif warmup_ids is not None or verification.get("historical_warmup_prefix") is True:
+        return None
+    binding = {
         "source_key": key,
         "source_fingerprint": fingerprint,
         "source_requirement_sha256": current_source_sha,
@@ -238,6 +263,10 @@ def authorize(key: str, fingerprint: str, idea: dict, packet: dict, *, manifest:
         "requirements": normalized,
         "requirements_sha256": req_sha,
     }
+    if warmup_sha is not None:
+        binding["cot_warmup_manifest_sha256"] = warmup_sha
+        binding["cot_warmup_requirement_ids"] = list(warmup_ids)
+    return binding
 
 
 def verify_binding(binding: dict, *, manifest: dict | None = None) -> bool:
@@ -266,12 +295,23 @@ def verify_binding(binding: dict, *, manifest: dict | None = None) -> bool:
     except (TypeError, ValueError, RuntimeError):
         return False
     req_sha = hashlib.sha256(_canonical_bytes(normalized)).hexdigest()
+    warmup_sha = verification.get("cot_warmup_manifest_sha256") if isinstance(verification, dict) else None
+    warmup_ids = verification.get("cot_warmup_requirement_ids") if isinstance(verification, dict) else None
+    expected_warmup_ids = _warmup_requirement_ids(normalized)
     if (not isinstance(binding.get("requirements"), list)
             or _canonical_bytes(binding["requirements"]) != _canonical_bytes(normalized)
             or binding.get("requirements_sha256") != req_sha
             or binding.get("cot_live_feed_id") != _live_feed_id(binding.get("cot_data_manifest_sha256", ""))
             or not isinstance(verification, dict)
             or binding.get("cot_data_manifest_sha256") != verification.get("cot_data_manifest_sha256")
+            or binding.get("cot_warmup_manifest_sha256") != warmup_sha
+            or binding.get("cot_warmup_requirement_ids") != warmup_ids
+            or (warmup_sha is not None and (
+                not isinstance(warmup_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", warmup_sha)
+                or verification.get("historical_warmup_prefix") is not True
+                or warmup_ids != expected_warmup_ids or not expected_warmup_ids))
+            or (warmup_sha is None and (warmup_ids is not None
+                or verification.get("historical_warmup_prefix") is True))
             or verification.get("source_requirement_sha256") != binding.get("source_requirement_sha256")
             or verification.get("requirements_sha256") != req_sha
             or any(verification.get(name) is not True for name in _REQUIRED_ATTESTATIONS)):
@@ -292,8 +332,8 @@ def verify_source_binding(code_dir: Path, binding: dict) -> bool:
         state = gen_state.read(Path(code_dir)) or {}
         capture = state.get("source_capture") or {}
         origin = state.get("origin") or {}
-        if (capture.get("kind") != "inbox" or capture.get("cot_binding") != binding
-                or origin.get("cot_binding") != binding):
+        if (capture.get("kind") != "inbox" or not _same_binding(capture.get("cot_binding"), binding)
+                or not _same_binding(origin.get("cot_binding"), binding)):
             return False
         raw = SourceArchive(config.data_dir() / "source_archive").verify(capture.get("archive"))
         raw_sha = hashlib.sha256(raw).hexdigest()

@@ -1,0 +1,182 @@
+{
+  "schema": "fx-cot-source-bound-three-key-worker-acceptance-v1",
+  "reviewed_eligibility_manifest_sha256": "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+  "historical_base_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+  "historical_extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+  "historical_warmup_prefix_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+  "execution": "isolated temporary data root; copied pinned COT snapshot files and only source materials required by queried report rows; temp source archive + genflow state JSON; actual fx.strategies.loader.load_class and COT context adapter; no service, no market price data, no trades, no official data writes",
+  "summary": {
+    "verified_sources": 3,
+    "source_archive_roundtrips": 3,
+    "source_binding_checks": 3,
+    "native_worker_loads": 3,
+    "one_bar_decision_context_queries": 3,
+    "four_report_history_queries": 1
+  },
+  "items": [
+    {
+      "key": "1q2OhsZVCBU:I01",
+      "source_path": "收件/視頻md/待上传/1q2OhsZVCBU_v2.8.md.docx",
+      "source_raw_doc_sha256": "7c922710ab7d90dc796db392cc4a3b6f81721cc624a050b0dd6ee5a90271ff9e",
+      "source_fingerprint": "e8f0f6dd05435f16adbbede94975f965ab639b6833705378f5dfda13ca97a3cc",
+      "source_requirement_sha256": "81a01d070a3fa4f1897b74e527cd886f0d586a948cf1cf8950c57a267ccbdd90",
+      "decision_time": "2023-03-29T00:00:00Z",
+      "contract_market_code": "088691",
+      "report_type": "legacy",
+      "category": "noncommercial",
+      "series": "futures_only",
+      "queried_report_dates": [
+        "2023-03-21"
+      ],
+      "returned_observations": 1,
+      "available_after_utc": [
+        "2023-03-25T04:00:00Z"
+      ],
+      "row_version_sha256": [
+        "fc40a736ad26cd527c085b31651db7488bd78cdb3269b102153562598f6d20d1"
+      ],
+      "raw_row_sha256": [
+        "99abaa17e5bdf76347ee61ef0c6275bdefffd2f86fc187367ee8e38bb8a6078d"
+      ],
+      "requirements": [
+        {
+          "id": "gold_noncommercial",
+          "contract_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ]
+        }
+      ],
+      "warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+      "warmup_requirement_ids": [
+        "gold_noncommercial"
+      ],
+      "source_archive_roundtrip": true,
+      "verify_source_binding": true,
+      "verify_binding": true,
+      "isolated_native_load_class": true,
+      "one_decision_context_query": true
+    },
+    {
+      "key": "cV7jNJ9pOAw:I01",
+      "source_path": "收件/視頻md/待上传/cV7jNJ9pOAw_v2.8.md.docx",
+      "source_raw_doc_sha256": "34fc03a9aea3902dcb7e51bf671a9760ca8928902ddd5c54b34e2c18c2f9c882",
+      "source_fingerprint": "b9f211adc69571e0f8227524b3d7e33ccf99ecffb560b760e5a9c3e48941a6e0",
+      "source_requirement_sha256": "c22ab090ab78019832a443f718dd06018d37a7f9a0f3063a4645f64178c82545",
+      "decision_time": "2020-06-30T00:00:00Z",
+      "contract_market_code": "099741",
+      "report_type": "legacy",
+      "category": "noncommercial",
+      "series": "futures_only",
+      "queried_report_dates": [
+        "2020-06-23"
+      ],
+      "returned_observations": 1,
+      "available_after_utc": [
+        "2020-06-27T04:00:00Z"
+      ],
+      "row_version_sha256": [
+        "c92d179f52df76cc87d3715b520e8b4534092e094f88217963c7946ca73c092a"
+      ],
+      "raw_row_sha256": [
+        "31d50a201dcfc3230bf4d0e16529544c14b531d2848115d1748b60b3a0471852"
+      ],
+      "requirements": [
+        {
+          "id": "eur_noncommercial",
+          "contract_code": "099741",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "net"
+          ]
+        }
+      ],
+      "warmup_manifest_sha256": null,
+      "warmup_requirement_ids": [],
+      "source_archive_roundtrip": true,
+      "verify_source_binding": true,
+      "verify_binding": true,
+      "isolated_native_load_class": true,
+      "one_decision_context_query": true
+    },
+    {
+      "key": "i0obul0-TtM:I01",
+      "source_path": "收件/視頻md/待上传/i0obul0-TtM_v2.8.md.docx",
+      "source_raw_doc_sha256": "ed821cd87053ec9a034544aeced0e7bf41c3ebf9caa781639357bd20c46a734e",
+      "source_fingerprint": "ab71d47adc78e5206ab7e682c0dd95c51846c9754e3e42d34ce30119eed13e19",
+      "source_requirement_sha256": "e29fc92f5280ab3bfcff13679be3b3b42090d038b59e0e418745e9e5cf4eee4f",
+      "decision_time": "2021-11-03T00:00:00Z",
+      "contract_market_code": "088691",
+      "report_type": "legacy",
+      "category": "noncommercial",
+      "series": "futures_only",
+      "queried_report_dates": [
+        "2021-10-05",
+        "2021-10-12",
+        "2021-10-19",
+        "2021-10-26"
+      ],
+      "returned_observations": 4,
+      "available_after_utc": [
+        "2021-10-09T04:00:00Z",
+        "2021-10-16T04:00:00Z",
+        "2021-10-23T04:00:00Z",
+        "2021-10-30T04:00:00Z"
+      ],
+      "row_version_sha256": [
+        "48bdf56920b41f0a990d4f196fc0a671ef689a3418df26a0af6c0d8f2ec136ff",
+        "848e92d616f40b31da8ee0ea1391f543bf80ccd342d496c66f39383665f7566e",
+        "2aac7acfcfa340b1fb61b6167cd0ed756ad145383fcacc78ea5164a5907fa318",
+        "b585601e1dcd4eee3877de1e96ee06ab3a24294113695d11efd0211177cf592e"
+      ],
+      "raw_row_sha256": [
+        "4d3c74b8b7f28ea5c6d8bdf2deffc815f3ad61191d74891b373fcfd27a6482d4",
+        "9b3b9e98668c5dc5043c479f167de83e20d582f64ab9b8805d76a29821c65b91",
+        "d6c3294e8c1f34b433e398299c5cdf1ff79083d252451a5ce2f218c1b40182dc",
+        "dca58ab76949cd0304c549170e64ad5c23ddde403833f5c011799271d6e819c9"
+      ],
+      "requirements": [
+        {
+          "id": "gold_noncommercial",
+          "contract_code": "088691",
+          "report_type": "legacy",
+          "category": "noncommercial",
+          "series": "futures_only",
+          "fields": [
+            "long",
+            "short",
+            "net",
+            "change_long",
+            "change_short"
+          ],
+          "minimum_history_reports": 4
+        }
+      ],
+      "warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+      "warmup_requirement_ids": [
+        "gold_noncommercial"
+      ],
+      "source_archive_roundtrip": true,
+      "verify_source_binding": true,
+      "verify_binding": true,
+      "isolated_native_load_class": true,
+      "one_decision_context_query": true
+    }
+  ],
+  "reproduction": {
+    "script": "scripts/verify_cot_source_bound_candidate.py",
+    "script_sha256": "a7ed0a162312cf5eeee6ec2a60f67f875f12b3d74a463bfeb2510ee4800799e3",
+    "command": "env PYTHONPATH=src <project-venv>/bin/python scripts/verify_cot_source_bound_candidate.py --source-root <formal-checkout> --cot-data-root <formal-checkout>/data/cot"
+  },
+  "evidence_sha256": "004e6113c6d9022860e74d53a3782bcbbc3a739e98320adbffb83ab12ecb2e7e"
+}

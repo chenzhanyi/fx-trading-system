@@ -49,9 +49,18 @@ def test_source_or_fingerprint_change_fails_closed(monkeypatch):
     assert eligibility.authorize("source:I01", "different", IDEA, PACKET, manifest=manifest) is None
 
 
+def test_source_binding_comparison_survives_json_tuple_to_list_roundtrip():
+    original = {"requirements": [{"id": "x", "fields": ("long", "short")}],
+                "nested": {"pin": "a" * 64}}
+    archived = json.loads(json.dumps(original))
+    assert original != archived
+    assert eligibility._same_binding(archived, original)
+    assert not eligibility._same_binding({**archived, "nested": {"pin": "b" * 64}}, original)
+
+
 def test_initial_187_reviewed_manifest_is_immutable_history_only():
-    path = (eligibility.config.CONFIG_DIR / "cot" / "eligibility-history" /
-            f"{eligibility.PINNED_ELIGIBILITY_MANIFEST_SHA256}.json")
+    digest = "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7"
+    path = eligibility.config.CONFIG_DIR / "cot" / "eligibility-history" / f"{digest}.json"
     manifest = eligibility.load_manifest(path)
     assert len(manifest["entries"]) == 187
     assert all(entry["status"] == "blocked_unverified" and entry["requirements"] is None
@@ -87,6 +96,31 @@ def test_frozen_binding_uses_reviewed_historical_manifest_after_current_advances
     assert not eligibility.verify_binding(unknown)
 
 
+def test_binding_carries_pinned_warmup_only_for_explicit_history_requirements(monkeypatch):
+    manifest = _verified_manifest()
+    entry = manifest["entries"]["source:I01"]
+    requirement = {**REQS[0], "minimum_history_reports": 52}
+    entry["requirements"] = [requirement]
+    verification = entry["verification"]
+    verification["requirements_sha256"] = hashlib.sha256(
+        eligibility._canonical_bytes([requirement])).hexdigest()
+    verification["cot_warmup_manifest_sha256"] = "7" * 64
+    verification["cot_warmup_requirement_ids"] = [requirement["id"]]
+    verification["historical_warmup_prefix"] = True
+    verification["verification_evidence_sha256"] = hashlib.sha256(
+        eligibility._canonical_bytes({k: v for k, v in verification.items()
+                                      if k != "verification_evidence_sha256"})).hexdigest()
+    manifest.pop("manifest_sha256", None)
+    manifest["manifest_sha256"] = hashlib.sha256(eligibility._canonical_bytes(manifest)).hexdigest()
+    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
+
+    binding = eligibility.authorize("source:I01", "fp-1", IDEA, PACKET, manifest=manifest)
+    assert binding["cot_warmup_manifest_sha256"] == "7" * 64
+    assert eligibility.verify_binding(binding, manifest=manifest)
+    malformed = {**binding, "cot_warmup_requirement_ids": []}
+    assert not eligibility.verify_binding(malformed, manifest=manifest)
+
+
 def test_archive_current_manifest_preserves_exact_immutable_bytes(tmp_path, monkeypatch):
     manifest = _verified_manifest()
     monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
@@ -99,3 +133,29 @@ def test_archive_current_manifest_preserves_exact_immutable_bytes(tmp_path, monk
     assert archived.read_bytes() == raw
     assert eligibility.archive_current_manifest() == archived
     assert archived.read_bytes() == raw
+
+
+def test_three_source_review_manifest_pins_actual_warmup_prefix_contract():
+    digest = "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285"
+    path = (eligibility.config.CONFIG_DIR / "cot" / "eligibility-history" / f"{digest}.json")
+    manifest = eligibility.load_manifest(path)
+    assert digest == eligibility.PINNED_ELIGIBILITY_MANIFEST_SHA256
+    assert manifest["manifest_sha256"] == digest
+    verified = {key: entry for key, entry in manifest["entries"].items()
+                if entry["status"] == "verified"}
+    assert set(verified) == {"1q2OhsZVCBU:I01", "cV7jNJ9pOAw:I01", "i0obul0-TtM:I01"}
+    for key in ("1q2OhsZVCBU:I01", "i0obul0-TtM:I01"):
+        verification = verified[key]["verification"]
+        assert verification["cot_warmup_manifest_sha256"] == (
+            "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e")
+        assert verification["cot_warmup_requirement_ids"] == ["gold_noncommercial"]
+        assert verification["historical_warmup_prefix"] is True
+        binding = eligibility.authorize(
+            key, verified[key]["source_fingerprint"],
+            {"id": "I01", "core": {"condition": "CFTC COT"}, "rules": [], "parent": ""},
+            {"ideas": [], "evidence": []}, manifest=manifest)
+        # The test manifest is pinned structurally; source-specific authorization
+        # still requires the exact source text and is covered by isolated intake.
+        assert binding is None
+    assert verified["cV7jNJ9pOAw:I01"]["verification"].get("cot_warmup_manifest_sha256") is None
+    assert len(manifest["entries"]) == 187 and len(verified) == 3
