@@ -980,6 +980,61 @@
         "2026-11-10"
       ],
       "proof_sha256": "2ab5f68958f8aed7400babaa261c124f2cd379c4e71f3da1a755ab0fe62ab925"
+    },
+    "physical_home_cutoff_comparison": {
+      "both_hosts_equal": true,
+      "transport": {
+        "artifact_upload_attempts": 2,
+        "artifact_upload_resumptions": 0,
+        "artifact_wire_bytes_upper_bound": 25997,
+        "data_objects_total": 0,
+        "data_bytes_required": 0,
+        "data_cache_hit_objects": 0,
+        "data_cache_hit_bytes": 0,
+        "data_objects_uploaded": 0,
+        "data_bytes_uploaded": 0,
+        "data_cache_missing_objects": 0,
+        "data_cache_missing_bytes": 0,
+        "artifact_bytes_uploaded": 25997,
+        "result_bytes_downloaded": null,
+        "result_download_state": "not_started",
+        "transfer_bytes_completed": 25997,
+        "transfer_bytes_unknown": 0
+      },
+      "provider_sha256": "171cf91b82854783a9e918ba67a8ffaead6c42413e9b2af9d0f5e75e60ccecbd",
+      "probe_sha256": "a38ae521df4e170e6de3e3d977289269cbbd3f6062dc3ba6ba55c2d516bc3259",
+      "source_files_sha256": {
+        "cot.py": "2067bef19fe6f00efaa1e93e6696b453031544ad214769858c767e9d69550a47",
+        "cot_extension.py": "f3645d7f3a8be9421b069125f2eadb292b571a4653bafacac2ef9dce99a12a29",
+        "cot_live.py": "1a2425b4678e7760356561d1daf5ab47ca70fb5d3b8bbb993be5ccc11b1baf2d",
+        "cot_index.py": "26d1830ebb01751bdd8405003651c4fb1637a3534cb2ea489d6923f7eaccee37"
+      },
+      "case_count": 9,
+      "unchanged_base_contracts": [
+        "088691",
+        "099741"
+      ]
+    },
+    "shadow_52_consecutive_observations": {
+      "initial_report": {
+        "case": "52 consecutive actual CFTC EUR report reads using the pinned history extension, one isolated decision and no price series",
+        "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+        "extension": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        "head": "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3",
+        "count": 52,
+        "first": "2025-11-18",
+        "last": "2026-11-10",
+        "decision_chain": "c7a8710bedf2f43583ade7ebdd9dfbe8f15e8716a4ea029924480c3818a224a7",
+        "source_sha_count": 14326,
+        "evidence_bytes": 1045137
+      },
+      "shadow_extension": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+      "shadow_live": "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3",
+      "confirmed_decisions": 1,
+      "confirmed_weeks": 52,
+      "chain_unchanged": true,
+      "used_source_hashes": 65,
+      "receipt_bytes": 89650
     }
   }
 }
