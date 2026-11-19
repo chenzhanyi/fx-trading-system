@@ -107,6 +107,35 @@ def _report_body_date(raw: bytes, report_type: str) -> str:
     return datetime.strptime(match.group(1), "%B %d, %Y").date().isoformat()
 
 
+def _family_from_release(ref: dict, live_root: Path) -> str | None:
+    family = ref.get("official_family")
+    if isinstance(family, str):
+        return family
+    # Read older development feeds by the immutable original report URL.
+    try:
+        manifest = json.loads((live_root / ref["manifest"]).read_text(encoding="utf-8"))
+        url = manifest.get("source_files", {}).get("report.htm", {}).get("url", "")
+        basename = Path(urlparse(url).path).name.lower().removesuffix(".htm")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return next((stem for _type, _series, stem in FAMILIES if basename.startswith(stem)), None)
+
+
+def _archive_work_schedule(archive_dates: list[str], families: tuple,
+                           seen_by_family: dict, max_reports: int) -> dict[str, set]:
+    schedule = {}
+    recent_window = archive_dates[-max_reports:]
+    for family in families:
+        seen = set(seen_by_family.get(family, ()))
+        missing = [day for day in recent_window if day not in seen]
+        # Fill the nearest gaps first. This repairs a single failed earlier
+        # exchange page promptly even when another group's moving page advanced.
+        needed = missing[-max_reports:]
+        for day in needed[-max_reports:]:
+            schedule.setdefault(day, set()).add(family)
+    return schedule
+
+
 def _report_links(page_raw: bytes, page_url: str, expected_date: str) -> dict[tuple[str, str, str], str]:
     text = html.unescape(page_raw.decode("latin1", errors="replace"))
     title = TITLE_DATE.search(text)
@@ -162,25 +191,28 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
                     failures.append({"family": filename, "reason": f"current report unavailable: {exc}"})
             index_dates = [day for day, _ in archive_pages]
             dated_by_date = {day: url for day, url in archive_pages}
+            all_archive_dates = [day for day, _ in archive_pages]
             family_dates = {}
             for family in FAMILIES:
                 seen = [item["report_date"] for item in pinned._head["releases"]
-                        if (item["report_type"], item["series"]) == family[:2]]
-                family_dates[family[:2]] = max(seen) if seen else None
-            work_by_date = {}
-            all_archive_dates = [day for day, _ in archive_pages]
-            for family in FAMILIES:
-                last_for_family = family_dates[family[:2]]
-                needed = ([day for day in all_archive_dates if day >= last_for_family]
-                          if last_for_family else all_archive_dates[-warmup_reports:])
-                for day in needed:
-                    work_by_date.setdefault(day, set()).add(family)
+                        if (item["report_type"], item["series"]) == family[:2]
+                        and _family_from_release(item, live_root) == family[2]]
+                family_dates[family] = seen
+            # Recovery is bounded per official report page, including separate
+            # CME and COMEX files that share a type/series.
+            work_by_date = _archive_work_schedule(all_archive_dates, FAMILIES,
+                                                   family_dates, warmup_reports)
             work_dates = sorted(work_by_date)
+            dated_files_seen = 0
+
+            correction_cache = None
 
             def record_result(url, raw, received, report_type, series, report_date,
                               discovery, discovery_sources, family):
+                nonlocal correction_cache
                 report_receipt = _receipt(url, url, raw, received,
                     report_date_in_request=report_date,
+                    official_family=Path(family).stem,
                     official_report_dates=sorted(set(index_dates) | {report_date}),
                     discovery=discovery)
                 receipt_raw = (json.dumps(report_receipt, ensure_ascii=False,
@@ -191,11 +223,14 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
                 except ValueError as exc:
                     if "correction notice evidence" not in str(exc):
                         raise
-                    correction_raw, correction_final, correction_received = _fetch(CORRECTIONS_URL)
-                    correction_receipt = _receipt(CORRECTIONS_URL, correction_final,
-                                                  correction_raw, correction_received)
-                    correction_receipt_raw = (json.dumps(correction_receipt, ensure_ascii=False,
-                        sort_keys=True, separators=(",", ":")) + "\n").encode()
+                    if correction_cache is None:
+                        correction_raw, correction_final, correction_received = _fetch(CORRECTIONS_URL)
+                        correction_receipt = _receipt(CORRECTIONS_URL, correction_final,
+                                                      correction_raw, correction_received)
+                        correction_receipt_raw = (json.dumps(correction_receipt, ensure_ascii=False,
+                            sort_keys=True, separators=(",", ":")) + "\n").encode()
+                        correction_cache = (correction_raw, correction_receipt_raw)
+                    correction_raw, correction_receipt_raw = correction_cache
                     outcome = append_official_release(live_root, base, raw, receipt_raw,
                         report_type, series, correction_html_bytes=correction_raw,
                         correction_receipt_bytes=correction_receipt_raw,
@@ -210,6 +245,7 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
                 try:
                     page_raw, page_final, page_received = _fetch(page_url)
                     links = _report_links(page_raw, page_final, day)
+                    dated_files_seen += len(links)
                 except Exception as exc:
                     failures.append({"report_date": day, "reason": f"dated report index unavailable: {exc}"})
                     continue
@@ -255,7 +291,7 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
                     "base_manifest_sha256": base.manifest_sha256,
                     "live_manifest_sha256": active.live_manifest_sha256,
                     "composite_manifest_sha256": active.composite_manifest_sha256,
-                    "files_seen": len(links), "appended_or_idempotent": results,
+                    "files_seen": dated_files_seen + len(current_pages), "appended_or_idempotent": results,
                     "rejected_or_unavailable": failures}
     except (BlockingIOError, OSError) as exc:
         if isinstance(exc, BlockingIOError) or (getattr(exc, "errno", None) in {11, 13, 36}):

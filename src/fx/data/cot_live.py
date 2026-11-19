@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from .cot import CotStore, CotUnavailable
@@ -267,6 +268,21 @@ def _index_report_dates(raw: bytes) -> list[str]:
     return sorted(dates)
 
 
+def _release_family(root: Path, ref: dict) -> str | None:
+    family = ref.get("official_family")
+    if isinstance(family, str):
+        return family
+    try:
+        release = json.loads((root / ref["manifest"]).read_text(encoding="utf-8"))
+        url = release.get("source_files", {}).get("report.htm", {}).get("url", "")
+        basename = Path(urlparse(url).path).name.lower().removesuffix(".htm")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    families = ("deacmelf", "deacmxlf", "deacmelof", "deacmxlof",
+                "financial_lf", "financial_lof", "other_lf", "other_lof")
+    return next((name for name in families if basename.startswith(name)), None)
+
+
 def _write_exclusive(path: Path, raw: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as out:
@@ -352,6 +368,7 @@ def _load_head(root: Path, base_sha: str):
                 or release.get("report_type") != item.get("report_type")
                 or release.get("series") != item.get("series")
                 or release.get("report_date") != item.get("report_date")
+                or release.get("official_family") != item.get("official_family")
                 or release.get("receipt_sha256") != item.get("receipt_sha256")):
             raise ValueError("COT live head descriptor differs from its immutable release")
         # Each prefix is an immutable head state; its digest chains the next append.
@@ -499,6 +516,10 @@ def append_official_release(live_root: str | Path, historical_store: CotStore,
         except (ValueError, UnicodeError) as exc:
             raise ValueError("CFTC fetch receipt is invalid JSON") from exc
         parsed = parse_official_release(html_bytes, receipt, report_type, series)
+        official_family = receipt.get("official_family")
+        if (official_family is not None and (not isinstance(official_family, str)
+                or not re.fullmatch(r"[a-z0-9_-]{1,40}", official_family))):
+            raise ValueError("CFTC live receipt has an invalid report-family identifier")
         calendar_dates = receipt.get("official_report_dates", [])
         if (not isinstance(calendar_dates, list) or not calendar_dates
                 or any(not isinstance(day, str) for day in calendar_dates)
@@ -551,8 +572,9 @@ def append_official_release(live_root: str | Path, historical_store: CotStore,
                         "categories": row["categories"], "open_interest": row["open_interest"]}
             incoming_versions[row["market_code"]] = _sha_obj(identity)
         for release_ref in store._head["releases"]:
-            if (release_ref["report_type"], release_ref["series"], release_ref["report_date"]) != (
-                    report_type, series, parsed["report_date"]):
+            if ((release_ref["report_type"], release_ref["series"], release_ref["report_date"],
+                 _release_family(root, release_ref)) !=
+                    (report_type, series, parsed["report_date"], official_family)):
                 continue
             old_manifest = json.loads((root / release_ref["manifest"]).read_bytes())
             prior_live_rows.extend(old_manifest["observations"])
@@ -643,6 +665,7 @@ def append_official_release(live_root: str | Path, historical_store: CotStore,
                 "size_bytes": len(correction_receipt_bytes), "role": "official_cftc_correction_receipt"}
         release_body = {"schema": "fx-cot-live-release-v1", "report_type": report_type, "series": series,
                         "report_date": parsed["report_date"], "updated_local_date": parsed["updated_local_date"],
+                        "official_family": official_family,
                         "retrieved_at_utc": parsed["retrieved_at_utc"],
                         "official_public_bound_utc": parsed["official_public_bound_utc"],
                         "available_after_utc": receipt_available_after,
@@ -676,6 +699,7 @@ def append_official_release(live_root: str | Path, historical_store: CotStore,
             descriptor = {"sequence": sequence, "manifest": f"{final_rel}/manifest.json",
                           "manifest_sha256": release_sha, "report_type": report_type,
                           "series": series, "report_date": parsed["report_date"],
+                          "official_family": official_family,
                           "updated_local_date": parsed["updated_local_date"],
                           "receipt_sha256": receipt_sha,
                           "version_sha256s": [r["version_sha256"] for r in observations],
