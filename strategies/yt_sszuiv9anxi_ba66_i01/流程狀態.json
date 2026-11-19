@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_sszuiv9anxi_ba66_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -233,6 +233,17 @@
     "verify_record_sha256": "6c94e529e710102c6db00e26772f0d069921c4ad6a5d6c29f9abf4a3b71af605",
     "result_sha256": "ab14d2a6d68afc4c415b6512b52d0e6f93e5691da13db32f6ef96dd5d4a768d4"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-19T13:27:05+00:00",
+   "finished": "2026-11-19T13:27:05+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261119-132705"
   }
  ],
  "lint": {
@@ -374,6 +385,6 @@
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
