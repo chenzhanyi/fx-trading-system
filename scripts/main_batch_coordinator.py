@@ -30,6 +30,7 @@ PAUSE_FILE = STATE_DIR / "PAUSE"
 REPORTS = FORMAL_ROOT / "reports" / "main-batches-20261120"
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
 POLL_SECONDS = 5
+SHADOW_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 CASE_ANNOTATIONS = {
     "dRFLAWHhy1s:I01": {
         "type": "evidence_scope_note",
@@ -170,6 +171,64 @@ def save_checkpoint(value):
 
 OLD_SHADOWS = ("fxcm-eur-cz1", "fxcm-eur-ma", "fxcm-xau-ma",
                "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd")
+
+
+def family_n_from_record(record):
+    """Prefer the compatibility root field, falling back to the v2 lineage receipt."""
+    if record.get("family_n") is not None:
+        return record["family_n"]
+    lineage = record.get("lineage") or {}
+    return lineage.get("family_n")
+
+
+def snapshot_shadow_pipeline_sha(pipeline_id, shadow_root, *, observed_at=None, attempts=3):
+    """Hash the new pipeline SQLite/WAL files without opening or mutating the ledger."""
+    if not isinstance(pipeline_id, str) or not SHADOW_ID_RE.fullmatch(pipeline_id):
+        return {"stable": False, "reason": "invalid_pipeline_id"}
+    root = pathlib.Path(shadow_root)
+    directory = root / pipeline_id
+    if root.is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return {"stable": False, "reason": "pipeline_directory_missing_or_symlink"}
+
+    def capture():
+        result = {}
+        for name in ("ledger.sqlite3", "ledger.sqlite3-wal"):
+            path = directory / name
+            if path.is_symlink():
+                raise RuntimeError(f"{name} is a symlink")
+            if not path.exists():
+                if name == "ledger.sqlite3":
+                    raise FileNotFoundError(path)
+                result[name] = None
+                continue
+            raw = path.read_bytes()
+            result[name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+        return result
+
+    for _ in range(max(1, attempts)):
+        try:
+            first = capture()
+            second = capture()
+        except (OSError, RuntimeError) as exc:
+            return {"stable": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+        if first == second:
+            return {"stable": True, "pipeline_id": pipeline_id,
+                    "directory": str(directory),
+                    "observed_at": observed_at or now(), "files": first}
+    return {"stable": False, "reason": "pipeline SQLite/WAL changed during each read"}
+
+
+def configured_shadow_root():
+    configured = os.environ.get("FX_SHADOW_DIR")
+    if not configured:
+        settings_path = FORMAL_ROOT / "config" / "settings.yaml"
+        if not settings_path.is_file() or settings_path.is_symlink():
+            return FORMAL_ROOT / "data" / "shadow"
+        import yaml
+        settings = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        configured = (settings.get("shadow") or {}).get("directory", "data/shadow")
+    path = pathlib.Path(configured)
+    return path if path.is_absolute() else FORMAL_ROOT / path
 
 
 def snapshot_old_ledgers():
@@ -463,6 +522,17 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
                 dispositions[key] = {"code": code, "state": "held", "category": "classification_missing",
                                      "reason": "frozen classification/timeframe missing"}
                 continue
+            if detail.get("state") in ("queued", "running"):
+                if detail.get("version") is not None and detail.get("version") != strategy.get("version"):
+                    dispositions[key] = {"code": code, "state": "held", "category": "active_job_version_mismatch",
+                                         "job_id": detail.get("id"), "reason": "existing native job is for a different version"}
+                    continue
+                groups["_existing"].append({"key": key, "code": code, "version": strategy.get("version"),
+                    "classification": classification, "timeframe": timeframe,
+                    "family_id": family_ids[key], "existing_job_id": detail.get("id"),
+                    "worker_requested": detail.get("worker_requested"),
+                    "existing_worker": detail.get("worker")})
+                continue
             if detail.get("record_state") == "current":
                 outcome = json_request("/api/screen/" + urllib.parse.quote(code))
                 record = outcome.get("record") or {}
@@ -478,14 +548,11 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
                     "family_id": family_ids[key], "stopped_at": stopped,
                     "first_round_passed": record.get("first_round_passed"),
                     "statistical_passed": record.get("statistical_passed"),
-                    "family_n": record.get("family_n"), "gates": record.get("gates"),
+                    "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
+                    "gates": record.get("gates"),
                     "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
-                    "dispatch_worker": detail.get("worker"), "message": detail.get("message")}
-                continue
-            if detail.get("state") in ("queued", "running"):
-                groups["_existing"].append({"key": key, "code": code, "version": strategy.get("version"),
-                    "classification": classification, "timeframe": timeframe,
-                    "family_id": family_ids[key], "existing_job_id": detail.get("id")})
+                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
+                    "message": detail.get("message")}
                 continue
             if detail.get("state") in ("error", "cancelled", "interrupted"):
                 dispositions[key] = {"code": code, "state": detail.get("state"),
@@ -564,7 +631,8 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
                 "family_id": row["family_id"], "stopped_at": stopped,
                 "first_round_passed": record.get("first_round_passed"),
                 "statistical_passed": record.get("statistical_passed"),
-                "family_n": record.get("family_n"), "gates": record.get("gates"),
+                "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
+                "gates": record.get("gates"),
                 "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
                 "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
                 "message": detail.get("message")}
@@ -650,11 +718,13 @@ def shadow_candidates_from_screen(screen):
             and row.get("code") and isinstance(row.get("version"), int) and row.get("symbol")]
 
 
-def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledger_baseline=None):
+def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledger_baseline=None,
+                             shadow_root=None):
     """Observe the native 60-second auto-enroller; this only issues GET requests."""
     candidates = shadow_candidates_from_screen(screen)
     if not candidates:
         return {}
+    shadow_root = pathlib.Path(shadow_root or configured_shadow_root())
     deadline = time.monotonic() + timeout_seconds
     evidence = {}
     while True:
@@ -670,6 +740,15 @@ def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledg
             return evidence
         baseline_hashes = (ledger_baseline or {}).get("sha256", {})
         for row in evidence.values():
+            if row.get("state") in ("auto_enrolled", "existing_pipeline") \
+                    and not (row.get("new_pipeline_sha_observation") or {}).get("stable"):
+                observation = snapshot_shadow_pipeline_sha(row.get("pipeline_id"), shadow_root,
+                                                           observed_at=now())
+                if observation.get("stable"):
+                    row["new_pipeline_sha_observation"] = observation
+                    row.pop("new_pipeline_sha_error", None)
+                else:
+                    row["new_pipeline_sha_error"] = observation.get("reason")
             if row.get("state") == "auto_enrolled" and "old_ledger_sha_at_observation" not in row:
                 observed = snapshot_old_ledgers()
                 observed_hashes = observed.get("sha256", {})
@@ -679,7 +758,9 @@ def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledg
                 row["old_ledger_unchanged_at_observation"] = not changes
                 row["old_ledger_changed_files_at_observation"] = changes
         terminal = {"auto_enrolled", "existing_pipeline", "skipped", "identity_ambiguous"}
-        if all(row.get("state") in terminal for row in evidence.values()):
+        sha_stable = lambda row: row.get("state") not in ("auto_enrolled", "existing_pipeline") \
+            or (row.get("new_pipeline_sha_observation") or {}).get("stable") is True
+        if all(row.get("state") in terminal and sha_stable(row) for row in evidence.values()):
             return evidence
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -687,6 +768,8 @@ def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledg
                 if row.get("state") in ("pending", "awaiting_native_scan"):
                     row["native_decision_status"] = row.get("state")
                     row["state"] = "bounded_wait_elapsed"
+                elif not sha_stable(row):
+                    row["new_pipeline_sha_status"] = "bounded_wait_without_stable_hash"
             return evidence
         time.sleep(min(poll_seconds, remaining))
 
@@ -892,16 +975,23 @@ def report_to_markdown(report):
                          f"{holdout.get('n_trades', '')} | {holdout.get('expectancy_pips', '')} | "
                          f"{native.get('event', '')} | {native.get('reason', '')} |")
     lines.extend(["", "## 影子管道核實（唯讀；按代號／版本／品種精確配對）", "",
-                  "| Key | Code | Version | Symbol | Native state | Pipeline | Configured source | Observed source(s) | Compute location | Old SHA | Reason |",
-                  "|---|---|---:|---|---|---|---|---|---|---|---|"])
+                  "| Key | Code | Version | Symbol | Native state | Pipeline | Configured source | Observed source(s) | Compute location | New pipeline SHA | Old SHA | Reason |",
+                  "|---|---|---:|---|---|---|---|---|---|---|---|---|"])
     for key, ev in sorted((report.get("shadow_evidence") or {}).items()):
         sources = ev.get("observed_source_counts") or ev.get("observed_market_source") or "尚無行情觀測"
         if isinstance(sources, dict):
             sources = json.dumps(sources, ensure_ascii=False, sort_keys=True)
+        sha_observation = ev.get("new_pipeline_sha_observation") or {}
+        pipeline_sha = {name: (value or {}).get("sha256", "—")[:12]
+                        for name, value in (sha_observation.get("files") or {}).items()}
+        if not pipeline_sha and ev.get("new_pipeline_sha_error"):
+            pipeline_sha = ev["new_pipeline_sha_error"]
+        else:
+            pipeline_sha = json.dumps(pipeline_sha, ensure_ascii=False, sort_keys=True) if pipeline_sha else "—"
         lines.append(f"| {key} | {ev.get('code', '')} | {ev.get('version', '')} | {ev.get('symbol', '')} | "
                      f"{ev.get('state', '')} | {ev.get('pipeline_id', '')} | "
                      f"{ev.get('configured_market_source', ev.get('configured_source', ''))} | "
-                     f"{sources} | {ev.get('calculation_location', '尚未建立') } | "
+                     f"{sources} | {ev.get('calculation_location', '尚未建立') } | {pipeline_sha} | "
                      f"{'異常' if ev.get('old_ledger_unchanged_at_observation') is False else '一致' if ev.get('old_ledger_unchanged_at_observation') is True else '—'} | "
                      f"{ev.get('reason', '')} |")
     lines.extend(["", "## 逐項結果", "", "| Key | 品種 | 代號 | 指紋 | 凍結 | 生成原因 | A/B | 篩查結果 | 停門 | 家族 N | 派工位置 |",
