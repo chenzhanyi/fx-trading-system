@@ -1,0 +1,32 @@
+{
+ "code": "yt_4_zvygqfzj4_0d41_i01",
+ "title": "日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/S",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
+ "created": "2026-11-19T12:03:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "4_zVygQfzj4:I01",
+  "path": "收件/視頻md/待上传/4_zVygQfzj4_v2.8.md.docx",
+  "fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+  "title": "日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
+  "research_group": "均線趨勢",
+  "registration_commit": "007b67a"
+ },
+ "updated": "2026-11-19T12:03:38+00:00"
+}
