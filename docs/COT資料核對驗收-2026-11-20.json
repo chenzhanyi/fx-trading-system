@@ -338,5 +338,648 @@
       "orders": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "rejects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     }
+  },
+  "extension_2024_26": {
+    "snapshot_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+    "base_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+    "row_audit_sha256": "7a098a711ce849547cd1faaa8bc40f01bc3a00d5e5f3288c85dbe5f838b724d6",
+    "independent_builds": 2,
+    "dated_reports": 150,
+    "rows_reconciled": 4800,
+    "numeric_differences": 0,
+    "footer_bound_rows": 4768,
+    "remaining_rows_with_actual_live_receipts": [
+      {
+        "key": [
+          "2026-11-10",
+          "088691",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "5c6a9aaed198d533e293e9081aa3e892dd036e72368594194fe5127cc032f0f0",
+        "archive_row": "608a01bc413e398a860f0faa3dc3c3f5b0bb816cf1595d7d7eab568c927851e0",
+        "live_row": "1c5815e7464eeef0b3dda3910c45c112df73a7aebb4744295c79bb4e2a41f40d",
+        "release": "15beff98a922703aa776d433fc93ece7e37f205084de9e75c4f366c7cca3de17",
+        "usable_after": "2026-11-19T19:36:03.599922Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "090741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "beeabc57a813ba468dbbed7bc6dd54aed9db2dab77a08b6cbad7aed069da49a3",
+        "archive_row": "3a03f96f2cc9210e9a25ad2e168551c13019bd59032009b646e6f6c1a39eda3f",
+        "live_row": "c2934da07b39e53f665c25a68b7f7b87346fce33ac360bb071e22ec487a970c1",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "092741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "2dd9ddce89680a3245f6da78014605784b62ba0bd90107ebb156af3edd797bb3",
+        "archive_row": "64ba90dc471c5dc09bc64f2eddf3dd2cc56daf0b48919190c822005241c1945f",
+        "live_row": "bc72bb7ce17def78f6d5954c827bc2f0d518fd2f39cd08d439f75455665e86dd",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "096742",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "0d3df0d88319afe1ac80bee758c351708c9636b440c1a89236b48fd492c3387c",
+        "archive_row": "1e1722aba84506ec8b16f31986ff5885dc88a750631d8fd5a47a12c484b87c93",
+        "live_row": "ab1b9a66e6e467816ea178c65c6151cbcf5fcbb4584e5a1fb8d87b42fbb2eea3",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "097741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "223dadfc8ed7d8b1089d4ffef047933ca356183cabee459f914a69dcc9adbc50",
+        "archive_row": "70a4ae821b6be9ab755392ef8110415434985b022b455619db270a98ea3c5c62",
+        "live_row": "7509e6e4f8c5d3281f14fd06854d59f8689bd4d661767e561886c0bf8f6690ec",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "099741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "52495607e5bdcc2a78f432416933e7eea8d44bab796690798a1607b3a52a5a47",
+        "archive_row": "b7443846aa9f4a7339f84665a6c03754b108a81cfe41eb0d512f47abbbbd0e7f",
+        "live_row": "7e83544f67c07406a4b500f129e11d6da526543aebf2885d238a8b455d0a2eb4",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "112741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "e7c7a94acabd7d5f204989a708b8184ce37555cdcd842578d5ea4420fcd80ffd",
+        "archive_row": "0cbd536056bc3c2ab191803b7d0c35581a588768a7794fb3a13a1ad06c8d48b4",
+        "live_row": "1838dff0d991a6cfe6019afc64568a45e85d6b3c2f65fddeca067aaa843a1643",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "232741",
+          "legacy",
+          "futures_only"
+        ],
+        "fields_sha": "2c7ef39407fbab998a35986d3d6b087051eb01512e5e3d4d482a7f5abd455f41",
+        "archive_row": "aa0575bdc5b85edc0bce1500eb2753c5f58442a7a307a975aace7913cf8e8d24",
+        "live_row": "93837b446ea9d23c4aa7ab58a235cc9cdcd984f855b3c7aeaf1d8d17448239b6",
+        "release": "592d32a20448fb172458e1637a558a4dabe218f58f03a5bd29fdab0db5ab5eae",
+        "usable_after": "2026-11-19T19:36:03.097537Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "088691",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "97159877900c14f19675a5a065a17cf9b51168a5770dd979b2b2077008d5b4b3",
+        "archive_row": "1b5c938ad2761e8bfbb13d28e67f5001033f7c585a893af655c6be2da9305469",
+        "live_row": "71515bcda2d1f957c34b40d18cc781bcafbcdcf08bd72d9f6eb39819a6b79ac0",
+        "release": "62b22bbc5d3571cc9e6d7de2944f507a1125c46398352cddc6c01f80a004befc",
+        "usable_after": "2026-11-19T19:38:10.646745Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "090741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "d8037760d557571d4ee8487e5b3e19621aaa1f9350356f8d423922c9a5a40f57",
+        "archive_row": "8fa8d66267bfde7544456f5db782e1f53716fd499981c5e7e586cbf67a756281",
+        "live_row": "f5ece1159dec933fbde7337e31fd7051640cdbdc30d87ffcb42eae3358f4654a",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "092741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "0408d1cade3e23928021d2783ba32c9f2f80880c8b2c81ccc4869f8fe63faddd",
+        "archive_row": "ef9d9a3a84ac16a40ab8e20205f198ef8b5f6b0487506a77be5edbe16fcaeddf",
+        "live_row": "164978303eca6a051e829b9b9f6d28e0bb393788dfee97fe372f790790267875",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "096742",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "3a1dc5bf4942900a681491cf997fa587d6720bc22036e7d59317f37f175d2521",
+        "archive_row": "73aded86325b4ff0b73e890586087a913145bec04a8073a58682d5f28183bc67",
+        "live_row": "a248057844f107e36c758ab005faff5eaa0357e669c16d7d072b341fcfab603c",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "097741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "dc1015e054f34f36e588da17ef829a9381499cfa7602669674e1e5f0807fbda9",
+        "archive_row": "e5c60aad1267bf0e6d9f3da61fdd1d2beacdd3d5cf2a7d13faf1bac8056ab1b9",
+        "live_row": "e4eb54682323dbe4ece516ad0325b5f3c318cd3608572228319560f3b9bade82",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "099741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "b2625abfe3716dcee496b0750bf50f281dcd41820f3712413c490de35542dbd2",
+        "archive_row": "696b73f6c932fa4e697d8e32c8bd918ff7dce67fef97b87fac3f5bd9635a0375",
+        "live_row": "bfb01ec465ed0a3add57ea16c2c4aa6e7263c3ee334668665e11960a056615bc",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "112741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "b74e5fd3c7fa7627f438e6de722815cba20b20808d35da9ce65f9782b0e60df3",
+        "archive_row": "cc7837a4efd08cf93000021b340d7ce509248b938106dc4b9b85034c9bdab418",
+        "live_row": "2fb77e96b0cf80b0e27c4d19ff233935172d1c595adeec031abfa5521621c60a",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "232741",
+          "legacy",
+          "combined"
+        ],
+        "fields_sha": "38958ac4b577ff115b1c0bc9c203011d97b5a9ed82ca27c3588097b728d761ce",
+        "archive_row": "05d68ed164dba7c02744d420bf3683c16a73ac69202d1cfae03d9a3c3d309cf5",
+        "live_row": "73bbea452c6104576986d0c3f31bb52b19772baef6181782d72f0bcff52e8606",
+        "release": "37faf2d3dc3c155170d441a76d007c0af3fe0286ce7a7b300a3dc44570e3c4bc",
+        "usable_after": "2026-11-19T19:38:09.566344Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "088691",
+          "disaggregated",
+          "futures_only"
+        ],
+        "fields_sha": "c556da4d4d5fcaec5403b6768dd6c64f2a1231c8d62faa1938744d6d3731f7f3",
+        "archive_row": "ced64afb069bc55dc07a3f3b7e9484fda8aa5154432fecfb8641be5ece9e78f8",
+        "live_row": "4b952e6c799d7b8e5747b3a341fca3fdfc4ebf8da9a662214645844f3f478056",
+        "release": "f083d580230fc14c04422fce446d563d804c154eda90f4231d84de8071c8467d",
+        "usable_after": "2026-11-19T19:36:09.342111Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "088691",
+          "disaggregated",
+          "combined"
+        ],
+        "fields_sha": "7a43cc88f24f42c248a2c94936c29087939bdeb2885aa49b3d118d2114041bfe",
+        "archive_row": "105014fd331df2e7475b0f192f33e45668f514814f287639f3f98306ee40986a",
+        "live_row": "0f47a8f7cc59a3ca0937661dfdee154d0380e9fef885c9cc258a9c6b21b362d8",
+        "release": "d1df18d49dc586ef95aec091bf658ea16ae6e4610747bf4acba713ab06f285c6",
+        "usable_after": "2026-11-19T19:38:17.179797Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "090741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "1f05f4dc901b5dfefc770d7cc68467cc4747d771d7fb33b4d0784687cdf4ac7d",
+        "archive_row": "d882ebbf493f8f9a527a62c280b4b739924c2bb2881a8c21d549c2b3be76bf6d",
+        "live_row": "bb0614c9adc21b8b8bbef5effc26bb9fac1e556dd0e665255bbcdc54398d902c",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "092741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "d9952696c5f995d00b7c623f930cd51e2f414cd8f8d2cfd39f95cc56901df521",
+        "archive_row": "3cb74d18f4a693d64c4c0561cef13143f3dd0c237d42087599cd878c120e2dfd",
+        "live_row": "74319b737b9fbe91d75f58e03ddda46b7ab2dc48321d9f5bd235ce10e492212b",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "096742",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "badc6a5bdd8c43b0498f705a6f63f832e93682a8336c8be4ccb74fc1bca5eb00",
+        "archive_row": "e999e3b553316f0c8538ce935c8c7d63d58db38a528f286ad65620a5a1146677",
+        "live_row": "c9f7379f1b4708ed33a9edb454866de17509ed430f8c0c8a7111138f67377a07",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "097741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "63c0ff539b4aa38a9757d4c44eaa0c56585a67f7b9f9b4c1b06a3217bed945b0",
+        "archive_row": "04559ab46105a018321ed00116a4931ea31020391680c7f82485fc74576aceb5",
+        "live_row": "4b3ebcdd181574630479262c2504da766446500f42331fce251ff58e5d4efe76",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "099741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "37af1065df2bec7a9794520667606b343f6b604082fd13dbefe159bf6109db9f",
+        "archive_row": "23867c3c04dba61017f164cc6302c784a4fc04a76fb9d4ce5de1b7251d08bf2d",
+        "live_row": "6599b00df058e370a005f124f6bb731d838d0cebd5c3a378c3bd8074679cb44f",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "232741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "4e56e0a29ce3a8945dbf8814760c7fc5320b6c0f99f207818aec8c3acf8f20df",
+        "archive_row": "d75d7c2e9aa9be4a522549c01f61117507a77ea16db7942fa17f50fa83f495f2",
+        "live_row": "66ade044327264778d19381eba00ffe37bff499b5a8a3903f9f7f687ccb24504",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "112741",
+          "tff",
+          "futures_only"
+        ],
+        "fields_sha": "576bacd020cf28e095dba72280b872956db6b2578037eb3fc5d1e283a2b7a0f8",
+        "archive_row": "74ce0d5fd535df7b0f22e5491f3296cb1de8c64106efbb6d03ac038d7e35c80e",
+        "live_row": "cefc2dd20e9f1f8a96fafda46eb249a2336a1d20f63a4b364158adb16afbd545",
+        "release": "238c48332a200af60ea077244bc9a191f535318370c53b165a4432ae34249372",
+        "usable_after": "2026-11-19T19:36:07.007623Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "090741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "0f97457aa41ddf379bdd6e4e24ac1dc86db298b486f0dc9fb8a99bb2001b52d2",
+        "archive_row": "06938d86a13a59f08cfea7c5300691929c9935fcd99e1521ac59d0610e1701b4",
+        "live_row": "64a28d2b5486ea5dda603b04306b2e9e13d271c18418dc8d6d83c929eb4ab6ec",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "092741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "437e0b0e5921d24b199d5d804714fc1cac8143519d053b33f5bff8ed98071818",
+        "archive_row": "58d49731a1185b01844fa95985282262767f78926db6963289454e0c1fd25110",
+        "live_row": "77f647e452012edaaa76cd50bf9243c3fcdebbade33c77b445171d9719fbb80b",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "096742",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "0fa6543dbbfef137fce824da6fe3ed141e43492bd1e4f242ab1b920a2002b2c4",
+        "archive_row": "423b4c0de55a608b81b68cd61781b57b5c2a8c906051c9581c52e2cd8f883903",
+        "live_row": "83b4f65aec8fac8a40e037d27a794ec77fd5459d68497fdca55c46e5d986e774",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "097741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "cadac1d3d27ec36fdfda8d4f3d369cf9f4c03408ad1f925b9e0b93428a2a14cd",
+        "archive_row": "a8af7868374fb9b4d1829d59e9aad484e4bc612336348ac31371d63c19d57271",
+        "live_row": "b13c42e6b22c8e79ab688af5796c54103092c6e8f4ee1f58f3d2b0038ad3e1cb",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "099741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "309c523878f63234679a14523f4ae985cc8a88db3b1477cd27cb5d6843f709ee",
+        "archive_row": "e2251a1c7a757c44092c27c137c9a537ea0f56bcf110b5c54c944ba4411cc56a",
+        "live_row": "7e6b03558c313d4563cbdb014f2b9288231d0e9a77a0350a707f8c3560c145be",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "232741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "8ceeba4cd9e385db138351f92453c667cc3f076a293b5cccd1b10e11414d18f6",
+        "archive_row": "6882a5e309a8b59d55e3299bca6c54abeea3cce26d320df2c6d63849cb7dbeab",
+        "live_row": "2474a243f3c4d155ad75583cd14374b6663ae5b12f13de34005a765f6ca78045",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      },
+      {
+        "key": [
+          "2026-11-10",
+          "112741",
+          "tff",
+          "combined"
+        ],
+        "fields_sha": "96896ceed2894775d50a803373b66099f8c1ed9ddb41944349b7af9c9598b315",
+        "archive_row": "50b9d59e932f8f104f7f38a4baf02a621883692f6119afe75c828a209d717146",
+        "live_row": "ec03e4e1fafaaa37dea65becec07cc90cb9d69f6968cab58cd66f96c5b121f0e",
+        "release": "2f7a12543d8aa56912eabc389dd58336a12363eaf28143ce56c9bd0bd99ef601",
+        "usable_after": "2026-11-19T19:38:15.317727Z"
+      }
+    ],
+    "mac": {
+      "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "extension": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+      "rows": 4800,
+      "verified": 5283,
+      "sources": 5280,
+      "added": 5283,
+      "reused": 0,
+      "base_pointer_unchanged": true
+    },
+    "home": {
+      "result": {
+        "snapshot": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+        "verified": 5283,
+        "existing": 18,
+        "added": 5265,
+        "zip_sha256": "98e91352ace3f2473e1e5f83c7dc995d79cebbdb9c3849daa7ad9ec85cd0228a",
+        "market_bytes_uploaded": 0
+      },
+      "transfer": {
+        "artifact_upload_attempts": 3,
+        "artifact_upload_resumptions": 1,
+        "artifact_wire_bytes_upper_bound": 90853032,
+        "data_objects_total": 0,
+        "data_bytes_required": 0,
+        "data_cache_hit_objects": 0,
+        "data_cache_hit_bytes": 0,
+        "data_objects_uploaded": 0,
+        "data_bytes_uploaded": 0,
+        "data_cache_missing_objects": 0,
+        "data_cache_missing_bytes": 0,
+        "artifact_bytes_uploaded": 45427854,
+        "result_bytes_downloaded": null,
+        "result_download_state": "not_started",
+        "transfer_bytes_completed": 45427854,
+        "transfer_bytes_unknown": 0
+      }
+    },
+    "cftc_year_archives_downloaded_by_home": 18,
+    "cftc_year_archive_bytes_downloaded_by_home": 31927241,
+    "mac_cutoff_readings": {
+      "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "checks": [
+        {
+          "available": "2024-02-10T05:00:00+00:00",
+          "contract": "088691",
+          "readings": [
+            [
+              "2024-01-30",
+              "2024-01-23",
+              219222,
+              71431,
+              147791,
+              -21878,
+              -195,
+              "856821cb1e3c69c15c618934e9fde81d0c179d10ad2b1d1a799a6303d7ff9032",
+              "546b844ab1a5905ec28d0d05758987e02062b177e52b14ab26b24fff2f0a8c76",
+              "b7af2282ef2edcbe7db85d1a0d9186f4e886cc9fba1f603e424da929be039ed1",
+              null,
+              null
+            ],
+            [
+              "2024-01-30",
+              "2024-01-23",
+              219222,
+              71431,
+              147791,
+              -21878,
+              -195,
+              "856821cb1e3c69c15c618934e9fde81d0c179d10ad2b1d1a799a6303d7ff9032",
+              "546b844ab1a5905ec28d0d05758987e02062b177e52b14ab26b24fff2f0a8c76",
+              "b7af2282ef2edcbe7db85d1a0d9186f4e886cc9fba1f603e424da929be039ed1",
+              null,
+              null
+            ],
+            [
+              "2024-02-06",
+              "2024-01-30",
+              228623,
+              66885,
+              161738,
+              9401,
+              -4546,
+              "fe3cdf8db9a4beea079c3fdad085142efd238ea4ed7b9c85966ca4386bdb3195",
+              "d30a1b59fbfec19aa1df210e770516690f5c3a8ba253d17f71406e0c98b65683",
+              "856821cb1e3c69c15c618934e9fde81d0c179d10ad2b1d1a799a6303d7ff9032",
+              null,
+              null
+            ]
+          ],
+          "report_date": "2024-02-06",
+          "series": "futures_only"
+        },
+        {
+          "available": "2025-07-08T04:00:00+00:00",
+          "contract": "099741",
+          "readings": [
+            [
+              "2025-06-24",
+              "2025-06-17",
+              215550,
+              115147,
+              100403,
+              7994,
+              -8727,
+              "a5d6f5d16276fc8899a77b227413e4b4deed4db2f4218abbc180935d6ffd1d15",
+              "8b287c5605c3f096e1a0d781a12687a8bebae6f2546f871d708e53c5b374c840",
+              "0444493c825846ff9e178cc36c55f776f8bed44e399d69e83dbe96cee12536aa",
+              null,
+              null
+            ],
+            [
+              "2025-06-24",
+              "2025-06-17",
+              215550,
+              115147,
+              100403,
+              7994,
+              -8727,
+              "a5d6f5d16276fc8899a77b227413e4b4deed4db2f4218abbc180935d6ffd1d15",
+              "8b287c5605c3f096e1a0d781a12687a8bebae6f2546f871d708e53c5b374c840",
+              "0444493c825846ff9e178cc36c55f776f8bed44e399d69e83dbe96cee12536aa",
+              null,
+              null
+            ],
+            [
+              "2025-07-01",
+              "2025-06-24",
+              218424,
+              119719,
+              98705,
+              2874,
+              4572,
+              "acfc7c393c8f7bade3cce64637e37dc5e7c2c598c0c1293b616b6f6cf2474861",
+              "c3feee65d18844aba7111baf4f10f460b74b77ea82bb6e86537c0a061b9884b0",
+              "a5d6f5d16276fc8899a77b227413e4b4deed4db2f4218abbc180935d6ffd1d15",
+              null,
+              null
+            ]
+          ],
+          "report_date": "2025-07-01",
+          "series": "combined"
+        },
+        {
+          "available": "2026-11-19T19:36:03.599922+00:00",
+          "contract": "088691",
+          "readings": [
+            [
+              "2026-11-03",
+              "2026-10-27",
+              220530,
+              40982,
+              179548,
+              -3194,
+              3709,
+              "307474cb9919e46dd0499875db0732b47bfb626074ce8e5f7b7075a17b499a95",
+              "3d0423e9f3b28af6d9edf6e9f206856ecc237b655358e99e2f343c85ab4de161",
+              "8c337c352d9cdff3945fc7daabb1d136cce6ad9fddc431afad15084650b000e4",
+              null,
+              null
+            ],
+            [
+              "2026-11-03",
+              "2026-10-27",
+              220530,
+              40982,
+              179548,
+              -3194,
+              3709,
+              "307474cb9919e46dd0499875db0732b47bfb626074ce8e5f7b7075a17b499a95",
+              "3d0423e9f3b28af6d9edf6e9f206856ecc237b655358e99e2f343c85ab4de161",
+              "8c337c352d9cdff3945fc7daabb1d136cce6ad9fddc431afad15084650b000e4",
+              null,
+              null
+            ],
+            [
+              "2026-11-10",
+              "2026-11-03",
+              226234,
+              36127,
+              190107,
+              5704,
+              -4855,
+              "1c5815e7464eeef0b3dda3910c45c112df73a7aebb4744295c79bb4e2a41f40d",
+              "265b64a7e928858af2d513e67b6c604bc295e4c5ff5fe8998c8e7e0c302af9e6",
+              "307474cb9919e46dd0499875db0732b47bfb626074ce8e5f7b7075a17b499a95",
+              null,
+              "d97f77a62a00e57401b27ceca89233245f953d0b560229b4d4f80266efa4cefb"
+            ]
+          ],
+          "report_date": "2026-11-10",
+          "series": "futures_only"
+        }
+      ],
+      "composite": "0d44241b9bdb3bee2bc0d5c414d8cd56f3f65cabb601e02dceb2e61a2562af80",
+      "extension": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+      "head": "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3",
+      "unchanged_base_codes": [
+        "088691",
+        "099741"
+      ]
+    },
+    "as_of_utc": "2026-11-19T20:40:00Z",
+    "current_index": {
+      "through_report_week": "2026-11-03",
+      "raw_sha256": "ae61054def6bf3a7383ead4c9c9f30d2aa5b9621250da6e4b5aefcc7c1268022",
+      "receipt_sha256": "67660c8ac615b3fbf2e5ad13f792064e185d925182ef3945fa0ce3b7b2dbab43"
+    },
+    "current_report_pages": {
+      "count": 8,
+      "report_dates": [
+        "2026-11-10"
+      ],
+      "proof_sha256": "2ab5f68958f8aed7400babaa261c124f2cd379c4e71f3da1a755ab0fe62ab925"
+    }
   }
 }
