@@ -155,7 +155,8 @@ def frozen_identity(spec: RunSpec) -> dict:
         load_class(Path(spec.code_dir))  # verifies declared contract and the worker's pinned CotStore
         cot_identity = {"eligibility_manifest_sha256": cot_binding.get("eligibility_manifest_sha256"),
                         "requirements_sha256": cot_binding.get("requirements_sha256"),
-                        "cot_data_manifest_sha256": cot_binding.get("cot_data_manifest_sha256")}
+                        "cot_data_manifest_sha256": cot_binding.get("cot_data_manifest_sha256"),
+                        "cot_warmup_manifest_sha256": cot_binding.get("cot_warmup_manifest_sha256")}
     if spec.screen_authorization is not None:
         record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
         metadata = ((record.get("current") or {}).get("screen_v2")

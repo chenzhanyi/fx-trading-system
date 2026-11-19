@@ -83,7 +83,8 @@ class RunSpec:
         if isinstance(binding, dict):
             obj["cot_identity"] = {"eligibility_manifest_sha256": binding.get("eligibility_manifest_sha256"),
                                    "requirements_sha256": binding.get("requirements_sha256"),
-                                   "cot_data_manifest_sha256": binding.get("cot_data_manifest_sha256")}
+                                   "cot_data_manifest_sha256": binding.get("cot_data_manifest_sha256"),
+                                   "cot_warmup_manifest_sha256": binding.get("cot_warmup_manifest_sha256")}
         obj["runner"] = RUNNER_SHA
         return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 

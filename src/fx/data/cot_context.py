@@ -70,6 +70,12 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
     if (expected_extension_manifest_sha256 is not None
             and extension_sha != expected_extension_manifest_sha256):
         return False
+    warmup_sha = evidence.get("warmup_manifest_sha256")
+    binding_warmup_sha = binding.get("cot_warmup_manifest_sha256")
+    if warmup_sha is not None and (not isinstance(warmup_sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", warmup_sha)
+            or warmup_sha != binding_warmup_sha):
+        return False
     if require_live and (live_feed_id is None or not has_live):
         return False
     if has_live:
@@ -116,7 +122,8 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
     if not referenced_sources.issubset(set(source_files)):
         return False
     for row in observations:
-        for field in ("base_manifest_sha256", "extension_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
+        for field in ("base_manifest_sha256", "extension_manifest_sha256", "warmup_manifest_sha256",
+                      "live_manifest_sha256", "composite_manifest_sha256",
                       "live_release_receipt_sha256", "correction_evidence_sha256",
                       "correction_receipt_sha256"):
             value = row.get(field)
@@ -129,6 +136,10 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
                 return False
         if has_extension and (row.get("extension_manifest_sha256") != extension_sha
                               or row.get("base_manifest_sha256") != binding.get("cot_data_manifest_sha256")):
+            return False
+        if row.get("warmup_manifest_sha256") is not None and (
+                row.get("warmup_manifest_sha256") != binding_warmup_sha
+                or warmup_sha != binding_warmup_sha):
             return False
     if require_actions:
         actions = evidence.get("action_decisions")
@@ -332,7 +343,8 @@ def _provenance(observation, requirement_id: str) -> dict:
         "source_url": observation.source_url,
         "source_row": observation.source_row,
     }
-    for field in ("base_manifest_sha256", "extension_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
+    for field in ("base_manifest_sha256", "extension_manifest_sha256", "warmup_manifest_sha256",
+                  "live_manifest_sha256", "composite_manifest_sha256",
                   "live_release_receipt_sha256", "correction_evidence_sha256",
                   "correction_receipt_sha256"):
         value = getattr(observation, field, None)
@@ -360,6 +372,7 @@ class CotRunEvidence:
     composite_manifest_sha256: str | None = None
     live_feed_id: str | None = None
     extension_manifest_sha256: str | None = None
+    warmup_manifest_sha256: str | None = None
 
     def as_dict(self) -> dict:
         body = {"schema": "fx-cot-use-v1", "manifest_sha256": self.manifest_sha256,
@@ -368,6 +381,8 @@ class CotRunEvidence:
                 "observations": list(self.observations)}
         if self.extension_manifest_sha256 is not None:
             body["extension_manifest_sha256"] = self.extension_manifest_sha256
+        if self.warmup_manifest_sha256 is not None:
+            body["warmup_manifest_sha256"] = self.warmup_manifest_sha256
         if self.live_manifest_sha256 is not None:
             body["live_manifest_sha256"] = self.live_manifest_sha256
             body["composite_manifest_sha256"] = self.composite_manifest_sha256
@@ -566,10 +581,15 @@ class CotAwareStrategy:
             return None
         used_sources = tuple(sorted({sha for observation in self._observations.values()
                                      for sha in observation.get("source_sha256s", [])}))
+        warmup_shas = {observation["warmup_manifest_sha256"] for observation in self._observations.values()
+                       if observation.get("warmup_manifest_sha256") is not None}
+        if len(warmup_shas) > 1:
+            raise CotContextError("一個 COT run 混用了不同暖機 manifest")
+        warmup_sha = next(iter(warmup_shas), None)
         body = CotRunEvidence(self._manifest_sha, self._requirements_sha, used_sources,
                               tuple(self._observations[key] for key in sorted(self._observations)),
                               self._live_manifest_sha, self._composite_manifest_sha,
-                              self._live_feed_id, self._extension_manifest_sha).as_dict()
+                              self._live_feed_id, self._extension_manifest_sha, warmup_sha).as_dict()
         body["decision_count"] = self._decision_count
         body["decision_chain_sha256"] = self._decision_chain
         if include_actions:

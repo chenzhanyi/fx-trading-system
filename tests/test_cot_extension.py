@@ -108,6 +108,69 @@ def test_shadow_loader_opens_reviewed_base_extension_and_live_pin(tmp_path, monk
     assert store.live_feed_id == feed_id
 
 
+def test_warmup_prefix_connects_2013_to_base_for_explicit_52_report_history(tmp_path):
+    import pandas as pd
+    from datetime import date, timedelta
+    from fx.data.cot_context import adapt_strategy, validate_cot_evidence
+    from fx.data.cot_prefix import CotWarmupStore
+
+    prefix_rows = []
+    for index, (day_text, long) in enumerate((("2013-12-17", 80), ("2013-12-24", 85),
+                                               ("2013-12-31", 90))):
+        day = date.fromisoformat(day_text)
+        row = _row(day_text, (day + timedelta(days=3)).isoformat() + "T20:00:00Z", long)
+        row["version_sha256"] = hashlib.sha256(f"prefix-version-{index}".encode()).hexdigest()
+        row["raw_row_sha256"] = hashlib.sha256(f"prefix-row-{index}".encode()).hexdigest()
+        row["source_sha256"] = hashlib.sha256(f"prefix-source-{index}".encode()).hexdigest()
+        prefix_rows.append(row)
+    prefix = _store(tmp_path / "prefix", prefix_rows,
+                    ["2013-12-17", "2013-12-24", "2013-12-31"])
+
+    dates, rows = [], []
+    for index in range(51):
+        day = date(2014, 1, 7) + timedelta(days=7 * index)
+        text = day.isoformat()
+        dates.append(text)
+        row = _row(text, (day + timedelta(days=3)).isoformat() + "T20:00:00Z", 100 + index)
+        row["version_sha256"] = hashlib.sha256(f"base-version-{index}".encode()).hexdigest()
+        row["raw_row_sha256"] = hashlib.sha256(f"base-row-{index}".encode()).hexdigest()
+        row["source_sha256"] = hashlib.sha256(f"base-source-{index}".encode()).hexdigest()
+        rows.append(row)
+    main = _store(tmp_path / "main", rows, dates)
+    requirement = [{"id": "eur", "contract_code": "099741", "report_type": "legacy",
+        "category": "noncommercial", "series": "futures_only", "fields": ["change_net"],
+        "minimum_history_reports": 52}]
+    store = CotWarmupStore(main, prefix.manifest_sha256, requirement, lambda _sha: prefix)
+
+    class Strategy:
+        COT_REQUIREMENTS = requirement
+        def on_bar(self, ctx):
+            return ctx.cot.history("eur", lookback_reports=52)
+
+    class Context:
+        symbol = "EURUSD"
+        position = None
+        now = pd.Timestamp("2015-01-02T00:00:00Z")
+        def bars(self, *_args):
+            return ()
+
+    adapted = adapt_strategy(Strategy(), store)
+    rows = adapted.on_bar(Context())
+    assert len(rows) == 52
+    assert rows[0].report_date == "2013-12-31"
+    assert rows[1].report_date == "2014-01-07"
+    assert rows[1].previous_report_date == rows[0].report_date
+    assert rows[1].previous_version_sha256 == rows[0].version_sha256
+    assert rows[1].change_net == (rows[1].long - rows[1].short) - (rows[0].long - rows[0].short)
+    evidence = adapted.evidence()
+    assert evidence["warmup_manifest_sha256"] == prefix.manifest_sha256
+    assert set(evidence["source_file_sha256s"]) >= {prefix_rows[-1]["source_sha256"], rows[1].source_sha256}
+    binding = {"cot_data_manifest_sha256": main.manifest_sha256,
+        "cot_warmup_manifest_sha256": prefix.manifest_sha256,
+        "requirements": requirement, "requirements_sha256": evidence["requirements_sha256"]}
+    assert validate_cot_evidence(evidence, binding)
+
+
 def test_extension_rejects_wrong_base_pin_and_calendar_overlap(tmp_path):
     base = _store(tmp_path / "base", [_row("2023-12-26", "2023-12-29T20:00:00Z", 100)],
                   ["2023-12-26"])

@@ -61,7 +61,34 @@ def open_live_cot_store(binding: dict, *, index_sha256: str | None = None,
             expected_base_manifest_sha256=base_sha,
             expected_extension_manifest_sha256=extension_manifest_sha256,
             expected_live_manifest_sha256=index_sha256)
-    return store
+    return _attach_cot_warmup(store, binding)
+
+
+def _attach_cot_warmup(store, binding: dict):
+    prefix_sha = binding.get("cot_warmup_manifest_sha256")
+    if prefix_sha is None:
+        return store
+    from ..data import config
+    from ..data.cot import CotStore
+    from ..data.cot_context import normalize_requirements
+    from ..data.cot_prefix import CotWarmupStore
+
+    requirements = normalize_requirements(binding.get("requirements"))
+    allowed = [req for req in requirements if req.get("minimum_history_reports", 1) > 1
+               or any(field.startswith("change_") for field in req.get("fields", ()))]
+    if not allowed:
+        raise StrategyLoadError("COT warmup SHA is bound but no source requirement needs prior reports")
+    root = config.cot_data_dir()
+    if root.is_symlink() or (root / "snapshots").is_symlink():
+        raise StrategyLoadError("worker COT warmup paths must not be symlinks")
+
+    def load_pinned(digest):
+        return CotStore.from_manifest_sha(root, digest)
+
+    try:
+        return CotWarmupStore(store, prefix_sha, allowed, load_pinned)
+    except (TypeError, ValueError) as exc:
+        raise StrategyLoadError(f"COT warmup binding cannot be opened safely: {exc}") from None
 
 
 def peek_live_cot_head_sha256(binding: dict) -> str:
@@ -141,7 +168,7 @@ def open_second_round_cot_store(binding: dict, extension_manifest_sha256: str, *
         expected_base_manifest_sha256=base_sha,
         expected_extension_manifest_sha256=extension_manifest_sha256,
         expected_live_manifest_sha256=live_index_sha256)
-    return store
+    return _attach_cot_warmup(store, binding)
 
 
 def module_name(code: str) -> str:
@@ -242,8 +269,11 @@ def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=Non
         if cot_store is not None:
             from ..data.cot_extension import CotExtensionStore
             from ..data.cot_live import CotLiveStore
-            if not isinstance(cot_store, (CotLiveStore, CotExtensionStore)):
-                raise ValueError("COT store must be a trusted pinned CotLiveStore or CotExtensionStore")
+            from ..data.cot_prefix import CotWarmupStore
+            if not isinstance(cot_store, (CotStore, CotLiveStore, CotExtensionStore, CotWarmupStore)):
+                raise ValueError("COT store must be a verified snapshot or trusted COT timeline")
+            if isinstance(cot_store, CotStore) and not cot_store.verify_sources:
+                raise ValueError("COT snapshot source verification is disabled")
         store = cot_store or CotStore.from_manifest_sha(config.cot_data_dir(), binding["cot_data_manifest_sha256"])
         base_sha = getattr(store, "base_manifest_sha256", None) or getattr(store, "manifest_sha256", None)
         if base_sha != binding.get("cot_data_manifest_sha256"):
@@ -252,6 +282,9 @@ def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=Non
         actual_feed = getattr(store, "feed_id", None) or getattr(store, "live_feed_id", None)
         if expected_feed is not None and actual_feed is not None and actual_feed != expected_feed:
             raise ValueError("COT live feed identity 與逐鍵核准契約不同")
+        from ..data.cot_prefix import CotWarmupStore
+        if not isinstance(store, CotWarmupStore):
+            store = _attach_cot_warmup(store, binding)
     except Exception as exc:
         raise StrategyLoadError(f"{Path(code_dir).name}：COT 契約或核實資料不可用：{exc}") from None
 
