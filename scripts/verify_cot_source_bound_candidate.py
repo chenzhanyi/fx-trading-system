@@ -21,8 +21,8 @@ from fx.data.cot_extension import CotExtensionStore
 from fx.genflow import state as gen_state
 from fx.inbox import extract, packet, scan
 from fx.inbox.cot_eligibility import (
-    PINNED_ELIGIBILITY_MANIFEST_SHA256,
     authorize,
+    current_eligibility_manifest_sha256,
     load_manifest,
     verify_binding,
     verify_source_binding,
@@ -64,7 +64,8 @@ def run(source_root: Path, cot_source_root: Path) -> list[dict]:
     evidence_by_key = {item["key"]: item for item in evidence["items"]}
     if set(evidence_by_key) != set(KEYS):
         raise AssertionError("source evidence key set changed")
-    if PINNED_ELIGIBILITY_MANIFEST_SHA256 != "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285":
+    reviewed_sha = current_eligibility_manifest_sha256()
+    if reviewed_sha != "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285":
         raise AssertionError("this fixture is pinned to a different reviewed eligibility manifest")
 
     with tempfile.TemporaryDirectory(prefix="cot-source-bound-worker-") as tmp:
@@ -73,7 +74,7 @@ def run(source_root: Path, cot_source_root: Path) -> list[dict]:
         cot_root = data_root / "cot"
         (cot_root / "snapshots").mkdir(parents=True)
         shutil.copy2(repo_root / "config/cot/eligibility-history" /
-                     f"{PINNED_ELIGIBILITY_MANIFEST_SHA256}.json", cot_root / "eligibility.json")
+                     f"{reviewed_sha}.json", cot_root / "eligibility.json")
         for digest in (BASE_SHA, EXTENSION_SHA, WARMUP_SHA):
             shutil.copytree(cot_source_root / "snapshots" / digest,
                             cot_root / "snapshots" / digest)
@@ -108,7 +109,7 @@ def run(source_root: Path, cot_source_root: Path) -> list[dict]:
         config.data_dir = lambda: data_root
         config.cot_data_dir = lambda: cot_root
         try:
-            manifest = load_manifest(expected_sha256=PINNED_ELIGIBILITY_MANIFEST_SHA256)
+            manifest = load_manifest(expected_sha256=reviewed_sha)
             base = CotStore.from_manifest_sha(cot_root, BASE_SHA)
             extension = CotStore.from_manifest_sha(cot_root, EXTENSION_SHA)
             store = CotExtensionStore(
@@ -191,7 +192,7 @@ def main() -> None:
     args = parser.parse_args()
     results = run(args.source_root.resolve(),
                    (args.cot_data_root or args.source_root / "data/cot").resolve())
-    print(json.dumps({"manifest_sha256": PINNED_ELIGIBILITY_MANIFEST_SHA256,
+    print(json.dumps({"manifest_sha256": current_eligibility_manifest_sha256(),
                       "results": results}, ensure_ascii=False, indent=2))
 
 

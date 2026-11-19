@@ -29,9 +29,13 @@ def _verified_manifest():
     return body
 
 
+def _trust_fixture(monkeypatch, *digests):
+    monkeypatch.setattr(eligibility, "_reviewed_hashes", lambda: set(digests))
+
+
 def test_source_digest_is_bound_and_only_exact_attested_manifest_unblocks(monkeypatch):
     manifest = _verified_manifest()
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
+    _trust_fixture(monkeypatch, manifest["manifest_sha256"])
     result = {"blocked": True, "label": "需外部數據（COT），暫不可生成", "reason": "unverified"}
     released = eligibility.apply_dependency(result, key="source:I01", fingerprint="fp-1",
                                             idea=IDEA, packet=PACKET, manifest=manifest)
@@ -42,7 +46,7 @@ def test_source_digest_is_bound_and_only_exact_attested_manifest_unblocks(monkey
 
 def test_source_or_fingerprint_change_fails_closed(monkeypatch):
     manifest = _verified_manifest()
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
+    _trust_fixture(monkeypatch, manifest["manifest_sha256"])
     changed = {**IDEA, "core": {"condition": "CFTC COT must align to trade"}}
     result = {"blocked": True}
     assert eligibility.authorize("source:I01", "fp-1", changed, PACKET, manifest=manifest) is None
@@ -72,8 +76,7 @@ def test_frozen_binding_uses_reviewed_historical_manifest_after_current_advances
     import copy
 
     old = _verified_manifest()
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", old["manifest_sha256"])
-    monkeypatch.setattr(eligibility, "REVIEWED_ELIGIBILITY_MANIFEST_SHA256S", ())
+    _trust_fixture(monkeypatch, old["manifest_sha256"])
     old_binding = eligibility.authorize("source:I01", "fp-1", IDEA, PACKET, manifest=old)
     assert old_binding is not None
 
@@ -83,13 +86,13 @@ def test_frozen_binding_uses_reviewed_historical_manifest_after_current_advances
     current.pop("manifest_sha256", None)
     current["manifest_sha256"] = hashlib.sha256(eligibility._canonical_bytes(current)).hexdigest()
     (tmp_path / "eligibility-history").mkdir()
-    (tmp_path / "eligibility-history" / f"{old['manifest_sha256']}.json").write_text(
-        json.dumps(old, ensure_ascii=False), encoding="utf-8")
-    (tmp_path / "eligibility.json").write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
+    history = tmp_path / "eligibility-history"
+    (history / f"{old['manifest_sha256']}.json").write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+    (history / f"{current['manifest_sha256']}.json").write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
 
     monkeypatch.setattr(eligibility.config, "cot_data_dir", lambda: tmp_path)
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", current["manifest_sha256"])
-    monkeypatch.setattr(eligibility, "REVIEWED_ELIGIBILITY_MANIFEST_SHA256S", (old["manifest_sha256"],))
+    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256", lambda: current["manifest_sha256"])
+    _trust_fixture(monkeypatch, current["manifest_sha256"], old["manifest_sha256"])
     assert eligibility.verify_binding(old_binding)
 
     unknown = {**old_binding, "eligibility_manifest_sha256": "e" * 64}
@@ -112,7 +115,7 @@ def test_binding_carries_pinned_warmup_only_for_explicit_history_requirements(mo
                                       if k != "verification_evidence_sha256"})).hexdigest()
     manifest.pop("manifest_sha256", None)
     manifest["manifest_sha256"] = hashlib.sha256(eligibility._canonical_bytes(manifest)).hexdigest()
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
+    _trust_fixture(monkeypatch, manifest["manifest_sha256"])
 
     binding = eligibility.authorize("source:I01", "fp-1", IDEA, PACKET, manifest=manifest)
     assert binding["cot_warmup_manifest_sha256"] == "7" * 64
@@ -123,7 +126,8 @@ def test_binding_carries_pinned_warmup_only_for_explicit_history_requirements(mo
 
 def test_archive_current_manifest_preserves_exact_immutable_bytes(tmp_path, monkeypatch):
     manifest = _verified_manifest()
-    monkeypatch.setattr(eligibility, "PINNED_ELIGIBILITY_MANIFEST_SHA256", manifest["manifest_sha256"])
+    _trust_fixture(monkeypatch, manifest["manifest_sha256"])
+    monkeypatch.setattr(eligibility, "current_eligibility_manifest_sha256", lambda: manifest["manifest_sha256"])
     monkeypatch.setattr(eligibility.config, "cot_data_dir", lambda: tmp_path)
     current = tmp_path / "eligibility.json"
     raw = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
@@ -139,7 +143,7 @@ def test_three_source_review_manifest_pins_actual_warmup_prefix_contract():
     digest = "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285"
     path = (eligibility.config.CONFIG_DIR / "cot" / "eligibility-history" / f"{digest}.json")
     manifest = eligibility.load_manifest(path)
-    assert digest == eligibility.PINNED_ELIGIBILITY_MANIFEST_SHA256
+    assert digest == eligibility.current_eligibility_manifest_sha256()
     assert manifest["manifest_sha256"] == digest
     verified = {key: entry for key, entry in manifest["entries"].items()
                 if entry["status"] == "verified"}
@@ -159,3 +163,35 @@ def test_three_source_review_manifest_pins_actual_warmup_prefix_contract():
         assert binding is None
     assert verified["cV7jNJ9pOAw:I01"]["verification"].get("cot_warmup_manifest_sha256") is None
     assert len(manifest["entries"]) == 187 and len(verified) == 3
+
+
+def test_tracked_registry_adds_reviewed_artifact_without_code_constant_update(tmp_path, monkeypatch):
+    config_root = tmp_path / "config"
+    history = config_root / "cot" / "eligibility-history"
+    history.mkdir(parents=True)
+    manifest = _verified_manifest()
+    digest = manifest["manifest_sha256"]
+    (history / f"{digest}.json").write_text(json.dumps(manifest), encoding="utf-8")
+    registry_body = {"schema": eligibility.REGISTRY_SCHEMA,
+                     "current_manifest_sha256": digest,
+                     "reviewed_manifest_sha256s": [digest]}
+    registry_body["registry_sha256"] = hashlib.sha256(
+        eligibility._canonical_bytes(registry_body)).hexdigest()
+    registry_path = config_root / "cot" / "eligibility-registry.json"
+    registry_path.write_text(json.dumps(registry_body), encoding="utf-8")
+    monkeypatch.setattr(eligibility.config, "CONFIG_DIR", config_root)
+    monkeypatch.setattr(eligibility.config, "cot_data_dir", lambda: tmp_path / "data")
+
+    # Module-level compatibility constants remain at their shipped values;
+    # authorization follows the reviewed registry contents at runtime.
+    assert eligibility.current_eligibility_manifest_sha256() == digest
+    assert eligibility.reviewed_eligibility_manifest_sha256s() == (digest,)
+    assert eligibility.load_manifest(expected_sha256=digest)["manifest_sha256"] == digest
+    assert eligibility.verify_binding(
+        eligibility.authorize("source:I01", "fp-1", IDEA, PACKET,
+                              manifest=manifest))
+
+    registry_body["current_manifest_sha256"] = "e" * 64
+    registry_path.write_text(json.dumps(registry_body), encoding="utf-8")
+    with __import__("pytest").raises(eligibility.CotEligibilityError, match="registry SHA"):
+        eligibility.current_eligibility_manifest_sha256()

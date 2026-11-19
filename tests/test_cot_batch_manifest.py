@@ -44,7 +44,7 @@ def fake_eligibility(keys, monkeypatch):
                         "verification": verification}
     body = {"schema": mod.SCHEMA, "entries": entries}
     body["manifest_sha256"] = hashlib.sha256(canonical(body)).hexdigest()
-    monkeypatch.setattr(mod, "PINNED_ELIGIBILITY_MANIFEST_SHA256", body["manifest_sha256"])
+    monkeypatch.setattr(mod, "_reviewed_hashes", lambda: {body["manifest_sha256"]})
     return body
 
 

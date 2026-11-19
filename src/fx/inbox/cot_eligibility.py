@@ -17,15 +17,7 @@ from ..data.cot_context import normalize_requirements
 
 
 SCHEMA = "fx-cot-eligibility-v1"
-# Release-reviewed source eligibility is pinned by code as well as by the
-# manifest's self-check. Updating this value requires reviewing the corresponding
-# per-key source, rule, and verification evidence change.
-PINNED_ELIGIBILITY_MANIFEST_SHA256 = "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285"
-# Older reviewed digests remain valid for frozen bindings after the current
-# intake index advances. Each artifact is stored immutably by its SHA filename.
-REVIEWED_ELIGIBILITY_MANIFEST_SHA256S: tuple[str, ...] = (
-    "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
-)
+REGISTRY_SCHEMA = "fx-cot-eligibility-registry-v1"
 _COT_TEXT = re.compile(
     r"\bCOT\b|CFTC|commitments?\s+of\s+traders?|non[- ]commercial|noncommercial|"
     r"traders?\s+in\s+financial\s+futures|非商業|非商业|持倉報告|持仓报告|淨持倉|净持仓|淨多|净多|淨空|净空",
@@ -103,13 +95,46 @@ def source_requirement_sha256(idea: dict, packet: dict) -> str:
     return hashlib.sha256(_canonical_bytes(_source_requirement_payload(idea, packet))).hexdigest()
 
 
+def _read_registry() -> dict:
+    path = config.CONFIG_DIR / "cot" / "eligibility-registry.json"
+    if path.is_symlink() or not path.is_file():
+        raise CotEligibilityError("缺少 tracked COT eligibility registry")
+    try:
+        registry = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise CotEligibilityError("COT eligibility registry 無法讀取") from exc
+    if not isinstance(registry, dict) or registry.get("schema") != REGISTRY_SCHEMA:
+        raise CotEligibilityError("COT eligibility registry schema 無效")
+    body = dict(registry)
+    expected = body.pop("registry_sha256", None)
+    actual = hashlib.sha256(_canonical_bytes(body)).hexdigest()
+    current = registry.get("current_manifest_sha256")
+    reviewed = registry.get("reviewed_manifest_sha256s")
+    if (expected != actual or not isinstance(current, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", current)
+            or not isinstance(reviewed, list)
+            or any(not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                   for digest in reviewed)
+            or len(reviewed) != len(set(reviewed)) or current not in reviewed):
+        raise CotEligibilityError("COT eligibility registry SHA 或 digest list 無效")
+    return registry
+
+
+def current_eligibility_manifest_sha256() -> str:
+    return _read_registry()["current_manifest_sha256"]
+
+
+def reviewed_eligibility_manifest_sha256s() -> tuple[str, ...]:
+    return tuple(_read_registry()["reviewed_manifest_sha256s"])
+
+
 def _manifest_path() -> Path:
     current = config.cot_data_dir() / "eligibility.json"
     if current.exists() or current.is_symlink():
         return current
     # Fresh checkouts and workers may not have a local intake copy. The code
     # reviewed immutable artifact is a safe fallback for its pinned digest.
-    return _archived_manifest_path(PINNED_ELIGIBILITY_MANIFEST_SHA256)
+    return _archived_manifest_path(current_eligibility_manifest_sha256())
 
 
 def _archived_manifest_path(digest: str) -> Path:
@@ -123,8 +148,8 @@ def _archived_manifest_path(digest: str) -> Path:
 def archive_current_manifest() -> Path:
     """Preserve the currently pinned qualification bytes before an additive update.
 
-    The follow-up code review must add this returned digest to
-    ``REVIEWED_ELIGIBILITY_MANIFEST_SHA256S`` before any frozen binding can use it.
+    A follow-up code review must add the returned digest to the tracked
+    ``config/cot/eligibility-registry.json`` before any frozen binding can use it.
     The archive operation itself cannot authorize a manifest or replace old bytes.
     """
     path = _manifest_path()
@@ -164,20 +189,21 @@ def archive_current_manifest() -> Path:
 
 
 def _reviewed_hashes() -> set[str]:
-    return {PINNED_ELIGIBILITY_MANIFEST_SHA256, *REVIEWED_ELIGIBILITY_MANIFEST_SHA256S}
+    return set(reviewed_eligibility_manifest_sha256s())
 
 
 def load_manifest(path: Path | None = None, *, expected_sha256: str | None = None) -> dict:
     if expected_sha256 is not None:
         if expected_sha256 not in _reviewed_hashes():
             raise CotEligibilityError("COT 資格歷史 SHA 未由目前程式版本核准")
-        path = (_manifest_path() if expected_sha256 == PINNED_ELIGIBILITY_MANIFEST_SHA256
-                else _archived_manifest_path(expected_sha256))
+        path = _archived_manifest_path(expected_sha256)
     elif path is None:
         path = _manifest_path()
     else:
         path = Path(path)
     try:
+        if path.is_symlink() or not path.is_file():
+            raise OSError("eligibility artifact must be a regular file")
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError) as exc:
         raise CotEligibilityError("找不到可驗證的 COT 逐鍵資格索引") from exc
@@ -189,8 +215,8 @@ def load_manifest(path: Path | None = None, *, expected_sha256: str | None = Non
     actual = hashlib.sha256(_canonical_bytes(body)).hexdigest()
     if not isinstance(expected, str) or expected != actual or not isinstance(manifest.get("entries"), dict):
         raise CotEligibilityError("COT 逐鍵資格索引 SHA-256 不符")
-    allowed = _reviewed_hashes() if expected_sha256 is not None or path.parent.name == "eligibility-history" else {
-        PINNED_ELIGIBILITY_MANIFEST_SHA256}
+    current_sha = current_eligibility_manifest_sha256()
+    allowed = _reviewed_hashes() if expected_sha256 is not None or path.parent.name == "eligibility-history" else {current_sha}
     if actual not in allowed or (expected_sha256 is not None and actual != expected_sha256):
         raise CotEligibilityError("COT 逐鍵資格索引未由目前程式版本核准")
     return manifest
