@@ -2,12 +2,29 @@ import importlib.util
 import json
 import pathlib
 import sys
+import pytest
 
 
 SCRIPT = pathlib.Path(__file__).parents[1] / "scripts" / "main_batch_coordinator.py"
 spec = importlib.util.spec_from_file_location("main_batch_coordinator", SCRIPT)
 coordinator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(coordinator)
+
+
+@pytest.fixture(autouse=True)
+def isolate_coordinator_side_effects(monkeypatch, tmp_path):
+    state_dir = tmp_path / ".cache" / "main-batch-coordinator"
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    monkeypatch.setattr(coordinator, "STATE_DIR", state_dir)
+    monkeypatch.setattr(coordinator, "CHECKPOINT", state_dir / "checkpoint.json")
+    monkeypatch.setattr(coordinator, "PAUSE_FILE", state_dir / "PAUSE")
+    monkeypatch.setattr(coordinator, "REPORTS", tmp_path / "reports" / "main-batches-20261120")
+    monkeypatch.setattr(coordinator, "MANIFEST", tmp_path / "manifest-fixture.json")
+    monkeypatch.setattr(coordinator, "json_request",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("unmocked HTTP is forbidden in tests")))
+    monkeypatch.setattr(coordinator, "read_quota", lambda: None)
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers",
+        lambda: (_ for _ in ()).throw(AssertionError("old-ledger reads are forbidden in tests")))
 
 
 def test_report_uses_locked_denominator_and_verified_freeze(monkeypatch):
@@ -77,6 +94,11 @@ def test_quota_pause_and_resume_guards_and_dispatch_policy():
     assert coordinator.dispatch_worker("M1") == "local"
     assert coordinator.dispatch_worker("M15") == "auto"
     assert coordinator.dispatch_worker("H1") == "auto"
+    freeze_evidence = {"version": 1}
+    assert coordinator.strategy_verified_for_screen({"freeze": {"status": "frozen", "version": 1},
+        "verify": {"passed": True, "current": True}}, freeze_evidence)
+    assert not coordinator.strategy_verified_for_screen({"freeze": {"status": "frozen", "version": 1},
+        "verify": {"passed": False, "current": True}}, freeze_evidence)
     active = {"plan_id": "p-own"}
     own_plan = {"id": "p-own", "state": "paused", "quota": {"active": False}}
     other_plan = {"id": "p-other", "state": "paused", "quota": {"active": False}}
