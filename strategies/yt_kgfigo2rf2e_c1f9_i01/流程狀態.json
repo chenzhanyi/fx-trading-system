@@ -8,7 +8,7 @@
  "created": "2026-11-19T11:13:18+00:00",
  "state": "running",
  "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "review",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -112,6 +112,24 @@
     "verify_record_sha256": "d099958862f1a523acbd26d49d223a242f2eb5e0af796876f260da56d6131bc5",
     "result_sha256": "30db6ed352690eab9f5e49dbd02cb203473cff0ba892bcae91ba213f6343ca0b"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-19T11:56:37+00:00",
+   "finished": "2026-11-19T11:56:37+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "03-review-20261119-115637",
+   "artifact_fingerprints": {
+    "sheet_sha256": "1b07ce2bb67a4017f6acb202472cf50adfd5cfa208ba832efb09b57c4883d05f",
+    "code_sha256": "a0395a4736bbaf17625cc83ea668ae72aa388d1b73fd90e2df529d31bba97690",
+    "params_sha256": "3c3c0147dde797bfc5959372b2fdc1de3148cc55fe78a2cd11889b27f685723c",
+    "verify_record_sha256": "d099958862f1a523acbd26d49d223a242f2eb5e0af796876f260da56d6131bc5",
+    "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
+   }
   }
  ],
  "lint": {
@@ -176,7 +194,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -194,6 +216,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
