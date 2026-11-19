@@ -35,6 +35,138 @@ def test_research_auto_and_explicit_selection_never_use_shadow_only_office():
     assert candidates == [] and "僅供影子行情" in reason
 
 
+def test_a9_auto_falls_back_to_local_only_after_home_pool_refusal(tmp_path, monkeypatch):
+    import yaml
+    from fx.screen import core
+    from fx.screen import v2_rules
+
+    root = tmp_path / "strategies"
+    d = make_strategy(root, "a9_auto")
+    frozen_path = d / "凍結.json"
+    frozen_doc = json.loads(frozen_path.read_text(encoding="utf-8"))
+    source_evidence = {"references": [{"uri": "idea:source", "sha256": "a" * 64}],
+                       "fixed_parameters": True, "no_result_driven_edits": True}
+    frozen_doc["current"]["screen_v2"] = {
+        "classification": "A", "family_id": "family-a9", "source_evidence": source_evidence,
+        "family_source_evidence": {"references": [{"uri": "family:source", "sha256": "b" * 64}]}}
+    frozen_path.write_text(json.dumps(frozen_doc), encoding="utf-8")
+    frozen = frozen_doc["current"]
+    monkeypatch.setattr("fx.web.screen_jobs.strategy_snapshot",
+                        lambda *_a, **_k: ("A9", {**frozen, "status": "frozen"}, None, []))
+    cfg = config.settings()
+    cfg["screen_v2"]["remote_a9_enabled"] = True
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    v2_cfg = yaml.safe_load((config.CONFIG_DIR / "screen_v2.yaml").read_text(encoding="utf-8"))
+    v2_cfg["enabled"] = True
+    v2_path = tmp_path / "screen_v2.yaml"
+    v2_path.write_text(yaml.safe_dump(v2_cfg, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", v2_path)
+    submission = core.submission_snapshot()
+    job = {"id": "a9pool000001", "code": "a9_auto", "version": 1,
+           "sheet_sha256": frozen["sheet_sha256"], "code_sha256": frozen["code_sha256"],
+           "worker_requested": "auto", "rules_submission": submission,
+           "state": "queued", "message": "等待", "progress": "等待", "worker": None,
+           "worker_label": None}
+
+    class Slots:
+        def __init__(self):
+            self.calls = []
+
+        def acquire(self, worker, owner):
+            self.calls.append((worker, owner))
+            return worker == "local"
+
+        def owners(self):
+            return {}
+
+        def can_start(self, worker, _owner):
+            return worker == "local"
+
+        def release(self, *_):
+            pass
+
+    slots = Slots()
+    monkeypatch.setattr(ScreenJobManager, "_run_job", lambda *_: None)
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [], worker_slots=slots)
+    try:
+        with manager._condition:
+            manager._stopping = True
+            manager._condition.notify_all()
+        manager._worker.join(2)
+        manager._jobs[job["id"]] = job
+        manager._latest[job["code"]] = [job["id"]]
+        assert submission["rules"]["mode"] == "v2"
+        assert config.settings()["screen_v2"]["remote_a9_enabled"] is True
+        assert manager._a9_auto_home_worker(job) == "windows-mt4"
+        # This matches the real GET /api/shadow/workers row; cache-only authority
+        # comes from the trusted shadow.workers configuration, not probe output.
+        host = {"id": "windows-mt4", "hostname": "home", "state": "ready",
+                "enabled": True, "research_enabled": True}
+        manager._hosts = [host]
+        assert manager._probe_needed() is True  # local capacity wakes home-pool-refused A9 jobs
+        manager._dispatch_jobs([host])
+        assert slots.calls == [("windows-mt4", "screen"), ("local", "screen")]
+        assert job["id"] == "a9pool000001" and job["state"] == "running" and job["worker"] == "local"
+        assert "A9 家中運算池不足備援" in job["worker_label"]
+        for thread in manager._workers.values():
+            thread.join(2)
+        slots.calls.clear()
+        offline_job = {**job, "id": "a9offline0001", "state": "queued", "message": "等待",
+                       "worker": None, "worker_label": None}
+        manager._jobs[offline_job["id"]] = offline_job
+        manager._latest[job["code"]].append(offline_job["id"])
+        manager._dispatch_jobs([])
+        assert slots.calls == [("local", "screen")]
+        assert offline_job["state"] == "running" and offline_job["worker"] == "local"
+        for thread in manager._workers.values():
+            thread.join(2)
+    finally:
+        manager.shutdown()
+
+
+@pytest.mark.parametrize(("classification", "worker", "timeframe"), [
+    ("B", "auto", "H1"), ("A", "laptop", "H1"), ("A", "auto", "M1"),
+])
+def test_a9_pool_fallback_gate_excludes_non_a_explicit_and_m1(tmp_path, monkeypatch,
+                                                              classification, worker, timeframe):
+    import yaml
+    from fx.screen import core
+    from fx.screen import v2_rules
+
+    root = tmp_path / "strategies"
+    d = make_strategy(root, "a9_gate")
+    sheet = d / "規則單.md"
+    if timeframe == "M1":
+        sheet.write_text(sheet.read_text(encoding="utf-8").replace("| 判定週期 | H1 |", "| 判定週期 | M1 |"),
+                          encoding="utf-8")
+    frozen_path = d / "凍結.json"
+    frozen_doc = json.loads(frozen_path.read_text(encoding="utf-8"))
+    source_evidence = {"references": [{"uri": "idea:source", "sha256": "a" * 64}],
+                       "fixed_parameters": True, "no_result_driven_edits": True}
+    frozen_doc["current"].update(sheet_sha256=sheet_sha256(sheet),
+                                 screen_v2={"classification": classification, "family_id": "family-a9",
+                                            "source_evidence": source_evidence,
+                                            "family_source_evidence": {
+                                                "references": [{"uri": "family:source", "sha256": "b" * 64}]}})
+    frozen_path.write_text(json.dumps(frozen_doc), encoding="utf-8")
+    cfg = config.settings()
+    cfg["screen_v2"]["remote_a9_enabled"] = True
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    v2_cfg = yaml.safe_load((config.CONFIG_DIR / "screen_v2.yaml").read_text(encoding="utf-8"))
+    v2_cfg["enabled"] = True
+    v2_path = tmp_path / "screen_v2.yaml"
+    v2_path.write_text(yaml.safe_dump(v2_cfg, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", v2_path)
+    monkeypatch.setattr("fx.web.screen_jobs.strategy_snapshot",
+                        lambda *_a, **_k: ("A9", {**frozen_doc["current"], "status": "frozen"}, None, []))
+    manager = ScreenJobManager.__new__(ScreenJobManager)
+    manager.strategies_dir = root
+    job = {"worker_requested": worker, "rules_submission": core.submission_snapshot(), "code": "a9_gate",
+           "version": 1, "sheet_sha256": frozen_doc["current"]["sheet_sha256"],
+           "code_sha256": frozen_doc["current"]["code_sha256"]}
+    assert ScreenJobManager._a9_auto_home_worker(manager, job) is None
+
+
 def _request(server, method, path, payload=None, token=None):
     conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
     headers = {"Host": f"127.0.0.1:{server.server_address[1]}"}
