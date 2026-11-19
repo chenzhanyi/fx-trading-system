@@ -31,6 +31,7 @@ class Observation:
     raw_row_sha256: str = "b" * 64
     source_sha256: str = "c" * 64
     base_manifest_sha256: str | None = None
+    extension_manifest_sha256: str | None = None
     live_manifest_sha256: str | None = None
     composite_manifest_sha256: str | None = None
     live_release_receipt_sha256: str | None = None
@@ -179,6 +180,43 @@ def test_live_shadow_evidence_binds_feed_head_and_selected_receipt():
     assert not validate_cot_evidence(evidence, binding, require_live=True)
 
 
+def test_second_round_evidence_pins_extension_together_with_live_head():
+    extension_sha = "5" * 64
+
+    class ExtensionObservation(Observation):
+        base_manifest_sha256 = "d" * 64
+        extension_manifest_sha256 = extension_sha
+        live_manifest_sha256 = "f" * 64
+        composite_manifest_sha256 = "1" * 64
+        live_release_receipt_sha256 = "2" * 64
+
+    class ExtensionStore(Store):
+        base_manifest_sha256 = "d" * 64
+        extension_manifest_sha256 = extension_sha
+        live_manifest_sha256 = "f" * 64
+        composite_manifest_sha256 = "1" * 64
+        feed_id = "3" * 64
+
+        def __init__(self):
+            super().__init__(ExtensionObservation(base_manifest_sha256="d" * 64,
+                extension_manifest_sha256=extension_sha, live_manifest_sha256="f" * 64,
+                composite_manifest_sha256="1" * 64, live_release_receipt_sha256="2" * 64))
+
+    adapted = adapt_strategy(Strategy(), ExtensionStore())
+    adapted.on_bar(Context("2024-03-10T20:31:00Z"))
+    evidence = adapted.evidence(include_actions=True)
+    binding = {"cot_data_manifest_sha256": "d" * 64, "cot_live_feed_id": "3" * 64,
+               "requirements_sha256": evidence["requirements_sha256"], "requirements": REQ}
+    assert validate_cot_evidence(evidence, binding, require_actions=True, require_live=True,
+        expected_extension_manifest_sha256=extension_sha,
+        expected_live_manifest_sha256="f" * 64,
+        expected_composite_manifest_sha256="1" * 64)
+    assert not validate_cot_evidence(evidence, binding, require_actions=True, require_live=True,
+        expected_extension_manifest_sha256="6" * 64,
+        expected_live_manifest_sha256="f" * 64,
+        expected_composite_manifest_sha256="1" * 64)
+
+
 def test_history_is_count_bounded_and_decision_time_is_bound_internally():
     class History(Strategy):
         def on_bar(self, ctx):
@@ -319,6 +357,67 @@ def test_interval_coverage_refuses_pre_start_staleness_and_calendar_gaps():
     gapped.rows = gapped.rows[:-1]
     with pytest.raises(CotContextError, match="缺報"):
         interval_coverage(gapped, REQ, start, end)
+
+    fresh = {"schema": "fx-cot-index-proof-v1", "index_sha256": "a" * 64,
+             "receipt_sha256": "b" * 64, "retrieved_at_utc": "2024-01-31T12:00:00Z",
+             "preflight_started_utc": "2024-01-31T11:59:00Z", "checked_at_utc": "2024-01-31T12:01:00Z",
+             "report_dates": [*calendar[1:], "2024-01-30"]}
+    with pytest.raises(CotContextError, match="新鮮目錄已列出的報期"):
+        interval_coverage(CoverageStore(calendar), REQ, start, end, coverage_index=fresh)
+
+    stale = {**fresh, "retrieved_at_utc": "2024-01-01T00:00:00Z"}
+    with pytest.raises(CotContextError, match="新鮮度證據無效"):
+        interval_coverage(CoverageStore(calendar), REQ, start, end, coverage_index=stale)
+
+
+def test_interval_coverage_requires_current_moving_page_to_match_pinned_timeline():
+    from fx.data.cot_context import _canonical_hash
+
+    class CoverageStore:
+        base_manifest_sha256 = "d" * 64
+        extension_manifest_sha256 = "e" * 64
+        live_manifest_sha256 = "f" * 64
+        composite_manifest_sha256 = "1" * 64
+
+        def __init__(self):
+            self._view = type("View", (), {"_report_date_index": {
+                "legacy:futures_only": ("2023-12-26", "2024-01-02")}})()
+            self.start_row = Observation(report_date="2023-12-26")
+            self.end_row = Observation(report_date="2024-01-02", raw_row_sha256="b" * 64,
+                available_at_utc=pd.Timestamp("2024-01-05T20:00:00Z"))
+
+        def as_of(self, _code, _report_type, _category, decision, *, series):
+            return self.start_row if pd.Timestamp(decision) < pd.Timestamp("2024-01-06T00:00:00Z") else self.end_row
+
+        def history(self, *_args, **_kwargs):
+            return (self.start_row, self.end_row)
+
+    pages = []
+    families = (("legacy", "futures_only", "cme"), ("legacy", "futures_only", "comex"),
+        ("legacy", "combined", "cme"), ("legacy", "combined", "comex"),
+        ("tff", "futures_only", "financial"), ("tff", "combined", "financial"),
+        ("disaggregated", "futures_only", "other"), ("disaggregated", "combined", "other"))
+    for report_type, series, family in families:
+        records = ([{"market_code": "099741", "raw_row_sha256": "b" * 64}]
+                   if (report_type, series, family) == ("legacy", "futures_only", "cme") else [])
+        pages.append({"report_type": report_type, "series": series, "official_family": family,
+            "report_date": "2024-01-02", "report_sha256": "2" * 64,
+            "receipt_sha256": "3" * 64, "records": records})
+    moving = {"schema": "fx-cot-moving-reports-proof-v1", "reports": pages}
+    moving["proof_sha256"] = _canonical_hash(moving)
+    store = CoverageStore()
+    result = interval_coverage(store, REQ, "2024-01-01T00:00:00Z", "2024-02-01T00:00:00Z",
+                               moving_reports=moving)
+    assert result["requirements"][0]["moving_report"]["report_date"] == "2024-01-02"
+
+    changed = json.loads(json.dumps(moving))
+    changed_page = next(row for row in changed["reports"] if row["official_family"] == "cme"
+                        and row["report_type"] == "legacy" and row["series"] == "futures_only")
+    changed_page["records"][0]["raw_row_sha256"] = "0" * 64
+    changed["proof_sha256"] = _canonical_hash({"schema": changed["schema"], "reports": changed["reports"]})
+    with pytest.raises(CotContextError, match="先完成 canonical poll"):
+        interval_coverage(store, REQ, "2024-01-01T00:00:00Z", "2024-02-01T00:00:00Z",
+                          moving_reports=changed)
 
 
 def test_cot_store_combined_series_and_delta_field_aliases(tmp_path):

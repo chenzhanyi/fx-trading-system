@@ -35,7 +35,9 @@ GATE_NAMES = {1: "筆數", 2: "基準為正", 3: "成本壓力", 4: "參數鄰�
 SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen/corr.py",
                 "src/fx/screen/remote.py", "src/fx/screen/remote_worker.py", "src/fx/backtest/disk_market.py",
                 "src/fx/screen/audit.py", "src/fx/web/market_cache.py", "src/fx/data/cache_files.py",
-                "src/fx/data/cot.py", "src/fx/data/cot_context.py", "src/fx/inbox/cot_eligibility.py",
+                "src/fx/data/cot.py", "src/fx/data/cot_live.py", "src/fx/data/cot_extension.py",
+                "src/fx/data/cot_index.py", "src/fx/data/cot_context.py", "src/fx/screen/v2_second_round.py",
+                "src/fx/inbox/cot_eligibility.py",
                 "src/fx/data/config.py", "src/fx/inbox/dependencies.py", "src/fx/inbox/ingest.py",
                 "src/fx/inbox/extract.py", "src/fx/inbox/packet.py", "src/fx/inbox/scan.py",
                 "src/fx/genflow/state.py", "src/fx/strategies/loader.py", "src/fx/stratgen/freeze.py"]

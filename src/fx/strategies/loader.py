@@ -53,6 +53,46 @@ def open_live_cot_store(binding: dict, *, index_sha256: str | None = None):
     return store
 
 
+def open_second_round_cot_store(binding: dict, extension_manifest_sha256: str, *,
+                                live_index_sha256: str | None = None):
+    """Pin the authorized base, reviewed historical extension, and live HEAD for one request.
+
+    The extension lives under a worker-local trusted cache root. Its path and digest are
+    selected by coordinator configuration, never by a strategy or job request.
+    """
+    from ..data import config
+    from ..data.cot import CotStore
+    from ..data.cot_extension import CotExtensionStore
+    from ..data.cot_live import CotLiveStore
+
+    base_sha = binding.get("cot_data_manifest_sha256")
+    if (not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", base_sha)
+            or not isinstance(extension_manifest_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", extension_manifest_sha256)):
+        raise StrategyLoadError("second-round COT needs pinned base and extension manifest SHAs")
+    cot_root = config.cot_data_dir()
+    extension_root = cot_root
+    feed_id = binding.get("cot_live_feed_id")
+    live_root = cot_root / "live" / str(feed_id)
+    for path in (cot_root, cot_root / "snapshots", cot_root / "live", live_root):
+        if path.is_symlink():
+            raise StrategyLoadError("second-round COT cache paths must not be symlinks")
+    if not live_root.is_dir() or not (live_root / "HEAD.json").is_file():
+        raise StrategyLoadError("second-round COT requires an already installed live HEAD; it will not create one")
+    history = CotStore.from_manifest_sha(cot_root, base_sha)
+    extension = CotStore.from_manifest_sha(extension_root, extension_manifest_sha256)
+    if ((extension._manifest.get("build_info") or {}).get("extension_of_base_manifest_sha256") != base_sha):
+        raise StrategyLoadError("second-round COT extension is not built from the frozen base")
+    live = CotLiveStore(history, live_root, index_sha256=live_index_sha256)
+    if getattr(live, "feed_id", None) != feed_id:
+        raise StrategyLoadError("second-round COT live feed differs from the frozen source binding")
+    store = CotExtensionStore(history, extension, live_store=live,
+        expected_base_manifest_sha256=base_sha,
+        expected_extension_manifest_sha256=extension_manifest_sha256,
+        expected_live_manifest_sha256=live_index_sha256)
+    return store
+
+
 def module_name(code: str) -> str:
     return f"{PACKAGE}.ext_{code}"
 
@@ -149,9 +189,10 @@ def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=Non
                 json.dumps(normalized_binding, ensure_ascii=False, sort_keys=True, separators=(",", ":")):
             raise ValueError("策略 COT_REQUIREMENTS 與來源逐鍵核准契約不同")
         if cot_store is not None:
+            from ..data.cot_extension import CotExtensionStore
             from ..data.cot_live import CotLiveStore
-            if not isinstance(cot_store, CotLiveStore):
-                raise ValueError("shadow COT store must be the trusted CotLiveStore implementation")
+            if not isinstance(cot_store, (CotLiveStore, CotExtensionStore)):
+                raise ValueError("COT store must be a trusted pinned CotLiveStore or CotExtensionStore")
         store = cot_store or CotStore.from_manifest_sha(config.cot_data_dir(), binding["cot_data_manifest_sha256"])
         base_sha = getattr(store, "base_manifest_sha256", None) or getattr(store, "manifest_sha256", None)
         if base_sha != binding.get("cot_data_manifest_sha256"):

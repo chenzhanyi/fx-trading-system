@@ -21,6 +21,8 @@ _OPTIONAL_REQ_KEYS = frozenset({"minimum_history_reports"})
 _CODE_RE = re.compile(r"\d{6}\Z")
 _REPORT_TYPES = frozenset({"legacy", "disaggregated", "tff"})
 _SERIES = frozenset({"futures_only", "combined"})
+_MOVING_FAMILY = {"088691": "comex", "099741": "cme", "096742": "cme", "097741": "cme",
+                  "090741": "cme", "232741": "cme", "112741": "cme", "092741": "cme"}
 _FIELDS = frozenset({"long", "short", "spreading", "open_interest", "net", "change_long",
                      "change_short", "change_net", "change_spreading", "pct_long", "pct_short",
                      "pct_spreading"})
@@ -43,6 +45,7 @@ def _canonical_hash(value: Any) -> str:
 def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: bool = False,
                           require_live: bool = False,
                           expected_live_manifest_sha256: str | None = None,
+                          expected_extension_manifest_sha256: str | None = None,
                           expected_composite_manifest_sha256: str | None = None) -> bool:
     """Validate compact run proof and bind it to the frozen source/data contract."""
     if not isinstance(evidence, dict) or not isinstance(binding, dict):
@@ -58,6 +61,14 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
         return False
     live_feed_id = binding.get("cot_live_feed_id")
     has_live = any(field in evidence for field in ("live_manifest_sha256", "composite_manifest_sha256", "live_feed_id"))
+    extension_sha = evidence.get("extension_manifest_sha256")
+    has_extension = extension_sha is not None
+    if has_extension and (not isinstance(extension_sha, str)
+                          or not re.fullmatch(r"[0-9a-f]{64}", extension_sha)):
+        return False
+    if (expected_extension_manifest_sha256 is not None
+            and extension_sha != expected_extension_manifest_sha256):
+        return False
     if require_live and (live_feed_id is None or not has_live):
         return False
     if has_live:
@@ -90,7 +101,7 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
     if not (valid_rows and {row["requirement_id"] for row in observations} == requirements):
         return False
     for row in observations:
-        for field in ("base_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
+        for field in ("base_manifest_sha256", "extension_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
                       "live_release_receipt_sha256", "correction_evidence_sha256",
                       "correction_receipt_sha256"):
             value = row.get(field)
@@ -101,6 +112,9 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
                     or row.get("live_manifest_sha256") != evidence.get("live_manifest_sha256")
                     or row.get("composite_manifest_sha256") != evidence.get("composite_manifest_sha256")):
                 return False
+        if has_extension and (row.get("extension_manifest_sha256") != extension_sha
+                              or row.get("base_manifest_sha256") != binding.get("cot_data_manifest_sha256")):
+            return False
     if require_actions:
         actions = evidence.get("action_decisions")
         if (evidence.get("action_decisions_complete") is not True or not isinstance(actions, list)
@@ -150,7 +164,8 @@ def normalize_requirements(value) -> tuple[dict, ...]:
     return tuple(out)
 
 
-def interval_coverage(store, requirements, start, end) -> dict:
+def interval_coverage(store, requirements, start, end, *, coverage_index: dict | None = None,
+                      moving_reports: dict | None = None) -> dict:
     """Prove a pinned COT view has every known official report in a requested interval.
 
     The report calendar is source metadata, not an inferred weekly schedule. A
@@ -165,12 +180,56 @@ def interval_coverage(store, requirements, start, end) -> dict:
     calendar = getattr(view, "_report_date_index", None)
     if not isinstance(calendar, dict):
         raise CotContextError("COT store 缺少已核官方報期日曆")
+    if coverage_index is not None:
+        proof_dates = coverage_index.get("report_dates")
+        try:
+            retrieved_at = _utc(coverage_index.get("retrieved_at_utc"))
+            preflight_started = _utc(coverage_index.get("preflight_started_utc"))
+            checked_at = _utc(coverage_index.get("checked_at_utc"))
+        except (TypeError, ValueError):
+            raise CotContextError("COT 官方目錄新鮮度時間無效") from None
+        if (coverage_index.get("schema") != "fx-cot-index-proof-v1"
+                or not isinstance(coverage_index.get("index_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", coverage_index["index_sha256"])
+                or not isinstance(coverage_index.get("receipt_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", coverage_index["receipt_sha256"])
+                or not isinstance(proof_dates, list) or not proof_dates
+                or proof_dates != sorted(set(proof_dates))
+                or not preflight_started <= retrieved_at <= checked_at):
+            raise CotContextError("COT 官方目錄新鮮度證據無效")
+    else:
+        proof_dates = None
+    moving_pages, moving_sha = {}, None
+    if moving_reports is not None:
+        report_rows = moving_reports.get("reports")
+        report_body = {"schema": moving_reports.get("schema"), "reports": report_rows}
+        if (moving_reports.get("schema") != "fx-cot-moving-reports-proof-v1"
+                or not isinstance(report_rows, list) or len(report_rows) != 8
+                or moving_reports.get("proof_sha256") != _canonical_hash(report_body)):
+            raise CotContextError("COT 官方 moving report 預檢證據無效")
+        for report in report_rows:
+            if (not isinstance(report, dict) or report.get("report_type") not in _REPORT_TYPES
+                    or report.get("series") not in _SERIES or not isinstance(report.get("records"), list)
+                    or not isinstance(report.get("official_family"), str)
+                    or not isinstance(report.get("report_sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", report["report_sha256"])
+                    or not isinstance(report.get("receipt_sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", report["receipt_sha256"])):
+                raise CotContextError("COT 官方 moving report 預檢列無效")
+            key = (report["report_type"], report["series"], report["official_family"])
+            if key in moving_pages:
+                raise CotContextError("COT 官方 moving report 預檢有重複系列")
+            moving_pages[key] = report
+        moving_sha = moving_reports["proof_sha256"]
     per_requirement = []
     for req in normalized:
         key = f"{req['report_type']}:{req['series']}"
         dates = calendar.get(key)
         if not isinstance(dates, tuple) or not dates or any(not isinstance(day, str) for day in dates):
             raise CotContextError(f"COT {req['id']} 缺少官方報期日曆")
+        if proof_dates is not None:
+            if any(not isinstance(day, str) for day in proof_dates):
+                raise CotContextError(f"COT {req['id']} 官方目錄未提供可核報期日曆")
         start_obs = store.as_of(req["contract_code"], req["report_type"], req["category"],
                                 start, series=req["series"])
         end_obs = store.as_of(req["contract_code"], req["report_type"], req["category"],
@@ -181,10 +240,29 @@ def interval_coverage(store, requirements, start, end) -> dict:
         rows = store.history(req["contract_code"], req["report_type"], req["category"],
                              end, series=req["series"])
         available = {row.report_date for row in rows}
+        if proof_dates is not None:
+            relevant_index_dates = [day for day in proof_dates if start_obs.report_date < day]
+            missing_index_rows = [day for day in relevant_index_dates if day not in available]
+            if missing_index_rows:
+                raise CotContextError(f"COT {req['id']} 快取缺少新鮮目錄已列出的報期："
+                                      f"{', '.join(missing_index_rows[:8])}")
         missing = [day for day in expected if day not in available]
         if not expected or missing or expected[-1] != end_obs.report_date:
             detail = ", ".join(missing[:8]) or end_obs.report_date
             raise CotContextError(f"COT {req['id']} 覆蓋區間有缺報或未達最新官方報期：{detail}")
+        moving_ref = None
+        if moving_reports is not None:
+            family = ("financial" if req["report_type"] == "tff" else
+                      "other" if req["report_type"] == "disaggregated" else _MOVING_FAMILY[req["contract_code"]])
+            moving = moving_pages.get((req["report_type"], req["series"], family))
+            current_row = next((row for row in (moving or {}).get("records", [])
+                                if row.get("market_code") == req["contract_code"]), None)
+            if (moving is None or current_row is None or moving.get("report_date") != end_obs.report_date
+                    or current_row.get("raw_row_sha256") != end_obs.raw_row_sha256):
+                raise CotContextError(f"COT {req['id']} 官方 moving report 與固定 HEAD 數值/週期不同；先完成 canonical poll")
+            moving_ref = {"report_date": moving["report_date"],
+                "report_sha256": moving["report_sha256"], "receipt_sha256": moving["receipt_sha256"],
+                "raw_row_sha256": current_row["raw_row_sha256"]}
         per_requirement.append({"requirement_id": req["id"],
             "contract_code": req["contract_code"], "report_type": req["report_type"],
             "category": req["category"], "series": req["series"],
@@ -192,13 +270,27 @@ def interval_coverage(store, requirements, start, end) -> dict:
             "end_available_report_date": end_obs.report_date,
             "covered_report_dates": expected,
             "end_version_sha256": end_obs.version_sha256,
-            "end_source_sha256": end_obs.source_sha256})
+            "end_source_sha256": end_obs.source_sha256,
+            "base_manifest_sha256": getattr(store, "base_manifest_sha256", None)
+                or getattr(store, "manifest_sha256", None),
+            "extension_manifest_sha256": getattr(store, "extension_manifest_sha256", None),
+            "live_manifest_sha256": getattr(store, "live_manifest_sha256", None),
+            "composite_manifest_sha256": getattr(store, "composite_manifest_sha256", None),
+            "coverage_index_sha256": coverage_index.get("index_sha256") if coverage_index else None,
+            "coverage_index_receipt_sha256": coverage_index.get("receipt_sha256") if coverage_index else None,
+            "coverage_index_observed_through": coverage_index.get("observed_through_report_date")
+                if coverage_index else None,
+            "moving_report": moving_ref})
     body = {"schema": "fx-cot-interval-coverage-v1", "start": _utc(start).isoformat().replace("+00:00", "Z"),
             "end_exclusive": _utc(end).isoformat().replace("+00:00", "Z"),
             "base_manifest_sha256": getattr(store, "base_manifest_sha256", None)
                 or getattr(store, "manifest_sha256", None),
             "live_manifest_sha256": getattr(store, "live_manifest_sha256", None),
+        "extension_manifest_sha256": getattr(store, "extension_manifest_sha256", None),
             "composite_manifest_sha256": getattr(store, "composite_manifest_sha256", None),
+            "coverage_index": coverage_index,
+            "moving_reports_proof": moving_reports,
+            "moving_reports_proof_sha256": moving_sha,
             "requirements": per_requirement}
     body["coverage_sha256"] = _canonical_hash(body)
     return body
@@ -225,7 +317,7 @@ def _provenance(observation, requirement_id: str) -> dict:
         "source_url": observation.source_url,
         "source_row": observation.source_row,
     }
-    for field in ("base_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
+    for field in ("base_manifest_sha256", "extension_manifest_sha256", "live_manifest_sha256", "composite_manifest_sha256",
                   "live_release_receipt_sha256", "correction_evidence_sha256",
                   "correction_receipt_sha256"):
         value = getattr(observation, field, None)
@@ -252,12 +344,15 @@ class CotRunEvidence:
     live_manifest_sha256: str | None = None
     composite_manifest_sha256: str | None = None
     live_feed_id: str | None = None
+    extension_manifest_sha256: str | None = None
 
     def as_dict(self) -> dict:
         body = {"schema": "fx-cot-use-v1", "manifest_sha256": self.manifest_sha256,
                 "requirements_sha256": self.requirements_sha256,
                 "source_file_sha256s": list(self.source_file_sha256s),
                 "observations": list(self.observations)}
+        if self.extension_manifest_sha256 is not None:
+            body["extension_manifest_sha256"] = self.extension_manifest_sha256
         if self.live_manifest_sha256 is not None:
             body["live_manifest_sha256"] = self.live_manifest_sha256
             body["composite_manifest_sha256"] = self.composite_manifest_sha256
@@ -390,13 +485,14 @@ class CotAwareStrategy:
                 raise CotContextError("COT 資料庫來源 SHA 清單無效")
             self._manifest_sha = manifest_sha
             self._live_manifest_sha = getattr(store, "live_manifest_sha256", None)
+            self._extension_manifest_sha = getattr(store, "extension_manifest_sha256", None)
             self._composite_manifest_sha = getattr(store, "composite_manifest_sha256", None)
             self._live_feed_id = getattr(store, "live_feed_id", None) or getattr(store, "feed_id", None)
             self._source_shas = tuple(sorted(set(source_shas)))
             self._requirements_sha = _canonical_hash([dict(req) for req in requirements])
         else:
             self._manifest_sha = None
-            self._live_manifest_sha = self._composite_manifest_sha = self._live_feed_id = None
+            self._live_manifest_sha = self._extension_manifest_sha = self._composite_manifest_sha = self._live_feed_id = None
             self._source_shas = ()
             self._requirements_sha = None
 
@@ -433,7 +529,7 @@ class CotAwareStrategy:
         body = CotRunEvidence(self._manifest_sha, self._requirements_sha, self._source_shas,
                               tuple(self._observations[key] for key in sorted(self._observations)),
                               self._live_manifest_sha, self._composite_manifest_sha,
-                              self._live_feed_id).as_dict()
+                              self._live_feed_id, self._extension_manifest_sha).as_dict()
         body["decision_count"] = self._decision_count
         body["decision_chain_sha256"] = self._decision_chain
         if include_actions:
