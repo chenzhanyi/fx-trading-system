@@ -105,7 +105,11 @@ def main() -> int:
                       "entries": len(candidate["entries"]), "verified": 57, "blocked": 130,
                       "registry_candidate": str(args.registry_output),
                       "registry_sha256": registry_candidate["registry_sha256"],
-                      "activated": False}, ensure_ascii=False, sort_keys=True))
+                      "input_registry_current_sha256": registry_candidate["current_manifest_sha256"],
+                      "candidate_is_current": (registry_candidate["current_manifest_sha256"]
+                                                == candidate["manifest_sha256"]),
+                      "registry_written_to_active_path": False},
+                     ensure_ascii=False, sort_keys=True))
     return 0
 
 
