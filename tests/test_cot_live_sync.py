@@ -6,7 +6,6 @@ import sys
 import zipfile
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -123,35 +122,10 @@ def test_delta_builder_rejects_a_non_prefix_worker_head(tmp_path):
         build_delta_bundle(root, base_sha, feed_id, state, tmp_path / "bad.zip")
 
 
-def test_follow_records_failure_and_retries_without_exiting(tmp_path, monkeypatch):
-    host = SimpleNamespace(id="windows-mt4")
-    receipts = tmp_path / "receipts.jsonl"
-    attempts = []
-
-    def attempt(**_kwargs):
-        attempts.append(len(attempts) + 1)
-        if len(attempts) == 1:
-            raise OSError("temporary SSH outage")
-        row = {"schema": "fx-cot-live-sync-receipt-v1", "result": {"noop": True}, "error": None}
-        sync._write_receipt(receipts, row)
-        return row
-
-    monkeypatch.setattr(sync, "_load_host", lambda _host_id: host)
-    monkeypatch.setattr(sync, "sync_once", attempt)
-    monkeypatch.setattr(sync, "_verified_live", lambda *_args, **_kwargs:
-                        (None, SimpleNamespace(live_manifest_sha256="a" * 64)))
-    sleeps = []
-
-    def stop_after_retry(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 2:
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(sync.time, "sleep", stop_after_retry)
-    with pytest.raises(KeyboardInterrupt):
-        sync.main(["--follow", "--cot-root", str(tmp_path), "--receipt-log", str(receipts)])
-    rows = [json.loads(line) for line in receipts.read_text().splitlines()]
-    assert len(attempts) == 2
-    assert [row["error"] is not None for row in rows] == [True, False]
-    assert all(sync.MIN_FOLLOW_INTERVAL_SECONDS - 1 <= value <= sync.MIN_FOLLOW_INTERVAL_SECONDS
-               for value in sleeps)
+def test_follow_mode_is_rejected_before_loading_host(tmp_path, monkeypatch):
+    monkeypatch.setattr(sync, "_load_host",
+        lambda *_args: pytest.fail("managed follow CLI must reject before loading host"))
+    with pytest.raises(SystemExit) as exc:
+        sync.main(["--follow", "--cot-root", str(tmp_path), "--receipt-log",
+                   str(tmp_path / "receipts.jsonl")])
+    assert exc.value.code == 2

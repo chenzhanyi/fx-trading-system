@@ -3,6 +3,7 @@
 
 Run as a separate low-frequency service, not in a strategy/bar callback. HEAD updates
 are atomic; each opened CotLiveStore retains one immutable view for the full replay.
+Use ``fx.operations.cot_service poll-daemon`` for persistent operation; this CLI is one-shot.
 """
 from __future__ import annotations
 
@@ -305,13 +306,15 @@ def main():
     parser.add_argument("--base-manifest-sha256", required=True)
     parser.add_argument("--live-root", type=Path, help="trusted local feed path; default DATA_ROOT/live/FEED_ID")
     parser.add_argument("--interval-seconds", type=int, default=0,
-                        help="0 runs once; persistent mode requires at least 300 seconds")
+                        help="must be 0; persistent polling is managed by fx.operations.cot_service")
     args = parser.parse_args()
+    if args.interval_seconds and args.interval_seconds < 300:
+        parser.error("--interval-seconds must be 0 or at least 300 seconds")
+    if args.interval_seconds:
+        parser.error("持續輪詢請使用受管理服務：python -m fx.operations.cot_service poll-daemon --interval-seconds 900")
     base = CotStore.from_manifest_sha(args.data_root, args.base_manifest_sha256)
     live_root = args.live_root or (args.data_root / "live" /
         feed_id_for_manifest_sha(base.manifest_sha256))
-    if args.interval_seconds and args.interval_seconds < 300:
-        parser.error("--interval-seconds must be 0 or at least 300 seconds")
     while True:
         try:
             result = poll_once(args.data_root, args.base_manifest_sha256, live_root)

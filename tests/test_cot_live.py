@@ -210,3 +210,16 @@ def test_live_cot_feed_is_forward_only_append_only_and_pinned(tmp_path):
     assert current.previous_report_date == "2026-11-03"
     assert current.change_available is False
     assert current.change_long is None
+
+
+def test_poll_cli_refuses_persistent_mode_before_loading_cot_snapshot(monkeypatch):
+    import sys
+    from scripts import cot_poll_live
+
+    monkeypatch.setattr(sys, "argv", ["cot_poll_live.py", "--data-root", "/not/read",
+        "--base-manifest-sha256", "a" * 64, "--interval-seconds", "900"])
+    monkeypatch.setattr(CotStore, "from_manifest_sha",
+        lambda *_args, **_kwargs: pytest.fail("persistent CLI must reject before snapshot load"))
+    with pytest.raises(SystemExit) as exc:
+        cot_poll_live.main()
+    assert exc.value.code == 2

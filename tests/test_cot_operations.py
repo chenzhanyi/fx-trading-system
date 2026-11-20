@@ -272,6 +272,24 @@ def test_quiesced_cot_cycle_is_waiting_state_and_preserves_last_real_error(tmp_p
     gate.release("cycle-quiesce-token-0001")
 
 
+def test_poll_lock_skip_is_busy_and_does_not_advance_success_timestamp(tmp_path, monkeypatch):
+    from fx.operations import cot_service
+    from fx.operations.cot_status import read_status, update_status
+
+    update_status({"poll": {"state": "success", "last_success_utc": "2026-11-19T12:00:00Z"}},
+                  tmp_path)
+    monkeypatch.setattr(cot_service, "_run_poll_once",
+                        lambda _root: {"skipped": "another COT poll instance is active"})
+    monkeypatch.setattr(cot_service, "refresh_release_status",
+                        lambda **_kwargs: pytest.fail("busy skip is not a poll success"))
+    result = cot_service.poll_once_and_refresh(tmp_path, began=1790000000)
+    assert result["state"] == "busy"
+    assert result["retryable_lease_contention"] is True
+    assert result["last_success_utc"] == "2026-11-19T12:00:00Z"
+    assert read_status(tmp_path)["poll"]["state"] == "busy"
+    assert read_status(tmp_path)["poll"]["last_success_utc"] == "2026-11-19T12:00:00Z"
+
+
 def _bridge_status(tmp_path, *, gaps=None, symbols=None, source_id="fxcm-usddemo02",
                    server="FXCM-USDDemo02", last_seen=None):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

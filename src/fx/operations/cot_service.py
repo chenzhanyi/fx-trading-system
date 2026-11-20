@@ -79,6 +79,16 @@ def poll_once_and_refresh(root: Path, *, began: float | None = None) -> dict:
         result = _run_poll_once(root)
     except Exception as exc:
         result = {"poll_error": type(exc).__name__, "reason": str(exc)}
+    if result.get("skipped") == "another COT poll instance is active":
+        old = read_status(root).get("poll", {})
+        busy = {"state": "busy", "last_attempt_utc": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),
+            "last_success_utc": old.get("last_success_utc"),
+            "retryable_lease_contention": True,
+            "error_summary": "另一個 COT poll instance 正在執行",
+            "last_result": result}
+        saved = update_status({"poll": busy}, root)
+        return {**busy, "status": saved}
     try:
         refreshed = refresh_release_status(root, base_sha=DEFAULT_BASE_SHA,
                                            cot_root=config.cot_data_dir())
