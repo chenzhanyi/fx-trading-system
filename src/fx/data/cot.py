@@ -5,10 +5,11 @@ import hashlib
 import json
 import bisect
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo
 
 
 class CotUnavailable(LookupError):
@@ -88,13 +89,22 @@ class CotObservation:
     live_release_receipt_sha256: str | None = None
     correction_evidence_sha256: str | None = None
     correction_receipt_sha256: str | None = None
+    release_time_policy: str | None = None
+    release_time_status: str | None = None
+    release_date_local: str | None = None
+    estimated_session_open_utc: str | None = None
+    evidence_available_after_utc: str | None = None
+    release_time_evidence_sha256s: tuple[str, ...] = ()
 
 
 class CotStore:
     """Read-only COT snapshot store. Unknown release time never becomes usable."""
 
+    RELEASE_TIME_POLICIES = {"ny_next_session_open_v1"}
+
     @classmethod
-    def from_current(cls, root: str | Path, *, verify_sources: bool = True):
+    def from_current(cls, root: str | Path, *, verify_sources: bool = True,
+                     release_time_policy: str | None = "ny_next_session_open_v1"):
         """Open the immutable snapshot named by CURRENT.json and verify its manifest digest."""
         root = Path(root).resolve()
         try:
@@ -109,13 +119,15 @@ class CotStore:
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(ch not in "0123456789abcdef" for ch in digest)):
             raise ValueError("COT active snapshot pointer is invalid")
-        store = cls(root, rel, verify_sources=verify_sources)
+        store = cls(root, rel, verify_sources=verify_sources,
+                    release_time_policy=release_time_policy)
         if store.manifest_sha256 != digest:
             raise ValueError("COT active snapshot manifest SHA-256 mismatch")
         return store
 
     @classmethod
-    def from_manifest_sha(cls, root: str | Path, digest: str, *, verify_sources: bool = True):
+    def from_manifest_sha(cls, root: str | Path, digest: str, *, verify_sources: bool = True,
+                          release_time_policy: str | None = None):
         """Open the immutable historical snapshot named by a frozen manifest SHA."""
         if (not isinstance(digest, str) or len(digest) != 64
                 or any(ch not in "0123456789abcdef" for ch in digest)):
@@ -125,18 +137,26 @@ class CotStore:
         path = root / relative
         if path.is_symlink() or not path.is_file():
             raise ValueError("pinned COT historical snapshot is absent from the local cache")
-        store = cls(root, relative, verify_sources=verify_sources)
+        store = cls(root, relative, verify_sources=verify_sources,
+                    release_time_policy=release_time_policy)
         if store.manifest_sha256 != digest:
             raise ValueError("pinned COT historical snapshot manifest SHA-256 mismatch")
         return store
 
     def __init__(self, root: str | Path, manifest: str | Path | dict = "manifest.json", *, verify_sources: bool = True,
-                 allow_test_fixture: bool = False, source_resolver=None):
+                 allow_test_fixture: bool = False, source_resolver=None,
+                 release_time_policy: str | None = None, _manifest_bytes: bytes | None = None):
         self.root = Path(root).resolve()
         if isinstance(manifest, dict):
-            self._manifest = manifest
-            self._manifest_bytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True,
-                separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
+            if _manifest_bytes is None:
+                self._manifest = manifest
+                self._manifest_bytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
+            else:
+                self._manifest_bytes = bytes(_manifest_bytes)
+                self._manifest = json.loads(self._manifest_bytes)
+                if self._manifest != manifest:
+                    raise ValueError("preserved COT manifest bytes differ from the read-view data")
         else:
             manifest_path = Path(manifest)
             if not manifest_path.is_absolute():
@@ -157,9 +177,15 @@ class CotStore:
         self.verify_sources = bool(verify_sources)
         self.allow_test_fixture = bool(allow_test_fixture)
         self._source_resolver = source_resolver
+        if release_time_policy is not None and release_time_policy not in self.RELEASE_TIME_POLICIES:
+            raise ValueError(f"unsupported COT release-time policy: {release_time_policy!r}")
+        self.release_time_policy = release_time_policy
         rows = self._manifest.get("observations")
         if not isinstance(rows, list):
             raise ValueError("COT manifest observations must be a list")
+        # The policy view annotates private row copies; immutable manifest bytes
+        # and its digest remain exactly the artifact that was reviewed.
+        rows = [dict(row) if isinstance(row, dict) else row for row in rows]
         self._observations = rows
         self._report_dates = self._manifest.get("report_dates", {})
         self._report_date_index = {
@@ -174,13 +200,13 @@ class CotStore:
         self._release_events: dict[tuple[str, str, str], tuple[datetime, ...]] = {}
         self._categories_by_key: dict[tuple[str, str, str], set[str]] = {}
         self._unknown_by_key: set[tuple[str, str, str]] = set()
-        self._window_cache: dict[tuple[tuple[str, str, str], int], dict[str, dict]] = {}
-        self._selection_cache: dict[tuple[tuple[str, str, str], str, int],
+        self._window_cache: dict[tuple[tuple[str, str, str], int, datetime | None], dict[str, dict]] = {}
+        self._selection_cache: dict[tuple[tuple[str, str, str], str, int, datetime | None],
                                     tuple[dict, dict[str, tuple[datetime, dict]]]] = {}
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("categories"), dict):
                 continue
-            available = self._availability(row)
+            available = self._time_gate(row)
             key3 = (row.get("market_code"), row.get("report_type"), row.get("series"))
             if all(isinstance(item, str) for item in key3):
                 self._categories_by_key.setdefault(key3, set()).update(row["categories"])
@@ -204,6 +230,84 @@ class CotStore:
                 moment for versions in reports.values() for moment, _ in versions)
         self._release_events = {key: tuple(sorted(moments)) for key, moments in release_moments.items()}
 
+    def with_release_time_policy(self, policy: str | None):
+        """Return an in-memory read view over identical immutable bytes."""
+        return type(self)(self.root, self._manifest, verify_sources=self.verify_sources,
+                          allow_test_fixture=self.allow_test_fixture,
+                          source_resolver=self._source_resolver,
+                          release_time_policy=policy, _manifest_bytes=self._manifest_bytes)
+
+    @staticmethod
+    def _next_ny_session_open(local_day: str) -> datetime:
+        """First Sunday–Thursday 17:00 NY strictly after the source date ends."""
+        try:
+            day = date.fromisoformat(local_day)
+        except (TypeError, ValueError):
+            raise ValueError("COT source date must be an ISO local date") from None
+        candidate = day + timedelta(days=1)
+        while candidate.weekday() not in {6, 0, 1, 2, 3}:
+            candidate += timedelta(days=1)
+        local = datetime.combine(candidate, time(17, 0), ZoneInfo("America/New_York"))
+        return local.astimezone(timezone.utc)
+
+    def _time_gate(self, row: dict) -> tuple[datetime, str] | None:
+        """Index gate; date estimates are inclusive, all observed instants strict."""
+        if self.release_time_policy is None:
+            return self._availability(row)
+        exact = row.get("available_at_utc")
+        after = row.get("available_after_utc")
+        precision = row.get("release_precision") or "unknown"
+        if isinstance(exact, str) and exact:
+            if precision not in {"verified_instant", "official_release_instant",
+                                 "verified_publication_instant"}:
+                return None
+            times = [_utc(exact)]
+            if isinstance(after, str) and after:
+                times.append(_utc(after))
+            gate = max(times)
+            row["_release_time_gate_utc"] = _iso(gate)
+            row["_release_time_inclusive"] = False
+            row["_release_time_status"] = "已核實發布時刻" if precision != "official_cftc_receipt_time" else "實際接收時間"
+            row["_release_time_date_local"] = row.get("release_updated_local_date") or row.get("updated_local_date")
+            row["_release_time_estimated_open_utc"] = None
+            row["_release_time_evidence_after_utc"] = _iso(_utc(after)) if isinstance(after, str) and after else None
+            row["_release_time_evidence_sha256s"] = self._evidence_shas(row)
+            return gate, precision
+
+        if precision not in {"official_footer_date", "wayback_capture_upper_bound",
+                             "official_cftc_receipt_time"}:
+            return None
+        local_day = (row.get("release_updated_local_date") or row.get("updated_local_date")
+                     or row.get("footer_updated_date"))
+        if not isinstance(local_day, str):
+            return None
+        try:
+            open_at = self._next_ny_session_open(local_day)
+        except ValueError:
+            return None
+        strict_evidence = None
+        if precision in {"wayback_capture_upper_bound", "official_cftc_receipt_time"}:
+            if not isinstance(after, str) or not after:
+                return None
+            strict_evidence = _utc(after)
+        gate = max(open_at, strict_evidence) if strict_evidence is not None else open_at
+        inclusive = strict_evidence is None or open_at > strict_evidence
+        row["_release_time_gate_utc"] = _iso(gate)
+        row["_release_time_inclusive"] = inclusive
+        row["_release_time_status"] = "發布時刻保守估計"
+        row["_release_time_date_local"] = local_day
+        row["_release_time_estimated_open_utc"] = _iso(open_at)
+        row["_release_time_evidence_after_utc"] = _iso(strict_evidence)
+        row["_release_time_evidence_sha256s"] = self._evidence_shas(row)
+        return gate, precision
+
+    @staticmethod
+    def _evidence_shas(row: dict) -> tuple[str, ...]:
+        return tuple(sorted({value for value in (
+            row.get("release_evidence_sha256"), row.get("correction_evidence_sha256"),
+            row.get("correction_receipt_sha256"), row.get("live_release_receipt_sha256"),
+            row.get("_live_release_receipt_sha256")) if isinstance(value, str) and value}))
+
     @property
     def source_file_sha256s(self) -> tuple[str, ...]:
         values = set()
@@ -218,12 +322,13 @@ class CotStore:
         self._validate_key(contract_code, report_type, category, series)
         key = (contract_code, report_type, series)
         events = self._release_events.get(key, ())
-        window = bisect.bisect_left(events, decision)  # strict available_at < decision_time
-        selection_key = (key, category, window)
+        window = bisect.bisect_left(events, decision)
+        boundary = events[window] if self.release_time_policy and window < len(events) and events[window] == decision else None
+        selection_key = (key, category, window, boundary)
         selection = self._selection_cache.get(selection_key)
         if selection is None:
-            snapshot = self._eligible_snapshot(key, window)
-            eligible_by_date = {d: (self._availability(row)[0], row) for d, row in snapshot.items()
+            snapshot = self._eligible_snapshot(key, window, boundary=boundary)
+            eligible_by_date = {d: (self._time_gate(row)[0], row) for d, row in snapshot.items()
                                 if category in row["categories"]}
             if eligible_by_date:
                 current_date = max(eligible_by_date, key=date.fromisoformat)
@@ -252,8 +357,9 @@ class CotStore:
         key = (contract_code, report_type, series)
         events = self._release_events.get(key, ())
         window = bisect.bisect_left(events, decision)
-        snapshot = self._eligible_snapshot(key, window)
-        by_date = {d: (self._availability(row)[0], row) for d, row in snapshot.items()
+        boundary = events[window] if self.release_time_policy and window < len(events) and events[window] == decision else None
+        snapshot = self._eligible_snapshot(key, window, boundary=boundary)
+        by_date = {d: (self._time_gate(row)[0], row) for d, row in snapshot.items()
                    if category in row["categories"]}
         report_dates = sorted(by_date, key=date.fromisoformat)
         all_by_date = by_date
@@ -265,13 +371,15 @@ class CotStore:
                                          category, series, decision, all_by_date))
         return tuple(out)
 
-    def _eligible_snapshot(self, key: tuple[str, str, str], window: int) -> dict[str, dict]:
+    def _eligible_snapshot(self, key: tuple[str, str, str], window: int, *,
+                           boundary: datetime | None = None) -> dict[str, dict]:
         """Latest available version per report date for a fixed release-time window."""
-        cache_key = (key, window)
+        cache_key = (key, window, boundary)
         cached = self._window_cache.get(cache_key)
         if cached is not None:
             return cached
-        decision_cutoff = self._release_events.get(key, ())[window - 1] if window else None
+        events = self._release_events.get(key, ())
+        decision_cutoff = events[window - 1] if window else None
         reports = self._by_key.get(key)
         if not reports or decision_cutoff is None:
             snapshot: dict[str, dict] = {}
@@ -281,6 +389,18 @@ class CotStore:
                 position = bisect.bisect_right(tuple(entry[0] for entry in versions), decision_cutoff) - 1
                 if position >= 0:
                     snapshot[report_date] = versions[position][1]
+        if self.release_time_policy and boundary is not None and reports:
+            # At an estimated NY session open, only date-estimate gates are
+            # inclusive. Capture/receipt gates at that same instant remain strict.
+            for report_date, versions in reports.items():
+                same_boundary = [row for moment, row in versions
+                                 if moment == boundary and row.get("_release_time_inclusive") is True]
+                if not same_boundary:
+                    continue
+                selected = same_boundary[-1]
+                current = snapshot.get(report_date)
+                if current is None or self._time_gate(current)[0] <= boundary:
+                    snapshot[report_date] = selected
         self._window_cache[cache_key] = snapshot
         return snapshot
 
@@ -352,7 +472,13 @@ class CotStore:
             composite_manifest_sha256=row.get("_composite_manifest_sha256", self.manifest_sha256),
             live_release_receipt_sha256=row.get("_live_release_receipt_sha256"),
             correction_evidence_sha256=row.get("correction_evidence_sha256"),
-            correction_receipt_sha256=row.get("correction_receipt_sha256"))
+            correction_receipt_sha256=row.get("correction_receipt_sha256"),
+            release_time_policy=self.release_time_policy,
+            release_time_status=row.get("_release_time_status"),
+            release_date_local=row.get("_release_time_date_local"),
+            estimated_session_open_utc=row.get("_release_time_estimated_open_utc"),
+            evidence_available_after_utc=row.get("_release_time_evidence_after_utc"),
+            release_time_evidence_sha256s=tuple(row.get("_release_time_evidence_sha256s", ())))
 
     def _previous_report_date(self, report_type: str, series: str, current: str) -> str | None:
         key = f"{report_type}:{series}"

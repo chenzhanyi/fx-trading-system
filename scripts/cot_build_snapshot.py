@@ -72,6 +72,18 @@ def parse_utc(value: str) -> datetime:
     return datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value).astimezone(timezone.utc)
 
 
+def select_release_candidate(candidates):
+    """Prefer verified publication instants over derived date/capture bounds."""
+    exact = [candidate for candidate in candidates
+             if isinstance(candidate.get("available_at_utc"), str)
+             and candidate.get("precision") in {"verified_instant", "official_release_instant",
+                                                 "verified_publication_instant"}]
+    selected = exact or list(candidates)
+    return min(selected, key=lambda candidate: (
+        parse_utc(candidate.get("available_at_utc") or candidate["available_after_utc"]),
+        candidate.get("evidence_kind", "wayback"))) if selected else None
+
+
 def versioned_evidence_path(prefix: str, sha256: str, relative: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise ValueError("evidence source SHA-256 is malformed")
@@ -464,9 +476,10 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
                 bound = candidate.get("available_at_utc") or candidate.get("available_after_utc")
                 if bound:
                     value_candidates.append(candidate)
-            release = min(value_candidates,
-                          key=lambda candidate: (parse_utc(candidate.get("available_at_utc") or candidate["available_after_utc"]),
-                                                 candidate.get("evidence_kind", "wayback"))) if value_candidates else None
+            # If a genuinely verified publication instant exists for this exact
+            # version, retain it. A prior NY-midnight/date bound or archive capture
+            # must not outrank and relabel that instant as the publication time.
+            release = select_release_candidate(value_candidates)
             pre_creation = pre_row.get(":created_at") if pre_row else None
             pre_update = pre_row.get(":updated_at") if pre_row else None
             availability_candidates = []

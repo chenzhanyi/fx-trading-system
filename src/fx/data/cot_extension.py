@@ -42,7 +42,8 @@ class CotExtensionStore:
                  live_store=None,
                  expected_base_manifest_sha256: str | None = None,
                  expected_extension_manifest_sha256: str | None = None,
-                 expected_live_manifest_sha256: str | None = None):
+                 expected_live_manifest_sha256: str | None = None,
+                 release_time_policy: str | None = None):
         if not isinstance(base_store, CotStore) or not isinstance(extension_store, CotStore):
             raise TypeError("COT extension needs two verified CotStore instances")
         if not base_store.verify_sources or not extension_store.verify_sources:
@@ -153,6 +154,11 @@ class CotExtensionStore:
             date.fromisoformat(watermark["observed_through_report_date"])
             _parse_time(watermark["retrieved_at_utc"])
         self.manifest_sha256 = self.base_manifest_sha256
+        if release_time_policy is None:
+            release_time_policy = getattr(base_store, "release_time_policy", None)
+        if release_time_policy not in CotStore.RELEASE_TIME_POLICIES | {None}:
+            raise ValueError("unsupported COT release-time policy")
+        self.release_time_policy = release_time_policy
         self.composite_manifest_sha256 = _canonical_sha({
             "schema": "fx-cot-timeline-v1" if live_sha else "fx-cot-extension-composite-v1",
             "base_manifest_sha256": self.base_manifest_sha256,
@@ -184,7 +190,8 @@ class CotExtensionStore:
         self._view = CotStore(base_store.root, body, verify_sources=True,
                               allow_test_fixture=(base_store.allow_test_fixture
                                                   and extension_store.allow_test_fixture),
-                              source_resolver=resolve_source)
+                              source_resolver=resolve_source,
+                              release_time_policy=release_time_policy)
         # Keep the separately verified source indexes reachable to consumers.
         self._base_store = base_store
         self._extension_store = extension_store

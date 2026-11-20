@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
+from .cot import CotStore
 
 
 _REQ_KEYS = frozenset({"id", "contract_code", "report_type", "category", "series", "fields"})
@@ -59,6 +60,12 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
             or type(evidence.get("decision_count")) is not int or evidence["decision_count"] < 1
             or not isinstance(evidence.get("decision_chain_sha256"), str)
             or not re.fullmatch(r"[0-9a-f]{64}", evidence["decision_chain_sha256"])):
+        return False
+    policy = binding.get("release_time_policy")
+    if policy is not None:
+        if policy != "ny_next_session_open_v1" or evidence.get("release_time_policy") != policy:
+            return False
+    elif evidence.get("release_time_policy") is not None:
         return False
     live_feed_id = binding.get("cot_live_feed_id")
     has_live = any(field in evidence for field in ("live_manifest_sha256", "composite_manifest_sha256", "live_feed_id"))
@@ -106,10 +113,71 @@ def validate_cot_evidence(evidence: dict, binding: dict, *, require_actions: boo
                              for item in row["source_sha256s"])
                      and isinstance(row.get("required_values"), dict)
                      and set(row["required_values"]) == requirements_by_id.get(row.get("requirement_id"))
-                     and bool(row.get("available_at_utc") or row.get("available_after_utc"))
+                     and (bool(row.get("available_at_utc") or row.get("available_after_utc"))
+                          or (policy is not None and isinstance(row.get("estimated_session_open_utc"), str)))
                      for row in observations)
     if not (valid_rows and {row["requirement_id"] for row in observations} == requirements):
         return False
+    if policy is not None:
+        for row in observations:
+            if (row.get("release_time_policy") != policy
+                    or row.get("release_time_status") not in {"發布時刻保守估計", "已核實發布時刻"}
+                    or not isinstance(row.get("release_time_evidence_sha256s"), list)
+                    or not row.get("release_time_evidence_sha256s")
+                    or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+                           for value in row["release_time_evidence_sha256s"])):
+                return False
+            if not isinstance(row.get("decision_time_utc"), str):
+                return False
+            try:
+                decision_time = _utc(row["decision_time_utc"])
+            except (TypeError, ValueError):
+                return False
+            estimate = row.get("estimated_session_open_utc")
+            evidence_after = row.get("evidence_available_after_utc")
+            if row["release_time_status"] == "發布時刻保守估計":
+                if (not isinstance(row.get("release_date_local"), str) or not isinstance(estimate, str)
+                        or row.get("available_at_utc") is not None
+                        or row.get("release_precision") not in {"official_footer_date",
+                            "wayback_capture_upper_bound", "official_cftc_receipt_time"}):
+                    return False
+                try:
+                    expected_open = CotStore._next_ny_session_open(row["release_date_local"])
+                    if _utc(estimate) != pd.Timestamp(expected_open):
+                        return False
+                    if decision_time < pd.Timestamp(expected_open):
+                        return False
+                except (TypeError, ValueError):
+                    return False
+                evidence_after_required = row.get("release_precision") in {
+                    "wayback_capture_upper_bound", "official_cftc_receipt_time"}
+                if evidence_after_required != (evidence_after is not None):
+                    return False
+            elif estimate is not None:
+                return False
+            if evidence_after is not None:
+                try:
+                    captured = _utc(evidence_after)
+                    if decision_time <= captured:
+                        return False
+                except (TypeError, ValueError):
+                    return False
+            if row.get("release_time_status") == "已核實發布時刻":
+                if (row.get("release_precision") not in {"verified_instant", "official_release_instant",
+                                                          "verified_publication_instant"}
+                        or not isinstance(row.get("available_at_utc"), str)
+                        or _utc(row["available_at_utc"]) >= decision_time):
+                    return False
+            if not set(row["release_time_evidence_sha256s"]).issubset(set(row.get("source_sha256s", []))):
+                return False
+            proof = {key: row.get(key) for key in (
+                "release_time_policy", "release_time_status", "release_date_local",
+                "estimated_session_open_utc", "evidence_available_after_utc",
+                "release_time_evidence_sha256s", "available_at_utc", "available_after_utc",
+                "release_precision", "version_sha256", "raw_row_sha256", "source_sha256",
+                "decision_time_utc")}
+            if row.get("release_time_proof_sha256") != _canonical_hash(proof):
+                return False
     source_files = evidence.get("source_file_sha256s")
     if (not isinstance(source_files, list)
             or any(not isinstance(item, str) or not re.fullmatch(r"[0-9a-f]{64}", item)
@@ -289,7 +357,7 @@ def interval_coverage(store, requirements, start, end, *, coverage_index: dict |
             moving_ref = {"report_date": moving["report_date"],
                 "report_sha256": moving["report_sha256"], "receipt_sha256": moving["receipt_sha256"],
                 "raw_row_sha256": current_row["raw_row_sha256"]}
-        per_requirement.append({"requirement_id": req["id"],
+        coverage_row = {"requirement_id": req["id"],
             "contract_code": req["contract_code"], "report_type": req["report_type"],
             "category": req["category"], "series": req["series"],
             "start_available_report_date": start_obs.report_date,
@@ -306,7 +374,16 @@ def interval_coverage(store, requirements, start, end, *, coverage_index: dict |
             "coverage_index_receipt_sha256": coverage_index.get("receipt_sha256") if coverage_index else None,
             "coverage_index_observed_through": coverage_index.get("observed_through_report_date")
                 if coverage_index else None,
-            "moving_report": moving_ref})
+            "moving_report": moving_ref}
+        if getattr(store, "release_time_policy", None) is not None:
+            coverage_row.update({
+                "release_time_policy": store.release_time_policy,
+                "end_release_time_status": end_obs.release_time_status,
+                "end_release_date_local": end_obs.release_date_local,
+                "end_estimated_session_open_utc": end_obs.estimated_session_open_utc,
+                "end_evidence_available_after_utc": end_obs.evidence_available_after_utc,
+            })
+        per_requirement.append(coverage_row)
     body = {"schema": "fx-cot-interval-coverage-v1", "start": _utc(start).isoformat().replace("+00:00", "Z"),
             "end_exclusive": _utc(end).isoformat().replace("+00:00", "Z"),
             "base_manifest_sha256": getattr(store, "base_manifest_sha256", None)
@@ -318,11 +395,13 @@ def interval_coverage(store, requirements, start, end, *, coverage_index: dict |
             "moving_reports_proof": moving_reports,
             "moving_reports_proof_sha256": moving_sha,
             "requirements": per_requirement}
+    if getattr(store, "release_time_policy", None) is not None:
+        body["release_time_policy"] = store.release_time_policy
     body["coverage_sha256"] = _canonical_hash(body)
     return body
 
 
-def _provenance(observation, requirement_id: str) -> dict:
+def _provenance(observation, requirement_id: str, decision_time=None) -> dict:
     def iso(value):
         return None if value is None else _utc(value).isoformat().replace("+00:00", "Z")
 
@@ -343,6 +422,16 @@ def _provenance(observation, requirement_id: str) -> dict:
         "source_url": observation.source_url,
         "source_row": observation.source_row,
     }
+    policy = getattr(observation, "release_time_policy", None)
+    if policy is not None:
+        result.update({
+            "release_time_policy": policy,
+            "release_time_status": observation.release_time_status,
+            "release_date_local": observation.release_date_local,
+            "estimated_session_open_utc": observation.estimated_session_open_utc,
+            "evidence_available_after_utc": iso(observation.evidence_available_after_utc),
+            "release_time_evidence_sha256s": list(observation.release_time_evidence_sha256s),
+        })
     for field in ("base_manifest_sha256", "extension_manifest_sha256", "warmup_manifest_sha256",
                   "live_manifest_sha256", "composite_manifest_sha256",
                   "live_release_receipt_sha256", "correction_evidence_sha256",
@@ -357,8 +446,17 @@ def _provenance(observation, requirement_id: str) -> dict:
     # The selected release must have an audited timestamp or a conservative
     # after-bound. A date-only report without either cannot be used.
     release_bound = observation.available_at_utc or observation.available_after_utc
-    if release_bound is None:
+    if release_bound is None and not (policy is not None and result.get("estimated_session_open_utc")):
         raise CotContextError(f"COT {requirement_id} 缺少發布時刻證據")
+    if policy is not None:
+        result["decision_time_utc"] = (None if decision_time is None else
+            _utc(decision_time).isoformat().replace("+00:00", "Z"))
+        result["release_time_proof_sha256"] = _canonical_hash({key: result.get(key) for key in (
+            "release_time_policy", "release_time_status", "release_date_local",
+            "estimated_session_open_utc", "evidence_available_after_utc",
+            "release_time_evidence_sha256s", "available_at_utc", "available_after_utc",
+            "release_precision", "version_sha256", "raw_row_sha256", "source_sha256",
+            "decision_time_utc")})
     return result
 
 
@@ -373,12 +471,15 @@ class CotRunEvidence:
     live_feed_id: str | None = None
     extension_manifest_sha256: str | None = None
     warmup_manifest_sha256: str | None = None
+    release_time_policy: str | None = None
 
     def as_dict(self) -> dict:
         body = {"schema": "fx-cot-use-v1", "manifest_sha256": self.manifest_sha256,
                 "requirements_sha256": self.requirements_sha256,
                 "source_file_sha256s": list(self.source_file_sha256s),
                 "observations": list(self.observations)}
+        if self.release_time_policy is not None:
+            body["release_time_policy"] = self.release_time_policy
         if self.extension_manifest_sha256 is not None:
             body["extension_manifest_sha256"] = self.extension_manifest_sha256
         if self.warmup_manifest_sha256 is not None:
@@ -414,10 +515,31 @@ class _BoundCot:
     def _record(self, observation, requirement_id):
         if observation is None:
             raise CotContextError(f"必要 COT 報告尚不可用：{requirement_id}")
-        evidence = _provenance(observation, requirement_id)
-        cutoff = _utc(evidence["available_at_utc"] or evidence["available_after_utc"])
-        if not cutoff < self._decision_time:
-            raise CotContextError(f"COT {requirement_id} 發布時刻未早於策略決策時刻")
+        evidence = _provenance(observation, requirement_id, self._decision_time)
+        if evidence.get("release_time_policy") is None:
+            cutoff = _utc(evidence["available_at_utc"] or evidence["available_after_utc"])
+            if not cutoff < self._decision_time:
+                raise CotContextError(f"COT {requirement_id} 發布時刻未早於策略決策時刻")
+        if evidence.get("release_time_policy") is not None:
+            if evidence["release_time_policy"] != "ny_next_session_open_v1":
+                raise CotContextError(f"COT {requirement_id} 讀取時間政策不受支援")
+            status = evidence.get("release_time_status")
+            estimate = evidence.get("estimated_session_open_utc")
+            evidence_after = evidence.get("evidence_available_after_utc")
+            if status == "發布時刻保守估計":
+                if estimate is None or _utc(estimate) > self._decision_time:
+                    raise CotContextError(f"COT {requirement_id} 尚未到保守估計的 session 開盤")
+            elif status == "已核實發布時刻":
+                actual = evidence.get("available_at_utc")
+                if actual is None or _utc(actual) >= self._decision_time:
+                    raise CotContextError(f"COT {requirement_id} 實際發布時刻未早於策略決策")
+            elif status == "實際接收時間":
+                if evidence_after is None or _utc(evidence_after) >= self._decision_time:
+                    raise CotContextError(f"COT {requirement_id} 必要收據尚未早於策略決策")
+            else:
+                raise CotContextError(f"COT {requirement_id} 缺少明確發布時間語義")
+            if evidence_after is not None and _utc(evidence_after) >= self._decision_time:
+                raise CotContextError(f"COT {requirement_id} 的必要捕捉／更正收據尚未可得")
         req = self._requirements[requirement_id]
         aliases = {"spreading": "spread", "change_spreading": "change_spread"}
         required_values = {}
@@ -456,6 +578,9 @@ class _BoundCot:
         use = {field: evidence[field] for field in (
             "report_date", "version_sha256", "raw_row_sha256", "source_sha256",
             "source_sha256s", "available_at_utc", "available_after_utc",
+            "release_time_policy", "release_time_status", "release_date_local",
+            "estimated_session_open_utc", "evidence_available_after_utc",
+            "release_time_evidence_sha256s",
             "previous_report_date", "previous_version_sha256", "previous_raw_row_sha256",
             "required_values", "live_release_receipt_sha256") if field in evidence}
         # History reads can return several rows for one requirement. Preserve
@@ -534,11 +659,13 @@ class CotAwareStrategy:
             self._extension_manifest_sha = getattr(store, "extension_manifest_sha256", None)
             self._composite_manifest_sha = getattr(store, "composite_manifest_sha256", None)
             self._live_feed_id = getattr(store, "live_feed_id", None) or getattr(store, "feed_id", None)
+            self._release_time_policy = getattr(store, "release_time_policy", None)
             self._source_shas = ()
             self._requirements_sha = _canonical_hash([dict(req) for req in requirements])
         else:
             self._manifest_sha = None
             self._live_manifest_sha = self._extension_manifest_sha = self._composite_manifest_sha = self._live_feed_id = None
+            self._release_time_policy = None
             self._source_shas = ()
             self._requirements_sha = None
 
@@ -589,7 +716,8 @@ class CotAwareStrategy:
         body = CotRunEvidence(self._manifest_sha, self._requirements_sha, used_sources,
                               tuple(self._observations[key] for key in sorted(self._observations)),
                               self._live_manifest_sha, self._composite_manifest_sha,
-                              self._live_feed_id, self._extension_manifest_sha, warmup_sha).as_dict()
+                              self._live_feed_id, self._extension_manifest_sha, warmup_sha,
+                              self._release_time_policy).as_dict()
         body["decision_count"] = self._decision_count
         body["decision_chain_sha256"] = self._decision_chain
         if include_actions:

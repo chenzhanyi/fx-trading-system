@@ -401,8 +401,13 @@ class CotLiveStore:
     """Pinned composite view over immutable history plus append-only live releases."""
 
     def __init__(self, historical_store: CotStore, live_root: str | Path, *, index_sha256: str | None = None,
-                 _build_index: bool = True):
+                 release_time_policy: str | None = None, _build_index: bool = True):
+        if release_time_policy is None:
+            release_time_policy = getattr(historical_store, "release_time_policy", None)
+        if getattr(historical_store, "release_time_policy", None) != release_time_policy:
+            historical_store = historical_store.with_release_time_policy(release_time_policy)
         self.historical_store = historical_store
+        self.release_time_policy = release_time_policy
         self.root = Path(live_root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.base_manifest_sha256 = historical_store.manifest_sha256
@@ -465,6 +470,17 @@ class CotLiveStore:
                 source_files[f"live/{release_sha}/{rel}"] = dict(entry)
             for original in release["observations"]:
                 row = dict(original)
+                updated_local_date = (release.get("updated_local_date")
+                                      or release_ref.get("updated_local_date")
+                                      or row.get("updated_local_date")
+                                      or row.get("release_updated_local_date"))
+                if isinstance(updated_local_date, str):
+                    # Older immutable release observations omit the footer date
+                    # even though the validated parent release manifest carries
+                    # it. Project it into the read view only; do not rewrite the
+                    # append-only manifest or its SHA.
+                    row.setdefault("release_updated_local_date", updated_local_date)
+                    row.setdefault("updated_local_date", updated_local_date)
                 for field in ("source_file", "pre_source_file", "release_evidence_file",
                               "correction_evidence_file", "correction_receipt_file"):
                     if row.get(field):
@@ -503,7 +519,8 @@ class CotLiveStore:
         # Composite snapshots are derived data, not durable evidence. Build the
         # query index in memory so each append does not persist a copy of every
         # historical observation and source manifest.
-        return CotStore(self.root, body, verify_sources=True, source_resolver=resolve_source)
+        return CotStore(self.root, body, verify_sources=True, source_resolver=resolve_source,
+                        release_time_policy=self.release_time_policy)
 
 
 def append_official_release(live_root: str | Path, historical_store: CotStore,

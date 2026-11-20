@@ -33,6 +33,7 @@ class CotWarmupStore:
                 or any(char not in "0123456789abcdef" for char in prefix_manifest_sha256)):
             raise ValueError("COT warmup prefix needs an immutable manifest SHA")
         self._main = main_store
+        self.release_time_policy = getattr(main_store, "release_time_policy", None)
         self._prefix_sha = prefix_manifest_sha256
         self._prefix_loader = prefix_loader
         self._prefix = None
@@ -61,6 +62,9 @@ class CotWarmupStore:
     def _open_prefix(self):
         if self._prefix is None:
             prefix = self._prefix_loader(self._prefix_sha)
+            if (self.release_time_policy is not None
+                    and getattr(prefix, "release_time_policy", None) != self.release_time_policy):
+                prefix = prefix.with_release_time_policy(self.release_time_policy)
             if getattr(prefix, "manifest_sha256", None) != self._prefix_sha:
                 raise ValueError("COT warmup prefix manifest SHA mismatch")
             self._check_calendar(prefix)
