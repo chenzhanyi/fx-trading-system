@@ -252,6 +252,11 @@ def test_pre_write_timestamps_never_grant_historical_availability(tmp_path):
     summary = main_build(tmp_path / "bundle", archive_root, pre_root, None, None, 2023, 2023)
     manifest_path = tmp_path / "bundle" / summary["manifest"]
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    build_info = manifest["build_info"]
+    assert build_info["release_time_policy"] == "ny_next_session_open_v1"
+    assert "not the release-time gate" in build_info["date_only_bound_interpretation"]
+    assert "verified_instant" in build_info["release_time_semantics"]["eligible_precisions"]
+    assert "official_footer_date" in build_info["release_time_semantics"]["eligible_precisions"]
     row = next(item for item in manifest["observations"] if item["market_code"] == "099741")
     assert row["pre_write_created_at"] == "2023-01-06T21:00:00+00:00"
     assert row["pre_write_updated_at"] == "2023-01-06T21:00:00+00:00"

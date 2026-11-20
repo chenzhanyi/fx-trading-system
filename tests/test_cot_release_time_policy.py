@@ -10,7 +10,8 @@ from fx.data.cot import CotStore, CotUnavailable
 from fx.data.cot_live import CotLiveStore, append_official_release
 from fx.data.cot_context import (adapt_strategy, validate_cot_evidence,
                                  _canonical_hash)
-from scripts.cot_build_snapshot import select_release_candidate
+from scripts.cot_build_snapshot import (release_time_build_info, select_release_candidate,
+                                        validate_importer_precision)
 
 
 CODE = "099741"
@@ -62,6 +63,31 @@ def test_builder_prefers_verified_publication_instant_over_earlier_derived_bound
                  "precision": "official_footer_date", "evidence_kind": "official_weekly"}
     assert select_release_candidate([date_only, exact]) is exact
     assert select_release_candidate([date_only]) is date_only
+
+
+def test_new_snapshot_metadata_separates_legacy_bound_policy_and_exact_sources():
+    info = release_time_build_info()
+    assert info["release_time_policy"] == POLICY
+    date_semantics = info["date_only_bound_interpretation"]
+    assert "legacy available_after_utc" in date_semantics
+    assert "not the release-time gate" in date_semantics
+    semantics = info["release_time_semantics"]
+    assert "official_footer_date" in semantics["eligible_precisions"]
+    assert "wayback_capture_upper_bound" in semantics["eligible_precisions"]
+    exact = semantics["exact_publication_instant"]
+    assert set(exact["accepted_precisions"]) == {
+        "verified_instant", "official_release_instant", "verified_publication_instant"}
+    assert "independently verified, hash-pinned" in exact["qualification"]
+    assert "emit date/capture precision only" in exact["current_builder_inputs"]
+
+
+def test_native_snapshot_builder_rejects_exact_claims_from_date_capture_importers():
+    validate_importer_precision({"precision": "official_footer_date"}, "official_weekly_evidence")
+    validate_importer_precision({"precision": "wayback_capture_upper_bound"}, "wayback_release_index")
+    with pytest.raises(ValueError, match="cannot establish exact publication precision"):
+        validate_importer_precision({"precision": "verified_instant"}, "official_weekly_evidence")
+    with pytest.raises(ValueError, match="cannot establish exact publication precision"):
+        validate_importer_precision({"precision": "verified_publication_instant"}, "wayback_release_index")
 
 
 def test_date_only_open_is_inclusive_while_legacy_view_keeps_old_bound(tmp_path):

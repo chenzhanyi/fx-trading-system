@@ -27,6 +27,13 @@ ARCHIVES = {
     "tff_futures_only": ("tff", "futures_only", "fut_fin_txt_{year}.zip"),
     "tff_combined": ("tff", "combined", "com_fin_txt_{year}.zip"),
 }
+EXACT_PUBLICATION_PRECISIONS = {
+    "verified_instant", "official_release_instant", "verified_publication_instant",
+}
+CURRENT_IMPORTER_PRECISIONS = {
+    "wayback_release_index": "wayback_capture_upper_bound",
+    "official_weekly_evidence": "official_footer_date",
+}
 # category -> annual fields (long, short, spread) and PRE API fields.
 FIELDS = {
  "legacy": {
@@ -76,12 +83,81 @@ def select_release_candidate(candidates):
     """Prefer verified publication instants over derived date/capture bounds."""
     exact = [candidate for candidate in candidates
              if isinstance(candidate.get("available_at_utc"), str)
-             and candidate.get("precision") in {"verified_instant", "official_release_instant",
-                                                 "verified_publication_instant"}]
+             and candidate.get("precision") in EXACT_PUBLICATION_PRECISIONS]
     selected = exact or list(candidates)
     return min(selected, key=lambda candidate: (
         parse_utc(candidate.get("available_at_utc") or candidate["available_after_utc"]),
         candidate.get("evidence_kind", "wayback"))) if selected else None
+
+
+def validate_importer_precision(candidate: dict, importer: str) -> None:
+    """Keep the current date/capture importers from asserting exact publication time."""
+    if importer not in CURRENT_IMPORTER_PRECISIONS:
+        raise ValueError(f"unknown COT evidence importer: {importer}")
+    precision = candidate.get("precision")
+    expected = CURRENT_IMPORTER_PRECISIONS[importer]
+    if precision in EXACT_PUBLICATION_PRECISIONS:
+        raise ValueError(
+            f"{importer} cannot establish exact publication precision {precision!r}; "
+            "use a separately verified, hash-pinned publication-time source observation"
+        )
+    if precision != expected:
+        raise ValueError(f"{importer} evidence precision must be {expected!r}, got {precision!r}")
+
+
+def release_time_build_info() -> dict:
+    """Versioned semantics for snapshots produced after the policy rollout."""
+    return {
+        "release_time_policy": "ny_next_session_open_v1",
+        "date_only_bound_interpretation": (
+            "For compatibility and audit, official_footer_date rows retain the legacy "
+            "available_after_utc value at next New York calendar-day midnight. Under "
+            "ny_next_session_open_v1 this stored field is not the release-time gate: "
+            "the footer date maps to the first Sunday–Thursday 17:00 America/New_York "
+            "session open strictly after that local date ends, inclusive unless a "
+            "separate strict capture/receipt bound applies."
+        ),
+        "release_time_semantics": {
+            "policy_id": "ny_next_session_open_v1",
+            "legacy_available_after_utc": (
+                "Retained unchanged as historical compatibility/audit metadata; it is "
+                "not interpreted as the new policy's date-only publication time."
+            ),
+            "official_footer_date": (
+                "A verified CFTC page footer supplies a report's local calendar date; "
+                "the policy derives the next eligible New York session open."
+            ),
+            "wayback_capture_upper_bound": (
+                "Uses the verified footer date's derived session open and additionally "
+                "requires the actual Memento capture time to be strictly earlier than "
+                "the strategy decision."
+            ),
+            "official_cftc_receipt_time": (
+                "A receipt is a strict evidence-availability bound, not an exact "
+                "publication instant; the verified report date still uses the policy estimate."
+            ),
+            "exact_publication_instant": {
+                "accepted_precisions": sorted(EXACT_PUBLICATION_PRECISIONS),
+                "qualification": (
+                    "Only an independently verified, hash-pinned source observation "
+                    "whose timestamp means actual publication may use an exact precision. "
+                    "A dated footer, archive capture, receipt, or PRE write timestamp does not qualify."
+                ),
+                "current_builder_inputs": (
+                    "The current official-weekly and Wayback importers emit date/capture "
+                    "precision only; neither can assert an exact publication instant."
+                ),
+            },
+            "pre_created_at_updated_at": (
+                "PRE record write timestamps are retained for audit only and never used "
+                "as public availability or publication-time evidence."
+            ),
+            "eligible_precisions": [
+                "official_footer_date", "wayback_capture_upper_bound",
+                "official_cftc_receipt_time", *sorted(EXACT_PUBLICATION_PRECISIONS),
+            ],
+        },
+    }
 
 
 def versioned_evidence_path(prefix: str, sha256: str, relative: str) -> str:
@@ -290,6 +366,7 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
         sources[release_rel] = {"sha256": rel_sha, "size_bytes": release_path.stat().st_size, "role": "release_evidence_index"}
         source_paths[release_rel] = release_path
         for item in release_obj.get("availability", []):
+            validate_importer_precision(item, "wayback_release_index")
             key = (item["report_type"], item["market_code"], item["series"], item["report_date"])
             release_candidates.setdefault(key, []).append(item)
         # Keep each WARC capture, receipt, and direct report copy as individually pinned source evidence.
@@ -334,6 +411,8 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
             raise ValueError("--weekly-root is required with --weekly-evidence")
         weekly_root = weekly_root.resolve()
         weekly_obj = read_json(weekly_evidence_path)
+        for item in weekly_obj.get("availability", []):
+            validate_importer_precision(item, "official_weekly_evidence")
         weekly_import_audit = {"rejected": weekly_obj.get("rejected", []),
                                "revision_conflicts": weekly_obj.get("revision_conflicts", [])}
         official_indexes = [item for item in weekly_obj.get("index_sources", [])
@@ -548,6 +627,7 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
     body = {"schema": "fx-cot-snapshot-v1", "requirements": requirements,
             "report_dates": report_dates, "source_files": sources, "observations": rows,
             "build_info": {"coverage_years": [start_year, end_year], "contract_codes": sorted(CODES),
+                           **release_time_build_info(),
                            **({"extension_of_base_manifest_sha256": extension_of_base_manifest_sha256}
                               if extension_of_base_manifest_sha256 else {}),
                            **({"official_coverage_watermark": coverage_watermark}
@@ -555,10 +635,6 @@ def main_build(root: Path, archive_dir: Path, pre_dir: Path, release_path: Path 
                            "archive_row_reconciliation": counts, "coverage_by_report_code_year": coverage,
                            "excluded_release_sources": release_source_issues,
                            "official_methodology": methodology_evidence,
-                           "date_only_bound_interpretation": "CFTC Updated footer supplies a calendar date, not an exact publication instant; next America/New_York calendar-day midnight is a conservative upper bound. Exact-instant requirements remain ineligible.",
-                           "release_time_semantics": {"pre_created_at_updated_at": "PRE record write timestamps only; retained for audit and never used as public availability evidence",
-                                                       "official_release_instant": "not proven by dated HTML footer or WARC capture; exact-instant requirements remain ineligible",
-                                                       "eligible_bounds": ["official_footer_date", "wayback_capture_upper_bound"]},
                            "official_weekly_import_audit": weekly_import_audit}}
     raw = (json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
     snapshot_sha = digest(raw)
