@@ -488,11 +488,14 @@ try {{
         if ($backendOnly) {{
             $env:FX_COT_DATA_DIR = Join-Path $WorkerRoot 'cache\cot'
             $smokeCode = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{backend_smoke_b64}'))
+            $env:PYTHONPATH = Join-Path $WorkerRoot 'src'
+            $smokePath = Join-Path $stage 'backend-readiness.py'
+            [IO.File]::WriteAllText($smokePath, $smokeCode, (New-Object Text.UTF8Encoding($false)))
         }} else {{
             $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
         }}
         if ($backendOnly) {{
-            $backendReadiness = & $python -B -c $smokeCode | ConvertFrom-Json
+            $backendReadiness = & $python -B $smokePath | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or $backendReadiness.ok -ne $true -or $backendReadiness.deps -cne '{expected_deps}') {{ throw 'Backend COT readiness check failed' }}
         }} else {{
             $deps = & $python -B -c $smokeCode

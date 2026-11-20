@@ -64,6 +64,9 @@ def test_backend_readiness_uses_pinned_import_and_cache_checks_without_status():
     start = script.index("if ($backendOnly) {", script.index("Push-Location"))
     else_at = script.index("} else {", start)
     backend_branch = script[start:else_at]
+    execute_at = script.index("if ($backendOnly) {", else_at)
+    execute_else = script.index("} else {", execute_at)
+    execute_branch = script[execute_at:execute_else]
     assert "CotStore.from_current" not in backend_branch
     assert "CotStore.from_manifest_sha" in deploy._backend_readiness_code()
     assert "Client status check failed" not in backend_branch
@@ -77,6 +80,10 @@ def test_backend_readiness_uses_pinned_import_and_cache_checks_without_status():
     assert "CotStore.from_manifest_sha(root, REVIEWED_SHADOW_COT_EXTENSION_SHA256)" in code
     assert "peek_live_cot_head_sha256" in code
     assert "deps_sha256()" in code
+    assert "$smokePath = Join-Path $stage 'backend-readiness.py'" in backend_branch
+    assert "[IO.File]::WriteAllText($smokePath, $smokeCode" in backend_branch
+    assert "$backendReadiness = & $python -B $smokePath | ConvertFrom-Json" in execute_branch
+    assert "$python -B -c $smokeCode" not in execute_branch
 
 
 def test_backend_post_probe_is_informational_when_status_lock_is_busy(monkeypatch):
