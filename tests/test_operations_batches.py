@@ -120,6 +120,48 @@ def test_ad_hoc_native_plan_has_safe_controls_and_no_duplicate_registered_row(tm
     assert [item["kind"] for item in ops.listing()["batches"]] == ["main"]
 
 
+def test_second_round_progress_is_on_same_batch_without_blocking_next_dispatch(tmp_path):
+    import json
+    manifest = _manifest()
+    manifest["batches"].append({"number": 2, "sha256": "batch-two", "keys": ["next:I01"],
+                                "family_ids": {}, "idea_snapshots": {}})
+    manifest.pop("manifest_sha256")
+    manifest["manifest_sha256"] = __import__("hashlib").sha256(json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    state = tmp_path / "state/main-batch-coordinator"
+    reports = tmp_path / "reports/main"
+    state.mkdir(parents=True)
+    reports.mkdir(parents=True)
+    (state / "checkpoint.json").write_text(json.dumps({"completed": {"1": {"plan_id": "p1"}},
+        "next_batch": 2}), encoding="utf-8")
+    eligible = {f"key{i}:I01": {"category": "first_round_pass", "first_round_passed": True}
+                for i in range(9)}
+    tracking = {f"key{i}:I01": {"state": "waiting_shadow_minimum_months", "retry_allowed": True}
+                for i in range(3)}
+    (reports / "batch-01.json").write_text(json.dumps({"manifest_sha256": manifest["manifest_sha256"],
+        "screen": eligible, "second_round_tracking": tracking}), encoding="utf-8")
+    ops = _ops(tmp_path)
+    ops._manifest_rows = lambda: [("main", tmp_path / "docs/main.json", manifest, state, reports)]
+    first, second = ops.listing()["batches"]
+    assert first["state"] == "second_round_tracking"
+    assert first["dispatch_terminal"] is True
+    assert first["second_round"] == {"eligible": 9, "tracked": 3, "terminal": False,
+        "state_counts": {"waiting_shadow_minimum_months": 3}, "state": "tracking"}
+    assert second["state"] == "queued"
+
+    class Coordinator:
+        def managed_tick(self, *args, **kwargs):
+            return {"state": "running"}
+
+    class Tracker:
+        def run_tracker(self, **kwargs):
+            return 0
+
+    scheduler = ConsoleBatchScheduler(ops, AdmissionGate(tmp_path / "operations"), repo_root=tmp_path,
+        coordinator=Coordinator(), tracker=Tracker())
+    assert scheduler._next_namespace()["id"] == "main:002"
+
+
 def test_cohort_controls_are_scoped_and_native_receipt_attaches_only_to_active_batch(tmp_path):
     import hashlib
     import json

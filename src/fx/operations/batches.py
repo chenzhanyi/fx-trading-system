@@ -134,7 +134,22 @@ class BatchOperations:
                 number = int(batch["number"])
                 control_dir = state_dir / "cohorts" / f"batch-{number:03d}"
                 report = self._read(reports_dir / f"batch-{number:02d}.json", {})
-                r2 = bool(report.get("second_round_tracking"))
+                screen = report.get("screen") or {}
+                r2_candidates = {key for key, outcome in screen.items()
+                    if isinstance(outcome, dict) and outcome.get("category") == "first_round_pass"
+                    and outcome.get("first_round_passed") is True}
+                r2_tracking = report.get("second_round_tracking") or {}
+                r2 = bool(r2_candidates)
+                r2_states = {}
+                for key, item in r2_tracking.items():
+                    state_name = (item or {}).get("state", "unknown")
+                    r2_states[state_name] = r2_states.get(state_name, 0) + 1
+                r2_terminal = (not r2_candidates or all(
+                    key in r2_tracking and (r2_tracking[key] or {}).get("retry_allowed") is False
+                    for key in r2_candidates))
+                r2_cancelled = bool(r2_candidates) and all(
+                    key in r2_tracking and (r2_tracking[key] or {}).get("state") == "cancelled_by_operator"
+                    for key in r2_candidates)
                 round_name = "second" if r2 else "first"
                 round_dir = control_dir / ("second-round" if r2 else "first-round")
                 done = str(number) in completed
@@ -142,7 +157,7 @@ class BatchOperations:
                 control = self._read(round_dir / "control.json", {"session_generation": 0})
                 cohort_paused = (round_dir / "PAUSE").exists()
                 cancel_requested = (round_dir / "CANCEL").exists()
-                if str(number) in cancelled_batches:
+                if str(number) in cancelled_batches or (round_name == "second" and r2_cancelled):
                     state = "cancelled"
                 elif cancel_requested:
                     state = "cancelling"
@@ -152,6 +167,8 @@ class BatchOperations:
                     state = "paused"
                 elif is_active:
                     state = (active_plan or {}).get("state") or active.get("state") or "running"
+                elif done and round_name == "second" and not r2_terminal:
+                    state = "second_round_tracking"
                 elif done:
                     state = "completed"
                 elif cohort_paused:
@@ -180,6 +197,12 @@ class BatchOperations:
                     "round": round_name,
                     "completed": number_done, "total": len(batch.get("keys") or []),
                     "namespace_completed": completed_items, "namespace_total": total_keys,
+                    "dispatch_terminal": done or str(number) in cancelled_batches,
+                    "second_round": {"eligible": len(r2_candidates), "tracked": len(r2_tracking),
+                                     "terminal": r2_terminal, "state_counts": r2_states,
+                                     "state": ("not_applicable" if not r2_candidates else
+                                               "cancelled" if r2_cancelled else
+                                               "complete" if r2_terminal else "tracking")},
                     "updated_at": cp.get("updated_at") or active.get("started_at"),
                     "error_summary": (cp.get("halted") or {}).get("reason") if state == "halted" else None,
                     "active": ({"plan_id": active.get("plan_id"), "state": (active_plan or {}).get("state"),
@@ -473,13 +496,17 @@ class ConsoleBatchScheduler:
         for row in rows:
             by_namespace.setdefault(row["namespace"], []).append(row)
         main_rows = by_namespace.get("main", [])
-        if main_rows and not all(row["state"] in ("completed", "cancelled", "halted") for row in main_rows):
-            return next(row for row in main_rows if row["state"] not in ("completed", "cancelled", "halted"))
+        if main_rows and not all(row.get("dispatch_terminal", row["state"] in ("completed", "cancelled", "halted"))
+                                 for row in main_rows):
+            return next(row for row in main_rows if not row.get(
+                "dispatch_terminal", row["state"] in ("completed", "cancelled", "halted")))
         for namespace in sorted((name for name in by_namespace if name != "main"),
                                 key=lambda name: int(name.split("-")[2])):
             items = by_namespace[namespace]
-            if not all(row["state"] in ("completed", "cancelled", "halted") for row in items):
-                return next(row for row in items if row["state"] not in ("completed", "cancelled", "halted"))
+            if not all(row.get("dispatch_terminal", row["state"] in ("completed", "cancelled", "halted"))
+                       for row in items):
+                return next(row for row in items if not row.get(
+                    "dispatch_terminal", row["state"] in ("completed", "cancelled", "halted")))
         return None
 
     def tick_once(self):

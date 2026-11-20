@@ -39,14 +39,16 @@
 
   function stateLabel(value) {
     const labels = {
-      ok: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
+      ok: "正常", ready: "正常", healthy: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
       not_overdue: "未逾期", not_due: "尚未到期", running: "執行中",
       active: "執行中", queued: "排隊中", waiting: "等待中", paused: "已暫停",
       completed: "已完成", done: "已完成", succeeded: "成功", failed: "失敗",
       error: "錯誤", cancelled: "已取消", cancelling: "取消中",
       halted: "已停止待處理", unknown: "未知", recovered: "已恢復",
       armed: "上次作業未正常停止", clean: "正常停止", not_started: "未執行",
-      checked: "已檢查", owned_elsewhere: "由其他工作持有"
+      checked: "已檢查", owned_elsewhere: "由其他工作持有",
+      second_round_tracking: "第二輪追蹤中", not_applicable: "不適用",
+      complete: "已完成", tracking: "追蹤中"
     };
     return labels[String(value || "unknown")] || textOr(value, "未知");
   }
@@ -77,6 +79,7 @@
     const cot = operations.cot_report || operations.cot || {};
     const recovery = operations.recovery || {};
     const release = cot.latest_verified_release || {};
+    const poll = cot.poll || {};
     const scheduleAlert = cot.schedule?.alert || {};
     const stepRows = Array.isArray(pull.steps) ? pull.steps : Object.entries(pull.steps || {}).map(([id, row]) => ({ id, ...(row || {}) }));
     const steps = Object.fromEntries(stepRows.map((row) => [row.id, row]));
@@ -104,7 +107,7 @@
     const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
       operationCard(row.name || row.label || row.id, row.state || row.health,
         row.error_summary || row.detail || row.last_error || "",
-        row.last_success_utc ? `最近成功：${row.last_success_utc}` : (row.pid ? `PID ${row.pid}` : row.updated_at)))) :
+          row.last_success_utc ? `最近成功（UTC）：${row.last_success_utc}` : (row.pid ? `PID ${row.pid}` : row.updated_at)))) :
       h("p.muted", null, "服務狀態尚未提供。"));
 
     const warningNode = warnings.length
@@ -118,8 +121,10 @@
       : textOr(release.release_time_status);
     const cotPanel = section("COT 持倉資料", h("div.grid-2", null,
       kv([["持倉日", textOr(release.report_date)], ["官方發布日期／時刻（紐約時間）", textOr(release.updated_local_date)],
-          ["發布時間精度", releaseTiming], ["實際收件時間 UTC", textOr(release.receipt_time_utc)],
-          ["48 小時排程", stateLabel(scheduleAlert.state)], ["最近輪詢", textOr(cot.updated_at || cot.checked_at)]]),
+          ["發布時間精度", releaseTiming], ["實際收件時間（UTC）", textOr(release.receipt_time_utc)],
+          ["48 小時排程", stateLabel(scheduleAlert.state)], ["最近輪詢狀態", stateLabel(poll.state)],
+          ["最近輪詢嘗試（UTC）", textOr(poll.last_attempt_utc || cot.updated_at_utc || cot.updated_at || cot.checked_at)],
+          ["最近成功輪詢（UTC）", textOr(poll.last_success_utc)]]),
       warningNode));
 
     const batchPanel = section("批次計畫", batchList.length ? h("div.operation-grid", null, batchList.map((batch) => {
@@ -142,9 +147,13 @@
       else if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("pause") }, "暫停"));
       if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.danger", { type: "button", onclick: () => act("cancel") }, "取消"));
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
+      const secondRound = batch.second_round || {};
+      const progressText = secondRound.eligible
+        ? `首輪 ${progress} · 第二輪已追蹤 ${secondRound.tracked || 0}/${secondRound.eligible}`
+        : `${batch.phase || batch.round || "批次"} · ${progress}`;
       return h("article.operation-batch", null,
         h("div.operation-card-head", null, h("b", null, batch.id), h("span.badge", null, stateLabel(batch.state))),
-        h("div.small.muted", null, `${batch.phase || batch.round || "批次"} · ${progress} · 更新 ${batch.updated_at || "—"}`),
+        h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at || "—"}`),
         batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
         h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));
@@ -154,7 +163,7 @@
           h("div.small.muted", null, `上次可核時刻：${textOr(recovery.last_known?.bridge_last_seen || recovery.armed_at_utc)}；本次恢復：${textOr(recovery.recovered_at_utc)}`),
           recovery.log_path ? h("div.small.mono.muted", null, recovery.log_path) : null)
       : null;
-    box.append(recoveryPanel, servicePanel, cotPanel, pullPanel, batchPanel);
+    box.append(...[recoveryPanel, servicePanel, cotPanel, pullPanel, batchPanel].filter(Boolean));
   }
 
   FX.views.system = function (main) {
