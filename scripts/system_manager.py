@@ -11,6 +11,7 @@ from pathlib import Path
 import plistlib
 import re
 import secrets
+import shlex
 import signal
 import socket
 import subprocess
@@ -191,17 +192,8 @@ def _describe(service, specs, root=ROOT):
 
 
 def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
-    """Report same-checkout legacy processes; never signal or adopt them."""
-    patterns = {
-        "console": ("-m fx serve",), "bridge": ("-m fx bridge",),
-        "shadow": ("-m fx shadow run",),
-        "relay-demo": ("scripts/bridge_ssh_relay.py windows-mt4",),
-        "relay-office": ("ssh", "fxoffice@100.86.44.110", "127.0.0.1:80:127.0.0.1:"),
-        "cot-poll": ("fx.operations.cot_service poll-daemon", "cot_poll_live.py"),
-        "cot-sync": ("fx.operations.cot_service sync-daemon --host windows-mt4", "cot_sync_live_head.py"),
-    }
-    need = patterns.get(service)
-    if not need:
+    """Report an exact unmanaged service entry point; never signal/adopt it."""
+    if service not in IDS:
         return None
     try:
         lines = _process_table(root)
@@ -211,12 +203,12 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
         parents = {}
         parsed = []
         for line in lines:
-            fields = line.strip().split(None, 2)
-            if len(fields) != 3 or not fields[0].isdigit() or not fields[1].isdigit():
+            fields = line.strip().split(None, 3)
+            if len(fields) != 4 or not fields[0].isdigit() or not fields[1].isdigit():
                 continue
-            pid_text, parent_text, command = fields
+            pid_text, parent_text, executable, command = fields
             parents[int(pid_text)] = int(parent_text)
-            parsed.append((int(pid_text), command))
+            parsed.append((int(pid_text), executable, command))
         def managed_descendant(pid):
             seen = set()
             current = pid
@@ -226,17 +218,89 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
                 seen.add(current)
                 current = parents.get(current, 0)
             return False
-        for process_id, command in parsed:
+        for process_id, executable, command in parsed:
             pid_text = str(process_id)
             if process_id == os.getpid() or (managed_pid and managed_descendant(process_id)):
                 continue
-            same_checkout = root_text in command or service in ("relay-office", "cot-poll", "cot-sync")
-            groups = ([need[:1], need[1:]] if service in ("cot-poll", "cot-sync") else [need])
-            if same_checkout and any(group and all(part in command for part in group) for group in groups):
+            if _is_unmanaged_service_entry(service, executable, command, root_text, process_id):
                 return f"發現同目錄未受管理程序 PID {pid_text}；未接管或停止"
     except (OSError, subprocess.TimeoutExpired):
         return None
     return None
+
+
+def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
+    exe = Path(executable).name.lower()
+    try:
+        argv = shlex.split(command, posix=True)
+    except ValueError:
+        return False
+    if not argv:
+        return False
+    # ps args includes argv[0] on macOS; don't infer a Python process from
+    # text embedded in a shell's `-c`, pytest filter, or another tool's args.
+    argv0 = Path(argv[0]).name.lower()
+    if argv0 in {exe, exe.removesuffix(".app")} or argv0.startswith("python"):
+        argv = argv[1:]
+    python_exe = exe.startswith("python")
+    cwd_required = False
+    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo"):
+        if not python_exe:
+            return False
+        i = 0
+        while i < len(argv) and argv[i] in ("-u", "-B", "-E", "-s"):
+            i += 1
+        if i + 1 < len(argv) and argv[i] == "-m":
+            module = argv[i + 1]
+            tails = argv[i + 2:]
+            expected = {
+                "console": ("fx", ("serve",)),
+                "bridge": ("fx", ("bridge",)),
+                "shadow": ("fx", ("shadow", "run")),
+                "cot-poll": ("fx.operations.cot_service", ("poll-daemon",)),
+                "cot-sync": ("fx.operations.cot_service", ("sync-daemon", "--host", "windows-mt4")),
+            }.get(service)
+            if expected is None or module != expected[0] or tuple(tails[:len(expected[1])]) != expected[1]:
+                return False
+            cwd_required = True
+        elif service in ("cot-poll", "cot-sync", "relay-demo") and i < len(argv):
+            script_expected = {"cot-poll": "cot_poll_live.py", "cot-sync": "cot_sync_live_head.py",
+                               "relay-demo": "bridge_ssh_relay.py"}[service]
+            script = Path(argv[i])
+            if script.name != script_expected:
+                return False
+            if service == "relay-demo" and (i + 1 >= len(argv) or argv[i + 1] != "windows-mt4"):
+                return False
+            if script.is_absolute():
+                try:
+                    script.resolve().relative_to(Path(root_text).resolve() / "scripts")
+                except (ValueError, OSError):
+                    return False
+            else:
+                if str(script) not in (f"scripts/{script_expected}", script_expected):
+                    return False
+                cwd_required = True
+        else:
+            return False
+    elif service == "relay-office":
+        if exe != "ssh":
+            return False
+        # The full dedicated remote target plus reverse-forward argv is the
+        # identity; unrelated SSH commands are not service instances.
+        if "fxoffice@100.86.44.110" not in argv or not any(
+                arg.startswith("127.0.0.1:80:127.0.0.1:") for arg in argv):
+            return False
+    else:
+        return False
+    if cwd_required:
+        cwd = _process_cwd(pid)
+        if cwd is None:
+            return False
+        try:
+            return Path(cwd).resolve() == Path(root_text).resolve()
+        except OSError:
+            return False
+    return True
 
 
 def _process_table(root=ROOT):
@@ -245,7 +309,7 @@ def _process_table(root=ROOT):
     if _PROCESS_TABLE is not None and _PROCESS_TABLE_ROOT == resolved and now - _PROCESS_TABLE_AT < .25:
         return _PROCESS_TABLE
     try:
-        result = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True,
+        result = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,comm=,args="], capture_output=True,
                                 text=True, timeout=.35)
         if result.returncode:
             return None
@@ -254,6 +318,20 @@ def _process_table(root=ROOT):
     _PROCESS_TABLE = result.stdout.splitlines()
     _PROCESS_TABLE_AT, _PROCESS_TABLE_ROOT = now, resolved
     return _PROCESS_TABLE
+
+
+def _process_cwd(pid):
+    try:
+        result = subprocess.run(["/usr/sbin/lsof", "-a", "-p", str(int(pid)), "-d", "cwd", "-Fn"],
+                                capture_output=True, text=True, timeout=.5)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if result.returncode:
+        return None
+    for line in result.stdout.splitlines():
+        if line.startswith("n") and len(line) > 1:
+            return line[1:]
+    return None
 
 
 def _write_plist(service, spec, root=ROOT):
@@ -292,7 +370,11 @@ def _write_manager_ui_plist(root=ROOT):
     launcher = _service_launcher()
     if not launcher.is_file():
         raise RuntimeError("找不到已安裝的管理 App")
-    payload = {"Label": manager_label(root), "ProgramArguments": [str(launcher)],
+    bundle = launcher.resolve().parents[2]
+    if bundle.suffix != ".app" or not bundle.is_dir():
+        raise RuntimeError("管理 App bundle 路徑無效")
+    payload = {"Label": manager_label(root),
+               "ProgramArguments": ["/usr/bin/open", "-g", str(bundle)],
                "WorkingDirectory": str(Path(root).resolve()), "RunAtLoad": True,
                "KeepAlive": False, "AssociatedBundleIdentifiers": ["local.fxmanager"],
                "StandardOutPath": str(manager_dir(root) / "logs" / "manager-ui.out.log"),
@@ -431,6 +513,123 @@ def _remote_pending(root):
         return [{"reason": "取消確認紀錄無法讀取"}]
 
 
+class ConsoleApiError(RuntimeError):
+    def __init__(self, status, payload, detail):
+        super().__init__(detail)
+        self.status = status
+        self.payload = payload if isinstance(payload, dict) else {}
+
+
+def _safe_api_error(exc, secret=None):
+    if isinstance(exc, ConsoleApiError):
+        detail = exc.payload.get("error") or exc.payload.get("message")
+        value = str(detail)[:240] if detail else f"HTTP {exc.status}"
+    else:
+        value = f"{type(exc).__name__}: 請求未確認完成"
+    return value.replace(secret, "[redacted]") if secret else value
+
+
+def _read_operator_json(path, *, schema=None):
+    path = Path(path)
+    if path.is_symlink():
+        raise RuntimeError(f"狀態檔不可為 symlink：{path.name}")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, UnicodeError):
+        raise RuntimeError(f"無法核實狀態檔：{path.name}") from None
+    if not isinstance(value, dict) or (schema is not None and value.get("schema") != schema):
+        raise RuntimeError(f"狀態檔格式不符：{path.name}")
+    return value
+
+
+def _offline_quiescence_blocker(root):
+    """Fail closed when the console is down and durable work state is active."""
+    pending = _remote_pending(root)
+    if pending:
+        return f"有 {len(pending)} 項遠端取消尚未確認"
+
+    pull = _read_operator_json(Path(root) / ".cache/operations/pull-status.json",
+                               schema="fx-operations-pull-v1")
+    if pull and pull.get("state") == "running":
+        return "行情補齊仍標記運行中；先確認該週期完成"
+    if pull:
+        steps = pull.get("steps")
+        if not isinstance(steps, list):
+            return "行情補齊步驟狀態不可核實"
+        if any(isinstance(row, dict) and row.get("state") == "running" for row in steps):
+            return "行情補齊步驟仍運行中"
+
+    plan = _read_operator_json(Path(root) / ".cache/inbox/轉換計劃.json")
+    active_plan = (plan or {}).get("active")
+    if active_plan is not None:
+        if not isinstance(active_plan, dict):
+            return "收件計劃狀態不可核實"
+        if active_plan.get("state") == "running":
+            return "收件計劃仍在運行；控制台離線時無法確認安全排空"
+        items = active_plan.get("items", [])
+        if not isinstance(items, list):
+            return "收件計劃任務狀態不可核實"
+        if any(isinstance(item, dict) and item.get("status") == "running" for item in items):
+            return "收件計劃有正在執行的生成步驟"
+
+    screen = _read_operator_json(Path(root) / "runs/_screen/jobs.json", schema=1)
+    if screen:
+        jobs = screen.get("jobs")
+        if not isinstance(jobs, list):
+            return "篩選任務佇列不可核實"
+        if any(isinstance(job, dict) and job.get("state") == "running" for job in jobs):
+            return "篩選佇列有正在執行的任務"
+
+    strategies = Path(root) / "strategies"
+    if strategies.exists():
+        if strategies.is_symlink() or not strategies.is_dir():
+            return "策略流程狀態目錄不可核實"
+        try:
+            for code_dir in strategies.iterdir():
+                if code_dir.is_symlink() or not code_dir.is_dir():
+                    continue
+                state_path = code_dir / "流程狀態.json"
+                state = _read_operator_json(state_path)
+                if state and state.get("state") == "running":
+                    return f"策略 {code_dir.name} 有正在執行的生成流程"
+        except OSError:
+            return "策略流程狀態不可核實"
+    return None
+
+
+def _close_local_quiescence(root, timeout=90):
+    from fx.operations.admission import AdmissionGate
+    root = Path(root).resolve()
+    gate = AdmissionGate(_operations_root(root))
+    current = gate.owner_token()
+    token = _managed_admission_token(root) if current else None
+    if current and token != current:
+        raise RuntimeError("admission 已由非本管理器 token 關閉；不取代其 owner")
+    created = not bool(token)
+    token = token or secrets.token_urlsafe(32)
+    try:
+        gate.close(token, timeout=timeout)
+        blocker = _offline_quiescence_blocker(root)
+        if blocker:
+            raise RuntimeError(blocker)
+        _remember_admission_token(root, token, "offline-stop-all")
+    except Exception:
+        if created:
+            try: gate.release(token)
+            except Exception: pass
+        raise
+    return token
+
+
+def _release_local_quiescence(root, token):
+    from fx.operations.admission import AdmissionGate
+    root = Path(root).resolve()
+    AdmissionGate(_operations_root(root)).release(token)
+    _forget_admission_token(root, token)
+
+
 def manage(action, target="all", root=ROOT):
     root = Path(root).resolve(); specs = service_specs(root)
     selected = list(specs) if target == "all" else ([target] if target in specs else [])
@@ -461,8 +660,26 @@ def manage(action, target="all", root=ROOT):
         ok, message = True, "狀態已更新" if action == "status" else "操作完成"
         quiesce_token = None
         shadow_token = None
+        local_token = None
         stopped_services = []
         busy = {"action": action, "services": selected, "state": "idle" if action == "status" else "running"}
+        current_gate_token = None
+        owned_gate_token = None
+        if action in ("start", "restart") and (target == "all" or "console" in selected or "shadow" in selected):
+            try:
+                current_gate_token = _gate_owner_token(root)
+                if current_gate_token:
+                    owner_receipt = _managed_admission_receipt(root)
+                    owned_gate_token = owner_receipt.get("token") if owner_receipt else None
+                    if owned_gate_token != current_gate_token:
+                        return _status_with_failure(specs, root,
+                            "admission gate 由其他 owner 關閉；管理器不會解除或取代其 token")
+                    if ("shadow" in selected and target != "all" and "console" not in selected
+                            and owner_receipt.get("scope") != "shadow"):
+                        return _status_with_failure(specs, root,
+                            "全局 stop admission 仍關閉；請先執行 start all/console 恢復，不單獨啟動 shadow")
+            except Exception as exc:
+                return _status_with_failure(specs, root, f"無法核實 admission owner：{exc}")
         pending = _remote_pending(root)
         if action == "stop" and pending and (target == "all" or "console" in selected):
             services = _action_services(specs, root)
@@ -483,11 +700,16 @@ def manage(action, target="all", root=ROOT):
             if action == "restart":
                 if target == "all" or "console" in selected:
                     if _pid("console", root):
-                        try: quiesce_token = _request_quiesce(selected)
+                        if owned_gate_token:
+                            quiesce_token = owned_gate_token
+                        else:
+                            try: quiesce_token = _request_quiesce(selected, root)
+                            except Exception as exc:
+                                return _status_with_failure(specs, root, f"無法安全靜止工作：{exc}")
+                    elif target == "all":
+                        try: local_token = _close_local_quiescence(root)
                         except Exception as exc:
-                            return _status_with_failure(specs, root, f"無法安全靜止工作：{exc}")
-                    else:
-                        quiesce_token = _owner_admission_token()
+                            return _status_with_failure(specs, root, f"控制台離線，無法核實安全靜止：{exc}")
                 elif "shadow" in selected:
                     try: shadow_token = _close_shadow_admission(root)
                     except Exception as exc:
@@ -515,9 +737,13 @@ def manage(action, target="all", root=ROOT):
                         if not restored:
                             message += f"；回復 {svc} 失敗：{detail}"
             if action == "start" and (target == "all" or "console" in selected):
-                quiesce_token = quiesce_token or _owner_admission_token()
+                quiesce_token = quiesce_token or owned_gate_token
+            if action == "start" and "shadow" in selected and target != "all" and not quiesce_token:
+                receipt = _managed_admission_receipt(root)
+                if receipt and receipt.get("scope") == "shadow":
+                    shadow_token = owned_gate_token
             if quiesce_token and ok:
-                try: _release_quiesce(quiesce_token)
+                try: _release_quiesce(quiesce_token, root)
                 except Exception as exc: ok, message = False, f"服務已啟動但 admission 解除失敗：{exc}"
             if shadow_token and ok:
                 try: _release_shadow_admission(root, shadow_token)
@@ -535,9 +761,13 @@ def manage(action, target="all", root=ROOT):
         elif action == "stop":
             if target == "all" or "console" in selected:
                 if _pid("console", root):
-                    try: quiesce_token = _request_quiesce(selected)
+                    try: quiesce_token = _request_quiesce(selected, root)
                     except Exception as exc:
                         return _status_with_failure(specs, root, f"無法安全靜止工作：{exc}")
+                elif target == "all":
+                    try: local_token = _close_local_quiescence(root)
+                    except Exception as exc:
+                        return _status_with_failure(specs, root, f"控制台離線，無法核實安全靜止：{exc}")
             elif "shadow" in selected:
                 try: shadow_token = _close_shadow_admission(root)
                 except Exception as exc:
@@ -564,6 +794,15 @@ def manage(action, target="all", root=ROOT):
             elif message == "操作完成":
                 message = "服務停止操作部分失敗；遠端取消未確認，先確認工作站"
         if action != "status": busy["state"] = "idle" if ok else "partial_failure"
+        if local_token:
+            try:
+                if _pid("console", root):
+                    _release_quiesce(local_token, root)
+                else:
+                    _release_local_quiescence(root, local_token)
+            except Exception as exc:
+                ok = False
+                message += f"；local admission 解除失敗；owner 收條位於 {_admission_owner_path(root)} ({_safe_api_error(exc)})"
         if action == "stop" and target == "all" and ok:
             try:
                 from fx.operations.lifecycle import mark_clean
@@ -571,11 +810,11 @@ def manage(action, target="all", root=ROOT):
             except Exception as exc:
                 ok = False; message = f"七項服務已停止但 clean-stop 收條失敗：{exc}"
         if quiesce_token and not ok:
-            try: _release_quiesce(quiesce_token)
-            except Exception as exc: message += f"；admission 仍保持關閉，原 token 釋放失敗：{exc}"
+            try: _release_quiesce(quiesce_token, root)
+            except Exception as exc: message += f"；admission 仍保持關閉，owner 收條位於 {_admission_owner_path(root)} ({_safe_api_error(exc)})"
         if shadow_token and (action == "stop" or not ok):
             try: _release_shadow_admission(root, shadow_token)
-            except Exception as exc: message += f"；影子 admission 仍關閉，原 token 保留：{exc}"
+            except Exception as exc: message += f"；shadow admission 仍關閉，owner 收條位於 {_admission_owner_path(root)} ({_safe_api_error(exc)})"
         overall = _overall(services)
         dependencies = _deps()
         if pending:
@@ -621,20 +860,112 @@ def _status_with_failure(specs, root, message):
             "dependencies": _deps()}
 
 
-def _request_quiesce(selected):
-    result = _http_api("POST", "/api/operations/quiesce", {"reason": "service-manager", "services": selected})
-    token = result.get("token")
-    if not result.get("ok") or not token:
-        raise RuntimeError(result.get("message") or "quiesce 未確認成功")
+def _request_quiesce(selected, root=ROOT):
+    prior_owner = _gate_owner_token(root)
+    owned = _managed_admission_token(root)
+    if prior_owner and owned != prior_owner:
+        raise RuntimeError("admission gate 已由其他 owner 關閉")
+    token = owned or secrets.token_urlsafe(32)
+    try:
+        result = _http_api("POST", "/api/operations/quiesce",
+                           {"reason": "service-manager", "services": selected,
+                            "timeout_seconds": 90, "token": token},
+                           timeout=195)
+    except ConsoleApiError as exc:
+        returned_token = exc.payload.get("token")
+        if returned_token == token:
+            try:
+                _remember_admission_token(root, token, "quiesce-failure-recovery")
+                _release_quiesce(token, root)
+            except Exception as release_error:
+                raise RuntimeError(f"quiesce 失敗，owner 收條保留於 {_admission_owner_path(root)}；控制台恢復後執行 start all：{_safe_api_error(release_error, token)}") from None
+        raise RuntimeError(f"quiesce 失敗：{_safe_api_error(exc, token)}") from None
+    except (OSError, TimeoutError, urllib.error.URLError) as exc:
+        current = _gate_owner_token(root)
+        if current == token:
+            try:
+                _remember_admission_token(root, token, "quiesce-timeout-recovery")
+            except Exception as save_error:
+                raise RuntimeError(f"quiesce 回應逾時；gate 仍關閉，收條寫入失敗：{type(save_error).__name__}") from None
+            raise RuntimeError(f"quiesce 回應逾時；未停止服務。收條存於 {_admission_owner_path(root)}；控制台恢復後執行 start all 解除。") from None
+        raise RuntimeError("quiesce 請求未完成；未確認服務停止") from None
+    returned_token = result.get("token")
+    if not result.get("ok") or returned_token != token:
+        if returned_token == token:
+            try: _release_quiesce(token, root)
+            except Exception as exc:
+                _remember_admission_token(root, token, "quiesce-failure-recovery")
+                raise RuntimeError(f"quiesce 未成功且解除失敗；收條存於 {_admission_owner_path(root)}，控制台恢復後執行 start all：{_safe_api_error(exc)}") from None
+        detail = str(result.get("message") or "quiesce 未確認成功")
+        raise RuntimeError(detail.replace(token, "[redacted]"))
+    _remember_admission_token(root, token, "console-quiesce")
     return token
 
 
-def _owner_admission_token():
+def _owner_admission_token(root=ROOT):
+    return _managed_admission_token(root)
+
+
+def _operations_root(root):
+    root = Path(root).resolve()
+    if root == Path(config.ROOT).resolve():
+        return Path(config.path("runs_dir")) / "_operations"
+    return root / "runs" / "_operations"
+
+
+def _admission_owner_path(root):
+    return manager_dir(root) / "services" / "admission-owner.json"
+
+
+def _gate_owner_token(root):
+    from fx.operations.admission import AdmissionGate
+    return AdmissionGate(_operations_root(root)).owner_token()
+
+
+def _managed_admission_token(root):
+    """Return only a token saved by this manager and still owning the gate."""
+    receipt = _managed_admission_receipt(root)
+    token = receipt.get("token") if receipt else None
     try:
-        from fx.operations.admission import AdmissionGate
-        return AdmissionGate(Path(config.path("runs_dir")) / "_operations").owner_token()
-    except (ImportError, KeyError, OSError, RuntimeError):
+        return token if isinstance(token, str) and _gate_owner_token(root) == token else None
+    except (OSError, RuntimeError):
         return None
+
+
+def _managed_admission_receipt(root):
+    path = _admission_owner_path(root)
+    try:
+        if path.is_symlink(): return None
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        if receipt.get("schema") != "fx-manager-admission-owner-v1": return None
+        token = receipt.get("token")
+        if not isinstance(token, str) or len(token) < 16: return None
+        return receipt
+    except (OSError, ValueError, AttributeError, RuntimeError):
+        return None
+
+
+def _remember_admission_token(root, token, scope):
+    path = _admission_owner_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump({"schema": "fx-manager-admission-owner-v1", "token": token,
+                   "scope": scope, "saved_at": time.time()}, stream, sort_keys=True)
+        stream.flush(); os.fsync(stream.fileno())
+    os.replace(tmp, path)
+
+
+def _forget_admission_token(root, token):
+    path = _admission_owner_path(root)
+    try:
+        if not path.is_symlink():
+            current = json.loads(path.read_text(encoding="utf-8"))
+            if current.get("token") == token:
+                path.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def _close_shadow_admission(root, timeout=30):
@@ -645,30 +976,47 @@ def _close_shadow_admission(root, timeout=30):
     refuse the stop; the runner remains alive and can finish normally.
     """
     from fx.operations.admission import AdmissionGate
-    gate = AdmissionGate(Path(config.path("runs_dir")) / "_operations")
-    token = secrets.token_urlsafe(24)
+    gate = AdmissionGate(_operations_root(root))
+    current = gate.owner_token()
+    receipt = _managed_admission_receipt(root) if current else None
+    token = receipt.get("token") if receipt else None
+    if current and (token != current or receipt.get("scope") != "shadow"):
+        raise RuntimeError("admission gate 已由其他或全局 owner 關閉")
+    created = not bool(token)
+    token = token or secrets.token_urlsafe(24)
     try:
         gate.close(token, timeout=timeout)
     except Exception:
-        try:
-            gate.release(token)
-        except Exception:
-            # Preserve fail-closed behavior if the state became unreadable or
-            # ownership changed; callers must not proceed to bootout.
-            pass
+        if created:
+            try:
+                gate.release(token)
+            except Exception:
+                # Preserve fail-closed behavior if the state became unreadable
+                # or ownership changed; callers must not proceed to bootout.
+                pass
+        raise
+    try:
+        _remember_admission_token(root, token, "shadow")
+    except Exception:
+        gate.release(token)
         raise
     return token
 
 
 def _release_shadow_admission(root, token):
     from fx.operations.admission import AdmissionGate
-    AdmissionGate(Path(config.path("runs_dir")) / "_operations").release(token)
+    AdmissionGate(_operations_root(root)).release(token)
+    _forget_admission_token(root, token)
 
 
-def _release_quiesce(token):
-    result = _http_api("POST", "/api/operations/quiesce/release", {"token": token})
+def _release_quiesce(token, root=ROOT):
+    try:
+        result = _http_api("POST", "/api/operations/quiesce/release", {"token": token})
+    except ConsoleApiError as exc:
+        raise RuntimeError(f"admission release 失敗：{_safe_api_error(exc, token)}") from None
     if not result.get("ok"):
         raise RuntimeError(result.get("message") or "admission release 未確認成功")
+    _forget_admission_token(root, token)
 
 
 def main(argv=None):
@@ -717,7 +1065,7 @@ def _api_base():
     return f"http://127.0.0.1:{port}"
 
 
-def _http_api(method, path, body=None):
+def _http_api(method, path, body=None, *, timeout=8):
     base = _api_base()
     with urllib.request.urlopen(base + "/", timeout=1.5) as response:
         html = response.read(256 * 1024).decode("utf-8", "replace")
@@ -729,11 +1077,13 @@ def _http_api(method, path, body=None):
                                      headers={"X-FX-Token": token.group(1),
                                               "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read(4096).decode("utf-8", "replace")
-        raise RuntimeError(f"控制台回覆 {exc.code}: {detail}") from None
+        try: payload = json.loads(detail)
+        except ValueError: payload = {}
+        raise ConsoleApiError(exc.code, payload, f"控制台回覆 {exc.code}: {detail}") from None
 
 
 def _batch_cli(action, extra):

@@ -267,6 +267,98 @@ def test_shadow_admission_timeout_refuses_stop_and_reopens_gate(monkeypatch, tmp
     assert not tick.is_alive()
 
 
+def test_offline_all_stop_refuses_running_persisted_work_and_reopens_gate(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+
+    monkeypatch.setattr(sm, "service_specs", lambda root: {service: (service, [], None) for service in sm.IDS})
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "offline", "pid": None})
+    stopped = []
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *_: stopped.append(service) or (True, "stopped"))
+    screen_state = tmp_path / "runs/_screen/jobs.json"
+    screen_state.parent.mkdir(parents=True)
+    screen_state.write_text(json.dumps({"schema": 1, "jobs": [{"state": "running"}]}))
+    gate = AdmissionGate(tmp_path / "runs/_operations")
+    result = sm.manage("stop", "all", tmp_path)
+    assert not result["ok"] and "篩選佇列" in result["message"]
+    assert stopped == [] and not gate.status()["closed"]
+
+
+def test_offline_all_stop_drains_local_gate_before_stopping_services(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+    from fx.operations import lifecycle
+
+    specs = {service: (service, [], None) for service in sm.IDS}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "offline", "pid": None})
+    stopped = []
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *_: stopped.append(service) or (True, "stopped"))
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: None)
+    gate = AdmissionGate(tmp_path / "runs/_operations")
+    result = sm.manage("stop", "all", tmp_path)
+    assert result["ok"] and stopped == list(sm.STOP_ORDER)
+    assert not gate.status()["closed"]
+
+
+def test_start_all_never_releases_foreign_admission_owner(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"console": ("console", [], None)})
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "offline", "pid": None})
+    gate = AdmissionGate(tmp_path / "runs/_operations")
+    foreign = "foreign-owner-token-is-long-enough"
+    gate.close(foreign)
+    started = []
+    monkeypatch.setattr(sm, "_start_one", lambda *args: started.append(True) or (True, "started"))
+    result = sm.manage("start", "all", tmp_path)
+    assert not result["ok"] and "其他 owner" in result["message"]
+    assert not started and gate.owner_token() == foreign
+
+
+def test_start_all_releases_only_manager_persisted_admission_owner(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+    from fx.operations import lifecycle, manager_snapshot
+
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"console": ("console", [], None)})
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "ready", "detail": "online", "pid": 123})
+    monkeypatch.setattr(sm, "_start_one", lambda *args: (True, "started"))
+    monkeypatch.setattr(sm, "_pid", lambda *args: 123)
+    monkeypatch.setattr(sm, "_enable_manager_ui", lambda *args: True)
+    monkeypatch.setattr(manager_snapshot, "operations_snapshot", lambda root: {"services": []})
+    monkeypatch.setattr(lifecycle, "set_armed", lambda *args: None)
+    gate = AdmissionGate(tmp_path / "runs/_operations")
+    owned = "manager-owned-token-value-0123456789"
+    gate.close(owned)
+    sm._remember_admission_token(tmp_path, owned, "console-quiesce")
+    released = []
+    monkeypatch.setattr(sm, "_release_quiesce", lambda token, root=sm.ROOT: released.append(token))
+    result = sm.manage("start", "all", tmp_path)
+    assert result["ok"] and released == [owned]
+
+
+def test_quiesce_failure_releases_only_request_token_without_displaying_it(monkeypatch, tmp_path):
+    token = "manager-request-token-value-0123456789"
+    monkeypatch.setattr(sm.secrets, "token_urlsafe", lambda _n: token)
+    monkeypatch.setattr(sm, "_gate_owner_token", lambda root: None)
+    monkeypatch.setattr(sm, "_managed_admission_token", lambda root: None)
+    monkeypatch.setattr(sm, "_http_api", lambda *args, **kwargs:
+        (_ for _ in ()).throw(sm.ConsoleApiError(409, {"token": token, "error": "drain timeout"}, "unsafe detail")))
+    released = []
+    monkeypatch.setattr(sm, "_release_quiesce", lambda received, root=sm.ROOT: released.append(received))
+    with pytest.raises(RuntimeError) as error:
+        sm._request_quiesce(["console"], tmp_path)
+    assert released == [token]
+    assert token not in str(error.value) and "drain timeout" in str(error.value)
+    sm._forget_admission_token(tmp_path, token)
+
+
 def test_single_service_start_arms_lifecycle_and_clean_stop_keeps_manager_ui(monkeypatch, tmp_path):
     from fx.operations.lifecycle import read_recovery
     from fx.operations import manager_snapshot
@@ -334,13 +426,15 @@ def test_launchd_plist_associates_local_network_bundle(tmp_path):
 
 
 def test_manager_ui_login_plist_is_separate_and_run_once(tmp_path, monkeypatch):
-    launcher = tmp_path / "SystemManager"
+    bundle = tmp_path / "外匯系統管理.app"
+    launcher = bundle / "Contents" / "MacOS" / "SystemManager"
+    launcher.parent.mkdir(parents=True)
     launcher.touch()
     monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
     path = sm._write_manager_ui_plist(tmp_path)
     payload = __import__("plistlib").loads(path.read_bytes())
     assert payload["Label"] == sm.manager_label(tmp_path)
-    assert payload["ProgramArguments"] == [str(launcher)]
+    assert payload["ProgramArguments"] == ["/usr/bin/open", "-g", str(bundle)]
     assert payload["RunAtLoad"] is True and payload["KeepAlive"] is False
 
 
@@ -358,14 +452,28 @@ def test_cot_daemons_keep_low_cpu_priority(tmp_path, monkeypatch):
 def test_status_reports_legacy_cot_process_alongside_managed_service(monkeypatch):
     class Result:
         returncode = 0
-        stdout = "5151 1 /usr/bin/python scripts/cot_poll_live.py --once\n"
+        stdout = "5151 1 /usr/bin/python3 /usr/bin/python3 scripts/cot_poll_live.py --once\n"
     monkeypatch.setattr(sm.subprocess, "run", lambda *a, **k: Result())
     sm._PROCESS_TABLE = None
+    monkeypatch.setattr(sm, "_process_cwd", lambda pid: "/tmp/research-root")
     monkeypatch.setattr(sm, "_pid", lambda *a: 4141)
     monkeypatch.setattr(sm, "_health", lambda *a: (True, "ready"))
     row = sm._describe("cot-poll", {"cot-poll": ("COT", [], None)}, "/tmp/research-root")
     assert row["pid"] == 4141 and row["state"] == "ready"
     assert "5151" in row["unmanaged_process"]
+
+
+@pytest.mark.parametrize(("executable", "command", "cwd", "expected"), [
+    ("/usr/bin/python3", "/usr/bin/python3 -m pytest -k cot_poll_live.py", "/tmp/research-root", False),
+    ("/bin/sh", "/bin/sh -c 'python scripts/cot_poll_live.py --once'", "/tmp/research-root", False),
+    ("/usr/bin/python3", "/usr/bin/python3 scripts/cot_poll_live.py --once", "/tmp/other-project", False),
+    ("/usr/bin/python3", "/usr/bin/python3 scripts/cot_poll_live.py --once", "/tmp/research-root", True),
+    ("/usr/bin/python3", "/usr/bin/python3 /tmp/research-root/scripts/cot_poll_live.py --once", "/tmp", True),
+])
+def test_unmanaged_process_requires_exact_entrypoint_and_checkout(executable, command, cwd, expected,
+                                                                   monkeypatch):
+    monkeypatch.setattr(sm, "_process_cwd", lambda _pid: cwd)
+    assert sm._is_unmanaged_service_entry("cot-poll", executable, command, "/tmp/research-root", 9001) is expected
 
 
 def test_local_api_token_regex_matches_rendered_index(monkeypatch):
