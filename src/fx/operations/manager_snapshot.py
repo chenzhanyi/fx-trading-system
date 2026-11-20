@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import importlib.util
+import copy
 from pathlib import Path
 import sys
+import re
 from datetime import datetime, timezone
 
 
@@ -216,3 +218,432 @@ def _recalculate_overall(snapshot):
         snapshot["overall"] = "stopped"
     else:
         snapshot["overall"] = "degraded"
+
+
+# Stable presentation contract consumed by the native menu, HTTP cards and CLI.
+_PRESENTATION = {
+    "normal": ("正常", "green"), "waiting": ("等待中", "grayblue"),
+    "attention": ("注意", "yellow"), "failure": ("故障", "red"),
+}
+
+
+def _level(state, *, pending=False):
+    if state in {"error", "failed", "invalid", "unreadable", "halted", "cancelled", "cancelling", "interrupted", "blocked"}:
+        level = "failure"
+    elif state in {"degraded", "stale", "offline", "partial", "overdue", "uncertain", "unavailable"}:
+        level = "attention"
+    elif state in {"ready", "running", "success", "completed", "not_due", "not_overdue", "idle", "available"}:
+        level = "normal"
+    elif state in {"queued", "waiting", "awaiting_ea_bars", "awaiting_receiver", "awaiting_heartbeat",
+                   "second_round_tracking", "paused", "unknown", "busy", "stopped"}:
+        level = "waiting"
+    else:
+        level = "attention"
+    if not pending or level in {"failure", "attention"}:
+        return level
+    return "waiting"
+
+
+def _localized(level, detail=None):
+    label, color = _PRESENTATION[level]
+    return {"level": level, "label": label, "color": color, "detail": detail}
+
+
+def _operator_error(value, state, subsystem="服務"):
+    if not value:
+        return None
+    message = str(value)
+    if re.search(r"[\u4e00-\u9fff]", message):
+        return message
+    if state in {"error", "failed", "offline", "interrupted", "blocked"}:
+        return f"{subsystem}執行失敗，請檢查狀態回執"
+    if state == "partial":
+        return f"{subsystem}尚未完整，請檢查來源回執"
+    return f"{subsystem}狀態需檢查"
+
+
+def _pull_steps(pull):
+    names = {"fxcm_demo02": "FXCM Demo", "fxcm_real03": "FXCM Real",
+             "cot_poll": "COT 官方來源", "home_sync": "COT 回家同步"}
+    result_rows = []
+    for step in pull.get("steps") or []:
+        result = step.get("result") or {}
+        state = step.get("state", "unknown")
+        receipt = result.get("receiver_receipt") or {}
+        gaps = result.get("source_empty_gaps") or receipt.get("source_empty_gaps") or []
+        minutes = (sum(int(item.get("minutes", 0) or 0) for item in gaps if isinstance(item, dict))
+                   if isinstance(gaps, list) and gaps and isinstance(gaps[0], dict) else
+                   len(gaps) if isinstance(gaps, list) else int(gaps) if isinstance(gaps, (int, float)) else 0)
+        stale = result.get("stale_symbols") or receipt.get("stale_symbols") or []
+        unresolved = result.get("unresolved_targets") or receipt.get("unresolved_targets") or []
+        targets = result.get("targets") or receipt.get("targets") or []
+        confirmed_empty = (bool(minutes) and not stale and not unresolved
+            and result.get("state") == state
+            and (not result.get("request_id") and not targets and not result.get("target")
+                 or receipt.get("state") == "completed"))
+        confirmed_no_action = (state in {"fresh", "closed"} and isinstance(step.get("result"), dict)
+                               and result.get("state") == state and not stale and not unresolved)
+        confirmed_empty_state = state in {"fresh", "closed", "partial", "completed", "success"}
+        level = _level(state)
+        if confirmed_empty and confirmed_empty_state or confirmed_no_action:
+            level = "normal"
+        elif stale or unresolved or state == "partial" or state in {"fresh", "closed"} and not confirmed_no_action:
+            level = "attention"
+        if step.get("id") in {"fxcm_demo02", "fxcm_real03"} and state == "offline":
+            level = "failure"
+        detail_parts = []
+        source_name = names.get(step.get("id"), step.get("id", "來源"))
+        source_name = {"FXCM Demo": "Demo02", "FXCM Real": "Real03"}.get(source_name, source_name)
+        if confirmed_empty:
+            detail_parts.append(f"{source_name}：{minutes} 分鐘券商無報價，已記錄")
+        elif minutes:
+            detail_parts.append(f"{source_name}：來源無報價 {minutes} 分鐘")
+        if unresolved:
+            detail_parts.append(f"仍有 {len(unresolved)} 個目標未完成")
+        if stale:
+            detail_parts.append(f"仍有 {len(stale)} 個商品資料過期")
+        error = step.get("error_summary") or result.get("error_summary")
+        source_empty_note = minutes and any(term in str(error or "") for term in ("來源無報價", "無來源報價", "source empty"))
+        if result.get("state") in {"error", "failed"}:
+            level = "failure"
+        elif error and not source_empty_note and level not in {"failure", "attention"}:
+            level = "attention"
+        if error and not source_empty_note:
+            detail_parts.append(_operator_error(error, result.get("state", state), "行情補數"))
+        detail = "；".join(dict.fromkeys(detail_parts)) or None
+        outcome = ("completed" if level == "normal" else "partial" if level == "attention" else
+                   "failed" if level == "failure" else "waiting")
+        result_rows.append({"id": step.get("id"), "name": names.get(step.get("id"), step.get("id")),
+            "state": outcome, "level": level, "label": _PRESENTATION[level][0],
+            "color": _PRESENTATION[level][1], "outcome": outcome, "detail": detail,
+            "started_at_utc": step.get("started_at_utc"), "finished_at_utc": step.get("finished_at_utc")})
+    return result_rows
+
+
+def _pull_summary(steps):
+    details = [step.get("detail") for step in steps if step.get("detail")]
+    return "；".join(dict.fromkeys(details)) or None
+
+
+def _batch_detail(row):
+    state = row.get("state")
+    if state == "paused":
+        reason = row.get("pause_reason") or row.get("control", {}).get("reason")
+        if not reason and row.get("control", {}).get("pause_requested"):
+            reason = "manual_pause"
+        reason_labels = {
+            "quota_unknown_or_below_25_percent_reserve": "等待 Codex 額度",
+            "manual_pause": "操作員暫停", "development_work": "等待開發作業完成",
+            "development_busy": "等待開發作業完成",
+            "model_policy_changed": "等待模型政策確認",
+            "resource_shortage": "等待可用資源", "resource_unavailable": "等待可用資源",
+            "resource_timeout": "等待資源時限解除", "resource_limit": "等待可用資源",
+            "resource_capacity": "等待可用資源",
+        }
+        row["pause_reason_label"] = reason_labels.get(str(reason), "原因未記錄")
+        explanation = ("（配額未知或剩餘低於 25% 保留線）"
+                       if reason == "quota_unknown_or_below_25_percent_reserve" else "")
+        return f"{row.get('short_name') or row.get('id')}: 已暫停（{row['pause_reason_label']}）{explanation}"
+    if row.get("error_summary"):
+        return f"{row.get('short_name') or row.get('id')}: {_operator_error(row['error_summary'], state, '批次') }"
+    if state == "second_round_tracking":
+        return f"{row.get('short_name') or row.get('id')}: 第二輪追蹤中，尚有項目等待條件滿足"
+    if state == "queued":
+        return f"{row.get('short_name') or row.get('id')}: 排隊等待執行"
+    return None
+
+
+def _shadow_summary(value):
+    """Summarize long spread-missing period lists while retaining full raw detail."""
+    if not isinstance(value, str) or "缺 " not in value:
+        return value
+    parts = []
+    for match in re.finditer(r"([A-Z0-9]+) 缺 ([^；]+)", value):
+        periods = [item.strip() for item in match.group(2).split(",") if item.strip()]
+        if len(periods) > 8:
+            parts.append(f"{match.group(1)} 缺 {len(periods)} 個時段（{periods[0]} 至 {periods[-1]}）")
+        elif periods:
+            parts.append(f"{match.group(1)} 缺 {', '.join(periods)}")
+    if not parts:
+        return value[:240]
+    prefix = value.split("：", 1)[0]
+    weekdays = {"Mon": "週一", "Tue": "週二", "Wed": "週三", "Thu": "週四", "Fri": "週五", "Sat": "週六", "Sun": "週日"}
+    summary = f"{prefix}：" + "；".join(parts)
+    return re.sub(r"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/(\d{2})\b",
+                  lambda m: f"{weekdays[m.group(1)]} {m.group(2)} 時", summary)
+
+
+def _service_detail(row):
+    value = row.get("pending_reason") or row.get("error_summary") or row.get("detail")
+    if row.get("state") == "ready":
+        ready_text = {"console": "控制台就緒", "bridge": "接收端就緒",
+                      "relay-demo": "家裡行情已連線", "relay-office": "辦公室行情已連線",
+                      "cot-poll": "持倉報告已核對", "cot-sync": "家裡持倉已同步"}
+        if row.get("id") in ready_text:
+            return ready_text[row["id"]]
+    if row.get("id") == "shadow" and not row.get("pending_reason"):
+        return "影子賬本就緒" if row.get("state") in {"ready", "running"} else value
+    if row.get("id") == "shadow" and row.get("pending_reason"):
+        return _shadow_summary(row["pending_reason"])
+    if isinstance(value, str) and "根路徑 404 合法" in value:
+        return "接收端就緒"
+    if isinstance(value, str) and "HTTP 404" in value:
+        return "本機服務路徑未找到"
+    if not value:
+        return None
+    value = re.sub(r"\bPID\s*[=:]?\s*\d+\b", "", str(value), flags=re.I).strip(" ;,，；")
+    if value and not re.search(r"[\u4e00-\u9fff]", value):
+        if row.get("state") in {"failed", "error", "halted"}:
+            return "服務回報故障，請查看診斷紀錄"
+        if row.get("state") in {"degraded", "stale", "offline"}:
+            return "服務狀態需檢查"
+        return "服務狀態已更新"
+    return value[:240]
+
+
+def _local_clock(value):
+    if not value:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return stamp.astimezone(ZoneInfo("Asia/Singapore")).strftime("%m/%d %H:%M")
+    except (ValueError, TypeError):
+        return None
+
+
+def _batch_labels(row):
+    kind = row.get("kind")
+    namespace = row.get("namespace")
+    prefix = "主批" if namespace == "main" or kind == "main" else "COT 補批" if namespace == "cot" or kind == "cot" else "原生計劃"
+    number = row.get("batch_number")
+    row["short_name"] = f"{prefix} {int(number):03d}" if prefix != "原生計劃" and number is not None else prefix
+    row["phase_label"] = {"queued": "排隊", "paused": "已暫停", "running": "執行中",
+                          "completed": "完成", "cancelled": "已取消", "halted": "已停止",
+                          "second_round_tracking": "第二輪追蹤", "cancelling": "正在取消"}.get(
+                              row.get("state"), "狀態待核")
+
+
+def present_snapshot(raw, batches=None, root=None):
+    """Present an API/offline snapshot consistently at the manager UI boundary."""
+    snapshot = copy.deepcopy(raw or {})
+    if batches is not None:
+        snapshot["batches"] = batches if isinstance(batches, dict) else {"batches": batches}
+    return localize_snapshot(snapshot, root=root)
+
+
+def localize_snapshot(snapshot, root=None):
+    """Add localized status details and a compact digest without changing service behavior."""
+    services = snapshot.get("services") or []
+    cot, pull = snapshot.get("cot_report") or {}, snapshot.get("pull") or {}
+    batches = snapshot.get("batches") or {}
+    batch_rows = batches.get("batches") or []
+    # BatchOperations intentionally exposes control state only. Attach the coordinator's
+    # persisted pause explanation for menu and window consumers.
+    try:
+        project = Path(root or Path(__file__).resolve().parents[3])
+        checkpoint = json.loads((project / ".cache/main-batch-coordinator/checkpoint.json").read_text(encoding="utf-8"))
+        active = checkpoint.get("active_batch") or {}
+        if active.get("paused_reason"):
+            for batch in batch_rows:
+                reported_plan = ((batch.get("active") or {}).get("plan_id") or
+                                 (batch.get("native_plan") or {}).get("id"))
+                if (batch.get("id") == f"main:{int(active.get('number', 0)):03d}"
+                        and (not active.get("plan_id") or reported_plan == active.get("plan_id"))):
+                    batch["pause_reason"] = str(active["paused_reason"])
+    except (OSError, ValueError, TypeError):
+        pass
+    schedule = cot.get("schedule") or {}
+    alert = schedule.get("alert") or {}
+    severity = {"normal": 0, "waiting": 1, "attention": 2, "failure": 3}
+    expected_sg = next_release_date = next_report_date = None
+    if schedule.get("state") == "current":
+        try:
+            from zoneinfo import ZoneInfo
+            now_utc = datetime.now(timezone.utc)
+            future_events = [(datetime.fromisoformat(str(event["scheduled_instant_utc"]).replace("Z", "+00:00")), event)
+                             for event in (schedule.get("events") or []) if event.get("scheduled_instant_utc")]
+            future_events = [(stamp, event) for stamp, event in future_events if stamp > now_utc]
+            if future_events:
+                instant, next_event = min(future_events, key=lambda item: item[0])
+                next_release_date = next_event.get("scheduled_release_date")
+                from .cot_schedule import _report_date_for_release
+                next_report_date = _report_date_for_release(next_release_date)
+                expected_sg = instant.astimezone(ZoneInfo("Asia/Singapore")).strftime("%Y-%m-%d %H:%M")
+        except (ValueError, KeyError, TypeError, IndexError):
+            pass
+    cot_parent_rows = [row for row in services if row.get("id") in {"cot-poll", "cot-sync"}]
+    problems = []
+    def add_cot_problem(level, detail):
+        if level != "normal":
+            problems.append((level, detail))
+    poll = cot.get("poll") or {}
+    sync = cot.get("sync") or {}
+    poll_state, sync_state = poll.get("state", "unknown"), sync.get("state", "unknown")
+    add_cot_problem(_level(poll_state), _operator_error(poll.get("error_summary"), poll_state, "COT 官方來源核對") or
+                    ("COT 官方來源核對未完成" if poll_state in {"partial", "error"} else "持倉報告狀態尚未確認"))
+    add_cot_problem(_level(sync_state), _operator_error(sync.get("error_summary"), sync_state, "家裡持倉同步") or
+                    ("家裡持倉同步未完成" if sync_state in {"partial", "error"} else "家裡持倉同步狀態尚未確認"))
+    if alert.get("state") == "overdue":
+        add_cot_problem("attention", f"COT 週報逾期：{alert.get('expected_report_date', '期別未明')} 尚未完整")
+    elif alert.get("state") == "unknown" or schedule.get("state") in {None, "unknown", "stale"}:
+        add_cot_problem("attention", alert.get("action") or "COT 官方排期尚無可核驗資料")
+    if not (cot.get("latest_verified_release") or {}).get("report_date"):
+        add_cot_problem("attention", "尚無已核驗的最新 COT 持倉日期")
+    if schedule.get("state") == "current" and expected_sg is None:
+        add_cot_problem("attention", "COT 下一發布時刻尚無可核驗排期")
+    for parent_row in cot_parent_rows:
+        parent_level = _level(parent_row.get("state", "unknown"))
+        if parent_level != "normal":
+            add_cot_problem(parent_level, _service_detail(parent_row) or "COT 子流程狀態需檢查")
+    cot_level = max((level for level, _ in problems), key=lambda item: severity[item], default="normal")
+    cot_problem = next((detail for level, detail in problems if level == cot_level), None)
+    levels = []
+    for row in services:
+        state = row.get("state", "unknown")
+        pending = bool(row.get("pending_reason")) or state in {"queued", "waiting"}
+        detail = _service_detail(row)
+        view = _localized(_level(state, pending=pending), detail)
+        status_level = view["level"]
+        if row.get("id") == "shadow" and row.get("pending_reason"):
+            detail = _shadow_summary(row.get("pending_reason"))
+        # A child COT poll/sync failure or overdue alert wins over the launchd parent state.
+        if row.get("id") == "cot-poll":
+            status_level = max((status_level, cot_level), key=lambda item: severity[item])
+            detail = cot_problem or detail
+        elif row.get("id") == "cot-sync":
+            sync_level = _level(sync_state)
+            status_level = max((status_level, sync_level), key=lambda item: severity[item])
+            if sync_level != "normal":
+                detail = _operator_error(sync.get("error_summary"), sync_state, "家裡持倉同步") or (
+                    "家裡持倉同步失敗" if sync_level == "failure" else
+                    "家裡持倉同步部分完成" if sync_level == "attention" else
+                    "家裡持倉同步狀態尚未確認")
+        row.update(status_label=_PRESENTATION[status_level][0], status_color=_PRESENTATION[status_level][1],
+                   status_detail=detail, status_level=status_level)
+        row["recent_at_local"] = _local_clock(row.get("last_success_utc"))
+        levels.append(status_level)
+
+    if cot_problem:
+        levels.append(cot_level)
+
+    pull_steps = _pull_steps(pull)
+    pull_detail = _pull_summary(pull_steps)
+    pull_state = pull.get("state", "idle")
+    if pull_state in {"failed", "error", "interrupted", "blocked"}:
+        pull_detail = _operator_error(pull.get("error_summary"), pull_state, "行情補數") or pull_detail or "行情補數未完成"
+    pull_pending = pull_state in {"running", "already_running"}
+    required_pull_steps = {"fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"}
+    step_ids = [step.get("id") for step in pull_steps]
+    complete_cycle = (len(step_ids) == len(required_pull_steps) and set(step_ids) == required_pull_steps
+                      and all(step.get("outcome") == "completed" for step in pull_steps)
+                      and pull_state in {"success", "completed", "completed_with_errors"})
+    if complete_cycle:
+        pull_level = "normal"
+    elif pull_state in {"failed", "error", "interrupted", "blocked"} or any(step.get("outcome") == "failed" for step in pull_steps):
+        pull_level = "failure"
+    elif any(step.get("outcome") == "partial" for step in pull_steps) or pull_state in {"partial", "completed_with_errors"}:
+        pull_level = "attention"
+    elif pull_state in {"success", "completed"}:
+        pull_level = "attention"
+    else:
+        pull_level = _level(pull_state, pending=pull_pending)
+    if pull_state not in {None, "idle"}:
+        levels.append(pull_level)
+    normalized_pull_state = ("completed" if complete_cycle else "failed" if pull_level == "failure" else
+                             "partial" if pull_level == "attention" else "waiting" if pull_level == "waiting" else "idle")
+
+    for row in batch_rows:
+        _batch_labels(row)
+        detail = _batch_detail(row)
+        level = _level(row.get("state", "unknown"), pending=row.get("state") in {"paused", "queued", "second_round_tracking"})
+        row.update(status_level=level, status_label=_PRESENTATION[level][0],
+                   status_color=_PRESENTATION[level][1], status_detail=detail)
+        if detail:
+            levels.append(level)
+
+    dependency_details = []
+    for dependency in snapshot.get("dependencies") or []:
+        dep_state = dependency.get("state", "unknown")
+        dep_level = _level(dep_state)
+        levels.append(dep_level)
+        if dep_level in {"attention", "failure"}:
+            dependency_details.append("外部連線依賴暫時不可用" if dep_state == "unavailable" else
+                                      "外部依賴狀態尚未確認")
+
+    priority = severity
+    overall = max(levels, key=lambda item: priority[item]) if levels else "normal"
+    details = []
+    if overall in {"attention", "failure"}:
+        details.extend(dependency_details)
+        details.extend(row.get("status_detail") for row in services
+                       if row.get("status_detail") and row.get("status_level") == overall)
+        if cot_problem and cot_level == overall:
+            details.append(cot_problem)
+        if pull_detail and pull_level == overall:
+            details.append(pull_detail)
+        affected_batches = [row for row in batch_rows
+                            if row.get("status_detail") and row.get("status_level") == overall]
+        if len(affected_batches) == 1:
+            details.append(affected_batches[0]["status_detail"])
+        elif affected_batches:
+            details.append(f"另有 {len(affected_batches)} 個批次{_PRESENTATION[overall][0]}")
+    elif overall == "waiting":
+        details.extend(dependency_details)
+        details.extend(row.get("status_detail") for row in services
+                       if row.get("status_detail") and row.get("status_level") == "waiting")
+        waiting_batches = [row for row in batch_rows
+                          if row.get("status_detail") and row.get("status_level") == "waiting"]
+        if len(waiting_batches) == 1:
+            details.append(waiting_batches[0]["status_detail"])
+        elif waiting_batches:
+            details.append(f"另有 {len(waiting_batches)} 個批次等待處理")
+    digest = _localized(overall, "；".join(dict.fromkeys(details)) or None)
+    latest_release = cot.get("latest_verified_release") or {}
+    pull_finished = pull.get("finished_at_utc") or max(
+        (step.get("finished_at_utc") for step in pull.get("steps") or [] if step.get("finished_at_utc")),
+        default=None)
+    completion_label = None
+    if pull_finished:
+        try:
+            from zoneinfo import ZoneInfo
+            stamp = datetime.fromisoformat(str(pull_finished).replace("Z", "+00:00"))
+            outcome = ("完成" if complete_cycle else
+                       "失敗" if pull_level == "failure" else
+                       "部分完成" if pull_level == "attention" else
+                       "等待中" if pull_level == "waiting" else "完成")
+            completion_label = f"上次拉取：{stamp.astimezone(ZoneInfo('Asia/Singapore')).strftime('%m/%d %H:%M')} {outcome}"
+        except (ValueError, TypeError):
+            pass
+    digest.update({"services": [{"id": row.get("id"), "name": row.get("name"),
+                                 "state": row.get("state"), "status_level": row.get("status_level"),
+                                 "status_label": row.get("status_label"), "status_color": row.get("status_color"),
+                                 "status_detail": row.get("status_detail"),
+                                 "recent_at_local": row.get("recent_at_local")}
+                                for row in services],
+                   "pull": {**_localized(pull_level, pull_detail), "state": normalized_pull_state,
+                            "steps": pull_steps,
+                            "finished_at_utc": pull.get("finished_at_utc"),
+                            "completion_label": completion_label,
+                            "last_success_utc": pull.get("last_success_utc")},
+                   "cot": {**_localized(cot_level, cot_problem),
+                           "latest_report_date": latest_release.get("report_date"),
+                           "expected_report_date": next_report_date or alert.get("expected_report_date"),
+                           "alert_expected_report_date": alert.get("expected_report_date"),
+                           "next_report_date": next_report_date,
+                           "next_release_date": next_release_date,
+                           "expected_release_at_sg": expected_sg,
+                           "schedule_state": schedule.get("state", "missing"),
+                           "schedule_time_state": "available" if expected_sg else "missing",
+                           "alert_state": alert.get("state")},
+                   "batches": [{key: row.get(key) for key in
+                       ("id", "kind", "state", "status_level", "status_label", "status_color",
+                        "status_detail", "short_name", "phase_label", "pause_reason_label",
+                        "batch_number", "batch_count", "completed", "total", "phase", "round",
+                        "error_summary")} for row in batch_rows]})
+    snapshot["manager_digest"] = digest
+    # Keep the legacy overall status semantics while exposing canonical UI severity.
+    snapshot["overall_level"] = overall
+    snapshot["overall_label"] = _PRESENTATION[overall][0]
+    snapshot["overall_color"] = _PRESENTATION[overall][1]
+    return snapshot

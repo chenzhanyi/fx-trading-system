@@ -1034,6 +1034,8 @@ def main(argv=None):
                 observe(result)
             except (OSError, RuntimeError, urllib.error.URLError):
                 result = manage("status", "all")
+            from fx.operations.manager_snapshot import present_snapshot
+            result = present_snapshot(result, root=ROOT)
         elif args.action == "login-recovery":
             from fx.operations.lifecycle import record_login_recovery
             enabled = _enable_manager_ui()

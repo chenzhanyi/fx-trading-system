@@ -31,9 +31,18 @@ struct Batch: Decodable, Equatable {
     var second_round: JSONValue? = nil
 }
 struct BatchListing: Decodable, Equatable { var batches: [Batch] = [] }
+struct DigestService: Decodable, Equatable {
+    var id: String; var name: String?; var state: String?; var status_level: String?; var status_label: String?; var status_color: String?; var status_detail: String?; var detail: String?; var recent_at_local: String?
+}
+struct DigestPullStep: Decodable, Equatable { var id: String?; var name: String?; var state: String?; var level: String?; var label: String?; var color: String?; var outcome: String?; var detail: String?; var started_at_utc: String?; var finished_at_utc: String? }
+struct DigestPull: Decodable, Equatable { var state: String?; var level: String?; var label: String?; var color: String?; var detail: String?; var finished_at_utc: String?; var completion_label: String?; var last_success_utc: String?; var steps: [DigestPullStep]? }
+struct DigestCOT: Decodable, Equatable { var level: String?; var label: String?; var color: String?; var detail: String?; var latest_report_date: String?; var expected_report_date: String?; var next_release_date: String?; var expected_release_at_sg: String?; var alert_state: String? }
+struct DigestBatch: Decodable, Equatable { var id: String; var kind: String?; var state: String?; var status_level: String?; var status_label: String?; var status_color: String?; var status_detail: String?; var short_name: String?; var phase_label: String?; var pause_reason_label: String?; var batch_number: Int?; var batch_count: Int?; var completed: Int?; var total: Int?; var phase: String?; var round: String?; var error_summary: String? }
+struct ManagerDigest: Decodable, Equatable { var level: String?; var label: String?; var color: String?; var detail: String?; var services: [DigestService]?; var pull: DigestPull?; var cot: DigestCOT?; var batches: [DigestBatch]? }
 struct Snapshot: Decodable, Equatable {
     var ok: Bool; var message: String?; var overall: String?; var services: [Service] = []; var busy: Busy?; var dependencies: [Dependency] = []
     var cot_report: JSONValue? = nil; var pull: JSONValue? = nil; var batches: BatchListing? = nil; var recovery: JSONValue? = nil
+    var overall_level: String? = nil; var overall_label: String? = nil; var overall_color: String? = nil; var manager_digest: ManagerDigest? = nil
 }
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
@@ -45,7 +54,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var operation: String?
     private var pollInFlight = false
     private var consoleProbeInFlight = false
-    private var lastMenuKey = ""
+    private var lastMenuSnapshot: Snapshot?
+    private var lastMenuError: String?
+    private var lastMenuOperation: String?
     private var timer: Timer?
     private var menu = NSMenu()
     private var menuIsOpen = false
@@ -53,6 +64,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var managerWindow: NSWindow?
     private var managerStack: NSStackView?
     private var managerScroll: NSScrollView?
+    private var expandedServiceDetails = Set<String>()
+    private var expandedSectionDetails = Set<String>()
+    private var managerCardViews: [String: NSView] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -60,7 +74,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         statusItem.button?.target = self; statusItem.button?.action = #selector(showMenu)
         menu.delegate = self
-        updateStatusItem(title: "FX · 檢查中", overall: "checking")
+        updateStatusItem(title: "FX · 等待中", overall: "waiting")
         NSLog("FXManager: building management window")
         createManagerWindow()
         NSLog("FXManager: management window built; presenting")
@@ -140,7 +154,11 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                     let parsed = parsePullResponse(decoded)
                     if parsed.accepted, let pull = parsed.status {
-                        if var current = self.snapshot { current.pull = pull; self.snapshot = current }
+                        if var current = self.snapshot {
+                            current.pull = pull
+                            if var digest = current.manager_digest { digest.pull = nil; current.manager_digest = digest }
+                            self.snapshot = current
+                        }
                         else { self.snapshot = Snapshot(ok: true, message: nil, overall: "unknown",
                             services: [], busy: nil, dependencies: [], pull: pull) }
                         self.statusError = nil
@@ -152,7 +170,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.alert("資料拉取未開始", message)
                     self.refresh(force: true); return
                 }
-                if let res = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.snapshot = res; self.statusError = res.ok ? nil : (res.message ?? "管理器回報失敗"); if !res.ok { self.alert("操作未完成", res.message ?? "管理器回報失敗") } else if let message = res.message { self.alert("操作完成", message) } }
+                if let res = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.statusError = res.ok ? nil : (res.message ?? "管理器回報失敗"); if !res.ok { self.alert("操作未完成", res.message ?? "管理器回報失敗") } else if let message = res.message { self.alert("操作完成", message) } }
                 else { let stderr = String(data: output.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines); self.alert("操作未完成", stderr?.nonEmpty ?? "管理器回傳無法辨識的結果。") }
             case .failure(let error): self.alert("操作失敗", error.localizedDescription)
             }
@@ -195,54 +213,95 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func rebuildMenu(force: Bool) {
         let s = snapshot
-        let serviceKey = (s?.services ?? []).map { [$0.id, $0.state, $0.detail ?? "", $0.last_success_utc ?? "", $0.error_summary ?? "", $0.unmanaged_process ?? ""].joined(separator: ":") }.joined(separator: "|")
-        let dependencyKey = (s?.dependencies ?? []).map { [$0.id, $0.state, $0.detail ?? ""].joined(separator: ":") }.joined(separator: "|")
-        let batchKey = (s?.batches?.batches ?? []).map { [$0.id, $0.state, String($0.completed ?? 0), $0.error_summary ?? "", batchSecondRoundSummary($0.second_round) ?? ""].joined(separator: ":") }.joined(separator: "|")
-        let keyParts = [s?.overall ?? "未知", s?.message ?? "", statusError ?? "", serviceKey,
-                        dependencyKey, cotSummary(s?.cot_report ?? .null), pullSummary(s?.pull ?? .null),
-                        batchKey, recoverySummary(s?.recovery ?? .null), operation ?? ""]
-        let key = keyParts.joined(separator: "¦")
-        if !force && key == lastMenuKey { return }; lastMenuKey = key
+        if !force && s == lastMenuSnapshot && statusError == lastMenuError && operation == lastMenuOperation { return }
+        lastMenuSnapshot = s; lastMenuError = statusError; lastMenuOperation = operation
         let overall = s?.overall ?? "unknown"
-        updateStatusItem(title: statusError.map { _ in "FX · 異常" } ?? "FX · \(short(overall))", overall: statusError == nil ? overall : "error")
+        let level = statusError == nil ? (s?.overall_level ?? s?.manager_digest?.level ?? overall) : "failure"
+        updateStatusItem(title: statusError.map { _ in "FX · 故障" } ?? "FX · \(short(s?.overall_label ?? s?.manager_digest?.label ?? overall))", overall: level)
         updateManagerWindow()
         guard !menuIsOpen else { return }
         menu.removeAllItems()
-        let summary = NSMenuItem(title: operation.map { "執行中：\($0)" } ?? (statusError.map { "狀態錯誤：\($0)" } ?? "總狀態：\(label(overall))"), action: nil, keyEquivalent: ""); menu.addItem(summary)
+        let digest = s?.manager_digest
+        let summaryText = statusError == nil ? "整體：\(menuText(s?.overall_label ?? digest?.label ?? label(overall), limit: 15))" : "整體：故障"
+        let summary = NSMenuItem(title: summaryText, action: nil, keyEquivalent: "")
+        let summaryColor = statusError == nil ? (digest?.color.map(digestTint) ?? digest?.level.map(digestTint) ?? tint(level)) : tint("error")
+        summary.attributedTitle = NSAttributedString(string: summaryText, attributes: [.foregroundColor: summaryColor])
+        let statusDetails = NSMenu()
+        if let operation { addDisabled("目前操作：\(displayOperation(operation))", to: statusDetails) }
+        if let statusError { addDisabled("狀態檢查失敗：\(statusError)", to: statusDetails) }
+        if let busy = s?.busy, busy.state == "running" { addDisabled("共用作業：\(localizedAction(busy.action ?? "共用工作"))進行中", to: statusDetails) }
+        if !statusDetails.items.isEmpty { summary.submenu = statusDetails }
+        menu.addItem(summary)
         for service in (s?.services ?? []) {
-            let sub = NSMenu(); let parent = NSMenuItem(title: "\(service.name)　\(label(service.state))", action: nil, keyEquivalent: "")
-            let info = NSMenuItem(title: [service.pid.map { "PID \($0)" }, service.detail,
-                                          service.last_success_utc.map { "最近成功 \($0)" }, service.success_meaning,
-                                          service.unmanaged_process.map { "注意：\($0)" },
-                                          service.error_summary.map { "錯誤 \($0)" }].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: ""); info.isEnabled = false; sub.addItem(info); sub.addItem(.separator())
+            let digestService = digest?.services?.first { $0.id == service.id }
+            let serviceStateLabel = digestService?.status_label ?? menuState(service.state)
+            let serviceTitle = "\(menuText(shortServiceName(service), limit: 16)) · \(menuText(serviceStateLabel, limit: 9))"
+            let sub = NSMenu(); let parent = NSMenuItem(title: serviceTitle, action: nil, keyEquivalent: "")
+            parent.attributedTitle = NSAttributedString(string: serviceTitle, attributes: [.foregroundColor: digestService?.status_color.map(digestTint) ?? tint(digestService?.status_level ?? service.state)])
+            let infoText = [digestService?.status_detail ?? digestService?.detail ?? service.detail, service.success_meaning,
+                            service.last_success_utc.map { "最近成功：\(localDisplayDate($0))" },
+                            service.unmanaged_process.map { "注意：\($0)" },
+                            service.error_summary.map { "錯誤：\($0)" }].compactMap { $0 }
+            for text in infoText {
+                let info = NSMenuItem(title: menuText(text, limit: 55), action: nil, keyEquivalent: "")
+                info.isEnabled = false; sub.addItem(info)
+            }
+            if !infoText.isEmpty { sub.addItem(.separator()) }
             for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = operation == nil; sub.addItem(item) }
             parent.submenu = sub; menu.addItem(parent)
         }
-        if let busy = s?.busy, busy.state == "running" { menu.addItem(.separator()); menu.addItem(NSMenuItem(title: "忙碌提示：正在執行 \(busy.action ?? "操作")", action: nil, keyEquivalent: "")) }
         menu.addItem(.separator())
         let pullItem = NSMenuItem(title: pullIsRunning ? "資料拉取進行中" : "更新行情與 COT…", action: #selector(requestPull), keyEquivalent: "")
         pullItem.target = self; pullItem.isEnabled = operation == nil && !pullIsRunning; menu.addItem(pullItem)
-        if let cot = s?.cot_report { menu.addItem(NSMenuItem(title: "COT：\(cotSummary(cot))", action: nil, keyEquivalent: "")) }
+        if let cot = s?.cot_report { addCOTMenu(cot) }
         if let recovery = s?.recovery, (recovery.object?["notice_needed"]?.text == "true") {
-            menu.addItem(NSMenuItem(title: "恢復提醒：\(recoverySummary(recovery))", action: nil, keyEquivalent: ""))
+            let recoveryItem = NSMenuItem(title: "恢復提醒", action: nil, keyEquivalent: "")
+            let details = NSMenu(); addDisabled(recoverySummary(recovery), to: details); recoveryItem.submenu = details; menu.addItem(recoveryItem)
         }
-        for batch in s?.batches?.batches ?? [] {
-            let r2 = batchSecondRoundSummary(batch.second_round).map { "　\($0)" } ?? ""
-            let parent = NSMenuItem(title: "批次 \(batch.id)　\(label(batch.state))　\(batch.completed ?? 0)/\(batch.total ?? 0)\(r2)", action: nil, keyEquivalent: "")
-            let sub = NSMenu(); sub.addItem(NSMenuItem(title: batch.error_summary ?? batch.updated_at ?? "進度", action: nil, keyEquivalent: ""))
+        let batches = s?.batches?.batches ?? []
+        if !batches.isEmpty {
+            let batchMenu = NSMenu()
+            let runningCount = batches.filter { ["running", "active"].contains($0.state) }.count
+            let queuedCount = batches.filter { ["queued", "pending"].contains($0.state) }.count
+            let pausedCount = batches.filter { $0.state == "paused" }.count
+            let otherCount = max(0, batches.count - runningCount - queuedCount - pausedCount)
+            var counts = ["執行中 \(runningCount)", "排隊 \(queuedCount)", "暫停 \(pausedCount)"]
+            if otherCount > 0 { counts.append("其他 \(otherCount)") }
+            let batchParent = NSMenuItem(title: menuText("批次：" + counts.joined(separator: " · "), limit: 30), action: nil, keyEquivalent: "")
+            for (index, batch) in batches.enumerated() {
+            let digestBatch = digest?.batches?.first { $0.id == batch.id }
+            let number = digestBatch?.batch_number.map(String.init) ?? String(index + 1)
+            let batchName = digestBatch?.short_name ?? (digestBatch?.kind == "cot" ? "COT 批次 \(number)" : "主批次 \(number)")
+            let batchState = batchDisplayState(batch, digestBatch)
+            let batchTitle = menuText("\(batchName) · \(batchState)", limit: 30)
+            let parent = NSMenuItem(title: batchTitle, action: nil, keyEquivalent: "")
+            parent.attributedTitle = NSAttributedString(string: batchTitle, attributes: [.foregroundColor: digestBatch?.status_color.map(digestTint) ?? tint(digestBatch?.status_level ?? batch.state)])
+            let sub = NSMenu()
+            let detail: String
+            if let error = batch.error_summary { detail = error }
+            else if let reason = digestBatch?.pause_reason_label { detail = "暫停原因：\(reason)" }
+            else if let status = digestBatch?.status_detail { detail = batchDetailText(status, id: batch.id) }
+            else if let updated = batch.updated_at { detail = "更新：\(localDisplayDate(updated))" }
+            else { detail = "批次進度" }
+            sub.addItem(NSMenuItem(title: menuText(detail, limit: 55), action: nil, keyEquivalent: "")); sub.items.last?.isEnabled = false
+            addDisabled("進度：\(batch.completed ?? 0)/\(batch.total ?? 0)", to: sub)
+            if let r2 = batchSecondRoundSummary(batch.second_round) { addDisabled(r2, to: sub) }
+            if let phase = digestBatch?.phase_label, !phase.isEmpty { addDisabled("階段：\(phase)", to: sub) }
             for (title, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] {
                 let item = NSMenuItem(title: title, action: #selector(batchMenuAction(_:)), keyEquivalent: "")
                 item.target = self; item.representedObject = ["action": action, "id": batch.id]
                 item.isEnabled = operation == nil; sub.addItem(item)
             }
-            parent.submenu = sub; menu.addItem(parent)
+            parent.submenu = sub; batchMenu.addItem(parent)
+            }
+            batchParent.submenu = batchMenu; menu.addItem(batchParent)
         }
-        if let pull = s?.pull { menu.addItem(NSMenuItem(title: "拉取：\(pullSummary(pull))", action: nil, keyEquivalent: "")) }
+        if let pull = s?.pull { addPullMenu(pull) }
         if let dependencies = s?.dependencies, !dependencies.isEmpty {
             let depMenu = NSMenu(); let depParent = NSMenuItem(title: "依賴狀態", action: nil, keyEquivalent: "")
             for dep in dependencies {
-                let detailMenu = NSMenu(); let detail = NSMenuItem(title: dep.detail ?? "無補充資訊", action: nil, keyEquivalent: ""); detail.isEnabled = false; detailMenu.addItem(detail)
-                let item = NSMenuItem(title: "\(dep.name)：\(label(dep.state))", action: nil, keyEquivalent: ""); item.submenu = detailMenu; depMenu.addItem(item)
+                let detailMenu = NSMenu(); let detail = NSMenuItem(title: menuText(dep.detail ?? "無補充資訊", limit: 55), action: nil, keyEquivalent: ""); detail.isEnabled = false; detailMenu.addItem(detail)
+                let item = NSMenuItem(title: "\(menuText(dep.name, limit: 15)) · \(menuState(dep.state))", action: nil, keyEquivalent: ""); item.submenu = detailMenu; depMenu.addItem(item)
             }
             depParent.submenu = depMenu; menu.addItem(depParent)
         }
@@ -255,6 +314,162 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func batchMenuAction(_ sender: NSMenuItem) {
         guard let data = sender.representedObject as? [String: String], let action = data["action"], let id = data["id"] else { return }
         batchAction(action, id: id)
+    }
+    private func addCOTMenu(_ value: JSONValue) {
+        let root = value.object ?? [:]
+        let digestCOT = snapshot?.manager_digest?.cot
+        let heading = cotHeading(digestCOT)
+        let parent = NSMenuItem(title: heading, action: nil, keyEquivalent: "")
+        parent.attributedTitle = NSAttributedString(string: parent.title, attributes: [.foregroundColor: digestCOT?.color.map(digestTint) ?? digestCOT?.level.map(digestTint) ?? tint("normal")])
+        let sub = NSMenu()
+        addDisabled(heading, to: sub)
+        addDisabled(cotSummary(value), to: sub)
+        let poll = root["poll"]?.object ?? [:]
+        let completionLabel = snapshot?.manager_digest?.pull?.completion_label
+        if let completionLabel {
+            addDisabled(completionLabel, to: sub)
+        } else if let pollSuccess = poll["last_success_utc"]?.text {
+            addDisabled("CFTC 同步最近成功：\(localDisplayDate(pollSuccess))", to: sub)
+        } else {
+            addDisabled("上次拉取：尚無紀錄", to: sub)
+        }
+        let details = [poll["error_summary"]?.text.map { "CFTC 同步原因：\($0)" },
+                       root["sync"]?.object?["last_success_utc"]?.text.map { "家裡同步：\(localDisplayDate($0))" },
+                       root["sync"]?.object?["error_summary"]?.text.map { "家裡同步原因：\($0)" },
+                       root["latest_verified_release"]?.object?["updated_local_date"]?.text.map { "CFTC 頁面更新日：\($0)" },
+                       root["latest_verified_release"]?.object?["release_time_status"]?.text.map { "發布時刻證據：\($0)" },
+                       root["schedule"]?.object?["alert"]?.object?["action"]?.text].compactMap { $0 }
+        if !details.isEmpty {
+            sub.addItem(.separator())
+            for detail in details { addDisabled(menuText(detail, limit: 55), to: sub) }
+        }
+        parent.submenu = sub; menu.addItem(parent)
+    }
+    private func addPullMenu(_ value: JSONValue) {
+        let root = value.object ?? [:]
+        let digestPull = snapshot?.manager_digest?.pull
+        let rawState = root["state"]?.text ?? "unknown"
+        let title: String
+        if rawState == "running" || rawState == "already_running" {
+            title = "資料拉取進行中"
+        } else if let completionLabel = digestPull?.completion_label {
+            title = completionLabel
+        } else if digestPull?.finished_at_utc != nil {
+            title = "上次拉取：\(localDisplayDate(digestPull?.finished_at_utc ?? ""))"
+        } else {
+            title = "上次拉取：尚無成功紀錄"
+        }
+        let parent = NSMenuItem(title: menuText(title, limit: 42), action: nil, keyEquivalent: "")
+        parent.attributedTitle = NSAttributedString(string: parent.title, attributes: [.foregroundColor: digestPull?.color.map(digestTint) ?? digestPull?.level.map(digestTint) ?? tint(rawState)])
+        let sub = NSMenu()
+        if let detail = digestPull?.detail, !detail.isEmpty { addDisabled(menuText(detail, limit: 55), to: sub) }
+        if let steps = digestPull?.steps {
+            for step in steps {
+                let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+                let name = step.id.flatMap { names[$0] } ?? step.name ?? "其他來源"
+                let status = step.label ?? step.outcome ?? localizedState(step.state ?? "unknown")
+                addDisabled("\(name)：\(status)", to: sub)
+                if let detail = step.detail, !detail.isEmpty { addDisabled("  \(detail)", to: sub) }
+            }
+        } else {
+            for item in root["steps"]?.array ?? [] {
+                guard let row = item.object else { continue }
+                let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+                let id = row["id"]?.text ?? ""
+                let state = localizedState(row["state"]?.text ?? "unknown")
+                addDisabled("\(names[id] ?? "其他來源")：\(state)", to: sub)
+                let result = row["result"]?.object ?? [:]
+                if let reason = row["error_summary"]?.text ?? result["error_summary"]?.text ?? result["reason"]?.text ?? result["detail"]?.text {
+                    addDisabled("  \(menuText(reason, limit: 48))", to: sub)
+                }
+            }
+        }
+        if digestPull == nil, let error = root["error_summary"]?.text { addDisabled("摘要：\(menuText(error, limit: 48))", to: sub) }
+        if sub.items.isEmpty { addDisabled("沒有步驟詳情", to: sub) }
+        parent.submenu = sub; menu.addItem(parent)
+    }
+    private func addDisabled(_ title: String, to menu: NSMenu) {
+        let item = NSMenuItem(title: menuText(title, limit: 58), action: nil, keyEquivalent: "")
+        item.isEnabled = false; menu.addItem(item)
+    }
+    private func shortDate(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let parts = value.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) else { return value }
+        return String(format: "%02d/%02d", month, day)
+    }
+    private func cotHeading(_ digest: DigestCOT?) -> String {
+        let latest = shortDate(digest?.latest_report_date) ?? "待確認"
+        let expected = digest?.expected_release_at_sg
+        let next: String
+        if let expected {
+            let dateText = shortDate(String(expected.prefix(10))) ?? "待確認"
+            let fields = expected.split(separator: " ")
+            let timeText = fields.count >= 2 ? String(fields[1].prefix(5)) : "待確認"
+            next = "\(dateText) \(timeText)"
+        } else { next = "待確認" }
+        return "COT：最新持倉 \(latest) · 下一份預計 \(next)"
+    }
+    private func relativeAge(_ raw: String) -> String {
+        guard let date = isoDate(raw) else { return "時間待確認" }
+        let formatter = RelativeDateTimeFormatter(); formatter.locale = Locale(identifier: "zh_Hant_SG"); formatter.unitsStyle = .short
+        var text = formatter.localizedString(for: date, relativeTo: Date())
+        if let end = text.range(of: "^\\d+", options: .regularExpression)?.upperBound, end < text.endIndex, !text[end].isWhitespace { text.insert(" ", at: end) }
+        return text
+    }
+    private func localDisplayDate(_ value: String) -> String {
+        let date = isoDate(value)
+        guard let date else { return menuText(value, limit: 22) }
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_SG")
+        formatter.timeZone = TimeZone(identifier: "Asia/Singapore"); formatter.dateFormat = "MM/dd HH:mm"
+        return formatter.string(from: date) + " (SG)"
+    }
+    private func isoDate(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+    private func menuText(_ value: String, limit: Int) -> String {
+        let compact = value.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveLimit = min(max(1, limit), 30)
+        guard compact.count > effectiveLimit else { return compact }
+        return String(compact.prefix(max(1, effectiveLimit - 1))) + "…"
+    }
+    private func displayOperation(_ raw: String) -> String {
+        if raw.hasPrefix("批次") { return "批次工作處理中" }
+        let parts = raw.split(separator: "：", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return menuText(raw, limit: 24) }
+        let serviceName = snapshot?.services.first { $0.id == parts[1] }.map(shortServiceName) ?? "服務"
+        return "\(parts[0])：\(serviceName)"
+    }
+    private func shortServiceName(_ service: Service) -> String {
+        ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
+         "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接",
+         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步"][service.id] ?? menuText(service.name, limit: 16)
+    }
+    private func batchDisplayState(_ batch: Batch, _ digestBatch: DigestBatch?) -> String {
+        if batch.state == "paused" {
+            let reason = digestBatch?.pause_reason_label ?? ""
+            return reason.isEmpty ? "已暫停" : "已暫停（\(reason)）"
+        }
+        if ["queued", "pending"].contains(batch.state) { return "排隊中" }
+        return digestBatch?.status_label ?? menuState(batch.state)
+    }
+    private func batchDetailText(_ detail: String, id: String) -> String {
+        var clean = detail
+        if clean.hasPrefix(id + ":") { clean = String(clean.dropFirst(id.count + 1)).trimmingCharacters(in: .whitespaces) }
+        return clean
+    }
+    private func menuState(_ state: String) -> String {
+        let value = label(state)
+        if ["running", "ready", "healthy", "stopped", "degraded", "error", "starting", "stopping", "uncertain", "unknown", "busy", "idle", "available", "unavailable"].contains(state.lowercased()) {
+            return menuText(value, limit: 9)
+        }
+        return menuText(localizedState(state), limit: 9)
+    }
+    private func shortBatchID(_ id: String) -> String {
+        let last = id.split(separator: ":").last.map(String.init) ?? id
+        return menuText(last, limit: 10)
     }
     private func cotSummary(_ value: JSONValue) -> String {
         let root = value.object ?? [:]; let poll = root["poll"]?.object ?? [:]
@@ -382,33 +597,43 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openUU() { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/UURemote.app")); alert("UU 遠程入口", "UU 僅作遠程操作入口。Windows MT4 的映射或連線請依 UU 端設定管理。") }
     @objc private func quit() { NSApp.terminate(nil) }
     private func createManagerWindow() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         // This window is retained by Manager and reopened from the status menu.
         // Keep AppKit from releasing it when the user closes it.
         window.isReleasedWhenClosed = false
         window.title = "外匯系統管理"; window.minSize = NSSize(width: 560, height: 500); window.center()
         let scroll = NSScrollView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.autoresizingMask = [.width, .height]
+        let host = NSView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
+        host.autoresizingMask = [.width, .height]; host.addSubview(scroll)
         let document = FlippedView(); document.translatesAutoresizingMaskIntoConstraints = false
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.distribution = .fill; stack.spacing = 12; stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.setContentHuggingPriority(.defaultLow, for: .horizontal); stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         document.addSubview(stack)
         // Attach the document to the scroll view before constraining their width anchors.
         scroll.documentView = document
-        window.contentView = scroll
+        window.contentView = host
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -20),
             stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 18), stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -18),
-            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            document.widthAnchor.constraint(greaterThanOrEqualToConstant: 720)
         ])
+        window.minSize = NSSize(width: 740, height: 500)
         managerWindow = window; managerStack = stack; managerScroll = scroll
         updateManagerWindow()
     }
     private func updateManagerWindow() {
         guard let stack = managerStack else { return }
         let oldY = managerScroll?.contentView.bounds.origin.y ?? 0
+        let oldHeight = managerScroll?.contentView.bounds.height ?? 0
+        let oldDocumentHeight = managerScroll.map(documentHeight) ?? 0
+        let wasAtBottom = oldDocumentHeight > oldHeight && oldY >= oldDocumentHeight - oldHeight - 4
+        managerCardViews.removeAll(keepingCapacity: true)
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-        let headline = NSTextField(labelWithString: statusError.map { "狀態異常：\($0)" } ?? "整體狀態：\(label(snapshot?.overall ?? "unknown"))")
-        headline.font = .systemFont(ofSize: 18, weight: .bold); headline.textColor = tint(statusError == nil ? (snapshot?.overall ?? "unknown") : "error"); headline.alignment = .left; stack.addArrangedSubview(headline)
+        let digest = snapshot?.manager_digest
+        let headline = NSTextField(labelWithString: statusError.map { "狀態異常：\($0)" } ?? "整體狀態：\(snapshot?.overall_label ?? digest?.label ?? label(snapshot?.overall ?? "unknown"))")
+        headline.font = .systemFont(ofSize: 18, weight: .bold); headline.textColor = statusError == nil ? (snapshot?.overall_color.map(digestTint) ?? tint(snapshot?.overall_level ?? digest?.level ?? snapshot?.overall ?? "unknown")) : tint("error"); headline.alignment = .left; stack.addArrangedSubview(headline)
         if let operation { let progress = NSTextField(labelWithString: "正在執行：\(operation)"); progress.textColor = .systemBlue; stack.addArrangedSubview(progress) }
         if let recovery = snapshot?.recovery, recovery.object?["notice_needed"]?.text == "true" {
             let notice = NSTextField(wrappingLabelWithString: "恢復提醒：\(recoverySummary(recovery))")
@@ -419,45 +644,64 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let busyLabel = NSTextField(labelWithString: "忙碌提示：\(busy.action.map(localizedAction) ?? "操作中")")
             busyLabel.textColor = .secondaryLabelColor; stack.addArrangedSubview(busyLabel)
         }
-        for service in snapshot?.services ?? [] {
-            let row = NSStackView(); row.orientation = .horizontal; row.alignment = .centerY; row.distribution = .fill; row.spacing = 10
-            let title = NSTextField(labelWithString: service.name)
-            title.font = .systemFont(ofSize: 13, weight: .medium); title.lineBreakMode = .byTruncatingTail; title.alignment = .left
-            row.addArrangedSubview(title); title.setContentHuggingPriority(.defaultLow, for: .horizontal); title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let stateLabel = NSTextField(labelWithString: label(service.state)); stateLabel.font = .systemFont(ofSize: 12, weight: .semibold); stateLabel.textColor = tint(service.state); stateLabel.alignment = .left; row.addArrangedSubview(stateLabel)
-            let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(spacer)
-            for (caption, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] {
-                let button = NSButton(title: caption, target: self, action: #selector(windowServiceAction(_:)))
-                button.bezelStyle = .rounded; button.isEnabled = operation == nil; button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(service.id)")
-                row.addArrangedSubview(button)
-            }
-            row.heightAnchor.constraint(equalToConstant: 36).isActive = true
-            stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            let detail = [service.pid.map { "PID \($0)" }, service.detail,
-                          service.last_success_utc.map { "最近成功 \($0)" },
-                          service.success_meaning,
-                          service.unmanaged_process.map { "注意：\($0)" },
-                          service.error_summary.map { "錯誤 \($0)" }].compactMap { $0 }.joined(separator: " · ")
-            if !detail.isEmpty {
-                let detailLabel = NSTextField(labelWithString: detail); detailLabel.font = .systemFont(ofSize: 11); detailLabel.textColor = .secondaryLabelColor; detailLabel.alignment = .left
-                stack.addArrangedSubview(detailLabel); detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        let services = snapshot?.services ?? []
+        if !services.isEmpty {
+            let section = NSTextField(labelWithString: "服務 1–\(services.count)／共 \(services.count) 項")
+            section.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(section)
+            for service in services {
+                let card = serviceCard(service); stack.addArrangedSubview(card)
+                card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             }
         }
         if let cot = snapshot?.cot_report {
-            let title = NSTextField(labelWithString: "COT 持倉報告"); title.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(title)
-            let line = NSTextField(labelWithString: cotSummary(cot)); line.font = .systemFont(ofSize: 12); line.textColor = .secondaryLabelColor; line.lineBreakMode = .byWordWrapping
-            stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            let digest = snapshot?.manager_digest?.cot
+            let title = NSTextField(labelWithString: cotHeading(digest)); title.font = .systemFont(ofSize: 14, weight: .semibold); title.textColor = digest?.color.map(digestTint) ?? .secondaryLabelColor
+            title.lineBreakMode = .byTruncatingTail; title.maximumNumberOfLines = 1
+            stack.addArrangedSubview(title); title.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            stack.addArrangedSubview(sectionDetailToggle("cot"))
+            if expandedSectionDetails.contains("cot") {
+                let detailText = [digest?.detail, cotSummary(cot), digest?.latest_report_date.map { "最新持倉日期：\($0)" }, digest?.expected_release_at_sg.map { "新加坡發布時間：\($0)" }].compactMap { $0 }.joined(separator: "\n")
+                let detail = NSTextField(wrappingLabelWithString: detailText); detail.font = .systemFont(ofSize: 11); detail.textColor = .secondaryLabelColor; detail.lineBreakMode = .byCharWrapping; detail.maximumNumberOfLines = 0
+                stack.addArrangedSubview(detail); detail.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
         }
         if let pull = snapshot?.pull {
             let title = NSTextField(labelWithString: "資料拉取"); title.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(title)
-            let line = NSTextField(labelWithString: pullSummary(pull)); line.font = .systemFont(ofSize: 12); line.textColor = .secondaryLabelColor; line.lineBreakMode = .byWordWrapping
+            let digest = snapshot?.manager_digest?.pull
+            let isRunning = ["running", "already_running"].contains(pull.object?["state"]?.text)
+            let outcome = isRunning ? "執行中" : digest?.completion_label ?? digest?.label ?? pullSummary(pull)
+            let age = isRunning ? nil : digest?.finished_at_utc.map(relativeAge)
+            let lineText = [outcome, age].compactMap { $0 }.joined(separator: " · ")
+            let line = NSTextField(labelWithString: lineText); line.font = .systemFont(ofSize: 12); line.textColor = digest?.color.map(digestTint) ?? .secondaryLabelColor; line.lineBreakMode = .byTruncatingTail; line.maximumNumberOfLines = 1
             stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            stack.addArrangedSubview(sectionDetailToggle("pull"))
+            if expandedSectionDetails.contains("pull") {
+                let utc = [digest?.finished_at_utc.map { "完成 UTC：\($0)" }, digest?.last_success_utc.map { "最近成功 UTC：\($0)" }].compactMap { $0 }
+                let local = [digest?.finished_at_utc, digest?.last_success_utc].compactMap { $0 }.map { "新加坡時間：\(localizedTimestamp($0))" }
+                let stepDetails = (digest?.steps ?? []).map(pullStepWindowSummary)
+                let details = stepDetails.isEmpty ? [pullSummary(pull)] : stepDetails
+                let detail = NSTextField(wrappingLabelWithString: ([digest?.detail].compactMap { $0 } + details + utc + local).joined(separator: "\n"))
+                detail.font = .systemFont(ofSize: 11); detail.textColor = .secondaryLabelColor; detail.lineBreakMode = .byCharWrapping; detail.maximumNumberOfLines = 0
+                stack.addArrangedSubview(detail); detail.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
         }
-        for batch in snapshot?.batches?.batches ?? [] {
-            let r2 = batchSecondRoundSummary(batch.second_round).map { " · \($0)" } ?? ""
-            let line = NSTextField(labelWithString: "批次 \(batch.id)：\(label(batch.state)) · \(batch.completed ?? 0)/\(batch.total ?? 0)\(r2) · \(batch.error_summary ?? batch.updated_at ?? "")")
-            line.font = .systemFont(ofSize: 12); line.lineBreakMode = .byWordWrapping; stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        let batchItems = snapshot?.batches?.batches ?? []
+        if !batchItems.isEmpty {
+            let header = NSTextField(labelWithString: "批次 1–\(batchItems.count)／共 \(batchItems.count) 項"); header.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(header)
+        }
+        for (index, batch) in batchItems.enumerated() {
+            let digest = snapshot?.manager_digest?.batches?.first { $0.id == batch.id }
+            let stateLabel = digest?.status_label ?? label(batch.state)
+            let batchName = digest?.short_name ?? "批次 \(index + 1)／\(batchItems.count)"
+            let phase = digest?.phase_label.map { " · \($0)" } ?? ""
+            let pause = digest?.pause_reason_label.map { " · \($0)" } ?? ""
+            let line = NSTextField(labelWithString: "\(batchName)：\(stateLabel) · \(digest?.completed ?? batch.completed ?? 0)/\(digest?.total ?? batch.total ?? 0)\(phase)\(pause)")
+            line.font = .systemFont(ofSize: 12); line.textColor = digest?.status_color.map(digestTint) ?? tint(batch.state); line.lineBreakMode = .byTruncatingTail; line.maximumNumberOfLines = 1; stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            let infoText = [digest?.status_detail, digest?.error_summary ?? batch.error_summary, batch.updated_at.map { "更新：\(localizedTimestamp($0))" }].compactMap { $0 }.joined(separator: " · ")
+            if !infoText.isEmpty {
+                let info = NSTextField(wrappingLabelWithString: infoText)
+                info.font = .systemFont(ofSize: 11); info.textColor = .secondaryLabelColor; info.lineBreakMode = .byCharWrapping; stack.addArrangedSubview(info); info.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
             let actions = NSStackView(); actions.orientation = .horizontal; actions.alignment = .centerY; actions.spacing = 8
             for (caption, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] {
                 let button = NSButton(title: caption, target: self, action: #selector(batchWindowAction(_:)))
@@ -490,8 +734,106 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let scroll = managerScroll {
             stack.layoutSubtreeIfNeeded(); scroll.layoutSubtreeIfNeeded()
             let maxY = max(0, documentHeight(scroll) - scroll.contentView.bounds.height)
-            let y = min(max(0, oldY), maxY)
+            let y = wasAtBottom ? maxY : min(max(0, oldY), maxY)
             scroll.contentView.scroll(to: NSPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    private func serviceCard(_ service: Service) -> NSView {
+        let card = NSView(); card.wantsLayer = true; card.layer?.cornerRadius = 9
+        card.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.72).cgColor
+        card.layer?.borderWidth = 1; card.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSStackView(); content.orientation = .vertical; content.alignment = .leading; content.spacing = 8
+        content.translatesAutoresizingMaskIntoConstraints = false; card.addSubview(content)
+        content.setContentHuggingPriority(.defaultLow, for: .horizontal); content.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([content.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14), content.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14), content.topAnchor.constraint(equalTo: card.topAnchor, constant: 12), content.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12)])
+        let top = NSStackView(); top.orientation = .horizontal; top.alignment = .centerY; top.spacing = 8
+        top.setContentHuggingPriority(.defaultLow, for: .horizontal); top.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let digestService = snapshot?.manager_digest?.services?.first { $0.id == service.id }
+        let title = NSTextField(labelWithString: shortServiceName(service)); title.font = .systemFont(ofSize: 14, weight: .semibold)
+        title.lineBreakMode = .byTruncatingTail; title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); top.addArrangedSubview(title)
+        let statusColor = digestService?.status_color.map(digestTint) ?? tint(service.state)
+        let badge = NSTextField(labelWithString: digestService?.status_label ?? label(service.state)); badge.font = .systemFont(ofSize: 11, weight: .bold)
+        badge.textColor = statusColor; badge.wantsLayer = true; badge.layer?.cornerRadius = 8; badge.layer?.backgroundColor = statusColor.withAlphaComponent(0.14).cgColor
+        badge.setContentHuggingPriority(.required, for: .horizontal); top.addArrangedSubview(badge)
+        let spacer = NSView(); top.addArrangedSubview(spacer); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for (caption, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] {
+            let button = NSButton(title: caption, target: self, action: #selector(windowServiceAction(_:)))
+            button.bezelStyle = .rounded; button.isEnabled = operation == nil; button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(service.id)"); top.addArrangedSubview(button)
+        }
+        content.addArrangedSubview(top); top.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        let summaryBase = digestService?.status_detail ?? service.error_summary ?? service.detail ?? service.success_meaning ?? service.unmanaged_process ?? "目前沒有補充狀態"
+        let recent = service.last_success_utc.map(localizedTimestamp) ?? digestService?.recent_at_local
+        let summaryText = [summaryBase, recent.map { "最近成功：\($0)" }].compactMap { $0 }.joined(separator: " · ")
+        let summary = NSTextField(labelWithString: summaryText); summary.font = .systemFont(ofSize: 12); summary.textColor = .secondaryLabelColor
+        summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        summary.lineBreakMode = .byTruncatingTail; summary.maximumNumberOfLines = 1
+        content.addArrangedSubview(summary); summary.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        let toggle = NSButton(title: expandedServiceDetails.contains(service.id) ? "收起詳情" : "詳情", target: self, action: #selector(toggleServiceDetails(_:)))
+        toggle.bezelStyle = .inline; toggle.identifier = NSUserInterfaceItemIdentifier(service.id); toggle.isBordered = false
+        toggle.contentTintColor = .controlAccentColor; content.addArrangedSubview(toggle)
+        if expandedServiceDetails.contains(service.id) {
+            let values = ["服務 ID：\(service.id)", "狀態：\(digestService?.status_label ?? label(service.state))", digestService?.detail,
+                          service.pid.map { "PID：\($0)" }, service.detail,
+                          service.last_success_utc.map { "最近成功（新加坡時間）：\(localizedTimestamp($0))" },
+                          service.last_success_utc.map { "最近成功 UTC：\($0)" }, service.success_meaning,
+                          service.unmanaged_process.map { "未託管程序：\($0)" }, service.error_summary.map { "錯誤：\($0)" }].compactMap { $0 }
+            let details = NSTextField(wrappingLabelWithString: values.joined(separator: "\n"))
+            details.font = .systemFont(ofSize: 11); details.textColor = .secondaryLabelColor; details.lineBreakMode = .byCharWrapping
+            details.maximumNumberOfLines = 0; details.usesSingleLineMode = false
+            content.addArrangedSubview(details); details.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        }
+        managerCardViews[service.id] = card
+        return card
+    }
+    @objc private func toggleServiceDetails(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        if expandedServiceDetails.contains(id) { expandedServiceDetails.remove(id) } else { expandedServiceDetails.insert(id) }
+        updateManagerWindow()
+    }
+    private func sectionDetailToggle(_ section: String) -> NSButton {
+        let button = NSButton(title: expandedSectionDetails.contains(section) ? "收起詳情" : "詳情", target: self, action: #selector(toggleSectionDetails(_:)))
+        button.identifier = NSUserInterfaceItemIdentifier("section-\(section)"); button.bezelStyle = .inline; button.isBordered = false; button.contentTintColor = .controlAccentColor
+        return button
+    }
+    private func pullStepWindowSummary(_ step: DigestPullStep) -> String {
+        let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+        let name = step.id.flatMap { names[$0] } ?? step.name ?? "其他來源"
+        let state = step.label ?? step.outcome ?? label(step.state ?? "unknown")
+        let time = step.finished_at_utc.map { " · \(localizedTimestamp($0))" }
+        return (["\(name)：\(state)", step.detail, time].compactMap { $0 }).joined(separator: " · ")
+    }
+    @objc private func toggleSectionDetails(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, raw.hasPrefix("section-") else { return }
+        let section = String(raw.dropFirst("section-".count))
+        if expandedSectionDetails.contains(section) { expandedSectionDetails.remove(section) } else { expandedSectionDetails.insert(section) }
+        updateManagerWindow()
+    }
+    private func localizedTimestamp(_ raw: String) -> String {
+        guard let date = isoDate(raw) else { return "時間待確認" }
+        let relative = RelativeDateTimeFormatter(); relative.locale = Locale(identifier: "zh_Hant_SG"); relative.unitsStyle = .short
+        let local = DateFormatter(); local.locale = Locale(identifier: "zh_Hant_SG"); local.timeZone = TimeZone(identifier: "Asia/Singapore"); local.dateFormat = "MM/dd HH:mm"
+        var relativeText = relative.localizedString(for: date, relativeTo: Date())
+        if let numberEnd = relativeText.range(of: "^\\d+", options: .regularExpression)?.upperBound,
+           numberEnd < relativeText.endIndex, !relativeText[numberEnd].isWhitespace {
+            relativeText.insert(" ", at: numberEnd)
+        }
+        return "\(local.string(from: date))（\(relativeText)）"
+    }
+    private func digestTint(_ value: String) -> NSColor {
+        switch value.lowercased() {
+        case "green", "success", "healthy", "normal": return statusColor("normal")
+        case "grayblue", "greyblue", "gray", "grey", "neutral", "stopped", "blue", "info", "working", "running", "waiting": return statusColor("waiting")
+        case "red", "error", "critical", "failure": return statusColor("failure")
+        default: return statusColor("attention")
+        }
+    }
+    private func statusColor(_ level: String) -> NSColor {
+        switch level.lowercased() {
+        case "normal", "healthy", "ready": return .systemGreen
+        case "waiting", "grayblue", "working", "running", "stopped": return NSColor(srgbRed: 0.46, green: 0.57, blue: 0.69, alpha: 1)
+        case "failure", "error", "critical": return .systemRed
+        default: return .systemYellow
         }
     }
     @objc private func batchWindowAction(_ sender: NSButton) {
@@ -502,6 +844,13 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func documentHeight(_ scroll: NSScrollView) -> CGFloat { scroll.documentView?.frame.height ?? 0 }
 #if UI_LAYOUT_TEST
     func runLayoutHarness() {
+        let colors: [(String, NSColor)] = [("green", statusColor("normal")), ("grayblue", statusColor("waiting")),
+            ("yellow", statusColor("attention")), ("red", statusColor("failure"))]
+        guard colors[0].1.isEqual(NSColor.systemGreen), colors[1].1.isEqual(NSColor(srgbRed: 0.46, green: 0.57, blue: 0.69, alpha: 1)),
+              colors[2].1.isEqual(NSColor.systemYellow), colors[3].1.isEqual(NSColor.systemRed),
+              digestTint("grayblue").isEqual(colors[1].1), tint("attention").isEqual(colors[2].1) else {
+            fatalError("four canonical service colors are not shared across status levels and digest colors")
+        }
         let cotFixture = JSONValue.object([
             "poll": .object(["state": .string("success"), "last_success_utc": .string("2026-11-20T10:00:00Z")]),
             "sync": .object(["state": .string("error"), "last_success_utc": .string("2026-11-20T09:00:00Z"),
@@ -556,17 +905,89 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
               r2Text.contains("第二輪追蹤 3/5") && r2Text.contains("尚未取得資格 2") else {
             fatalError("second-round batch summary was not rendered")
         }
+        NSApp.setActivationPolicy(.accessory)
         createManagerWindow()
+        let requestedWidth = CommandLine.arguments.dropFirst().compactMap { Double($0) }.first ?? 740
+        managerWindow?.setFrame(NSRect(x: 0, y: 0, width: requestedWidth, height: 700), display: true)
         let firstServices = [
             Service(id: "console", name: "分析控制台", state: "ready", detail: "HTTP 就緒", pid: 101),
             Service(id: "bridge", name: "MT4 橋接接收端", state: "running", detail: "端口就緒", pid: 102),
             Service(id: "shadow", name: "影子賬本", state: "stopped", detail: "未運行", pid: nil),
             Service(id: "relay-demo", name: "Demo SSH 行情轉接", state: "ready", detail: "連線正常", pid: 104),
             Service(id: "relay-office", name: "Office SSH 轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
+            ,Service(id: "cot-poll", name: "COT 輪詢服務", state: "error", detail: "最近一次同步失敗", pid: nil)
+            ,Service(id: "cot-sync", name: "COT 同步服務", state: "degraded", detail: "等待下一個排程", pid: nil)
         ]
-        snapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
+        let digestServiceFixtures = firstServices.enumerated().map { index, service in
+            let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
+                ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
+                ("error", "異常", "red"), ("warning", "需注意", "orange")]
+            return DigestService(id: service.id, name: service.name, state: service.state,
+                status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
+                status_detail: service.detail, detail: service.detail, recent_at_local: nil)
+        }
+        let displaySnapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
+            dependencies: [Dependency(id: "remote-cancel-uncertain", name: "遠端取消確認", state: "uncertain", detail: "測試說明")],
+            cot_report: cotFixture, pull: pullFixture,
+            batches: BatchListing(batches: [Batch(id: "main:001", state: "running", completed: 12, total: 20, updated_at: "2026-11-20T11:00:00Z", error_summary: nil, control: nil, active: nil, second_round: nil)]),
+            overall_level: "warning", overall_label: "注意", overall_color: "orange",
+            manager_digest: ManagerDigest(level: "warning", label: "注意", color: "orange", detail: "有服務待確認",
+                services: digestServiceFixtures,
+                pull: DigestPull(state: "completed_with_errors", level: "error", label: "有步驟失敗", color: "red", detail: "CFTC 報告仍待核驗", finished_at_utc: "2026-11-20T11:00:00Z", completion_label: "完成但有錯誤", last_success_utc: nil,
+                    steps: [DigestPullStep(id: "cot_poll", name: "CFTC 報告", state: "partial", level: "attention", label: "部分完成", color: "yellow", outcome: "待核驗", detail: "報告尚未驗證", started_at_utc: "2026-11-20T10:00:00Z", finished_at_utc: "2026-11-20T11:00:00Z")]),
+                cot: DigestCOT(level: "warning", label: "COT 報告缺失", color: "orange", detail: "持倉日期 2026-11-10；已超過 48 小時且報告缺失", latest_report_date: "2026-11-10", expected_report_date: "2026-11-23", next_release_date: nil, expected_release_at_sg: "2026-11-24 04:30 SGT", alert_state: "overdue"),
+                batches: [DigestBatch(id: "main:001", kind: "strategy", state: "running", status_level: "working", status_label: "執行中", status_color: "blue", status_detail: "目前正在計算 12／20 項", short_name: "策略研究", phase_label: "計算", pause_reason_label: nil, batch_number: 1, batch_count: 1, completed: 12, total: 20, phase: "compute", round: "1", error_summary: nil)]))
+        snapshot = displaySnapshot
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard let initialWindow = managerWindow, let scroll = managerScroll else { fatalError("manager window is missing") }
+        let minimumWidth = CGFloat(requestedWidth)
+        guard abs(initialWindow.frame.width - minimumWidth) <= 1 else { fatalError("window width \(initialWindow.frame.width) differs from requested \(requestedWidth)") }
+        for service in firstServices {
+            guard let card = managerCardViews[service.id], card.frame.minX >= -1,
+                  card.frame.maxX <= scroll.contentView.bounds.width + 2 else {
+                fatalError("service card \(service.id) overflows the \(Int(scroll.contentView.bounds.width)) pt viewport")
+            }
+        }
+        guard let details = managerStack?.subviews.compactMap({ findButton(in: $0, id: firstServices[0].id) }).first else {
+            fatalError("service details toggle was not rendered")
+        }
+        details.performClick(nil)
+        guard expandedServiceDetails.contains(firstServices[0].id) else { fatalError("details toggle did not expand") }
+        guard let cotToggle = managerStack?.subviews.compactMap({ findButton(in: $0, id: "section-cot") }).first,
+              let pullToggle = managerStack?.subviews.compactMap({ findButton(in: $0, id: "section-pull") }).first else {
+            fatalError("COT/pull details toggles were not rendered")
+        }
+        cotToggle.performClick(nil); pullToggle.performClick(nil)
+        guard expandedSectionDetails.contains("cot"), expandedSectionDetails.contains("pull") else { fatalError("COT/pull details did not expand") }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 120)); scroll.reflectScrolledClipView(scroll.contentView)
+        operation = "重啟：console"
+        snapshot = Snapshot(ok: true, message: "poll update", overall: "degraded", services: firstServices, busy: nil,
                             dependencies: [Dependency(id: "remote-cancel-uncertain", name: "遠端取消確認", state: "uncertain", detail: "測試說明")])
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard expandedServiceDetails.contains(firstServices[0].id) else { fatalError("poll update discarded expanded state") }
+        guard expandedSectionDetails.contains("cot"), expandedSectionDetails.contains("pull") else { fatalError("poll update discarded section details") }
+        guard abs(scroll.contentView.bounds.origin.y - 120) <= 2 else { fatalError("poll update moved the viewport") }
+        guard let disabledAction = findButton(in: managerStack!, id: "start|console"), !disabledAction.isEnabled else { fatalError("operation polling re-enabled a service control") }
+        operation = nil
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard let enabledAction = findButton(in: managerStack!, id: "start|console"), enabledAction.isEnabled else { fatalError("idle polling left a service control disabled") }
+        let extendedServices = firstServices + (1...40).map { index in
+            Service(id: "fixture-\(index)", name: "長清單服務 \(index)", state: "ready", detail: String(repeating: "long-token-without-spaces", count: 18), pid: 500 + index)
+        }
+        snapshot = Snapshot(ok: true, message: nil, overall: "ready", services: extendedServices, busy: nil, dependencies: [])
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard managerCardViews.count == extendedServices.count else { fatalError("long service list lost cards") }
+        guard let listHeading = managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.contains("共 47 項") }) else {
+            fatalError("long list count/range label was not rendered: \(managerStack?.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? [])")
+        }
+        guard let longDetailsButton = findButton(in: managerStack!, id: "fixture-1") else { fatalError("long summary service details toggle missing") }
+        longDetailsButton.performClick(nil)
+        guard expandedServiceDetails.contains("fixture-1"), let longText = managerCardViews["fixture-1"].flatMap({ findTextField(in: $0, containing: "服務 ID：fixture-1") }),
+              longText.lineBreakMode == .byCharWrapping, longText.maximumNumberOfLines == 0 else {
+            fatalError("expanded long tokens are not configured to wrap by character")
+        }
+        _ = listHeading
         showManagerWindow()
         rebuildMenu(force: true)
         // Exercise the same close/reopen lifecycle as the status menu action.
@@ -591,19 +1012,83 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         print("management window close/reopen: 2 runs passed")
-        snapshot = Snapshot(ok: true, message: "layout refresh fixture", overall: "ready",
-            services: firstServices.map { Service(id: $0.id, name: $0.name, state: "ready", detail: "refresh detail", pid: $0.pid) },
-            busy: Busy(state: "running", action: "restart"), dependencies: [], cot_report: cotFixture,
-            pull: pullFixture, batches: BatchListing(batches: [Batch(id: "main:001", state: "second_round_tracking",
-                completed: 12, total: 20, updated_at: nil, error_summary: nil, control: nil, active: nil, second_round: r2)]))
+        snapshot = displaySnapshot
+        if let fixture = ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"],
+           let data = try? Data(contentsOf: URL(fileURLWithPath: fixture)),
+           let liveSnapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            let actualIDs = liveSnapshot.services.map(\.id)
+            guard ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync"].allSatisfy(actualIDs.contains) else {
+                fatalError("production fixture does not include all seven service rows")
+            }
+            snapshot = liveSnapshot
+        }
+        expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        if let path = ProcessInfo.processInfo.environment["FX_LAYOUT_SCREENSHOT"], let window = managerWindow,
+           let content = window.contentView {
+            window.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
+            window.makeKeyAndOrderFront(nil)
+            content.displayIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            print("capture management frame: \(window.frame), content: \(content.bounds), server window: \(window.windowNumber)")
+            guard abs(window.frame.width - CGFloat(requestedWidth)) <= 1 else { fatalError("management window grew to \(window.frame.width) during display") }
+            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
+            do { try process.run(); process.waitUntilExit() } catch { fputs("window screenshot unavailable: \(error)\n", stderr) }
+        }
+        if let path = ProcessInfo.processInfo.environment["FX_MENU_SCREENSHOT"] {
+            statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            statusItem.button?.title = "FX · 管理"
+            rebuildMenu(force: true)
+            func allMenus(_ menu: NSMenu) -> [NSMenu] { [menu] + menu.items.compactMap(\.submenu).flatMap(allMenus) }
+            let menus = allMenus(menu)
+            guard menus.allSatisfy({ $0.size.width <= 480 }) else {
+                fatalError("native menu or submenu exceeds 480 pt: \(menus.map { $0.size.width })")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+                let menuWindow = infos.first { info in
+                    guard let layer = info[kCGWindowLayer as String] as? Int, layer > 0,
+                          let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                          let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { return false }
+                    return width <= 480 && height >= 200
+                }
+                guard let windowNumber = menuWindow?[kCGWindowNumber as String] as? Int else {
+                    fputs("native menu screenshot unavailable (no on-screen menu window): \(infos.filter { (($0[kCGWindowLayer as String] as? Int) ?? 0) > 0 }.prefix(6))\n", stderr)
+                    self.menu.cancelTracking(); return
+                }
+                let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                process.arguments = ["-x", "-l", String(windowNumber), path]
+                do { try process.run(); process.waitUntilExit() } catch { fputs("native menu screenshot unavailable: \(error)\n", stderr) }
+                self.menu.cancelTracking()
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: statusItem.button?.bounds.maxY ?? 0), in: statusItem.button)
+        }
+        print("management layout \(Int(requestedWidth)) pt: bounds and details workflow passed")
+    }
+    private func findButton(in view: NSView, id: String) -> NSButton? {
+        if let button = view as? NSButton, button.identifier?.rawValue == id { return button }
+        for child in view.subviews { if let found = findButton(in: child, id: id) { return found } }
+        return nil
+    }
+    private func findTextField(in view: NSView, containing text: String) -> NSTextField? {
+        if let field = view as? NSTextField, field.stringValue.contains(text) { return field }
+        for child in view.subviews { if let found = findTextField(in: child, containing: text) { return found } }
+        return nil
     }
 #endif
     private func localizedAction(_ s: String) -> String { ["start":"啟動", "stop":"停止", "restart":"重啟"].first { $0.key == s }?.value ?? s }
     private func label(_ s: String) -> String { ["ready":"正常", "degraded":"部分異常", "running":"運行中（遠端待確認）", "uncertain":"待確認", "stopped":"已停止", "healthy":"正常", "unmanaged":"未託管", "error":"異常", "starting":"啟動中", "stopping":"停止中", "busy":"忙碌", "unknown":"未知", "available":"可用", "unavailable":"不可用", "idle":"閒置"].first { $0.key == s.lowercased() }?.value ?? s }
-    private func short(_ s: String) -> String { ["ready":"正常", "degraded":"異常", "running":"運行", "healthy":"正常", "stopped":"停止", "error":"異常", "unknown":"未知", "checking":"檢查中"].first { $0.key == s.lowercased() }?.value ?? "未知" }
-    private func icon(_ s: String) -> String { ["ready":"checkmark.circle.fill", "degraded":"exclamationmark.circle.fill", "error":"exclamationmark.circle.fill", "stopped":"circle.dashed", "running":"arrow.triangle.2.circlepath.circle.fill", "unknown":"questionmark.circle", "checking":"arrow.triangle.2.circlepath"].first { $0.key == s.lowercased() }?.value ?? "questionmark.circle" }
-    private func tint(_ s: String) -> NSColor { ["ready":NSColor.systemGreen, "degraded":NSColor.systemRed, "error":NSColor.systemRed, "stopped":NSColor.secondaryLabelColor, "running":NSColor.systemBlue, "unknown":NSColor.systemOrange, "checking":NSColor.secondaryLabelColor].first { $0.key == s.lowercased() }?.value ?? .systemOrange }
+    private func short(_ s: String) -> String { ["ready":"正常", "normal":"正常", "healthy":"正常", "success":"正常", "green":"正常", "degraded":"注意", "warning":"注意", "attention":"注意", "running":"運行中", "waiting":"等待中", "stopped":"停止", "error":"故障", "failure":"故障", "critical":"故障", "unknown":"未知", "checking":"等待中", "info":"資訊"].first { $0.key == s.lowercased() }?.value ?? menuText(s, limit: 10) }
+    private func icon(_ s: String) -> String { ["ready":"checkmark.circle.fill", "normal":"checkmark.circle.fill", "healthy":"checkmark.circle.fill", "success":"checkmark.circle.fill", "green":"checkmark.circle.fill", "degraded":"exclamationmark.circle.fill", "warning":"exclamationmark.circle.fill", "attention":"exclamationmark.circle.fill", "yellow":"exclamationmark.circle.fill", "error":"exclamationmark.circle.fill", "failure":"exclamationmark.circle.fill", "critical":"exclamationmark.circle.fill", "red":"exclamationmark.circle.fill", "stopped":"circle.dashed", "gray":"circle.dashed", "waiting":"hourglass.circle", "running":"arrow.triangle.2.circlepath.circle.fill", "info":"info.circle.fill", "blue":"info.circle.fill", "unknown":"questionmark.circle", "checking":"hourglass.circle"].first { $0.key == s.lowercased() }?.value ?? "questionmark.circle" }
+    private func tint(_ s: String) -> NSColor {
+        switch s.lowercased() {
+        case "ready", "healthy", "success", "normal", "green": return statusColor("normal")
+        case "stopped", "starting", "stopping", "running", "waiting", "grayblue", "gray", "neutral", "checking": return statusColor("waiting")
+        case "error", "critical", "failure", "red": return statusColor("failure")
+        default: return statusColor("attention")
+        }
+    }
     private func updateStatusItem(title: String, overall: String) { guard let button = statusItem?.button else { return }; button.title = title; button.image = NSImage(systemSymbolName: icon(overall), accessibilityDescription: "外匯系統狀態"); button.imagePosition = .imageLeading; button.contentTintColor = tint(overall) }
 }
 extension String { var nonEmpty: String? { isEmpty ? nil : self } }
