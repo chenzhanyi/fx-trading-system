@@ -457,13 +457,17 @@ def test_http_operations_facade_uses_single_shared_snapshot_and_batch_manager(sr
     srv.batch_manager = BatchStub()
     srv.operations_snapshot = lambda: (calls.append("snapshot") or {
         "services": [], "overall": {"state": "ready"}, "dependencies": {},
-        "cot_report": {}, "pull": {"state": "idle"}})
+        "cot_report": {"poll": {"state": "success", "last_attempt_utc": "2026-11-20T00:00:00Z",
+                                 "last_success_utc": "2026-11-19T23:59:00Z"}},
+        "pull": {"state": "idle", "steps": []}})
     srv.operations_pull = lambda **kwargs: (calls.append(kwargs) or {"accepted": True, "state": "running"})
 
     status, raw = _req(srv, "GET", "/api/operations")
     assert status == 200
     payload = json.loads(raw)
     assert payload["overall"]["state"] == "ready"
+    assert payload["cot_report"]["poll"]["last_attempt_utc"] == "2026-11-20T00:00:00Z"
+    assert payload["cot_report"]["poll"]["last_success_utc"] == "2026-11-19T23:59:00Z"
     assert payload["batches"]["batches"][0]["id"] == "main:01"
     assert calls == ["snapshot"]  # no loopback/self-recursive manager reads
 
