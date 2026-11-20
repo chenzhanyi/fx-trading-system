@@ -151,21 +151,8 @@ def _poll_step(root: Path) -> dict:
 
 
 def _sync_step(root: Path) -> dict:
-    from ..data import config
-    from ..shadow.hosts import load_hosts
-    import sys
-    scripts = str(root / "scripts")
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
-    import cot_sync_live_head
-    settings = config.settings()
-    host = load_hosts(settings).get("windows-mt4")
-    if host is None:
-        raise RuntimeError("設定中沒有 windows-mt4 COT sync worker")
-    data_root = config.cot_data_dir()
-    base_sha = cot_sync_live_head.DEFAULT_BASE_SHA
-    return cot_sync_live_head.sync_once(host=host, cot_root=data_root, base_sha=base_sha,
-        receipt_log=root / ".cache" / "cot-live-sync" / "sync-receipts.jsonl")
+    from .cot_service import sync_once_and_refresh
+    return sync_once_and_refresh(root, "windows-mt4")
 
 
 class PullCoordinator:

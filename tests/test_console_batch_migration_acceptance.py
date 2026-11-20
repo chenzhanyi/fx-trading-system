@@ -336,6 +336,7 @@ def test_legacy_service_pid_is_reported_but_never_booted_out(tmp_path, monkeypat
 def test_ordered_cot_pull_refreshes_persisted_release_schedule_and_poll_status(tmp_path, monkeypatch):
     from fx.data import config
     from fx.operations import cot_pull, cot_service
+    from fx.operations import cot_status
     from fx.operations.cot_status import status_path
 
     cot_root = tmp_path / "cot"
@@ -345,14 +346,19 @@ def test_ordered_cot_pull_refreshes_persisted_release_schedule_and_poll_status(t
     expected_schedule = {"state": "current", "source_sha256": "a" * 64}
     monkeypatch.setattr(cot_service, "_run_poll_once", lambda _root: (
         polled.append("poll") or {"appended": 8, "rejected_or_unavailable": []}))
-    monkeypatch.setattr(cot_service, "refresh_release_status", lambda *_args, **_kwargs: expected_release)
+    # Exercise the real refresh function's return contract: it returns the
+    # complete status snapshot, not the release object itself.
+    monkeypatch.setattr(cot_status, "_read_verified_latest_release",
+                        lambda *_args, **_kwargs: expected_release)
     monkeypatch.setattr(cot_service, "capture_schedule", lambda *_args, **_kwargs: expected_schedule)
 
     result = cot_pull._poll_step(tmp_path)
+    second = cot_pull._poll_step(tmp_path)
     saved = json.loads(status_path(tmp_path).read_text(encoding="utf-8"))
-    assert result["state"] == "success" and polled == ["poll"]
+    assert result["state"] == second["state"] == "success" and polled == ["poll", "poll"]
     assert saved["poll"]["state"] == "success"
     assert saved["latest_verified_release"] == expected_release
+    assert "latest_verified_release" not in saved["latest_verified_release"]
     assert saved["schedule"] == expected_schedule
 
 
@@ -374,3 +380,110 @@ def test_single_poll_entry_does_not_verify_the_large_base_twice(tmp_path, monkey
     assert _run_poll_once(tmp_path) == {"appended": 0}
     assert calls == [(tmp_path / "cot", DEFAULT_BASE_SHA,
                       tmp_path / "cot/live" / f"feed-{DEFAULT_BASE_SHA[:8]}")]
+
+
+def test_poll_sync_daemons_retry_only_busy_shared_lease_with_bounded_delay(tmp_path, monkeypatch, capsys):
+    from contextlib import nullcontext
+    from fx.operations import cot_service
+
+    outcomes = iter([
+        {"state": "busy", "retryable_lease_contention": True},
+        {"state": "busy", "retryable_lease_contention": True},
+        {"state": "success", "retryable_lease_contention": False},
+    ])
+    calls = []
+    monkeypatch.setattr(cot_service, "_singleton", lambda *_args: nullcontext())
+    monkeypatch.setattr(cot_service, "_service_cycle", lambda *_args: calls.append("cycle") or next(outcomes))
+
+    class StopAfterNormalInterval:
+        def __init__(self): self.delays = []
+        def wait(self, delay):
+            self.delays.append(delay)
+            return delay == 900
+
+    stop = StopAfterNormalInterval()
+    result = cot_service.daemon("cot-poll", root=tmp_path, stop_event=stop)
+    capsys.readouterr()
+    assert result["state"] == "success" and len(calls) == 3
+    assert stop.delays == [15, 30, 900]
+
+
+@pytest.mark.parametrize("outcome", [
+    {"state": "success"},
+    {"state": "quiesced", "retryable_lease_contention": False},
+])
+def test_daemon_does_not_retry_completed_work_or_quiesce(outcome, tmp_path, monkeypatch, capsys):
+    from contextlib import nullcontext
+    from fx.operations import cot_service
+
+    calls = []
+    monkeypatch.setattr(cot_service, "_singleton", lambda *_args: nullcontext())
+    monkeypatch.setattr(cot_service, "_service_cycle", lambda *_args: calls.append(1) or outcome)
+
+    class StopAfterOneInterval:
+        def __init__(self): self.delays = []
+        def wait(self, delay):
+            self.delays.append(delay)
+            return delay == 900
+
+    stop = StopAfterOneInterval()
+    assert cot_service.daemon("cot-sync", root=tmp_path, stop_event=stop)["state"] == outcome["state"]
+    capsys.readouterr()
+    assert calls == [1] and stop.delays == [900]
+
+
+def test_service_cycle_marks_only_shared_lease_contention_retryable(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from fx.operations import cot_service
+
+    @contextmanager
+    def contended(_root, *, blocking=False):
+        assert blocking is False
+        yield False
+
+    monkeypatch.setattr(cot_service, "work_lease", contended)
+    monkeypatch.setattr(cot_service, "_run_poll_once", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("poll must not start without lease")))
+    busy = cot_service._service_cycle(tmp_path, "cot-poll")
+    assert busy["state"] == "busy" and busy["retryable_lease_contention"] is True
+
+    from fx.operations.admission import AdmissionClosed, AdmissionGate
+
+    @contextmanager
+    def quiesced(_self, _owner):
+        raise AdmissionClosed("admission is quiesced")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(AdmissionGate, "work_lease", quiesced)
+    monkeypatch.setattr(cot_service, "_run_sync_once", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("sync must not start while quiesced")))
+    blocked = cot_service._service_cycle(tmp_path, "cot-sync", "windows-mt4")
+    assert blocked["state"] == "quiesced"
+    assert blocked.get("retryable_lease_contention") is not True
+
+
+def test_one_click_home_sync_updates_manager_sync_receipt(tmp_path, monkeypatch):
+    from fx.operations import cot_pull, cot_service
+    from fx.operations.cot_status import read_status, update_status
+
+    update_status({"sync": {"state": "success", "last_success_utc": "old"}}, tmp_path)
+    receipt = {"state": "completed", "bytes": 4096}
+    monkeypatch.setattr(cot_service, "_run_sync_once", lambda *_args: receipt)
+    result = cot_pull._sync_step(tmp_path)
+    status = read_status(tmp_path)["sync"]
+    assert result["state"] == "success" and result["result"] == receipt
+    assert status["state"] == "success" and status["result"] == receipt
+    assert status["last_success_utc"] != "old" and status["error_summary"] is None
+
+
+def test_failed_one_click_home_sync_preserves_last_success_and_publishes_error(tmp_path, monkeypatch):
+    from fx.operations import cot_pull, cot_service
+    from fx.operations.cot_status import read_status, update_status
+
+    update_status({"sync": {"state": "success", "last_success_utc": "verified-previous"}}, tmp_path)
+    monkeypatch.setattr(cot_service, "_run_sync_once", lambda *_args: (_ for _ in ()).throw(
+        RuntimeError("worker unavailable")))
+    result = cot_pull._sync_step(tmp_path)
+    status = read_status(tmp_path)["sync"]
+    assert result["state"] == "error" and "worker unavailable" in result["error_summary"]
+    assert status["state"] == "error" and status["last_success_utc"] == "verified-previous"

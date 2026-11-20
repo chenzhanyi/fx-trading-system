@@ -16,6 +16,7 @@ from .cot_schedule import capture_schedule
 from .work_lease import work_lease
 
 DEFAULT_BASE_SHA = "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580"
+LEASE_RETRY_DELAYS_SECONDS = (15, 30, 45)
 
 
 def _root() -> Path:
@@ -78,8 +79,9 @@ def poll_once_and_refresh(root: Path, *, began: float | None = None) -> dict:
     except Exception as exc:
         result = {"poll_error": type(exc).__name__, "reason": str(exc)}
     try:
-        release = refresh_release_status(root, base_sha=DEFAULT_BASE_SHA,
-                                         cot_root=config.cot_data_dir())
+        refreshed = refresh_release_status(root, base_sha=DEFAULT_BASE_SHA,
+                                           cot_root=config.cot_data_dir())
+        release = refreshed.get("latest_verified_release") if isinstance(refreshed, dict) else None
     except Exception as exc:
         release = read_status(root).get("latest_verified_release")
         result.setdefault("release_status_error", f"{type(exc).__name__}: {exc}")
@@ -124,6 +126,20 @@ def _run_sync_once(root: Path, host_id: str) -> dict:
         receipt_log=root / ".cache" / "cot-live-sync" / "sync-receipts.jsonl")
 
 
+def sync_once_and_refresh(root: Path, host_id: str = "windows-mt4") -> dict:
+    """Run a sync already protected by the shared work lease and persist status."""
+    try:
+        result = _run_sync_once(root, host_id)
+        sync_status = {"state": "success", "last_success_utc": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error_summary": None, "result": result}
+    except Exception as exc:
+        previous = read_status(root).get("sync", {})
+        sync_status = {"state": "error", "last_success_utc": previous.get("last_success_utc"),
+                       "error_summary": f"{type(exc).__name__}: {exc}"}
+    update_status({"sync": sync_status}, root)
+    return {**sync_status, "error_summary": sync_status.get("error_summary")}
+
+
 def _service_cycle(root: Path, service: str, host_id: str | None = None) -> dict:
     from ..data import config
     began = time.time()
@@ -134,23 +150,26 @@ def _service_cycle(root: Path, service: str, host_id: str | None = None) -> dict
             with work_lease(root, blocking=False) as acquired:
                 if not acquired:
                     busy = {"state": "busy", "last_attempt_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),
-                            "error_summary": "另一個 COT／維護流程持有共用工作租約"}
+                            "error_summary": "另一個 COT／維護流程持有共用工作租約",
+                            "retryable_lease_contention": True}
                     if service == "cot-poll":
                         busy["last_success_utc"] = read_status(root).get("poll", {}).get("last_success_utc")
                     else:
                         busy["last_success_utc"] = read_status(root).get("sync", {}).get("last_success_utc")
-                    return update_status({"poll": busy}, root) if service == "cot-poll" else update_status({"sync": busy}, root)
+                    key = "poll" if service == "cot-poll" else "sync"
+                    saved = update_status({key: busy}, root)
+                    return {**busy, "status": saved}
                 if service == "cot-poll":
                     return poll_once_and_refresh(root, began=began)
-                try:
-                    result = _run_sync_once(root, host_id or "windows-mt4")
-                    sync_status = {"state": "success", "last_success_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                   "error_summary": None, "result": result}
-                except Exception as exc:
-                    previous = read_status(root).get("sync", {})
-                    sync_status = {"state": "error", "last_success_utc": previous.get("last_success_utc"),
-                                   "error_summary": f"{type(exc).__name__}: {exc}"}
-                return update_status({"sync": sync_status}, root)
+                return sync_once_and_refresh(root, host_id or "windows-mt4")
+    except AdmissionClosed as exc:
+        previous = read_status(root).get("poll" if service == "cot-poll" else "sync", {})
+        stopped = {"state": "quiesced", "last_attempt_utc": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)), "last_success_utc": previous.get("last_success_utc"),
+            "error_summary": str(exc)}
+        key = "poll" if service == "cot-poll" else "sync"
+        saved = update_status({key: stopped}, root)
+        return {**stopped, "status": saved}
     except Exception as exc:
         err = {"state": "error", "last_attempt_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),
                "error_summary": f"{type(exc).__name__}: {exc}", "duration_seconds": round(time.time() - began, 2)}
@@ -172,6 +191,15 @@ def daemon(service: str, *, interval_seconds: int = 900, host_id: str = "windows
             print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
             if once:
                 return result
+            for delay in LEASE_RETRY_DELAYS_SECONDS:
+                if not result.get("retryable_lease_contention"):
+                    break
+                stopped = (stop_event.wait(delay) if stop_event is not None else
+                           (time.sleep(delay) or False))
+                if stopped:
+                    return result
+                result = _service_cycle(root, service, host_id)
+                print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
             if stop_event is not None and stop_event.wait(interval_seconds):
                 return result
             if stop_event is None:
