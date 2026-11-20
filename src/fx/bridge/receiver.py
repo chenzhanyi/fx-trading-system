@@ -256,6 +256,12 @@ class Receiver:
         s = self._src(src)
         s["connected"] = obj["connected"]
         s["queue"], s["dropped"] = obj["queue"], obj["dropped"]
+        # A local operator intent is consumed only while this ordinary
+        # authenticated heartbeat is already under Receiver.lock.  It merely
+        # requeues existing eligible gaps; the normal `need` response remains
+        # the only path by which the EA is asked to send bars.
+        from ..operations.bridge_reconcile import consume_pending
+        consume_pending(self, only_source=src)
         h = self._hist(src)
         off = h.current if h.current is not None else r
         need = {}
@@ -284,6 +290,7 @@ class Receiver:
         r = self._touch_source(obj, src, now, "bars")
         self._check_digits(src, sym, obj["digits"], obj["point"], brk)
         ss = self._sym(src, sym)
+        backfill_before = int(ss["counts"].get("backfill", 0))
         h = self._hist(src)
         anchor = self._packet_anchor(r, obj)
         point, digits = obj["point"], obj["digits"]
@@ -387,6 +394,9 @@ class Receiver:
             se.append([a, b2])
             ss["source_empty"] = _merge_ranges(se, keep_after=now - (self.cfg.backfill_days + 2) * 86400)
         self._refresh_symbol(src, sym, now)
+        from ..operations.bridge_reconcile import observe_backfill
+        observe_backfill(self, src, sym, backfill_before,
+                         int(ss["counts"].get("backfill", 0)), [])
         out = {"ok": True, **counts, "uncertain": len(unc), "late": late}
         n = self._need_from(src, sym, now, r, days=self.cfg.backfill_days, include_tail=False)
         out["need"] = {brk: n} if n else {}
