@@ -4,7 +4,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/root/.venv/bin" "$TMP/root/scripts"
-ln -s "$(command -v python3)" "$TMP/root/.venv/bin/python"
+if [ -x "$ROOT/.venv/bin/python" ]; then
+    SOURCE_PYTHON="$ROOT/.venv/bin/python"
+else
+    SOURCE_PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
+fi
+ln -s "$SOURCE_PYTHON" "$TMP/root/.venv/bin/python"
 cat > "$TMP/root/scripts/system_manager.py" <<'PY'
 import json, os, signal, sys, time
 mode = os.environ.get("FX_MOCK_MODE")
