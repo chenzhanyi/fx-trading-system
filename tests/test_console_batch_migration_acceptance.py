@@ -147,6 +147,7 @@ def test_r2_cancel_is_round_scoped_and_never_pauses_native_plan(tmp_path):
     reports.mkdir(parents=True)
     (reports / "batch-01.json").write_text(json.dumps({
         "manifest_sha256": manifest["manifest_sha256"],
+        "screen": {"candidate:I01": {"category": "first_round_pass", "first_round_passed": True}},
         "second_round_tracking": {"candidate:I01": {"state": "waiting"}}}))
 
     row = ops.listing()["batches"][0]
@@ -312,16 +313,19 @@ def test_legacy_service_pid_is_reported_but_never_booted_out(tmp_path, monkeypat
     # The old PID is discoverable as an unmanaged process. The migration must
     # leave it running and must not issue launchctl disable/bootout.
     commands = {
-        "console": "python -u -m fx serve",
-        "bridge": "python -u -m fx bridge",
-        "shadow": "python -u -m fx shadow run",
-        "relay-demo": "python scripts/bridge_ssh_relay.py windows-mt4",
-        "relay-office": "ssh fxoffice@100.86.44.110 -R 127.0.0.1:80:127.0.0.1:8790",
-        "cot-poll": "python -m fx.operations.cot_service poll-daemon --interval-seconds 900",
-        "cot-sync": "python -m fx.operations.cot_service sync-daemon --host windows-mt4 --interval-seconds 900",
+        "console": ("python", "python -u -m fx serve"),
+        "bridge": ("python", "python -u -m fx bridge"),
+        "shadow": ("python", "python -u -m fx shadow run"),
+        "relay-demo": ("python", "python scripts/bridge_ssh_relay.py windows-mt4"),
+        "relay-office": ("ssh", "ssh fxoffice@100.86.44.110 -R 127.0.0.1:80:127.0.0.1:8790"),
+        "cot-poll": ("python", "python -m fx.operations.cot_service poll-daemon --interval-seconds 900"),
+        "cot-sync": ("python", "python -m fx.operations.cot_service sync-daemon --host windows-mt4 --interval-seconds 900"),
     }
     monkeypatch.setattr(manager, "_process_table", lambda *_args: [
-        f"4711 1 {tmp_path}/.venv/bin/{commands[service]}"])
+        f"4711 1 {tmp_path}/.venv/bin/{commands[service][0]} {commands[service][1]}"])
+    # Modern ownership detection verifies the process working directory as
+    # well as argv, matching the real `lsof` check without depending on a host PID.
+    monkeypatch.setattr(manager, "_process_cwd", lambda _pid: str(tmp_path))
     monkeypatch.setattr(manager, "_pid", lambda *_args: None)
     monkeypatch.setattr(manager, "_loaded", lambda *_args: False)
     calls = []
@@ -458,7 +462,8 @@ def test_service_cycle_marks_only_shared_lease_contention_retryable(tmp_path, mo
     monkeypatch.setattr(cot_service, "_run_sync_once", lambda *_args: (_ for _ in ()).throw(
         AssertionError("sync must not start while quiesced")))
     blocked = cot_service._service_cycle(tmp_path, "cot-sync", "windows-mt4")
-    assert blocked["state"] == "quiesced"
+    assert blocked["state"] == "waiting_for_admission"
+    assert blocked.get("retryable_admission_closed") is True
     assert blocked.get("retryable_lease_contention") is not True
 
 
@@ -487,3 +492,36 @@ def test_failed_one_click_home_sync_preserves_last_success_and_publishes_error(t
     status = read_status(tmp_path)["sync"]
     assert result["state"] == "error" and "worker unavailable" in result["error_summary"]
     assert status["state"] == "error" and status["last_success_utc"] == "verified-previous"
+
+
+def test_pull_summary_fails_closed_on_ambiguous_step_and_keeps_later_steps_visible(tmp_path):
+    from fx.operations.cot_pull import PullCoordinator, STEPS, _default
+
+    called = []
+    runners = {name: (lambda name=name: called.append(name) or
+        ({"state": "ambiguous", "error_summary": "來源 ID 對應不明"} if name == "fxcm_demo02"
+         else {"state": "success"})) for name in STEPS}
+    coordinator = PullCoordinator(tmp_path, runners)
+    status = _default()
+    steps = [{"id": name, "state": "queued", "result": None, "error_summary": None} for name in STEPS]
+    failures = []
+    coordinator._run_steps(status, steps, failures)
+
+    assert called == list(STEPS)
+    assert steps[0]["state"] == "ambiguous" and steps[0]["error_summary"] == "來源 ID 對應不明"
+    assert steps[1:][0]["state"] == "success"
+    assert failures == ["fxcm_demo02: ambiguous"]
+
+
+def test_pull_runner_without_structured_success_is_not_counted_as_success(tmp_path):
+    from fx.operations.cot_pull import PullCoordinator, _default
+
+    coordinator = PullCoordinator(tmp_path, {"fxcm_demo02": lambda: "done"})
+    status = _default()
+    steps = [{"id": "fxcm_demo02", "state": "queued"}]
+    failures = []
+    coordinator._run_steps(status, steps, failures)
+
+    assert steps[0]["state"] == "unknown"
+    assert steps[0]["error_summary"]
+    assert failures == ["fxcm_demo02: unknown"]

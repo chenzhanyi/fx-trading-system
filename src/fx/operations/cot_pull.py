@@ -236,11 +236,13 @@ class PullCoordinator:
             try:
                 result = self.runners[row["id"]]()
                 row["result"] = result
-                row["state"] = result.get("state", "success") if isinstance(result, dict) else "success"
-                if row["state"] in {"error", "rejected", "offline", "partial", "awaiting_receiver",
-                                     "awaiting_ea_bars", "unknown", "identity_mismatch"}:
+                row["state"] = result.get("state", "unknown") if isinstance(result, dict) else "unknown"
+                if row["state"] not in {"success", "completed"}:
                     failures.append(f"{row['id']}: {row['state']}")
-                    row["error_summary"] = result.get("error_summary") if isinstance(result, dict) else None
+                    row["error_summary"] = ((result.get("error_summary") or result.get("reason") or
+                                              result.get("detail")) if isinstance(result, dict) else None)
+                    if not row["error_summary"]:
+                        row["error_summary"] = f"步驟回傳非成功狀態：{row['state']}"
             except Exception as exc:
                 row["state"] = "error"
                 row["error_summary"] = f"{type(exc).__name__}: {exc}"
