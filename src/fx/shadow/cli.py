@@ -123,11 +123,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                 profile_pending = False
                 replay_pending = False
                 replay_targets = set()
+                pending_reasons = []
                 if gap_release_gate is not None:
                     try:
                         gate_report = gap_release_gate.evaluate()
                         if not gate_report.get("ready"):
                             profile_pending = True
+                            pending_reasons.append(_gap_wait_reason(gate_report))
                             from .continuation import GapReplayRelease
                             replay_targets = set(GapReplayRelease.target_pipeline_ids)
                             missing_signature = tuple((symbol, tuple(sorted(report.get("missing_buckets", []))))
@@ -159,6 +161,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             if replay_state.get("state") != "complete":
                                 replay_pending = True
                                 state_name = replay_state.get("state", "unknown")
+                                pending_reasons.append(
+                                    replay_state.get("error") or f"接續重放狀態：{state_name}")
                                 if state_name in {"missing_ledgers", "precompare_failed", "backup_failed",
                                                   "postcompare_failed", "halted"}:
                                     failed = True
@@ -181,13 +185,16 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             stop_requested.set()
                             break
                         profile_pending = True
+                        failed = True
                         message = f"{type(exc).__name__}: {exc}"
+                        pending_reasons.append(f"點差樣本檢查待完成：{message}")
                         signature = ("gate_error", message)
                         if signature != last_gate_message:
                             print(f"影子管道暫停：Real03 樣本桶檢查失敗；此輪不接觸正式賬本狀態。{message}",
                                   file=sys.stderr, flush=True)
                             last_gate_message = signature
                 assignments = read_assignments(root) if hosts else {}
+                skipped_pipeline_ids = []
                 for journal in journals(root):
                     if stop_requested.is_set():
                         break
@@ -199,6 +206,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                     if (needs_unready_gap or (profile_pending and name in replay_targets)
                             or (replay_pending and name in replay_targets)
                             or (route and route.get("mode") == "paused")):
+                        skipped_pipeline_ids.append(name)
+                        if route and route.get("mode") == "paused":
+                            pending_reasons.append(f"{name}：來源路由暫停")
+                        elif needs_unready_gap:
+                            pending_reasons.append(f"{name}：暖機區間與未完成點差樣本重疊")
+                        else:
+                            pending_reasons.append(f"{name}：等待固定接續重放")
                         continue
                     host = (hosts or {}).get(assignments.get(name))
                     if route and route.get("enabled") and route.get("only_local"):
@@ -224,14 +238,27 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         failed = True
                         message = f"{type(exc).__name__}: {exc}"
                         try:
-                            _, status = journal.info()
-                            if status.get("error") != message:
-                                journal.set_status({**status, "state": "error", "error": message})
-                                print(f"{name}：{message}", file=sys.stderr, flush=True)
-                        except (OSError, sqlite3.Error) as storage_error:
+                            # The tick lease has already unwound before we get
+                            # here. Reacquire before writing an error state so a
+                            # concurrent quiesce cannot leave an unlocked journal
+                            # mutation behind.
+                            with _shadow_write_lease(f"shadow-error:{name}"):
+                                _, status = journal.info()
+                                if status.get("error") != message:
+                                    journal.set_status({**status, "state": "error", "error": message})
+                                    print(f"{name}：{message}", file=sys.stderr, flush=True)
+                        except Exception as storage_error:
+                            from ..operations.admission import AdmissionClosed
+                            if isinstance(storage_error, AdmissionClosed):
+                                stop_requested.set()
+                                break
                             print(f"{name}：{message}（{storage_error}）", file=sys.stderr, flush=True)
-                if not failed and not profile_pending and not replay_pending:
-                    _record_shadow_complete_pass(root)
+                # A safe inspection can succeed while intentionally waiting for
+                # the spread-sample release. Keep that receipt separate from a
+                # complete pass that ticked every eligible journal.
+                if not failed and not stop_requested.is_set():
+                    complete = not profile_pending and not replay_pending and not skipped_pipeline_ids
+                    _record_shadow_pass(root, complete=complete, pending_reasons=pending_reasons)
                 if once:
                     return 1 if failed else 0
                 if stop_requested.is_set():
@@ -256,7 +283,27 @@ def _shadow_write_lease(owner):
 
 
 def _record_shadow_complete_pass(root):
-    """Persist the time of a full safe check/tick pass for operator status."""
+    """Backward-compatible helper for callers that record a complete pass."""
+    return _record_shadow_pass(root, complete=True, pending_reasons=[])
+
+
+def _gap_wait_reason(report):
+    """Summarize the actual missing spread-sample buckets for manager status."""
+    symbols = report.get("symbols") or {}
+    pending = []
+    for symbol, item in sorted(symbols.items()):
+        missing = sorted(item.get("missing_buckets") or [])
+        if missing:
+            pending.append(f"{symbol} 缺 {','.join(missing)}")
+        elif not item.get("ready"):
+            pending.append(f"{symbol} 尚未足額")
+    if report.get("error"):
+        pending.append(str(report["error"]))
+    return "等待 Real03 點差樣本：" + ("；".join(pending) if pending else "安全門尚未就緒")
+
+
+def _record_shadow_pass(root, *, complete, pending_reasons):
+    """Persist an out-of-ledger safe inspection and, separately, full-pass time."""
     import fcntl
     import json
     import os
@@ -270,9 +317,14 @@ def _record_shadow_complete_pass(root):
             current = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             current = {}
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         payload = {**current, "schema": "fx-shadow-safe-pass-v1",
-                   "last_complete_pass_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                   "last_inspection_utc": now,
+                   "inspection_state": "complete" if complete else "waiting",
+                   "pending_reasons": list(dict.fromkeys(str(item) for item in pending_reasons if item)),
                    "active_pipeline_count": len(list(journals(root)))}
+        if complete:
+            payload["last_complete_pass_utc"] = now
         fd, tmp = tempfile.mkstemp(prefix=".shadow-work-", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:

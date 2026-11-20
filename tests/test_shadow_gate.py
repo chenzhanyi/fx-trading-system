@@ -114,6 +114,132 @@ def test_runner_pauses_both_symbols_without_modifying_ledger_status(tmp_path, mo
     assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in dbs} == hashes
 
 
+def test_closed_sample_gate_records_safe_inspection_without_claiming_full_pass(tmp_path, monkeypatch):
+    ledger_root = tmp_path / "shadow"
+    ledger_root.mkdir()
+    journal = Journal(ledger_root / "gold")
+    journal.create({"id": "gold", "symbol": "XAUUSD", "source": "fxcm-usddemo02"}, b"{}")
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+
+    class ClosedGate:
+        protected_symbols = ("XAUUSD", "EURUSD")
+
+        @staticmethod
+        def evaluate():
+            return {"ready": False, "symbols": {
+                "XAUUSD": {"ready": False, "missing_buckets": ["Tue/06"]},
+                "EURUSD": {"ready": True, "missing_buckets": []}}}
+
+    monkeypatch.setattr(cli, "Pipeline", lambda *_a, **_k: (_ for _ in ()).throw(
+        AssertionError("closed gate must not tick the protected journal")))
+    result = cli._run(ledger_root, object(), once=True, poll_seconds=1, closures={}, delay_s=0,
+                      routes={"XAUUSD": {"mode": "merged", "enabled": True, "only_local": True}},
+                      gap_release_gate=ClosedGate())
+
+    receipt = json.loads((tmp_path / ".cache/service-manager/services/shadow-work.json").read_text())
+    assert result == 0
+    assert receipt["inspection_state"] == "waiting"
+    assert receipt["last_inspection_utc"]
+    assert receipt.get("last_complete_pass_utc") is None
+    assert any("XAUUSD 缺 Tue/06" in reason for reason in receipt["pending_reasons"])
+
+
+def test_incomplete_inspection_preserves_last_full_pass_timestamp(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    cli._record_shadow_pass(tmp_path / "shadow", complete=True, pending_reasons=[])
+    path = tmp_path / ".cache/service-manager/services/shadow-work.json"
+    complete = json.loads(path.read_text())
+
+    cli._record_shadow_pass(tmp_path / "shadow", complete=False,
+                            pending_reasons=["等待 Real03 點差樣本：XAUUSD 缺 Tue/06"])
+    waiting = json.loads(path.read_text())
+    assert waiting["last_inspection_utc"] >= complete["last_inspection_utc"]
+    assert waiting["last_complete_pass_utc"] == complete["last_complete_pass_utc"]
+
+
+def test_tick_error_journal_update_reacquires_write_lease_and_skips_success_receipt(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    ledger_root = tmp_path / "shadow"
+    ledger_root.mkdir()
+    active = {"value": False}
+
+    class FakeJournal:
+        directory = ledger_root / "one"
+        def info(self): return ({"symbol": "EURUSD", "start": "2020-01-01T00:00:00Z", "warmup_days": 0},
+                                {"state": "ready"})
+        def set_status(self, _status):
+            assert active["value"] is True
+
+    class BrokenWorker:
+        host = None
+        def __init__(self, *_a, **_kw): pass
+        def tick(self): raise RuntimeError("fixture tick failure")
+        def close(self): pass
+
+    @contextmanager
+    def lease(_owner):
+        assert not active["value"]
+        active["value"] = True
+        try: yield
+        finally: active["value"] = False
+
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    monkeypatch.setattr(cli, "journals", lambda _root: [FakeJournal()])
+    monkeypatch.setattr(cli, "Pipeline", BrokenWorker)
+    monkeypatch.setattr(cli, "_shadow_write_lease", lease)
+
+    result = cli._run(ledger_root, object(), once=True, poll_seconds=1, closures={}, delay_s=0,
+                      routes={}, gap_release_gate=None)
+
+    assert result == 1
+    receipt = tmp_path / ".cache/service-manager/services/shadow-work.json"
+    assert not receipt.exists()
+
+
+def test_quiesce_between_tick_failure_and_error_write_does_not_mutate_journal(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from fx.operations.admission import AdmissionClosed
+
+    ledger_root = tmp_path / "shadow"
+    ledger_root.mkdir()
+    owners = []
+
+    class FakeJournal:
+        directory = ledger_root / "one"
+        def info(self): return ({"symbol": "EURUSD", "start": "2020-01-01T00:00:00Z", "warmup_days": 0},
+                                {"state": "ready"})
+        def set_status(self, _status): raise AssertionError("quiesced error path must not mutate journal")
+
+    class BrokenWorker:
+        host = None
+        def __init__(self, *_a, **_kw): pass
+        def tick(self): raise RuntimeError("tick failed before quiesce")
+        def close(self): pass
+
+    @contextmanager
+    def lease(owner):
+        owners.append(owner)
+        if owner.startswith("shadow-error:"):
+            raise AdmissionClosed("fixture quiesce")
+        yield
+
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    monkeypatch.setattr(cli, "journals", lambda _root: [FakeJournal()])
+    monkeypatch.setattr(cli, "Pipeline", BrokenWorker)
+    monkeypatch.setattr(cli, "_shadow_write_lease", lease)
+
+    result = cli._run(ledger_root, object(), once=True, poll_seconds=1, closures={}, delay_s=0,
+                      routes={}, gap_release_gate=None)
+
+    assert result == 1
+    assert owners == ["shadow-tick:one", "shadow-error:one"]
+    assert not (tmp_path / ".cache/service-manager/services/shadow-work.json").exists()
+
+
 def test_sigterm_waits_for_complete_shadow_tick_before_exit(tmp_path, monkeypatch):
     ledger_root = tmp_path / "shadow"
     ledger_root.mkdir()
