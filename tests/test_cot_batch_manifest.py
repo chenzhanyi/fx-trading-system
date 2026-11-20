@@ -6,6 +6,7 @@ import json
 import pathlib
 import sys
 import subprocess
+import pytest
 
 ROOT = pathlib.Path(__file__).parents[1]
 
@@ -282,16 +283,9 @@ def test_cot_queue_runs_registered_manifests_in_sequence_and_separate_checkpoint
         state=formal/".cache"/(ns+"-coordinator")/"checkpoint.json";state.parent.mkdir(parents=True,exist_ok=True)
         state.write_text(json.dumps({"manifest_sha256":data["manifest_sha256"],"active_batch":None,"next_batch":1}))
         return 0
-    tracker_calls=[]
-    class Alive:
-        def poll(self): return None
     result=scheduler.run_registered(docs=docs,formal_root=formal,tracked_fn=lambda _p:True,
-                                    child_run=child,
-                                    tracker_start=lambda args:(tracker_calls.append(args),Alive())[1])
+                                    child_run=child)
     assert [x[0] for x in calls]==[first["manifest_id"],second["manifest_id"]]
-    assert [args[args.index("--namespace")+1] for args in tracker_calls] == [
-        first["manifest_id"], second["manifest_id"]]
-    assert all("--follow" in args and "--manifest-path" in args for args in tracker_calls)
     assert all("--wait-for-queue" in x[2] for x in calls)
     assert result["registered_count"]==2 and result["pending"] is None
 
@@ -303,9 +297,7 @@ def test_coalesced_cot_registration_skips_parents_and_resumes_aggregate_only(tmp
                                         for x in parents)
     rows = scheduler.registered_manifests(docs=docs, tracked_fn=lambda _p: True)
     assert scheduler.validate_supersession(rows) == {f"cot-main-{i:03d}-{'e'*12}" for i in range(1, 5)}
-    calls, tracker_calls, preflights = [], [], []
-    class Alive:
-        def poll(self): return None
+    calls, preflights = [], []
     def child(args):
         ns = args[args.index("--namespace") + 1]
         calls.append(ns)
@@ -316,17 +308,14 @@ def test_coalesced_cot_registration_skips_parents_and_resumes_aggregate_only(tmp
         return 0
     result = scheduler.run_registered(docs=docs, formal_root=formal,
         tracked_fn=lambda _p: True, child_run=child,
-        tracker_start=lambda args: (tracker_calls.append(args), Alive())[1],
         supersession_preflight=lambda data: preflights.append(data["manifest_id"]))
     assert calls == [aggregate["manifest_id"]]
     assert preflights == [aggregate["manifest_id"]]
-    assert [args[args.index("--namespace") + 1] for args in tracker_calls] == [aggregate["manifest_id"]]
     assert result["pending"] is None
     # Restart sees the aggregate checkpoint as complete and never re-dispatches or
     # repeats the destructive first-run eligibility check.
     again = scheduler.run_registered(docs=docs, formal_root=formal,
         tracked_fn=lambda _p: True, child_run=lambda args: calls.append("unexpected") or 0,
-        tracker_start=lambda _args: Alive(),
         supersession_preflight=lambda data: preflights.append("unexpected"))
     assert again["pending"] is None and calls == [aggregate["manifest_id"]]
     assert preflights == [aggregate["manifest_id"]]
@@ -441,37 +430,18 @@ def test_cot_namespace_uses_own_checkpoint_and_waits_for_main_completion(tmp_pat
     coordinator.verify_main_manifest_completed()
 
 
-def test_second_round_cli_accepts_separate_supplemental_report_namespace(monkeypatch,tmp_path):
+def test_second_round_cli_once_accepts_separate_supplemental_report_namespace(monkeypatch,tmp_path):
     calls=[]
     monkeypatch.setattr(tracker,"run_tracker",lambda **kw:(calls.append(kw),0)[1])
-    monkeypatch.setattr(sys,"argv",["tracker","--follow","--poll-seconds","7","--reports-dir",str(tmp_path/"reports"),"--state-dir",str(tmp_path/"state")])
+    monkeypatch.setattr(sys,"argv",["tracker","--once","--poll-seconds","7","--reports-dir",str(tmp_path/"reports"),"--state-dir",str(tmp_path/"state")])
     assert tracker.main()==0
-    assert calls==[{"follow":True,"poll_seconds":7}]
+    assert calls==[{"follow":False,"poll_seconds":7}]
     assert tracker.REPORTS==tmp_path/"reports"
     assert tracker.STATE_DIR==tmp_path/"state"
     assert tracker.LOCK_FILE==tmp_path/"state/second-round-tracker.lock"
 
 
-def test_supplemental_scheduler_tracks_each_committed_namespace_once(tmp_path):
-    docs=tmp_path/"docs";docs.mkdir();formal=tmp_path/"formal"
-    first_path,first=make_registered_manifest(docs,1,"a"*12)
-    second_path,second=make_registered_manifest(docs,2,"b"*12)
-    starts=[]
-    class Alive:
-        def poll(self): return None
-    processes={}
-    scheduler._ensure_supplemental_trackers(
-        scheduler.registered_manifests(docs=docs,tracked_fn=lambda _p:True), processes,
-        formal_root=formal, tracker_start=lambda args:(starts.append(args),Alive())[1])
-    scheduler._ensure_supplemental_trackers(
-        scheduler.registered_manifests(docs=docs,tracked_fn=lambda _p:True), processes,
-        formal_root=formal, tracker_start=lambda args:(starts.append(args),Alive())[1])
-    assert [args[args.index("--namespace")+1] for args in starts] == [
-        first["manifest_id"],second["manifest_id"]]
-    assert all(str(path) in str(args) for args,path in zip(starts,[first_path,second_path]))
-
-
-def test_second_round_cli_selects_matching_supplemental_namespace(monkeypatch,tmp_path):
+def test_second_round_cli_once_selects_matching_supplemental_namespace(monkeypatch,tmp_path):
     import types
     calls=[]
     namespace="cot-main-002-aaaaaaaaaaaa"
@@ -481,10 +451,58 @@ def test_second_round_cli_selects_matching_supplemental_namespace(monkeypatch,tm
     monkeypatch.setitem(sys.modules,"main_batch_coordinator",coordinator)
     monkeypatch.setattr(tracker,"run_tracker",lambda **kw:(calls.append(kw),0)[1])
     manifest=tmp_path/"manifest.json"
-    monkeypatch.setattr(sys,"argv",["tracker","--follow","--namespace",namespace,
+    monkeypatch.setattr(sys,"argv",["tracker","--once","--namespace",namespace,
         "--manifest-path",str(manifest),"--poll-seconds","9"])
     assert tracker.main()==0
     assert calls[0]==(namespace,manifest)
-    assert calls[1]=={"follow":True,"poll_seconds":9}
+    assert calls[1]=={"follow":False,"poll_seconds":9}
     assert tracker.REPORTS==reports and tracker.STATE_DIR==state
     assert tracker.LOCK_FILE==state/"second-round-tracker.lock"
+
+
+@pytest.mark.parametrize("console_owner_active", [False, True])
+def test_second_round_follow_always_rejects_without_lock_or_dispatch(
+        monkeypatch, tmp_path, console_owner_active):
+    import types
+    namespace = "cot-main-002-aaaaaaaaaaaa"
+    configured = []
+    coordinator = types.SimpleNamespace(
+        configure_namespace=lambda *args: configured.append(args),
+        console_owner_active=lambda: console_owner_active)
+    monkeypatch.setitem(sys.modules, "main_batch_coordinator", coordinator)
+    monkeypatch.setattr(tracker, "run_tracker",
+        lambda **_kw: pytest.fail("--follow must never dispatch a detached tracker"))
+    manifest = tmp_path / "manifest.json"
+    state = tmp_path / "state"
+    monkeypatch.setattr(sys, "argv", ["tracker", "--follow", "--namespace", namespace,
+        "--manifest-path", str(manifest), "--state-dir", str(state)])
+    with pytest.raises(SystemExit) as exc:
+        tracker.main()
+    assert exc.value.code == 2
+    assert configured == []
+    assert not state.exists()
+
+
+def test_registered_cot_cli_is_read_only_unless_preflight_and_follow_never_runs(
+        monkeypatch, capsys):
+    rows = [(1, pathlib.Path("registered.json"),
+             {"manifest_id": "cot-main-001", "coordinator_namespace": "cot-main-001"})]
+    monkeypatch.setattr(scheduler, "registered_manifests", lambda: rows)
+    monkeypatch.setattr(scheduler, "validate_supersession", lambda _rows: set())
+    monkeypatch.setattr(scheduler, "run_registered",
+        lambda **_kwargs: pytest.fail("CLI must not invoke legacy dispatch runner"))
+    monkeypatch.setattr(sys, "argv", ["registered-cot", "--preflight"])
+    assert scheduler.main() == 0
+    assert '"registered_count": 1' in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", ["registered-cot", "--follow"])
+    with pytest.raises(SystemExit) as exc:
+        scheduler.main()
+    assert exc.value.code == 2
+    assert "控制台 scheduler" in capsys.readouterr().err
+
+
+def test_registered_cot_internal_runner_has_no_resident_mode_or_implicit_child():
+    with pytest.raises(RuntimeError, match="persistent supplemental dispatch"):
+        scheduler.run_registered(follow=True, child_run=lambda _args: pytest.fail("must not dispatch"))
+    with pytest.raises(RuntimeError, match="owned by the console"):
+        scheduler.run_registered(child_run=None)

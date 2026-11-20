@@ -1,24 +1,19 @@
 #!/usr/bin/env python3
-"""Run tracked, signed COT supplemental manifests in registration order.
+"""Read registered COT manifests; dispatch and tracking belong to the console.
 
-The child coordinator owns the shared main/COT dispatch lock and per-manifest checkpoint.
-This scheduler never writes a manifest, checkpoint, strategy, or report itself. It keeps
-one detached second-round tracker per released COT namespace; main tracking remains owned
-by the original main tracker.
+The internal run_registered function remains for isolated algorithm tests. The CLI is
+read-only: production dispatch and second-round tracking are owned by the console scheduler.
 """
 from __future__ import annotations
 import argparse
 import json
 import pathlib
 import subprocess
-import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FORMAL_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統")
 DOCS = ROOT / "docs"
-COORDINATOR = ROOT / "scripts/main_batch_coordinator.py"
-TRACKER = ROOT / "scripts/track_main_batch_second_round.py"
 COALESCED_PARENTS = (
     (1, "cot-main-batch-001-7af9f629076f.json", "7af9f629076ffa4a88415cd0f191b9130ea122f256772f864e74b6cc760191f8"),
     (2, "cot-main-batch-002-c687dacfeb41.json", "c687dacfeb4110979b9e926624f95acfd895b943705004f333590b7cc2672026"),
@@ -146,49 +141,6 @@ def assert_unstarted_aggregate(data, *, formal_root=FORMAL_ROOT, preflight=None)
 
 
 
-def _tracker_lock_busy(namespace, formal_root=FORMAL_ROOT):
-    import fcntl
-    state = pathlib.Path(formal_root) / ".cache" / f"{namespace}-coordinator"
-    state.mkdir(parents=True, exist_ok=True)
-    with (state / "second-round-tracker.lock").open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        fcntl.flock(lock, fcntl.LOCK_UN)
-    return False
-
-
-def start_tracker(args, *, formal_root=FORMAL_ROOT, popen=subprocess.Popen):
-    """Start one detached R2 tracker for a released supplemental namespace."""
-    namespace = args[args.index("--namespace") + 1]
-    if _tracker_lock_busy(namespace, formal_root=formal_root):
-        return None
-    state = pathlib.Path(formal_root) / ".cache" / f"{namespace}-coordinator"
-    state.mkdir(parents=True, exist_ok=True)
-    log = (state / "second-round-tracker.log").open("ab")
-    try:
-        return popen([sys.executable, str(TRACKER), *args], cwd=ROOT,
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True)
-    finally:
-        log.close()
-
-
-def _ensure_supplemental_trackers(manifests, processes, *, formal_root=FORMAL_ROOT,
-                                  tracker_start=None):
-    start = tracker_start or (lambda args: start_tracker(args, formal_root=formal_root))
-    superseded = validate_supersession(manifests)
-    for _sequence, manifest_path, data in manifests:
-        namespace = data["coordinator_namespace"]
-        if namespace == "main" or namespace in superseded:
-            continue
-        process = processes.get(namespace)
-        if process is not None and process.poll() is None:
-            continue
-        args = ["--follow", "--namespace", namespace, "--manifest-path", str(manifest_path)]
-        processes[namespace] = start(args)
-
 def completed_checkpoint(data, formal_root=FORMAL_ROOT):
     path=pathlib.Path(formal_root)/".cache"/(data["coordinator_namespace"]+"-coordinator")/"checkpoint.json"
     if not path.is_file():return False
@@ -199,15 +151,16 @@ def completed_checkpoint(data, formal_root=FORMAL_ROOT):
 
 def run_registered(*, docs=DOCS, formal_root=FORMAL_ROOT, tracked_fn=_tracked,
                    child_run=None, follow=False, poll_seconds=60, sleep_fn=time.sleep,
-                   tracker_start=None, supersession_preflight=None):
-    run_child=child_run or (lambda args: subprocess.run([sys.executable,str(COORDINATOR),*args],cwd=ROOT).returncode)
+                   supersession_preflight=None):
+    if follow:
+        raise RuntimeError("persistent supplemental dispatch is owned by the console scheduler")
+    if child_run is None:
+        raise RuntimeError("supplemental dispatch is owned by the console scheduler")
+    run_child=child_run
     ran=[]
-    tracker_processes = {}
     while True:
         manifests=registered_manifests(docs=docs,tracked_fn=tracked_fn)
         superseded = validate_supersession(manifests)
-        _ensure_supplemental_trackers(manifests, tracker_processes, formal_root=formal_root,
-                                      tracker_start=tracker_start)
         pending=[row for row in manifests if row[2]["manifest_id"] not in superseded
                  and not completed_checkpoint(row[2],formal_root=formal_root)]
         if pending:
@@ -235,13 +188,19 @@ def run_registered(*, docs=DOCS, formal_root=FORMAL_ROOT, tracked_fn=_tracked,
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight",action="store_true",help="read and validate registered manifests without dispatch")
     parser.add_argument("--follow",action="store_true",help="poll for newly committed COT manifests")
     parser.add_argument("--poll-seconds",type=int,default=60)
     args=parser.parse_args()
     if args.follow:
-        raise RuntimeError("persistent COT follow is owned by the console scheduler; use console batch controls")
-    result=run_registered(follow=False,poll_seconds=args.poll_seconds)
-    print(json.dumps(result,ensure_ascii=False,indent=2))
-    return 0 if result.get("exit_code",0)==0 else 2
+        parser.error("長駐補批追蹤由控制台 scheduler 管理；請使用控制台批次操作")
+    if not args.preflight:
+        parser.error("補批派工由控制台 scheduler 管理；唯讀檢查請加 --preflight")
+    rows=registered_manifests()
+    superseded=validate_supersession(rows)
+    print(json.dumps({"registered_count":len(rows),"superseded":sorted(superseded),
+                      "namespaces":[row[2]["coordinator_namespace"] for row in rows]},
+                     ensure_ascii=False,indent=2))
+    return 0
 
 if __name__=="__main__":raise SystemExit(main())

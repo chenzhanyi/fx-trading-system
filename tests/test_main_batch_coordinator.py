@@ -449,7 +449,7 @@ def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(mo
     assert calls == ["/api/inbox/plan", "/api/gen/A1"]
 
 
-def test_run_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_path):
+def test_managed_tick_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_path):
     batch = {"number": 1, "sha256": "batch-sha", "keys": ["k1"],
              "family_ids": {"k1": "f1"}, "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}
     manifest = {"manifest_sha256": "fixture-sha", "batches": [batch]}
@@ -458,24 +458,30 @@ def test_run_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_pat
                     "keys": ["k1"], "origin_family_ids": {"k1": "f1"}, "fingerprints": {"k1": "fp1"}},
                   "completed": {}}
     calls = []
+    class Lock:
+        def close(self): pass
+    monkeypatch.setattr(coordinator, "configure_namespace", lambda *_args: None)
     monkeypatch.setattr(coordinator, "load_manifest", lambda: manifest)
     monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
     monkeypatch.setattr(coordinator, "save_checkpoint", lambda _value: None)
-    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(coordinator, "acquire_global_dispatch_lock", lambda **_kw: Lock())
+    monkeypatch.setattr(coordinator, "verify_cot_registration_not_superseded", lambda _manifest: None)
     monkeypatch.setattr(coordinator, "verify_batch_still_eligible", lambda *_a, **_kw: {})
     monkeypatch.setattr(coordinator, "start_batch", lambda *_a: (_ for _ in ()).throw(AssertionError("must not POST")))
-    def wait(*_args):
+    def wait(*_args, **_kwargs):
         calls.append("resume-existing")
         checkpoint["completed"]["1"] = {"plan_id": "p1"}
         checkpoint["next_batch"] = 2
         checkpoint["active_batch"] = None
+        return {"state": "done"}
     monkeypatch.setattr(coordinator, "wait_for_batch", wait)
-    monkeypatch.setattr(sys, "argv", ["coordinator", "--run", "--manifest-sha256", "fixture-sha"])
-    assert coordinator.main() == 0
+    result = coordinator.managed_tick(expected_sha256="fixture-sha")
+    assert result["state"] == "done"
     assert calls == ["resume-existing"]
 
 
-def test_main_reconciles_uncertain_post_before_validating_imported_keys(monkeypatch, tmp_path):
+def test_reconcile_uncertain_post_before_validating_imported_keys(monkeypatch, tmp_path):
     batch = {"number": 1, "sha256": "batch-sha", "keys": ["k1"],
              "family_ids": {"k1": "f1"},
              "idea_snapshots": {"k1": {"fingerprint": "fp1", "index_symbol": "EURUSD"}}}
@@ -492,20 +498,26 @@ def test_main_reconciles_uncertain_post_before_validating_imported_keys(monkeypa
         "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
     calls = []
     monkeypatch.setattr(coordinator, "json_request", lambda route: (calls.append(route), fixtures[route])[1])
-    monkeypatch.setattr(coordinator, "load_manifest", lambda: manifest)
-    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
-    monkeypatch.setattr(coordinator, "verify_batch_still_eligible",
-        lambda _batch, *, allow_imported_plan_id: calls.append("verify:" + str(allow_imported_plan_id)))
-    monkeypatch.setattr(coordinator, "start_batch", lambda *_a: (_ for _ in ()).throw(AssertionError("duplicate POST")))
-    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _c: None)
-    def wait(*_args):
-        assert checkpoint["active_batch"]["plan_id"] == "p-reconciled"
-        checkpoint["next_batch"] = 2
-        checkpoint["active_batch"] = None
-    monkeypatch.setattr(coordinator, "wait_for_batch", wait)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _checkpoint: None)
+    result = coordinator.reconcile_uncertain_submission(manifest, batch, checkpoint)
+    assert result["id"] == "p-reconciled"
+    assert checkpoint["active_batch"]["plan_id"] == "p-reconciled"
+    assert calls == ["/api/inbox/plan", "/api/gen/A1"]
+
+
+@pytest.mark.parametrize("owner_active", [False, True])
+def test_legacy_run_cli_always_redirects_without_lock_or_dispatch(monkeypatch, tmp_path, owner_active):
+    owner_lock = tmp_path / "console-owner.lock"
+    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(coordinator, "console_owner_active", lambda: owner_active)
+    monkeypatch.setattr(coordinator, "load_manifest",
+        lambda: pytest.fail("legacy --run must reject before manifest dispatch work"))
     monkeypatch.setattr(sys, "argv", ["coordinator", "--run", "--manifest-sha256", "fixture-sha"])
-    assert coordinator.main() == 0
-    assert calls == ["/api/inbox/plan", "/api/gen/A1", "verify:p-reconciled"]
+    with pytest.raises(SystemExit) as exc:
+        coordinator.main()
+    assert exc.value.code == 2
+    assert not owner_lock.exists()
+    assert not (tmp_path / "state").exists()
 
 
 def test_shadow_evidence_matches_exact_identity_and_records_source_location(monkeypatch):

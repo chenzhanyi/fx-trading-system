@@ -1642,6 +1642,8 @@ def main():
     parser.add_argument("--wait-for-queue", action="store_true",
                         help="for a supplemental namespace, wait until the original main manifest and shared dispatch lock are free")
     args = parser.parse_args()
+    if args.run:
+        parser.error("批次派工與續跑由控制台 scheduler 管理；請使用控制台批次操作")
     if args.namespace != "main" or args.manifest_path:
         configure_namespace(args.namespace, args.manifest_path)
     if args.pause:

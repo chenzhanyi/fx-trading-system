@@ -472,6 +472,8 @@ def main():
     parser.add_argument("--manifest-path", type=pathlib.Path,
                         help="signed COT cohort manifest; required for a supplemental namespace")
     args = parser.parse_args()
+    if args.follow:
+        parser.error("長駐第二輪追蹤由控制台 scheduler 管理；請使用控制台批次操作")
     if args.namespace == "main":
         if args.manifest_path is not None:
             parser.error("--manifest-path is only valid with a supplemental --namespace")
@@ -489,10 +491,6 @@ def main():
     PAUSE_FILE = STATE_DIR / "PAUSE"
     LOCK_FILE = STATE_DIR / "second-round-tracker.lock"
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    if args.follow:
-        import main_batch_coordinator as coordinator
-        if coordinator.console_owner_active():
-            raise RuntimeError("console scheduler owns second-round tracking; use console batch controls")
     with LOCK_FILE.open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
