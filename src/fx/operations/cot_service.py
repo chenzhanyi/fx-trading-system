@@ -211,11 +211,47 @@ def _wait_for_admission_open(root: Path, *, stop_event=None,
     return True
 
 
+def _manager_supervisor_valid(root: Path, service: str, *, wait_seconds: float = 2.0) -> bool:
+    """Require the signed service-runner receipt and its held singleton lock."""
+    expected_dir = (Path(root).resolve() / ".cache" / "service-manager" / "services")
+    expected_lock = expected_dir / f"{service}.lock"
+    expected_state = expected_dir / f"{service}.json"
+    if (os.environ.get("FX_MANAGER_SERVICE") != service
+            or os.environ.get("FX_MANAGER_LOCK_FILE") != str(expected_lock)
+            or os.environ.get("FX_MANAGER_STATE_FILE") != str(expected_state)):
+        return False
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        try:
+            state = json.loads(expected_state.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        if (state.get("service") == service and state.get("state") == "running"
+                and state.get("child_pid") == os.getpid()
+                and state.get("supervisor_pid") == os.getppid()):
+            try:
+                expected_lock.parent.mkdir(parents=True, exist_ok=True)
+                with expected_lock.open("a+") as stream:
+                    try:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return True
+                    else:
+                        fcntl.flock(stream, fcntl.LOCK_UN)
+            except OSError:
+                return False
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def daemon(service: str, *, interval_seconds: int = 900, host_id: str = "windows-mt4",
            root: Path | None = None, stop_event=None, once: bool = False):
     if interval_seconds < 300:
         raise ValueError("daemon interval must be at least 300 seconds")
     root = Path(root or _root()).resolve()
+    if not once and root == _root().resolve() and not _manager_supervisor_valid(root, service):
+        raise RuntimeError("正式 COT 常駐只能由管理 App／service_runner 啟動；請用 scripts/system_manager.py start")
     with _singleton(root, service):
         while True:
             result = _service_cycle(root, service, host_id)
@@ -252,6 +288,8 @@ def main(argv=None):
             command.add_argument("--host", choices=("windows-mt4",), default="windows-mt4")
     args = parser.parse_args(argv)
     service = "cot-poll" if args.command == "poll-daemon" else "cot-sync"
+    if not args.once and not _manager_supervisor_valid(Path(_root()).resolve(), service):
+        parser.error(f"正式 COT 常駐只能由管理 App 啟動；請執行 scripts/system_manager.py start {service}")
     daemon(service, interval_seconds=args.interval_seconds,
            host_id=getattr(args, "host", "windows-mt4"), once=args.once)
 

@@ -333,10 +333,8 @@ def main(argv=None):
                         default=ROOT / ".cache" / "cot-live-sync" / "sync-receipts.jsonl")
     parser.add_argument("--interval-seconds", type=int, default=MIN_FOLLOW_INTERVAL_SECONDS)
     args = parser.parse_args(argv)
-    if args.follow and args.interval_seconds < MIN_FOLLOW_INTERVAL_SECONDS:
-        parser.error(f"--follow interval must be at least {MIN_FOLLOW_INTERVAL_SECONDS} seconds")
     if args.follow:
-        parser.error("持續同步請使用受管理服務：python -m fx.operations.cot_service sync-daemon --host windows-mt4 --interval-seconds 900")
+        parser.error("持續同步請從管理 App 啟動，或執行：python scripts/system_manager.py start cot-sync")
     host = _load_host(args.host)
     if args.once:
         record = sync_once(host=host, cot_root=args.cot_root, base_sha=args.base_sha,

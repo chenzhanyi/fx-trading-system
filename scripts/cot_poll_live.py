@@ -308,10 +308,8 @@ def main():
     parser.add_argument("--interval-seconds", type=int, default=0,
                         help="must be 0; persistent polling is managed by fx.operations.cot_service")
     args = parser.parse_args()
-    if args.interval_seconds and args.interval_seconds < 300:
-        parser.error("--interval-seconds must be 0 or at least 300 seconds")
     if args.interval_seconds:
-        parser.error("持續輪詢請使用受管理服務：python -m fx.operations.cot_service poll-daemon --interval-seconds 900")
+        parser.error("持續輪詢請從管理 App 啟動，或執行：python scripts/system_manager.py start cot-poll")
     base = CotStore.from_manifest_sha(args.data_root, args.base_manifest_sha256)
     live_root = args.live_root or (args.data_root / "live" /
         feed_id_for_manifest_sha(base.manifest_sha256))

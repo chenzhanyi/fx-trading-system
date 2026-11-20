@@ -212,7 +212,7 @@ def test_live_cot_feed_is_forward_only_append_only_and_pinned(tmp_path):
     assert current.change_long is None
 
 
-def test_poll_cli_refuses_persistent_mode_before_loading_cot_snapshot(monkeypatch):
+def test_poll_cli_refuses_persistent_mode_before_loading_cot_snapshot(monkeypatch, capsys):
     import sys
     from scripts import cot_poll_live
 
@@ -223,3 +223,4 @@ def test_poll_cli_refuses_persistent_mode_before_loading_cot_snapshot(monkeypatc
     with pytest.raises(SystemExit) as exc:
         cot_poll_live.main()
     assert exc.value.code == 2
+    assert "scripts/system_manager.py start cot-poll" in capsys.readouterr().err

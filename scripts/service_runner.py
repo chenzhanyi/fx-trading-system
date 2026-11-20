@@ -87,7 +87,11 @@ def managed_main(argv):
                                           "last_success_utc": last_success, "error_summary": last_error})
                 return 75
             try:
-                child = subprocess.Popen(command, start_new_session=True)
+                child_env = os.environ.copy()
+                child_env.update({"FX_MANAGER_SERVICE": args.service,
+                                  "FX_MANAGER_LOCK_FILE": str(lock_path.resolve()),
+                                  "FX_MANAGER_STATE_FILE": str(state_path.resolve())})
+                child = subprocess.Popen(command, start_new_session=True, env=child_env)
                 _atomic_json(state_path, {"service": args.service, "state": "running", "pid": os.getpid(),
                                           **owner_fields(),
                                           "child_pid": child.pid, "parent_pid": owner, "started_at": started,

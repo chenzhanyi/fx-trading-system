@@ -290,6 +290,44 @@ def test_poll_lock_skip_is_busy_and_does_not_advance_success_timestamp(tmp_path,
     assert read_status(tmp_path)["poll"]["last_success_utc"] == "2026-11-19T12:00:00Z"
 
 
+def test_persistent_service_cli_requires_manager_owned_supervisor(tmp_path, monkeypatch, capsys):
+    from fx.operations import cot_service
+
+    monkeypatch.setattr(cot_service, "_root", lambda: tmp_path)
+    monkeypatch.setattr(cot_service, "_manager_supervisor_valid", lambda *_args: False)
+    with pytest.raises(SystemExit) as exc:
+        cot_service.main(["poll-daemon", "--interval-seconds", "900"])
+    assert exc.value.code == 2
+    assert "scripts/system_manager.py start cot-poll" in capsys.readouterr().err
+
+
+def test_manager_supervisor_receipt_and_held_lock_are_verified(tmp_path, monkeypatch):
+    import fcntl
+    from fx.operations import cot_service
+
+    root = tmp_path
+    service = "cot-poll"
+    state_dir = root / ".cache" / "service-manager" / "services"
+    state_dir.mkdir(parents=True)
+    lock_path = state_dir / f"{service}.lock"
+    lock_path.touch()
+    lock = lock_path.open("a+")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    (state_dir / f"{service}.json").write_text(json.dumps({
+        "service": service, "state": "running", "child_pid": 5100,
+        "supervisor_pid": 4100}), encoding="utf-8")
+    monkeypatch.setenv("FX_MANAGER_SERVICE", service)
+    monkeypatch.setenv("FX_MANAGER_LOCK_FILE", str(lock_path))
+    monkeypatch.setenv("FX_MANAGER_STATE_FILE", str(state_dir / f"{service}.json"))
+    monkeypatch.setattr(cot_service.os, "getpid", lambda: 5100)
+    monkeypatch.setattr(cot_service.os, "getppid", lambda: 4100)
+    try:
+        assert cot_service._manager_supervisor_valid(root, service)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+
 def _bridge_status(tmp_path, *, gaps=None, symbols=None, source_id="fxcm-usddemo02",
                    server="FXCM-USDDemo02", last_seen=None):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

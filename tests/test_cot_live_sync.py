@@ -122,10 +122,11 @@ def test_delta_builder_rejects_a_non_prefix_worker_head(tmp_path):
         build_delta_bundle(root, base_sha, feed_id, state, tmp_path / "bad.zip")
 
 
-def test_follow_mode_is_rejected_before_loading_host(tmp_path, monkeypatch):
+def test_follow_mode_is_rejected_before_loading_host(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sync, "_load_host",
         lambda *_args: pytest.fail("managed follow CLI must reject before loading host"))
     with pytest.raises(SystemExit) as exc:
         sync.main(["--follow", "--cot-root", str(tmp_path), "--receipt-log",
                    str(tmp_path / "receipts.jsonl")])
     assert exc.value.code == 2
+    assert "scripts/system_manager.py start cot-sync" in capsys.readouterr().err
