@@ -463,7 +463,7 @@ def test_managed_runner_reaps_child_tree_when_host_dies(tmp_path):
     assert not sm._pid_alive(child_id)
 
 
-def test_duplicate_managed_activation_does_not_signal_current_owner(tmp_path):
+def test_duplicate_managed_activation_retries_after_owner_releases_lock(tmp_path):
     runner = Path(__file__).parents[1] / "scripts/service_runner.py"
     argv = [sys.executable, str(runner), "--managed", "--service", "test",
             "--lock-file", str(tmp_path / "owner.lock"), "--state-file", str(tmp_path / "owner.json"),
@@ -477,12 +477,24 @@ def test_duplicate_managed_activation_does_not_signal_current_owner(tmp_path):
         if state.get("child_pid"): break
         time.sleep(.05)
     child_id = state["child_pid"]
+    receipt = state_path.read_bytes()
     duplicate = subprocess.run(argv, timeout=3)
-    assert duplicate.returncode == 0 and sm._pid_alive(child_id)
+    assert duplicate.returncode == 75 and sm._pid_alive(child_id)
+    assert state_path.read_bytes() == receipt
     owner.send_signal(signal.SIGTERM); owner.wait(timeout=5)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and sm._pid_alive(child_id): time.sleep(.1)
     assert not sm._pid_alive(child_id)
+    retry = subprocess.Popen(argv)
+    deadline = time.monotonic() + 5
+    next_state = {}
+    while time.monotonic() < deadline:
+        try: next_state = json.loads(state_path.read_text())
+        except (OSError, ValueError): next_state = {}
+        if next_state.get("child_pid") and next_state["child_pid"] != child_id: break
+        time.sleep(.05)
+    assert next_state.get("child_pid") and next_state["child_pid"] != child_id
+    retry.send_signal(signal.SIGTERM); retry.wait(timeout=5)
 
 
 def test_http_relay_releases_loopback_port_after_market_lease_timeout():

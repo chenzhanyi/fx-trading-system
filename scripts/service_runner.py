@@ -51,8 +51,11 @@ def managed_main(argv):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        # A duplicate launchd activation must not signal or replace the owner.
-        return 0
+        # launchd must retry after a stale owner releases the lock. A successful
+        # exit would make KeepAlive/SuccessfulExit stop scheduling the service.
+        # Do not inspect, signal, or overwrite the current owner's receipt.
+        lock.close()
+        return 75  # EX_TEMPFAIL
     owner = os.getppid()
     servicehost_pid = os.environ.get("FX_SERVICEHOST_PID")
     instance_id = os.environ.get("FX_SERVICEHOST_INSTANCE_ID")
