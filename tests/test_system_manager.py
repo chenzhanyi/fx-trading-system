@@ -11,6 +11,8 @@ import time
 import textwrap
 from pathlib import Path
 
+import pytest
+
 SPEC = importlib.util.spec_from_file_location("system_manager", Path(__file__).parents[1] / "scripts/system_manager.py")
 sm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sm)
@@ -21,12 +23,14 @@ def test_label_is_unique_to_checkout(tmp_path):
     assert sm.label_for("relay-office", tmp_path).endswith("relay_office")
 
 
-def test_service_spec_has_five_managed_services():
+def test_service_spec_has_seven_managed_services():
     specs = sm.service_specs()
     assert set(specs) == set(sm.IDS)
     assert specs["console"][1][-2:] == ["fx", "serve"]
     assert specs["bridge"][1][-2:] == ["fx", "bridge"]
     assert specs["shadow"][1][-3:] == ["fx", "shadow", "run"]
+    assert specs["cot-poll"][1][-3:] == ["poll-daemon", "--interval-seconds", "900"]
+    assert specs["cot-sync"][1][-4:] == ["--host", "windows-mt4", "--interval-seconds", "900"]
 
 
 def test_dependency_reports_mapping_without_secrets(monkeypatch):
@@ -55,8 +59,8 @@ def test_dependency_probes_configured_office_ssh_endpoint(monkeypatch):
 
 
 def test_start_order_and_stop_order_contract():
-    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "shadow", "console")
-    assert sm.STOP_ORDER[0] == "console" and sm.STOP_ORDER[-1] == "bridge"
+    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "console")
+    assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
 
 
 def test_restart_does_not_start_after_stop_failure(monkeypatch, tmp_path):
@@ -160,16 +164,132 @@ def test_status_keeps_remote_cancel_dependency(tmp_path, monkeypatch):
     assert result["overall"] == "degraded"
 
 
-def test_stop_pending_does_not_hide_local_failure(tmp_path, monkeypatch):
+def test_stop_refuses_when_remote_cancellation_is_unconfirmed(tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "service_specs", lambda root: {"console": ("console", [], 8801)})
-    monkeypatch.setattr(sm, "_stop_one", lambda *args: (False, "still running"))
+    stopped = []
+    monkeypatch.setattr(sm, "_stop_one", lambda *args: stopped.append(args) or (False, "still running"))
     monkeypatch.setattr(sm, "_describe", lambda *args: {"id": "console", "name": "console", "state": "starting", "detail": "", "pid": 99})
     path = tmp_path / ".cache/service-manager/remote-cancel-uncertain.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"pending": [{"host_id": "windows-office"}]}))
     result = sm.manage("stop", "console", tmp_path)
     assert not result["ok"]
-    assert "停止失敗" in result["message"] and "本機服務已停止" not in result["message"]
+    assert "先確認工作站" in result["message"] and stopped == []
+
+
+def test_quiesce_failure_does_not_stop_any_component(monkeypatch, tmp_path):
+    specs = {"console": ("console", [], 8801), "bridge": ("bridge", [], 8790)}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: 4321)
+    monkeypatch.setattr(sm, "_request_quiesce", lambda *args: (_ for _ in ()).throw(RuntimeError("active lease")))
+    monkeypatch.setattr(sm, "_stop_one", lambda *args: (_ for _ in ()).throw(AssertionError("must not stop")))
+    result = sm.manage("stop", "all", tmp_path)
+    assert not result["ok"] and "active lease" in result["message"]
+
+
+def test_all_stop_stops_at_first_failure_and_keeps_console(monkeypatch, tmp_path):
+    specs = {service: (service, [], None) for service in sm.IDS}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: 123)
+    monkeypatch.setattr(sm, "_request_quiesce", lambda *args: "valid-token")
+    calls = []
+    def stop(service, *_):
+        calls.append(service)
+        return (False, "still writing") if service == "shadow" else (True, "stopped")
+    monkeypatch.setattr(sm, "_stop_one", stop)
+    monkeypatch.setattr(sm, "_describe", lambda svc, *_: {"id": svc, "name": svc, "state": "ready", "detail": "", "pid": 123})
+    monkeypatch.setattr(sm, "_release_quiesce", lambda token: None)
+    result = sm.manage("stop", "all", tmp_path)
+    assert not result["ok"] and calls == ["shadow"]
+    assert "console" not in calls
+
+
+def test_individual_shadow_stop_drains_admission_before_bootout(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+
+    gate_root = tmp_path / "runs" / "_operations"
+    gate = AdmissionGate(gate_root)
+    monkeypatch.setattr(sm.config, "path", lambda key: str(tmp_path / "runs"))
+    specs = {"shadow": ("shadow", [], None)}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: 123)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: True)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+                                                                 "state": "ready", "detail": "", "pid": 123})
+    entered = threading.Event()
+    finish = threading.Event()
+
+    def active_tick():
+        with gate.work_lease("test-shadow-tick"):
+            entered.set()
+            finish.wait(5)
+
+    tick = threading.Thread(target=active_tick)
+    tick.start()
+    assert entered.wait(2)
+    stops = []
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *_: (stops.append(service) or True, "stopped"))
+    result = {}
+    manager = threading.Thread(target=lambda: result.update(sm.manage("stop", "shadow", tmp_path)))
+    manager.start()
+    time.sleep(.15)
+    assert stops == []
+    assert gate.status()["closed"]
+    finish.set()
+    tick.join(2)
+    manager.join(2)
+    assert not tick.is_alive() and not manager.is_alive()
+    assert result["ok"] and stops == ["shadow"]
+    assert not gate.status()["closed"]
+
+
+def test_shadow_admission_timeout_refuses_stop_and_reopens_gate(monkeypatch, tmp_path):
+    from fx.operations.admission import AdmissionGate
+
+    monkeypatch.setattr(sm.config, "path", lambda key: str(tmp_path / "runs"))
+    gate = AdmissionGate(tmp_path / "runs" / "_operations")
+    entered = threading.Event()
+    finish = threading.Event()
+
+    def active_tick():
+        with gate.work_lease("test-shadow-tick"):
+            entered.set()
+            finish.wait(2)
+
+    tick = threading.Thread(target=active_tick)
+    tick.start()
+    assert entered.wait(2)
+    with pytest.raises(RuntimeError, match="still draining"):
+        sm._close_shadow_admission(tmp_path, timeout=.02)
+    assert not gate.status()["closed"]
+    finish.set()
+    tick.join(2)
+    assert not tick.is_alive()
+
+
+def test_single_service_start_arms_lifecycle_and_clean_stop_keeps_manager_ui(monkeypatch, tmp_path):
+    from fx.operations.lifecycle import read_recovery
+    from fx.operations import manager_snapshot
+
+    specs = {"cot-poll": ("COT poll", [], None)}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_start_one", lambda *args: (True, "started"))
+    monkeypatch.setattr(sm, "_pid", lambda *args: 123)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service, "state": "ready", "detail": "", "pid": 123})
+    monkeypatch.setattr(manager_snapshot, "operations_snapshot", lambda root: {"services": [{"id": "cot-poll", "state": "ready"}]})
+    started = sm.manage("start", "cot-poll", tmp_path)
+    assert started["ok"] and read_recovery(tmp_path)["armed"] is True
+
+    all_specs = {"console": ("console", [], 8801), "bridge": ("bridge", [], 8790)}
+    monkeypatch.setattr(sm, "service_specs", lambda root: all_specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: 4321)
+    monkeypatch.setattr(sm, "_request_quiesce", lambda *args: "valid-token")
+    monkeypatch.setattr(sm, "_stop_one", lambda *args: (True, "stopped"))
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service, "state": "stopped", "detail": "", "pid": None})
+    monkeypatch.setattr(sm, "_disable_manager_ui", lambda *args: (_ for _ in ()).throw(AssertionError("UI must remain")))
+    monkeypatch.setattr(sm, "_release_quiesce", lambda token: None)
+    stopped = sm.manage("stop", "all", tmp_path)
+    assert stopped["ok"] and read_recovery(tmp_path)["state"] == "clean"
 
 
 def test_single_service_action_reports_full_system_state(tmp_path, monkeypatch):
@@ -207,16 +327,88 @@ def test_launchd_plist_associates_local_network_bundle(tmp_path):
     payload = plistlib.loads(path.read_bytes())
     assert payload["AssociatedBundleIdentifiers"] == ["local.fxmanager"]
     assert payload["ProgramArguments"][:3] == [str(launcher), "--run-service", "bridge"]
+    assert payload["KeepAlive"] == {"SuccessfulExit": False}
+    assert payload["RunAtLoad"] is True
+    assert path.parent == sm.manager_dir(tmp_path) / "LaunchAgents"
+    assert "--managed" in payload["ProgramArguments"]
+
+
+def test_manager_ui_login_plist_is_separate_and_run_once(tmp_path, monkeypatch):
+    launcher = tmp_path / "SystemManager"
+    launcher.touch()
+    monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
+    path = sm._write_manager_ui_plist(tmp_path)
+    payload = __import__("plistlib").loads(path.read_bytes())
+    assert payload["Label"] == sm.manager_label(tmp_path)
+    assert payload["ProgramArguments"] == [str(launcher)]
+    assert payload["RunAtLoad"] is True and payload["KeepAlive"] is False
+
+
+def test_cot_daemons_keep_low_cpu_priority(tmp_path, monkeypatch):
+    launcher = tmp_path / "SystemManager"; launcher.touch()
+    monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
+    monkeypatch.setattr(sm, "_launch_agents_dir", lambda _root: tmp_path / "LaunchAgents")
+    poll = sm._write_plist("cot-poll", sm.service_specs()["cot-poll"], sm.ROOT)
+    sync = sm._write_plist("cot-sync", sm.service_specs()["cot-sync"], sm.ROOT)
+    import plistlib
+    assert plistlib.loads(poll.read_bytes())["Nice"] == 15
+    assert plistlib.loads(sync.read_bytes())["Nice"] == 16
+
+
+def test_status_reports_legacy_cot_process_alongside_managed_service(monkeypatch):
+    class Result:
+        returncode = 0
+        stdout = "5151 1 /usr/bin/python scripts/cot_poll_live.py --once\n"
+    monkeypatch.setattr(sm.subprocess, "run", lambda *a, **k: Result())
+    sm._PROCESS_TABLE = None
+    monkeypatch.setattr(sm, "_pid", lambda *a: 4141)
+    monkeypatch.setattr(sm, "_health", lambda *a: (True, "ready"))
+    row = sm._describe("cot-poll", {"cot-poll": ("COT", [], None)}, "/tmp/research-root")
+    assert row["pid"] == 4141 and row["state"] == "ready"
+    assert "5151" in row["unmanaged_process"]
+
+
+def test_local_api_token_regex_matches_rendered_index(monkeypatch):
+    class Response:
+        def __init__(self, body): self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, *_): return self.body
+    calls = []
+    monkeypatch.setattr(sm, "_api_base", lambda: "http://127.0.0.1:8801")
+    monkeypatch.setattr(sm.urllib.request, "urlopen", lambda request, **kwargs:
+        calls.append(request) or Response(b'{"ok":true}') if isinstance(request, sm.urllib.request.Request)
+        else Response(b'<meta name="fx-token" content="actual-secret">'))
+    assert sm._http_api("POST", "/api/operations/pull", {}) == {"ok": True}
+    assert calls[0].get_header("X-fx-token") == "actual-secret"
+
+
+def test_batch_cli_cas_payload_handles_queued_and_active(monkeypatch):
+    calls = []
+    detail = {"manifest_sha256": "a" * 64, "batch_number": 3,
+              "session_generation": "g1", "row_id": "r1", "round": 2, "active": None}
+    def api(method, path, body=None):
+        calls.append((method, path, body))
+        if method == "GET" and path.endswith("/q"): return detail
+        if method == "GET" and path.endswith("/a"): return {**detail, "active": {"plan_id": "plan-1"}}
+        return {"ok": True}
+    monkeypatch.setattr(sm, "_http_api", api)
+    sm._batch_cli("pause", ["q"])
+    queued = calls[-1][2]
+    assert queued == {"manifest_sha256": "a" * 64, "batch_number": 3,
+                      "session_generation": "g1", "row_id": "r1", "round": 2}
+    sm._batch_cli("cancel", ["a"])
+    active = calls[-1][2]
+    assert active["plan_id"] == "plan-1" and active["row_id"] == "r1" and active["round"] == 2
 
 
 def test_demo_uses_market_only_ssh_relay_and_office_uses_reverse_forward():
     specs = sm.service_specs()
     demo = specs["relay-demo"][1]
-    assert demo[1].endswith("service_runner.py") and "--heartbeat-stdin" not in demo
     assert "bridge_ssh_relay.py" in demo[-2] and demo[-1] == "windows-mt4"
     assert "-R" not in demo and "-L" not in demo
     office = specs["relay-office"][1]
-    office_ssh = office[office.index("--") + 1:]
+    office_ssh = office
     assert "-p" in office_ssh and office_ssh[office_ssh.index("-p") + 1] == "22"
     assert "HostKeyAlias=[127.0.0.1]:9090" in office_ssh
     assert office_ssh[-1] == "fxoffice@100.86.44.110"
@@ -243,6 +435,54 @@ def test_service_runner_heartbeats_child_then_closes_stdin(tmp_path):
     proc.send_signal(signal.SIGTERM)
     assert proc.wait(timeout=5) == 0
     assert log.read_text().splitlines()[-1] == "EOF"
+
+
+def test_managed_runner_reaps_child_tree_when_host_dies(tmp_path):
+    runner = Path(__file__).parents[1] / "scripts/service_runner.py"
+    child = tmp_path / "child.py"
+    child_pid = tmp_path / "child.pid"
+    child.write_text("import os,pathlib,time; pathlib.Path(%r).write_text(str(os.getpid())); time.sleep(60)" % str(child_pid))
+    host = tmp_path / "host.py"
+    host_runner = tmp_path / "runner.pid"
+    host.write_text(textwrap.dedent(f"""
+        import pathlib, subprocess, sys, time
+        p = subprocess.Popen([sys.executable, {str(runner)!r}, '--managed', '--service', 'test',
+            '--lock-file', {str(tmp_path / 's.lock')!r}, '--state-file', {str(tmp_path / 's.json')!r},
+            '--', sys.executable, {str(child)!r}])
+        pathlib.Path({str(host_runner)!r}).write_text(str(p.pid))
+        while True: time.sleep(1)
+    """))
+    proc = subprocess.Popen([sys.executable, str(host)])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not child_pid.exists(): time.sleep(.05)
+    assert child_pid.exists()
+    child_id = int(child_pid.read_text())
+    proc.kill(); proc.wait(timeout=5)
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline and sm._pid_alive(child_id): time.sleep(.1)
+    assert not sm._pid_alive(child_id)
+
+
+def test_duplicate_managed_activation_does_not_signal_current_owner(tmp_path):
+    runner = Path(__file__).parents[1] / "scripts/service_runner.py"
+    argv = [sys.executable, str(runner), "--managed", "--service", "test",
+            "--lock-file", str(tmp_path / "owner.lock"), "--state-file", str(tmp_path / "owner.json"),
+            "--", sys.executable, "-c", "import time; time.sleep(60)"]
+    owner = subprocess.Popen(argv)
+    state_path = tmp_path / "owner.json"
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try: state = json.loads(state_path.read_text())
+        except (OSError, ValueError): state = {}
+        if state.get("child_pid"): break
+        time.sleep(.05)
+    child_id = state["child_pid"]
+    duplicate = subprocess.run(argv, timeout=3)
+    assert duplicate.returncode == 0 and sm._pid_alive(child_id)
+    owner.send_signal(signal.SIGTERM); owner.wait(timeout=5)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and sm._pid_alive(child_id): time.sleep(.1)
+    assert not sm._pid_alive(child_id)
 
 
 def test_http_relay_releases_loopback_port_after_market_lease_timeout():

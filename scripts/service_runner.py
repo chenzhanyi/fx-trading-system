@@ -1,15 +1,150 @@
 #!/usr/bin/env python3
 """Restart a single managed relay command after transient SSH failures."""
 from __future__ import annotations
+import argparse
+import fcntl
+import json
 import os
+from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 child = None
 stopping = False
 heartbeat_stdin = False
+
+
+def _atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, sort_keys=True)
+            stream.flush(); os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    finally:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+
+
+def managed_main(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--managed", action="store_true")
+    parser.add_argument("--service", required=True)
+    parser.add_argument("--lock-file", required=True)
+    parser.add_argument("--state-file", required=True)
+    parser.add_argument("--wait-host", default="127.0.0.1")
+    parser.add_argument("--wait-port", type=int, default=0)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        return 2
+    lock_path, state_path = Path(args.lock_file), Path(args.state_file)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = lock_path.open("a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        # A duplicate launchd activation must not signal or replace the owner.
+        return 0
+    owner = os.getppid()
+    servicehost_pid = os.environ.get("FX_SERVICEHOST_PID")
+    instance_id = os.environ.get("FX_SERVICEHOST_INSTANCE_ID")
+
+    def owner_fields():
+        return {"supervisor_pid": os.getpid(), "servicehost_pid": servicehost_pid,
+                "servicehost_instance_id": instance_id}
+
+    child = None
+    stopping = False
+    last_success = None
+    last_error = None
+    def request_stop(_sig, _frame):
+        nonlocal stopping
+        stopping = True
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    started = time.time()
+    _atomic_json(state_path, {"service": args.service, "state": "starting", "pid": os.getpid(),
+                              **owner_fields(),
+                              "parent_pid": owner, "started_at": started, "last_success_utc": last_success,
+                              "error_summary": last_error})
+    try:
+        while not stopping and os.getppid() == owner:
+            if args.wait_port and not _wait_for_port(args.wait_host, args.wait_port, owner, lambda: stopping):
+                last_error = f"bridge port {args.wait_port} was not ready before startup deadline"
+                _atomic_json(state_path, {"service": args.service, "state": "waiting_dependency", "pid": os.getpid(),
+                                          "parent_pid": owner, "started_at": started,
+                                          "last_success_utc": last_success, "error_summary": last_error})
+                return 75
+            try:
+                child = subprocess.Popen(command, start_new_session=True)
+                _atomic_json(state_path, {"service": args.service, "state": "running", "pid": os.getpid(),
+                                          **owner_fields(),
+                                          "child_pid": child.pid, "parent_pid": owner, "started_at": started,
+                                          "last_success_utc": None, "error_summary": None})
+                while child.poll() is None and not stopping and os.getppid() == owner:
+                    time.sleep(.2)
+                if stopping or os.getppid() != owner:
+                    _stop_group(child)
+                    break
+                code = child.wait()
+                if code == 0:
+                    last_success = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    last_error = None
+                else:
+                    last_error = f"exit {code}"
+                _atomic_json(state_path, {"service": args.service, "state": "restarting", "pid": os.getpid(),
+                                          **owner_fields(),
+                                          "parent_pid": owner, "started_at": started,
+                                          "last_success_utc": last_success, "error_summary": last_error})
+            except OSError as exc:
+                last_error = str(exc)[:300]
+                _atomic_json(state_path, {"service": args.service, "state": "restarting", "pid": os.getpid(),
+                                          **owner_fields(),
+                                          "parent_pid": owner, "started_at": started,
+                                          "last_success_utc": last_success, "error_summary": last_error})
+            for _ in range(50):
+                if stopping or os.getppid() != owner: break
+                time.sleep(.2)
+    finally:
+        if child is not None and child.poll() is None:
+            _stop_group(child)
+        _atomic_json(state_path, {"service": args.service, "state": "stopped", "pid": None,
+                                  **owner_fields(),
+                                  "parent_pid": owner, "stopped_at": time.time(),
+                                  "last_success_utc": last_success, "error_summary": last_error})
+        lock.close()
+    return 0
+
+
+def _stop_group(process):
+    if process.poll() is not None:
+        return
+    try: os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError: pass
+    try: process.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        try: os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+        process.wait()
+
+
+def _wait_for_port(host, port, owner, stopping, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and not stopping() and os.getppid() == owner:
+        try:
+            with socket.create_connection((str(host), int(port)), timeout=.3):
+                return True
+        except OSError:
+            time.sleep(.25)
+    return False
 
 def stop(_signum, _frame):
     global stopping
@@ -40,6 +175,8 @@ def stop(_signum, _frame):
 def main():
     global child, heartbeat_stdin
     args = sys.argv[1:]
+    if args and args[0] == "--managed":
+        return managed_main(args)
     if args and args[0] == "--heartbeat-stdin":
         heartbeat_stdin = True
         args = args[1:]

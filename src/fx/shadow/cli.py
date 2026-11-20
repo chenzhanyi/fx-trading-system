@@ -7,7 +7,9 @@ import math
 import signal
 import sqlite3
 import sys
+import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import pandas as pd
@@ -102,6 +104,7 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
     workers = {}
     last_gate_message = None
     release_coordinator = None
+    stop_requested = threading.Event()
     profile_pending = False
     replay_pending = False
     replay_targets = set()
@@ -112,9 +115,10 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
             raise ValueError("此影子賬本目錄已有運行程序") from None
         if not once:
             print(f"影子運行已啟動，賬本位於 {root}", flush=True)
-        previous = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        previous = signal.signal(signal.SIGTERM, lambda *_: stop_requested.set())
+        previous_int = signal.signal(signal.SIGINT, lambda *_: stop_requested.set())
         try:
-            while True:
+            while not stop_requested.is_set():
                 failed = False
                 profile_pending = False
                 replay_pending = False
@@ -147,10 +151,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
                                 release_coordinator = GapReplayRelease(profile_sha)
                             replay_targets = set(release_coordinator.target_pipeline_ids)
-                            replay_state = release_coordinator.advance(
-                                root, live, workers, closures=closures, delay_s=delay_s,
-                                broker_empty=broker_empty,
-                                attempt_at=pd.Timestamp.now(tz="UTC").floor("min"))
+                            with _shadow_write_lease("shadow-release"):
+                                replay_state = release_coordinator.advance(
+                                    root, live, workers, closures=closures, delay_s=delay_s,
+                                    broker_empty=broker_empty,
+                                    attempt_at=pd.Timestamp.now(tz="UTC").floor("min"))
                             if replay_state.get("state") != "complete":
                                 replay_pending = True
                                 state_name = replay_state.get("state", "unknown")
@@ -171,6 +176,10 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                     print("四本接續帳已通過重放後 compare，影子管道恢復日常更新。", flush=True)
                                 last_gate_message = None
                     except Exception as exc:
+                        from ..operations.admission import AdmissionClosed
+                        if isinstance(exc, AdmissionClosed):
+                            stop_requested.set()
+                            break
                         profile_pending = True
                         message = f"{type(exc).__name__}: {exc}"
                         signature = ("gate_error", message)
@@ -180,6 +189,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             last_gate_message = signature
                 assignments = read_assignments(root) if hosts else {}
                 for journal in journals(root):
+                    if stop_requested.is_set():
+                        break
                     name = journal.directory.name
                     pipeline_config, _ = journal.info()
                     route = (routes or {}).get(pipeline_config.get("symbol"))
@@ -200,8 +211,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         if name not in workers:
                             workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
                                                      broker_empty=broker_empty)
-                        workers[name].tick()
+                        with _shadow_write_lease(f"shadow-tick:{name}"):
+                            workers[name].tick()
                     except Exception as exc:
+                        from ..operations.admission import AdmissionClosed
+                        if isinstance(exc, AdmissionClosed):
+                            stop_requested.set()
+                            break
                         worker = workers.pop(name, None)
                         if worker is not None:
                             worker.close()
@@ -214,13 +230,57 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                 print(f"{name}：{message}", file=sys.stderr, flush=True)
                         except (OSError, sqlite3.Error) as storage_error:
                             print(f"{name}：{message}（{storage_error}）", file=sys.stderr, flush=True)
+                if not failed and not profile_pending and not replay_pending:
+                    _record_shadow_complete_pass(root)
                 if once:
                     return 1 if failed else 0
-                time.sleep(poll_seconds)
+                if stop_requested.is_set():
+                    break
+                stop_requested.wait(poll_seconds)
         finally:
             signal.signal(signal.SIGTERM, previous)
+            signal.signal(signal.SIGINT, previous_int)
             for worker in workers.values():
                 worker.close()
+
+
+def _shadow_write_lease(owner):
+    """Lease only the complete ledger transaction, never the idle poll sleep."""
+    try:
+        admission_root = Path(config.path("runs_dir")) / "_operations"
+        from ..operations.admission import AdmissionGate
+        return AdmissionGate(admission_root).work_lease(owner)
+    except (AttributeError, TypeError):
+        # Unit fixtures may use a minimal config without a configured runs dir.
+        return nullcontext()
+
+
+def _record_shadow_complete_pass(root):
+    """Persist the time of a full safe check/tick pass for operator status."""
+    import fcntl
+    import json
+    import os
+    import tempfile
+    from datetime import datetime, timezone
+    path = Path(config.ROOT) / ".cache" / "service-manager" / "services" / "shadow-work.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current = {}
+        payload = {**current, "schema": "fx-shadow-safe-pass-v1",
+                   "last_complete_pass_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                   "active_pipeline_count": len(list(journals(root)))}
+        fd, tmp = tempfile.mkstemp(prefix=".shadow-work-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                stream.write("\n"); stream.flush(); os.fsync(stream.fileno())
+            os.replace(tmp, path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
 
 
 def _auto_enroll(root, settings):

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -17,15 +18,21 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
-IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office")
-START_ORDER = ("bridge", "relay-demo", "relay-office", "shadow", "console")
-STOP_ORDER = ("console", "shadow", "relay-demo", "relay-office", "bridge")
+IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync")
+START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "console")
+# Quiescence closes new submissions first; stop workers and reverse tunnels while
+# the console is still available to report/rollback, and stop the console last.
+STOP_ORDER = ("shadow", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
 TIMEOUT = 18
+_PROCESS_TABLE = None
+_PROCESS_TABLE_AT = 0.0
+_PROCESS_TABLE_ROOT = None
 
 
 def manager_dir(root=ROOT):
@@ -35,6 +42,10 @@ def manager_dir(root=ROOT):
 def label_for(service, root=ROOT):
     digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
     return f"com.fxsystem.{digest}.{service.replace('-', '_')}"
+
+
+def manager_label(root=ROOT):
+    return label_for("manager-ui", root)
 
 
 def _bridge_bind(settings=None):
@@ -59,8 +70,7 @@ def _relay_commands(settings):
     result = {}
     demo = hosts.get("windows-mt4")
     if demo and demo.enabled:
-        result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--",
-                                sys.executable, str(ROOT / "scripts" / "bridge_ssh_relay.py"), "windows-mt4"]
+        result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "bridge_ssh_relay.py"), "windows-mt4"]
     office = hosts.get("windows-office")
     if office and office.enabled:
         # Office remains on its existing authorized SSH reverse-forward path.
@@ -68,7 +78,7 @@ def _relay_commands(settings):
         argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}",
                             "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2",
                             office.destination]
-        result["relay-office"] = [sys.executable, str(ROOT / "scripts" / "service_runner.py"), "--", *argv]
+        result["relay-office"] = argv
     return result
 
 
@@ -93,13 +103,18 @@ def service_specs(root=ROOT):
         "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], 8801),
         "bridge": ("MT4 橋接接收端", [str(python), "-u", "-m", "fx", "bridge"], int(settings.get("bridge", {}).get("port", 8790))),
         "shadow": ("影子賬本", [str(python), "-u", "-m", "fx", "shadow", "run"], None),
+        "cot-poll": ("CFTC 持倉報告同步", [str(python), "-u", "-m", "fx.operations.cot_service",
+                                          "poll-daemon", "--interval-seconds", "900"], None),
+        "cot-sync": ("COT 同步至 windows-mt4", [str(python), "-u", "-m", "fx.operations.cot_service",
+                                                "sync-daemon", "--host", "windows-mt4",
+                                                "--interval-seconds", "900"], None),
     }
     specs.update({k: ("Demo SSH 行情轉接" if k == "relay-demo" else "Office SSH 轉接", v, None)
                   for k, v in _relay_commands(settings).items()})
     return {k: specs[k] for k in IDS if k in specs}
 
 
-def _launchctl(*args, timeout=5):
+def _launchctl(*args, timeout=0.8):
     return subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True, timeout=timeout)
 
 
@@ -108,7 +123,10 @@ def _launch_domain():
 
 
 def _pid(service, root=ROOT):
-    r = _launchctl("print", _launch_domain() + "/" + label_for(service, root))
+    try:
+        r = _launchctl("print", _launch_domain() + "/" + label_for(service, root))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     if r.returncode:
         return None
     match = re.search(r"\bpid\s*=\s*(\d+)", r.stdout)
@@ -116,7 +134,10 @@ def _pid(service, root=ROOT):
 
 
 def _loaded(service, root=ROOT):
-    return _launchctl("print", _launch_domain() + "/" + label_for(service, root)).returncode == 0
+    try:
+        return _launchctl("print", _launch_domain() + "/" + label_for(service, root)).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _health(port, service):
@@ -139,11 +160,16 @@ def _health(port, service):
 def _describe(service, specs, root=ROOT):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
+    unowned = _unmanaged_process(service, root, managed_pid=pid)
     if pid:
         if service.startswith("relay-"):
-            return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid}
+            return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,
+                    "unmanaged_process": unowned}
         ready, detail = _health(port, service)
-        return {"id": service, "name": name, "state": "ready" if ready else "starting", "detail": detail, "pid": pid}
+        return {"id": service, "name": name, "state": "ready" if ready else "starting", "detail": detail, "pid": pid,
+                "unmanaged_process": unowned}
+    if unowned:
+        return {"id": service, "name": name, "state": "unmanaged", "detail": unowned, "pid": None}
     # Detect occupied service ports, but never claim or stop the process.
     if port:
         try:
@@ -164,11 +190,79 @@ def _describe(service, specs, root=ROOT):
     return {"id": service, "name": name, "state": "stopped", "detail": "未運行", "pid": None}
 
 
+def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
+    """Report same-checkout legacy processes; never signal or adopt them."""
+    patterns = {
+        "console": ("-m fx serve",), "bridge": ("-m fx bridge",),
+        "shadow": ("-m fx shadow run",),
+        "relay-demo": ("scripts/bridge_ssh_relay.py windows-mt4",),
+        "relay-office": ("ssh", "fxoffice@100.86.44.110", "127.0.0.1:80:127.0.0.1:"),
+        "cot-poll": ("fx.operations.cot_service poll-daemon", "cot_poll_live.py"),
+        "cot-sync": ("fx.operations.cot_service sync-daemon --host windows-mt4", "cot_sync_live_head.py"),
+    }
+    need = patterns.get(service)
+    if not need:
+        return None
+    try:
+        lines = _process_table(root)
+        if lines is None:
+            return None
+        root_text = str(Path(root).resolve())
+        parents = {}
+        parsed = []
+        for line in lines:
+            fields = line.strip().split(None, 2)
+            if len(fields) != 3 or not fields[0].isdigit() or not fields[1].isdigit():
+                continue
+            pid_text, parent_text, command = fields
+            parents[int(pid_text)] = int(parent_text)
+            parsed.append((int(pid_text), command))
+        def managed_descendant(pid):
+            seen = set()
+            current = pid
+            while current and current not in seen:
+                if current == managed_pid:
+                    return True
+                seen.add(current)
+                current = parents.get(current, 0)
+            return False
+        for process_id, command in parsed:
+            pid_text = str(process_id)
+            if process_id == os.getpid() or (managed_pid and managed_descendant(process_id)):
+                continue
+            same_checkout = root_text in command or service in ("relay-office", "cot-poll", "cot-sync")
+            groups = ([need[:1], need[1:]] if service in ("cot-poll", "cot-sync") else [need])
+            if same_checkout and any(group and all(part in command for part in group) for group in groups):
+                return f"發現同目錄未受管理程序 PID {pid_text}；未接管或停止"
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return None
+
+
+def _process_table(root=ROOT):
+    global _PROCESS_TABLE, _PROCESS_TABLE_AT, _PROCESS_TABLE_ROOT
+    now = time.monotonic(); resolved = str(Path(root).resolve())
+    if _PROCESS_TABLE is not None and _PROCESS_TABLE_ROOT == resolved and now - _PROCESS_TABLE_AT < .25:
+        return _PROCESS_TABLE
+    try:
+        result = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True,
+                                text=True, timeout=.35)
+        if result.returncode:
+            return None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    _PROCESS_TABLE = result.stdout.splitlines()
+    _PROCESS_TABLE_AT, _PROCESS_TABLE_ROOT = now, resolved
+    return _PROCESS_TABLE
+
+
 def _write_plist(service, spec, root=ROOT):
     name, command, _ = spec
     directory = manager_dir(root); directory.mkdir(parents=True, exist_ok=True)
     (directory / "logs").mkdir(exist_ok=True)
-    path = directory / f"{service}.plist"
+    launch_agents = _launch_agents_dir(root)
+    launch_agents.mkdir(parents=True, exist_ok=True)
+    path = launch_agents / f"{label_for(service, root)}.plist"
     launcher = _service_launcher()
     if not launcher.is_file():
         raise RuntimeError("局域網服務需要已安裝的外匯系統管理 App；請先 build/install，無法以 Python CLI 直接啟動")
@@ -176,14 +270,71 @@ def _write_plist(service, spec, root=ROOT):
     path_value = ":".join((str(home / ".npm-global/bin"),
                             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
                             "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"))
-    payload = {"Label": label_for(service, root), "ProgramArguments": [str(launcher), "--run-service", service, *command], "WorkingDirectory": str(Path(root).resolve()),
+    wrapped = _managed_command(service, command, root)
+    payload = {"Label": label_for(service, root), "ProgramArguments": [str(launcher), "--run-service", service, *wrapped], "WorkingDirectory": str(Path(root).resolve()),
                "AssociatedBundleIdentifiers": ["local.fxmanager"],
                "EnvironmentVariables": {"PATH": path_value, "HOME": str(home), "USER": __import__("pwd").getpwuid(os.getuid()).pw_name},
-               "RunAtLoad": True, "KeepAlive": False, "ExitTimeOut": 40,
+               "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},
+               "ThrottleInterval": 10, "ExitTimeOut": 40, "AbandonProcessGroup": False,
                "StandardOutPath": str(directory / "logs" / f"{service}.out.log"),
                "StandardErrorPath": str(directory / "logs" / f"{service}.err.log")}
-    path.write_bytes(plistlib.dumps(payload))
+    if service == "cot-poll": payload["Nice"] = 15
+    elif service == "cot-sync": payload["Nice"] = 16
+    raw = plistlib.dumps(payload)
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_bytes(raw)
+    os.replace(tmp, path)
     return path
+
+
+def _write_manager_ui_plist(root=ROOT):
+    directory = _launch_agents_dir(root); directory.mkdir(parents=True, exist_ok=True)
+    launcher = _service_launcher()
+    if not launcher.is_file():
+        raise RuntimeError("找不到已安裝的管理 App")
+    payload = {"Label": manager_label(root), "ProgramArguments": [str(launcher)],
+               "WorkingDirectory": str(Path(root).resolve()), "RunAtLoad": True,
+               "KeepAlive": False, "AssociatedBundleIdentifiers": ["local.fxmanager"],
+               "StandardOutPath": str(manager_dir(root) / "logs" / "manager-ui.out.log"),
+               "StandardErrorPath": str(manager_dir(root) / "logs" / "manager-ui.err.log")}
+    (manager_dir(root) / "logs").mkdir(parents=True, exist_ok=True)
+    path = directory / f"{manager_label(root)}.plist"
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_bytes(plistlib.dumps(payload)); os.replace(tmp, path)
+    return path
+
+
+def _enable_manager_ui(root=ROOT):
+    path = _write_manager_ui_plist(root)
+    label = _launch_domain() + "/" + manager_label(root)
+    enabled = _launchctl("enable", label)
+    return enabled.returncode == 0
+
+
+def _disable_manager_ui(root=ROOT):
+    return _launchctl("disable", _launch_domain() + "/" + manager_label(root)).returncode == 0
+
+
+def _launch_agents_dir(root=ROOT):
+    # Isolated tests never touch the user's real LaunchAgents directory.
+    resolved = Path(root).resolve()
+    if resolved != Path(ROOT).resolve():
+        return manager_dir(resolved) / "LaunchAgents"
+    return Path.home() / "Library" / "LaunchAgents"
+
+
+def _managed_command(service, command, root=ROOT):
+    root = Path(root).resolve()
+    python = root / ".venv" / "bin" / "python"
+    runner = root / "scripts" / "service_runner.py"
+    state = manager_dir(root) / "services"
+    wait_settings = config.settings()
+    wait_port = int(wait_settings.get("bridge", {}).get("port", 8790)) if service in ("shadow", "relay-demo", "relay-office") else 0
+    wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
+    return [str(python), str(runner), "--managed", "--service", service,
+            "--lock-file", str(state / f"{service}.lock"),
+            "--state-file", str(state / f"{service}.json"),
+            "--wait-host", wait_host, "--wait-port", str(wait_port), "--", *command]
 
 
 def _service_launcher():
@@ -205,8 +356,12 @@ def _start_one(service, specs, root=ROOT):
     if state["state"] == "unmanaged":
         return False, state["detail"]
     path = _write_plist(service, specs[service], root)
+    label = _launch_domain() + "/" + label_for(service, root)
+    enabled = _launchctl("enable", label)
+    if enabled.returncode:
+        return False, (enabled.stderr or enabled.stdout).strip() or "launchd 無法啟用服務"
     if _loaded(service, root):
-        _launchctl("bootout", _launch_domain() + "/" + label_for(service, root))
+        _launchctl("bootout", label)
     r = _launchctl("bootstrap", _launch_domain(), str(path))
     if r.returncode and "already bootstrapped" not in r.stderr.lower():
         return False, (r.stderr or r.stdout).strip() or "launchd 啟動失敗"
@@ -227,8 +382,14 @@ def _stop_one(service, specs, root=ROOT):
     if not loaded and not pid:
         if _describe(service, specs, root)["state"] == "unmanaged":
             return False, "存在未受管理的同服務程序，未停止"
+        label = _launch_domain() + "/" + label_for(service, root)
+        _launchctl("disable", label)
         return True, "已停止"
-    r = _launchctl("bootout", _launch_domain() + "/" + label_for(service, root), timeout=45)
+    label = _launch_domain() + "/" + label_for(service, root)
+    disabled = _launchctl("disable", label)
+    if disabled.returncode:
+        return False, (disabled.stderr or disabled.stdout).strip() or "launchd 無法記住停止狀態"
+    r = _launchctl("bootout", label, timeout=45)
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         current = _pid(service, root)
@@ -281,7 +442,14 @@ def manage(action, target="all", root=ROOT):
     lock = lockpath.open("rb" if action == "status" else "a") if lockpath.exists() or action != "status" else None
     if action == "status":
         if lock: lock.close()
-        return _status_result(selected, specs, root)
+        result = _status_result(selected, specs, root)
+        if target == "all":
+            try:
+                from fx.operations.manager_snapshot import operations_snapshot
+                result.update(operations_snapshot(root))
+            except Exception:
+                pass
+        return result
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if action != "status" else 0))
     except BlockingIOError:
@@ -291,7 +459,17 @@ def manage(action, target="all", root=ROOT):
                 "busy": {"action": action, "services": selected, "state": "running"}, "dependencies": _deps()}
     try:
         ok, message = True, "狀態已更新" if action == "status" else "操作完成"
+        quiesce_token = None
+        shadow_token = None
+        stopped_services = []
         busy = {"action": action, "services": selected, "state": "idle" if action == "status" else "running"}
+        pending = _remote_pending(root)
+        if action == "stop" and pending and (target == "all" or "console" in selected):
+            services = _action_services(specs, root)
+            return {"ok": False, "message": "遠端取消未確認，先確認工作站", "overall": "degraded",
+                    "services": services, "busy": {"action": action, "services": selected, "state": "blocked"},
+                    "dependencies": _deps() + [{"id": "remote-cancel", "name": "遠端工作取消確認",
+                                                  "state": "uncertain", "detail": f"尚有 {len(pending)} 項遠端取消未確認"}]}
         if action in ("start", "restart"):
             pending = _remote_pending(root)
             if pending and (target == "all" or "console" in selected):
@@ -303,10 +481,23 @@ def manage(action, target="all", root=ROOT):
                 return {"ok": ok, "message": message, "overall": "degraded", "services": services,
                         "busy": busy, "dependencies": dependencies}
             if action == "restart":
+                if target == "all" or "console" in selected:
+                    if _pid("console", root):
+                        try: quiesce_token = _request_quiesce(selected)
+                        except Exception as exc:
+                            return _status_with_failure(specs, root, f"無法安全靜止工作：{exc}")
+                    else:
+                        quiesce_token = _owner_admission_token()
+                elif "shadow" in selected:
+                    try: shadow_token = _close_shadow_admission(root)
+                    except Exception as exc:
+                        return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
                 for svc in STOP_ORDER:
                     if svc in selected:
-                        good, msg = _stop_one(svc, specs, root); ok &= good
-                        if not good: message = f"{svc} 停止失敗：{msg}"
+                        good, msg = _stop_one(svc, specs, root)
+                        if good: stopped_services.append(svc)
+                        else:
+                            ok = False; message = f"{svc} 停止失敗：{msg}"; break
                 if _remote_pending(root):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
@@ -315,11 +506,54 @@ def manage(action, target="all", root=ROOT):
                     if svc in selected:
                         good, msg = _start_one(svc, specs, root); ok &= good
                         if not good: message = f"{svc} 啟動失敗：{msg}"
+            elif stopped_services:
+                # Restore only services this operation stopped; console remains
+                # available to release the exact quiesce owner token.
+                for svc in START_ORDER:
+                    if svc in stopped_services:
+                        restored, detail = _start_one(svc, specs, root)
+                        if not restored:
+                            message += f"；回復 {svc} 失敗：{detail}"
+            if action == "start" and (target == "all" or "console" in selected):
+                quiesce_token = quiesce_token or _owner_admission_token()
+            if quiesce_token and ok:
+                try: _release_quiesce(quiesce_token)
+                except Exception as exc: ok, message = False, f"服務已啟動但 admission 解除失敗：{exc}"
+            if shadow_token and ok:
+                try: _release_shadow_admission(root, shadow_token)
+                except Exception as exc: ok, message = False, f"影子服務已啟動但 admission 解除失敗：{exc}"
+            if ok and (target == "all" or "console" in selected):
+                if not _enable_manager_ui(root):
+                    ok, message = False, "服務已啟動，但無法啟用管理圖示登入啟動"
+            if action in ("start", "restart") and any(_pid(svc, root) for svc in selected):
+                try:
+                    from fx.operations.lifecycle import set_armed
+                    from fx.operations.manager_snapshot import operations_snapshot
+                    set_armed(operations_snapshot(root), root)
+                except Exception as exc:
+                    ok, message = False, f"服務已啟動但 lifecycle armed 收條失敗：{exc}"
         elif action == "stop":
+            if target == "all" or "console" in selected:
+                if _pid("console", root):
+                    try: quiesce_token = _request_quiesce(selected)
+                    except Exception as exc:
+                        return _status_with_failure(specs, root, f"無法安全靜止工作：{exc}")
+            elif "shadow" in selected:
+                try: shadow_token = _close_shadow_admission(root)
+                except Exception as exc:
+                    return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
             for svc in STOP_ORDER:
                 if svc in selected:
-                    good, msg = _stop_one(svc, specs, root); ok &= good
-                    if not good: message = f"{svc} 停止失敗：{msg}"
+                    good, msg = _stop_one(svc, specs, root)
+                    if good: stopped_services.append(svc)
+                    else:
+                        ok = False; message = f"{svc} 停止失敗：{msg}"; break
+            if not ok and stopped_services:
+                for svc in START_ORDER:
+                    if svc in stopped_services:
+                        restored, detail = _start_one(svc, specs, root)
+                        if not restored:
+                            message += f"；回復 {svc} 失敗：{detail}"
         services = _action_services(specs, root)
         pending = _remote_pending(root)
         if action == "stop" and (target == "all" or "console" in selected) and pending:
@@ -330,6 +564,18 @@ def manage(action, target="all", root=ROOT):
             elif message == "操作完成":
                 message = "服務停止操作部分失敗；遠端取消未確認，先確認工作站"
         if action != "status": busy["state"] = "idle" if ok else "partial_failure"
+        if action == "stop" and target == "all" and ok:
+            try:
+                from fx.operations.lifecycle import mark_clean
+                mark_clean(root)
+            except Exception as exc:
+                ok = False; message = f"七項服務已停止但 clean-stop 收條失敗：{exc}"
+        if quiesce_token and not ok:
+            try: _release_quiesce(quiesce_token)
+            except Exception as exc: message += f"；admission 仍保持關閉，原 token 釋放失敗：{exc}"
+        if shadow_token and (action == "stop" or not ok):
+            try: _release_shadow_admission(root, shadow_token)
+            except Exception as exc: message += f"；影子 admission 仍關閉，原 token 保留：{exc}"
         overall = _overall(services)
         dependencies = _deps()
         if pending:
@@ -368,21 +614,157 @@ def _overall(services):
             "ready" if states <= {"ready"} else ("stopped" if states <= {"stopped"} else "degraded"))
 
 
+def _status_with_failure(specs, root, message):
+    services = _action_services(specs, root)
+    return {"ok": False, "message": message, "overall": _overall(services), "services": services,
+            "busy": {"action": "quiesce", "services": list(specs), "state": "blocked"},
+            "dependencies": _deps()}
+
+
+def _request_quiesce(selected):
+    result = _http_api("POST", "/api/operations/quiesce", {"reason": "service-manager", "services": selected})
+    token = result.get("token")
+    if not result.get("ok") or not token:
+        raise RuntimeError(result.get("message") or "quiesce 未確認成功")
+    return token
+
+
+def _owner_admission_token():
+    try:
+        from fx.operations.admission import AdmissionGate
+        return AdmissionGate(Path(config.path("runs_dir")) / "_operations").owner_token()
+    except (ImportError, KeyError, OSError, RuntimeError):
+        return None
+
+
+def _close_shadow_admission(root, timeout=30):
+    """Drain complete shadow write leases before launchd can TERM the runner.
+
+    This local token is separate from the console's HTTP quiesce token. If a
+    tick does not finish within the bounded wait, release our gate again and
+    refuse the stop; the runner remains alive and can finish normally.
+    """
+    from fx.operations.admission import AdmissionGate
+    gate = AdmissionGate(Path(config.path("runs_dir")) / "_operations")
+    token = secrets.token_urlsafe(24)
+    try:
+        gate.close(token, timeout=timeout)
+    except Exception:
+        try:
+            gate.release(token)
+        except Exception:
+            # Preserve fail-closed behavior if the state became unreadable or
+            # ownership changed; callers must not proceed to bootout.
+            pass
+        raise
+    return token
+
+
+def _release_shadow_admission(root, token):
+    from fx.operations.admission import AdmissionGate
+    AdmissionGate(Path(config.path("runs_dir")) / "_operations").release(token)
+
+
+def _release_quiesce(token):
+    result = _http_api("POST", "/api/operations/quiesce/release", {"token": token})
+    if not result.get("ok"):
+        raise RuntimeError(result.get("message") or "admission release 未確認成功")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("action", choices=("status", "start", "stop", "restart"))
-    parser.add_argument("target", nargs="?", default="all", choices=("all", *IDS))
+    parser.add_argument("action", choices=("status", "overview", "start", "stop", "restart", "cot", "pull", "batch", "login-recovery"))
+    parser.add_argument("target", nargs="?", default="all")
+    parser.add_argument("extra", nargs="*")
     args = parser.parse_args(argv)
     try:
-        result = manage(args.action, args.target)
+        if args.action == "overview":
+            try:
+                result = _http_api("GET", "/api/operations")
+                from fx.operations.lifecycle import observe
+                observe(result)
+            except (OSError, RuntimeError, urllib.error.URLError):
+                result = manage("status", "all")
+        elif args.action == "login-recovery":
+            from fx.operations.lifecycle import record_login_recovery
+            enabled = _enable_manager_ui()
+            result = {"ok": enabled, "message": "登入恢復檢查完成" if enabled else "管理圖示登入項啟用失敗",
+                      "recovery": record_login_recovery()}
+        elif args.action == "cot":
+            if args.target != "report": raise ValueError("用法：cot report")
+            result = _http_api("GET", "/api/operations")
+        elif args.action == "pull":
+            if args.target != "all": raise ValueError("用法：pull")
+            result = _http_api("POST", "/api/operations/pull", {})
+        elif args.action == "batch":
+            result = _batch_cli(args.target, args.extra)
+        else:
+            if args.target not in ("all", *IDS): raise ValueError(f"未知服務：{args.target}")
+            result = manage(args.action, args.target)
     except Exception as exc:
         result = {"ok": False, "message": str(exc), "overall": "error", "services": [], "busy": {"state": "idle"}, "dependencies": _deps()}
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     else:
-        print(result["message"])
-    return 0 if result["ok"] else 1
+        print(result.get("message") or json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok", True) else 1
+
+
+def _api_base():
+    settings = config.settings()
+    port = int((settings.get("console") or {}).get("port", 8801))
+    return f"http://127.0.0.1:{port}"
+
+
+def _http_api(method, path, body=None):
+    base = _api_base()
+    with urllib.request.urlopen(base + "/", timeout=1.5) as response:
+        html = response.read(256 * 1024).decode("utf-8", "replace")
+    token = re.search(r'<meta\s+name="fx-token"\s+content="([^"]*)">', html)
+    if not token:
+        raise RuntimeError("控制台未提供本機操作 token")
+    data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(base + path, data=data, method=method,
+                                     headers={"X-FX-Token": token.group(1),
+                                              "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(4096).decode("utf-8", "replace")
+        raise RuntimeError(f"控制台回覆 {exc.code}: {detail}") from None
+
+
+def _batch_cli(action, extra):
+    if action == "status":
+        if extra: raise ValueError("用法：batch status")
+        try: return _http_api("GET", "/api/batches")
+        except (OSError, RuntimeError, urllib.error.URLError): return _offline_batches().listing()
+    if action not in ("pause", "resume", "cancel") or len(extra) != 1:
+        raise ValueError("用法：batch status | batch pause|resume|cancel <批次代號>")
+    batch_id = extra[0]
+    try:
+        detail = _http_api("GET", "/api/batches/" + quote(batch_id, safe=""))
+    except (OSError, RuntimeError, urllib.error.URLError):
+        manager = _offline_batches()
+        detail = manager.detail(batch_id)
+        if detail.get("native_plan", {}).get("id"):
+            raise RuntimeError("這個批次仍連結原生計劃；請先啟動控制台再操作")
+        body = {key: detail.get(key) for key in
+                ("manifest_sha256", "batch_number", "session_generation", "row_id", "round")}
+        return manager.control(batch_id, action, body)
+    body = {key: detail.get(key) for key in
+            ("manifest_sha256", "batch_number", "session_generation", "row_id", "round")}
+    active = detail.get("active") or {}
+    if active.get("plan_id"):
+        body["plan_id"] = active["plan_id"]
+    return _http_api("POST", "/api/batches/" + quote(batch_id, safe="") + "/" + action, body)
+
+
+def _offline_batches():
+    from fx.operations.batches import BatchOperations
+    return BatchOperations(repo_root=ROOT, state_root=ROOT / ".cache", reports_root=ROOT / "reports")
 
 
 if __name__ == "__main__":

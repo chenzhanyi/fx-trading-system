@@ -24,8 +24,8 @@ enum SystemManagerCLI {
                         return
                     }
                     lock.lock(); defer { lock.unlock() }
-                    if isError { if stderr.count < 8192 { stderr.append(chunk.prefix(8192 - stderr.count)) } }
-                    else if stdout.count < 65536 { stdout.append(chunk.prefix(65536 - stdout.count)) }
+                    if isError { if stderr.count < 32768 { stderr.append(chunk.prefix(32768 - stderr.count)) } }
+                    else if stdout.count < 1_048_576 { stdout.append(chunk.prefix(1_048_576 - stdout.count)) }
                 }
             }
             drain(out.fileHandleForReading, isError: false); drain(err.fileHandleForReading, isError: true)

@@ -35,9 +35,12 @@ enum ServiceHost {
         process.arguments = Array(command.dropFirst())
         process.currentDirectoryURL = URL(fileURLWithPath: projectRoot, isDirectory: true)
         var environment = ProcessInfo.processInfo.environment
+        let instanceID = UUID().uuidString
         environment["PATH"] = NSHomeDirectory() + "/.npm-global/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         environment["HOME"] = NSHomeDirectory()
         environment["USER"] = NSUserName()
+        environment["FX_SERVICEHOST_PID"] = String(getpid())
+        environment["FX_SERVICEHOST_INSTANCE_ID"] = instanceID
         process.environment = environment
         do {
             try process.run()
@@ -50,6 +53,7 @@ enum ServiceHost {
         lock.unlock()
         if terminateImmediately { process.terminate() }
         process.waitUntilExit()
+        terminateServiceProcessGroup(command: command, supervisorPID: process.processIdentifier, instanceID: instanceID)
         lock.lock(); child = nil; lock.unlock()
         exit(process.terminationReason == .exit ? process.terminationStatus : 128 + Int32(SIGTERM))
     }
@@ -76,21 +80,51 @@ enum ServiceHost {
         source.resume()
     }
 
+    /// service_runner owns one isolated session for its actual worker tree.
+    /// If runner itself exits unexpectedly, reap any surviving SSH/worker
+    /// descendants from that recorded process group before returning to launchd.
+    private static func terminateServiceProcessGroup(command: [String], supervisorPID: pid_t, instanceID: String) {
+        guard command.count > 8 else { return }
+        let stateURL = URL(fileURLWithPath: command[8])
+        guard let data = try? Data(contentsOf: stateURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (object["supervisor_pid"] as? NSNumber)?.int32Value == supervisorPID,
+              (object["servicehost_pid"] as? String) == String(getpid()),
+              (object["servicehost_instance_id"] as? String) == instanceID,
+              let raw = object["child_pid"] as? NSNumber else { return }
+        let pgid = pid_t(raw.intValue)
+        guard pgid > 1, getpgid(pgid) == pgid else { return }
+        _ = kill(-pgid, SIGTERM)
+        for _ in 0..<30 {
+            if kill(-pgid, 0) != 0 { return }
+            usleep(100_000)
+        }
+        _ = kill(-pgid, SIGKILL)
+    }
+
     private static func validate(service: String, command: [String]) -> Bool {
         let python = projectRoot + "/.venv/bin/python"
-        guard command.first == python else { return false }
+        guard command.count >= 14, command.first == python,
+              command[1] == projectRoot + "/scripts/service_runner.py",
+              command[2] == "--managed", command[3] == "--service", command[4] == service,
+              command[5] == "--lock-file", command[7] == "--state-file",
+              command[9] == "--wait-host", command[11] == "--wait-port",
+              command[13] == "--" else { return false }
+        let expectedServices = projectRoot + "/.cache/service-manager/services/"
+        guard command[6] == expectedServices + service + ".lock",
+              command[8] == expectedServices + service + ".json",
+              let waitPort = Int(command[12]), (0...65535).contains(waitPort),
+              waitPort == 0 || isLocalBridgeAddress(command[10]) else { return false }
+        let inner = Array(command.dropFirst(14))
         switch service {
-        case "console": return Array(command.dropFirst()) == ["-u", "-m", "fx", "serve"]
-        case "bridge": return Array(command.dropFirst()) == ["-u", "-m", "fx", "bridge"]
-        case "shadow": return Array(command.dropFirst()) == ["-u", "-m", "fx", "shadow", "run"]
+        case "console": return inner == [python, "-u", "-m", "fx", "serve"]
+        case "bridge": return inner == [python, "-u", "-m", "fx", "bridge"]
+        case "shadow": return inner == [python, "-u", "-m", "fx", "shadow", "run"]
         case "relay-demo":
-            return command == [python, projectRoot + "/scripts/service_runner.py", "--",
-                              python, projectRoot + "/scripts/bridge_ssh_relay.py", "windows-mt4"]
+            return inner == [python, projectRoot + "/scripts/bridge_ssh_relay.py", "windows-mt4"]
         case "relay-office":
-            guard command.count > 6,
-                  command[1] == projectRoot + "/scripts/service_runner.py",
-                  command[2] == "--" else { return false }
-            let ssh = Array(command.dropFirst(3))
+            guard inner.count > 3 else { return false }
+            let ssh = inner
             guard ssh.first.map({ URL(fileURLWithPath: $0).lastPathComponent == "ssh" }) == true,
                   ssh.contains("-T"), ssh.contains("-o"),
                   ssh.contains("StrictHostKeyChecking=yes"),
@@ -105,8 +139,21 @@ enum ServiceHost {
                   (1...65535).contains(remotePort), ssh[remoteForwardIndex + 1].hasPrefix("127.0.0.1:80:127.0.0.1:"),
                   let destination = ssh.last, destination.contains("@") else { return false }
             return true
+        case "cot-poll":
+            return inner == [python, "-u", "-m", "fx.operations.cot_service", "poll-daemon", "--interval-seconds", "900"]
+        case "cot-sync":
+            return inner == [python, "-u", "-m", "fx.operations.cot_service", "sync-daemon", "--host", "windows-mt4", "--interval-seconds", "900"]
         default: return false
         }
+    }
+
+    private static func isLocalBridgeAddress(_ value: String) -> Bool {
+        if value == "localhost" || value == "127.0.0.1" { return true }
+        let parts = value.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        return parts[0] == 10 || (parts[0] == 192 && parts[1] == 168)
+            || (parts[0] == 172 && (16...31).contains(parts[1]))
+            || (parts[0] == 169 && parts[1] == 254)
     }
 
 }

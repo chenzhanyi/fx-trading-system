@@ -1,6 +1,10 @@
 import hashlib
 import json
+import os
 from pathlib import Path
+import signal
+import threading
+import time
 
 import pandas as pd
 import yaml
@@ -108,6 +112,40 @@ def test_runner_pauses_both_symbols_without_modifying_ledger_status(tmp_path, mo
 
     assert result == 0
     assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in dbs} == hashes
+
+
+def test_sigterm_waits_for_complete_shadow_tick_before_exit(tmp_path, monkeypatch):
+    ledger_root = tmp_path / "shadow"
+    ledger_root.mkdir()
+    marker = tmp_path / "tick-finished"
+    started = threading.Event()
+
+    class Journal:
+        directory = ledger_root / "one"
+        def info(self): return ({"symbol": "EURUSD", "start": "2020-01-01T00:00:00Z", "warmup_days": 0}, {"state": "ready"})
+        def set_status(self, _): raise AssertionError("stop path must not publish an interrupted error")
+
+    class Worker:
+        host = None
+        def __init__(self, *_a, **_kw): pass
+        def tick(self):
+            started.set()
+            time.sleep(.25)
+            marker.write_text("complete", encoding="utf-8")
+        def close(self): pass
+
+    monkeypatch.setattr(cli, "journals", lambda _root: [Journal()])
+    monkeypatch.setattr(cli, "Pipeline", Worker)
+    monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    timer = threading.Thread(target=lambda: (started.wait(3), os.kill(os.getpid(), signal.SIGTERM)), daemon=True)
+    timer.start()
+    result = cli._run(ledger_root, object(), once=False, poll_seconds=5, closures={}, delay_s=0,
+                      routes={}, gap_release_gate=None)
+    timer.join(timeout=2)
+    assert result is None
+    assert marker.read_text(encoding="utf-8") == "complete"
+    from fx.operations.admission import AdmissionGate
+    assert AdmissionGate(tmp_path / "runs" / "_operations").status()["active_count"] == 0
 
 
 def test_gap_gate_uses_startup_and_warmup_interval(tmp_path):

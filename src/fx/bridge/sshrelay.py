@@ -128,8 +128,10 @@ def run_once(host_id: str = "windows-mt4") -> int:
     if host is None or not host.enabled:
         raise RuntimeError("home market worker is unavailable")
     argv = build_ssh_command(host)
+    # The relay command is itself the session leader under service_runner. Keep
+    # ssh in its process group so either managed shutdown can reap the tree.
     child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=None, bufsize=0, start_new_session=True)
+                             stderr=None, bufsize=0, start_new_session=False)
     stopping = threading.Event()
     lease_error = threading.Event()
     write_lock = threading.Lock()
@@ -138,7 +140,7 @@ def run_once(host_id: str = "windows-mt4") -> int:
         stopping.set()
         if child.poll() is None:
             try:
-                os.killpg(child.pid, signal.SIGTERM)
+                os.killpg(os.getpgid(child.pid), signal.SIGTERM)
             except ProcessLookupError:
                 pass
 
