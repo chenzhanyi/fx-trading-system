@@ -1,4 +1,5 @@
 import hashlib
+import base64
 import json
 import sys
 import zipfile
@@ -55,3 +56,35 @@ def test_backend_update_package_carries_reviewed_cot_runtime_and_no_data(tmp_pat
             "second_round_extension_manifest_sha256":
             "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
         }
+
+
+def test_backend_readiness_uses_pinned_import_and_cache_checks_without_status():
+    script = deploy._install_script("a" * 64, "b" * 64,
+                                    owner_shortcuts=False, backend_only=True)
+    start = script.index("if ($backendOnly) {", script.index("Push-Location"))
+    else_at = script.index("} else {", start)
+    backend_branch = script[start:else_at]
+    assert "CotStore.from_current" not in backend_branch
+    assert "CotStore.from_manifest_sha" in deploy._backend_readiness_code()
+    assert "Client status check failed" not in backend_branch
+    assert "fx.workstation --root $WorkerRoot status" in script  # retained for interactive install
+
+    encoded = next(line for line in backend_branch.splitlines() if "$smokeCode =" in line)
+    payload = encoded.split("FromBase64String('", 1)[1].split("')", 1)[0]
+    code = base64.b64decode(payload).decode("utf-8")
+    assert "eligibility.load_manifest(expected_sha256=sha)" in code
+    assert "CotStore.from_manifest_sha(root, sha)" in code
+    assert "CotStore.from_manifest_sha(root, REVIEWED_SHADOW_COT_EXTENSION_SHA256)" in code
+    assert "peek_live_cot_head_sha256" in code
+    assert "deps_sha256()" in code
+
+
+def test_backend_post_probe_is_informational_when_status_lock_is_busy(monkeypatch):
+    def locked_probe(*args, **kwargs):
+        raise RuntimeError("worker status lock busy")
+
+    monkeypatch.setattr(deploy, "probe", locked_probe)
+    result = deploy._informational_probe(object())
+    assert result["ok"] is False
+    assert result["informational"] is True
+    assert "status lock busy" in result["error"]

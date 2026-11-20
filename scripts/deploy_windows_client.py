@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -369,6 +370,57 @@ def _remove_stage(host, stage):
                    f"Remove-Item -LiteralPath (Join-Path $root '{stage}') -Recurse -Force")
 
 
+def _backend_readiness_code():
+    """Read-only import, fingerprint, registry, and pinned-cache readiness check."""
+    return '''
+import json
+import fx.shadow.worker
+from fx.stratgen.freeze import deps_sha256
+from fx.strategies.loader import REVIEWED_SHADOW_COT_EXTENSION_SHA256, peek_live_cot_head_sha256
+from fx.data.cot import CotStore
+from fx.data.cot_context import validate_cot_evidence
+from fx.data.cot_live import CotLiveStore
+from fx.data.cot_extension import CotExtensionStore
+from fx.data.cot_prefix import CotWarmupStore
+from fx.data.cot_index import verify_current_reports_proof
+from fx.data import config
+from fx.inbox import cot_eligibility as eligibility
+
+registry = eligibility._read_registry()
+reviewed = tuple(registry["reviewed_manifest_sha256s"])
+active_sha = registry["current_manifest_sha256"]
+active = eligibility.load_manifest(expected_sha256=active_sha)
+# Verify every code-reviewed registry artifact, but only require data pins used
+# by the active eligibility manifest to be installed on this worker.
+reviewed_artifacts = [eligibility.load_manifest(expected_sha256=sha) for sha in reviewed]
+root = config.cot_data_dir()
+if root.is_symlink() or not root.is_dir():
+    raise RuntimeError("worker COT cache root is absent or unsafe")
+verified = [entry for entry in active["entries"].values() if entry.get("status") == "verified"]
+base_shas = sorted({entry["verification"]["cot_data_manifest_sha256"] for entry in verified})
+bases = [CotStore.from_manifest_sha(root, sha) for sha in base_shas]
+warmup_shas = sorted({entry["verification"].get("cot_warmup_manifest_sha256") for entry in verified
+                      if entry["verification"].get("cot_warmup_manifest_sha256")})
+warmups = [CotStore.from_manifest_sha(root, sha) for sha in warmup_shas]
+extension = CotStore.from_manifest_sha(root, REVIEWED_SHADOW_COT_EXTENSION_SHA256)
+live_heads = [peek_live_cot_head_sha256({
+    "cot_data_manifest_sha256": sha,
+    "cot_live_feed_id": eligibility._live_feed_id(sha),
+}) for sha in base_shas]
+print(json.dumps({
+    "ok": bool(active and extension and (bases or not verified)),
+    "deps": deps_sha256()["combined"],
+    "registry_sha256": registry["registry_sha256"],
+    "active_eligibility_sha256": active_sha,
+    "reviewed_eligibility_count": len(reviewed_artifacts),
+    "base_manifest_sha256s": [store.manifest_sha256 for store in bases],
+    "warmup_manifest_sha256s": [store.manifest_sha256 for store in warmups],
+    "extension_manifest_sha256": extension.manifest_sha256,
+    "live_head_sha256s": live_heads,
+}, separators=(",", ":")))
+'''
+
+
 def build(host):
     stage = ".client-build-" + uuid.uuid4().hex[:12]
     _create_stage(host, stage)
@@ -380,6 +432,7 @@ def build(host):
 
 def _install_script(digest, expected_deps, *, owner_shortcuts, backend_only=False):
     # The script is uploaded as a file because cmd.exe limits encoded commands.
+    backend_smoke_b64 = base64.b64encode(_backend_readiness_code().encode("utf-8")).decode("ascii")
     return rf"""
 param([string]$WorkerRoot)
 $ErrorActionPreference = 'Stop'
@@ -415,6 +468,7 @@ function Install-File([string]$from, [string]$to) {{
     }}
 }}
 $status = $null
+$backendReadiness = $null
 $smoke = $null
 try {{
     $src = Join-Path $pkg 'src'
@@ -433,14 +487,19 @@ try {{
     try {{
         if ($backendOnly) {{
             $env:FX_COT_DATA_DIR = Join-Path $WorkerRoot 'cache\cot'
-            $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; from fx.strategies.loader import open_live_cot_store, REVIEWED_SHADOW_COT_EXTENSION_SHA256; from fx.data.cot import CotStore; from fx.data.cot_context import validate_cot_evidence; from fx.data.cot_live import CotLiveStore; from fx.data.cot_extension import CotExtensionStore; from fx.data.cot_prefix import CotWarmupStore; from fx.data.cot_index import verify_current_reports_proof; from fx.inbox import cot_eligibility as e; [e.load_manifest(expected_sha256=d) for d in set((e.current_eligibility_manifest_sha256(), *e.reviewed_eligibility_manifest_sha256s()))]; CotStore.from_manifest_sha(e.config.cot_data_dir(), REVIEWED_SHADOW_COT_EXTENSION_SHA256); print(deps_sha256()[''combined''])'
+            $smokeCode = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{backend_smoke_b64}'))
         }} else {{
             $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
         }}
-        $deps = & $python -B -c $smokeCode
-        if ($LASTEXITCODE -ne 0 -or $deps -cne '{expected_deps}') {{ throw 'Worker dependency fingerprint mismatch' }}
-        $status = & $python -B -m fx.workstation --root $WorkerRoot status | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0 -or $status.ok -ne $true) {{ throw 'Client status check failed' }}
+        if ($backendOnly) {{
+            $backendReadiness = & $python -B -c $smokeCode | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $backendReadiness.ok -ne $true -or $backendReadiness.deps -cne '{expected_deps}') {{ throw 'Backend COT readiness check failed' }}
+        }} else {{
+            $deps = & $python -B -c $smokeCode
+            if ($LASTEXITCODE -ne 0 -or $deps -cne '{expected_deps}') {{ throw 'Worker dependency fingerprint mismatch' }}
+            $status = & $python -B -m fx.workstation --root $WorkerRoot status | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $status.ok -ne $true) {{ throw 'Client status check failed' }}
+        }}
     }} finally {{
         Pop-Location
     }}
@@ -477,7 +536,7 @@ try {{
 }}
 
 if ($backendOnly) {{
-    [ordered]@{{backend_updated=$true; exe=$targetExe; sha256=(Get-FileHash -LiteralPath $targetExe -Algorithm SHA256).Hash.ToLowerInvariant(); status=$status}} |
+    [ordered]@{{backend_updated=$true; exe=$targetExe; sha256=(Get-FileHash -LiteralPath $targetExe -Algorithm SHA256).Hash.ToLowerInvariant(); readiness=$backendReadiness}} |
         ConvertTo-Json -Depth 6 -Compress
     exit 0
 }}
@@ -572,7 +631,8 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Wor
 exit $LASTEXITCODE
 """, timeout=120)
         result = json.loads(output.splitlines()[-1])
-        result["probe"] = probe(host, timeout=12)
+        result["probe"] = (_informational_probe(host) if backend_only
+                            else probe(host, timeout=12))
         if not backend_only:
             saved = ROOT / ".cache" / "windows-client" / host.id
             saved.mkdir(parents=True, exist_ok=True)
@@ -589,6 +649,15 @@ exit $LASTEXITCODE
         raise
     _remove_stage(host, stage)
     return result
+
+
+def _informational_probe(host):
+    """Collect optional host reachability without making it an install gate."""
+    try:
+        return probe(host, timeout=12)
+    except Exception as exc:
+        return {"ok": False, "informational": True,
+                "error": f"{type(exc).__name__}: {exc}"}
 
 
 def main(argv=None):
