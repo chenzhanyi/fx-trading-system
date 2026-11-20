@@ -497,10 +497,13 @@ def test_http_quiesce_atomically_closes_mutating_admission_and_requires_owner_to
     srv.operations_quiesce = lambda body: (events.append(("quiesce", body["token"])) or {"drained": True})
     srv.operations_release = lambda body: (events.append(("release", body["token"])) or {"released": True})
     headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
-    status, raw = _req(srv, "POST", "/api/operations/quiesce", "{}", headers)
+    supplied_token = "manager-quiesce-token-000000000001"
+    status, raw = _req(srv, "POST", "/api/operations/quiesce",
+                       json.dumps({"token": supplied_token}), headers)
     assert status == 202
     receipt = json.loads(raw)
     token = receipt["token"]
+    assert token == supplied_token
     assert receipt["snapshot"]["operations"] == {"drained": True}
     assert receipt["snapshot"]["admission"]["drained"] is True
     assert srv._admission_closed
@@ -534,6 +537,53 @@ def test_quiesce_rollback_reopens_gate_when_drain_never_recorded_batch_pause(srv
     assert status == 202
     assert json.loads(raw)["snapshot"]["resumed_owned_plan"] is False
     assert not srv.admission_gate.status()["closed"]
+
+
+def test_quiesce_snapshot_includes_queued_generation_and_remote_optimizer_work(tmp_path):
+    from fx.web.server import _active_managed_work
+    from threading import RLock
+    from fx.operations.admission import AdmissionGate
+    from fx.operations.batches import BatchOperations, ConsoleBatchScheduler
+    import pytest
+
+    class Screen:
+        def listing(self):
+            return {"jobs": []}
+
+    class Jobs:
+        def list(self):
+            return []
+
+    class Flow:
+        def list(self):
+            return {"queue": {"queued": ["GQ1"], "running": {"GR1": {"step": "sheet"}}}}
+
+    class Optimizer:
+        lock = RLock()
+
+        def _batches(self):
+            return [{"id": "b1", "strategy": "OPT1", "worker": "home", "cases": [
+                {"id": "01", "status": "queued"},
+                {"id": "02", "status": "running", "run_id": "remote-run"}]}]
+
+    class ServerStub:
+        screen_jobs = Screen()
+        jobs = Jobs()
+        gen = Flow()
+        optimizer = Optimizer()
+
+    rows = _active_managed_work(ServerStub())
+    assert {row["code"] for row in rows if row["kind"] == "generation"} == {"GQ1", "GR1"}
+    remote = next(row for row in rows if row.get("run_id") == "remote-run")
+    assert remote["kind"] == "optimizer" and remote["worker"] == "home" and remote["state"] == "running"
+    assert sum(row["kind"] == "optimizer" for row in rows) == 2
+    manager = BatchOperations(repo_root=tmp_path, state_root=tmp_path / "state",
+                              reports_root=tmp_path / "reports")
+    manager._manifest_rows = lambda: []
+    scheduler = ConsoleBatchScheduler(manager, AdmissionGate(tmp_path / "operations"),
+        repo_root=tmp_path, coordinator=object(), tracker=object(), active_work=lambda: rows)
+    with pytest.raises(RuntimeError, match="active native items/jobs are still draining"):
+        scheduler.quiesce({"token": "active-work-token-000001", "timeout_seconds": 0})
 
 
 # ── 前端 ─────────────────────────────────────────────────

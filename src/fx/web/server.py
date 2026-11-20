@@ -137,15 +137,20 @@ class Server(ThreadingHTTPServer):
         from ..shadow.hosts import load_hosts
         from ..shadow.runner import journal_root
 
-        cfg = config.settings()
+        from ..operations.admission import AdmissionClosed
         try:
-            hosts = load_hosts(cfg)
-        except ValueError:
-            hosts = {}
-        return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
-                    inventory=self.auto_enroll_inventory, hosts=hosts,
-                    bridge_view=self.console.bridge_view if self.console is not None else None,
-                    bursts=self.compute_pool.bursts(), local_free=self.compute_pool.local_free)
+            with self.admission_gate.work_lease("shadow-auto-enroll-scan"):
+                cfg = config.settings()
+                try:
+                    hosts = load_hosts(cfg)
+                except ValueError:
+                    hosts = {}
+                return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
+                            inventory=self.auto_enroll_inventory, hosts=hosts,
+                            bridge_view=self.console.bridge_view if self.console is not None else None,
+                            bursts=self.compute_pool.bursts(), local_free=self.compute_pool.local_free)
+        except AdmissionClosed:
+            return {"state": "waiting_for_admission"}
 
     def _pool_inventory(self):
         """Last probe rows (never starts an SSH probe) for the compute ledger."""
@@ -469,7 +474,10 @@ class Handler(BaseHTTPRequestHandler):
                         if body.get("token") != token:
                             raise ApiError(409, "已有另一個停止操作持有 quiesce token")
                     else:
-                        token = secrets.token_urlsafe(32)
+                        token = body.get("token") or secrets.token_urlsafe(32)
+                        if (not isinstance(token, str) or len(token) < 32
+                                or not re.fullmatch(r"[A-Za-z0-9_-]+", token)):
+                            raise ApiError(400, "quiesce token 格式無效")
                         self.server._quiesce_token = token
                         self.server._admission_closed = True
                 # Do not hold the HTTP admission mutex while draining: an
@@ -1062,6 +1070,47 @@ def _close_ssh_masters() -> None:
         pass
 
 
+def _active_managed_work(server):
+    """Return every durable queued/running unit that must finish before stop."""
+    rows = []
+    try:
+        for job in server.screen_jobs.listing().get("jobs", []):
+            if job.get("state") in ("queued", "running"):
+                rows.append({"kind": "screen", "id": job.get("id"), "code": job.get("code"),
+                             "state": job.get("state")})
+    except Exception as exc:
+        rows.append({"kind": "screen", "state": "read_error", "error": str(exc)[:200]})
+    try:
+        for job in server.jobs.list():
+            if job.get("state") in ("queued", "running"):
+                rows.append({"kind": "backtest", "id": job.get("id"), "state": job.get("state")})
+    except Exception as exc:
+        rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
+    try:
+        if server.gen is not None:
+            queue = (server.gen.list().get("queue") or {})
+            rows.extend({"kind": "generation", "code": code, "state": "queued"}
+                        for code in (queue.get("queued") or []))
+            rows.extend({"kind": "generation", "code": code, "state": "running"}
+                        for code in (queue.get("running") or {}))
+    except Exception as exc:
+        rows.append({"kind": "generation", "state": "read_error", "error": str(exc)[:200]})
+    try:
+        optimizer = server.optimizer
+        with optimizer.lock:
+            batches = list(optimizer._batches())
+        for batch in batches:
+            for case in batch.get("cases", []):
+                if case.get("status") in ("queued", "running"):
+                    rows.append({"kind": "optimizer", "id": batch.get("id"),
+                        "case_id": case.get("id"), "run_id": case.get("run_id"),
+                        "strategy": batch.get("strategy"), "worker": batch.get("worker"),
+                        "state": case.get("status")})
+    except Exception as exc:
+        rows.append({"kind": "optimizer", "state": "read_error", "error": str(exc)[:200]})
+    return rows
+
+
 def serve(port: int = DEFAULT_PORT) -> None:
     from ..data import config
     ROOT = config.ROOT
@@ -1108,32 +1157,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
         reports_root=ROOT / "reports", native_plan=native_plan, native_action=native_action,
         quota_reader=batch_coordinator.read_quota, guard_reader=resume_guards)
 
-    def active_managed_work():
-        rows = []
-        try:
-            for job in srv.screen_jobs.listing().get("jobs", []):
-                if job.get("state") in ("queued", "running"):
-                    rows.append({"kind": "screen", "id": job.get("id"), "code": job.get("code"),
-                                 "state": job.get("state")})
-        except Exception as exc:
-            rows.append({"kind": "screen", "state": "read_error", "error": str(exc)[:200]})
-        try:
-            for job in srv.jobs.list():
-                if job.get("state") in ("queued", "running"):
-                    rows.append({"kind": "backtest", "id": job.get("id"), "state": job.get("state")})
-        except Exception as exc:
-            rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
-        try:
-            if srv.gen is not None:
-                queue = (srv.gen.list().get("queue") or {})
-                rows.extend({"kind": "generation", "code": code, "state": "running"}
-                            for code in (queue.get("running") or {}))
-        except Exception as exc:
-            rows.append({"kind": "generation", "state": "read_error", "error": str(exc)[:200]})
-        return rows
-
     srv.batch_scheduler = ConsoleBatchScheduler(srv.batch_manager, srv.admission_gate,
-                                               repo_root=ROOT, active_work=active_managed_work)
+                                               repo_root=ROOT, active_work=lambda: _active_managed_work(srv))
     srv.batch_manager.wake_callback = srv.batch_scheduler.wake
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce
