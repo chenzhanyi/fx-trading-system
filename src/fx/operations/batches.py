@@ -243,7 +243,7 @@ class BatchOperations:
                                 "cancel_requested": cancel_requested,
                                 "terminal": state in ("completed", "cancelled", "halted"),
                                 "resume_allowed": (cohort_paused or (paused and is_active)) and not cancel_requested,
-                                "available": self.native_control_available},
+                                "available": self.native_control_available or not (is_active and active.get("plan_id"))},
                     "session_generation": control_revision, "row_id": row_id,
                     "report_paths": ([str(reports_dir / f"batch-{number:02d}.json"),
                                       str(reports_dir / f"batch-{number:02d}.md")] if report else [])})
@@ -287,8 +287,6 @@ class BatchOperations:
         return row
 
     def control(self, batch_id, action, body):
-        if not self.native_control_available:
-            raise RuntimeError("原生計畫目前僅供離線檢視；啟動控制台後才能操作")
         if batch_id.startswith("native:"):
             return self._control_native(batch_id, action, body)
         import fcntl
@@ -301,6 +299,8 @@ class BatchOperations:
         with (round_dir / "control.lock").open("a+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             row = self.detail(batch_id)
+            if row["native_plan"]["id"] and not self.native_control_available:
+                raise RuntimeError("目前已連結執行中的原生計畫；請在控制台啟動後操作")
             expected = (body.get("session_generation") == row["session_generation"]
                         and body.get("row_id") == row["row_id"]
                         and body.get("manifest_sha256") == row["manifest_sha256"]
@@ -329,15 +329,16 @@ class BatchOperations:
                     raise ValueError("terminal/cancelled batch cannot be resumed")
                 if (state_dir / "PAUSE").exists():
                     raise RuntimeError("legacy namespace pause is still active; clear it through its existing owner first")
-                guards = self.guard_reader()
-                if row["round"] == "first":
-                    quota = self.quota_reader()
-                    if not quota or float(quota.get("remaining_percent", -1)) < 25:
-                        raise RuntimeError("quota is unknown or below the reserved 25 percent")
-                    if not guards.get("model_ok"):
-                        raise RuntimeError("model guard blocks resume")
-                if guards.get("development_busy"):
-                    raise RuntimeError("development or model guard blocks resume")
+                if self.native_control_available:
+                    guards = self.guard_reader()
+                    if row["round"] == "first":
+                        quota = self.quota_reader()
+                        if not quota or float(quota.get("remaining_percent", -1)) < 25:
+                            raise RuntimeError("quota is unknown or below the reserved 25 percent")
+                        if not guards.get("model_ok"):
+                            raise RuntimeError("model guard blocks resume")
+                    if guards.get("development_busy"):
+                        raise RuntimeError("development or model guard blocks resume")
                 (round_dir / "PAUSE").unlink(missing_ok=True)
                 if row["round"] == "first" and row["native_plan"]["id"] and row["native_plan"].get("state") == "paused":
                     try:

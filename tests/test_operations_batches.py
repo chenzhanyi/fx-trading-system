@@ -186,9 +186,27 @@ def test_offline_snapshot_reads_saved_native_plan_read_only_and_disables_control
     assert row["state"] == "paused"
     assert row["completed"] == 7 and row["total"] == 30
     assert row["control"]["available"] is False
-    with pytest.raises(RuntimeError, match="離線檢視"):
+    with pytest.raises(RuntimeError, match="控制台啟動後操作"):
         ops.control(row["id"], "resume", _body(row))
     assert plan_path.read_bytes() == plan_before
+
+
+def test_offline_registered_future_cohort_controls_only_durable_markers(tmp_path):
+    ops = BatchOperations(repo_root=tmp_path, state_root=tmp_path / ".cache",
+                          reports_root=tmp_path / "reports")
+    manifest = _manifest()
+    state = tmp_path / ".cache/main-batch-coordinator"
+    ops._manifest_rows = lambda: [("main", tmp_path / "docs/main.json", manifest,
+        state, tmp_path / "reports/main")]
+    row = ops.listing()["batches"][0]
+    assert row["control"]["available"] is True
+    paused = ops.control(row["id"], "pause", _body(row))["batch"]
+    resumed = ops.control(row["id"], "resume", _body(paused))["batch"]
+    cancelled = ops.control(row["id"], "cancel", _body(resumed))["batch"]
+    cohort = state / "cohorts/batch-001/first-round"
+    assert not (cohort / "PAUSE").exists()
+    assert (cohort / "CANCEL").exists()
+    assert cancelled["control"]["cancel_requested"]
 
 
 def test_cohort_controls_are_scoped_and_native_receipt_attaches_only_to_active_batch(tmp_path):
