@@ -57,10 +57,54 @@ def _run_poll_once(root: Path) -> dict:
     scripts = str(root / "scripts")
     if scripts not in sys.path: sys.path.insert(0, scripts)
     import cot_poll_live
-    from ..data.cot import CotStore
-    base = CotStore.from_manifest_sha(data_root, DEFAULT_BASE_SHA, verify_sources=True)
     live_root = data_root / "live" / cot_poll_live.feed_id_for_manifest_sha(DEFAULT_BASE_SHA)
+    # poll_once verifies the pinned base once immediately before ingest. Do not
+    # verify the complete immutable source corpus here as well (it is >1 GiB).
     return cot_poll_live.poll_once(data_root, DEFAULT_BASE_SHA, live_root)
+
+
+def poll_once_and_refresh(root: Path, *, began: float | None = None) -> dict:
+    """Run one already-leased poll and refresh every operator-visible receipt.
+
+    Callers must hold the shared COT work lease (the daemon cycle does; the
+    ordered console pull does too). Keeping this operation separate from lease
+    acquisition prevents nested-lock deadlocks while making a manual pull
+    immediately visible in status and the manager UI.
+    """
+    from ..data import config
+    began = time.time() if began is None else began
+    try:
+        result = _run_poll_once(root)
+    except Exception as exc:
+        result = {"poll_error": type(exc).__name__, "reason": str(exc)}
+    try:
+        release = refresh_release_status(root, base_sha=DEFAULT_BASE_SHA,
+                                         cot_root=config.cot_data_dir())
+    except Exception as exc:
+        release = read_status(root).get("latest_verified_release")
+        result.setdefault("release_status_error", f"{type(exc).__name__}: {exc}")
+    try:
+        schedule = capture_schedule(root, cot_root=config.cot_data_dir(), base_sha=DEFAULT_BASE_SHA)
+    except Exception as exc:
+        schedule = read_status(root).get("schedule")
+        result.setdefault("schedule_status_error", f"{type(exc).__name__}: {exc}")
+    partial = bool(result.get("rejected_or_unavailable") or result.get("release_status_error")
+                   or result.get("schedule_status_error"))
+    poll_state = "error" if result.get("poll_error") else "partial" if partial else "success"
+    old = read_status(root).get("poll", {})
+    poll_status = {"state": poll_state,
+        "last_attempt_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),
+        "last_success_utc": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                              if poll_state == "success" else old.get("last_success_utc")),
+        "duration_seconds": round(time.time() - began, 2),
+        "error_summary": result.get("reason") or
+                         ("CFTC 報告／發布收據／官方排期有未核驗項目" if partial else None),
+        "last_result": result}
+    saved = update_status({"poll": poll_status, "latest_verified_release": release,
+                           "schedule": schedule}, root)
+    return {"state": poll_state, "result": result, "poll": poll_status,
+            "latest_verified_release": release, "schedule": schedule,
+            "status_updated_at_utc": saved.get("updated_at_utc")}
 
 
 def _run_sync_once(root: Path, host_id: str) -> dict:
@@ -97,29 +141,7 @@ def _service_cycle(root: Path, service: str, host_id: str | None = None) -> dict
                         busy["last_success_utc"] = read_status(root).get("sync", {}).get("last_success_utc")
                     return update_status({"poll": busy}, root) if service == "cot-poll" else update_status({"sync": busy}, root)
                 if service == "cot-poll":
-                    try:
-                        result = _run_poll_once(root)
-                    except Exception as exc:
-                        result = {"poll_error": type(exc).__name__, "reason": str(exc)}
-                    try:
-                        release = refresh_release_status(root, base_sha=DEFAULT_BASE_SHA,
-                                                          cot_root=config.cot_data_dir())
-                    except Exception as exc:
-                        release = read_status(root).get("latest_verified_release")
-                        result.setdefault("release_status_error", f"{type(exc).__name__}: {exc}")
-                    schedule = capture_schedule(root, cot_root=config.cot_data_dir(), base_sha=DEFAULT_BASE_SHA)
-                    partial = bool(result.get("rejected_or_unavailable"))
-                    poll_state = "error" if result.get("poll_error") else "partial" if partial else "success"
-                    old = read_status(root).get("poll", {})
-                    poll_status = {"state": poll_state,
-                        "last_attempt_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),
-                        "last_success_utc": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                                              if poll_state == "success" else old.get("last_success_utc")),
-                        "duration_seconds": round(time.time() - began, 2),
-                        "error_summary": result.get("reason") or ("一個或多個官方報表未核驗" if partial else None),
-                        "last_result": result}
-                    return update_status({"poll": poll_status, "latest_verified_release": release,
-                                          "schedule": schedule}, root)
+                    return poll_once_and_refresh(root, began=began)
                 try:
                     result = _run_sync_once(root, host_id or "windows-mt4")
                     sync_status = {"state": "success", "last_success_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

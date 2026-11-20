@@ -331,3 +331,46 @@ def test_legacy_service_pid_is_reported_but_never_booted_out(tmp_path, monkeypat
     assert not ok and "未受管理" in detail
     assert manager._unmanaged_process(service, tmp_path).endswith("PID 4711；未接管或停止")
     assert calls == []
+
+
+def test_ordered_cot_pull_refreshes_persisted_release_schedule_and_poll_status(tmp_path, monkeypatch):
+    from fx.data import config
+    from fx.operations import cot_pull, cot_service
+    from fx.operations.cot_status import status_path
+
+    cot_root = tmp_path / "cot"
+    monkeypatch.setattr(config, "cot_data_dir", lambda: cot_root)
+    polled = []
+    expected_release = {"report_date": "2026-11-10", "release_precision": "official_cftc_receipt_time"}
+    expected_schedule = {"state": "current", "source_sha256": "a" * 64}
+    monkeypatch.setattr(cot_service, "_run_poll_once", lambda _root: (
+        polled.append("poll") or {"appended": 8, "rejected_or_unavailable": []}))
+    monkeypatch.setattr(cot_service, "refresh_release_status", lambda *_args, **_kwargs: expected_release)
+    monkeypatch.setattr(cot_service, "capture_schedule", lambda *_args, **_kwargs: expected_schedule)
+
+    result = cot_pull._poll_step(tmp_path)
+    saved = json.loads(status_path(tmp_path).read_text(encoding="utf-8"))
+    assert result["state"] == "success" and polled == ["poll"]
+    assert saved["poll"]["state"] == "success"
+    assert saved["latest_verified_release"] == expected_release
+    assert saved["schedule"] == expected_schedule
+
+
+def test_single_poll_entry_does_not_verify_the_large_base_twice(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from fx.data import config
+    from fx.operations.cot_service import DEFAULT_BASE_SHA, _run_poll_once
+
+    monkeypatch.setattr(config, "cot_data_dir", lambda: tmp_path / "cot")
+    calls = []
+    poller = SimpleNamespace(feed_id_for_manifest_sha=lambda sha: "feed-" + sha[:8],
+        poll_once=lambda data_root, base_sha, live_root: (
+            calls.append((data_root, base_sha, live_root)) or {"appended": 0}))
+    monkeypatch.setitem(sys.modules, "cot_poll_live", poller)
+    # The implementation must delegate its single source verification to
+    # poll_once rather than constructing CotStore with verify_sources twice.
+    assert _run_poll_once(tmp_path) == {"appended": 0}
+    assert calls == [(tmp_path / "cot", DEFAULT_BASE_SHA,
+                      tmp_path / "cot/live" / f"feed-{DEFAULT_BASE_SHA[:8]}")]

@@ -145,22 +145,9 @@ def _bridge_step(root: Path, step_id: str) -> dict:
 
 
 def _poll_step(root: Path) -> dict:
-    from ..data import config
-    import sys
-    scripts = str(root / "scripts")
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
-    import cot_poll_live
-    from ..data.cot import CotStore
-    data_root = config.cot_data_dir()
-    base_sha = "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580"
-    base = CotStore.from_manifest_sha(data_root, base_sha, verify_sources=True)
-    live = data_root / "live" / cot_poll_live.feed_id_for_manifest_sha(base.manifest_sha256)
-    result = cot_poll_live.poll_once(data_root, base_sha, live)
-    state = "error" if result.get("poll_error") else (
-        "partial" if result.get("rejected_or_unavailable") else "success")
-    return {"state": state, "error_summary": "CFTC 有報表未能核驗或收取" if state == "partial" else None,
-            "result": result}
+    from .cot_service import poll_once_and_refresh
+    result = poll_once_and_refresh(root)
+    return {**result, "error_summary": result["poll"].get("error_summary")}
 
 
 def _sync_step(root: Path) -> dict:
