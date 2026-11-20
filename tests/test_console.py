@@ -442,6 +442,96 @@ def test_http_console_host_guard(srv):
     assert st == 403
 
 
+def test_http_operations_facade_uses_single_shared_snapshot_and_batch_manager(srv):
+    class BatchStub:
+        def listing(self):
+            return {"batches": [{"id": "main:01", "state": "running", "completed": 0, "total": 2}]}
+
+        def detail(self, batch_id):
+            return {"id": batch_id, "state": "running", "session_generation": 4, "row_id": "r1"}
+
+        def control(self, batch_id, action, body):
+            return {"ok": True, "message": action, "batch": {"id": batch_id, **body}}
+
+    calls = []
+    srv.batch_manager = BatchStub()
+    srv.operations_snapshot = lambda: (calls.append("snapshot") or {
+        "services": [], "overall": {"state": "ready"}, "dependencies": {},
+        "cot_report": {}, "pull": {"state": "idle"}})
+    srv.operations_pull = lambda **kwargs: (calls.append(kwargs) or {"accepted": True, "state": "running"})
+
+    status, raw = _req(srv, "GET", "/api/operations")
+    assert status == 200
+    payload = json.loads(raw)
+    assert payload["overall"]["state"] == "ready"
+    assert payload["batches"]["batches"][0]["id"] == "main:01"
+    assert calls == ["snapshot"]  # no loopback/self-recursive manager reads
+
+    status, raw = _req(srv, "GET", "/api/batches/main:01")
+    assert status == 200 and json.loads(raw)["session_generation"] == 4
+    status, _ = _req(srv, "GET", "/api/batches")
+    assert status == 200
+    body = json.dumps({"plan_id": "p1", "round": "first", "session_generation": 4, "row_id": "r1"})
+    headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
+    status, raw = _req(srv, "POST", "/api/batches/main:01/pause", body, headers)
+    assert status == 202 and json.loads(raw)["ok"]
+    assert json.loads(raw)["batch"]["plan_id"] == "p1"
+
+    assert _req(srv, "POST", "/api/batches/main:01/cancel", body,
+                {"Content-Type": "application/json"})[0] == 403
+    assert _req(srv, "POST", "/api/operations/pull", "{}",
+                {"Content-Type": "application/json"})[0] == 403
+    status, raw = _req(srv, "POST", "/api/operations/pull", "{}", headers)
+    assert status == 202 and json.loads(raw)["accepted"]
+    assert calls[-1] == {"requested_by": "console"}
+    assert _req(srv, "POST", "/api/operations/pull", '{"source":"archive"}', headers)[0] == 400
+
+
+def test_http_quiesce_atomically_closes_mutating_admission_and_requires_owner_token(srv):
+    events = []
+    srv.operations_snapshot = lambda: {"services": [], "overall": {"state": "ready"}}
+    srv.operations_quiesce = lambda body: (events.append(("quiesce", body["token"])) or {"drained": True})
+    srv.operations_release = lambda body: (events.append(("release", body["token"])) or {"released": True})
+    headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
+    status, raw = _req(srv, "POST", "/api/operations/quiesce", "{}", headers)
+    assert status == 202
+    receipt = json.loads(raw)
+    token = receipt["token"]
+    assert receipt["snapshot"]["operations"] == {"drained": True}
+    assert receipt["snapshot"]["admission"]["drained"] is True
+    assert srv._admission_closed
+
+    # While quiesced, all new work admissions fail; this check runs before
+    # request handlers can enqueue a generation/screen/backtest operation.
+    status, _ = _req(srv, "POST", "/api/jobs", "{}", headers)
+    assert status == 409
+    status, _ = _req(srv, "POST", "/api/operations/quiesce", "{}", headers)
+    assert status == 409
+    status, _ = _req(srv, "POST", "/api/operations/quiesce/release", '{"token":"wrong"}', headers)
+    assert status == 409 and srv._admission_closed
+
+    status, raw = _req(srv, "POST", "/api/operations/quiesce/release",
+                       json.dumps({"token": token}), headers)
+    assert status == 202 and json.loads(raw)["state"] == "released"
+    assert not srv._admission_closed and srv._quiesce_token is None
+    assert events == [("quiesce", token), ("release", token)]
+
+
+def test_quiesce_rollback_reopens_gate_when_drain_never_recorded_batch_pause(srv):
+    srv.operations_quiesce = lambda _body: {"drained": True}
+    srv.operations_release = lambda _body: (_ for _ in ()).throw(
+        RuntimeError("quiesce token does not own the saved batch pause"))
+    headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
+    status, raw = _req(srv, "POST", "/api/operations/quiesce", '{"timeout_seconds":0}', headers)
+    assert status == 202
+    token = json.loads(raw)["token"]
+    status, raw = _req(srv, "POST", "/api/operations/quiesce/release",
+                       json.dumps({"token": token}), headers)
+    assert status == 202
+    assert json.loads(raw)["snapshot"]["resumed_owned_plan"] is False
+    assert not srv.admission_gate.status()["closed"]
+
+
 # ── 前端 ─────────────────────────────────────────────────
 JS_FILES = sorted((STATIC_DIR / "js").glob("*.js"))
 

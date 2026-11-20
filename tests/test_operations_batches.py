@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from fx.operations.batches import BatchOperations
+from fx.operations.admission import AdmissionGate
+from fx.operations.batches import ConsoleBatchScheduler
+
+
+def _manifest():
+    import hashlib
+    data = {"batches": [{"number": 1, "sha256": "batchsha", "keys": [f"k{i}:I01" for i in range(30)],
+                        "family_ids": {}, "idea_snapshots": {}}]}
+    data["manifest_sha256"] = hashlib.sha256(__import__("json").dumps(
+        data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return data
+
+
+def _ops(tmp_path, *, quota=None, guards=None, native=None):
+    obj = BatchOperations(repo_root=tmp_path, state_root=tmp_path / "state",
+                          reports_root=tmp_path / "reports",
+                          native_plan=lambda: native,
+                          quota_reader=lambda: quota,
+                          guard_reader=lambda: guards or {"development_busy": False, "model_ok": True})
+    manifest = _manifest()
+    obj._manifest_rows = lambda: [("main", tmp_path / "docs" / "main.json", manifest,
+                                   tmp_path / "state" / "main-batch-coordinator",
+                                   tmp_path / "reports" / "main")]
+    return obj
+
+
+def _body(row):
+    return {"manifest_sha256": row["manifest_sha256"], "batch_number": row["batch_number"],
+            "session_generation": row["session_generation"], "row_id": row["row_id"],
+            "plan_id": row["native_plan"]["id"]}
+
+
+def test_batch_controls_are_durable_stale_checked_and_terminal_cancel(tmp_path):
+    ops = _ops(tmp_path, quota={"remaining_percent": 80})
+    row = ops.listing()["batches"][0]
+    body = _body(row)
+    assert row["id"] == "main:001" and row["total"] == 30
+    paused = ops.control(row["id"], "pause", body)["batch"]
+    cohort = tmp_path / "state/main-batch-coordinator/cohorts/batch-001/first-round"
+    assert paused["control"]["pause_requested"] and (cohort / "PAUSE").exists()
+    with pytest.raises(ValueError, match="stale"):
+        ops.control(row["id"], "resume", body)
+    resumed = ops.control(row["id"], "resume", _body(paused))["batch"]
+    assert not resumed["control"]["pause_requested"]
+    cancelled = ops.control(row["id"], "cancel", _body(resumed))["batch"]
+    assert cancelled["control"]["cancel_requested"]
+    assert (cohort / "CANCEL").exists()
+    with pytest.raises(ValueError, match="terminal/cancelled"):
+        ops.control(row["id"], "resume", _body(cancelled))
+
+
+def test_resume_fails_closed_on_unknown_quota_or_development_guard(tmp_path):
+    ops = _ops(tmp_path, quota=None)
+    row = ops.listing()["batches"][0]
+    ops.control(row["id"], "pause", _body(row))
+    paused = ops.detail(row["id"])
+    with pytest.raises(RuntimeError, match="quota is unknown"):
+        ops.control(row["id"], "resume", _body(paused))
+    ops.quota_reader = lambda: {"remaining_percent": 90}
+    ops.guard_reader = lambda: {"development_busy": True, "model_ok": True}
+    with pytest.raises(RuntimeError, match="guard blocks"):
+        ops.control(row["id"], "resume", _body(paused))
+
+
+def test_batch_control_rejects_wrong_native_plan_id(tmp_path):
+    ops = _ops(tmp_path, native={"id": "native-plan-1", "state": "running"})
+    state = tmp_path / "state/main-batch-coordinator"
+    state.mkdir(parents=True)
+    (state / "checkpoint.json").write_text('{"active_batch":{"number":1,"plan_id":"native-plan-1"}}')
+    row = ops.listing()["batches"][0]
+    body = _body(row)
+    body["plan_id"] = "someone-elses-plan"
+    with pytest.raises(ValueError, match="stale"):
+        ops.control(row["id"], "pause", body)
+
+
+def test_cohort_controls_are_scoped_and_native_receipt_attaches_only_to_active_batch(tmp_path):
+    import hashlib
+    import json
+    ops = _ops(tmp_path, native={"id": "p-1", "state": "paused", "counts": {
+        "done": 5, "skipped": 2, "pending": 23}})
+    manifest = _manifest()
+    manifest["batches"].append({"number": 2, "sha256": "second", "keys": ["c:I01"],
+                                 "family_ids": {}, "idea_snapshots": {}})
+    manifest.pop("manifest_sha256")
+    manifest["manifest_sha256"] = hashlib.sha256(json.dumps(manifest, ensure_ascii=False,
+        sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    ops._manifest_rows = lambda: [("main", tmp_path / "docs/main.json", manifest,
+                                   tmp_path / "state/main-batch-coordinator", tmp_path / "reports/main")]
+    state = tmp_path / "state/main-batch-coordinator"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "checkpoint.json").write_text(json.dumps({"active_batch": {"number": 1, "plan_id": "p-1"},
+        "next_batch": 1}), encoding="utf-8")
+    first, second = ops.listing()["batches"]
+    assert first["active"]["plan_id"] == "p-1"
+    assert first["completed"] == 7 and first["total"] == 30  # native receipt's terminal count is surfaced
+    assert second["native_plan"]["id"] is None and second["active"] is None
+
+    old_pause = state / "PAUSE"
+    old_pause.write_text("legacy operator pause\n", encoding="utf-8")
+    ops.control(second["id"], "pause", _body(second))
+    assert old_pause.read_text() == "legacy operator pause\n"
+    assert not (state / "cohorts/batch-001/first-round/PAUSE").exists()
+    assert (state / "cohorts/batch-002/first-round/PAUSE").exists()
+    with pytest.raises(RuntimeError, match="legacy namespace pause"):
+        ops.control(second["id"], "resume", _body(ops.detail(second["id"])))
+
+
+def test_console_scheduler_is_singleton_joinable_and_runs_one_namespace_tick(tmp_path):
+    class ManagerStub:
+        state_root = tmp_path / "state"
+
+        def listing(self):
+            return {"batches": [{"id": "main:001", "namespace": "main", "state": "queued",
+                                 "manifest_path": str(tmp_path / "main.json"),
+                                 "manifest_sha256": "f" * 64}]}
+
+        def _manifest_rows(self):
+            return []
+
+    class CoordinatorStub:
+        calls = []
+
+        def managed_tick(self, *args, **kwargs):
+            self.calls.append((args, kwargs))
+            return {"state": "running"}
+
+    class TrackerStub:
+        def run_tracker(self, **kwargs):
+            return 0
+
+    coordinator = CoordinatorStub()
+    gate = AdmissionGate(tmp_path / "operations")
+    scheduler = ConsoleBatchScheduler(ManagerStub(), gate, repo_root=tmp_path,
+        interval_seconds=1, tracker_interval_seconds=9999,
+        coordinator=coordinator, tracker=TrackerStub())
+    result = scheduler.tick_once()
+    assert result["coordinator"]["state"] == "running"
+    assert coordinator.calls[0][0] == ("main", str(tmp_path / "main.json"))
+    assert gate.status()["active_count"] == 0
+    assert scheduler.start()
+    duplicate = ConsoleBatchScheduler(ManagerStub(), gate, repo_root=tmp_path,
+        coordinator=CoordinatorStub(), tracker=TrackerStub())
+    with pytest.raises(RuntimeError, match="owns the lifecycle"):
+        duplicate.start()
+    scheduler.stop(timeout=3)
+    assert not scheduler.status()["running"]

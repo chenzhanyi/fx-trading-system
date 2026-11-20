@@ -71,6 +71,20 @@ def now():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
+def console_owner_active():
+    """Return whether the in-process console currently owns batch lifecycle."""
+    import fcntl
+    path = STATE_DIR.parent / "main-batch-coordinator" / "console-owner.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        return False
+
+
 def json_request(route: str, body=None):
     headers = {}
     data = None
@@ -655,8 +669,14 @@ def model_policy_ok(gen):
             and (agents.get("codex-sol") or {}).get("available") is True)
 
 
-def wait_for_dispatch_window():
+def wait_for_dispatch_window(batch=None):
     while True:
+        cohort = cohort_control_dir(batch) if batch is not None else None
+        if PAUSE_FILE.exists() or (cohort is not None and (cohort / "PAUSE").exists()):
+            time.sleep(5)
+            continue
+        if cohort is not None and (cohort / "CANCEL").exists():
+            raise RuntimeError("batch cancellation requested before dispatch")
         if PAUSE_FILE.exists():
             time.sleep(30)
             continue
@@ -680,9 +700,21 @@ def wait_for_dispatch_window():
         return quota
 
 
-def start_batch(manifest, batch, checkpoint):
+def cohort_control_dir(batch):
+    number = batch.get("number") if isinstance(batch, dict) else None
+    if type(number) is not int or number < 1:
+        return STATE_DIR / "cohorts" / "_unregistered"
+    return STATE_DIR / "cohorts" / f"batch-{number:03d}" / "first-round"
+
+
+def start_batch(manifest, batch, checkpoint, *, quota=None):
     verify_cot_registration_not_superseded(manifest)
-    quota = wait_for_dispatch_window()
+    cohort = cohort_control_dir(batch)
+    if (STATE_DIR / "PAUSE").exists() or (cohort / "PAUSE").exists():
+        raise RuntimeError("batch dispatch is paused")
+    if (cohort / "CANCEL").exists():
+        raise RuntimeError("batch is cancelled before dispatch")
+    quota = quota if quota is not None else wait_for_dispatch_window(batch)
     # Recheck after waits: an older process may have acquired the global lock
     # before the aggregate registration was committed.
     verify_cot_registration_not_superseded(manifest)
@@ -727,7 +759,7 @@ def active_development_work(own_codes=()):
     return sorted(queued | running | screening)
 
 
-def screen_and_wait(manifest, batch, items, poll_seconds):
+def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
     dispositions, receipts = {}, []
     groups = collections.defaultdict(list)
     family_ids = batch.get("family_ids", {})
@@ -836,7 +868,11 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
             continue
         for offset in range(0, len(rows), 50):
             subset = rows[offset:offset + 50]
+            if one_tick and (PAUSE_FILE.exists() or active_development_work()):
+                return dispositions, receipts, True
             while PAUSE_FILE.exists() or active_development_work():
+                if one_tick:
+                    return dispositions, receipts, True
                 time.sleep(max(5, poll_seconds))
             receipt = json_request("/api/screen/jobs", {
                 "worker": worker,
@@ -856,6 +892,11 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
                                                  "reason": rejection.get("reason"),
                                                  "classification": row["classification"],
                                                  "timeframe": row["timeframe"], "family_id": row["family_id"]}
+    if one_tick and submitted:
+        for code in list(submitted):
+            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
+            if detail.get("state") in ("queued", "running"):
+                return dispositions, receipts, True
     while submitted:
         finished = []
         for code, row in submitted.items():
@@ -891,9 +932,11 @@ def screen_and_wait(manifest, batch, items, poll_seconds):
             finished.append(code)
         for code in finished:
             submitted.pop(code, None)
+        if submitted and one_tick:
+            return dispositions, receipts, True
         if submitted:
             time.sleep(max(5, poll_seconds))
-    return dispositions, receipts
+    return (dispositions, receipts, False) if one_tick else (dispositions, receipts)
 
 
 def _decision_for_candidate(rows, candidate):
@@ -1077,7 +1120,7 @@ def generation_failure_category(row):
     return "狀態未知"
 
 
-def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
+def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False):
     active = checkpoint.get("active_batch") or {}
     plan_id = active.get("plan_id")
     if not plan_id:
@@ -1101,14 +1144,32 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
                 busy = bool(active_development_work(codes))
                 model_ok = model_policy_ok(json_request("/api/gen"))
                 quota = read_quota()
-                pause_reason = coordinator_pause_reason(manual_pause=PAUSE_FILE.exists(),
+                cohort_pause = cohort_control_dir(batch) / "PAUSE"
+                operator_pause = PAUSE_FILE.exists() or cohort_pause.exists()
+                pause_reason = coordinator_pause_reason(manual_pause=operator_pause,
                     development_busy=busy, model_ok=model_ok, quota=quota)
                 active["last_quota"] = quota
                 native_quota = bool((plan.get("quota") or {}).get("active"))
+                cancel_requested = (cohort_control_dir(batch) / "CANCEL").exists()
+                if cancel_requested and state == "running" and not native_quota:
+                    json_request("/api/inbox/plan/pause", {})
+                    active["paused_reason"] = "batch_cancel_draining_current_items"
+                    active["pause_owner"] = "operator"
+                    save_checkpoint(checkpoint)
+                    if one_tick:
+                        return {"state": "cancelling", "plan_id": plan_id, "counts": plan.get("counts")}
+                elif (cancel_requested and state == "paused" and not native_quota):
+                    counts = plan.get("counts") or {}
+                    if int(counts.get("running", 0) or 0) == 0:
+                        json_request("/api/inbox/plan/cancel", {})
+                        if one_tick:
+                            return {"state": "cancelling", "plan_id": plan_id, "counts": counts}
+                    elif one_tick:
+                        return {"state": "cancelling", "plan_id": plan_id, "counts": counts}
                 if state == "running" and pause_reason and not native_quota:
                     json_request("/api/inbox/plan/pause", {})
                     active["paused_reason"] = pause_reason
-                    active["pause_owner"] = "coordinator"
+                    active["pause_owner"] = "operator" if operator_pause else "coordinator"
                     save_checkpoint(checkpoint)
                 elif (state == "paused" and not native_quota and not pause_reason
                       and may_auto_resume_coordinator_plan(active, plan, quota,
@@ -1121,6 +1182,8 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
                                   "counts": plan.get("counts"), "quota": plan.get("quota"),
                                   "coordinator_pause": active.get("paused_reason")}, ensure_ascii=False),
                       flush=True)
+                if one_tick:
+                    return {"state": state, "plan_id": plan_id, "counts": plan.get("counts")}
                 time.sleep(poll_seconds)
                 continue
             final = plan
@@ -1131,7 +1194,23 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds):
         if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
             raise RuntimeError(f"Unknown terminal plan state: {final.get('state')}")
         rows = final.get("items", [])
-        screen, receipts = screen_and_wait(manifest, batch, rows, poll_seconds)
+        if one_tick and (PAUSE_FILE.exists() or active_development_work()):
+            active["screen_wait_reason"] = "manual_pause" if PAUSE_FILE.exists() else "development_work"
+            save_checkpoint(checkpoint)
+            return {"state": "screen_waiting", "plan_id": plan_id,
+                    "reason": active["screen_wait_reason"]}
+        if one_tick:
+            screen, receipts, deferred = screen_and_wait(manifest, batch, rows, poll_seconds, one_tick=True)
+            if receipts:
+                active.setdefault("screen_receipts", []).extend(receipts)
+            if deferred:
+                active["screen_wait_reason"] = "dispatch_or_job_pending"
+                save_checkpoint(checkpoint)
+                return {"state": "screen_waiting", "plan_id": plan_id,
+                        "receipts": receipts}
+            active.pop("screen_wait_reason", None)
+        else:
+            screen, receipts = screen_and_wait(manifest, batch, rows, poll_seconds)
         old_after_screen = snapshot_old_ledgers()
         shadow = wait_for_shadow_evidence(screen, ledger_baseline=active.get("old_ledgers_before"))
         old_after = snapshot_old_ledgers()
@@ -1379,6 +1458,118 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
     raise RuntimeError("Uncertain POST has no matching API receipt; will not submit duplicate work")
 
 
+def _managed_dispatch_guard(batch):
+    """Nonblocking counterpart of wait_for_dispatch_window for console-owned ticks."""
+    if PAUSE_FILE.exists() or (cohort_control_dir(batch) / "PAUSE").exists():
+        return None, "paused"
+    if (cohort_control_dir(batch) / "CANCEL").exists():
+        return None, "cancelled_before_dispatch"
+    plan = json_request("/api/inbox/plan").get("plan")
+    if plan and plan.get("state") in ("running", "paused"):
+        return None, "another_native_plan_active"
+    gen = json_request("/api/gen")
+    screen = json_request("/api/screen/jobs")
+    if ((gen.get("queue") or {}).get("paused") or _active_gen(gen)
+            or active_development_work()
+            or any(row.get("state") in ("queued", "running") for row in screen.get("jobs", []))):
+        return None, "development_work"
+    if not model_policy_ok(gen):
+        return None, "model_policy_changed"
+    quota = read_quota()
+    if not quota_has_capacity(quota):
+        return None, "quota_unknown_or_below_25_percent_reserve"
+    return quota, None
+
+
+def managed_tick(namespace="main", manifest_path=None, *, expected_sha256=None, poll_seconds=POLL_SECONDS):
+    """Perform one durable coordinator transition; safe to call from console scheduler ticks.
+
+    It never waits for a queue lock or blindly retries a POST. Running native work
+    is reconciled from the checkpoint/receipt and observed for one bounded poll.
+    """
+    import fcntl
+    configure_namespace(namespace, manifest_path)
+    manifest = load_manifest()
+    if expected_sha256 and manifest.get("manifest_sha256") != expected_sha256:
+        raise RuntimeError("registered manifest changed since scheduler admission")
+    verify_cot_registration_not_superseded(manifest)
+    if namespace != "main":
+        try:
+            verify_main_manifest_completed()
+        except RuntimeError as exc:
+            return {"state": "waiting_main", "reason": str(exc)}
+    if manifest.get("supersedes") and not CHECKPOINT.exists():
+        verify_aggregate_first_dispatch_unstarted(manifest)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        global_lock = acquire_global_dispatch_lock(namespace=namespace, wait_for_queue=False,
+                                                   poll_seconds=poll_seconds)
+    except RuntimeError as exc:
+        return {"state": "waiting_dispatch_lock", "reason": str(exc)}
+    local_lock = (STATE_DIR / "coordinator.lock").open("a+")
+    try:
+        try:
+            fcntl.flock(local_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"state": "waiting_namespace_lock"}
+        checkpoint = load_checkpoint()
+        if checkpoint.get("manifest_sha256") not in (None, manifest["manifest_sha256"]):
+            raise RuntimeError("checkpoint belongs to another manifest")
+        if checkpoint.get("halted"):
+            return {"state": "halted", "reason": checkpoint["halted"].get("reason")}
+        checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
+        next_number = int(checkpoint.get("next_batch", 1))
+        if next_number > len(manifest.get("batches") or []):
+            return {"state": "completed", "next_batch": next_number}
+        batch = manifest["batches"][next_number - 1]
+        active = checkpoint.get("active_batch") or None
+        cohort = cohort_control_dir(batch)
+        if active and (active.get("number") != batch["number"]
+                       or active.get("batch_sha256") != batch["sha256"]
+                       or active.get("keys") != batch["keys"]
+                       or active.get("origin_family_ids") != batch["family_ids"]
+                       or active.get("fingerprints") != {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}):
+            raise RuntimeError("active batch differs from the fixed manifest")
+        if (cohort / "CANCEL").exists() and not active:
+            checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                "at": now(), "reason": "operator_cancelled_before_dispatch"}
+            checkpoint["next_batch"] = batch["number"] + 1
+            save_checkpoint(checkpoint)
+            return {"state": "cancelled", "batch": batch["number"]}
+        if not active:
+            if PAUSE_FILE.exists() or (cohort / "PAUSE").exists():
+                return {"state": "paused", "batch": batch["number"]}
+            quota, guard = _managed_dispatch_guard(batch)
+            if guard:
+                if guard == "cancelled_before_dispatch":
+                    checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                        "at": now(), "reason": "operator_cancelled_before_dispatch"}
+                    checkpoint["next_batch"] = batch["number"] + 1
+                    save_checkpoint(checkpoint)
+                    return {"state": "cancelled", "batch": batch["number"]}
+                return {"state": "waiting_guard", "batch": batch["number"], "reason": guard}
+            plan_id = start_batch(manifest, batch, checkpoint, quota=quota)
+            return {"state": "running", "batch": batch["number"], "plan_id": plan_id,
+                    "manifest_sha256": manifest["manifest_sha256"]}
+        if not active.get("plan_id"):
+            reconcile_uncertain_submission(manifest, batch, checkpoint)
+            active = checkpoint.get("active_batch") or {}
+        verify_batch_still_eligible(batch, allow_imported_plan_id=active.get("plan_id"))
+        before = int(checkpoint.get("next_batch", 1))
+        observed = wait_for_batch(manifest, batch, checkpoint, poll_seconds, one_tick=True)
+        refreshed = load_checkpoint()
+        if int(refreshed.get("next_batch", 1)) > before and (cohort / "CANCEL").exists():
+            refreshed.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                "at": now(), "reason": "operator_cancelled_after_safe_completion",
+                "plan_id": (refreshed.get("completed", {}).get(str(batch["number"])) or {}).get("plan_id")}
+            save_checkpoint(refreshed)
+        return {"state": observed.get("state", "running"), "batch": batch["number"],
+                "plan_id": active.get("plan_id"), "checkpoint": load_checkpoint()}
+    finally:
+        local_lock.close()
+        global_lock.close()
+
+
 def pause_entrypoint():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     PAUSE_FILE.write_text("manual pause requested at " + now() + "\n", encoding="utf-8")
@@ -1469,11 +1660,20 @@ def main():
     import fcntl
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     GLOBAL_COORDINATOR_LOCK.parent.mkdir(parents=True, exist_ok=True)
-    global_lock = acquire_global_dispatch_lock(namespace=NAMESPACE,
-        wait_for_queue=args.wait_for_queue or NAMESPACE != "main",
-        poll_seconds=args.poll_seconds)
+    owner_path = STATE_DIR.parent / "main-batch-coordinator" / "console-owner.lock"
+    owner_path.parent.mkdir(parents=True, exist_ok=True)
+    owner_lock = owner_path.open("a+")
+    try:
+        fcntl.flock(owner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        owner_lock.close()
+        raise RuntimeError("console scheduler owns batch lifecycle; use the console batch controls") from None
+    global_lock = None
     local_lock = None
     try:
+        global_lock = acquire_global_dispatch_lock(namespace=NAMESPACE,
+            wait_for_queue=args.wait_for_queue or NAMESPACE != "main",
+            poll_seconds=args.poll_seconds)
         local_lock = (STATE_DIR / "coordinator.lock").open("a+")
         try:
             fcntl.flock(local_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1490,7 +1690,17 @@ def main():
             raise RuntimeError("Checkpoint is halted for review; reconcile its report before resuming")
         while checkpoint.get("next_batch", 1) <= len(manifest["batches"]):
             batch = manifest["batches"][checkpoint["next_batch"] - 1]
+            cohort = cohort_control_dir(batch)
             active = checkpoint.get("active_batch")
+            if (cohort / "CANCEL").exists() and not active:
+                checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                    "at": now(), "reason": "operator_cancelled_before_dispatch"}
+                checkpoint["next_batch"] = batch["number"] + 1
+                save_checkpoint(checkpoint)
+                continue
+            if (cohort / "PAUSE").exists() and not active:
+                time.sleep(max(1, args.poll_seconds))
+                continue
             if active:
                 if active.get("number") != batch["number"] or active.get("batch_sha256") != batch["sha256"]:
                     raise RuntimeError("Checkpoint active batch differs from fixed manifest")
@@ -1505,12 +1715,20 @@ def main():
             else:
                 start_batch(manifest, batch, checkpoint)
             wait_for_batch(manifest, batch, checkpoint, args.poll_seconds)
+            if (cohort / "CANCEL").exists():
+                checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                    "at": now(), "reason": "operator_cancelled_after_safe_completion",
+                    "plan_id": (checkpoint.get("completed", {}).get(str(batch["number"])) or {}).get("plan_id")}
+                save_checkpoint(checkpoint)
         print(f"All fixed batches completed for namespace {NAMESPACE}.")
         return 0
     finally:
         if local_lock is not None:
             local_lock.close()
-        global_lock.close()
+        if global_lock is not None:
+            global_lock.close()
+        fcntl.flock(owner_lock, fcntl.LOCK_UN)
+        owner_lock.close()
 
 
 if __name__ == "__main__":

@@ -299,7 +299,8 @@ def track_report(path, *, ledger_path, audit_path, settings, blocked_reason=None
         elif not family.get("first_round_reservation"):
             row.update(state="first_round_reservation_missing", retry_allowed=False)
         elif blocked_reason:
-            row.update(state=blocked_reason, retry_allowed=True)
+            row.update(state=blocked_reason,
+                       retry_allowed=blocked_reason != "cancelled_by_operator")
             for field in ("qualification", "qualification_error", "last_qualification_at", "shadow_registration"):
                 if field in previous_row:
                     row[field] = previous_row[field]
@@ -364,10 +365,16 @@ def _run_native(candidate):
                 "stderr_tail": str(exc.stderr or "")[-4000:]}
 
 
-def _work_block():
+def _work_block(batch_number=None):
     from main_batch_coordinator import active_development_work
     if PAUSE_FILE.exists():
         return "paused_manual"
+    if batch_number is not None:
+        round_dir = STATE_DIR / "cohorts" / f"batch-{int(batch_number):03d}" / "second-round"
+        if (round_dir / "CANCEL").exists():
+            return "cancelled_by_operator"
+        if (round_dir / "PAUSE").exists():
+            return "paused_by_operator"
     batch_lock_path = STATE_DIR / "coordinator.lock"
     batch_lock_path.parent.mkdir(parents=True, exist_ok=True)
     with batch_lock_path.open("a+") as batch_lock:
@@ -436,10 +443,15 @@ def run_tracker(*, reports_dir=REPORTS, ledger_path=None, audit_path=None, follo
                     continue
             except (OSError, ValueError, TypeError):
                 continue
+            report_batch = report.get("batch")
+            try:
+                report_block = _work_block(batch_number=report_batch) or block
+            except Exception as exc:
+                report_block = "deferred_guard_read_error: " + f"{type(exc).__name__}: {exc}"[:400]
             track_report(path, ledger_path=ledger_path, audit_path=audit_path,
-                         settings=settings, blocked_reason=block,
+                         settings=settings, blocked_reason=report_block,
                          qualification_fn=qualification_fn, run_cli=run_cli,
-                         before_run=_work_block, pipelines=pipelines,
+                         before_run=lambda n=report_batch: _work_block(batch_number=n), pipelines=pipelines,
                          min_shadow_months=min_shadow_months)
         if not follow:
             return 0
@@ -477,6 +489,10 @@ def main():
     PAUSE_FILE = STATE_DIR / "PAUSE"
     LOCK_FILE = STATE_DIR / "second-round-tracker.lock"
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if args.follow:
+        import main_batch_coordinator as coordinator
+        if coordinator.console_owner_active():
+            raise RuntimeError("console scheduler owns second-round tracking; use console batch controls")
     with LOCK_FILE.open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

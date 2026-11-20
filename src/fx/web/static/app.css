@@ -705,3 +705,9 @@ table.grid.regime-quality-table th, table.grid.regime-quality-table td { white-s
 .inbox-tool { display: grid; gap: 6px; margin-top: 10px; }
 .inbox-tool p { margin: 0; }
 .inbox-tool-line { margin-left: auto; }
+.operation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+.operation-card, .operation-batch { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.operation-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.operation-card-head > b { overflow-wrap: anywhere; }
+.operation-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.operation-batch { display: flex; flex-direction: column; align-items: flex-start; }

@@ -313,6 +313,22 @@ def test_wait_auto_resumes_only_its_recorded_quota_pause_after_recovery(monkeypa
     assert "pause_owner" not in checkpoint["active_batch"]
 
 
+def test_managed_terminal_screen_wait_returns_without_holding_tick(monkeypatch, tmp_path):
+    checkpoint = {"active_batch": {"plan_id": "plan-1", "number": 1}}
+    pause = tmp_path / "PAUSE"
+    pause.write_text("pause\n", encoding="utf-8")
+    saved = []
+    monkeypatch.setattr(coordinator, "PAUSE_FILE", pause)
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda value: saved.append(dict(value)))
+    monkeypatch.setattr(coordinator, "json_request", lambda *_a, **_kw: {
+        "plan": None, "last": {"id": "plan-1", "state": "done", "items": []}})
+    result = coordinator.wait_for_batch({}, {"number": 1}, checkpoint, 60, one_tick=True)
+    assert result["state"] == "screen_waiting"
+    assert checkpoint["active_batch"]["screen_wait_reason"] == "manual_pause"
+    assert saved
+
+
 def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
     batch = {"keys": ["material", "ready"]}
     final = {"state": "done", "items": [

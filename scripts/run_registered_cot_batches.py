@@ -238,7 +238,9 @@ def main():
     parser.add_argument("--follow",action="store_true",help="poll for newly committed COT manifests")
     parser.add_argument("--poll-seconds",type=int,default=60)
     args=parser.parse_args()
-    result=run_registered(follow=args.follow,poll_seconds=args.poll_seconds)
+    if args.follow:
+        raise RuntimeError("persistent COT follow is owned by the console scheduler; use console batch controls")
+    result=run_registered(follow=False,poll_seconds=args.poll_seconds)
     print(json.dumps(result,ensure_ascii=False,indent=2))
     return 0 if result.get("exit_code",0)==0 else 2
 

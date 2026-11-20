@@ -11,7 +11,7 @@ import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, RLock, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import api
@@ -39,7 +39,7 @@ TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
-                 "/api/live", "/api/live/bars"}
+                 "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
 
 
 def render_index(token: str = "") -> bytes:
@@ -56,11 +56,27 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
-                 screen_runner=None, workstation_checks=False, auto_enroll=False):
+                 screen_runner=None, workstation_checks=False, auto_enroll=False,
+                 batch_manager=None, operations_snapshot=None, operations_pull=None,
+                 operations_quiesce=None, operations_release=None):
         self.app = app
         self.jobs = jobs
         self.gen = gen
         self.console = console
+        # Managed operations are injected as in-process adapters. The HTTP server
+        # never shells out to a manager that calls back into this same server.
+        self.batch_manager = batch_manager
+        self.operations_snapshot = operations_snapshot
+        self.operations_pull = operations_pull
+        self.operations_quiesce = operations_quiesce
+        self.operations_release = operations_release
+        self._admission_lock = RLock()
+        self._admission_closed = False
+        self._quiesce_token = None
+        from ..operations.admission import AdmissionGate
+        self.admission_gate = AdmissionGate(app.runs_dir / "_operations")
+        self._quiesce_token = self.admission_gate.owner_token()
+        self._admission_closed = self._quiesce_token is not None
         self.inbox = None
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
@@ -224,6 +240,9 @@ class Server(ThreadingHTTPServer):
         return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
 
     def server_close(self):
+        batch_scheduler = getattr(self, "batch_scheduler", None)
+        if batch_scheduler is not None:
+            batch_scheduler.stop()
         if getattr(self, "auto_enroller", None) is not None:
             self.auto_enroller.stop()
         self._workstation_stop.set()
@@ -321,7 +340,21 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
-            status, obj = self._api(method, path, q)
+            if method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
+                with self.server._admission_lock:
+                    if self.server._admission_closed and not self._safe_during_quiesce(path):
+                        raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
+                    if self._safe_during_quiesce(path):
+                        status, obj = self._api(method, path, q)
+                    else:
+                        from ..operations.admission import AdmissionClosed
+                        try:
+                            with self.server.admission_gate.work_lease(f"http:{path}"):
+                                status, obj = self._api(method, path, q)
+                        except AdmissionClosed as exc:
+                            raise ApiError(409, str(exc)) from None
+            else:
+                status, obj = self._api(method, path, q)
             self._json(status, obj)
         except ApiError as e:
             if method == "POST":                  # 請求體可能沒讀：不再在這條連接上讀下一個請求
@@ -335,6 +368,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": "服務內部錯誤，請看啟動平台的終端輸出"})
             except OSError:
                 pass
+
+    @staticmethod
+    def _safe_during_quiesce(path: str) -> bool:
+        return (path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel"}
+                or bool(re.fullmatch(r"/api/screen/jobs/[0-9a-f]{12}/cancel", path))
+                or bool(re.fullmatch(r"/api/batches/[^/]+/(pause|cancel)", path)))
 
     def _read_json(self, limit: int):
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
@@ -362,6 +401,115 @@ class Handler(BaseHTTPRequestHandler):
         con = self.server.console
         if con is None:
             raise ApiError(404, "沒有這個接口")
+        if path == "/api/operations" and method == "GET":
+            snapshot_fn = self.server.operations_snapshot
+            if snapshot_fn is None:
+                try:
+                    from ..operations.manager_snapshot import operations_snapshot as snapshot_fn
+                except ImportError:
+                    raise ApiError(503, "受控作業狀態尚未啟用") from None
+            # Exactly one shared manager read. Batch state is read locally and
+            # appended without a loopback HTTP request or a second launchd probe.
+            snapshot = snapshot_fn()
+            if not isinstance(snapshot, dict):
+                raise ApiError(503, "受控作業狀態格式錯誤")
+            batches = self.server.batch_manager
+            snapshot = dict(snapshot)
+            snapshot["batches"] = batches.listing() if batches is not None else {"batches": []}
+            scheduler = getattr(self.server, "batch_scheduler", None)
+            snapshot["batch_scheduler"] = scheduler.status() if scheduler is not None else {"running": False}
+            return 200, snapshot
+        if path == "/api/batches" and method == "GET":
+            if self.server.batch_manager is None:
+                raise ApiError(503, "批次管理尚未啟用")
+            return 200, self.server.batch_manager.listing()
+        match = re.fullmatch(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})", path)
+        if match and method == "GET":
+            if self.server.batch_manager is None:
+                raise ApiError(503, "批次管理尚未啟用")
+            return 200, self.server.batch_manager.detail(match.group(1))
+        match = re.fullmatch(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)", path)
+        if match and method == "POST":
+            if self.server.batch_manager is None:
+                raise ApiError(503, "批次管理尚未啟用")
+            self._check_token()
+            body = self._read_json(4096)
+            if not isinstance(body, dict):
+                raise ApiError(400, "請求格式不對")
+            try:
+                result = self.server.batch_manager.control(match.group(1), match.group(2), body)
+            except (ValueError, RuntimeError) as exc:
+                raise ApiError(409, str(exc)) from None
+            return 202, result
+        if path == "/api/operations/pull" and method == "POST":
+            self._check_token()
+            body = self._read_json(4096)
+            if not isinstance(body, dict) or body:
+                raise ApiError(400, "pull 請求只接受空 JSON 物件")
+            pull_fn = self.server.operations_pull
+            if pull_fn is None:
+                try:
+                    from ..operations.cot_pull import request_pull as pull_fn
+                except ImportError:
+                    raise ApiError(503, "行情補齊協調器尚未啟用") from None
+            return 202, pull_fn(requested_by="console")
+        if path in ("/api/operations/quiesce", "/api/operations/quiesce/release") and method == "POST":
+            self._check_token()
+            body = self._read_json(4096)
+            if not isinstance(body, dict):
+                raise ApiError(400, "請求格式不對")
+            is_quiesce = path == "/api/operations/quiesce"
+            if is_quiesce:
+                callback = self.server.operations_quiesce
+                if callback is None:
+                    raise ApiError(503, "作業生命週期控制尚未啟用")
+                with self.server._admission_lock:
+                    if self.server._admission_closed:
+                        token = self.server._quiesce_token
+                        if body.get("token") != token:
+                            raise ApiError(409, "已有另一個停止操作持有 quiesce token")
+                    else:
+                        token = secrets.token_urlsafe(32)
+                        self.server._quiesce_token = token
+                        self.server._admission_closed = True
+                # Do not hold the HTTP admission mutex while draining: an
+                # already admitted native tick may need a POST back into this
+                # server before it releases its cross-process work lease.
+                try:
+                    gate_result = self.server.admission_gate.close(
+                        token, timeout=float(body.get("timeout_seconds", 30)))
+                    result = callback({**body, "token": token})
+                except (ValueError, RuntimeError) as exc:
+                    return 409, {"ok": False, "token": token, "state": "draining",
+                                 "error": str(exc), "snapshot": self.server.admission_gate.status()}
+                return 202, {"ok": True, "token": token, "state": "quiesced",
+                             "snapshot": {"admission": gate_result, "operations": result}}
+            token = body.get("token")
+            with self.server._admission_lock:
+                if not self.server._admission_closed or not token or token != self.server._quiesce_token:
+                    raise ApiError(409, "quiesce token 不存在或已過期")
+                callback = self.server.operations_release
+                if callback is None:
+                    raise ApiError(503, "作業生命週期控制尚未啟用")
+                try:
+                    try:
+                        result = callback(body)
+                    except RuntimeError as exc:
+                        # A drain can time out before the scheduler callback
+                        # has persisted its pause ownership record. In that
+                        # case this server token still owns the closed gate;
+                        # permit manager rollback without resuming any plan.
+                        if "does not own the saved batch pause" not in str(exc):
+                            raise
+                        result = {"released": True, "resumed_owned_plan": False,
+                                  "note": "drain did not acquire a plan pause"}
+                    gate_result = self.server.admission_gate.release(token)
+                except (ValueError, RuntimeError) as exc:
+                    raise ApiError(409, str(exc)) from None
+                self.server._admission_closed = False
+                self.server._quiesce_token = None
+                return 202, {"ok": True, "state": "released", "snapshot": result,
+                             "admission": gate_result}
         if method == "POST":
             m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE + r"/freeze", path)
             if m:
@@ -712,7 +860,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._gen(method, path)
         if path == "/api/inbox" or path.startswith("/api/inbox/"):
             return self._inbox(method, path, q)
-        if path in CONSOLE_PATHS or path.startswith("/api/strategies/"):
+        if path in CONSOLE_PATHS or path.startswith("/api/strategies/") or path.startswith("/api/batches/") or path.startswith("/api/operations/"):
             return self._console(method, path, q)
         if method == "GET":
             if path == "/api/meta":
@@ -868,7 +1016,9 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, screen_runner=None, env=None, strategies_dir=None, gen=None,
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
-                workstation_checks=False, auto_enroll=False) -> Server:
+                workstation_checks=False, auto_enroll=False, batch_manager=None,
+                operations_snapshot=None, operations_pull=None, operations_quiesce=None,
+                operations_release=None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -887,7 +1037,10 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
     server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
-                    workstation_checks=workstation_checks, auto_enroll=auto_enroll)
+                    workstation_checks=workstation_checks, auto_enroll=auto_enroll,
+                    batch_manager=batch_manager, operations_snapshot=operations_snapshot,
+                    operations_pull=operations_pull, operations_quiesce=operations_quiesce,
+                    operations_release=operations_release)
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
@@ -910,10 +1063,79 @@ def _close_ssh_masters() -> None:
 
 
 def serve(port: int = DEFAULT_PORT) -> None:
-    from ..data.config import ROOT
+    from ..data import config
+    ROOT = config.ROOT
 
     srv = make_server(port, workstation_checks=True, auto_enroll=True, inbox_opts={"directory": ROOT / "收件",
                                       "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
+    from ..operations.batches import BatchOperations, ConsoleBatchScheduler
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import main_batch_coordinator as batch_coordinator
+
+    def native_plan():
+        return (srv.inbox.plan.status().get("plan") if srv.inbox is not None else None)
+
+    def native_action(action, plan_id):
+        if srv.inbox is None:
+            raise RuntimeError("收件庫原生計畫未啟用")
+        plan = srv.inbox.plan.status().get("plan")
+        if not plan or plan.get("id") != plan_id:
+            raise RuntimeError("native plan changed; refresh before acting")
+        if action == "pause" and plan.get("state") == "running":
+            return srv.inbox.plan.pause()
+        if action == "resume" and plan.get("state") == "paused":
+            return srv.inbox.plan.resume()
+        return {"ok": True, "state": plan.get("state")}
+
+    def resume_guards():
+        gen = srv.gen.list() if srv.gen is not None else {}
+        plan = native_plan() or {}
+        own_codes = {row.get("code") for row in plan.get("items", []) if row.get("code")}
+        queue = gen.get("queue") or {}
+        queued = {c for c in queue.get("queued", []) if c not in own_codes}
+        running = set((queue.get("running") or {}).keys()) - own_codes
+        jobs_view = srv.screen_jobs.listing()
+        screen_busy = {row.get("code") for row in jobs_view.get("jobs", [])
+                       if row.get("state") in ("queued", "running") and row.get("code") not in own_codes}
+        return {"development_busy": bool(queued or running or screen_busy),
+                "model_ok": batch_coordinator.model_policy_ok(gen)}
+
+    srv.batch_manager = BatchOperations(repo_root=ROOT, state_root=ROOT / ".cache",
+        reports_root=ROOT / "reports", native_plan=native_plan, native_action=native_action,
+        quota_reader=batch_coordinator.read_quota, guard_reader=resume_guards)
+
+    def active_managed_work():
+        rows = []
+        try:
+            for job in srv.screen_jobs.listing().get("jobs", []):
+                if job.get("state") in ("queued", "running"):
+                    rows.append({"kind": "screen", "id": job.get("id"), "code": job.get("code"),
+                                 "state": job.get("state")})
+        except Exception as exc:
+            rows.append({"kind": "screen", "state": "read_error", "error": str(exc)[:200]})
+        try:
+            for job in srv.jobs.list():
+                if job.get("state") in ("queued", "running"):
+                    rows.append({"kind": "backtest", "id": job.get("id"), "state": job.get("state")})
+        except Exception as exc:
+            rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
+        try:
+            if srv.gen is not None:
+                queue = (srv.gen.list().get("queue") or {})
+                rows.extend({"kind": "generation", "code": code, "state": "running"}
+                            for code in (queue.get("running") or {}))
+        except Exception as exc:
+            rows.append({"kind": "generation", "state": "read_error", "error": str(exc)[:200]})
+        return rows
+
+    srv.batch_scheduler = ConsoleBatchScheduler(srv.batch_manager, srv.admission_gate,
+                                               repo_root=ROOT, active_work=active_managed_work)
+    srv.batch_manager.wake_callback = srv.batch_scheduler.wake
+    srv.operations_quiesce = srv.batch_scheduler.quiesce
+    srv.operations_release = srv.batch_scheduler.release_quiesce
+    srv.batch_scheduler.start()
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
         raise KeyboardInterrupt

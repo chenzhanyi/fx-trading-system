@@ -30,11 +30,145 @@
     return FX.sortableTable(cols, u.rows.map((r, i) => ({ i: i + 1, ...r })), { sortKey: "i", asc: false, tableClass: "small" });
   }
 
+  function textOr(v, empty = "—") {
+    if (v === null || v === undefined || v === "") return empty;
+    if (typeof v === "boolean") return v ? "是" : "否";
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  }
+
+  function stateLabel(value) {
+    const labels = {
+      ok: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
+      not_overdue: "未逾期", not_due: "尚未到期", running: "執行中",
+      active: "執行中", queued: "排隊中", waiting: "等待中", paused: "已暫停",
+      completed: "已完成", done: "已完成", succeeded: "成功", failed: "失敗",
+      error: "錯誤", cancelled: "已取消", cancelling: "取消中",
+      halted: "已停止待處理", unknown: "未知", recovered: "已恢復",
+      armed: "上次作業未正常停止", clean: "正常停止", not_started: "未執行",
+      checked: "已檢查", owned_elsewhere: "由其他工作持有"
+    };
+    return labels[String(value || "unknown")] || textOr(value, "未知");
+  }
+
+  function operationCard(title, state, detail, stamp) {
+    const tone = /error|fault|failed|unmanaged|blocked|錯|失敗/i.test(String(state || "")) ? "fault" :
+      /running|active|busy|warning|paused|等待|執行|暫停/i.test(String(state || "")) ? "warn" : "ok";
+    return h("div.operation-card", null,
+      h("div.operation-card-head", null, h("b", null, title), h(`span.badge.${tone}`, null, stateLabel(state))),
+      detail ? h("div.small.muted", null, detail) : null,
+      stamp ? h("div.small.mono.muted", null, stamp) : null);
+  }
+
+  function serviceRows(operations) {
+    const rows = operations.services || operations.service_status || [];
+    return Array.isArray(rows) ? rows : Object.entries(rows).map(([id, row]) => ({ id, ...(row || {}) }));
+  }
+
+  function batchRows(operations) {
+    const b = operations.batches || {};
+    return Array.isArray(b) ? b : (b.batches || []);
+  }
+
+  function renderOperations(box, operations, reload) {
+    FX.clear(box);
+    const services = serviceRows(operations);
+    const pull = operations.pull || {};
+    const cot = operations.cot_report || operations.cot || {};
+    const recovery = operations.recovery || {};
+    const release = cot.latest_verified_release || {};
+    const scheduleAlert = cot.schedule?.alert || {};
+    const stepRows = Array.isArray(pull.steps) ? pull.steps : Object.entries(pull.steps || {}).map(([id, row]) => ({ id, ...(row || {}) }));
+    const steps = Object.fromEntries(stepRows.map((row) => [row.id, row]));
+    const warnings = [...(operations.warnings || []), ...(cot.warnings || []), ...(pull.warnings || [])];
+    if (scheduleAlert.state && !["ok", "current", "idle", "disabled", "not_overdue", "not_due"].includes(scheduleAlert.state)) {
+      warnings.push(`48 小時排程警示：${scheduleAlert.state}${scheduleAlert.message ? ` — ${scheduleAlert.message}` : ""}`);
+    }
+    const batchList = batchRows(operations);
+    const pullButton = h("button.btn", { type: "button", onclick: async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await FX.post("/api/operations/pull", {}); await reload(); }
+      catch (e) { alert(e.message); }
+      finally { button.disabled = false; }
+    } }, pull.state === "running" ? "補齊進行中" : "執行四項補齊");
+    const pullPanel = section("資料補齊", h("p.small.muted", { style: { marginTop: 0 } },
+      "依序處理 FXCM Demo02、Real03、COT 更新與受控 worker 同步；每步顯示實際結果。"), pullButton,
+      h("div.operation-grid", null, ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"].map((key) => {
+        const step = steps[key] || {};
+        return operationCard(({ fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT 更新", home_sync: "Worker 同步" })[key],
+          stateLabel(step.state || "not_started"), step.error_summary || step.error || step.message || step.result_summary || "",
+          step.finished_at_utc || step.finished_at || step.updated_at);
+      })));
+
+    const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
+      operationCard(row.name || row.label || row.id, row.state || row.health,
+        row.error_summary || row.detail || row.last_error || "",
+        row.last_success_utc ? `最近成功：${row.last_success_utc}` : (row.pid ? `PID ${row.pid}` : row.updated_at)))) :
+      h("p.muted", null, "服務狀態尚未提供。"));
+
+    const warningNode = warnings.length
+      ? h("div", null, h("b", null, "需要留意"),
+          h("ul.small", null, warnings.map((w) => h("li", null,
+            typeof w === "string" ? w : textOr(w.message || w.detail || w)))))
+      : h("p.muted", null, "沒有已回報的 COT 警示。");
+    const releasePrecision = String(release.release_time_status || "");
+    const releaseTiming = /date.only|date_only|estimated|unknown|unverified/i.test(releasePrecision)
+      ? `日內時刻未核實${release.estimated_session_open_utc ? `；保守可用邊界 ${release.estimated_session_open_utc}` : ""}`
+      : textOr(release.release_time_status);
+    const cotPanel = section("COT 持倉資料", h("div.grid-2", null,
+      kv([["持倉日", textOr(release.report_date)], ["官方發布日期／時刻（紐約時間）", textOr(release.updated_local_date)],
+          ["發布時間精度", releaseTiming], ["實際收件時間 UTC", textOr(release.receipt_time_utc)],
+          ["48 小時排程", stateLabel(scheduleAlert.state)], ["最近輪詢", textOr(cot.updated_at || cot.checked_at)]]),
+      warningNode));
+
+    const batchPanel = section("批次計畫", batchList.length ? h("div.operation-grid", null, batchList.map((batch) => {
+      const actions = [];
+      const tokenFields = { manifest_sha256: batch.manifest_sha256, batch_number: batch.batch_number,
+        round: batch.round, plan_id: batch.active?.plan_id || batch.native_plan?.id,
+        session_generation: batch.session_generation, row_id: batch.row_id };
+      async function act(action) {
+        if (action === "cancel" && !confirm(`取消 ${batch.id}？目前正在執行的項目會先安全完成。`)) return;
+        for (const button of actions) button.disabled = true;
+        try {
+          const result = await FX.post(`/api/batches/${encodeURIComponent(batch.id)}/${action}`, tokenFields);
+          alert(result.message || "控制請求已接收");
+          await reload();
+        }
+        catch (e) { alert(e.message); }
+        finally { for (const button of actions) button.disabled = false; }
+      }
+      if (batch.state === "paused" || batch.control?.pause_requested) actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("resume") }, "續跑"));
+      else if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("pause") }, "暫停"));
+      if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.danger", { type: "button", onclick: () => act("cancel") }, "取消"));
+      const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
+      return h("article.operation-batch", null,
+        h("div.operation-card-head", null, h("b", null, batch.id), h("span.badge", null, stateLabel(batch.state))),
+        h("div.small.muted", null, `${batch.phase || batch.round || "批次"} · ${progress} · 更新 ${batch.updated_at || "—"}`),
+        batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
+        h("div.operation-actions", null, actions));
+    })) : h("p.muted", null, "目前沒有已登記批次。"));
+
+    const recoveryPanel = recovery.notice_needed
+      ? section("上次工作階段需要確認", h("p.small", null, recovery.message || "上次登入後未確認完成全部停止。"),
+          h("div.small.muted", null, `上次可核時刻：${textOr(recovery.last_known?.bridge_last_seen || recovery.armed_at_utc)}；本次恢復：${textOr(recovery.recovered_at_utc)}`),
+          recovery.log_path ? h("div.small.mono.muted", null, recovery.log_path) : null)
+      : null;
+    box.append(recoveryPanel, servicePanel, cotPanel, pullPanel, batchPanel);
+  }
+
   FX.views.system = function (main) {
     FX.setTitle("系統");
-    const box = h("div");
+    const box = h("div"), operationsBox = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
-      h("div.sub", null, "查看本機代碼版本、平台服務、設置與使用記錄；設置值僅供檢視。"))), box);
+      h("div.sub", null, "查看受控作業、批次與本機代碼版本；設置值僅供檢視。"))), operationsBox, box);
+    let opTimer = null, opDead = false;
+    const loadOperations = async () => {
+      try { renderOperations(operationsBox, await FX.get("/api/operations"), loadOperations); }
+      catch (e) { if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations)); }
+      finally { clearTimeout(opTimer); if (!opDead) opTimer = setTimeout(loadOperations, 20000); }
+    };
+    loadOperations();
     FX.load(box, "/api/system", (s) => {
       const g = s.git, sv = s.service, st = s.settings || {};
       const gitBody = !g.available ? h("p.muted", null, "讀不到 git 信息（不是 git 倉庫或找不到 git）。") : h("div", null, kv([
@@ -104,6 +238,6 @@
           s.engine_rules ? FX.md(s.engine_rules) : h("p.muted", null, "讀不到規則單模板。")),
       );
     });
-    return null;
+    return () => { opDead = true; clearTimeout(opTimer); };
   };
 })();
