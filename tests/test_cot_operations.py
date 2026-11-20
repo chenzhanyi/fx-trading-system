@@ -223,6 +223,55 @@ def test_pull_respects_quiesce_and_does_not_run_steps(tmp_path):
     gate.release(token)
 
 
+def test_cot_daemon_waits_for_admission_reopen_then_keeps_normal_interval(tmp_path, monkeypatch):
+    from fx.operations import cot_service
+    from fx.operations.admission import AdmissionGate
+    gate = AdmissionGate(tmp_path / "runs" / "_operations")
+    token = "daemon-quiesce-token-0001"
+    gate.close(token)
+    results = iter([{"state": "waiting_for_admission", "retryable_admission_closed": True},
+                    {"state": "success"}])
+    monkeypatch.setattr(cot_service, "_service_cycle", lambda *_args: next(results))
+
+    class StopAfterResume:
+        def __init__(self):
+            self.waits = []
+
+        def wait(self, seconds):
+            self.waits.append(seconds)
+            if len(self.waits) == 1:
+                gate.release(token)
+                return False
+            return True
+
+    stop = StopAfterResume()
+    result = cot_service.daemon("cot-poll", interval_seconds=900, root=tmp_path,
+                                stop_event=stop)
+    assert result["state"] == "success"
+    assert stop.waits == [cot_service.ADMISSION_RETRY_SECONDS, 900]
+
+
+def test_quiesced_cot_cycle_is_waiting_state_and_preserves_last_real_error(tmp_path, monkeypatch):
+    from fx.operations import cot_service
+    from fx.operations.admission import AdmissionGate
+    from fx.operations.cot_status import read_status, update_status
+    gate = AdmissionGate(tmp_path / "runs" / "_operations")
+    gate.close("cycle-quiesce-token-0001")
+    update_status({"poll": {"state": "error", "error_summary": "verified prior failure",
+                             "last_attempt_utc": "2026-11-19T00:00:00Z"}}, tmp_path)
+    monkeypatch.setattr(cot_service, "_run_poll_once",
+                        lambda *_args: (_ for _ in ()).throw(AssertionError("must not run under quiesce")))
+    result = cot_service._service_cycle(tmp_path, "cot-poll")
+    assert result["state"] == "waiting_for_admission"
+    assert "error_summary" not in result
+    assert result["last_error"]["error_summary"] == "verified prior failure"
+    saved = read_status(tmp_path)["poll"]
+    assert saved["state"] == "waiting_for_admission"
+    assert "error_summary" not in saved
+    assert saved["last_error"]["state"] == "error"
+    gate.release("cycle-quiesce-token-0001")
+
+
 def _bridge_status(tmp_path, *, gaps=None, symbols=None, source_id="fxcm-usddemo02",
                    server="FXCM-USDDemo02", last_seen=None):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

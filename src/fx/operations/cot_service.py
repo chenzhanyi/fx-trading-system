@@ -17,6 +17,7 @@ from .work_lease import work_lease
 
 DEFAULT_BASE_SHA = "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580"
 LEASE_RETRY_DELAYS_SECONDS = (15, 30, 45)
+ADMISSION_RETRY_SECONDS = 5
 
 
 def _root() -> Path:
@@ -163,11 +164,17 @@ def _service_cycle(root: Path, service: str, host_id: str | None = None) -> dict
                     return poll_once_and_refresh(root, began=began)
                 return sync_once_and_refresh(root, host_id or "windows-mt4")
     except AdmissionClosed as exc:
-        previous = read_status(root).get("poll" if service == "cot-poll" else "sync", {})
-        stopped = {"state": "quiesced", "last_attempt_utc": time.strftime(
-            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)), "last_success_utc": previous.get("last_success_utc"),
-            "error_summary": str(exc)}
         key = "poll" if service == "cot-poll" else "sync"
+        previous = read_status(root).get(key, {})
+        last_error = previous.get("last_error")
+        if previous.get("state") in ("error", "partial") and previous.get("error_summary"):
+            last_error = {"state": previous.get("state"),
+                          "last_attempt_utc": previous.get("last_attempt_utc"),
+                          "error_summary": previous.get("error_summary")}
+        stopped = {"state": "waiting_for_admission", "last_attempt_utc": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)), "last_success_utc": previous.get("last_success_utc"),
+            "retryable_admission_closed": True, "last_error": last_error,
+            "wait_reason": str(exc)}
         saved = update_status({key: stopped}, root)
         return {**stopped, "status": saved}
     except Exception as exc:
@@ -180,6 +187,20 @@ def _service_cycle(root: Path, service: str, host_id: str | None = None) -> dict
         return update_status({"sync": err}, root)
 
 
+def _wait_for_admission_open(root: Path, *, stop_event=None,
+                             interval_seconds: float = ADMISSION_RETRY_SECONDS) -> bool:
+    """Poll only the local gate; return once reopened or when shutdown is requested."""
+    from .admission import AdmissionGate
+    gate = AdmissionGate(_admission_root(root))
+    while gate.status().get("closed"):
+        if stop_event is not None:
+            if stop_event.wait(max(0.1, interval_seconds)):
+                return False
+        else:
+            time.sleep(max(0.1, interval_seconds))
+    return True
+
+
 def daemon(service: str, *, interval_seconds: int = 900, host_id: str = "windows-mt4",
            root: Path | None = None, stop_event=None, once: bool = False):
     if interval_seconds < 300:
@@ -190,6 +211,10 @@ def daemon(service: str, *, interval_seconds: int = 900, host_id: str = "windows
             result = _service_cycle(root, service, host_id)
             print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
             if once:
+                return result
+            if result.get("retryable_admission_closed"):
+                if _wait_for_admission_open(root, stop_event=stop_event):
+                    continue
                 return result
             for delay in LEASE_RETRY_DELAYS_SECONDS:
                 if not result.get("retryable_lease_contention"):
