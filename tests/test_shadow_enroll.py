@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import signal
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -330,30 +331,71 @@ def test_runner_picks_up_new_pipeline_without_restart(env, monkeypatch):
     class FakePipeline:
         def __init__(self, journal, *a, **k):
             self.host = k.get("host")
-            seen.append(journal.directory.name)
+            self.name = journal.directory.name
 
         def tick(self):
-            pass
+            seen.append(self.name)
 
         def close(self):
             pass
 
     monkeypatch.setattr(cli, "Pipeline", FakePipeline)
-    calls = {"n": 0}
+    events = []
 
-    def sleep(_):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            _strategy(env.strategies)
-            env.run()
-        else:
-            raise KeyboardInterrupt
+    class ControlledEvent:
+        def __init__(self):
+            self.event = threading.Event()
+            self.waits = 0
+            events.append(self)
 
-    monkeypatch.setattr(cli.time, "sleep", sleep)
+        def is_set(self): return self.event.is_set()
+        def set(self): self.event.set()
+
+        def wait(self, _timeout=None):
+            self.waits += 1
+            if self.waits == 1:
+                _strategy(env.strategies)
+                env.run()
+                return False
+            self.event.set()
+            return True
+
+    def unexpected_sleep(_timeout):
+        raise AssertionError("runner poll must use stop_requested.wait, not time.sleep")
+
+    monkeypatch.setattr(cli, "threading", SimpleNamespace(Event=ControlledEvent))
+    monkeypatch.setattr(cli, "time", SimpleNamespace(sleep=unexpected_sleep))
+    monkeypatch.setattr(cli.config, "path", lambda _key: env.root.parent / "runs")
+    monkeypatch.setattr(cli, "_record_shadow_complete_pass", lambda *_: None)
     env.root.mkdir(parents=True, exist_ok=True)
-    with pytest.raises(KeyboardInterrupt):
-        cli._run(env.root, None, once=False, poll_seconds=1, closures={}, delay_s=180, hosts=None)
+    old_term = signal.getsignal(signal.SIGTERM)
+    old_int = signal.getsignal(signal.SIGINT)
+    cli._run(env.root, None, once=False, poll_seconds=1, closures={}, delay_s=180, hosts=None)
     assert seen == [enroll.pipeline_id("alpha", 1, "EURUSD")]
+    assert len(events) == 1 and events[0].waits == 2
+    assert signal.getsignal(signal.SIGTERM) is old_term
+    assert signal.getsignal(signal.SIGINT) is old_int
+
+
+def test_runner_restores_signal_handlers_when_poll_wait_is_interrupted(env, monkeypatch):
+    from fx.shadow import cli
+
+    class InterruptedEvent:
+        def is_set(self): return False
+        def set(self): pass
+        def wait(self, _timeout=None): raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "threading", SimpleNamespace(Event=InterruptedEvent))
+    monkeypatch.setattr(cli.config, "path", lambda _key: env.root.parent / "runs")
+    monkeypatch.setattr(cli, "_record_shadow_complete_pass", lambda *_: None)
+    monkeypatch.setattr(cli, "journals", lambda _root: [])
+    env.root.mkdir(parents=True, exist_ok=True)
+    old_term = signal.getsignal(signal.SIGTERM)
+    old_int = signal.getsignal(signal.SIGINT)
+    with pytest.raises(KeyboardInterrupt):
+        cli._run(env.root, None, once=False, poll_seconds=1, closures={}, delay_s=0, hosts=None)
+    assert signal.getsignal(signal.SIGTERM) is old_term
+    assert signal.getsignal(signal.SIGINT) is old_int
 
 
 def test_placement_uses_compute_ledger_budgets_and_light_slot(env):
