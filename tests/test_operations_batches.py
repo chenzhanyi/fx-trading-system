@@ -22,6 +22,7 @@ def _ops(tmp_path, *, quota=None, guards=None, native=None):
     obj = BatchOperations(repo_root=tmp_path, state_root=tmp_path / "state",
                           reports_root=tmp_path / "reports",
                           native_plan=lambda: native,
+                          native_action=lambda _action, _plan_id: None,
                           quota_reader=lambda: quota,
                           guard_reader=lambda: guards or {"development_busy": False, "model_ok": True})
     manifest = _manifest()
@@ -160,6 +161,34 @@ def test_second_round_progress_is_on_same_batch_without_blocking_next_dispatch(t
     scheduler = ConsoleBatchScheduler(ops, AdmissionGate(tmp_path / "operations"), repo_root=tmp_path,
         coordinator=Coordinator(), tracker=Tracker())
     assert scheduler._next_namespace()["id"] == "main:002"
+
+
+def test_offline_snapshot_reads_saved_native_plan_read_only_and_disables_controls(tmp_path):
+    import json
+    manifest = _manifest()
+    state = tmp_path / ".cache"
+    plan_dir = state / "inbox"
+    plan_dir.mkdir(parents=True)
+    plan = {"id": "saved-plan", "state": "paused", "created": "2026-11-20T00:00:00Z",
+            "settings": {"parallel": 2}, "items": ([{"status": "done"}] * 5
+                            + [{"status": "skipped"}] * 2 + [{"status": "pending"}] * 23)}
+    plan_path = plan_dir / "轉換計劃.json"
+    plan_path.write_text(json.dumps({"active": plan, "history": []}), encoding="utf-8")
+    plan_before = plan_path.read_bytes()
+    coordinator_state = state / "main-batch-coordinator"
+    coordinator_state.mkdir()
+    (coordinator_state / "checkpoint.json").write_text(json.dumps({"active_batch": {
+        "number": 1, "plan_id": "saved-plan"}}), encoding="utf-8")
+    ops = BatchOperations(repo_root=tmp_path, state_root=state, reports_root=tmp_path / "reports")
+    ops._manifest_rows = lambda: [("main", tmp_path / "docs/main.json", manifest,
+        coordinator_state, tmp_path / "reports/main")]
+    row = ops.listing()["batches"][0]
+    assert row["state"] == "paused"
+    assert row["completed"] == 7 and row["total"] == 30
+    assert row["control"]["available"] is False
+    with pytest.raises(RuntimeError, match="離線檢視"):
+        ops.control(row["id"], "resume", _body(row))
+    assert plan_path.read_bytes() == plan_before
 
 
 def test_cohort_controls_are_scoped_and_native_receipt_attaches_only_to_active_batch(tmp_path):

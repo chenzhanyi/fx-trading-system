@@ -129,6 +129,7 @@
 
     const batchPanel = section("批次計畫", batchList.length ? h("div.operation-grid", null, batchList.map((batch) => {
       const actions = [];
+      const controlsAvailable = batch.control?.available !== false;
       const tokenFields = { manifest_sha256: batch.manifest_sha256, batch_number: batch.batch_number,
         round: batch.round, plan_id: batch.active?.plan_id || batch.native_plan?.id,
         session_generation: batch.session_generation, row_id: batch.row_id };
@@ -143,9 +144,11 @@
         catch (e) { alert(e.message); }
         finally { for (const button of actions) button.disabled = false; }
       }
-      if (batch.state === "paused" || batch.control?.pause_requested) actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("resume") }, "續跑"));
-      else if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("pause") }, "暫停"));
-      if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.danger", { type: "button", onclick: () => act("cancel") }, "取消"));
+      if (controlsAvailable) {
+        if (batch.state === "paused" || batch.control?.pause_requested) actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("resume") }, "續跑"));
+        else if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("pause") }, "暫停"));
+        if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.danger", { type: "button", onclick: () => act("cancel") }, "取消"));
+      }
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
       const secondRound = batch.second_round || {};
       const progressText = secondRound.eligible
@@ -154,6 +157,7 @@
       return h("article.operation-batch", null,
         h("div.operation-card-head", null, h("b", null, batch.id), h("span.badge", null, stateLabel(batch.state))),
         h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at || "—"}`),
+        !controlsAvailable ? h("div.small.muted", null, "控制台未啟動；目前僅顯示已保存狀態。") : null,
         batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
         h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));

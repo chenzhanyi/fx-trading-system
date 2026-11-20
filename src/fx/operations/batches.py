@@ -40,6 +40,7 @@ class BatchOperations:
         self.reports_root = Path(reports_root)
         self.native_plan = native_plan or (lambda: None)
         self.native_action = native_action or (lambda _action, _plan_id: None)
+        self.native_control_available = native_plan is not None and native_action is not None
         self.quota_reader = quota_reader or (lambda: None)
         self.guard_reader = guard_reader or (lambda: {"development_busy": True, "model_ok": False})
         self.wake_callback = wake_callback or (lambda: None)
@@ -110,6 +111,35 @@ class BatchOperations:
         digest = hashlib.sha256(str(plan_id).encode("utf-8")).hexdigest()[:24]
         return self.state_root / "native-plan-controls" / digest
 
+    def _native_plan_snapshot(self):
+        if self.native_control_available:
+            return self.native_plan()
+        path = self.state_root / "inbox" / "轉換計劃.json"
+        if path.is_symlink():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        plan = data.get("active")
+        if not isinstance(plan, dict):
+            history = data.get("history") or []
+            plan = history[0] if history and isinstance(history[0], dict) else None
+        if not plan:
+            return None
+        items = plan.get("items") or []
+        counts = {}
+        for item in items:
+            state = (item or {}).get("status", "unknown")
+            counts[state] = counts.get(state, 0) + 1
+        return {"id": plan.get("id"), "state": plan.get("state"),
+                "created": plan.get("created"), "finished": plan.get("finished"),
+                "total": len(items), "items": items, "counts": counts,
+                "quota": plan.get("quota"), "settings": plan.get("settings"),
+                "note": plan.get("note") or ""}
+
     def listing(self):
         batches = []
         registered_plan_ids = set()
@@ -128,7 +158,7 @@ class BatchOperations:
                 report = self._read(reports_dir / f"batch-{int(batch['number']):02d}.json", {})
                 if report and report.get("manifest_sha256") == manifest.get("manifest_sha256"):
                     completed_items += len(report.get("screen") or {})
-            active_plan = self.native_plan() if active.get("plan_id") else None
+            active_plan = self._native_plan_snapshot() if active.get("plan_id") else None
             cancelled_batches = cp.get("cancelled_batches") or {}
             for batch in manifest.get("batches") or []:
                 number = int(batch["number"])
@@ -181,7 +211,7 @@ class BatchOperations:
                     plan_counts = (active_plan or {}).get("counts") or {}
                     if isinstance(plan_counts, dict):
                         number_done = (int(plan_counts["completed"]) if "completed" in plan_counts else sum(
-                            int(plan_counts.get(k, 0) or 0) for k in ("done", "skipped", "failed", "cancelled")))
+                            int(plan_counts.get(k, 0) or 0) for k in ("done", "skipped", "failed", "cancelled", "waiting")))
                 control_revision = int(control.get("session_generation", 0))
                 identity = {"id": f"{namespace}:{number:03d}", "manifest": manifest["manifest_sha256"],
                             "batch": number, "plan": active.get("plan_id") if is_active else None,
@@ -212,11 +242,12 @@ class BatchOperations:
                     "control": {"pause_requested": cohort_paused or (paused and is_active),
                                 "cancel_requested": cancel_requested,
                                 "terminal": state in ("completed", "cancelled", "halted"),
-                                "resume_allowed": (cohort_paused or (paused and is_active)) and not cancel_requested},
+                                "resume_allowed": (cohort_paused or (paused and is_active)) and not cancel_requested,
+                                "available": self.native_control_available},
                     "session_generation": control_revision, "row_id": row_id,
                     "report_paths": ([str(reports_dir / f"batch-{number:02d}.json"),
                                       str(reports_dir / f"batch-{number:02d}.md")] if report else [])})
-        native = self.native_plan()
+        native = self._native_plan_snapshot()
         if (isinstance(native, dict) and native.get("id")
                 and native.get("state") in ("running", "paused")
                 and native["id"] not in registered_plan_ids):
@@ -243,7 +274,8 @@ class BatchOperations:
                 "native_plan": {"id": plan_id, "state": native["state"]},
                 "control": {"pause_requested": (native_dir / "PAUSE").exists(),
                     "cancel_requested": cancel_requested, "terminal": False,
-                    "resume_allowed": (native_dir / "PAUSE").exists() and not cancel_requested},
+                    "resume_allowed": (native_dir / "PAUSE").exists() and not cancel_requested,
+                    "available": self.native_control_available},
                 "session_generation": identity["revision"], "row_id": row_id,
                 "report_paths": []})
         return {"batches": batches}
@@ -255,6 +287,8 @@ class BatchOperations:
         return row
 
     def control(self, batch_id, action, body):
+        if not self.native_control_available:
+            raise RuntimeError("原生計畫目前僅供離線檢視；啟動控制台後才能操作")
         if batch_id.startswith("native:"):
             return self._control_native(batch_id, action, body)
         import fcntl
@@ -328,6 +362,8 @@ class BatchOperations:
 
     def _control_native(self, batch_id, action, body):
         import fcntl
+        if not self.native_control_available:
+            raise RuntimeError("原生收件計畫目前僅供離線檢視；啟動控制台後才能操作")
         plan_id = batch_id.removeprefix("native:")
         native_dir = self._native_control_dir(plan_id)
         native_dir.mkdir(parents=True, exist_ok=True)
@@ -344,7 +380,7 @@ class BatchOperations:
             control = self._read(control_path, {"session_generation": 0})
             control["session_generation"] = int(control.get("session_generation", 0)) + 1
             control.update({"plan_id": plan_id, "last_action": action, "requested_at": time.time()})
-            plan = self.native_plan()
+            plan = self._native_plan_snapshot()
             if not plan or plan.get("id") != plan_id or plan.get("state") not in ("running", "paused"):
                 raise ValueError("native plan is no longer active")
             if action == "pause":
@@ -386,7 +422,7 @@ class BatchOperations:
 
     def reconcile_native_cancel(self):
         """Cancel pending work only after the active item has left the running state."""
-        plan = self.native_plan()
+        plan = self._native_plan_snapshot()
         if not isinstance(plan, dict) or plan.get("state") != "paused" or not plan.get("id"):
             return None
         native_dir = self._native_control_dir(plan["id"])
