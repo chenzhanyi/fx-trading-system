@@ -171,7 +171,8 @@ def _make_bundle(bundle: Path, spec: RunSpec) -> None:
         if cot_binding is not None:
             from ..data.cot import CotStore
             snapshot_root = config.cot_data_dir()
-            store = CotStore.from_manifest_sha(snapshot_root, cot_binding.get("cot_data_manifest_sha256"))
+            store = CotStore.from_manifest_sha(snapshot_root, cot_binding.get("cot_data_manifest_sha256"),
+                                               release_time_policy=cot_binding.get("release_time_policy"))
             if store.manifest_sha256 != cot_binding.get("cot_data_manifest_sha256"):
                 raise ValueError("遠端派工取消：本機 COT snapshot 與凍結來源授權 SHA 不符")
             from ..inbox import cot_eligibility

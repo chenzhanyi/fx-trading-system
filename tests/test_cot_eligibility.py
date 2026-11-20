@@ -22,6 +22,7 @@ def _verified_manifest():
     verification["verification_evidence_sha256"] = hashlib.sha256(
         eligibility._canonical_bytes(verification)).hexdigest()
     body = {"schema": eligibility.SCHEMA,
+            "release_time_policy": eligibility.RELEASE_TIME_POLICY,
             "entries": {"source:I01": {"status": "verified", "source_fingerprint": "fp-1",
                 "source_requirement_sha256": source_sha, "requirements": REQS,
                 "verification": verification}}}
@@ -42,6 +43,37 @@ def test_source_digest_is_bound_and_only_exact_attested_manifest_unblocks(monkey
     assert released["blocked"] is False
     assert released["cot_binding"]["requirements"][0]["fields"] == ("net",)
     assert released["cot_binding"]["source_requirement_sha256"] == eligibility.source_requirement_sha256(IDEA, PACKET)
+    assert released["cot_binding"]["release_time_policy"] == eligibility.RELEASE_TIME_POLICY
+
+
+def test_new_authorization_requires_policy_but_legacy_freeze_remains_readable(monkeypatch):
+    current = _verified_manifest()
+    _trust_fixture(monkeypatch, current["manifest_sha256"])
+    assert eligibility.authorize("source:I01", "fp-1", IDEA, PACKET, manifest=current)
+
+    legacy = dict(current)
+    legacy.pop("release_time_policy")
+    legacy.pop("manifest_sha256")
+    legacy["manifest_sha256"] = hashlib.sha256(eligibility._canonical_bytes(legacy)).hexdigest()
+    _trust_fixture(monkeypatch, legacy["manifest_sha256"])
+    assert eligibility.authorize("source:I01", "fp-1", IDEA, PACKET, manifest=legacy) is None
+    old_binding = eligibility.authorize("source:I01", "fp-1", IDEA, PACKET,
+        manifest=legacy, allow_legacy_release_time_policy=True)
+    assert old_binding is not None and "release_time_policy" not in old_binding
+    assert eligibility.verify_binding(old_binding, manifest=legacy)
+    upgraded_binding = {**old_binding, "release_time_policy": eligibility.RELEASE_TIME_POLICY}
+    assert not eligibility.verify_binding(upgraded_binding, manifest=legacy)
+
+
+def test_unknown_release_policy_fails_closed(monkeypatch):
+    manifest = _verified_manifest()
+    manifest.pop("manifest_sha256")
+    manifest["release_time_policy"] = "unreviewed-policy"
+    manifest["manifest_sha256"] = hashlib.sha256(
+        eligibility._canonical_bytes(manifest)).hexdigest()
+    _trust_fixture(monkeypatch, manifest["manifest_sha256"])
+    assert eligibility.authorize("source:I01", "fp-1", IDEA, PACKET,
+                                 manifest=manifest) is None
 
 
 def test_source_or_fingerprint_change_fails_closed(monkeypatch):

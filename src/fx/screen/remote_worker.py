@@ -216,6 +216,8 @@ def frozen_identity(spec: RunSpec) -> dict:
                         "requirements_sha256": cot_binding.get("requirements_sha256"),
                         "cot_data_manifest_sha256": cot_binding.get("cot_data_manifest_sha256"),
                         "cot_warmup_manifest_sha256": cot_binding.get("cot_warmup_manifest_sha256")}
+        if cot_binding.get("release_time_policy") is not None:
+            cot_identity["release_time_policy"] = cot_binding["release_time_policy"]
     if spec.screen_authorization is not None:
         record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
         metadata = ((record.get("current") or {}).get("screen_v2")

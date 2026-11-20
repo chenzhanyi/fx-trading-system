@@ -38,6 +38,7 @@ def open_live_cot_store(binding: dict, *, index_sha256: str | None = None,
     from ..data.cot_live import CotLiveStore
 
     base_sha = binding.get("cot_data_manifest_sha256")
+    release_policy = binding.get("release_time_policy")
     feed_id = binding.get("cot_live_feed_id")
     if (not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", base_sha)
             or not isinstance(feed_id, str) or not re.fullmatch(r"[0-9a-f]{64}", feed_id)):
@@ -48,19 +49,23 @@ def open_live_cot_store(binding: dict, *, index_sha256: str | None = None,
     live_root = cot_root / "live" / feed_id
     if (cot_root / "live").is_symlink() or live_root.is_symlink():
         raise StrategyLoadError("worker COT live feed path must not be a symlink")
-    history = CotStore.from_manifest_sha(cot_root, base_sha)
-    store = CotLiveStore(history, live_root, index_sha256=index_sha256)
+    history = CotStore.from_manifest_sha(cot_root, base_sha,
+                                         release_time_policy=release_policy)
+    store = CotLiveStore(history, live_root, index_sha256=index_sha256,
+                         release_time_policy=release_policy)
     if (getattr(store, "feed_id", None) or getattr(store, "live_feed_id", None)) != feed_id or store.base_manifest_sha256 != base_sha:
         raise StrategyLoadError("worker COT live feed does not match frozen source binding")
     if extension_manifest_sha256 is not None:
         if extension_manifest_sha256 != REVIEWED_SHADOW_COT_EXTENSION_SHA256:
             raise StrategyLoadError("shadow COT extension is not the reviewed immutable manifest")
         from ..data.cot_extension import CotExtensionStore
-        extension = CotStore.from_manifest_sha(cot_root, extension_manifest_sha256)
+        extension = CotStore.from_manifest_sha(cot_root, extension_manifest_sha256,
+                                               release_time_policy=release_policy)
         store = CotExtensionStore(history, extension, live_store=store,
             expected_base_manifest_sha256=base_sha,
             expected_extension_manifest_sha256=extension_manifest_sha256,
-            expected_live_manifest_sha256=index_sha256)
+            expected_live_manifest_sha256=index_sha256,
+            release_time_policy=release_policy)
     return _attach_cot_warmup(store, binding)
 
 
@@ -82,8 +87,11 @@ def _attach_cot_warmup(store, binding: dict):
     if root.is_symlink() or (root / "snapshots").is_symlink():
         raise StrategyLoadError("worker COT warmup paths must not be symlinks")
 
+    release_policy = getattr(store, "release_time_policy", None)
+
     def load_pinned(digest):
-        return CotStore.from_manifest_sha(root, digest)
+        return CotStore.from_manifest_sha(root, digest,
+                                          release_time_policy=release_policy)
 
     try:
         return CotWarmupStore(store, prefix_sha, allowed, load_pinned)
@@ -144,6 +152,7 @@ def open_second_round_cot_store(binding: dict, extension_manifest_sha256: str, *
     from ..data.cot_live import CotLiveStore
 
     base_sha = binding.get("cot_data_manifest_sha256")
+    release_policy = binding.get("release_time_policy")
     if (not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", base_sha)
             or not isinstance(extension_manifest_sha256, str)
             or not re.fullmatch(r"[0-9a-f]{64}", extension_manifest_sha256)):
@@ -157,17 +166,21 @@ def open_second_round_cot_store(binding: dict, extension_manifest_sha256: str, *
             raise StrategyLoadError("second-round COT cache paths must not be symlinks")
     if not live_root.is_dir() or not (live_root / "HEAD.json").is_file():
         raise StrategyLoadError("second-round COT requires an already installed live HEAD; it will not create one")
-    history = CotStore.from_manifest_sha(cot_root, base_sha)
-    extension = CotStore.from_manifest_sha(extension_root, extension_manifest_sha256)
+    history = CotStore.from_manifest_sha(cot_root, base_sha,
+                                         release_time_policy=release_policy)
+    extension = CotStore.from_manifest_sha(extension_root, extension_manifest_sha256,
+                                           release_time_policy=release_policy)
     if ((extension._manifest.get("build_info") or {}).get("extension_of_base_manifest_sha256") != base_sha):
         raise StrategyLoadError("second-round COT extension is not built from the frozen base")
-    live = CotLiveStore(history, live_root, index_sha256=live_index_sha256)
+    live = CotLiveStore(history, live_root, index_sha256=live_index_sha256,
+                        release_time_policy=release_policy)
     if getattr(live, "feed_id", None) != feed_id:
         raise StrategyLoadError("second-round COT live feed differs from the frozen source binding")
     store = CotExtensionStore(history, extension, live_store=live,
         expected_base_manifest_sha256=base_sha,
         expected_extension_manifest_sha256=extension_manifest_sha256,
-        expected_live_manifest_sha256=live_index_sha256)
+        expected_live_manifest_sha256=live_index_sha256,
+        release_time_policy=release_policy)
     return _attach_cot_warmup(store, binding)
 
 
@@ -274,10 +287,17 @@ def load_class(code_dir: Path, *, cot_binding: dict | None = None, cot_store=Non
                 raise ValueError("COT store must be a verified snapshot or trusted COT timeline")
             if isinstance(cot_store, CotStore) and not cot_store.verify_sources:
                 raise ValueError("COT snapshot source verification is disabled")
-        store = cot_store or CotStore.from_manifest_sha(config.cot_data_dir(), binding["cot_data_manifest_sha256"])
+        release_policy = binding.get("release_time_policy")
+        if release_policy not in (None, "ny_next_session_open_v1"):
+            raise ValueError("凍結 COT release-time policy is unsupported")
+        store = cot_store or CotStore.from_manifest_sha(
+            config.cot_data_dir(), binding["cot_data_manifest_sha256"],
+            release_time_policy=release_policy)
         base_sha = getattr(store, "base_manifest_sha256", None) or getattr(store, "manifest_sha256", None)
         if base_sha != binding.get("cot_data_manifest_sha256"):
             raise ValueError("本機 COT 資料 manifest 與來源核准版本不同")
+        if getattr(store, "release_time_policy", None) != release_policy:
+            raise ValueError("本機 COT reader 的發布時段政策與凍結綁定不同")
         expected_feed = binding.get("cot_live_feed_id")
         actual_feed = getattr(store, "feed_id", None) or getattr(store, "live_feed_id", None)
         if expected_feed is not None and actual_feed is not None and actual_feed != expected_feed:

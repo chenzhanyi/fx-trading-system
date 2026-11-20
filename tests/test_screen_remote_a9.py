@@ -277,7 +277,8 @@ def test_cot_bundle_carries_only_the_frozen_reviewed_eligibility_artifact(tmp_pa
     monkeypatch.setattr(cot_eligibility, "reviewed_eligibility_manifest_sha256s",
                         lambda: (manifest["manifest_sha256"],))
     monkeypatch.setattr(cot.CotStore, "from_manifest_sha",
-                        classmethod(lambda _cls, _root, digest: SimpleNamespace(manifest_sha256=digest)))
+                        classmethod(lambda _cls, _root, digest, **_kwargs:
+                                    SimpleNamespace(manifest_sha256=digest)))
     monkeypatch.setattr(cot_eligibility, "load_manifest",
                         lambda *, expected_sha256: manifest if expected_sha256 == manifest["manifest_sha256"] else None)
 

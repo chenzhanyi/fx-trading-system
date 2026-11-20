@@ -18,6 +18,7 @@ from ..data.cot_context import normalize_requirements
 
 SCHEMA = "fx-cot-eligibility-v1"
 REGISTRY_SCHEMA = "fx-cot-eligibility-registry-v1"
+RELEASE_TIME_POLICY = "ny_next_session_open_v1"
 _COT_TEXT = re.compile(
     r"\bCOT\b|CFTC|commitments?\s+of\s+traders?|non[- ]commercial|noncommercial|"
     r"traders?\s+in\s+financial\s+futures|非商業|非商业|持倉報告|持仓报告|淨持倉|净持仓|淨多|净多|淨空|净空",
@@ -232,14 +233,22 @@ def _validate_manifest_commitment(manifest: dict, *, registry_path: Path | None 
     body = dict(manifest)
     expected = body.pop("manifest_sha256", None)
     actual = hashlib.sha256(_canonical_bytes(body)).hexdigest()
+    policy = manifest.get("release_time_policy")
     return (expected == actual and actual in _reviewed_hashes(registry_path=registry_path)
+            and (policy is None or policy == RELEASE_TIME_POLICY)
             and isinstance(manifest.get("entries"), dict))
 
 
-def authorize(key: str, fingerprint: str, idea: dict, packet: dict, *, manifest: dict | None = None) -> dict | None:
+def authorize(key: str, fingerprint: str, idea: dict, packet: dict, *, manifest: dict | None = None,
+              allow_legacy_release_time_policy: bool = False) -> dict | None:
     """Return a verified source-bound authorization, otherwise keep the key blocked."""
     manifest = load_manifest() if manifest is None else manifest
     if not _validate_manifest_commitment(manifest):
+        return None
+    release_policy = manifest.get("release_time_policy")
+    if release_policy != RELEASE_TIME_POLICY and not allow_legacy_release_time_policy:
+        # Normal ingest/generation is fail-closed until the policy-versioned
+        # eligibility artifact is explicitly installed as current.
         return None
     entry = (manifest.get("entries") or {}).get(key)
     if not isinstance(entry, dict) or entry.get("status") != "verified":
@@ -293,6 +302,8 @@ def authorize(key: str, fingerprint: str, idea: dict, packet: dict, *, manifest:
         "requirements": normalized,
         "requirements_sha256": req_sha,
     }
+    if release_policy is not None:
+        binding["release_time_policy"] = release_policy
     if warmup_sha is not None:
         binding["cot_warmup_manifest_sha256"] = warmup_sha
         binding["cot_warmup_requirement_ids"] = list(warmup_ids)
@@ -344,6 +355,7 @@ def verify_binding(binding: dict, *, manifest: dict | None = None) -> bool:
                 or verification.get("historical_warmup_prefix") is True))
             or verification.get("source_requirement_sha256") != binding.get("source_requirement_sha256")
             or verification.get("requirements_sha256") != req_sha
+            or binding.get("release_time_policy") != manifest.get("release_time_policy")
             or any(verification.get(name) is not True for name in _REQUIRED_ATTESTATIONS)):
         return False
     evidence_sha = verification.get("verification_evidence_sha256")
@@ -385,7 +397,8 @@ def verify_source_binding(code_dir: Path, binding: dict) -> bool:
             return False
         classified = dependencies.classify_idea(matches[0], parsed)
         manifest = load_manifest(expected_sha256=binding.get("eligibility_manifest_sha256"))
-        verified = authorize(key, fingerprint, matches[0], parsed, manifest=manifest)
+        verified = authorize(key, fingerprint, matches[0], parsed, manifest=manifest,
+                             allow_legacy_release_time_policy=True)
         return (classified.get("blocked") is True and verified is not None
                 and _canonical_bytes(verified) == _canonical_bytes(binding))
     except Exception:

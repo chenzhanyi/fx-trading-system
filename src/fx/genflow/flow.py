@@ -1837,11 +1837,23 @@ class Flow:
 
             task = review_calc.prepare_task(code, sample.name) if codex_review else prompts.task_review(code, sample.name, report)
             if cot_binding is not None:
+                if cot_binding.get("release_time_policy") == "ny_next_session_open_v1":
+                    release_check = (
+                        "本綁定使用 release_time_policy=ny_next_session_open_v1。對 `發布時刻保守估計`，"
+                        "effective opening 是來源核實的紐約日期結束後第一個周日到周四 17:00（紐約時間）；"
+                        "訊號時間等於或晚於該 effective opening 才可用。原始 available_at_utc 若有精確發布時刻，"
+                        "仍須訊號嚴格晚於該時刻。所有 receipt/capture/correction 的 evidence_available_after_utc "
+                        "也必須嚴格早於訊號時間。不可用下載時間代替發布時間，也不可忽略時間政策或證據欄位。"
+                    )
+                else:
+                    release_check = (
+                        "所選報告版本及來源 SHA 的 available_at_utc/available_after_utc 必須嚴格早於訊號時間；"
+                        "資料來源不得以 release date 或下載時間替代發布時刻。"
+                    )
                 task += ("\n\n本策略依賴 COT。另讀 `strategies/" + code + "/COT_REQUIREMENTS.json` "
                          "及 `strategies/" + code + "/COT_RUNTIME_EVIDENCE.json`。"
-                         "核對抽樣成交的訊號時間是否有相同 requirement id 的 action decision，"
-                         "並核對所選報告版本、來源 SHA 及其 available_at_utc/available_after_utc 嚴格早於訊號時間；"
-                         "資料來源不得以 release date 或下載時間替代發布時刻。缺少可對應證據時，該成交標算不出來。")
+                         "核對抽樣成交的訊號時間是否有相同 requirement id 的 action decision，並核對 "
+                         + release_check + " 缺少可對應證據時，該成交標算不出來。")
             allow = ["Edit(calc/audit.py)"] if codex_review else ["Edit(calc/**)", f"Edit(strategies/{code}/抽查/{report})", "Bash(python calc/*)"]
             prof = sandbox.calc_profile(ws) if self.cfg.os_sandbox else None
             if codex_review:

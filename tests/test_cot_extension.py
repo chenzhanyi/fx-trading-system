@@ -108,6 +108,44 @@ def test_shadow_loader_opens_reviewed_base_extension_and_live_pin(tmp_path, monk
     assert store.live_feed_id == feed_id
 
 
+def test_second_round_loader_uses_frozen_release_policy_for_base_extension_and_live(tmp_path, monkeypatch):
+    from fx.data.cot_live import CotLiveStore, feed_id_for_manifest_sha
+    from fx.data import config
+    from fx.strategies import loader
+
+    policy = "ny_next_session_open_v1"
+    base_row = _row("2023-12-26", "2023-12-30T05:00:00Z", 100)
+    ext_row = _row("2024-01-02", "2024-01-06T05:00:00Z", 120)
+    base = _store(tmp_path / "base-policy", [base_row], ["2023-12-26"])
+    extension = _store(tmp_path / "extension-policy", [ext_row], ["2024-01-02"],
+        build_info={"extension_of_base_manifest_sha256": base.manifest_sha256})
+    root = tmp_path / "cot-policy"
+    for snapshot in (base, extension):
+        path = root / "snapshots" / snapshot.manifest_sha256 / "manifest.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(snapshot._manifest_bytes)
+    monkeypatch.setattr(config, "cot_data_dir", lambda: root)
+    monkeypatch.setattr(loader, "REVIEWED_SHADOW_COT_EXTENSION_SHA256", extension.manifest_sha256)
+    feed_id = feed_id_for_manifest_sha(base.manifest_sha256)
+    base_reader = CotStore.from_manifest_sha(root, base.manifest_sha256,
+                                             release_time_policy=policy)
+    live_root = root / "live" / feed_id
+    live = CotLiveStore(base_reader, live_root, release_time_policy=policy)
+    (live_root / "HEAD.json").write_bytes(live._head_bytes)
+
+    store = loader.open_second_round_cot_store({
+        "cot_data_manifest_sha256": base.manifest_sha256,
+        "cot_live_feed_id": feed_id,
+        "release_time_policy": policy,
+    }, extension.manifest_sha256, live_index_sha256=live.live_manifest_sha256)
+
+    assert store.release_time_policy == policy
+    assert store._base_store.release_time_policy == policy
+    assert store._extension_store.release_time_policy == policy
+    assert store._live_store.release_time_policy == policy
+    assert store._view.release_time_policy == policy
+
+
 def test_warmup_prefix_connects_2013_to_base_for_explicit_52_report_history(tmp_path):
     import pandas as pd
     from datetime import date, timedelta
