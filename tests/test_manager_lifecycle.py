@@ -39,4 +39,3 @@ def test_clean_stop_suppresses_login_recovery_notice(tmp_path, monkeypatch):
     restored = life.record_login_recovery(tmp_path)
     assert restored["notice_needed"] is False
     assert not life.recovery_log_path(tmp_path).exists()
-

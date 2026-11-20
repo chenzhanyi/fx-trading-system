@@ -70,4 +70,3 @@ def test_overall_is_recomputed_from_enriched_relay_states():
     snapshot["services"][0]["state"] = "stale"
     manager_snapshot._recalculate_overall(snapshot)
     assert snapshot["overall"] == "degraded"
-
