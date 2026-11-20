@@ -428,6 +428,7 @@ class ConsoleBatchScheduler:
 
     def stop(self, timeout=180):
         self._stop.set()
+        self._wake_event.set()
         thread = self._thread
         if thread is not None:
             thread.join(timeout=max(0, timeout))
