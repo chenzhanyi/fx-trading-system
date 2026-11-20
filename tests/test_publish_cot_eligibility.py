@@ -52,6 +52,23 @@ def _release_fixture(tmp_path, monkeypatch):
             "registry_payload": candidate_registry}
 
 
+def _historical_registry_for_2165():
+    """Immutable pre-policy registry context for the 17-key 2165 acceptance proof."""
+    registry = {
+        "schema": "fx-cot-eligibility-registry-v1",
+        "current_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        "reviewed_manifest_sha256s": [
+            "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
+            "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
+            "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
+            "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918",
+            "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+        ],
+    }
+    registry["registry_sha256"] = publisher._sha_bytes(publisher._canonical(registry))
+    return registry
+
+
 def test_tracked_release_transition_is_exactly_proof_matched_keys(tmp_path, monkeypatch):
     fixture = _release_fixture(tmp_path, monkeypatch)
     release = publisher.validate_release(
@@ -70,21 +87,24 @@ def test_release_supports_seventeen_key_supplement_without_six_key_assumptions(t
     receipt = json.loads((ROOT / "docs/cot-final-source-bound-acceptance-2026-11-20.json").read_text())
     candidate_sha = receipt["candidate_manifest_sha256"]
     predecessor_sha = receipt["predecessor_manifest_sha256"]
+    assert candidate_sha == "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501"
+    assert predecessor_sha == "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918"
+    historical_registry = _historical_registry_for_2165()
+    assert historical_registry["registry_sha256"] == "318086be4106c99244d0cbcb661bc96807908c403fe072bde3c5f2620551d177"
     proof = {
         "schema": "fx-cot-final-source-bound-supplement-v1",
         "candidate_manifest_sha256": candidate_sha,
         "predecessor_manifest_sha256": predecessor_sha,
         "candidate_manifest": json.loads((ROOT / "config/cot/eligibility-history" /
                                            f"{candidate_sha}.json").read_text()),
-        "candidate_registry_for_review_only": json.loads(
-            (ROOT / "config/cot/eligibility-registry.json").read_text()),
+        "candidate_registry_for_review_only": historical_registry,
         "items": receipt["items"],
     }
     proof_path = tmp_path / "proof.json"
     proof_path.write_text(json.dumps(proof), encoding="utf-8")
     proof_raw = proof_path.read_bytes()
     registry = tmp_path / "eligibility-registry.json"
-    registry.write_text(json.dumps(proof["candidate_registry_for_review_only"]), encoding="utf-8")
+    registry.write_text(json.dumps(historical_registry), encoding="utf-8")
     artifact = tmp_path / f"{proof['candidate_manifest_sha256']}.json"
     artifact.write_text(json.dumps(proof["candidate_manifest"]), encoding="utf-8")
     history = tmp_path / "history"

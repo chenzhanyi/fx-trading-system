@@ -75,7 +75,7 @@ def validate_release(*, registry_path: Path = REGISTRY, artifact_path: Path | No
                      proof_path: Path = DEFAULT_PROOF, proof_sha256: str = DEFAULT_PROOF_SHA256,
                      predecessor_sha: str = DEFAULT_PREDECESSOR_SHA256,
                      candidate_sha: str = DEFAULT_CANDIDATE_SHA256) -> dict:
-    """Validate a committed exact six-key additive release before contacting a worker."""
+    """Validate a committed source-bound additive release before contacting a worker."""
     artifact_path = artifact_path or HISTORY / f"{candidate_sha}.json"
     for path in (registry_path, artifact_path):
         _committed(path)
