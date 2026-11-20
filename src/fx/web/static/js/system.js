@@ -39,23 +39,25 @@
 
   function stateLabel(value) {
     const labels = {
-      ok: "正常", ready: "正常", healthy: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
+      ok: "正常", ready: "正常", healthy: "正常", fresh: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
       not_overdue: "未逾期", not_due: "尚未到期", running: "執行中",
       active: "執行中", queued: "排隊中", waiting: "等待中", paused: "已暫停",
-      completed: "已完成", done: "已完成", succeeded: "成功", failed: "失敗",
+      completed: "已完成", done: "已完成", success: "成功", succeeded: "成功",
+      partial: "部分完成", overdue: "已逾期", closed: "已關閉", failed: "失敗",
       error: "錯誤", cancelled: "已取消", cancelling: "取消中",
       halted: "已停止待處理", unknown: "未知", recovered: "已恢復",
       armed: "上次作業未正常停止", clean: "正常停止", not_started: "未執行",
       checked: "已檢查", owned_elsewhere: "由其他工作持有",
       second_round_tracking: "第二輪追蹤中", not_applicable: "不適用",
-      complete: "已完成", tracking: "追蹤中"
+      complete: "已完成", tracking: "追蹤中", waiting_for_admission: "等待作業恢復",
+      source_empty: "來源暫無報價", empty: "來源暫無報價", unmanaged_process: "未受管程序"
     };
     return labels[String(value || "unknown")] || textOr(value, "未知");
   }
 
   function operationCard(title, state, detail, stamp) {
-    const tone = /error|fault|failed|unmanaged|blocked|錯|失敗/i.test(String(state || "")) ? "fault" :
-      /running|active|busy|warning|paused|等待|執行|暫停/i.test(String(state || "")) ? "warn" : "ok";
+    const tone = /error|fault|failed|unmanaged|blocked|overdue|stale|錯|失敗|逾期/i.test(String(state || "")) ? "fault" :
+      /partial|running|active|busy|warning|paused|waiting|quiesced|等待|執行|暫停|部分/i.test(String(state || "")) ? "warn" : "ok";
     return h("div.operation-card", null,
       h("div.operation-card-head", null, h("b", null, title), h(`span.badge.${tone}`, null, stateLabel(state))),
       detail ? h("div.small.muted", null, detail) : null,
@@ -84,8 +86,14 @@
     const stepRows = Array.isArray(pull.steps) ? pull.steps : Object.entries(pull.steps || {}).map(([id, row]) => ({ id, ...(row || {}) }));
     const steps = Object.fromEntries(stepRows.map((row) => [row.id, row]));
     const warnings = [...(operations.warnings || []), ...(cot.warnings || []), ...(pull.warnings || [])];
+    for (const row of services) {
+      if (row.unmanaged_process) {
+        const process = row.unmanaged_process;
+        warnings.unshift(`${row.name || row.label || row.id}：發現未受管程序${process.pid ? ` PID ${process.pid}` : ""}${process.command ? `（${process.command}）` : ""}`);
+      }
+    }
     if (scheduleAlert.state && !["ok", "current", "idle", "disabled", "not_overdue", "not_due"].includes(scheduleAlert.state)) {
-      warnings.push(`48 小時排程警示：${scheduleAlert.state}${scheduleAlert.message ? ` — ${scheduleAlert.message}` : ""}`);
+      warnings.push(`48 小時排程${scheduleAlert.state === "overdue" ? "已逾期" : "需確認"}：${stateLabel(scheduleAlert.state)}${scheduleAlert.action ? ` — ${scheduleAlert.action}` : scheduleAlert.message ? ` — ${scheduleAlert.message}` : ""}`);
     }
     const batchList = batchRows(operations);
     const pullButton = h("button.btn", { type: "button", onclick: async (event) => {
@@ -105,8 +113,9 @@
       })));
 
     const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
-      operationCard(row.name || row.label || row.id, row.state || row.health,
-        row.error_summary || row.detail || row.last_error || "",
+      operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" : (row.state || row.health),
+        [row.error_summary || row.detail || row.last_error,
+         row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null].filter(Boolean).join("；"),
           row.last_success_utc ? `最近成功（UTC）：${row.last_success_utc}` : (row.pid ? `PID ${row.pid}` : row.updated_at)))) :
       h("p.muted", null, "服務狀態尚未提供。"));
 
