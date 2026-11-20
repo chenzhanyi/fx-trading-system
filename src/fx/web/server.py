@@ -1087,6 +1087,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
             return srv.inbox.plan.pause()
         if action == "resume" and plan.get("state") == "paused":
             return srv.inbox.plan.resume()
+        if action == "cancel" and plan.get("state") in ("running", "paused"):
+            return srv.inbox.plan.cancel()
         return {"ok": True, "state": plan.get("state")}
 
     def resume_guards():

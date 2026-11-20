@@ -81,6 +81,45 @@ def test_batch_control_rejects_wrong_native_plan_id(tmp_path):
         ops.control(row["id"], "pause", body)
 
 
+def test_ad_hoc_native_plan_has_safe_controls_and_no_duplicate_registered_row(tmp_path):
+    import json
+    plan = {"id": "adhoc-1", "state": "running", "counts": {"running": 1, "pending": 2}, "total": 3}
+    actions = []
+
+    def native_action(action, plan_id):
+        actions.append((action, plan_id))
+        if action == "pause":
+            plan["state"] = "paused"
+        elif action == "resume":
+            plan["state"] = "running"
+        elif action == "cancel":
+            plan["state"] = "cancelled"
+
+    ops = _ops(tmp_path, native=plan, quota={"remaining_percent": 80})
+    ops.native_action = native_action
+    row = next(row for row in ops.listing()["batches"] if row["kind"] == "native")
+    assert row["kind"] == "native" and row["id"] == "native:adhoc-1"
+    pause_body = {"plan_id": row["native_plan"]["id"], "row_id": row["row_id"],
+                  "session_generation": row["session_generation"], "round": "native"}
+    paused = ops.control(row["id"], "pause", pause_body)["batch"]
+    cancel_body = {"plan_id": paused["native_plan"]["id"], "row_id": paused["row_id"],
+                   "session_generation": paused["session_generation"], "round": "native"}
+    cancelling = ops.control(row["id"], "cancel", cancel_body)["batch"]
+    assert cancelling["state"] == "cancelling"
+    assert actions == [("pause", "adhoc-1")]
+    plan["counts"]["running"] = 0
+    assert ops.reconcile_native_cancel() == {"state": "cancelled", "plan_id": "adhoc-1"}
+    assert actions[-1] == ("cancel", "adhoc-1")
+
+    # If the active plan is already attached to a registered cohort, it is not
+    # also exposed as an ad hoc row.
+    state = tmp_path / "state/main-batch-coordinator"
+    state.mkdir(parents=True)
+    (state / "checkpoint.json").write_text(json.dumps({"active_batch": {
+        "number": 1, "plan_id": "adhoc-1"}}), encoding="utf-8")
+    assert [item["kind"] for item in ops.listing()["batches"]] == ["main"]
+
+
 def test_cohort_controls_are_scoped_and_native_receipt_attaches_only_to_active_batch(tmp_path):
     import hashlib
     import json

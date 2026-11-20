@@ -106,11 +106,18 @@ class BatchOperations:
         except FileNotFoundError:
             return default
 
+    def _native_control_dir(self, plan_id):
+        digest = hashlib.sha256(str(plan_id).encode("utf-8")).hexdigest()[:24]
+        return self.state_root / "native-plan-controls" / digest
+
     def listing(self):
         batches = []
+        registered_plan_ids = set()
         for namespace, manifest_path, manifest, state_dir, reports_dir in self._manifest_rows():
             cp = self._read(state_dir / "checkpoint.json", {})
             active = cp.get("active_batch") or {}
+            if active.get("plan_id"):
+                registered_plan_ids.add(active["plan_id"])
             control = self._read(state_dir / "control.json", {"session_generation": 0})
             paused = (state_dir / "PAUSE").exists()
             cancel_requested = (state_dir / "CANCEL").exists()
@@ -186,6 +193,36 @@ class BatchOperations:
                     "session_generation": control_revision, "row_id": row_id,
                     "report_paths": ([str(reports_dir / f"batch-{number:02d}.json"),
                                       str(reports_dir / f"batch-{number:02d}.md")] if report else [])})
+        native = self.native_plan()
+        if (isinstance(native, dict) and native.get("id")
+                and native.get("state") in ("running", "paused")
+                and native["id"] not in registered_plan_ids):
+            plan_id = native["id"]
+            native_dir = self._native_control_dir(plan_id)
+            control = self._read(native_dir / "control.json", {"session_generation": 0})
+            cancel_requested = (native_dir / "CANCEL").exists()
+            plan_counts = native.get("counts") or {}
+            total = int(native.get("total", sum(int(x or 0) for x in plan_counts.values())))
+            completed_count = sum(int(v or 0) for k, v in plan_counts.items()
+                                  if k not in ("pending", "running"))
+            state = "cancelling" if cancel_requested else native["state"]
+            identity = {"id": f"native:{plan_id}", "plan": plan_id, "state": state,
+                        "revision": int(control.get("session_generation", 0))}
+            row_id = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False).encode()).hexdigest()[:20]
+            batches.append({"id": identity["id"], "kind": "native", "namespace": "native",
+                "manifest_sha256": None, "manifest_path": None, "batch_number": 0,
+                "batch_count": 1, "state": state, "phase": "generation", "round": "native",
+                "completed": completed_count, "total": total, "namespace_completed": completed_count,
+                "namespace_total": total, "updated_at": native.get("updated_at") or native.get("created"),
+                "error_summary": native.get("last_error"),
+                "active": {"plan_id": plan_id, "state": native["state"], "completed": plan_counts},
+                "native_plan": {"id": plan_id, "state": native["state"]},
+                "control": {"pause_requested": (native_dir / "PAUSE").exists(),
+                    "cancel_requested": cancel_requested, "terminal": False,
+                    "resume_allowed": (native_dir / "PAUSE").exists() and not cancel_requested},
+                "session_generation": identity["revision"], "row_id": row_id,
+                "report_paths": []})
         return {"batches": batches}
 
     def detail(self, batch_id):
@@ -195,6 +232,8 @@ class BatchOperations:
         return row
 
     def control(self, batch_id, action, body):
+        if batch_id.startswith("native:"):
+            return self._control_native(batch_id, action, body)
         import fcntl
         initial = self.detail(batch_id)
         state_dir = self.state_root / ("main-batch-coordinator" if initial["namespace"] == "main"
@@ -263,6 +302,77 @@ class BatchOperations:
             self.wake_callback()
             updated = self.detail(batch_id)
             return {"ok": True, "message": f"{action} request recorded", "batch": updated}
+
+    def _control_native(self, batch_id, action, body):
+        import fcntl
+        plan_id = batch_id.removeprefix("native:")
+        native_dir = self._native_control_dir(plan_id)
+        native_dir.mkdir(parents=True, exist_ok=True)
+        with (native_dir / "control.lock").open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            row = self.detail(batch_id)
+            expected = (body.get("plan_id") == plan_id
+                        and body.get("row_id") == row["row_id"]
+                        and body.get("session_generation") == row["session_generation"]
+                        and body.get("round", "native") == "native")
+            if not expected:
+                raise ValueError("stale native plan action; refresh status and retry")
+            control_path = native_dir / "control.json"
+            control = self._read(control_path, {"session_generation": 0})
+            control["session_generation"] = int(control.get("session_generation", 0)) + 1
+            control.update({"plan_id": plan_id, "last_action": action, "requested_at": time.time()})
+            plan = self.native_plan()
+            if not plan or plan.get("id") != plan_id or plan.get("state") not in ("running", "paused"):
+                raise ValueError("native plan is no longer active")
+            if action == "pause":
+                (native_dir / "PAUSE").write_text("console pause requested\n", encoding="utf-8")
+                if plan.get("state") == "running":
+                    self.native_action("pause", plan_id)
+            elif action == "resume":
+                if (native_dir / "CANCEL").exists():
+                    raise ValueError("cancelled native plan cannot be resumed")
+                quota = self.quota_reader()
+                guards = self.guard_reader()
+                if not quota or float(quota.get("remaining_percent", -1)) < 25:
+                    raise RuntimeError("quota is unknown or below the reserved 25 percent")
+                if not guards.get("model_ok") or guards.get("development_busy"):
+                    raise RuntimeError("quota/model/development guard blocks resume")
+                (native_dir / "PAUSE").unlink(missing_ok=True)
+                if plan.get("state") == "paused":
+                    self.native_action("resume", plan_id)
+            elif action == "cancel":
+                (native_dir / "CANCEL").write_text(
+                    "console cancel requested; current generation item will finish safely\n", encoding="utf-8")
+                if plan.get("state") == "running":
+                    self.native_action("pause", plan_id)
+                counts = plan.get("counts") or {}
+                if plan.get("state") == "paused" and int(counts.get("running", 0) or 0) == 0:
+                    self.native_action("cancel", plan_id)
+            else:
+                raise ValueError("unsupported native plan action")
+            tmp = control_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(control, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, control_path)
+            self.wake_callback()
+            try:
+                updated = self.detail(batch_id)
+            except ValueError:
+                updated = {**row, "state": "cancelled", "control": {**row["control"],
+                    "cancel_requested": True, "terminal": True}}
+            return {"ok": True, "message": f"{action} request recorded", "batch": updated}
+
+    def reconcile_native_cancel(self):
+        """Cancel pending work only after the active item has left the running state."""
+        plan = self.native_plan()
+        if not isinstance(plan, dict) or plan.get("state") != "paused" or not plan.get("id"):
+            return None
+        native_dir = self._native_control_dir(plan["id"])
+        if not (native_dir / "CANCEL").exists():
+            return None
+        if int(((plan.get("counts") or {}).get("running", 0)) or 0) != 0:
+            return {"state": "draining", "plan_id": plan["id"]}
+        self.native_action("cancel", plan["id"])
+        return {"state": "cancelled", "plan_id": plan["id"]}
 
 
 class ConsoleBatchScheduler:
@@ -357,7 +467,7 @@ class ConsoleBatchScheduler:
             self._wake_event.wait(self.interval_seconds)
 
     def _next_namespace(self):
-        rows = self.manager.listing()["batches"]
+        rows = [row for row in self.manager.listing()["batches"] if row.get("kind") != "native"]
         by_namespace = {}
         for row in rows:
             by_namespace.setdefault(row["namespace"], []).append(row)
@@ -380,6 +490,10 @@ class ConsoleBatchScheduler:
                 result["coordinator"] = self.coordinator.managed_tick(
                     row["namespace"], row["manifest_path"],
                     expected_sha256=row["manifest_sha256"], poll_seconds=self.interval_seconds)
+        reconcile_native = getattr(self.manager, "reconcile_native_cancel", None)
+        native_cancel = reconcile_native() if reconcile_native else None
+        if native_cancel is not None:
+            result["native_cancel"] = native_cancel
         now_mono = time.monotonic()
         if now_mono - self._tracker_at >= self.tracker_interval_seconds:
             result["trackers"] = self._track_rounds()
