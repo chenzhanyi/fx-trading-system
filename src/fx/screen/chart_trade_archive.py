@@ -28,8 +28,8 @@ SCHEMA = "fx-screen-chart-trade-archive-v1"
 MAX_END = "2024-01-01T00:00:00Z"
 # Sealed against the reviewed 48-entry compact compatibility receipt and the
 # durable native-cache archive under <data_dir>/reports/screen-chart-trades/.
-PINNED_ARCHIVE_MANIFEST_SHA256 = "e419bc3f0f1c2532a236c4bf1ee97c8b080c7a384e3c7362835150561c5b67c7"
-PINNED_COMPATIBILITY_MANIFEST_SHA256 = "a7b0178df267e85cd4dded4b711689e68df18db33829e515c2baaf512d0f930e"
+PINNED_ARCHIVE_MANIFEST_SHA256 = "32768de4740b48a1aa67743c76ed5b7a3eaf53291291e007650f360f1b3032b4"
+PINNED_COMPATIBILITY_MANIFEST_SHA256 = "4ac7a4ef49cb4938f2e1d6a0f078923e12a5d0def9b13a835f44bff7db45ed3d"
 _CODE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
 SOURCE_COMPATIBILITY_ARTIFACT = "provenance/source-compatibility-manifest.json"
 

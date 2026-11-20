@@ -1,12 +1,13 @@
 {
-  "schema": "fx-cot-eligibility-registry-v1",
-  "current_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+  "current_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+  "registry_sha256": "483f438476ccee9d87991e32a9e49489f0b5c97a9a540d5456a433efae401260",
   "reviewed_manifest_sha256s": [
     "4b7c60516e7632068d35b23c81d4d94f5aa3827d1acd10fb17c93434d346c285",
     "9c6af5d82c5c5f4b8ffea27e705ee9bcc5c2ff0552372c79b851e07077cfeed7",
     "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
     "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918",
-    "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501"
+    "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+    "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe"
   ],
-  "registry_sha256": "318086be4106c99244d0cbcb661bc96807908c403fe072bde3c5f2620551d177"
+  "schema": "fx-cot-eligibility-registry-v1"
 }

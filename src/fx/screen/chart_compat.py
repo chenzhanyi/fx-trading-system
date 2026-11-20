@@ -16,7 +16,7 @@ from .audit import validate_trade_audit
 SCHEMA = "fx-screen-chart-compat-v1"
 COMPACT_TRADE_SCHEMA = "fx-screen-compact-trades-v1"
 COMPACT_CANONICALIZATION = "exit-entry-tradeid-sorted-json-utc-v1"
-PINNED_MANIFEST_SHA256 = "a7b0178df267e85cd4dded4b711689e68df18db33829e515c2baaf512d0f930e"
+PINNED_MANIFEST_SHA256 = "4ac7a4ef49cb4938f2e1d6a0f078923e12a5d0def9b13a835f44bff7db45ed3d"
 _CHART_CUTOFF = "2024-01-01T00:00:00Z"
 
 
