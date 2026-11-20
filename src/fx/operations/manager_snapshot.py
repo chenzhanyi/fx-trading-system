@@ -62,7 +62,9 @@ def _attach_success_receipts(root, rows, cot):
     """Report timestamps from actual service events, never from PID/liveness."""
     shadow_path = Path(root) / ".cache" / "service-manager" / "services" / "shadow-work.json"
     try:
-        shadow = json.loads(shadow_path.read_text(encoding="utf-8"))
+        from ..shadow.pass_receipt import configured_ledger_root, validated_receipt
+        raw_shadow = json.loads(shadow_path.read_text(encoding="utf-8"))
+        shadow = validated_receipt(raw_shadow, configured_ledger_root(root, system_settings()))
     except (OSError, ValueError, TypeError): shadow = {}
     try:
         settings = system_settings()
@@ -102,6 +104,8 @@ def _attach_success_receipts(root, rows, cot):
             row["last_success_utc"] = shadow.get("last_inspection_utc") or shadow.get("last_complete_pass_utc")
             row["success_meaning"] = "最近完成安全巡檢；完整逐管道輪次另列"
             row["last_complete_pass_utc"] = shadow.get("last_complete_pass_utc")
+            if not shadow:
+                row["success_meaning"] = "尚無可確認的影子巡檢紀錄"
             row["inspection_state"] = shadow.get("inspection_state")
             reasons = shadow.get("pending_reasons") or []
             row["pending_reason"] = "；".join(str(item) for item in reasons) or None

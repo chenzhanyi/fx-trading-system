@@ -121,6 +121,7 @@ def test_closed_sample_gate_records_safe_inspection_without_claiming_full_pass(t
     journal.create({"id": "gold", "symbol": "XAUUSD", "source": "fxcm-usddemo02"}, b"{}")
     monkeypatch.setattr(cli.config, "ROOT", tmp_path)
     monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "shadow"}})
 
     class ClosedGate:
         protected_symbols = ("XAUUSD", "EURUSD")
@@ -147,6 +148,7 @@ def test_closed_sample_gate_records_safe_inspection_without_claiming_full_pass(t
 
 def test_incomplete_inspection_preserves_last_full_pass_timestamp(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "shadow"}})
     cli._record_shadow_pass(tmp_path / "shadow", complete=True, pending_reasons=[])
     path = tmp_path / ".cache/service-manager/services/shadow-work.json"
     complete = json.loads(path.read_text())
@@ -156,6 +158,53 @@ def test_incomplete_inspection_preserves_last_full_pass_timestamp(tmp_path, monk
     waiting = json.loads(path.read_text())
     assert waiting["last_inspection_utc"] >= complete["last_inspection_utc"]
     assert waiting["last_complete_pass_utc"] == complete["last_complete_pass_utc"]
+
+
+def test_shadow_pass_from_nonconfigured_ledger_never_writes_manager_receipt(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "official-shadow"}})
+    official_receipt = tmp_path / ".cache/service-manager/services/shadow-work.json"
+
+    assert cli._record_shadow_pass(tmp_path / "isolated-shadow", complete=True, pending_reasons=[]) is None
+    assert not official_receipt.exists()
+
+
+def test_shadow_receipt_rejects_unbound_legacy_timestamp(tmp_path, monkeypatch):
+    from fx.operations import manager_snapshot
+
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "official-shadow"}})
+    receipt_path = tmp_path / ".cache/service-manager/services/shadow-work.json"
+    receipt_path.parent.mkdir(parents=True)
+    receipt_path.write_text(json.dumps({
+        "last_complete_pass_utc": "2026-11-20T10:56:15Z",
+    }), encoding="utf-8")
+    monkeypatch.setattr(manager_snapshot, "system_settings",
+                        lambda: {"shadow": {"directory": "official-shadow"}})
+    rows = [{"id": "shadow", "state": "running"}]
+
+    manager_snapshot._attach_success_receipts(tmp_path, rows, {})
+
+    assert rows[0]["last_complete_pass_utc"] is None
+    assert rows[0]["last_success_utc"] is None
+    assert rows[0]["success_meaning"] == "尚無可確認的影子巡檢紀錄"
+
+
+def test_manager_accepts_current_receipt_for_configured_ledger_only(tmp_path, monkeypatch):
+    from fx.operations import manager_snapshot
+
+    monkeypatch.setattr(cli.config, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "official-shadow"}})
+    monkeypatch.setattr(manager_snapshot, "system_settings",
+                        lambda: {"shadow": {"directory": "official-shadow"}})
+    assert cli._record_shadow_pass(tmp_path / "official-shadow", complete=True,
+                                   pending_reasons=[]) is None
+    rows = [{"id": "shadow", "state": "running"}]
+
+    manager_snapshot._attach_success_receipts(tmp_path, rows, {})
+
+    assert rows[0]["last_complete_pass_utc"]
+    assert rows[0]["last_success_utc"] == rows[0]["last_complete_pass_utc"]
 
 
 def test_tick_error_journal_update_reacquires_write_lease_and_skips_success_receipt(tmp_path, monkeypatch):
@@ -179,7 +228,7 @@ def test_tick_error_journal_update_reacquires_write_lease_and_skips_success_rece
         def close(self): pass
 
     @contextmanager
-    def lease(_owner):
+    def lease(_owner, _ledger_root=None):
         assert not active["value"]
         active["value"] = True
         try: yield
@@ -187,6 +236,7 @@ def test_tick_error_journal_update_reacquires_write_lease_and_skips_success_rece
 
     monkeypatch.setattr(cli.config, "ROOT", tmp_path)
     monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "shadow"}})
     monkeypatch.setattr(cli, "journals", lambda _root: [FakeJournal()])
     monkeypatch.setattr(cli, "Pipeline", BrokenWorker)
     monkeypatch.setattr(cli, "_shadow_write_lease", lease)
@@ -220,7 +270,7 @@ def test_quiesce_between_tick_failure_and_error_write_does_not_mutate_journal(tm
         def close(self): pass
 
     @contextmanager
-    def lease(owner):
+    def lease(owner, _ledger_root=None):
         owners.append(owner)
         if owner.startswith("shadow-error:"):
             raise AdmissionClosed("fixture quiesce")
@@ -228,6 +278,7 @@ def test_quiesce_between_tick_failure_and_error_write_does_not_mutate_journal(tm
 
     monkeypatch.setattr(cli.config, "ROOT", tmp_path)
     monkeypatch.setattr(cli.config, "path", lambda _key: tmp_path / "runs")
+    monkeypatch.setattr(cli.config, "settings", lambda: {"shadow": {"directory": "shadow"}})
     monkeypatch.setattr(cli, "journals", lambda _root: [FakeJournal()])
     monkeypatch.setattr(cli, "Pipeline", BrokenWorker)
     monkeypatch.setattr(cli, "_shadow_write_lease", lease)

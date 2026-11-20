@@ -153,7 +153,7 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
                                 release_coordinator = GapReplayRelease(profile_sha)
                             replay_targets = set(release_coordinator.target_pipeline_ids)
-                            with _shadow_write_lease("shadow-release"):
+                            with _shadow_write_lease("shadow-release", root):
                                 replay_state = release_coordinator.advance(
                                     root, live, workers, closures=closures, delay_s=delay_s,
                                     broker_empty=broker_empty,
@@ -225,7 +225,7 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         if name not in workers:
                             workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
                                                      broker_empty=broker_empty)
-                        with _shadow_write_lease(f"shadow-tick:{name}"):
+                        with _shadow_write_lease(f"shadow-tick:{name}", root):
                             workers[name].tick()
                     except Exception as exc:
                         from ..operations.admission import AdmissionClosed
@@ -242,7 +242,7 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             # here. Reacquire before writing an error state so a
                             # concurrent quiesce cannot leave an unlocked journal
                             # mutation behind.
-                            with _shadow_write_lease(f"shadow-error:{name}"):
+                            with _shadow_write_lease(f"shadow-error:{name}", root):
                                 _, status = journal.info()
                                 if status.get("error") != message:
                                     journal.set_status({**status, "state": "error", "error": message})
@@ -271,20 +271,23 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                 worker.close()
 
 
-def _shadow_write_lease(owner):
+def _shadow_write_lease(owner, ledger_root=None):
     """Lease only the complete ledger transaction, never the idle poll sleep."""
+    if ledger_root is None:
+        return nullcontext()
+    from .pass_receipt import configured_ledger_root
+    try:
+        official_root = configured_ledger_root(config.ROOT, config.settings())
+    except Exception as exc:
+        raise RuntimeError("無法確認影子賬本歸屬，拒絕在未取得寫入租約時運行") from exc
+    if Path(ledger_root).resolve() != official_root:
+        return nullcontext()
     try:
         admission_root = Path(config.path("runs_dir")) / "_operations"
-        from ..operations.admission import AdmissionGate
-        return AdmissionGate(admission_root).work_lease(owner)
-    except (AttributeError, TypeError):
-        # Unit fixtures may use a minimal config without a configured runs dir.
-        return nullcontext()
-
-
-def _record_shadow_complete_pass(root):
-    """Backward-compatible helper for callers that record a complete pass."""
-    return _record_shadow_pass(root, complete=True, pending_reasons=[])
+    except Exception as exc:
+        raise RuntimeError("無法解析影子寫入租約位置") from exc
+    from ..operations.admission import AdmissionGate
+    return AdmissionGate(admission_root).work_lease(owner)
 
 
 def _gap_wait_reason(report):
@@ -309,7 +312,12 @@ def _record_shadow_pass(root, *, complete, pending_reasons):
     import os
     import tempfile
     from datetime import datetime, timezone
-    path = Path(config.ROOT) / ".cache" / "service-manager" / "services" / "shadow-work.json"
+    from .pass_receipt import RECEIPT_SCHEMA, CURRENT_SOURCE_SHA256, configured_ledger_root
+    ledger_root = Path(root).resolve()
+    project_root = Path(config.ROOT).resolve()
+    if ledger_root != configured_ledger_root(project_root, config.settings()):
+        return None
+    path = project_root / ".cache" / "service-manager" / "services" / "shadow-work.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -318,7 +326,11 @@ def _record_shadow_pass(root, *, complete, pending_reasons):
         except (OSError, ValueError):
             current = {}
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        payload = {**current, "schema": "fx-shadow-safe-pass-v1",
+        from .pass_receipt import validated_receipt
+        current = validated_receipt(current, ledger_root)
+        payload = {**current, "schema": RECEIPT_SCHEMA,
+                   "ledger_root": str(ledger_root),
+                   "source_sha256": CURRENT_SOURCE_SHA256,
                    "last_inspection_utc": now,
                    "inspection_state": "complete" if complete else "waiting",
                    "pending_reasons": list(dict.fromkeys(str(item) for item in pending_reasons if item)),

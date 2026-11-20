@@ -366,7 +366,6 @@ def test_runner_picks_up_new_pipeline_without_restart(env, monkeypatch):
     monkeypatch.setattr(cli, "threading", SimpleNamespace(Event=ControlledEvent))
     monkeypatch.setattr(cli, "time", SimpleNamespace(sleep=unexpected_sleep))
     monkeypatch.setattr(cli.config, "path", lambda _key: env.root.parent / "runs")
-    monkeypatch.setattr(cli, "_record_shadow_complete_pass", lambda *_: None)
     env.root.mkdir(parents=True, exist_ok=True)
     old_term = signal.getsignal(signal.SIGTERM)
     old_int = signal.getsignal(signal.SIGINT)
@@ -387,7 +386,6 @@ def test_runner_restores_signal_handlers_when_poll_wait_is_interrupted(env, monk
 
     monkeypatch.setattr(cli, "threading", SimpleNamespace(Event=InterruptedEvent))
     monkeypatch.setattr(cli.config, "path", lambda _key: env.root.parent / "runs")
-    monkeypatch.setattr(cli, "_record_shadow_complete_pass", lambda *_: None)
     monkeypatch.setattr(cli, "journals", lambda _root: [])
     env.root.mkdir(parents=True, exist_ok=True)
     old_term = signal.getsignal(signal.SIGTERM)
