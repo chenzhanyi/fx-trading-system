@@ -1,0 +1,370 @@
+{
+  "schema": "fx-cot-release-time-deployment-v1",
+  "verified_at": "2026-11-20T04:14:41.729672+00:00",
+  "preregistered_commit": "dbd7141",
+  "release_time_policy": "ny_next_session_open_v1",
+  "registry_current": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+  "old_registry": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+  "registry_file_sha256": "08873139e85e3595862eb888181fab1541758c4f703209111d95bfd32c0fad9e",
+  "official_row_audit": {
+    "path": "cot-temporal-rows-2026-11-20.jsonl.gz",
+    "source_artifact": "data/cot/audits/4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28/cot-temporal-rows-2026-11-20.jsonl.gz",
+    "canonicalization": "UTF-8 JSON sorted keys, compact separators, one LF per record; gzip mtime=0",
+    "compressed_bytes": 7434758,
+    "jsonl_records": 23424,
+    "sha256": "4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28"
+  },
+  "native_two_machine": {
+    "utc": "2026-11-20T03:57:14.750402+00:00",
+    "home": "windows-mt4",
+    "readers": "installed native second-round and pinned legacy/base/warmup",
+    "policy": "ny_next_session_open_v1",
+    "eligibility": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+    "cases": 8,
+    "observation_instants": 24,
+    "response_sha256": "9be44e669f361671e6ab1b760d35e625e3cf33bba780d883a64fc375ddb9cd95",
+    "identical_bytes": true,
+    "uploads": {
+      "production_probe.py": 4106,
+      "probe-input.json": 2168
+    },
+    "market_bytes_transferred": 0,
+    "legacy_before_open": true,
+    "missing_report_versions_inaccessible": true,
+    "sha256_inputs": {
+      "production_probe.py": "c7605f72a4f33114336d7b03abc5b8007d6f9b04832c7aba23be5ce2d3052713",
+      "probe-input.json": "5fa827650982053a7b6af4c307004ffb718dd359e1edc0525e37210ee4d4faf1"
+    },
+    "artifact_shas": {
+      "base": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+      "warmup": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+      "extension": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+      "live_head": "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3"
+    },
+    "samples": [
+      {
+        "case": "warmup",
+        "report_date": "2013-12-17",
+        "effective_utc": "2013-12-22T22:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "winter",
+        "report_date": "2014-12-30",
+        "effective_utc": "2015-01-04T22:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "wayback",
+        "report_date": "2015-12-01",
+        "effective_utc": "2015-12-06T22:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "spring_DST",
+        "report_date": "2018-03-06",
+        "effective_utc": "2018-03-11T21:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "autumn_DST",
+        "report_date": "2020-10-27",
+        "effective_utc": "2020-11-01T22:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "weekday_backlog",
+        "report_date": "2023-03-14",
+        "effective_utc": "2023-03-22T21:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "extension",
+        "report_date": "2026-10-27",
+        "effective_utc": "2026-11-01T22:00:00Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "case": "live_receipt",
+        "report_date": "2026-11-10",
+        "effective_utc": "2026-11-19T19:36:03.599922Z",
+        "visible_before_equal_after_by_one_microsecond": [
+          false,
+          false,
+          true
+        ]
+      }
+    ]
+  },
+  "actual_cftc_instants_proven_2014_2022": 0,
+  "2014_2022_ledger_verification": {
+    "year_weeks": {
+      "2014": 52,
+      "2015": 52,
+      "2016": 52,
+      "2017": 52,
+      "2018": 53,
+      "2019": 52,
+      "2020": 52,
+      "2021": 52,
+      "2022": 52
+    },
+    "year_estimated_rows": {
+      "2014": 1664,
+      "2015": 1650,
+      "2016": 1664,
+      "2017": 1664,
+      "2018": 1696,
+      "2019": 1664,
+      "2020": 1664,
+      "2021": 1664,
+      "2022": 1664
+    },
+    "total_estimated_rows": 14994,
+    "unknown_rows": 14,
+    "partial": [
+      "2015-06-23",
+      "2015-07-07"
+    ]
+  },
+  "xauusd_2023_d1": {
+    "method": "Full installed historical COT and 2023 price versus physically clipped COT rows and price bars at the same UTC decisions. Selected quantities/versions, every decision, actions and deal hashes checked equal. Executed outside screening/family ledger.",
+    "cases": [
+      {
+        "end": "2023-03-20T00:00:00+00:00",
+        "prefix_rows": 479,
+        "decision_count": 48,
+        "trade_count": 5,
+        "trades_sha256": "b90d65d32d9d1d40a2803487fb541e56b8f38649b0053caff9f0db33435d23ef"
+      },
+      {
+        "end": "2023-03-22T20:59:59+00:00",
+        "prefix_rows": 479,
+        "decision_count": 50,
+        "trade_count": 5,
+        "trades_sha256": "47587f137e88cccb35ef81b66adc6a67c4985f0a5e8c5f23906bf5519608a8b0"
+      },
+      {
+        "end": "2023-03-22T21:00:00+00:00",
+        "prefix_rows": 480,
+        "decision_count": 51,
+        "trade_count": 5,
+        "trades_sha256": "47587f137e88cccb35ef81b66adc6a67c4985f0a5e8c5f23906bf5519608a8b0"
+      },
+      {
+        "end": "2023-03-23T00:00:00+00:00",
+        "prefix_rows": 480,
+        "decision_count": 51,
+        "trade_count": 6,
+        "trades_sha256": "ac286682f2a1a034652c8dfeae739fb4d74c5d463ffc358b3191f8b2e955ff15"
+      },
+      {
+        "end": "2023-04-14T00:00:00+00:00",
+        "prefix_rows": 483,
+        "decision_count": 66,
+        "trade_count": 7,
+        "trades_sha256": "f372ed1ca5f890fec6ad0fecd87879000f55091e93d3fd178787d790df10ed0e"
+      }
+    ],
+    "response_sha256": "d9d5daeeb5696929b04c6063280739214cc2cab7252d291f41f7bf27437f2c00"
+  },
+  "isolated_one_hour_negative_control": {
+    "source_market_code": "088691",
+    "source_report_date": "2018-03-06",
+    "expected_utc": "2018-03-11T21:00:00Z",
+    "scope": "One copied official observation in memory. Only the reader time was shifted. Original dataset was read-only.",
+    "results_by_reader_shift_hours": {
+      "0": {
+        "passed": true,
+        "counts": {
+          "passed_after": 1,
+          "passed_before": 1,
+          "passed_boundary": 1,
+          "passed_history_specific_week": 1,
+          "passed_native_gate_comparison": 1
+        },
+        "failure": []
+      },
+      "1": {
+        "passed": false,
+        "counts": {
+          "failed_history_specific_week": 1,
+          "failed_native_gate_comparison": 1,
+          "failed_probes": 2,
+          "passed_before": 1
+        },
+        "failure": [
+          {
+            "key": [
+              "088691",
+              "legacy",
+              "futures_only",
+              "commercial"
+            ],
+            "target_report_date": "2018-03-06",
+            "target_version_sha256": "138a2e95f5b45879f6dbfd2d0262c7b6970e3a70c8e564251599f9fed5ef4c3c",
+            "probe": "native_gate_vs_raw_oracle",
+            "expected_gate_utc": "2018-03-11T21:00:00.000000Z",
+            "actual_gate_utc": "2018-03-11T22:00:00Z",
+            "expected_inclusive": true,
+            "actual_inclusive": true,
+            "expected_status": "發布時刻保守估計",
+            "actual_status": "發布時刻保守估計"
+          }
+        ]
+      }
+    }
+  },
+  "previous_decision_chains": {
+    "total": 31,
+    "passed": 31,
+    "eligibility_manifest_sha256": "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42",
+    "input_sha256": "c59a798b2ae4c37bc1b7d201e998a0b119f2d816ba882d99aecade25545ba4ec"
+  },
+  "inbox_and_queue": {
+    "registered_count": 44,
+    "registered_order_sha256": "b7d53b883731ec0fc9f9790c9fbf1d0761c3c2667c79c61360dd02be2deb819d",
+    "plan": {
+      "id": "p20261119-174325-307073",
+      "state": "paused",
+      "counts": {
+        "skipped": 2,
+        "done": 5,
+        "pending": 23
+      }
+    },
+    "source_statuses": {
+      "blocked_unverified": 130,
+      "verified": 57
+    }
+  },
+  "charts": {
+    "official": 49,
+    "trades": 29606,
+    "cold_boot_sources": {
+      "stored": 35,
+      "replayed": 2
+    },
+    "cold_boot_trades": 25939,
+    "latest_price_end_exclusive": "2024-01-01T00:00:00Z",
+    "compatibility": "4ac7a4ef49cb4938f2e1d6a0f078923e12a5d0def9b13a835f44bff7db45ed3d"
+  },
+  "protection": {
+    "ledger_and_wal_sha256": {
+      "data/shadow/fxcm-eur-cz1/ledger.sqlite3": "f0655db8b7ee140bc1aaa7484a8932891cf4a7f3a5e161ee2442a5b32dd127b4",
+      "data/shadow/fxcm-eur-cz1/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "data/shadow/fxcm-eur-ma/ledger.sqlite3": "d92d547e568a32ba55630f4671f853da66e5df85adeb1f1851f10b4e6cddfb3a",
+      "data/shadow/fxcm-eur-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "data/shadow/fxcm-xau-ma/ledger.sqlite3": "c875d2b578a8e42be50154bc3f161c7b751e77b976f0d82550ad1db11f06ff5a",
+      "data/shadow/fxcm-xau-ma/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3": "ea64be72f0e4a1e8e4512b06bbe6d3c9f99eb7ff02e08a48d286b65b7cfb4aaa",
+      "data/shadow/auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd/ledger.sqlite3-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "unchanged_freeze_count": 54,
+    "unchanged_data_inventory_and_queue_pins": 12,
+    "engine_dependencies": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91",
+    "screen_system": "a17df9eadd0fadb5554a1f334a7168bd5581329fcd22ee97fa311aa018d08093",
+    "services": {
+      "console": {
+        "prior_pid": 82226,
+        "current_pid": 45270,
+        "current_state": "ready"
+      },
+      "bridge": {
+        "prior_pid": 44457,
+        "current_pid": 44457,
+        "current_state": "ready"
+      },
+      "shadow": {
+        "prior_pid": 61073,
+        "current_pid": 45308,
+        "current_state": "ready"
+      },
+      "relay-demo": {
+        "prior_pid": 39437,
+        "current_pid": 39437,
+        "current_state": "running"
+      },
+      "relay-office": {
+        "prior_pid": 44039,
+        "current_pid": 44039,
+        "current_state": "running"
+      }
+    }
+  },
+  "home_update": {
+    "installed_readiness": {
+      "ok": true,
+      "deps": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91",
+      "registry_sha256": "483f438476ccee9d87991e32a9e49489f0b5c97a9a540d5456a433efae401260",
+      "active_eligibility_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+      "reviewed_eligibility_count": 6,
+      "base_manifest_sha256s": [
+        "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580"
+      ],
+      "warmup_manifest_sha256s": [
+        "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e"
+      ],
+      "extension_manifest_sha256": "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2",
+      "live_head_sha256s": [
+        "81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3"
+      ]
+    },
+    "observed_worker_status": "worker_ready",
+    "first_attempt_native_error": "工作站正在更新設定或發布資料，請稍後重試",
+    "rolled_back_modules_verified": 7,
+    "second_attempt_error": "PowerShell 5 stripped Python source quoting at the -c boundary; validation failed before commit and restored the 7 installed modules and prior registry.",
+    "second_rollback_source_sha256": "921859189e2dd607bbcb5f7c53b8ef560015852a9df37c6cc8ef27b0ac534f3d",
+    "installed_module_verification_sha256": "dcab2f9203bb7d4b57e8b3181a992734ea7c041e8df5f860fd93446ea70037b1",
+    "before": {
+      "current_manifest_sha256": "2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501",
+      "registry_file_sha256": "4222f2fb3cfbd9c347dcc7b2722ef3cdfcfad383ba291824f4df4cc94043c135",
+      "source_sha256": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91",
+      "root": "C:\\Users\\mt4ssh.DESKTOP-8J261U1\\.fx-shadow-worker"
+    },
+    "after": {
+      "current_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+      "registry_file_sha256": "08873139e85e3595862eb888181fab1541758c4f703209111d95bfd32c0fad9e",
+      "source_sha256": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91",
+      "root": "C:\\Users\\mt4ssh.DESKTOP-8J261U1\\.fx-shadow-worker"
+    },
+    "installer_retry": "Transaction verified deployed Python/backend and pinned local data without acquiring task leases; ordinary worker admission and resource limits still apply."
+  },
+  "full_regression": {
+    "before": "1805 passed in 634.71s (0:10:34)",
+    "after": "1826 passed in 657.26s (0:10:57)"
+  },
+  "case_offsets_microseconds": [
+    -1,
+    0,
+    1
+  ]
+}

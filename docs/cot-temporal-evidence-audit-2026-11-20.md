@@ -1,74 +1,64 @@
-# COT 時間證據與逐列前視驗收
+# COT 發布時間與逐列前視驗收
 
-盤點日期：2026-11-20。輸入只讀自正式 `data/cot`；沒有讀取行情或策略績效，也沒有修改正式 COT 資料。報告年度按 `report_date` 歸屬，市場與報表系列在週數統計中去重，但列數、系列及市場數另列。
+2014–2022 有 **469 個報告週**。其中 467 週的全部市場及系列均有日期證據，2 週有部分市場缺證。已核對的 **14,994 列**逐筆標示「發布時刻保守估計」。這段期間的 CFTC 原件均未證實日內精確發布時刻。週數按持倉報告日歸年，同週跨市場、系列及修訂合計一週。[事前裁定](COT持倉資料接入方案-2026-11-20.md)
 
-## 固定輸入與逐列證據
+| 持倉報告年 | 有保守估計的週數 | 標示保守估計的市場與系列列數 | 缺少時間證據的列數 |
+|---|---:|---:|---:|
+| 2014 | 52 | 1,664 | 0 |
+| 2015 | 52 | 1,650 | 14 |
+| 2016 | 52 | 1,664 | 0 |
+| 2017 | 52 | 1,664 | 0 |
+| 2018 | 53 | 1,696 | 0 |
+| 2019 | 52 | 1,664 | 0 |
+| 2020 | 52 | 1,664 | 0 |
+| 2021 | 52 | 1,664 | 0 |
+| 2022 | 52 | 1,664 | 0 |
+| **合計** | **469** | **14,994** | **14** |
 
-- Base：`652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580`，2014–2023，共 521 個報告週、16,672 列；來源檔 9,383 個。2014–2022 去重為 469 週。
-- 2013 warmup prefix：`afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e`，52 週、1,664 列；只有 3 週有可用時間界，49 週未知並阻擋。
-- Extension：`d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2`，2024–2026-11-10，共 150 週、4,800 列；來源檔 5,280 個。
-- Live feed `abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad`：固定 HEAD SHA `81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3`，72 個不可變 release manifests、288 個 market row observations、9 個不同報告週。
-- 正式 base 的 `PRELIMINARY-96b8887` 未納入統計。
+2015 年 6 月 23 日和 7 月 7 日的 TFF 期貨與期權合併系列各有 7 個市場缺少時間證據。查詢這 14 列會維持不可用，同週其他已核市場仍可按各自證據讀取。每個完整週共 32 列。Legacy 純期貨及合併系列各 8 個市場，TFF 各 7 個，商品分類報告各 1 個黃金市場。[完整年度與市場明細](cot-temporal-evidence-audit-2026-11-20.json)
 
-每週有 32 個市場／系列列：Legacy futures-only 與 combined 各 8 個市場，TFF 各 7 個市場，Disaggregated（Gold）各 1 個市場。逐列 ledger 保存來源觀測原文、年度檔 SHA、raw row/version SHA、週頁或 Wayback proof、收條 SHA、footer／Memento／receipt 時刻及推導時間界。
+## 發布時間如何判定
 
-## 報告週及時間可用性
+原件證實了實際發布時刻時，只有嚴格晚於該時刻的決策可使用該版本。原件只證實紐約日期時，等整個日期結束，取之後第一個星期日至星期四的紐約 17:00。到達開盤即可使用。星期五發布取星期日 17:00，隨紐約夏令時間為 21:00 UTC、冬令時間為 22:00 UTC。假日或積壓補發採原件的實際日期。
 
-「完整」表示該週快照中的每列都有保守可用時間界；「部分」是某些系列列仍未知。這是全報表快照的完整度，不替代策略所需的特定市場／系列資格判斷。
+需要歷史網頁存檔、實際收據或更正證據的版本，還須嚴格晚於該證據的時刻。持倉觀測日和 PRE 資料庫寫入時間分別照原義保存。現時下載的歷史 CFTC 原件用來核對來源和數值，歷史發布日期則取自當週原件及可核的存檔。
 
-| 報告年度／資料層 | 去重週數 | 全列有時間界 | 部分或無界週 |
-| --- | ---: | ---: | --- |
-| 2013 warmup | 52 | 3 | 49 週未知 |
-| 2014 base | 52 | 52 | — |
-| 2015 base | 52 | 50 | 2 部分：06-23、07-07 的 TFF combined 各 7 列未知 |
-| 2016 base | 52 | 52 | — |
-| 2017 base | 52 | 52 | — |
-| 2018 base | 53 | 53 | — |
-| 2019 base | 52 | 52 | — |
-| 2020 base | 52 | 52 | — |
-| 2021 base | 52 | 52 | — |
-| 2022 base | 52 | 52 | — |
-| 2023 base | 52 | 52 | — |
-| 2024 extension | 53 | 53 | — |
-| 2025 extension | 52 | 52 | — |
-| 2026 extension only | 45 | 44 | 11-10 全 32 列未知 |
-| 2026 extension + pinned live | 45 | 45 | —；live 收條補足 extension 的 11-10 時界 |
+## 固定資料範圍
 
-2014–2022 合計 469 個不同報告週，其中 467 週所有 32 列均有時間界；兩個部分週只缺 TFF combined，其他已核資料不受該缺口影響。2013 prefix 有 52 週的數值列，但其中 49 週沒有發布時間證據，不得作可用歷史暖機。
+| 已安裝的 COT 資料 | 報告週 | 有時間證據的列 | 未知列 | 核對結果 |
+|---|---:|---:|---:|---|
+| 2013 暖機 | 52 | 96 | 1,568 | 3 週完整，49 週缺時間證據 |
+| 2014–2023 歷史 | 521 | 16,658 | 14 | 16,511 列有當週官方頁尾日期，147 列另依可驗的 Wayback 存檔 |
+| 2024–2026-11-10 延伸資料 | 150 | 4,768 | 32 | 2024 年 53 週、2025 年 52 週。2026 年的 45 週中有 44 週完整 |
+| 固定版本的即時收件 | 9 | 288 | 0 | 72 份收件記錄。2026-11-10 的 32 列在相應實際收件後補足 |
 
-Base 共 16,511 列有官方 `Updated` 日期、147 列有 Wayback capture 上界、14 列時間未知；沒有一列證明了 CFTC 官方精確首發時刻。Extension 有 4,768 列官方日期界及 32 列未知。Warmup 有 96 列官方日期界及 1,568 列未知。Live 的 288 個 UTC 時間是平台實際收件時刻，作可得時間下界，不標成 CFTC 首發時刻。
+延伸資料與即時收件重疊的 288 個市場、系列及報告日組合，其持倉數值與版本 SHA 逐組相同。兩者合併後，2024、2025、2026 年分別有 53、52、45 週可按時間讀取。這項核對只讀 COT 資料。篩選與圖示的價格範圍沿用既有規則。[資料版本、原件索引與逐年明細](cot-temporal-evidence-audit-2026-11-20.json)
 
-官方週頁靜態收條只證明原件保管和核值；它是在目前研究時擷取，不能延後或回填歷史可得時間。PRE 的 `created_at`／`updated_at` 是 PRE 寫入時刻，不作發布證據。日期精度依 `ny_next_session_open_v1`：footer 日期完整結束後，取其後第一個週日到週四紐約時間 17:00；此日期估計界在開盤時可用。Wayback Memento 不是官方首發時刻，另要求決策時間嚴格晚於 capture；live 另要求嚴格晚於可信收件時刻。未知列保持阻擋。
+歷史及延伸快照各登記 9,383 與 5,280 個來源檔。歷史官方週頁索引有 16,658 個已接納的逐列證明，另記錄 10 筆拒收。2018 年 9 月 25 日有 8 份原件誤指前週，核對採用後來取得、內容對應當週的原件。Wayback 索引有 481 次擷取、5,867 筆可得資料、8,097 筆證明及 30 筆核值不符的拒收。兩批正式索引均無待釐清的修訂衝突，初步歷史快照 `96b8887` 已從統計排除。[索引 SHA、拒收原因與修訂對帳](cot-temporal-evidence-audit-2026-11-20.json)
 
-逐列索引摘要：Base 官方週頁索引 16,658 個可用 proof、10 個拒收（含 2015 無 footer／footer 早於報告日期及 2018-09-25 錯指 09-18 的 8 檔）；Wayback 索引 481 個 capture、5,867 個可用列證據、8,097 個 proof、30 個核值不符拒收。Base 與 extension 的已核 release indexes 均無 unresolved `revision_conflicts`。2018-09-25 正確週頁的 092918 原件已納入；錯誤 092518 原件仍列拒收。逐列證據及索引 SHA 見摘要 JSON 和 gzip ledger。
+## 前視與截斷測試
 
-時間 oracle 逐列讀取 SHA 固定的原始週頁／Wayback HTML、配對 receipt 和來源索引，重新解析 `Updated` footer 與 Memento 時刻；live 逐列重驗 receipt、下載報告 SHA、footer 日期。預期 gate 只從這些 raw evidence 推導，沒有使用 native `_time_gate` 或 `_release_time_*` 計算。Exact 時刻僅接受明列的 verified precision；任何其他精度即使帶 `available_at_utc` 仍阻擋。全部估計列的 `release_time_status` 固定為「發布時刻保守估計」，footer／Wayback／live 差異由 `temporal_status` 與證據欄位保留。
+驗收工具從原始頁尾、存檔時間及收據獨立推導可用時刻，再查正式讀取器。每列比較邊界前 1 微秒、邊界當下、邊界後 1 微秒的實際選取版本，並核對時間證據、標記及是否包含邊界。依週抽取的歷史查詢另外驗證指定週版本。所有資料列均找到相應的獨立來源記錄。
 
-Extension 與 live 有 288 個相同 `(report_date, report_type, series, market_code)` 鍵；288/288 數值和 `version_sha256` 完全一致，沒有需用修訂公告解釋的值差異。11-10 的 32 列在 extension 單獨資料仍是 unknown；只有收到該週的 live 官方原件收條後，extension+live timeline 才有時間界。歷史 extension 行與 live 收條分開保留。
+| 讀取範圍 | 各測三個時點的列數 | 指定週歷史查詢次數 | 已核實在歷史查詢中維持封鎖的列數 |
+|---|---:|---:|---:|
+| 歷史 | 16,658 | 3,124 | 14 |
+| 延伸 | 4,768 | 894 | 32 |
+| 暖機 | 96 | 18 | 1,568 |
+| 即時收件搭配歷史資料 | 288 | 54 | 0 |
+| 即時收件搭配延伸資料 | 288 | 54 | 0 |
 
-## Native 前視與截斷驗收
+五組全部通過。同時覆蓋冬夏令、跨年、平日延發、存檔或收件時刻相等、同週修訂與精度不明的輸入。另取 2018 年 3 月 6 日的真實黃金持倉列做隔離對照。原讀取器通過，把其開盤時間推遲一小時，逐列時間、兩個邊界查詢及歷史查詢均檢出差異。XAUUSD 另以真實 2023 年行情做五次截斷，雙機結果與成交雜湊另載於上線記錄。[雙機與截斷驗收](cot-release-time-deployment-2026-11-20.json)
 
-Raw-evidence oracle 對每個有時間界的列，在 `gate−1µs`、`gate`、`gate+1µs` 查 native `as_of()` 並比較逐列選取結果；另直接比對每個 native gate、inclusive flag、status 與獨立推導值。日期界開盤時包含，Wayback／收件時刻相等仍不包含。`history()` 核對指定週版本，並確認 unknown 版本不會進入歷史序列。每層 target cardinality 與 raw identity 也逐一比對，無缺失鍵。結果：
+## 逐列證據與重建
 
-- Base：16,658 列各三個界線 probe 全通過；14 列 unknown 保持不可用；3,124 次指定週 `history()` 核對通過。
-- Extension：4,768 列各三個 probe 全通過；32 列 unknown 保持不可用；894 次指定週核對通過。
-- Warmup：96 列各三個 probe 全通過；1,568 列 unknown 保持不可用；18 次指定週核對通過。
-- Pinned live 對 base timeline：288 列各三個 probe 全通過、54 次 `history()` 核對通過。
-- Pinned live 對 extension timeline：288 列各三個 probe 全通過、54 次 `history()` 核對通過。
-- 冬／夏令時間、DST 轉換、週中延後、跨年、Wayback 同界嚴格性、同週修訂及 unknown 阻擋的政策 probes 全通過。
-- Native gate 對 raw oracle：base 16,658、extension 4,768、warmup 96、live 對 base 16,946、live 對 extension 21,714 次比較全通過；row identity 分別驗證 16,672、4,800、1,664、288、288 個 target，缺失為 0。Unknown history 排除檢查分別通過 14、32、1,568 筆。
-- 精度負控制：未標明 verified precision 的 `available_at_utc` 必須阻擋；verified exact instant 不要求 footer 日期。獨立一小時錯誤注入中，未修改 reader 的 control 通過，僅將 native 開盤改動一小時的版本被 raw gate、as-of 和 history 對帳拒絕（由 operator 隔離 fixture 驗證）。腳本內的 UTC 比較格式 control 只檢查時間比較正確性，不冒充 reader fault injection。
+逐列壓縮檔共 23,424 筆、7,434,758 bytes，保留持倉值、來源列與版本 SHA、時間精度、逐筆標記、推定開盤及必要證據。SHA-256 為 `4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28`。[下載逐列 JSONL 壓縮檔](../data/cot/audits/4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28/cot-temporal-rows-2026-11-20.jsonl.gz)
 
-完整列 ledger：[`cot-temporal-rows-2026-11-20.jsonl.gz`](../data/cot/audits/4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28/cot-temporal-rows-2026-11-20.jsonl.gz)。SHA-256 `4eb3630e1dea18da78d53aa08ba4d52ba9c50b35b2434968d17c06b0b6865f28`，7,434,758 bytes，23,424 records；canonical JSONL 每列一行，gzip mtime 固定為 0。
-
-重建指令（輸入只讀，輸出只寫 `.cache`）：
+在正式專案根目錄執行下列命令，可用相同的原件及即時收件版本重建證據。JSONL 採固定鍵順與換行，gzip 的修改時間固定為零。只需驗時區與邊界時可加 `--probe-only`。
 
 ```bash
-/Users/mac/Projects/外匯交易系統/.venv/bin/python \
-  scripts/audit_cot_temporal_oracle.py \
+.venv/bin/python scripts/audit_cot_temporal_oracle.py \
   --cot-root /Users/mac/Projects/外匯交易系統/data/cot \
-  --out-dir /Users/mac/.codex/worktrees/research-a9/外匯交易系統/.cache/cot-temporal-audit-2026-11-20 \
+  --out-dir .cache/cot-temporal-audit-2026-11-20 \
   --live-head-sha256 81b43dc2bc4ebdf5d66d2f5201c95581b255383262ce718e5dd3eb227d3efff3
 ```
-
-`--probe-only` 可單獨跑時區／邊界案例；`--skip-native-probe` 只重建逐列 ledger 與年週摘要。摘要 JSON 保存在本文件旁，含固定 manifest/index SHA 和每年精確列數。
