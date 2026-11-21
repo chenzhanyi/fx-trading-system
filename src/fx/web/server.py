@@ -1082,8 +1082,10 @@ def _active_managed_work(server):
         rows.append({"kind": "screen", "state": "read_error", "error": str(exc)[:200]})
     try:
         for job in server.jobs.list():
-            if job.get("state") in ("queued", "running"):
-                rows.append({"kind": "backtest", "id": job.get("id"), "state": job.get("state")})
+            # 回測任務的公開欄位是 status（見 web/jobs.py public()），不是 state。
+            status = job.get("status")
+            if status in ("queued", "running"):
+                rows.append({"kind": "backtest", "id": job.get("id"), "state": status})
     except Exception as exc:
         rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
     try:

@@ -84,13 +84,22 @@ class OffsetHistory:
             last["to"] = max(last["to"], at)
             self.pending = None
             return None
+        # 時差不同的觀測必須晚於當前段的末端：落在段內的遲到觀測（跨包/跨品種亂序）
+        # 若計入，會追加與舊段重疊的新段並讓 current 倒退（2026-11-22 審計 A3）。
+        if at <= last["to"]:
+            return None
         p = self.pending
         if p and p["off"] == off:
+            if at <= p["to"]:              # 重複或亂序的時刻不重複計數：確認要 CONFIRM_N 個不同且遞增的時刻
+                return None
             p["n"] += 1
-            p["to"] = max(p["to"], at)
+            p["to"] = at
         else:
             p = self.pending = {"off": off, "from": at, "to": at, "n": 1}
         if p["n"] >= CONFIRM_N:
+            if p["from"] <= last["to"]:    # 防禦：新段絕不與舊段重疊
+                self.pending = None
+                return None
             segs.append({"off": off, "from": p["from"], "to": p["to"]})
             self.pending = None
             return "changed"

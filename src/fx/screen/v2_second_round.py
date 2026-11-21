@@ -415,11 +415,13 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                 capture = capture_current_index(preflight_root, not_before_utc=preflight_started)
                 html_bytes = Path(capture["html_path"]).read_bytes()
                 receipt_bytes = Path(capture["receipt_path"]).read_bytes()
+                moving_reports = capture_current_reports(preflight_root, not_before_utc=preflight_started)
+                # 上限＝目錄與 8 份 moving reports 都抓完之後的檢查時刻；先取時刻再抓
+                # 會讓新回執必然晚於上限（2026-11-22 審計 A1）。窗口兩端都不放寬。
                 checked_at = _utc_now()
                 proof = verify_current_index_proof(html_bytes, receipt_bytes,
                     not_before_utc=preflight_started, not_after_utc=checked_at)
                 proof.update(preflight_started_utc=_iso(preflight_started), checked_at_utc=_iso(checked_at))
-                moving_reports = capture_current_reports(preflight_root, not_before_utc=preflight_started)
                 moving_reports = verify_current_reports_proof(moving_reports, preflight_root,
                     not_before_utc=preflight_started, not_after_utc=checked_at)
             else:

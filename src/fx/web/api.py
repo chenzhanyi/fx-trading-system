@@ -316,8 +316,8 @@ def _int_arg(q: dict, name: str, default=None) -> int | None:
 def bars(app: App, q: dict) -> tuple[int, dict]:
     """K 線窗口。q: symbol, tf, from, to（UTC 秒，左閉右開）, 可選 run, limit, keep。
 
-    保留段（holdout_start 起）的 K 線一律不給，除非 run 指向一次標了 holdout 的回測，
-    且 K 線落在該回測的區間 [start, end] 之內。
+    保留段（holdout_start 起）的 K 線一律不給，除非 run 指向一次標了 holdout、
+    品種與請求相同的回測，且 K 線落在該回測的區間 [start, end] 之內。
     """
     symbol = app.check_symbol(q.get("symbol"))
     tf = app.check_tf(q.get("tf"))
@@ -333,7 +333,9 @@ def bars(app: App, q: dict) -> tuple[int, dict]:
     if q.get("run"):
         d = app.run_dir(q["run"])
         p = app.load_json(d / "params.json")
-        if p.get("holdout"):
+        # 只授權該回測本身的品種；品種不符或記錄缺品種 ⟹ 等同沒給 run（2026-11-22 審計 A2）。
+        # 週期不強制相同：同品種同區間換週期不增加資訊。
+        if p.get("holdout") and p.get("symbol") == symbol:
             run_lo, run_hi = _sec(p.get("start")), _sec(p.get("end"))
     if t_from >= cutoff and run_lo is None:
         raise ApiError(403, f"保留段（{app.holdout_start.date()} 起）的行情不在平台上顯示")

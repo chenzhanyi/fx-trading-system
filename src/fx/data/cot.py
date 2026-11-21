@@ -408,6 +408,11 @@ class CotStore:
                      series: str, decision: datetime,
                      eligible_by_date: dict[str, tuple[datetime, dict]]) -> CotObservation:
         availability = self._availability(row)
+        if availability is None and self.release_time_policy is not None:
+            # 只有日期的行（official_footer_date 等）由 _time_gate 按保守政策選中；
+            # 取觀測值時須用同一來源，否則「閘門放行、觀測拒絕」（2026-11-22 審計 A7）。
+            # 已有原始可用時刻欄位的行不走這裡，行為逐字不變。
+            availability = self._time_gate(row)
         if availability is None:
             raise CotUnavailable("selected COT row has unknown release time")
         available, precision = availability

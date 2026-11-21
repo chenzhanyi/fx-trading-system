@@ -50,7 +50,7 @@ def cmd_build_derived(args):
 
 def cmd_quality_report(args):
     syms = _symbols(args)
-    gap = args.gap_minutes or config.settings()["quality"]["gap_minutes"]
+    gap = args.gap_minutes if args.gap_minutes is not None else config.settings()["quality"]["gap_minutes"]
     rep = quality.build(config.data_dir(), syms, gap)
     rep["derived"] = quality.derived_summary(config.data_dir(), syms)
     md, js = quality.write(rep, config.reports_dir())
