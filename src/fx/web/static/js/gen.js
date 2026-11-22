@@ -17,11 +17,12 @@
     ["failed", "失敗或中斷", (r) => FAILED.has(r.state)],
     ["regen", "可重新生成", (r) => /可重新生成/.test(r.state_label || "")],
     ["frozen", "已凍結", (r) => r.state === "frozen"],
-    ["superseded", "已被取代", (r) => r.state === "superseded"],
-    ["all", "全部（不含已取代）", (r) => r.state !== "superseded"],
+    ["all", "全部", (r) => r.state !== "superseded"],
   ];
-  let genTab = "all", genQuery = "";
+  // 已被取代的舊版本保留記錄（證明修訂先於成績），預設隱藏；打開開關才與當前分頁一起列出
+  let genTab = "all", genQuery = "", showSuperseded = false;
   try { genTab = localStorage.getItem("fx.gen.tab") || "all"; } catch (_) { /* 無痕模式等 */ }
+  if (!TABS.some(([k]) => k === genTab)) genTab = "all";
 
   function stateCell(r) {
     // 黃色只給「需要你處理」（與側欄徽章同一口徑）；失敗或中斷用紅色，免得看起來比徽章數字多
@@ -229,6 +230,10 @@
         FX.fill(cell.td, c.fmt(r));
       }
     }
+    const supLabel = h("span");
+    const supToggle = h("label.small.muted", { title: "被新版本取代的舊策略，只留作記錄" },
+      h("input", { type: "checkbox", onchange: (e) => { showSuperseded = e.target.checked; applyFilter(); } }), " ", supLabel);
+    supToggle.label = supLabel;
     function syncAll() {
       if (!allCb) return;
       const vis = [...rowEls.values()].filter((ent) => !ent.tr.hidden);
@@ -247,10 +252,13 @@
         b.classList.toggle("on", b.dataset.tab === genTab);
         b.setAttribute("aria-pressed", b.dataset.tab === genTab ? "true" : "false");
       }
+      const nSup = data.tasks.filter((r) => r.state === "superseded").length;
+      supToggle.hidden = !nSup;
+      FX.fill(supToggle.label, `顯示已被取代（${nSup}）`);
       for (const ent of rowEls.values()) {
         const r = ent.row;
         const hit = !genQuery || `${r.code} ${r.name || ""}`.toLowerCase().includes(genQuery);
-        ent.tr.hidden = !(test(r) && hit);
+        ent.tr.hidden = !((test(r) || (showSuperseded && r.state === "superseded")) && hit);
         // 換分頁或搜尋後，看不見的行取消勾選，免得「啟動／取消所選」動到畫面外的策略
         if (ent.tr.hidden && sel.has(r.code)) { sel.delete(r.code); ent.cb.checked = false; }
       }
@@ -312,7 +320,7 @@
             applyFilter(); } }, label);
           b.dataset.tab = key;
           return b;
-        })), search);
+        })), search, supToggle);
         buildTable();
         emptyBox = h("div");
         listBox.append(bar, tabBar, emptyBox, table);
