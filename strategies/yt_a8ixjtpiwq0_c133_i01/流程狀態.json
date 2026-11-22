@@ -1,0 +1,67 @@
+{
+ "code": "yt_a8ixjtpiwq0_c133_i01",
+ "title": "盘整区间突破与 Gann Box 中轴止损策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_a8ixjtpiwq0_c133_i01.md",
+ "created": "2026-11-22T16:46:26+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "a8IXjTPIWQ0:I01",
+  "path": "收件/視頻md/a8IXjTPIWQ0_v2.7.md.docx",
+  "fingerprint": "43b97743050e638b5969a11288ee2d33db91a9df3650160d737508a5cdab106b",
+  "plan": "p20261119-174325-307073",
+  "title": "盘整区间突破与 Gann Box 中轴止损策略",
+  "family_id": "main_a8ixjtpiwq0_i01_61d52129cdcc",
+  "source_archive": {
+   "sha256": "c6b8e51ca1e266e1ca2345cc21a823c07482290030148bb83a63354c9d9d4dc9",
+   "size_bytes": 14584,
+   "archive_ref": "c6/c6b8e51ca1e266e1ca2345cc21a823c07482290030148bb83a63354c9d9d4dc9.docx",
+   "filename": "a8IXjTPIWQ0_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "a8IXjTPIWQ0:I01",
+  "fingerprint": "43b97743050e638b5969a11288ee2d33db91a9df3650160d737508a5cdab106b",
+  "normalized_sha256": "4684f9d128718f754e5b6d404e59178ebaded174eb84485972b2d68d9882b640",
+  "version": "2.7",
+  "raw_sha256": "c6b8e51ca1e266e1ca2345cc21a823c07482290030148bb83a63354c9d9d4dc9",
+  "archive": {
+   "sha256": "c6b8e51ca1e266e1ca2345cc21a823c07482290030148bb83a63354c9d9d4dc9",
+   "size_bytes": 14584,
+   "archive_ref": "c6/c6b8e51ca1e266e1ca2345cc21a823c07482290030148bb83a63354c9d9d4dc9.docx",
+   "filename": "a8IXjTPIWQ0_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "bec4b1d69683612bbeca585bc7ef37b94933d81a81d1392d2d06f8443497edf6",
+  "prepared_size_bytes": 7639
+ },
+ "updated": "2026-11-22T16:46:26+00:00"
+}
