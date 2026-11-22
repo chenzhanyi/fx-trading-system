@@ -88,6 +88,41 @@
       return h("div.core-bar", null, h("div.core-bar-top", null, h("span", null, label), val), h("div.core-track", null, fill));
     };
     const svcBox = h("div.core-svcs");
+    const wkBox = h("div.core-wks", null, h("p.core-legend", null, "讀取中…"));
+    const WK_NAME = { local: "本機（Mac）", "windows-office": "辦公室工作站", "windows-mt4": "家裡工作站" };
+    const gib = (mib) => FX.num(mib / 1024, 1);
+    const wkBar = (label, frac, text, tip, hot) => h("div.core-bar" + (hot ? ".hot" : ""), { title: tip },
+      h("div.core-bar-top", null, h("span", null, label), h("span.core-val", null, text)),
+      h("div.core-track", null, h("i", { style: { width: Math.round(clamp(frac, 0, 1) * 100) + "%" } })));
+    // 工作站：記憶體用量取探測的即時可用值（本機無即時值時只畫預算），算力預算＝影子＋研究佔用 ÷ 可分配額度
+    function renderWorkers(data) {
+      if (!data) return;
+      const pool = data.pool || [], workers = Object.fromEntries((data.workers || []).map((w) => [w.id, w]));
+      FX.clear(wkBox);
+      if (!pool.length) { wkBox.appendChild(h("p.core-legend", null, "沒有工作站資料")); return; }
+      pool.forEach((p) => {
+        const w = workers[p.id] || {};
+        const online = p.id === "local" || w.state === "ready";
+        const stateTxt = p.id === "local" ? "本機" : w.state === "ready" ? "就緒" : w.state === "checking" ? "探測中" : (w.state || "未知");
+        const kids = [h("div.core-wk-head", null, h("i", { class: "core-dot " + (online && p.usable !== false ? "ok" : "bad") }),
+          h("b", null, WK_NAME[p.id] || p.id), h("span", null, stateTxt))];
+        if (p.live_free_mib !== null && p.live_free_mib !== undefined && p.total_mib) {
+          const used = p.total_mib - p.live_free_mib;
+          kids.push(wkBar("記憶體", used / p.total_mib, `${gib(used)}／${gib(p.total_mib)} GiB`,
+            `即時可用 ${gib(p.live_free_mib)} GiB；安全下限 ${gib(p.free_floor_mib || 0)} GiB`,
+            p.live_free_mib < (p.free_floor_mib || 0)));
+        }
+        const usedB = (p.used_mib || 0), budget = p.budget_mib || 0;
+        const research = p.burst_mib ? 1 : 0;
+        kids.push(wkBar("算力預算", budget ? usedB / budget : 0, `${gib(usedB)}／${gib(budget)} GiB`,
+          `影子管道 ${p.shadow || 0} 條（${gib(p.shadow_mib || 0)} GiB）` + (p.burst_mib ? `；研究運算 ${gib(p.burst_mib)} GiB` : "；目前沒有研究運算") +
+          `；總記憶體 ${gib(p.total_mib || 0)} GiB，保留 ${gib(p.reserve_mib || 0)} GiB` +
+          (w.resource_limits ? `；工作站上限 CPU ${w.resource_limits.cpu_percent}%、單項 ${gib(w.resource_limits.memory_mib)} GiB` : ""), false));
+        kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・研究 ${research}` +
+          (w.resource_limits ? `・CPU 上限 ${w.resource_limits.cpu_percent}%` : "")));
+        wkBox.appendChild(h("div.core-wk", null, ...kids));
+      });
+    }
     const formBtns = FORMS.map(([k, label]) => h("button.core-btn", { type: "button", "data-k": k, onclick: () => { form = k; lsSet("fx.core.form", k); paintForms(); } }, label));
     const paintForms = () => formBtns.forEach((b) => b.classList.toggle("on", b.dataset.k === form));
     const soundBtn = h("button.core-btn", { type: "button", onclick: () => {
@@ -111,7 +146,8 @@
       h("div.core-grid", null,
         h("section.core-col", null, h("div.core-plate", null, "遙測"),
           barRow("gen", "策略生成"), barRow("screen", "策略篩選"), barRow("svc", "服務"), barRow("frozen", "已凍結策略"),
-          h("div.core-shadow", null, h("span", null, "影子運行"), h("b", null, "—"))),
+          h("div.core-shadow", null, h("span", null, "影子運行"), h("b", null, "—")),
+          h("div.core-plate", null, "工作站算力"), wkBox),
         h("section.core-center", null, h("div.core-stage", null, canvas,
           h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl))),
           sub),
@@ -162,6 +198,12 @@
         .finally(() => { if (!dead) { apply(); pollT = setTimeout(poll, 10000); } });
     };
     poll();
+    let wkT = null;
+    const pollWk = () => {
+      FX.get("/api/shadow/workers").then(renderWorkers).catch(() => { FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
+        .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
+    };
+    pollWk();
     msgT = setInterval(() => {
       S.msgIdx = (S.msgIdx + 1) % Math.max(1, S.msgs.length);
       sub.classList.add("fade");
@@ -286,7 +328,7 @@
     raf = requestAnimationFrame(frame);
 
     return { destroy() {
-      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearInterval(msgT); clearInterval(clockT);
+      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearInterval(msgT); clearInterval(clockT);
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
       if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }

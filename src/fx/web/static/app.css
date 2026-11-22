@@ -761,3 +761,10 @@ table.grid.regime-quality-table th, table.grid.regime-quality-table td { white-s
 .core-dot.bad { background: #ff2244; box-shadow: 0 0 6px #ff2244; }
 .core-legend { font-size: 11px; opacity: .6; margin: 0; cursor: help; }
 @media (prefers-reduced-motion: reduce) { .core-hud[data-mode="critical"] { animation: none; } .core-track i { transition: none; } }
+.core-wks { display: flex; flex-direction: column; gap: 10px; }
+.core-wk { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border: 1px solid var(--core-dim); border-radius: 4px; }
+.core-wk-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.core-wk-head b { font-weight: 700; }
+.core-wk-head span { margin-left: auto; opacity: .7; }
+.core-wk-foot { font-size: 11px; opacity: .65; }
+.core-bar.hot .core-track i { background: #ff2244; box-shadow: 0 0 8px #ff2244; }
