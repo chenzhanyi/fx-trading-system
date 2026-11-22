@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bqp37ad1jle_2ef9_i01.md",
  "created": "2026-11-22T16:46:41+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -99,9 +99,108 @@
     "params_sha256": null,
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-22T20:07:10+00:00",
+   "finished": "2026-11-22T20:11:09+00:00",
+   "seconds": 239.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261122-200710",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "e1ca265b5f8ef51e1ea5d157dcb2979bea41b10b2b48af499b75283878b72c21",
+     "archive_sha256": "aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 12,
+      "cache_creation_input_tokens": 52684,
+      "cache_read_input_tokens": 197843,
+      "output_tokens": 29900,
+      "output_tokens_details": {
+       "thinking_tokens": 17704
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 52684,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.5295443,
+     "num_turns": 13,
+     "ai_seconds": 239.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 52684,
+    "cache_read_input_tokens": 197843,
+    "output_tokens": 29900,
+    "output_tokens_details": {
+     "thinking_tokens": 17704
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 52684,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.5295443,
+   "num_turns": 13,
+   "ai_seconds": 239.5,
+   "denials": 0,
+   "claude_seconds": 239.5,
+   "artifact_fingerprints": {
+    "sheet_sha256": "c9fc870c9faba3d1b27b87a1288dad14c0a7349dc73d63b58c955c09f1424afa",
+    "code_sha256": null,
+    "params_sha256": "75791d70afc6b491b7a0be4d70c8492e55b9248265d0f09eb483d796e9aba40c",
+    "verify_record_sha256": null
+   }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -154,9 +253,9 @@
   "prepared_sha256": "e1ca265b5f8ef51e1ea5d157dcb2979bea41b10b2b48af499b75283878b72c21",
   "prepared_size_bytes": 12743
  },
- "updated": "2026-11-22T16:46:42+00:00",
+ "updated": "2026-11-22T20:11:09+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
+ "running_step": "impl"
 }
