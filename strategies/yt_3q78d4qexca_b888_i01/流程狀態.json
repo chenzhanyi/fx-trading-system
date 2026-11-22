@@ -7,7 +7,7 @@
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -184,7 +184,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T14:38:23+00:00",
+ "updated": "2026-11-22T16:47:33+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
