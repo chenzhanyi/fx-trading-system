@@ -7,7 +7,7 @@
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382）时同步衍生出日线过度延伸W形态（Daily Overextended W）反手做空回撤日线0.382、EUR COT加空10.7k/平多3.8k与4小时图多转空策略（附圣诞周降仓风控规则）",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -111,14 +111,104 @@
   "path": "收件/視頻md/待上传/D_Q-7_6oQ3g_v2.8.md.docx",
   "fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
   "plan": "p20261115-133917-184769",
-  "title": "周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382）时同步衍生出日线过度延伸W形态（Daily Overextended W）反手做空回撤日线0.382、EUR COT加空10.7k/平多3.8k与4小时图多转空策略（附圣诞周降仓风控规则）"
+  "title": "周线过度延伸M形态反弹抵达周线0.382目标位（Weekly Overextended M Reaching 0.382）时同步衍生出日线过度延伸W形态（Daily Overextended W）反手做空回撤日线0.382、EUR COT加空10.7k/平多3.8k与4小时图多转空策略（附圣诞周降仓风控规则）",
+  "cot_binding": {
+   "source_key": "D_Q-7_6oQ3g:I01",
+   "source_fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+   "source_requirement_sha256": "231888728c6c4c42bab423db438d2e324fbdc00f01a44474b749b9d44628e5b3",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net",
+      "pct_short"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "cc36c1ddc2e6197a1672e5d5fbffbc3d7f6d2d276f21ff15138b6ead6825560c",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "source_archive": {
+   "sha256": "ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c",
+   "size_bytes": 869075,
+   "archive_ref": "eb/ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c.docx",
+   "filename": "D_Q-7_6oQ3g_v2.8.md.docx",
+   "suffix": ".docx"
+  }
  },
- "updated": "2026-11-22T13:57:34+00:00",
+ "updated": "2026-11-22T14:25:24+00:00",
  "queued_step": null,
  "resume_state": "skipped",
  "resume_note": "引擎做不到，已跳過：策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。",
  "running_step": null,
  "gap_reasons": [
   "策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。"
- ]
+ ],
+ "source_capture": {
+  "kind": "inbox",
+  "key": "D_Q-7_6oQ3g:I01",
+  "fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+  "normalized_sha256": "eb431f6438aabb975162ebf9adb4d5fb7827f8c2419720fb585d8e878715a99a",
+  "version": "2.8",
+  "raw_sha256": "ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c",
+  "archive": {
+   "sha256": "ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c",
+   "size_bytes": 869075,
+   "archive_ref": "eb/ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c.docx",
+   "filename": "D_Q-7_6oQ3g_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": {
+   "source_key": "D_Q-7_6oQ3g:I01",
+   "source_fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
+   "source_requirement_sha256": "231888728c6c4c42bab423db438d2e324fbdc00f01a44474b749b9d44628e5b3",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net",
+      "pct_short"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "cc36c1ddc2e6197a1672e5d5fbffbc3d7f6d2d276f21ff15138b6ead6825560c",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "prepared_sha256": "eb07f64d87cefa0e0723647506b120a169cd30b121f329d960ee0baf95e9595d",
+  "prepared_size_bytes": 14789
+ }
 }
