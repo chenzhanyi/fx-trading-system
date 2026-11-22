@@ -1,0 +1,67 @@
+{
+ "code": "yt_z9y8x7w6v5u_5c8c_i01",
+ "title": "VWAP均价线回撤极速反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_z9y8x7w6v5u_5c8c_i01.md",
+ "created": "2026-11-22T16:46:49+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Z9y8X7w6V5u:I01",
+  "path": "收件/視頻md/Z9y8X7w6V5u_v2.7.md.docx",
+  "fingerprint": "b84e73997d3ac4d236e72cfa9c5d960bed214ec0ff11c45721b083aa38c4e3c7",
+  "plan": "p20261119-174325-307073",
+  "title": "VWAP均价线回撤极速反转策略",
+  "family_id": "main_z9y8x7w6v5u_i01_196b9cf65465",
+  "source_archive": {
+   "sha256": "57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994",
+   "size_bytes": 655937,
+   "archive_ref": "57/57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994.docx",
+   "filename": "Z9y8X7w6V5u_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Z9y8X7w6V5u:I01",
+  "fingerprint": "b84e73997d3ac4d236e72cfa9c5d960bed214ec0ff11c45721b083aa38c4e3c7",
+  "normalized_sha256": "0d7efea04212b8fa2bbd44f2b7463f38d91b9b7a63db8010d637f9e08f80d591",
+  "version": "2.7",
+  "raw_sha256": "57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994",
+  "archive": {
+   "sha256": "57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994",
+   "size_bytes": 655937,
+   "archive_ref": "57/57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994.docx",
+   "filename": "Z9y8X7w6V5u_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "246773dfadd6a98d0111c8ebb2b2522c6f36e4a2990665b618b063a28c194f21",
+  "prepared_size_bytes": 5924
+ },
+ "updated": "2026-11-22T16:46:49+00:00"
+}
