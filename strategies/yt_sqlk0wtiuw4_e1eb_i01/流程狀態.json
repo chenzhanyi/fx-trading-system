@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -603,6 +603,17 @@
     "verify_record_sha256": "c0c62b6679adbcf899feef0855704f113f80f0d912e779d4c502f0dba41c6f7e",
     "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
    }
+  },
+  {
+   "n": 12,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-22T19:35:19+00:00",
+   "finished": "2026-11-22T19:35:19+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "12-freeze-20261122-193519"
   }
  ],
  "lint": {
@@ -724,7 +735,7 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
- "running_step": "freeze",
+ "running_step": null,
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
  ],
