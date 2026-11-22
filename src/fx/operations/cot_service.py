@@ -120,9 +120,12 @@ def poll_once_and_refresh(root: Path, *, began: float | None = None) -> dict:
             "status_updated_at_utc": saved.get("updated_at_utc")}
 
 
+SYNC_SECONDARY_HOSTS = ("windows-office",)   # 主目標（家裡）之後順帶同步的工作站；失敗只記「部分完成」
+
+
 def _run_sync_once(root: Path, host_id: str) -> dict:
-    if host_id != "windows-mt4":
-        raise ValueError("COT sync is restricted to windows-mt4")
+    if host_id not in ("windows-mt4", *SYNC_SECONDARY_HOSTS):
+        raise ValueError("COT sync is restricted to approved workers")
     from ..data import config
     from ..shadow.hosts import load_hosts
     import sys
@@ -137,6 +140,15 @@ def _run_sync_once(root: Path, host_id: str) -> dict:
         receipt_log=root / ".cache" / "cot-live-sync" / "sync-receipts.jsonl")
 
 
+def _secondary_ready(host_id: str) -> bool:
+    """次要目標須已啟用研究、且已裝好 COT 種子（cot_seed_worker.py）；未裝就跳過，不算失敗。"""
+    from ..data import config
+    from ..shadow.hosts import load_hosts
+    host = load_hosts(config.settings()).get(host_id)
+    return bool(host and host.enabled and host.research_enabled
+                and host_id in (config.settings().get("cot_sync") or {}).get("seeded_hosts", []))
+
+
 def sync_once_and_refresh(root: Path, host_id: str = "windows-mt4") -> dict:
     """Run a sync already protected by the shared work lease and persist status."""
     try:
@@ -147,6 +159,22 @@ def sync_once_and_refresh(root: Path, host_id: str = "windows-mt4") -> dict:
         previous = read_status(root).get("sync", {})
         sync_status = {"state": "error", "last_success_utc": previous.get("last_success_utc"),
                        "error_summary": f"{type(exc).__name__}: {exc}"}
+    # 次要目標（辦公室）：主目標成功後才同步；它失敗不改寫主目標的成功時間，只把整體標成部分完成
+    secondary = {}
+    if sync_status["state"] == "success":
+        for extra in SYNC_SECONDARY_HOSTS:
+            if extra == host_id or not _secondary_ready(extra):
+                continue
+            try:
+                secondary[extra] = {"state": "success", "result": _run_sync_once(root, extra)}
+            except Exception as exc:
+                secondary[extra] = {"state": "error", "error_summary": f"{type(exc).__name__}: {exc}"}
+        failed = [h for h, r in secondary.items() if r["state"] != "success"]
+        if failed:
+            sync_status = {**sync_status, "state": "partial",
+                           "error_summary": "辦公室工作站 COT 同步失敗：" + secondary[failed[0]]["error_summary"]}
+    if secondary:
+        sync_status["secondary"] = secondary
     update_status({"sync": sync_status}, root)
     return {**sync_status, "error_summary": sync_status.get("error_summary")}
 

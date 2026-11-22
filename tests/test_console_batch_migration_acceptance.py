@@ -525,3 +525,51 @@ def test_pull_runner_without_structured_success_is_not_counted_as_success(tmp_pa
     assert steps[0]["state"] == "unknown"
     assert steps[0]["error_summary"]
     assert failures == ["fxcm_demo02: unknown"]
+
+
+def test_office_secondary_sync_failure_is_partial_and_keeps_home_success(tmp_path, monkeypatch):
+    """2026-11-22：家裡成功、辦公室失敗 ⟹ 整體「部分完成」，家裡的成功時間照記；未登記種子的工作站不同步。"""
+    from fx.operations import cot_service
+    from fx.operations.cot_status import read_status
+    calls = []
+
+    def run(_root, host_id):
+        calls.append(host_id)
+        if host_id == "windows-office":
+            raise RuntimeError("office unreachable")
+        return {"noop": True}
+    monkeypatch.setattr(cot_service, "_run_sync_once", run)
+    monkeypatch.setattr(cot_service, "_secondary_ready", lambda host_id: True)
+    result = cot_service.sync_once_and_refresh(tmp_path, "windows-mt4")
+    status = read_status(tmp_path)["sync"]
+    assert calls == ["windows-mt4", "windows-office"]
+    assert result["state"] == "partial" and "辦公室" in result["error_summary"]
+    assert status["last_success_utc"] and status["secondary"]["windows-office"]["state"] == "error"
+
+    calls.clear()
+    monkeypatch.setattr(cot_service, "_secondary_ready", lambda host_id: False)
+    assert cot_service.sync_once_and_refresh(tmp_path, "windows-mt4")["state"] == "success"
+    assert calls == ["windows-mt4"]
+
+
+def test_home_sync_failure_skips_office(tmp_path, monkeypatch):
+    from fx.operations import cot_service
+    calls = []
+    monkeypatch.setattr(cot_service, "_run_sync_once", lambda _r, h: calls.append(h) or (_ for _ in ()).throw(RuntimeError("down")))
+    monkeypatch.setattr(cot_service, "_secondary_ready", lambda host_id: True)
+    assert cot_service.sync_once_and_refresh(tmp_path, "windows-mt4")["state"] == "error"
+    assert calls == ["windows-mt4"]
+
+
+def test_sync_guard_allows_only_approved_workers():
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import cot_sync_live_head as s
+    bad = SimpleNamespace(id="windows-other", enabled=True, research_enabled=True, market_cache_only=True)
+    home_no_cache = SimpleNamespace(id="windows-mt4", enabled=True, research_enabled=True, market_cache_only=False)
+    office_no_research = SimpleNamespace(id="windows-office", enabled=True, research_enabled=False, market_cache_only=False)
+    for host in (bad, home_no_cache, office_no_research):
+        with __import__("pytest").raises(ValueError, match="restricted"):
+            s.sync_once(host=host, cot_root=Path("/nonexistent"), base_sha="x", receipt_log=Path("/nonexistent/r.jsonl"))

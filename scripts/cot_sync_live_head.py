@@ -198,7 +198,7 @@ def _remote_head(host, feed_id: str) -> dict:
         raise ValueError("remote COT HEAD/identity readback is malformed or inconsistent")
     canonical_head = _canonical(head)
     head_sha = _sha(canonical_head)
-    return {"schema": "fx-cot-live-sync-state-v1",
+    return {"schema": "fx-cot-live-sync-state-v1", "host_id": host.id,
             "base_manifest_sha256": head["base_manifest_sha256"], "feed_id": feed_id,
             "head_sha256": head_sha, "sequence": head["sequence"],
             "release_manifest_sha256s": [row.get("manifest_sha256") for row in head["releases"]],
@@ -255,7 +255,7 @@ def _sftp_remove(host, remote_relative: str):
 def _make_record(received: dict, local_head: str, *, result: dict | None = None,
                  error: str | None = None) -> dict:
     return {"schema": "fx-cot-live-sync-receipt-v1", "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "host": "windows-mt4", "local_head_sha256": local_head,
+            "host": received.get("host_id") or "windows-mt4", "local_head_sha256": local_head,
             "remote_before_head_sha256": received.get("head_sha256"),
             "result": result, "error": error,
             "transfer": {"cot_release_files_only": True, "market_data_uploaded": False}}
@@ -270,14 +270,18 @@ def _write_receipt(path: Path, record: dict):
         os.fsync(stream.fileno())
 
 
+# 允許的同步目標：家裡工作站（市場快取唯讀）與辦公室工作站（2026-11-22 開放研究運算後加入）。
+COT_SYNC_HOSTS = ("windows-mt4", "windows-office")
+
+
 def sync_once(*, host, cot_root: Path, base_sha: str, receipt_log: Path) -> dict:
-    if (host.id != "windows-mt4" or not host.enabled or not host.research_enabled
-            or not host.market_cache_only):
-        raise ValueError("COT sync is restricted to the approved research-enabled market_cache_only home worker")
+    if (host.id not in COT_SYNC_HOSTS or not host.enabled or not host.research_enabled
+            or (host.id == "windows-mt4" and not host.market_cache_only)):
+        raise ValueError("COT sync is restricted to the approved research-enabled workers")
     feed_id = feed_id_for_manifest_sha(base_sha)
     local_base, local = _verified_live(cot_root, base_sha, feed_id)
     local_head_sha = local.live_manifest_sha256
-    lock_path = receipt_log.parent / f"{feed_id}.lock"
+    lock_path = receipt_log.parent / f"{feed_id}.{host.id}.lock"
     with _exclusive_file_lock(lock_path):
         remote = _remote_head(host, feed_id)
         if remote["base_manifest_sha256"] != base_sha:
@@ -356,8 +360,8 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", action="store_true", help="synchronize once")
     mode.add_argument("--follow", action="store_true", help="keep checking and retry failures")
-    parser.add_argument("--host", default="windows-mt4", choices=("windows-mt4",),
-                        help="the only permitted COT sync destination")
+    parser.add_argument("--host", default="windows-mt4", choices=COT_SYNC_HOSTS,
+                        help="COT sync destination")
     parser.add_argument("--base-sha", default=DEFAULT_BASE_SHA)
     parser.add_argument("--cot-root", type=Path, default=config.cot_data_dir())
     parser.add_argument("--receipt-log", type=Path,

@@ -525,3 +525,16 @@ def test_exclusive_flag_is_optional_and_validated(tmp_path):
     (tmp_path / "workstation.json").write_text(json.dumps({"exclusive": "no"}), encoding="utf-8")
     with pytest.raises(ValueError):
         resources.load_policy(tmp_path)
+
+
+def test_cot_seed_bundle_matches_readiness_scope(tmp_path):
+    """種子內容＝現行資格清單用到的快照＋即時資料＋前置資料＋CURRENT.json，不含發布證據原件。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import cot_seed_worker
+    from fx.data import config
+    root = config.cot_data_dir()
+    if not (root / "CURRENT.json").is_file():
+        pytest.skip("本機沒有 COT 資料")
+    rels = {p.relative_to(root).parts[0] for p in cot_seed_worker.required_paths(root)}
+    assert "release-evidence" not in rels and "official-originals" not in rels
+    assert {"snapshots", "live", "CURRENT.json"} <= rels

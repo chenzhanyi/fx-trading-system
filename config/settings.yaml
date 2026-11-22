@@ -203,6 +203,10 @@ shadow:
 # 再沒有用 default_memory_mib；Mac 讀本機（hosts.local.memory_mib 可覆蓋）。
 # 影子管道優先（長期、實時）；篩選／調優只用剩餘額度，放不下就排隊等候，不搶佔影子、不中止運行中的任務。每台同時最多一項篩選或調優。
 # light: true（或工作站回報低用量模式）= 整台只有一個運算位置：一條影子管道或一項篩選／調優，二擇一（與工作站端的互斥鎖一致）。
+cot_sync:
+  # 已用 scripts/cot_seed_worker.py 裝好 COT 種子、cot-sync 服務會順帶同步的次要工作站（主目標固定為 windows-mt4）
+  seeded_hosts: [windows-office]   # 2026-11-22 種子 408 檔，SHA 逐檔核對
+
 compute_pool:
   reserve_mib: 4096          # 預設保留給系統與其他程式（MiB）
   free_floor_mib: 1536       # 新放上去的工作還須落在「目前實際可用記憶體 − 此值」以內（工作站有回報可用記憶體時；可按台覆蓋）

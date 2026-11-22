@@ -593,7 +593,8 @@ def localize_snapshot(snapshot, root=None):
             sync_level = _level(sync_state)
             status_level = max((status_level, sync_level), key=lambda item: severity[item])
             if sync_level != "normal":
-                detail = _operator_error(sync.get("error_summary"), sync_state, "家裡持倉同步") or (
+                detail = (sync.get("error_summary") if sync_state == "partial" and sync.get("secondary") else None) or \
+                    _operator_error(sync.get("error_summary"), sync_state, "家裡持倉同步") or (
                     "家裡持倉同步失敗" if sync_level == "failure" else
                     "家裡持倉同步部分完成" if sync_level == "attention" else
                     "家裡持倉同步狀態尚未確認")
