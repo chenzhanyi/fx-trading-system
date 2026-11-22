@@ -1,0 +1,67 @@
+{
+ "code": "yt_w8voccefvju_3241_i03",
+ "title": "单周期顺势支阻回踩拒绝K线次根开盘（或收盘价外几pips挂Limit单）叠加0.5/1.0/1.5/2.0倍ATR(20",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_w8voccefvju_3241_i03.md",
+ "created": "2026-11-22T16:44:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "W8VoccEfvJU:I03",
+  "path": "收件/視頻md/待上传/W8VoccEfvJU_v2.8.md.docx",
+  "fingerprint": "e05127e02d2504c6bf5bd73b93319e8ed2259032e9922322a47cc07787b1c444",
+  "plan": "p20261119-174325-307073",
+  "title": "单周期顺势支阻回踩拒绝K线次根开盘（或收盘价外几pips挂Limit单）叠加0.5/1.0/1.5/2.0倍ATR(20, SMA)止损与结构前止盈策略",
+  "family_id": "main_w8voccefvju_i03_1e363f7141a9",
+  "source_archive": {
+   "sha256": "063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841",
+   "size_bytes": 876022,
+   "archive_ref": "06/063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841.docx",
+   "filename": "W8VoccEfvJU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "W8VoccEfvJU:I03",
+  "fingerprint": "e05127e02d2504c6bf5bd73b93319e8ed2259032e9922322a47cc07787b1c444",
+  "normalized_sha256": "df8dc14bc91c7463d10c89fc6a13a7903b5e819d6b1489b4fdcb4c55cd415ba2",
+  "version": "2.8",
+  "raw_sha256": "063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841",
+  "archive": {
+   "sha256": "063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841",
+   "size_bytes": 876022,
+   "archive_ref": "06/063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841.docx",
+   "filename": "W8VoccEfvJU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "4315c5287c22aab6a0f4c008b0810abe108bdca9e0c5c52e10c6c211b75fbb42",
+  "prepared_size_bytes": 11278
+ },
+ "updated": "2026-11-22T16:44:22+00:00"
+}
