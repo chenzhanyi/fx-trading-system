@@ -1,0 +1,67 @@
+{
+ "code": "yt_ggnigzidofy_1901_i01",
+ "title": "日线图200日收盘价唐奇安通道突破叠加Chandelier Exit（20周期，6倍ATR）收盘移动止损跨品种趋势策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ggnigzidofy_1901_i01.md",
+ "created": "2026-11-22T16:46:31+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ggnIGZiDoFY:I01",
+  "path": "收件/視頻md/待上传/ggnIGZiDoFY_v2.8.md.docx",
+  "fingerprint": "f343de8f3a7fc51bc9bb4d20fd136f6e5d7d62c11c75dbf823883f37210620ed",
+  "plan": "p20261119-174325-307073",
+  "title": "日线图200日收盘价唐奇安通道突破叠加Chandelier Exit（20周期，6倍ATR）收盘移动止损跨品种趋势策略",
+  "family_id": "main_ggnigzidofy_i01_414c7246950e",
+  "source_archive": {
+   "sha256": "2c4a22c52639e289cce32c82688d9f7fb96558278d75d7c1600b4c6441edf5b9",
+   "size_bytes": 868155,
+   "archive_ref": "2c/2c4a22c52639e289cce32c82688d9f7fb96558278d75d7c1600b4c6441edf5b9.docx",
+   "filename": "ggnIGZiDoFY_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ggnIGZiDoFY:I01",
+  "fingerprint": "f343de8f3a7fc51bc9bb4d20fd136f6e5d7d62c11c75dbf823883f37210620ed",
+  "normalized_sha256": "3fa0c68855c83138a47ef3d25c57cdff040e68f9d2224168410df901c711b9fe",
+  "version": "2.8",
+  "raw_sha256": "2c4a22c52639e289cce32c82688d9f7fb96558278d75d7c1600b4c6441edf5b9",
+  "archive": {
+   "sha256": "2c4a22c52639e289cce32c82688d9f7fb96558278d75d7c1600b4c6441edf5b9",
+   "size_bytes": 868155,
+   "archive_ref": "2c/2c4a22c52639e289cce32c82688d9f7fb96558278d75d7c1600b4c6441edf5b9.docx",
+   "filename": "ggnIGZiDoFY_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "68d94e885327062417152a4d22e03d9f02ec4c2acd8398605f5f4c1b1c122c3b",
+  "prepared_size_bytes": 13266
+ },
+ "updated": "2026-11-22T16:46:31+00:00"
+}
