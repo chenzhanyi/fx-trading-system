@@ -335,3 +335,19 @@ def test_public_start_cannot_resume_cot_dependent_legacy_strategy(tmp_path):
     assert COT_LABEL in state["state_note"]
     assert not any(step.get("step") == "impl" and step.get("usage") for step in state.get("steps", []))
     flow.shutdown()
+
+
+def test_variant_row_ids_like_i01_v01_do_not_crash_or_become_ideas(tmp_path):
+    """2026-11-22 新一批交接包在想法清單表裡寫 `I01-V01` 變體行；不得讓掃描崩潰，也不立成獨立想法。"""
+    src = tmp_path / "v.md"
+    src.write_text(
+        "# FX视频研究想法人工交接包\n\n## 3. 想法清单\n\n"
+        "| 局部想法号 | 名称 | 类型 | 母项 | 来源 |\n| --- | --- | --- | --- | --- |\n"
+        "| I01 | 主策略 | 主策略 | 无 | M01 |\n"
+        "| I01-V01 | 紧凑止损变体 | 变体 | 依赖 I01 | M01 |\n\n"
+        "## 4. 单个想法 I01：主策略\n\n- 一句话假设：测试\n",
+        encoding="utf-8")
+    pk = packet.parse(extract.extract(src))
+    assert [i["id"] for i in pk["ideas"]] == ["I01"]
+    assert [r["id"] for r in pk.get("variant_rows", [])] == ["I01-V01"]
+    assert any("I01-V01" in w for w in pk["warnings"])

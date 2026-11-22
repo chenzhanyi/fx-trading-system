@@ -220,6 +220,12 @@ def parse(blocks: list) -> dict:
         for c, f in zip(cells, use_map):
             if f and not rec.get(f):
                 rec[f] = c
+        if k_by_id == "ideas" and not re.fullmatch(r"I\d{1,3}", rec.get("id") or ""):
+            # 例如 `I01-V01`：母項正文裡附帶的變體，沒有自己的想法小節，也不符合想法號格式；
+            # 不立成獨立想法（策略代號、收件鍵都只認 I+數字），只留警告與原行供人工查看。
+            pk["warnings"].append(f"{first} 不是獨立想法號（母項內的變體），未單獨列為想法")
+            pk.setdefault("variant_rows", []).append(rec)
+            continue
         dest = target(k_by_id)
         if dest is None:
             pk["warnings"].append(f"{first} 出現在任何想法小節之前，無處歸屬，已略過")
