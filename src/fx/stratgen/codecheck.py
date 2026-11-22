@@ -34,6 +34,10 @@ ALLOWED_NUMBERS = {0, 1, 2, -1, -2, 0.5}
 # 策略可用的 ctx 屬性（與系統 prompt 第二部分第 3 條一致）。只查名字就叫 ctx 的變量。
 CTX_ATTRS = {"bars", "now", "position", "equity", "symbol", "timeframe", "round_price",
              "closed_trades", "order"}
+# ctx.cot 只在 Strategy 類宣告了 COT_REQUIREMENTS、且任務有已核准 COT 契約時可用（見 src/fx/data/cot_context.py）；
+# 契約與逐決策證據的一致性由 loader / verify / 抽查 / 凍結再把關。
+COT_CTX_ATTR = "cot"
+COT_DECLARATION = "COT_REQUIREMENTS"
 FORMAT_PEEK_RE = re.compile(r"\{[^{}]*[.\[]_")
 
 
@@ -112,8 +116,24 @@ def _is_num(v) -> bool:
     return isinstance(v, (int, float, complex)) and not isinstance(v, bool)
 
 
-def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], params: dict | None) -> list[Finding]:
+def declares_cot_requirements(tree: ast.Module) -> bool:
+    """模塊頂層 Strategy 類的類體裡直接賦值了 COT_REQUIREMENTS。"""
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "Strategy":
+            for item in node.body:
+                targets = item.targets if isinstance(item, ast.Assign) else \
+                    [item.target] if isinstance(item, ast.AnnAssign) and item.value is not None else []
+                if any(isinstance(t, ast.Name) and t.id == COT_DECLARATION for t in targets):
+                    return True
+    return False
+
+
+def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], params: dict | None,
+               cot_bound: bool | None = None) -> list[Finding]:
     """params：參數表 {名稱: (預設值, 是否整數, 最小, 最大)}；None 表示參數表本身有錯，跳過逐項比對。
+
+    cot_bound：任務是否有已核准 COT 契約（None 表示調用方不知道，只看類上的宣告）。
+    ctx.cot 只在 Strategy 類宣告了 COT_REQUIREMENTS 且 cot_bound 不是 False 時放行。
 
     可選的模塊頂層 RANGES = {名稱: (最小, 最大)}（構造時查範圍用）與 DEFAULTS 一樣不算字面數字，
     但寫了就必須與參數表的允許範圍逐項相同。
@@ -193,13 +213,19 @@ def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], param
                 E("C02", f"RANGES[{k!r}] = {v!r}，參數表允許範圍是 {want[0]}–{want[1]}", rnode.lineno)
 
     # C03–C07 逐節點
+    cot_ok = declares_cot_requirements(tree) and cot_bound is not False
     for n in ast.walk(tree):
         ln = getattr(n, "lineno", None)
         if isinstance(n, ast.Attribute):
             a = n.attr
             if (isinstance(n.value, ast.Name) and n.value.id == "ctx" and not a.startswith("_")
                     and a not in CTX_ATTRS):
-                E("C09", f"用了 ctx.{a}：ctx 只提供 {'、'.join(sorted(CTX_ATTRS))}", ln)
+                if a == COT_CTX_ATTR and not cot_ok:
+                    E("C09", "用了 ctx.cot：只有任務帶已核准 COT 契約、且 Strategy 類宣告了完全相同的 "
+                             f"{COT_DECLARATION} 時才可用" + ("（此任務沒有已核准 COT 契約）" if cot_bound is False else ""), ln)
+                elif a != COT_CTX_ATTR:
+                    E("C09", f"用了 ctx.{a}：ctx 只提供 {'、'.join(sorted(CTX_ATTRS))}"
+                             f"（{COT_DECLARATION} 宣告時另有 cot）", ln)
             if a.startswith("_"):
                 E("C03", f"訪問了以底線開頭的屬性 .{a}", ln)
             elif a in INTROSPECTION_ATTRS:

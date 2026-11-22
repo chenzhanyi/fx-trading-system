@@ -492,12 +492,33 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
         if tparams is None:
             rep.skipped["C02"] = "參數表本身有錯，先改參數表"
         for f in codecheck.check_code(code_path.read_text(encoding="utf-8"), sheet_ids=active_ids,
-                                      deleted_ids=sh.deleted_ids, params=tparams):
+                                      deleted_ids=sh.deleted_ids, params=tparams,
+                                      cot_bound=has_cot_binding(code_dir)):
             I(f.level, f.check, f.msg, f"strategy.py 第 {f.line} 行" if f.line else "strategy.py")
     else:
         for c in CODE_CHECKS:
             rep.skipped[c] = "還沒有 strategy.py"
     return rep
+
+
+def has_cot_binding(code_dir: Path) -> bool:
+    """任務目錄有沒有已核准的 COT 契約：凍結記錄的 current.cot_binding，或流程狀態的收件綁定。
+
+    這裡只決定 lint 是否放行 ctx.cot；綁定本身的核實（資格清單、封存原件、宣告逐鍵相同）在 loader／verify／凍結。
+    """
+    code_dir = Path(code_dir)
+    for name, pick in (("凍結.json", lambda d: (d.get("current") or {}).get("cot_binding")),
+                       ("流程狀態.json", lambda d: ((d.get("source_capture") or {}).get("cot_binding")
+                                                 or (d.get("origin") or {}).get("cot_binding")))):
+        p = code_dir / name
+        try:
+            if p.is_file() and not p.is_symlink():
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(pick(data), dict):
+                    return True
+        except (OSError, ValueError, UnicodeError, AttributeError):
+            continue
+    return False
 
 
 _OTHER_UNIT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:pips?|points?)(?![A-Za-z0-9_])|小點|微點", re.I)

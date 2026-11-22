@@ -27,6 +27,12 @@ PROGRESS_LIMIT = 2 * 1024 * 1024
 PROC_LINE_LIMIT = 64 * 1024
 
 
+
+def _evidence_sha(evidence) -> str:
+    import hashlib as _h
+    return _h.sha256(json.dumps(evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 class ProcToolsError(RuntimeError):
     def __init__(self, outcome: str, message: str):
         super().__init__(message)
@@ -375,6 +381,8 @@ class ProcTools:
         return {"passed": bool(rec.get("passed")), "n_trades": rec.get("n_trades"),
                 "zero_trades": bool(rec.get("zero_trades_need_review")), "text": tail,
                 "outcome": "completed",
+                # COT 證據可達數 MB，不放進流程狀態；只帶摘要，抽查時從 校驗記錄.json 讀原文並核對摘要
+                **({"cot_evidence_sha256": _evidence_sha(rec["cot_evidence"])} if rec.get("cot_evidence") is not None else {}),
                 "checks": [{"name": c.get("name"), "passed": c.get("passed"), "detail": c.get("detail")} for c in rec.get("checks") or []],
                 "range": [start, end]}
 

@@ -120,6 +120,9 @@ def tool_profile(work: Path, *, with_data: bool, data_dir: Path | None = None, e
     read = [ROOT / "src", ROOT / "config", pp["prefix"], Path(work), *extra_read]
     if with_data:
         read.append(Path(data_dir) if data_dir else ROOT / "data")
+        # COT 快取可由 FX_COT_DATA_DIR / settings 指到 data 之外；已核准 COT 契約的策略在 verify 時要讀它（只讀）
+        from ..data import config
+        read.append(config.cot_data_dir())
     return profile(write=[Path(work)], read=read)
 
 

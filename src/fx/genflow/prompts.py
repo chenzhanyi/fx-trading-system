@@ -13,6 +13,7 @@ from ..data.config import ROOT
 DOCS_DIR = ROOT / "docs" / "策略生成"
 PROMPT_DOC = DOCS_DIR / "系統prompt.md"
 TEMPLATE_DOC = DOCS_DIR / "規則單模板.md"
+COT_API_DOC = DOCS_DIR / "COT接口.md"          # 只在任務有已核准 COT 契約時放進寫實現的工作目錄
 ROLE_HEADINGS = {"sheet": "## 一、寫規則單", "impl": "## 二、寫實現", "review": "## 三、抽查"}
 ROLE_LABEL = {"sheet": "寫規則單", "impl": "寫實現", "review": "抽查"}
 RESULT_FENCE = "結論JSON"
@@ -102,7 +103,7 @@ strategy.py 的靜態檢查（lint）只看名字、逐字比對，不看用途�
   - 不許是讀寫文件的名字 {j(cc.FILE_ATTRS)}，也不許以 `read_` 開頭（所以輔助方法不要叫 `read_new`、`read_bars`，改叫 `scan_new`、`collect_new` 這類名字）。
   - 不許是按字符串求值的 {j(cc.STRING_EVAL_ATTRS)}，不許是隨機數相關的 {j(cc.RANDOM_ATTRS)}，不許是運行時內省屬性 {j(cc.INTROSPECTION_ATTRS)}。
   - 以方法調用的形式寫 {j(cc.CLOCK_CALL_ATTRS)}（`.名字(…)`）算用了系統時間；當前時刻只用 `ctx.now`（是屬性，不加括號）。
-- `ctx.` 後面只能是：{j(cc.CTX_ATTRS)}。
+- `ctx.` 後面只能是：{j(cc.CTX_ATTRS)}。另有 `ctx.{cc.COT_CTX_ATTR}`：只在任務附有已核准 COT 契約、且 `Strategy` 類宣告了完全相同的 `{cc.COT_DECLARATION}` 時可用，其他情況照樣報錯。
 - import 白名單：{j(cc.ALLOWED_IMPORTS)}；另外 `numpy.` 之下的子模塊可以（`numpy.random` 除外）。不許 import `time`、`datetime`、`random`，不許 `from … import *`。
 - 字面數字只許 {nums}；其他數字要進 `DEFAULTS`（否則報警告）。
 

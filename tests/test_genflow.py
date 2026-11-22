@@ -1922,3 +1922,83 @@ def test_role1_task_gets_cot_section_only_when_bound(env, monkeypatch, bound):
     assert seen["exists"] is bound and ("## 已核准 COT 資料（本策略可用）" in seen["task"]) is bound
     if bound:
         assert json.loads(seen["body"]) == BINDING
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_impl_workspace_gets_cot_reference_only_when_bound(env, monkeypatch, bound):
+    """寫實現的工作目錄：有核准 COT 契約才放契約、COT 接口說明和最小流程狀態（讓工作目錄裡的 lint/verify 認得綁定）。"""
+    from fx.stratgen.lint import has_cot_binding
+    d = env.imp("cot_impl_ws")
+    (d / "規則單.md").write_text("# 規則單\n\n快線上穿慢線做多。\n", encoding="utf-8")
+    cap = {"kind": "inbox", "key": "GRP:I01", "cot_binding": BINDING if bound else None}
+    stt.update(d, source_capture=cap, origin={"cot_binding": BINDING if bound else None, "note": "不外流"},
+               review={"secret": "不外流"})
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof):
+        wd = ws / "strategies" / d.name
+        seen.update(task=task, doc=(ws / "docs" / "策略生成" / "COT接口.md").is_file(),
+                    req=(wd / "COT_REQUIREMENTS.json").is_file(), bound=has_cot_binding(wd),
+                    state=stt.read(wd))
+        raise Stop
+    monkeypatch.setattr(env.flow, "_copy_safe_sources", lambda *a, **k: (set(), []))
+    monkeypatch.setattr(env.flow, "_call", fake_call)
+    with pytest.raises(Stop):
+        env.flow._step_impl(d)
+    assert seen["doc"] is bound and seen["req"] is bound and seen["bound"] is bound
+    assert ("ctx.cot" in seen["task"] and "COT接口.md" in seen["task"]) is bound
+    if bound:
+        assert seen["state"] == {"source_capture": cap, "origin": {"cot_binding": BINDING}}
+    else:
+        assert seen["state"] is None
+
+
+def test_proc_tools_verify_passes_cot_evidence_through(tmp_path, monkeypatch):
+    """校驗只帶回 COT 證據摘要（原文留在 校驗記錄.json，不撐大流程狀態）；非 COT 策略不加這個鍵。"""
+    from fx.genflow.tools import ProcTools
+    d = tmp_path / "s1"
+    d.mkdir()
+    tools = ProcTools(use_sandbox=False)
+    for evidence in ({"schema": "fx-cot-use-v1", "decision_count": 3}, None):
+        rec = {"passed": True, "n_trades": 1, "checks": [], **({"cot_evidence": evidence} if evidence else {})}
+        (d / "校驗記錄.json").write_text(json.dumps(rec), encoding="utf-8")
+        monkeypatch.setattr(tools, "_run", lambda *a, **k: (0, "已寫 校驗記錄.json", "completed"))
+        ver = tools.verify(d, "2017-01-01", "2020-01-01")
+        assert ver["passed"]
+        if evidence:
+            from fx.genflow.tools import _evidence_sha
+            assert ver["cot_evidence_sha256"] == _evidence_sha(evidence) and "cot_evidence" not in ver
+        else:
+            assert "cot_evidence_sha256" not in ver
+
+
+def test_tool_profile_reads_cot_cache_outside_data(tmp_path, monkeypatch):
+    from fx.genflow import sandbox
+    cot = tmp_path / "elsewhere" / "cot"
+    cot.mkdir(parents=True)
+    monkeypatch.setenv("FX_COT_DATA_DIR", str(cot))
+    assert str(cot) in sandbox.tool_profile(tmp_path / "w", with_data=True)
+    assert str(cot) not in sandbox.tool_profile(tmp_path / "w", with_data=False)
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_review_reads_cot_evidence_from_verify_record(env, monkeypatch, tamper):
+    """抽查從 校驗記錄.json 讀 COT 證據並核對流程狀態裡的摘要；校驗後被改過的記錄不認。"""
+    from fx.data import cot_context
+    from fx.genflow.tools import _evidence_sha
+    d = env.imp("rv_cot")
+    evidence = {"schema": "fx-cot-use-v1", "decision_count": 3}
+    (d / "校驗記錄.json").write_text(json.dumps({"passed": True, "cot_evidence": evidence}), encoding="utf-8")
+    stt.update(d, source_capture={"kind": "inbox", "cot_binding": BINDING},
+               verify={"passed": True, "cot_evidence_sha256": _evidence_sha(evidence)})
+    if tamper:
+        (d / "校驗記錄.json").write_text(json.dumps({"passed": True, "cot_evidence": {**evidence, "decision_count": 9}}),
+                                         encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(cot_context, "validate_cot_evidence", lambda ev, b, require_actions: seen.append(ev) or False)
+    assert env.flow._step_review(d) is None
+    assert seen == [None if tamper else evidence]
+    assert (stt.read(d) or {}).get("state") == "impl_failed"

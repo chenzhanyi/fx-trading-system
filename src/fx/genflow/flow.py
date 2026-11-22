@@ -33,6 +33,7 @@ SUPERSEDED_DIR = "superseded"
 SUPERSEDED_NOTE = "封存說明.json"
 REVIEW_DIR = "抽查"
 DEMO_DIR = ROOT / "strategies" / "ma_cross_demo"
+COT_API_DOC = prompts.COT_API_DOC
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}")
 EFFORTS = ("low", "medium", "high")
 PROVIDERS = {"claude": "Claude Code CLI", "codex": "Codex CLI"}
@@ -1722,9 +1723,19 @@ class Flow:
             if cot_binding is not None:
                 (wd / "COT_REQUIREMENTS.json").write_text(
                     json.dumps(cot_binding, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                # 工作目錄裡的 lint / verify 要認得這份契約：loader、verify 從任務目錄的流程狀態讀綁定。
+                # 只放核實綁定所需的收件憑據，不帶其他流程記錄。
+                capture = st.get("source_capture") if isinstance(st.get("source_capture"), dict) else None
+                ws_state = {"source_capture": capture,
+                            "origin": {"cot_binding": (st.get("origin") or {}).get("cot_binding")}}
+                (wd / stt.STATE_NAME).write_text(json.dumps(ws_state, ensure_ascii=False, indent=1) + "\n",
+                                                 encoding="utf-8")
+                shutil.copyfile(COT_API_DOC, ws / "docs" / "策略生成" / COT_API_DOC.name)
                 task += ("\n\n## 已核准 COT 資料契約\n"
                          "只能按 `COT_REQUIREMENTS.json` 的原作者逐鍵核准契約實作；"
                          "在 Strategy 類上宣告完全相同的 `COT_REQUIREMENTS`。"
+                         "此任務的 `ctx` 另有唯讀的 `ctx.cot`（`src/fx/backtest/strategy.py` 的 Context 裡看不到它，"
+                         f"由引擎在加載時包上；lint 只在宣告了 `COT_REQUIREMENTS` 時放行），用法見 `docs/策略生成/{COT_API_DOC.name}`。"
                          "每個策略決策都必須透過 `ctx.cot.as_of(requirement_id)` 或有界的"
                          "`ctx.cot.history(requirement_id, lookback_reports=N)` 取得實際報告；"
                          "時間由引擎 `ctx.now` 綁定，發布時間必須早於決策時間。"
@@ -1831,15 +1842,25 @@ class Flow:
         ver = st.get("verify") or {}
         cot_binding = ((st.get("source_capture") or {}).get("cot_binding")
                        or (st.get("origin") or {}).get("cot_binding"))
+        cot_evidence = None
+        if ver.get("cot_evidence_sha256"):
+            from .tools import _evidence_sha
+            try:
+                rec_doc = json.loads((d / "校驗記錄.json").read_text(encoding="utf-8"))
+                cot_evidence = rec_doc.get("cot_evidence") if isinstance(rec_doc, dict) else None
+            except (OSError, ValueError):
+                cot_evidence = None
+            if cot_evidence is not None and _evidence_sha(cot_evidence) != ver["cot_evidence_sha256"]:
+                cot_evidence = None          # 校驗記錄在校驗後被改過，不認
         if cot_binding is not None:
             from ..data.cot_context import validate_cot_evidence
-            if not validate_cot_evidence(ver.get("cot_evidence"), cot_binding, require_actions=True):
+            if not validate_cot_evidence(cot_evidence, cot_binding, require_actions=True):
                 rec, _ = self._new_step(d, "review", uses_agent=False)
                 self._finish_step(d, rec, state="impl_failed",
                                   note="校驗缺少可對照成交訊號的逐決策 COT 使用證據，不能抽查或凍結",
                                   last_step="impl")
                 return None
-        elif ver.get("cot_evidence") is not None:
+        elif ver.get("cot_evidence_sha256") or ver.get("cot_evidence") is not None:
             rec, _ = self._new_step(d, "review", uses_agent=False)
             self._finish_step(d, rec, state="impl_failed",
                               note="校驗回傳未經來源核准的 COT 證據，不能抽查或凍結",
@@ -1881,7 +1902,7 @@ class Flow:
                 (wd / "COT_REQUIREMENTS.json").write_text(
                     json.dumps(cot_binding, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 (wd / "COT_RUNTIME_EVIDENCE.json").write_text(
-                    json.dumps(ver["cot_evidence"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    json.dumps(cot_evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             (wd / "抽查").mkdir()
             shutil.copyfile(sample, wd / "抽查" / sample.name)
             evidence_files = [sample.with_suffix(suffix) for suffix in (".json", ".npz")]
