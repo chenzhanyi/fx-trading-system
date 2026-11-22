@@ -7,7 +7,7 @@
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
  "state": "error",
- "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
+ "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略",
  "last_step": "sheet",
  "steps": [
   {
@@ -96,6 +96,27 @@
     "params_sha256": "c62d5ddd8fb379ab59ae5fc8e2d36cd87d7eb53d89880862139c35f6e5efb465",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-22T14:38:23+00:00",
+   "finished": "2026-11-22T14:38:23+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略",
+   "log": "04-sheet-20261122-143823",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "2ac16ae7d21d531e6e21be9653273da959d0ff08e42af15ebab0d757569fcc9f",
+    "code_sha256": null,
+    "params_sha256": "c62d5ddd8fb379ab59ae5fc8e2d36cd87d7eb53d89880862139c35f6e5efb465",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -163,7 +184,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T14:38:22+00:00",
+ "updated": "2026-11-22T14:38:23+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
