@@ -26,8 +26,8 @@ DISALLOWED = ["WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Glob", 
               "KillShell", "BashOutput", "SlashCommand", "Skill", "ExitPlanMode", "mcp__*"]
 SYS_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # 額度用盡、限流：結果事件標錯誤、或非零退出時，在結果文字與 stderr 裡找這些說法
-QUOTA_RE = re.compile(r"usage limit|rate[ _-]?limit|\b429\b|hit your limit|limit reached|reached your|"
-                      r"limit will reset|resets? (at|in)|overloaded_error|out of (extra )?usage|quota", re.I)
+QUOTA_RE = re.compile(r"usage limit|rate[ _-]?limit|\b429\b|hit your (?:[\w-]+ )?limit|(?:5|five)[ -]hour limit|weekly limit|limit reached|reached your|"
+                      r"limit will reset|resets? (at|in|\d)|overloaded_error|out of (extra )?usage|quota", re.I)
 
 
 @dataclass

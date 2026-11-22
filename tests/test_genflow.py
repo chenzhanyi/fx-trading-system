@@ -1014,7 +1014,8 @@ def test_result_block_parsing():
 
 def test_quota_text_detection():
     from fx.genflow.claude import QUOTA_RE
-    for t in ("Claude AI usage limit reached|1762900000", "API Error: 429 rate_limit_error", "You've hit your limit · resets 3pm"):
+    for t in ("Claude AI usage limit reached|1762900000", "API Error: 429 rate_limit_error", "You've hit your limit · resets 3pm",
+              "You've hit your 5-hour limit · resets 3am (Asia/Singapore)", "You've hit your weekly limit"):
         assert QUOTA_RE.search(t)
     assert not QUOTA_RE.search("寫完了，規則單有 5 條規則")
 

@@ -453,6 +453,26 @@ class PlanManager:
                     it["finished"] = _iso(self.clock())
                 elif new not in TERMINAL:
                     it["finished"] = None
+        self._fast_fail_guard(p)
+
+    FAST_FAIL_N, FAST_FAIL_S = 3, 30
+
+    def _fast_fail_guard(self, p):
+        """連續 3 條都在開始後 30 秒內失敗 ⟹ 暫停計劃（2026-11-22：未識別的額度錯誤曾讓計劃連燒 18 條）。"""
+        if p.get("state") != "running":
+            return
+        done = sorted((it for it in p["items"] if it.get("finished") and it.get("status") in TERMINAL),
+                      key=lambda it: it["finished"])
+        tail = done[-self.FAST_FAIL_N:]
+        if len(tail) < self.FAST_FAIL_N:
+            return
+        def fast(it):
+            a, b = _parse_iso(it.get("started")), _parse_iso(it.get("finished"))
+            return it.get("status") == "failed" and a and b and (b - a).total_seconds() <= self.FAST_FAIL_S
+        if all(fast(it) for it in tail):
+            p["state"] = "paused"
+            p["note"] = (f"連續 {self.FAST_FAIL_N} 條在 {self.FAST_FAIL_S} 秒內失敗，已自動暫停；"
+                         "最後一條：" + str(tail[-1].get("note") or "")[:200])
 
     def _quota(self, p, now):
         s = p["settings"]
