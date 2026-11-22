@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -496,6 +496,88 @@
     "params_sha256": "c6944476eb3a05c497d203e05e8aec678ab2ea38b529d5f6ddaf8d6031f216ca",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 10,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-22T19:33:09+00:00",
+   "finished": "2026-11-22T19:37:12+00:00",
+   "seconds": 243.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "10-impl-20261122-193309",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 22,
+      "cache_creation_input_tokens": 70491,
+      "cache_read_input_tokens": 495845,
+      "output_tokens": 30846,
+      "output_tokens_details": {
+       "thinking_tokens": 18729
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 70491,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6400524999999999,
+     "num_turns": 22,
+     "ai_seconds": 243.4,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 22,
+    "cache_creation_input_tokens": 70491,
+    "cache_read_input_tokens": 495845,
+    "output_tokens": 30846,
+    "output_tokens_details": {
+     "thinking_tokens": 18729
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 70491,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6400524999999999,
+   "num_turns": 22,
+   "ai_seconds": 243.4,
+   "denials": 2,
+   "claude_seconds": 243.4,
+   "artifact_fingerprints": {
+    "sheet_sha256": "2ba2e08c0df0a36b9fc81c4e6053fefd6846278af1ea96f7d3b0cee17b80989c",
+    "code_sha256": null,
+    "params_sha256": "c6944476eb3a05c497d203e05e8aec678ab2ea38b529d5f6ddaf8d6031f216ca",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -510,10 +592,7 @@
  },
  "verify": null,
  "blocked_issues": [
-  "Bash 權限被拒，python -m fx strategy lint / verify 都沒能運行；strategy.py 已寫出但完全沒執行過，需用戶放行命令或自行運行。",
-  "lint 自查清單的 ctx 允許屬性不含 cot，而任務要求使用 ctx.cot.as_of / ctx.cot.history（F2）；工作目錄的 Context 也沒有 cot 槽位。需用戶確認 lint 和引擎是否支持 ctx.cot，以及 as_of / history 的返回形態（目前是猜測：單份報告可用 rep['change_long'] 讀取，history 可 len()）。",
-  "COT_REQUIREMENTS 是否應宣告為整份 COT_REQUIREMENTS.json（含各 sha256 欄，目前這樣寫）還是只宣告 requirements 列表，需用戶確認。",
-  "E2/S2 的前一判定時刻擺動序列以當前 300 根 H4 窗口去掉最後一根重算，與上次判定時的 299 根窗口只在最舊邊緣可能不同，請確認可接受。"
+  "verify 第一次完整回測就因 CotContextError 中止：COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求（調參段 2017-01-01~2020-01-01，EUR 契約 099741）。問題一：調參段的 EUR COT 資料或發布時間綁定是否缺了某份報告？若是資料缺口，需補資料或讓 COT 預熱段涵蓋到調參段起點。問題二：規則單 F2 寫「可用報告少於 2 份……條件不成立」，但引擎對『不連續』直接拋錯而非返回不足；是否接受把『不連續』也視為條件不成立，或要求先修資料？策略內不能用 try/except 吞掉例外。lint 已通過（0 錯誤，2 警告：來源/ 為空、POINT_SIZE=0.0001 字面數字）。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -569,11 +648,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:33:09+00:00",
+ "updated": "2026-11-22T19:37:12+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [
   "策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。"
  ],
