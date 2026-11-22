@@ -13,7 +13,13 @@
       h("tbody", null, rows.map((cells) => h("tr", null, cells.map((value) => h("td", null, value ?? "—")))))));
   }
 
-  function statusView(status, sourceOffline = false) {
+  function statusView(status, sourceOffline = false, pause = null) {
+    if (pause) {   // 影子服務明確暫停此管道：顯示真正原因，與菜單欄、系統頁同一句（控制台計劃 P0-4）
+      return h("span", { title: pause.detail || "" }, h("span.badge.warn", null, "等待點差樣本"),
+        h("div.small.muted", null, pause.summary),
+        pause.estimate_utc ? h("div.small.muted", null, "預計 " + FX.fmtTime(pause.estimate_utc) + " 前後湊齊（行情照常到達時）") : null,
+        pause.reason ? h("div.small.muted", null, pause.reason) : null);
+    }
     const badge = ["error", "gap", "stale"].includes(status.state) ? "span.badge.warn" : "span.badge";
     const missing = status.gap || status.stale_since;
     const skipped = status.broker_empty;
@@ -31,12 +37,12 @@
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
-      rows.map(({ config, status, auto, newer_version, offnetwork }) => [
+      rows.map(({ config, status, auto, newer_version, offnetwork, pause }) => [
         h("span", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
           auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
         h("span", null, config.strategy + " v" + config.version,
           newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), config.symbol + " · " + config.timeframe,
-        config.source + (config.simulated ? "（模擬）" : ""), statusView(status, offnetwork), FX.fmtTime(status.as_of),
+        config.source + (config.simulated ? "（模擬）" : ""), statusView(status, offnetwork, pause), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
   }
@@ -228,7 +234,7 @@
     return h("div", null, h("p", null,
       `${config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
       config.simulated ? "（模擬行情）" : ""),
-    statusView(status, Boolean(data.source_offline)),
+    statusView(status, Boolean(data.source_offline), data.pause),
     table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
       [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
         status.warmup_bars ?? 0, FX.num(state?.balance ?? config.initial_balance, 2),

@@ -4,6 +4,16 @@
   const FX = window.FX, h = FX.h;
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
   const kv = (pairs) => h("dl.kv", null, pairs.filter(Boolean).flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
+  // 目前生效的篩選規則（控制台計劃 P0-5）：數值由後端從 config/screen_v2.yaml 讀出，前端不寫死
+  const rulesView = (r) => {
+    if (!r) return h("p.small.muted", null, "讀不到篩選規則。");
+    if (r.error) return h("p.small.neg", null, "篩選規則讀取失敗：" + r.error);
+    return h("div", null,
+      h("p.small", null, h("span.badge" + (r.active ? ".ok" : ".warn"), null, r.active ? "兩輪制生效中" : "兩輪制未啟用（走舊版）"),
+        " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + r.ruleset_id),
+        r.activated_at_utc ? h("span.muted", null, "，" + FX.fmtTime(r.activated_at_utc) + " 起") : null),
+      kv(r.items.map(([k, v]) => [k, h("span", null, v)])));
+  };
   const SEG = { tune: "調參段", validate: "驗證段", holdout: "保留段" };
 
   function valueText(v) {
@@ -219,13 +229,14 @@
       const segs = st.segments || {}, sc = st.screen || {}, gen = s.gen_effective || st.gen || {};
       const key = h("div.grid-2", null,
         h("div", null, h("h4", { style: { marginTop: 0 } }, "數據三段"), kv(Object.entries(segs).map(([k, [a, b]]) => [SEG[k] || k, h("span.mono", null, `${a} 至 ${b || "今"}`)]))),
-        h("div", null, h("h4", { style: { marginTop: 0 } }, "篩選門檻"), kv([
-          ["門 1 筆數至少", h("span.mono", null, String(sc.min_trades_tune ?? "—"))],
-          ["門 3 成本檔", h("span", null, (sc.cost_stress || []).map((x) => x.name).join("；") || "—")],
-          ["門 4 鄰域比例", h("span.mono", null, String(sc.neighbor_min_positive_ratio ?? "—"))],
-          ["相關性上限", h("span.mono", null, String(sc.max_correlation ?? "—"))],
-          ["固定手數", h("span.mono", null, String(sc.lots ?? "—"))],
-        ])),
+        h("div", null, h("h4", { style: { marginTop: 0 } }, "篩選門檻"), rulesView(s.screen_rules),
+          h("details", null, h("summary.small.muted", null, "舊版五道門（只用於重現舊記錄）"), kv([
+            ["門 1 筆數至少", h("span.mono", null, String(sc.min_trades_tune ?? "—"))],
+            ["門 3 成本檔", h("span", null, (sc.cost_stress || []).map((x) => x.name).join("；") || "—")],
+            ["門 4 鄰域比例", h("span.mono", null, String(sc.neighbor_min_positive_ratio ?? "—"))],
+            ["相關性上限", h("span.mono", null, String(sc.max_correlation ?? "—"))],
+            ["固定手數", h("span.mono", null, String(sc.lots ?? "—"))],
+          ]))),
         h("div", null, h("h4", null, "策略生成"), kv([
           ["工具", gen.provider === "codex" ? "Codex CLI" : "Claude Code CLI"],
           ["模型／力度", h("span.mono", null, `${gen.model || "CLI 預設"} / ${gen.effort || "—"}`)],

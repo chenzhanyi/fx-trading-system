@@ -117,10 +117,11 @@
     const qHead = h("div.toolbar");
     const msg = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "數據"),
-      h("div.sub", null, "查看 M1 原始數據與合成週期的覆蓋情況和數據質量；可重算統計，不會改動行情文件。導入、補數據與合成都在終端機運行。"))),
+      h("div.sub", null, "查看 M1 原始數據與合成週期的覆蓋情況和數據質量。補到最近：按「更新行情與 COT」（OANDA 續傳並重算合成週期，與菜單欄同一操作）。"))),
+    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "補到最近"), pullBox()),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "文件與根數"), invBox),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "數據質量"), qHead, msg, qBox),
-    h("section.panel", null, h("div.plate", null, "在終端機運行"), h("div.cmds#data-cmds")));
+    h("section.panel", null, h("details", null, h("summary.plate", null, "進階：終端機命令（首次導入等）"), h("div.cmds#data-cmds"))));
 
     FX.load(invBox, "/api/data", (d) => {
       meta = d;
@@ -135,6 +136,18 @@
       if (cmds) FX.clear(cmds).append(...d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what))));
       loadQuality(true);
     });
+
+    // 一鍵拉取（控制台計劃 P0-3）：與菜單欄「更新行情與 COT」同一個後台操作
+    function pullBox() {
+      const status = h("span.small.muted", null, "");
+      const btn = h("button.btn", { type: "button", onclick: async () => {
+        btn.disabled = true; status.textContent = "已送出，背景執行中；完成後重新整理本頁即可看到新的「止」。";
+        try { await FX.post("/api/operations/pull", {}); }
+        catch (e) { status.textContent = "送出失敗：" + (e.message || e); }
+        finally { setTimeout(() => { btn.disabled = false; }, 5000); }
+      } }, "更新行情與 COT");
+      return h("div", null, btn, " ", status);
+    }
 
     function recalc(btn) {
       btn.disabled = true;

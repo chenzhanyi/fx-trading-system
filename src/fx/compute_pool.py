@@ -542,6 +542,32 @@ class ComputePool:
             return fits_burst(st, len(load.get(worker, ())), burst_cost(owner, worker, ps), ps,
                               busy=worker in self._owners)
 
+    def blocked_reason(self, worker: str, owner: str) -> dict | None:
+        """``can_start`` 為假時說明原因（控制台計劃 P0-6）：
+
+        - ``memory``：工作站回報的即時可用記憶體扣掉安全底線後放不下（與影子無關）；
+        - ``shadow``：影子管道佔去預算（輕量站有任何一條影子即滿）；
+        - ``busy``：已有一項篩選／調優。
+        判斷順序與 ``fits_burst`` 相同，不改任何門檻。
+        """
+        ps, rows, _, load = self._inputs()
+        row = next((r for r in rows if r.get("id") == worker), None)
+        st = self._station(worker, row, ps)
+        count, cost = len(load.get(worker, ())), burst_cost(owner, worker, ps)
+        with self._lock:
+            busy = worker in self._owners
+        base = {"shadow_count": count, "cost_mib": cost, "live_free_mib": st.get("live_free_mib"),
+                "free_floor_mib": st.get("free_floor_mib"), "budget_mib": st.get("budget_mib")}
+        if busy:
+            return {**base, "reason": "busy"}
+        if not live_fits(st, cost):
+            return {**base, "reason": "memory"}
+        if st["light"]:
+            return {**base, "reason": "shadow"} if count else None
+        if count * ps["cost_mib"]["shadow_pipeline"] + cost > st["budget_mib"]:
+            return {**base, "reason": "shadow" if count else "memory"}
+        return None
+
     def shadow_full(self, worker: str) -> bool:
         """The station is idle of burst jobs but its shadow pipelines leave no room for one."""
         with self._lock:

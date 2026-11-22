@@ -560,9 +560,20 @@ class ScreenJobManager:
         candidates, _ = self._worker_options("auto", hosts)
 
         def occupancy(wid):
-            # A station held by a burst job reports its owner; one whose shadow pipelines leave
-            # no room for screening reports "shadow".
-            return owners.get(wid) or ("shadow" if not pool.can_start(wid, "screen") else None)
+            # A station held by a burst job reports its owner. Otherwise report the actual reason
+            # screening cannot start: live free memory ("memory") vs shadow pipelines ("shadow").
+            # 舊版一律報 "shadow"，把記憶體底線擋住也顯示成「影子運行占滿」（控制台計劃 P0-6）。
+            if owners.get(wid):
+                return owners[wid]
+            if pool.can_start(wid, "screen"):
+                return None
+            why = pool.blocked_reason(wid, "screen") if hasattr(pool, "blocked_reason") else None
+            return (why or {}).get("reason") if (why or {}).get("reason") in ("memory", "shadow") else "shadow"
+
+        def blocked_detail(wid):
+            if not hasattr(pool, "blocked_reason") or pool.can_start(wid, "screen"):
+                return None
+            return pool.blocked_reason(wid, "screen")
         local_occupancy = occupancy("local")
         rows = [{"id": "auto", "label": "自動選擇", "state": "auto", "enabled": True, "occupancy": None,
                  "available": any(pool.can_start(wid, "screen") for wid, _ in candidates)},
@@ -583,7 +594,8 @@ class ScreenJobManager:
             rows.append({"id": worker, "label": label, "state": state,
                          "enabled": enabled,
                          "available": enabled and state == "ready" and admissible(host) and held is None,
-                         "occupancy": held, "admission": copy.deepcopy(admission),
+                         "occupancy": held, "blocked": blocked_detail(worker) if held in ("memory", "shadow") else None,
+                         "admission": copy.deepcopy(admission),
                          "admission_text": admission_text(admission)})
         return rows
 

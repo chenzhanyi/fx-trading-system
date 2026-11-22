@@ -60,11 +60,12 @@ def count_gaps(times: pd.Series, session: dict, gap_minutes: int,
     return int((lengths > gap_minutes).sum()), int(lengths.max())
 
 
-def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int) -> dict:
+def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int, start=None, end=None) -> dict:
+    """start/end：缺口網格的範圍（含端點）。不給就退回當年首根到末根（舊口徑）。"""
     t = df["time"]
     pip = spec["pip_size"]
     spread = (df["ask_close"] - df["bid_close"]) / pip
-    gaps, longest = count_gaps(t, spec["session"], gap_minutes)
+    gaps, longest = count_gaps(t, spec["session"], gap_minutes, start=start, end=end)
     hl_bad = ((df["bid_high"] < df["bid_low"]) | (df["ask_high"] < df["ask_low"]))
     ask_lt_bid = np.zeros(len(df), bool)
     for f in ("open", "high", "low", "close"):
@@ -83,15 +84,32 @@ def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int) -> dict:
     }
 
 
+def year_grid(times: pd.Series, year: int, all_years: list[int]):
+    """年度缺口網格：中間年份覆蓋整年；首年從數據起點、末年到數據終點。
+
+    只在當年首根到末根之間找缺口，會漏掉年初/年末缺失和跨年缺口（2026-11-22 審計 A8）。
+    跨年缺口按所在年份分別計入。
+    """
+    if len(times) == 0:
+        return None, None
+    tz = pd.DatetimeIndex(times).tz
+    first = pd.Timestamp(f"{year}-01-01", tz=tz)
+    last = pd.Timestamp(f"{year + 1}-01-01", tz=tz) - pd.Timedelta(minutes=1)
+    start = first if year != all_years[0] else pd.DatetimeIndex(times).min().floor("min")
+    end = last if year != all_years[-1] else pd.DatetimeIndex(times).max().floor("min")
+    return start, end
+
+
 def build(data_dir: Path, symbols: dict, gap_minutes: int) -> dict:
     out = {"gap_minutes": gap_minutes, "symbols": {}}
     for sym, spec in symbols.items():
         stats = store.load_stats(data_dir, sym)
         years = {}
         by_src = {}
-        for y in store.years_available(data_dir, sym):
+        all_years = sorted(store.years_available(data_dir, sym))
+        for y in all_years:
             df = store.read_m1(data_dir, sym, years=[y])
-            ys = year_stats(df, spec, gap_minutes)
+            ys = year_stats(df, spec, gap_minutes, *year_grid(df["time"], y, all_years))
             imp = stats.get(str(y), {}).get("archive", {})
             ys["filler_dropped"] = imp.get("filler_dropped", 0)
             ys["raw_duplicates"] = imp.get("raw_duplicates", 0)

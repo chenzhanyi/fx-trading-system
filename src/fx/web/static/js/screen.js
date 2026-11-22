@@ -99,6 +99,10 @@
       return { ok: false, reason: "圖表資料超出所示區間，已停止顯示。" };
     }
     const ordered = (rows) => rows.every((row, i) => i === 0 || Date.parse(row.time) > Date.parse(rows[i - 1].time));
+    if (!Array.isArray(data.pips) || !ordered(data.pips) ||
+        data.pips.some((p) => !historyTime(p.time, period) || !Number.isFinite(p.cum_pips) || !Number.isFinite(p.drawdown_pips))) {
+      return { ok: false, reason: "累計點數序列無效，已停止顯示。" };
+    }
     if (!ordered(data.equity) || !ordered(data.drawdown) ||
         data.equity.some((p) => !Number.isFinite(p.equity_usd)) ||
         data.drawdown.some((p) => !Number.isFinite(p.drawdown_usd) || !Number.isFinite(p.drawdown_pct))) {
@@ -113,6 +117,31 @@
       return { ok: false, reason: "篩選門檻資料不符合圖表區間契約，已停止顯示。" };
     }
     return { ok: true, available: true, period, boundary, warnings };
+  }
+  // 按每筆風險 1% 複利的示意資金曲線：只作參考，不是篩選口徑（控制台計劃 P0-1）
+  function riskSimView(sim, addCleanup) {
+    const box = h("div.group", null, h("h4", null, `按每筆風險 ${FX.num((sim?.fraction ?? 0.01) * 100, 0)}% 模擬的資金曲線`),
+      h("p.small.warn", null, "示意，非篩選口徑：按出場順序複利、不考慮同時持倉，期初與篩選相同。"));
+    if (!sim || !Array.isArray(sim.points) || sim.points.length < 2) {
+      box.appendChild(h("p.small.muted", null, sim?.unavailable_reason || "沒有可模擬的成交。"));
+      return box;
+    }
+    const start = sim.points[0].equity;
+    box.appendChild(h("p.small", null, `期初 ${FX.usd(start)} → 期末 ${FX.usd(sim.final)}；最大回撤 ${FX.pct(sim.max_drawdown_pct)}`));
+    const chartBox = h("div.chart.eq");
+    box.appendChild(chartBox);
+    if (window.LightweightCharts) {
+      requestAnimationFrame(() => {
+        try {
+          const chart = window.LightweightCharts.createChart(chartBox, { ...FX.wideChart(200), handleScroll: false, handleScale: false });
+          const line = chart.addLineSeries({ color: "#60a5fa", lineWidth: 2, priceLineVisible: false, title: "示意權益" });
+          line.setData(sim.points.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity })));
+          chart.timeScale().fitContent();
+          addCleanup(() => chart.remove());
+        } catch (_) { chartBox.appendChild(h("p.small.muted", null, "圖表套件無法顯示示意曲線。")); }
+      });
+    }
+    return box;
   }
   function historyGateReason(gate) {
     const m = gate?.metrics || {};
@@ -301,11 +330,16 @@
       const job = running.get(worker.id);
       const low = !job && worker.state === "ready" && lowMemory(worker);
       const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中"
-        : worker.occupancy === "shadow" ? "影子運行占滿" : low ? "記憶體不足" : workerState(worker);
+        : worker.occupancy === "shadow" ? "影子運行占滿" : worker.occupancy === "memory" || low ? "記憶體不足" : workerState(worker);
+      const b = worker.blocked;
+      const blockedText = !job && b ? (b.reason === "memory"
+        ? `可用 ${b.live_free_mib == null ? "未回報" : FX.num(b.live_free_mib / 1024, 1) + " GiB"}，扣安全底線 ${FX.num((b.free_floor_mib || 0) / 1024, 1)} GiB 後放不下一項篩選（${FX.num(b.cost_mib / 1024, 1)} GiB）`
+        : b.reason === "shadow" ? `影子管道 ${b.shadow_count} 條佔去預算` : null) : null;
       const tone = job || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
       return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
         h("span.badge." + tone, null, label)), job
         ? h("a.small", { href: strategyLink(job.code) }, `${job.code} v${job.version}`)
+        : blockedText ? h("span.small.muted", null, blockedText)
         : low && worker.admission_text ? h("span.small.muted", null, worker.admission_text) : null);
     }));
   }
@@ -941,9 +975,9 @@
     panel.appendChild(h("p.small.muted", null, `${p.label}（UTC）：${utcDate(p.start)} 至 ${utcDate(p.end_exclusive)}，終點不含。`));
     panel.appendChild(h("div.cards", null,
       h("div.card", null, h("div.card-label", null, "成交筆數"), h("div.card-value", null, FX.num(s.n_trades, 0))),
-      h("div.card", null, h("div.card-label", null, "期初 → 期末資金"), h("div.card-value", null, `${FX.usd(s.initial_balance)} → ${FX.usd(s.final_balance)}`)),
-      h("div.card", null, h("div.card-label", null, "淨盈虧"), h("div.card-value", { class: FX.signClass(s.total_pnl_usd) }, FX.usd(s.total_pnl_usd, true))),
-      h("div.card", null, h("div.card-label", null, "最大回撤"), h("div.card-value.neg", null, `${FX.usd(s.max_drawdown_usd)}（${FX.pct(s.max_drawdown_pct)}）`))));
+      h("div.card", null, h("div.card-label", null, "累計點數"), h("div.card-value", { class: FX.signClass(s.total_pips) }, FX.pips(s.total_pips, true))),
+      h("div.card", null, h("div.card-label", null, "每筆期望"), h("div.card-value", { class: FX.signClass(s.expectancy_pips) }, s.expectancy_pips == null ? "—" : FX.pips(s.expectancy_pips, true))),
+      h("div.card", null, h("div.card-label", null, "最大點數回撤"), h("div.card-value.neg", null, FX.pips(s.max_drawdown_pips)))));
     const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
     const edgeMarker = () => {
       const marker = h("span.screen-history-edge", null, h("span.screen-history-edge-label", null, edgeText));
@@ -951,10 +985,11 @@
       return marker;
     };
     const eqMarker = edgeMarker(), ddMarker = edgeMarker();
-    panel.append(h("h4", null, "資金曲線（美元）"), h("div.screen-history-plot", null, eqBox, eqMarker),
-      h("h4", null, "距前高回撤（美元）"), h("div.screen-history-plot", null, ddBox, ddMarker));
+    // 主圖用累計點數（篩選評分口徑，控制台計劃 P0-1）；固定手數的美元曲線會跌破零，不再畫
+    panel.append(h("h4", null, "累計點數（篩選口徑）"), h("div.screen-history-plot", null, eqBox, eqMarker),
+      h("h4", null, "距前高回撤（點）"), h("div.screen-history-plot", null, ddBox, ddMarker));
     const charts = [];
-    if (window.LightweightCharts && data.equity.length && data.drawdown.length) {
+    if (window.LightweightCharts && data.pips.length) {
       try {
         const eqChart = window.LightweightCharts.createChart(eqBox, { ...FX.wideChart(260), handleScroll: false, handleScale: false });
         charts.push(eqChart);
@@ -967,14 +1002,14 @@
           return [...points.filter((x) => x.time < boundarySecond),
             { time: boundarySecond, value: prior.value }, ...points.filter((x) => x.time > boundarySecond)];
         };
-        const eqLine = eqChart.addLineSeries({ color: "#22c55e", lineWidth: 2, priceLineVisible: false, title: "資金" });
-        eqLine.setData(data.classification === "A" ? withBoundaryAnchor(data.equity, "equity_usd") :
-          data.equity.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity_usd })));
+        const eqLine = eqChart.addLineSeries({ color: "#22c55e", lineWidth: 2, priceLineVisible: false, title: "點數" });
+        eqLine.setData(data.classification === "A" ? withBoundaryAnchor(data.pips, "cum_pips") :
+          data.pips.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.cum_pips })));
         const ddChart = window.LightweightCharts.createChart(ddBox, { ...FX.wideChart(150), handleScroll: false, handleScale: false });
         charts.push(ddChart);
         const ddLine = ddChart.addLineSeries({ color: "#ef4444", lineWidth: 2, priceLineVisible: false, title: "回撤" });
-        ddLine.setData(data.classification === "A" ? withBoundaryAnchor(data.drawdown, "drawdown_usd") :
-          data.drawdown.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_usd })));
+        ddLine.setData(data.classification === "A" ? withBoundaryAnchor(data.pips, "drawdown_pips") :
+          data.pips.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_pips })));
         const visibleRange = { from: Math.floor(Date.parse(p.start) / 1000),
           to: Math.floor(Date.parse(p.end_exclusive) / 1000) };
         eqChart.timeScale().setVisibleRange(visibleRange); ddChart.timeScale().setVisibleRange(visibleRange);
@@ -1036,9 +1071,10 @@
       panel.appendChild(h("p.small.muted", null, "此區間沒有可繪製的完整資金曲線。"));
     }
 
+    panel.appendChild(riskSimView(data.risk_sim, addCleanup));
     const periodTable = (title, rows) => h("div.group", null, h("h4", null, title), rows.length ? FX.sortableTable([
       { key: "period", label: "期間" },
-      { key: "pnl_usd", label: "盈虧（美元）", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
+      { key: "pnl_pips", label: "盈虧（點）", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },
       { key: "trades", label: "成交筆數", num: true, fmt: (v) => FX.num(v, 0) },
     ], rows, { sortKey: "period", asc: true }) : h("p.small.muted", null, "沒有成交。"));
     panel.append(h("div.groups", null, periodTable("按月（出場時間，UTC）", data.monthly),

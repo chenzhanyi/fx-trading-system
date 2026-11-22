@@ -134,15 +134,38 @@ def _gate_projection(record: dict, period: dict, kind: str | None) -> list[dict]
     return out
 
 
-def _aggregate(trades: list[dict], initial: float, period: dict) -> dict:
+RISK_SIM_FRACTION = 0.01   # 示意曲線：每筆按當時權益的 1% 承擔止損風險（與篩選口徑無關）
+
+
+def _risk_multiple(t: dict, pip_size: float | None) -> float | None:
+    """每筆的 R 倍數＝點數盈虧 ÷ 進場到初始止損的點數；缺欄位或止損距離為零 ⟹ None。"""
+    try:
+        risk = abs(float(t["entry_price"]) - float(t["initial_stop"])) / float(pip_size)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    return float(t["pnl_pips"]) / risk if risk > 0 else None
+
+
+def _aggregate(trades: list[dict], initial: float, period: dict, pip_size: float | None = None) -> dict:
     start, end = _utc(period["start"]), _utc(period["end_exclusive"])
     rows = sorted(trades, key=lambda t: (_utc(t["exit_time"]), _utc(t["entry_time"])))
     equity = peak = float(initial)
     max_dd = max_dd_pct = 0.0
+    # 主圖口徑：累計點數（與篩選評分一致，控制台計劃 P0-1）
+    cum_pips = peak_pips = max_dd_pips = 0.0
+    multiples = [_risk_multiple(t, pip_size) for t in rows]
+    risk_ok = bool(rows) and all(m is not None for m in multiples)
+    sim = float(initial)
     by_month, by_year, grouped = {}, {}, {}
     clean_trades = []
-    for t in rows:
+    for t, multiple in zip(rows, multiples):
         pnl = float(t["pnl_usd"])
+        pips = float(t["pnl_pips"])
+        cum_pips += pips
+        peak_pips = max(peak_pips, cum_pips)
+        max_dd_pips = max(max_dd_pips, peak_pips - cum_pips)
+        if risk_ok:
+            sim *= 1.0 + RISK_SIM_FRACTION * multiple
         equity += pnl
         peak = max(peak, equity)
         dd = peak - equity
@@ -153,13 +176,18 @@ def _aggregate(trades: list[dict], initial: float, period: dict) -> dict:
         if not start <= display_exit < end:
             raise ChartUnavailable("成交時間不在核准區間內")
         second = int(display_exit.value // 10**9)
-        slot = grouped.setdefault(second, {"equity_usd": equity, "drawdown_usd": 0.0, "drawdown_pct": 0.0})
+        slot = grouped.setdefault(second, {"equity_usd": equity, "drawdown_usd": 0.0, "drawdown_pct": 0.0,
+                                           "cum_pips": cum_pips, "drawdown_pips": 0.0, "sim_equity": sim})
         slot["equity_usd"] = equity
+        slot["cum_pips"] = cum_pips
+        slot["sim_equity"] = sim
+        slot["drawdown_pips"] = max(slot["drawdown_pips"], peak_pips - cum_pips)
         slot["drawdown_usd"] = max(slot["drawdown_usd"], dd)
         slot["drawdown_pct"] = max(slot["drawdown_pct"], dd_pct)
         for key, table in ((display_exit.strftime("%Y-%m"), by_month), (display_exit.strftime("%Y"), by_year)):
-            acc = table.setdefault(key, {"period": key, "pnl_usd": 0.0, "trades": 0})
+            acc = table.setdefault(key, {"period": key, "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0})
             acc["pnl_usd"] += pnl
+            acc["pnl_pips"] += pips
             acc["trades"] += 1
         clean_trades.append({"entry_time": _iso(t["entry_time"]), "exit_time": _iso(display_exit),
                              "direction": t["direction"], "lots": float(t["lots"]),
@@ -173,34 +201,50 @@ def _aggregate(trades: list[dict], initial: float, period: dict) -> dict:
     last_month = last_included.to_period("M")
     while month_cursor.to_period("M") <= last_month:
         key = month_cursor.strftime("%Y-%m")
-        by_month.setdefault(key, {"period": key, "pnl_usd": 0.0, "trades": 0})
+        by_month.setdefault(key, {"period": key, "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0})
         month_cursor = (month_cursor.to_period("M") + 1).start_time
     year_cursor = int(start.year)
     last_year = int(last_included.year)
     for year in range(year_cursor, last_year + 1):
         key = str(year)
-        by_year.setdefault(key, {"period": key, "pnl_usd": 0.0, "trades": 0})
+        by_year.setdefault(key, {"period": key, "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0})
     start_second = int(start.value // 10**9)
     start_stamp = pd.Timestamp(start_second, unit="s", tz="UTC").isoformat().replace("+00:00", "Z")
     points = [{"time": start_stamp, "equity_usd": float(initial)}]
     ddpoints = [{"time": start_stamp, "drawdown_usd": 0.0, "drawdown_pct": 0.0}]
+    pip_points = [{"time": start_stamp, "cum_pips": 0.0, "drawdown_pips": 0.0}]
+    sim_points = [{"time": start_stamp, "equity": float(initial)}]
     for second, slot in sorted(grouped.items()):
         if second <= start_second:
             # A close at the opening second shares the opening anchor timestamp.
             points[0]["equity_usd"] = slot["equity_usd"]
             ddpoints[0] = {"time": start_stamp, "drawdown_usd": slot["drawdown_usd"],
                            "drawdown_pct": slot["drawdown_pct"]}
+            pip_points[0] = {"time": start_stamp, "cum_pips": slot["cum_pips"], "drawdown_pips": slot["drawdown_pips"]}
+            sim_points[0] = {"time": start_stamp, "equity": slot["sim_equity"]}
             continue
         stamp = pd.Timestamp(second, unit="s", tz="UTC").isoformat().replace("+00:00", "Z")
         points.append({"time": stamp, "equity_usd": slot["equity_usd"]})
         ddpoints.append({"time": stamp, "drawdown_usd": slot["drawdown_usd"],
                          "drawdown_pct": slot["drawdown_pct"]})
-    return {"trades": clean_trades, "equity": points, "drawdown": ddpoints,
+        pip_points.append({"time": stamp, "cum_pips": slot["cum_pips"], "drawdown_pips": slot["drawdown_pips"]})
+        sim_points.append({"time": stamp, "equity": slot["sim_equity"]})
+    sim_peak, sim_dd = float(initial), 0.0
+    for point in sim_points:
+        sim_peak = max(sim_peak, point["equity"])
+        sim_dd = max(sim_dd, (sim_peak - point["equity"]) / sim_peak if sim_peak else 0.0)
+    return {"trades": clean_trades, "equity": points, "drawdown": ddpoints, "pips": pip_points,
+            "risk_sim": ({"fraction": RISK_SIM_FRACTION, "points": sim_points, "final": sim,
+                          "max_drawdown_pct": sim_dd} if risk_ok else
+                         {"fraction": RISK_SIM_FRACTION, "points": [], "unavailable_reason":
+                          "逐筆記錄缺少進場價或初始止損，無法換算每筆風險" if rows else "沒有成交"}),
             "monthly": [by_month[k] for k in sorted(by_month)],
             "yearly": [by_year[k] for k in sorted(by_year)],
             "summary": {"initial_balance": float(initial), "final_balance": equity,
                         "total_pnl_usd": equity - float(initial), "max_drawdown_usd": max_dd,
-                        "max_drawdown_pct": max_dd_pct, "n_trades": len(clean_trades)}}
+                        "max_drawdown_pct": max_dd_pct, "n_trades": len(clean_trades),
+                        "total_pips": cum_pips, "max_drawdown_pips": max_dd_pips,
+                        "expectancy_pips": (cum_pips / len(clean_trades)) if clean_trades else None}}
 
 
 def _record_period(record: dict) -> tuple[str, str, tuple[pd.Timestamp, pd.Timestamp], str]:
@@ -662,7 +706,7 @@ def _build_chart(app, code: str) -> dict:
     sym_spec = (record.get("round1") or {}).get("symbol_spec") or app.symbols.get(target.symbol)
     if not isinstance(sym_spec, dict) or not _metrics_match(record, result, sym_spec, lots):
         raise ChartUnavailable("逐筆結果統計與正式記錄不一致")
-    data = _aggregate(trades, initial, period)
+    data = _aggregate(trades, initial, period, pip_size=sym_spec.get("pip_size"))
     gates = _gate_projection(record, period, classification if classification in ("A", "B") else None)
     warnings = [USED_RANGE_WARNING]
     if source == "replayed":

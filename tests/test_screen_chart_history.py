@@ -21,7 +21,7 @@ def test_chart_aggregates_same_second_to_unique_points_and_keeps_all_trades():
     assert data["equity"][0] == {"time": period["start"], "equity_usd": 1000.0}
     assert data["equity"][-1]["time"] == data["drawdown"][-1]["time"]
     assert data["drawdown"][-1]["drawdown_pct"] == pytest.approx(0.009803921569)
-    assert data["monthly"] == [{"period": "2023-12", "pnl_usd": 10, "trades": 2}]
+    assert data["monthly"] == [{"period": "2023-12", "pnl_usd": 10, "pnl_pips": 1, "trades": 2}]
 
 
 def test_end_of_data_at_exclusive_2024_boundary_is_attributed_to_2023():
@@ -125,9 +125,9 @@ def test_empty_trade_history_still_has_initial_balance_and_zero_drawdown():
     assert data["drawdown"] == [{"time": period["start"], "drawdown_usd": 0.0, "drawdown_pct": 0.0}]
     assert data["summary"]["final_balance"] == 2500
     assert len(data["monthly"]) == 72
-    assert data["monthly"][0] == {"period": "2015-01", "pnl_usd": 0.0, "trades": 0}
-    assert data["monthly"][-1] == {"period": "2020-12", "pnl_usd": 0.0, "trades": 0}
-    assert data["yearly"] == [{"period": str(year), "pnl_usd": 0.0, "trades": 0}
+    assert data["monthly"][0] == {"period": "2015-01", "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0}
+    assert data["monthly"][-1] == {"period": "2020-12", "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0}
+    assert data["yearly"] == [{"period": str(year), "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0}
                               for year in range(2015, 2021)]
 
 
@@ -138,10 +138,10 @@ def test_aggregate_pads_only_months_and_years_inside_authorized_period():
              "direction": "long", "lots": 1, "pnl_pips": 1, "pnl_usd": 10}
     data = _aggregate([trade], 1000, period)
     assert data["monthly"] == [
-        {"period": "2023-11", "pnl_usd": 0.0, "trades": 0},
-        {"period": "2023-12", "pnl_usd": 10.0, "trades": 1},
+        {"period": "2023-11", "pnl_usd": 0.0, "pnl_pips": 0.0, "trades": 0},
+        {"period": "2023-12", "pnl_usd": 10.0, "pnl_pips": 1.0, "trades": 1},
     ]
-    assert data["yearly"] == [{"period": "2023", "pnl_usd": 10.0, "trades": 1}]
+    assert data["yearly"] == [{"period": "2023", "pnl_usd": 10.0, "pnl_pips": 1.0, "trades": 1}]
 
 
 def test_chart_replay_compat_receipt_is_bound_to_freeze_interval_market_and_trades(tmp_path, monkeypatch):

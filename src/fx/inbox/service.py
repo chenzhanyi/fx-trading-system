@@ -151,9 +151,31 @@ class Inbox:
             from . import cot_eligibility
             result = cot_eligibility.apply_dependency(result, key=row["key"],
                 fingerprint=row["fingerprint"], idea=idea, packet=packet, manifest=manifest)
+        if result.get("eligibility_status") == "blocked_unverified" and manifest is not None:
+            result = Inbox._explain_cot_block(result, (manifest.get("entries") or {}).get(row["key"]))
         # COT authorization covers only the COT leg. Keep author-required
         # retail positioning/sentiment as a separate exact-fingerprint gate.
         return Inbox._retail_gate(result, idea, packet, required=cot_required)
+
+    CONNECTED_COT_MARKETS = frozenset({"EUR", "GOLD"})
+    COT_MARKET_LABEL = {"EUR": "歐元", "GOLD": "黃金", "JPY": "日圓", "CAD": "加元", "CHF": "瑞郎",
+                        "GBP": "英鎊", "NZD": "紐元", "AUD": "澳元"}
+
+    @staticmethod
+    def _explain_cot_block(result, entry):
+        """把「需外部數據（COT）」細分成可行動的原因（控制台計劃 P0-7）。"""
+        if not isinstance(entry, dict):
+            return result
+        markets = set(entry.get("market_candidates") or [])
+        missing = sorted(markets - Inbox.CONNECTED_COT_MARKETS)
+        names = "、".join(Inbox.COT_MARKET_LABEL.get(m, m) for m in missing)
+        if missing:
+            label, kind = f"需外部數據（COT：{names} 尚未接入）", "market_not_connected"
+        elif markets:
+            label, kind = "需外部數據（COT 欄位待逐鍵核實）", "fields_unverified"
+        else:
+            label, kind = "需外部數據（COT 未指明品種，待核實）", "market_unspecified"
+        return {**result, "label": label, "cot_block_kind": kind, "cot_missing_markets": missing}
 
     @staticmethod
     def _retail_gate(result, idea, packet, *, required):

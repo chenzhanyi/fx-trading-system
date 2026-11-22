@@ -100,6 +100,11 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
             if running and online and today.get("gap_open"):
                 add("info", f"{name} 今天有 {today['gap_open']} 處缺口等 EA 補發",
                     f"共 {today.get('gap_open_minutes')} 分鐘")
+        streak = int(s.get("bars_reject_streak") or 0)
+        if running and streak >= 3:
+            last = s.get("last_bars_reject") or {}
+            add("warn", f"行情包連續被拒收 {streak} 次：{s.get('server') or sid}",
+                f"EA 心跳正常但 K 線沒寫入；最後原因：{last.get('reason') or '未知'}")
         source_session = ("open" if any(x["session_status"] == "open" for x in syms)
                           else "closed" if syms and all(x["session_status"] == "closed" for x in syms)
                           else "unknown")

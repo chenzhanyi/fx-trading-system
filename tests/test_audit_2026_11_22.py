@@ -213,3 +213,222 @@ def test_a7_without_policy_date_only_row_still_unavailable():
     store = _bare_cot_store(None)
     with pytest.raises(CotUnavailable, match="unknown release time"):
         store._observation(_footer_row(), "099741", "legacy", "noncommercial", "futures_only", None, {})
+
+
+# ── A4：被拒收的行情包不得讓來源仍顯示就緒 ──────────────────
+def test_a4_rejected_bar_packets_tracked_and_reset(tmp_path):
+    from tests.test_bridge_receiver import BridgeConfig, Clock, Receiver, SYMS, OFF, bar, bars_pkt, post, ts
+    a = ts("2026-03-04 10:00")
+    rec = Receiver(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False), SYMS,
+                   tmp_path / "live", tmp_path / "state.json", now=Clock(a))
+    for _ in range(3):                               # 未來根 ⟹ 整包拒收
+        st, _out = post(rec, "bars", bars_pkt([bar(a - 120), bar(a + 3600)], a))
+        assert st == 400
+    src = rec.state["sources"]["broker-demo01"]
+    assert src["bars_reject_streak"] == 3 and "未來" in src["last_bars_reject"]["reason"]
+    assert src.get("last_accepted_bars") is None
+    st, _out = post(rec, "bars", bars_pkt([bar(a - 120)], a))
+    assert st == 200
+    assert src["bars_reject_streak"] == 0 and src["last_accepted_bars"]
+
+
+def test_a4_relay_not_ready_while_bars_keep_being_rejected():
+    import time
+    from datetime import datetime, timezone
+    from fx.operations.manager_snapshot import _enrich_relay
+    now = time.time()
+    seen = datetime.fromtimestamp(now - 2, timezone.utc).isoformat()
+    base = {"last_seen": seen, "connected": True, "server": "FXCM-USDReal03"}
+    row = {"pid": 1, "state": "running"}
+    _enrich_relay(row, {**base, "bars_reject_streak": 3, "last_bars_reject": {"reason": "未來根"}},
+                  "windows-office", "FXCM-USDReal03", now, 30)
+    assert row["state"] == "degraded" and "拒收" in row["detail"]
+    row = {"pid": 1, "state": "running"}
+    _enrich_relay(row, {**base, "bars_reject_streak": 1}, "windows-office", "FXCM-USDReal03", now, 30)
+    assert row["state"] == "ready"
+
+
+def test_a4_status_view_warns_on_reject_streak(tmp_path):
+    import json, time
+    from datetime import datetime, timezone
+    from fx.bridge import status
+    from tests.test_bridge_receiver import SYMS
+    now = time.time()
+    st = {"running": True, "config": {"stale_after_s": 30}, "updated_at": datetime.now(timezone.utc).isoformat(),
+          "sources": {"broker-demo01": {"server": "Broker-Demo01", "connected": True,
+              "last_seen": datetime.fromtimestamp(now - 1, timezone.utc).isoformat(), "symbols": {},
+              "bars_reject_streak": 4, "last_bars_reject": {"reason": "未來根"}}}}
+    p = tmp_path / "state.json"
+    p.write_text(json.dumps(st), encoding="utf-8")
+    view = status.load_view(p, SYMS, now=now)
+    texts = json.dumps(view, ensure_ascii=False)
+    assert "行情包連續被拒收 4 次" in texts
+
+
+# ── A8：年度缺口網格覆蓋整年，年初/年末缺失要算進去 ──────────────
+def test_a8_year_grid_counts_leading_and_trailing_gaps():
+    import pandas as pd
+    from fx.data import config, quality
+    session = config.symbol("EURUSD")["session"]
+    full = pd.date_range("2020-01-03", "2020-12-29 23:59", freq="1min", tz="UTC")
+    t = pd.Series(full[quality.open_mask(full, session)])   # 中間連續（只有開市分鐘），缺 1/1–1/2 與 12/30–12/31
+    start, end = quality.year_grid(t, 2020, [2019, 2020, 2021])
+    assert start == pd.Timestamp("2020-01-01", tz="UTC")
+    assert end == pd.Timestamp("2020-12-31 23:59", tz="UTC")
+    old_gaps, _ = quality.count_gaps(t, session, 60)
+    new_gaps, _ = quality.count_gaps(t, session, 60, start=start, end=end)
+    assert old_gaps == 0 and new_gaps == 2            # 年初、年末
+    # 首年從數據起點、末年到數據終點，不虛構數據之外的缺口
+    s0, _ = quality.year_grid(t, 2020, [2020, 2021])
+    _, e1 = quality.year_grid(t, 2020, [2019, 2020])
+    assert s0 == t.min() and e1 == t.max()
+
+
+# ── 控制台 P0-4：暫停原因三處同源 ───────────────────────────
+def test_p0_4_pause_summary_from_receipt():
+    from datetime import datetime, timezone
+    from fx.shadow.pause_status import summarize
+    receipt = {"inspection_state": "waiting", "pending_reasons": [
+        "等待 Real03 點差樣本：EURUSD 缺 Tue/06,Tue/07；XAUUSD 缺 Wed/04",
+        "fxcm-eur-ma：暖機區間與未完成點差樣本重疊"]}
+    out = summarize(receipt, now=datetime(2026, 11, 22, 3, 0, tzinfo=timezone.utc))   # 週日
+    assert out["summary"] == "等待點差樣本（EURUSD 缺 2 個時段、XAUUSD 缺 1 個時段）"
+    assert out["estimate_utc"] == "2026-11-25T05:00:00Z"                              # 週三 04:00 桶結束
+    assert out["by_pipeline"] == {"fxcm-eur-ma": "暖機區間與未完成點差樣本重疊"}
+    assert summarize({"inspection_state": "complete", "pending_reasons": []})["summary"] is None
+
+
+def test_p0_4_manager_detail_uses_same_summary(monkeypatch, tmp_path):
+    import json
+    from fx.operations import manager_snapshot
+    from fx.shadow import pass_receipt
+    from fx.shadow.pause_status import summarize
+    receipt = {"inspection_state": "waiting", "pending_reasons": [
+        "等待 Real03 點差樣本：EURUSD 缺 Tue/06", "fxcm-eur-ma：暖機區間與未完成點差樣本重疊"]}
+    path = tmp_path / ".cache" / "service-manager" / "services" / "shadow-work.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    monkeypatch.setattr(pass_receipt, "validated_receipt", lambda raw, _root: raw)
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {"bridge": {}})
+    rows = [{"id": "shadow", "state": "ready", "detail": "進程存活"}]
+    manager_snapshot._attach_success_receipts(tmp_path, rows, {})
+    want = summarize(receipt)["summary"]
+    assert rows[0]["pause_summary"] == want and rows[0]["detail"] == "進程存活；" + want
+
+
+# ── 控制台 P0-5：系統頁顯示生效中的兩輪制數值，與配置逐項一致 ─────────
+def test_p0_5_screen_rules_view_matches_config():
+    import yaml
+    from fx.screen.v2_rules import DEFAULT_CONFIG
+    from fx.web.console import screen_rules_view
+    cfg = yaml.safe_load(open(DEFAULT_CONFIG, encoding="utf-8"))
+    view = screen_rules_view()
+    items = dict(view["items"])
+    assert view["active"] is cfg["enabled"] and view["ruleset_id"] == cfg["ruleset_id"]
+    assert items["A 類首輪筆數至少"] == str(cfg["A"]["minimum_trades"])
+    assert f"{cfg['A']['A3']['positive_years_fraction_min'] * 100:g}%" in items["A3 年度與集中度"]
+    assert f"> {cfg['A']['A4']['threshold']}" in items["A4 相關性去重"]
+    b = cfg["B"]["minimum_trades_by_interval"]
+    assert items["B 類筆數至少"] == f"調參段 {b['tune_minimum']} 筆、驗證段 {b['validate_minimum']} 筆"
+    assert "data_spread" not in items["A2 成本壓力"] and "IID" not in items["A1 期望值單側下界"]
+
+
+# ── 控制台 P0-1：主圖改累計點數；1% 風險示意曲線不會變負 ───────────────
+def test_p0_1_aggregate_reports_pips_and_risk_sim():
+    from fx.screen.chart_history import _aggregate
+    period = {"start": "2023-12-01T00:00:00Z", "end_exclusive": "2024-01-01T00:00:00Z"}
+    # 固定 1 手連虧：美元曲線會跌破零，點數與 1% 示意曲線不會
+    trades = [{"entry_time": f"2023-12-{d:02d}T00:00:00Z", "exit_time": f"2023-12-{d:02d}T01:00:00Z",
+               "direction": "long", "lots": 1, "entry_price": 1.1000, "initial_stop": 1.0950,
+               "pnl_pips": -50.0, "pnl_usd": -5000.0} for d in range(1, 4)]
+    data = _aggregate(trades, 10000.0, period, pip_size=0.0001)
+    assert data["summary"]["final_balance"] == -5000.0             # 舊美元口徑確實會變負
+    assert data["summary"]["total_pips"] == -150.0 and data["summary"]["max_drawdown_pips"] == 150.0
+    assert [p["cum_pips"] for p in data["pips"]] == [0.0, -50.0, -100.0, -150.0]
+    sim = data["risk_sim"]
+    assert len(sim["points"]) == 4 and abs(sim["final"] - 10000 * 0.99 ** 3) < 1e-6 and sim["final"] > 0
+    assert [m["pnl_pips"] for m in data["monthly"]] == [-150.0]
+
+
+def test_p0_1_risk_sim_unavailable_without_stop():
+    from fx.screen.chart_history import _aggregate
+    period = {"start": "2023-12-01T00:00:00Z", "end_exclusive": "2024-01-01T00:00:00Z"}
+    trades = [{"entry_time": "2023-12-01T00:00:00Z", "exit_time": "2023-12-01T01:00:00Z",
+               "direction": "long", "lots": 1, "pnl_pips": 5.0, "pnl_usd": 50.0}]
+    data = _aggregate(trades, 10000.0, period, pip_size=0.0001)
+    assert data["risk_sim"]["points"] == [] and "初始止損" in data["risk_sim"]["unavailable_reason"]
+    assert data["summary"]["total_pips"] == 5.0
+
+
+# ── 控制台 P0-6：篩選派不出去時要說清楚是記憶體還是影子 ─────────────────
+def test_p0_6_blocked_reason_distinguishes_memory_from_shadow():
+    from tests.test_compute_pool import _live_cfg, _mt4, _pool, _row
+    # 只有 1 條影子、預算夠，但即時可用記憶體扣底線後放不下 ⟹ memory（舊版顯示「影子運行占滿」）
+    pool, state = _pool(cfg=_live_cfg(), rows=[_mt4(free=2000 * 1024 ** 2)], ids=["p1"], assignments={"p1": "mt4"})
+    assert not pool.can_start("mt4", "screen")
+    why = pool.blocked_reason("mt4", "screen")
+    assert why["reason"] == "memory" and why["shadow_count"] == 1
+    # 影子條數把預算佔滿 ⟹ shadow
+    pool, state = _pool(rows=[_row("win")], ids=["p1", "p2", "p3"],
+                        assignments={"p1": "win", "p2": "win", "p3": "win"})
+    assert not pool.can_start("win", "screen") and pool.blocked_reason("win", "screen")["reason"] == "shadow"
+    state["ids"].remove("p3")
+    assert pool.can_start("win", "screen") and pool.blocked_reason("win", "screen") is None
+
+
+# ── 控制台 P0-3：一鍵拉取補歷史庫；合成週期只原子覆寫受影響年份 ─────────
+def test_p0_3_derived_since_year_keeps_older_files_and_replaces_atomically(tmp_path):
+    from conftest import random_walk_m1
+    from fx.data import derived, store
+    m1 = random_walk_m1(start="2023-12-25", days=14, seed=5)
+    store.merge_write(tmp_path, "EURUSD", m1)
+    derived.build(tmp_path, "EURUSD", timeframes=("H1",), log=lambda *a: None)
+    d = tmp_path / "derived" / "H1" / "EURUSD"
+    old_2023 = (d / "2023.parquet").stat().st_mtime_ns
+    (d / "keep-me.txt").write_text("x")                       # since_year 不刪目錄
+    derived.build(tmp_path, "EURUSD", timeframes=("H1",), log=lambda *a: None, since_year=2024)
+    assert (d / "2023.parquet").stat().st_mtime_ns == old_2023 and (d / "keep-me.txt").exists()
+    assert (d / "2024.parquet").exists() and not list(d.glob(".*tmp-*"))
+
+
+def test_p0_3_oanda_history_step_fetches_then_rebuilds(monkeypatch, tmp_path):
+    import pandas as pd
+    from fx.data import config, derived, oanda
+    from fx.operations import cot_pull
+    calls = []
+    monkeypatch.setattr(config, "settings", lambda: {"oanda": {"base_url": "x", "start": "2024-01-01"}})
+    monkeypatch.setattr(config, "oanda_key", lambda: "k")
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(config, "symbols", lambda: {"EURUSD": {}, "XAUUSD": {}})
+    monkeypatch.setattr(oanda, "Client", lambda *a, **k: object())
+    monkeypatch.setattr(oanda, "last_oanda_time", lambda d, s: pd.Timestamp("2026-11-11", tz="UTC"))
+    monkeypatch.setattr(oanda, "fetch_symbol", lambda c, s, *a, **k:
+                        {"rows_written": 10 if s == "EURUSD" else 0, "last": "2026-11-21"})
+    monkeypatch.setattr(derived, "build", lambda d, s, **k: calls.append((s, k.get("since_year"))))
+    out = cot_pull._oanda_history_step(tmp_path)
+    assert out["state"] == "completed" and calls == [("EURUSD", 2026)]   # 沒新數據的品種不重算
+    assert "oanda_history" in cot_pull.STEPS
+
+
+# ── 控制台 P0-7：COT 被擋的原因可行動；當時因缺 COT 跳過的任務標出可重新生成 ──
+def test_p0_7_cot_block_reason_names_unconnected_markets():
+    from fx.inbox.service import Inbox
+    base = {"blocked": True, "label": "需外部數據（COT），暫不可生成", "eligibility_status": "blocked_unverified"}
+    out = Inbox._explain_cot_block(base, {"market_candidates": ["JPY", "EUR"]})
+    assert out["label"] == "需外部數據（COT：日圓 尚未接入）" and out["blocked"] is True
+    assert out["cot_missing_markets"] == ["JPY"]
+    assert Inbox._explain_cot_block(base, {"market_candidates": ["EUR"]})["cot_block_kind"] == "fields_unverified"
+    assert Inbox._explain_cot_block(base, {"market_candidates": []})["cot_block_kind"] == "market_unspecified"
+    assert Inbox._explain_cot_block(base, None) is base
+
+
+def test_p0_7_skipped_for_cot_flagged_when_idea_now_verified(monkeypatch):
+    from fx.genflow.flow import Flow
+    from fx.inbox import cot_eligibility
+    monkeypatch.setattr(cot_eligibility, "load_manifest",
+                        lambda *a, **k: {"entries": {"K:I01": {"status": "verified"}, "K:I02": {"status": "blocked_unverified"}}})
+    st = {"state": "skipped", "state_note": "引擎做不到，已跳過：引擎無法取得 CFTC COT", "origin": {"key": "K:I01"}}
+    assert Flow._cot_now_available(st) is True
+    assert Flow._cot_now_available({**st, "origin": {"key": "K:I02"}}) is False
+    assert Flow._cot_now_available({**st, "state_note": "需要成交量"}) is False
+    assert Flow._cot_now_available({**st, "state": "frozen"}) is False

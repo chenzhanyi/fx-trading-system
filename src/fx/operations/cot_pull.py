@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = "fx-operations-pull-v1"
-STEPS = ("fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync")
+STEPS = ("fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history")
 _SERVERS = {"fxcm_demo02": ("fxcm-usddemo02", "FXCM-USDDemo02"),
             "fxcm_real03": ("fxcm-usdreal03", "FXCM-USDReal03")}
 _LOCAL_LOCK = threading.Lock()
@@ -155,12 +155,44 @@ def _sync_step(root: Path) -> dict:
     return sync_once_and_refresh(root, "windows-mt4")
 
 
+def _oanda_history_step(root: Path) -> dict:
+    """歷史庫補到最近：OANDA 續傳 M1，再只重算受影響年份的合成週期（控制台計劃 P0-3）。
+
+    實時庫（data/live）仍不進回測歷史；這裡只是把以前要在終端機跑的
+    fetch-oanda + build-derived 併入一鍵拉取。
+    """
+    from ..data import config, derived, oanda
+    st = config.settings()["oanda"]
+    client = oanda.Client(st["base_url"], config.oanda_key(),
+                          timeout=st.get("timeout_s", 30), retries=st.get("retries", 4))
+    data_dir = config.data_dir()
+    symbols, failures = {}, []
+    for sym, spec in config.symbols().items():
+        try:
+            before = oanda.last_oanda_time(data_dir, sym)
+            got = oanda.fetch_symbol(client, sym, spec, data_dir, st["start"],
+                                     page_size=st.get("page_size", 5000), log=lambda *_: None)
+            row = {"before": None if before is None else str(before), "last": got["last"],
+                   "rows_written": got["rows_written"]}
+            if got["rows_written"]:
+                since = int(before.year) if before is not None else None
+                derived.build(data_dir, sym, log=lambda *_: None, since_year=since)
+                row["derived_since_year"] = since
+            symbols[sym] = row
+        except Exception as exc:  # noqa: BLE001 - one symbol's failure must not hide the other
+            failures.append(f"{sym}：{type(exc).__name__}: {str(exc)[:160]}")
+            symbols[sym] = {"error": str(exc)[:200]}
+    return {"state": "completed" if not failures else "failed", "symbols": symbols,
+            "error_summary": "；".join(failures) or None}
+
+
 class PullCoordinator:
     def __init__(self, root=None, step_runners: dict | None = None):
         self.root = _root(root)
         self.runners = step_runners or {"fxcm_demo02": lambda: _bridge_step(self.root, "fxcm_demo02"),
             "fxcm_real03": lambda: _bridge_step(self.root, "fxcm_real03"),
-            "cot_poll": lambda: _poll_step(self.root), "home_sync": lambda: _sync_step(self.root)}
+            "cot_poll": lambda: _poll_step(self.root), "home_sync": lambda: _sync_step(self.root),
+            "oanda_history": lambda: _oanda_history_step(self.root)}
 
     def request(self, requested_by="console") -> dict:
         with _LOCAL_LOCK:

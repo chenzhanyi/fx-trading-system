@@ -52,6 +52,7 @@ def _chart(classification: str = "A", period_id: str = "development") -> dict:
                     "lots": 0.1, "pnl_pips": 2.0, "pnl_usd": 20.0, "n_partials": 0, "exit_reason": "止盈"}],
         "equity": [{"time": "2015-01-02T02:00:00Z", "equity_usd": 10020.0}],
         "drawdown": [{"time": "2015-01-02T02:00:00Z", "drawdown_usd": 0.0, "drawdown_pct": 0.0}],
+        "pips": [{"time": "2015-01-02T02:00:00Z", "cum_pips": 2.0, "drawdown_pips": 0.0}],
         "monthly": [{"period": "2015-01", "pnl_usd": 20.0, "trades": 1}],
         "yearly": [{"period": "2015", "pnl_usd": 20.0, "trades": 1}],
         "summary": {"initial_balance": 10000.0, "final_balance": 10020.0, "total_pnl_usd": 20.0,

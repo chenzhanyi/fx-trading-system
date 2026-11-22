@@ -753,7 +753,7 @@ class Console:
             out.append(ln)
         return "\n".join(out).strip()
 
-    def system(self) -> tuple[int, dict]:
+    def system(self) -> tuple[int, dict]:  # noqa: C901 - payload assembly
         from ..genflow import sandbox
         gen = None
         if self.gen is not None:
@@ -767,6 +767,7 @@ class Console:
             "settings": redact(self.settings or {}),
             "settings_file": "config/settings.yaml",
             "gen_effective": gen,
+            "screen_rules": screen_rules_view(),
             "usage": {"holdout": read_usage_log(self.holdout_log, HOLDOUT_COLS),
                       "validation": read_usage_log(self.validation_log, VALIDATION_COLS)},
             "service": {"started_at": self.started_at, "address": self.address,
@@ -946,7 +947,7 @@ def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: di
     for sym, d in data.items():
         if d["last_age_seconds"] is not None and d["last_age_seconds"] > 7 * 86400:
             add("info", f"{sym} 數據停在 {int(d['last_age_seconds'] // 86400)} 天前", "#/data",
-                "需要時在終端機運行 python -m fx fetch-oanda 補齊")
+                "按菜單欄或數據頁的「更新行情與 COT」補齊")
         if d["rows"] and not d["derived_ok"]:
             add("warn", f"{sym} 缺少合成週期", "#/data", "運行 python -m fx build-derived")
     if not qs.get("computed_at"):
@@ -985,3 +986,44 @@ def redact(obj, key: str = ""):
     if isinstance(obj, float) and not math.isfinite(obj):
         return None
     return obj
+
+
+def screen_rules_view(path=None) -> dict:
+    """系統頁「篩選門檻」：顯示目前生效的規則（控制台計劃 P0-5），數值直接取自 config/screen_v2.yaml。"""
+    import json as _json
+    from ..screen.v2_rules import load_rules
+    try:
+        snap = load_rules(path)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    cfg = _json.loads(snap._config_json)
+    a, b = cfg.get("A") or {}, cfg.get("B") or {}
+    conf = cfg.get("confidence_by_symbol_family_n") or []
+    a3 = a.get("A3") or {}
+    bmin = b.get("minimum_trades_by_interval") or {}
+    conf_text = "、".join((f"N {c['n_min']}–{c['n_max']}" if c.get("n_max") is not None else f"N {c['n_min']} 以上")
+                         + f"：{c['one_sided_confidence'] * 100:g}%" for c in conf)
+    fixed = a.get("A2", {}).get("fixed_spread_pips") or {}
+
+    def cost_label(case):
+        if case.get("mode") == "data":
+            return f"數據點差＋滑點 {case.get('slippage_pips'):g} 點"
+        if case.get("mode") == "fixed":
+            return "固定較差點差（" + "／".join(f"{k} {v:g}" for k, v in fixed.items()) + " 點）"
+        return str(case.get("name"))
+    return {
+        "active": snap.enabled, "ruleset_id": snap.ruleset_id, "config_sha256": snap.config_sha256,
+        "activated_at_utc": (cfg.get("activation") or {}).get("activated_at_utc"),
+        "items": [
+            ["A 類首輪筆數至少", str(a.get("minimum_trades"))],
+            ["A1 期望值單側下界", f"逐筆重抽與區塊重抽兩者取嚴，須 > 0；信心水準按家族數 N：{conf_text}"],
+            ["A2 成本壓力", "三種成本下期望值皆為正：" + "；".join(cost_label(c) for c in a.get("A2", {}).get("cases", []))],
+            ["A3 年度與集中度", f"盈利年份 ≥ {a3.get('positive_years_fraction_min', 0) * 100:g}%；去掉最好一年仍為正；"
+                                f"去掉最好 {a3.get('after_removing_best_trade_fraction', 0) * 100:g}% 筆仍為正"],
+            ["A4 相關性去重", f"同品種同類日收益相關 > {(a.get('A4') or {}).get('threshold')} 視為重複"],
+            ["B 類筆數至少", f"調參段 {bmin.get('tune_minimum')} 筆、驗證段 {bmin.get('validate_minimum')} 筆"],
+            ["第二輪", "保留段一次＋影子至少 "
+                      f"{((cfg.get('second_round') or {}).get('shadow') or {}).get('minimum_calendar_months')} 個月、"
+                      f"{((cfg.get('second_round') or {}).get('shadow') or {}).get('minimum_closed_trades')} 筆平倉"],
+        ],
+    }

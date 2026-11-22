@@ -166,7 +166,7 @@ def test_pull_cycle_lock_prevents_duplicate_and_steps_continue(tmp_path):
                 raise RuntimeError("fixture failure")
             return {"state": "success", "step": step}
         return run
-    runners = {name: runner(name) for name in ("fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync")}
+    runners = {name: runner(name) for name in ("fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history")}
     first = PullCoordinator(tmp_path, runners).request()
     assert entered.wait(1)
     second = PullCoordinator(tmp_path, runners).request()
@@ -179,8 +179,8 @@ def test_pull_cycle_lock_prevents_duplicate_and_steps_continue(tmp_path):
         time.sleep(.02)
     final = read_pull_status(tmp_path)
     assert final["state"] == "completed_with_errors"
-    assert called == ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"]
-    assert [step["id"] for step in final["steps"]] == ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"]
+    assert called == ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history"]
+    assert [step["id"] for step in final["steps"]] == ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history"]
     assert final["steps"][1]["state"] == "error"
     assert final["last_success_utc"] is None
 

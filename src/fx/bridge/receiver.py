@@ -144,6 +144,11 @@ class Receiver:
             for box in [self.state["rejects"]] + ([self._src(source)["rejects"]] if known else []):
                 box["count"] = box.get("count", 0) + 1
                 box["recent"] = ([rec] + box.get("recent", []))[:RECENT_REJECTS]
+            if known and protocol.PATHS.get(path) == "bars":
+                # EA 存活（last_seen）照舊；行情包被拒另記連續次數，免得「每包都拒」仍顯示正常（審計 A4）
+                s = self._src(source)
+                s["bars_reject_streak"] = int(s.get("bars_reject_streak") or 0) + 1
+                s["last_bars_reject"] = {"at": rec["at"], "reason": reason, "sym": sym}
             self._log(f"拒收 {ip} {path} {source or ''} {sym or ''}：{reason}")
         self.write_state()
 
@@ -397,6 +402,9 @@ class Receiver:
         from ..operations.bridge_reconcile import observe_backfill
         observe_backfill(self, src, sym, backfill_before,
                          int(ss["counts"].get("backfill", 0)), [])
+        src_state = self._src(src)
+        src_state["bars_reject_streak"] = 0
+        src_state["last_accepted_bars"] = _iso(now)
         out = {"ok": True, **counts, "uncertain": len(unc), "late": late}
         n = self._need_from(src, sym, now, r, days=self.cfg.backfill_days, include_tail=False)
         out["need"] = {brk: n} if n else {}

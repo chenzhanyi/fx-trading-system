@@ -848,7 +848,17 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [{"config": cfg, "status": state} for cfg, state in (j.info() for j in journals(root))]
                 annotated = annotate(rows, root, self.server.app.strategies_dir)
                 offline = self.server.offnetwork_visibility()
-                return 200, [{**row, "offnetwork": pipeline_is_offline(
+                from ..data import config as data_config
+                from ..shadow.pause_status import load as load_pause
+                pause = load_pause(data_config.ROOT)
+
+                def paused(cfg):
+                    why = pause["by_pipeline"].get(cfg.get("id"))
+                    if why is None:
+                        return None
+                    return {"summary": pause["summary"], "reason": why, "detail": pause["detail"],
+                            "estimate_utc": pause["estimate_utc"]}
+                return 200, [{**row, "pause": paused(row.get("config", {})), "offnetwork": pipeline_is_offline(
                     row.get("config", {}), {**offline, "pipeline_status": row.get("status", {})})}
                              for row in annotated]
             try:
@@ -863,6 +873,12 @@ class Handler(BaseHTTPRequestHandler):
             if pipeline_is_offline(snapshot.get("config", {}),
                                    {**offline, "pipeline_status": snapshot.get("status", {})}):
                 snapshot["source_offline"] = {"stopped_at": snapshot.get("status", {}).get("as_of") or offline.get("stopped_at")}
+            from ..data import config as data_config
+            from ..shadow.pause_status import load as load_pause
+            pause = load_pause(data_config.ROOT)
+            why = pause["by_pipeline"].get(snapshot.get("config", {}).get("id"))
+            snapshot["pause"] = None if why is None else {"summary": pause["summary"], "reason": why,
+                "detail": pause["detail"], "estimate_utc": pause["estimate_utc"]}
             return 200, snapshot
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)

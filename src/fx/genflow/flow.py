@@ -441,6 +441,22 @@ class Flow:
         return {"results": out}
 
     # ── 讀 ───────────────────────────────────────────────
+    @staticmethod
+    def _cot_now_available(st: dict) -> bool:
+        """當時因引擎缺 COT 而跳過、而此想法現已在 COT 資格清單核實（控制台計劃 P0-7）。"""
+        if st.get("state") != "skipped" or "COT" not in str(st.get("state_note") or ""):
+            return False
+        origin = st.get("origin") if isinstance(st.get("origin"), dict) else {}
+        key = origin.get("key")
+        if not key:
+            return False
+        try:
+            from ..inbox.cot_eligibility import load_manifest
+            entry = (load_manifest().get("entries") or {}).get(key) or {}
+        except Exception:  # noqa: BLE001 - 讀不到清單就照原狀顯示
+            return False
+        return entry.get("status") == "verified"
+
     def _row(self, d: Path) -> dict:
         st = stt.read(d) or {}
         qn = qr = 0
@@ -457,6 +473,10 @@ class Flow:
             effective_state = "review_failed"
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
+        cot_now = self._cot_now_available(st)
+        if cot_now:
+            lbl = "可重新生成（COT 已接入）"
+            note = (note + "；" if note else "") + "當時因缺 COT 跳過；此想法的 COT 條件現已核實，可「重跑規則單」重新生成"
         name = st.get("title")
         try:
             from ..stratgen.sheet import parse

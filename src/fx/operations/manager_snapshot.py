@@ -111,8 +111,13 @@ def _attach_success_receipts(root, rows, cot):
             row["inspection_state"] = shadow.get("inspection_state")
             reasons = shadow.get("pending_reasons") or []
             row["pending_reason"] = "；".join(str(item) for item in reasons) or None
-            if row["pending_reason"]:
-                row["detail"] = (row.get("detail", "") + "；等待：" + row["pending_reason"]).strip("；")
+            from ..shadow.pause_status import summarize as summarize_pause
+            pause = summarize_pause(shadow)
+            row["pause_summary"] = pause["summary"]
+            row["pause_estimate_utc"] = pause["estimate_utc"]
+            if pause["summary"]:
+                # 與影子頁同一句話（控制台計劃 P0-4）；完整時段清單留在 pending_reason
+                row["detail"] = (row.get("detail", "") + "；" + pause["summary"]).strip("；")
         elif service == "relay-demo":
             _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
                           "FXCM-USDDemo02", now_epoch, stale_after)
@@ -152,6 +157,9 @@ def _mark_heartbeat(row, value, now_epoch):
     except ValueError:
         row["heartbeat_state"] = "unknown"
         row["error_summary"] = "heartbeat 時刻無法解析"
+
+
+BARS_REJECT_ATTENTION = 3  # 連續拒收這麼多包就不算就緒（審計 A4）
 
 
 def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
@@ -197,6 +205,14 @@ def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
         row["detail"] = f"{host_name} heartbeat 有效，但 {server_name} 未連接券商"
         row["error_summary"] = f"{server_name} 回報 connected=false"
         row["heartbeat_state"] = "fresh_broker_down"
+        return
+    streak = int(source.get("bars_reject_streak") or 0)
+    if streak >= BARS_REJECT_ATTENTION:
+        last = source.get("last_bars_reject") or {}
+        row["state"] = "degraded"
+        row["detail"] = f"{host_name} heartbeat 有效，但 {server_name} 的行情包連續被拒收 {streak} 次"
+        row["error_summary"] = f"行情包被拒收：{str(last.get('reason') or '')[:120]}"
+        row["heartbeat_state"] = "fresh_bars_rejected"
         return
     row["state"] = "ready"
     row["detail"] = f"{host_name} 轉接就緒；{server_name} 已連線（heartbeat 已驗證）"
@@ -264,7 +280,7 @@ def _operator_error(value, state, subsystem="服務"):
 
 def _pull_steps(pull):
     names = {"fxcm_demo02": "FXCM Demo", "fxcm_real03": "FXCM Real",
-             "cot_poll": "COT 官方來源", "home_sync": "COT 回家同步"}
+             "cot_poll": "COT 官方來源", "home_sync": "COT 回家同步", "oanda_history": "OANDA 歷史庫"}
     result_rows = []
     for step in pull.get("steps") or []:
         result = step.get("result") or {}
@@ -535,6 +551,9 @@ def localize_snapshot(snapshot, root=None):
     pull_pending = pull_state in {"running", "already_running"}
     required_pull_steps = {"fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"}
     step_ids = [step.get("id") for step in pull_steps]
+    # OANDA 歷史庫步驟（P0-3）新增於 2026-11-22：之前記錄的四步週期仍算完整；有這一步就必須也完成。
+    if "oanda_history" in step_ids:
+        required_pull_steps = required_pull_steps | {"oanda_history"}
     complete_cycle = (len(step_ids) == len(required_pull_steps) and set(step_ids) == required_pull_steps
                       and all(step.get("outcome") == "completed" for step in pull_steps)
                       and pull_state in {"success", "completed", "completed_with_errors"})
