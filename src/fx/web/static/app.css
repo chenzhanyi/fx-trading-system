@@ -414,6 +414,9 @@ table.compare.only-diff tr.same { display: none; }
 textarea { padding: 6px 8px; }
 details.gen-import { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 14px; margin-bottom: 12px; }
 details.gen-import summary { cursor: pointer; font-weight: 600; }
+.gen-actions { margin-bottom: 10px; }
+.gen-tabs { margin-bottom: 12px; }
+.gen-tabs input[type=search] { margin-left: auto; width: 220px; height: 30px; }
 .gen-drop { border: 1px dashed var(--line-strong); border-radius: var(--r-md); padding: 18px; text-align: center; color: var(--muted); margin: 8px 0; }
 .gen-drop.over { border-color: var(--accent); color: var(--text); background: var(--accent-bg); }
 .gen-drop input[type=file] { max-width: 100%; }
