@@ -1,0 +1,67 @@
+{
+ "code": "yt_iamobsnn_oa_1927_i01",
+ "title": "四大价格行为回撤(Pullback)组合入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_iamobsnn_oa_1927_i01.md",
+ "created": "2026-11-22T16:46:28+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "IAmobSNn_OA:I01",
+  "path": "收件/視頻md/IAmobSNn_OA_v2.7.md.docx",
+  "fingerprint": "94b21b40ab608f272f1b1a2215047e89f8df29001d435809d468b675bc0d34ba",
+  "plan": "p20261119-174325-307073",
+  "title": "四大价格行为回撤(Pullback)组合入场策略",
+  "family_id": "main_iamobsnn_oa_i01_af2a71d00e36",
+  "source_archive": {
+   "sha256": "d1ce5fbd70e1d602f41a85a69f2c5b0e0ce534cd13e03687bd47e3baea55550f",
+   "size_bytes": 656140,
+   "archive_ref": "d1/d1ce5fbd70e1d602f41a85a69f2c5b0e0ce534cd13e03687bd47e3baea55550f.docx",
+   "filename": "IAmobSNn_OA_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "IAmobSNn_OA:I01",
+  "fingerprint": "94b21b40ab608f272f1b1a2215047e89f8df29001d435809d468b675bc0d34ba",
+  "normalized_sha256": "91bf92b8e0014ba31d6189577c711befc24827de8994505185eb9f11da2472fc",
+  "version": "2.7",
+  "raw_sha256": "d1ce5fbd70e1d602f41a85a69f2c5b0e0ce534cd13e03687bd47e3baea55550f",
+  "archive": {
+   "sha256": "d1ce5fbd70e1d602f41a85a69f2c5b0e0ce534cd13e03687bd47e3baea55550f",
+   "size_bytes": 656140,
+   "archive_ref": "d1/d1ce5fbd70e1d602f41a85a69f2c5b0e0ce534cd13e03687bd47e3baea55550f.docx",
+   "filename": "IAmobSNn_OA_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "c090ac749c9a3f87b9af6078c6699cd20d29d5f5778f990b4920a3968a09c06e",
+  "prepared_size_bytes": 6669
+ },
+ "updated": "2026-11-22T16:46:28+00:00"
+}
