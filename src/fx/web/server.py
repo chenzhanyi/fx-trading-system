@@ -421,6 +421,15 @@ class Handler(BaseHTTPRequestHandler):
             batches = self.server.batch_manager
             snapshot = dict(snapshot)
             snapshot["batches"] = batches.listing() if batches is not None else {"batches": []}
+            # 與菜單欄同一套中文標籤與暫停原因（控制台計劃 P1-2）
+            try:
+                from ..operations.manager_snapshot import _batch_detail, _batch_labels, attach_pause_reasons
+                attach_pause_reasons(snapshot["batches"].get("batches") or [])
+                for row in snapshot["batches"].get("batches") or []:
+                    _batch_labels(row)
+                    row["status_detail"] = _batch_detail(row)
+            except Exception:  # noqa: BLE001 - 標籤失敗不影響原始狀態
+                pass
             scheduler = getattr(self.server, "batch_scheduler", None)
             snapshot["batch_scheduler"] = scheduler.status() if scheduler is not None else {"running": False}
             return 200, snapshot
@@ -637,6 +646,24 @@ class Handler(BaseHTTPRequestHandler):
         except FlowError as e:
             raise ApiError(e.status, e.message) from None
 
+    def _attach_plan_pause_reason(self, status):
+        """轉換計劃暫停時附上所屬批次的暫停原因（與菜單欄、系統頁同一來源，控制台計劃 P1-2）。"""
+        plan = (status or {}).get("plan") if isinstance(status, dict) else None
+        manager = getattr(self.server, "batch_manager", None)
+        if not isinstance(plan, dict) or plan.get("state") != "paused" or manager is None:
+            return
+        try:
+            from ..operations.manager_snapshot import _batch_detail, _batch_labels, attach_pause_reasons
+            for row in attach_pause_reasons(manager.listing().get("batches") or []):
+                if plan.get("id") in ((row.get("active") or {}).get("plan_id"), (row.get("native_plan") or {}).get("id")):
+                    _batch_labels(row)
+                    _batch_detail(row)
+                    plan["batch"] = row.get("short_name") or row.get("id")
+                    plan["pause_reason_label"] = row.get("pause_reason_label")
+                    return
+        except Exception:  # noqa: BLE001 - 只是補充說明
+            return
+
     def _inbox(self, method: str, path: str, q: dict):
         from ..inbox.plan import PlanError
 
@@ -650,7 +677,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/inbox/idea":
                     return 200, inbox.detail(q.get("key"))
                 if path == "/api/inbox/plan":
-                    return 200, inbox.plan.status()
+                    status = inbox.plan.status()
+                    self._attach_plan_pause_reason(status)
+                    return 200, status
             else:
                 self._check_token()
                 body = self._read_json(65_536)

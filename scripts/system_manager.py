@@ -152,7 +152,7 @@ def _health(port, service):
             return response.status == 200, "HTTP 就緒" if response.status == 200 else f"HTTP {response.status}"
     except urllib.error.HTTPError as exc:
         if service == "bridge" and exc.code == 404:
-            return True, "HTTP 接收端就緒（根路徑 404 合法）"
+            return True, "接收端就緒"
         return False, f"HTTP {exc.code}"
     except Exception:
         return False, "健康端點未就緒"

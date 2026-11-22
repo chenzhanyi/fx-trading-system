@@ -342,9 +342,10 @@ td.clip, .clip { max-width: 280px; white-space: nowrap; overflow: hidden; text-o
 .trade-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; height: 520px; overflow-y: auto; }
 .trade-panel h3 { margin: 0 0 8px; }
 .note { font-size: var(--fs-sm); margin-top: 12px; }
-dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
-dl.kv dt { color: var(--muted); }
-dl.kv dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-word; }
+/* 左欄設上限：遇到很長、不能斷行的鍵或值（例如逐筆 ID 清單）也不把整頁撐出橫向捲軸（控制台計劃 P2-1） */
+dl.kv { display: grid; grid-template-columns: fit-content(22em) minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+dl.kv dt { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+dl.kv dd { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; word-break: break-word; overflow-wrap: anywhere; }
 dl.kv.wide { max-width: 720px; }
 
 .table-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }

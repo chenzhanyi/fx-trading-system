@@ -100,8 +100,32 @@
       filters[key] = el; return el;
     }));
     const reportGrid = h("div");
+    const cellGrid = h("div");
+    // 單一策略的「波動 × 時段」方格（控制台計劃 P1-7）：每格成交數與期望值，樣本不足灰掉
+    const SESSION_ORDER = ["asia_only", "asia_europe_overlap", "europe_only", "europe_united_states_overlap", "united_states_only", "off_session"];
+    function drawCells(strategy) {
+      FX.clear(cellGrid);
+      if (!strategy) { cellGrid.appendChild(h("p.small.muted", null, "在上方選一個策略，即可看它的「波動 × 時段」方格。")); return; }
+      const rows = groupRows.filter((r) => r.strategy === strategy);
+      const cats = [...new Set(rows.map((r) => r.category || "unlabeled"))].sort((a, b) =>
+        ["volatility_high", "volatility_low", "unlabeled"].indexOf(a) - ["volatility_high", "volatility_low", "unlabeled"].indexOf(b));
+      const cell = (cat, session) => {
+        const g = rows.find((r) => (r.category || "unlabeled") === cat && r.session === session);
+        if (!g || !g.trade_count) return h("td.regime-cell.empty", null, "—");
+        return h("td.regime-cell" + (g.sufficient_sample ? "" : ".regime-small-sample"),
+          { title: g.sufficient_sample ? "" : "成交少於 30 筆，樣本不足" },
+          h("div", { class: FX.signClass(g.expectancy) }, val(g.expectancy, 1) + " 點"),
+          h("div.small.muted", null, FX.num(g.trade_count, 0) + " 筆"));
+      };
+      cellGrid.appendChild(h("div.table-wrap", null, h("table.grid.regime-cells", null,
+        h("thead", null, h("tr", null, h("th", null, "波動＼時段"), SESSION_ORDER.map((x) => h("th", null, SESSION[x] || x)))),
+        h("tbody", null, cats.map((cat) => h("tr", null, h("th", null, QUADRANT[cat] || (cat === "unlabeled" ? "未標記" : cat)),
+          SESSION_ORDER.map((x) => cell(cat, x))))))));
+      cellGrid.appendChild(h("p.small.muted", null, "每格：每筆期望值（點）與成交數；灰色＝少於 30 筆，不作判斷。"));
+    }
     function drawReports() {
       const shown = groupRows.filter((r) => Object.entries(filters).every(([k, el]) => !el.value || r[k] === el.value));
+      drawCells(filters.strategy?.value);
       FX.clear(reportGrid);
       if (!shown.length) { reportGrid.appendChild(FX.empty("沒有符合的分組", "檢查篩選條件或可用報表。")); return; }
       reportGrid.appendChild(FX.sortableTable([
@@ -113,8 +137,15 @@
       { key: "expectancy", label: "期望值", num: true, fmt: (x) => val(x, 2) }, { key: "drawdown", label: "最大回撤", num: true, fmt: (x) => val(x, 2) },
       ], shown, { tableClass: "regime-version-reports", rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
     }
+    let wanted = null;
+    try { wanted = sessionStorage.getItem("fx.regime.strategy"); sessionStorage.removeItem("fx.regime.strategy"); } catch (_) { /* 忽略 */ }
+    if (filters.strategy) {
+      const values = [...filters.strategy.options].map((o) => o.value);
+      filters.strategy.value = wanted && values.includes(wanted) ? wanted : (values[1] || "");
+    }
     Object.values(filters).forEach((el) => el.addEventListener("change", drawReports)); drawReports();
-    const reports = h("section.panel", null, h("h3", null, "既有策略分組報表"), controls, reportGrid);
+    const reports = h("section.panel", null, h("h3", null, "既有策略分組報表"), controls, cellGrid,
+      h("details", null, h("summary.small.muted", null, "全部分組明細（表格）"), reportGrid));
     FX.fill(main, header, quality, labels, reports);
   }
   FX.views.regime = (main) => load(main, "default");

@@ -399,7 +399,9 @@
         h("div.inbox-plan-head", null, h("h3", null, active ? "轉換計劃" : "上次轉換計劃"),
           h("span.badge", null, { running: "進行中", paused: "已暫停", done: "已結束", cancelled: "已取消" }[current.state]), actions),
         h("progress", { max: String(current.total), value: String(completed), "aria-label": "轉換進度" }),
-        h("p.small.muted", null, text), quota, active && current.gate ? h("p.small.muted", null, current.gate) : null,
+        h("p.small.muted", null, text),
+        current.state === "paused" ? h("p.small.warn", null, `暫停原因：${current.pause_reason_label || "原因未記錄"}` + (current.batch ? `（${current.batch}）` : "")) : null,
+        quota, active && current.gate ? h("p.small.muted", null, current.gate) : null,
         active && current.last_error ? FX.errorBox(current.last_error) : null, items,
         shortlist.length ? h("p.small.muted", null, `${shortlist.length} 個已凍結並列入待篩選`) : null));
     }

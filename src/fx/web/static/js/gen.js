@@ -9,6 +9,19 @@
   const BAD = new Set(["sheet_failed", "engine_gap", "impl_blocked", "impl_failed", "review_mismatch", "review_failed", "interrupted", "cancelled", "quota", "error"]);
   const GOOD = new Set(["freezable", "frozen"]);
   const TFS = ["", "M1", "M5", "M15", "H1", "H4", "D1"];
+  // 狀態分頁（控制台計劃 P1-5）：「需要你處理」與側欄徽章同一口徑（awaiting_ruling + 後端 GEN_NEEDS_YOU）
+  const NEEDS = new Set(["awaiting_ruling", "impl_blocked", "review_mismatch", "engine_gap", "freezable"]);
+  const FAILED = new Set(["sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"]);
+  const TABS = [
+    ["needs", "需要你處理", (r) => NEEDS.has(r.state)],
+    ["failed", "失敗或中斷", (r) => FAILED.has(r.state)],
+    ["regen", "可重新生成", (r) => /可重新生成/.test(r.state_label || "")],
+    ["frozen", "已凍結", (r) => r.state === "frozen"],
+    ["superseded", "已被取代", (r) => r.state === "superseded"],
+    ["all", "全部（不含已取代）", (r) => r.state !== "superseded"],
+  ];
+  let genTab = "all", genQuery = "";
+  try { genTab = localStorage.getItem("fx.gen.tab") || "all"; } catch (_) { /* 無痕模式等 */ }
 
   function stateCell(r) {
     const cls = BAD.has(r.state) ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen" : r.state === "running" ? "span.badge.run"
@@ -152,7 +165,7 @@
     }
     // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
     // 正要點的按鈕和勾選框不會因為每幾秒的刷新而被換掉。
-    let bar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false;
+    let bar = null, tabBar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false;
     const rowEls = new Map();        // code → {tr, cells: {key: {td, sig}}, cb}
     const cols = [
       { key: "sel", label: "", sortable: false },
@@ -200,6 +213,21 @@
         if (cell.sig === sig) continue;
         cell.sig = sig;
         FX.fill(cell.td, c.fmt(r));
+      }
+    }
+    function applyFilter() {
+      if (!tabBar) return;
+      const test = (TABS.find(([k]) => k === genTab) || TABS[TABS.length - 1])[2];
+      const counts = Object.fromEntries(TABS.map(([k, , f]) => [k, data.tasks.filter(f).length]));
+      for (const b of tabBar.querySelectorAll("button[data-tab]")) {
+        const [, label] = TABS.find(([k]) => k === b.dataset.tab);
+        b.textContent = `${label} ${counts[b.dataset.tab]}`;
+        b.classList.toggle("primary", b.dataset.tab === genTab);
+      }
+      for (const ent of rowEls.values()) {
+        const r = ent.row;
+        const hit = !genQuery || `${r.code} ${r.name || ""}`.toLowerCase().includes(genQuery);
+        ent.tr.hidden = !(test(r) && hit);
       }
     }
     function order() {
@@ -250,9 +278,18 @@
           h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
           h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"), note);
         bar.note = note;
+        const search = h("input", { type: "search", placeholder: "搜尋代號或名稱", value: genQuery,
+          oninput: (e) => { genQuery = e.target.value.trim().toLowerCase(); applyFilter(); } });
+        tabBar = h("div.toolbar.gen-tabs", null, TABS.map(([key, label]) => {
+          const b = h("button.btn", { type: "button", onclick: () => {
+            genTab = key; try { localStorage.setItem("fx.gen.tab", key); } catch (_) { /* 忽略 */ }
+            applyFilter(); } }, label);
+          b.dataset.tab = key;
+          return b;
+        }), search);
         buildTable();
         emptyBox = h("div");
-        listBox.append(bar, emptyBox, table);
+        listBox.append(bar, tabBar, emptyBox, table);
       }
       const noteText = `模型 ${st.model || "CLI 預設"}，力度 ${st.effort}；AI 每次最多 ${st.timeout_minutes} 分鐘，平台校驗 ${st.verify_timeout_minutes || 60} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑。`;
       if (bar.note.textContent !== noteText) bar.note.textContent = noteText;
@@ -264,6 +301,7 @@
         updateRow(ent, t);
       }
       order();
+      applyFilter();
       table.hidden = !data.tasks.length;
       if (!data.tasks.length) { if (!emptyBox.firstChild) emptyBox.appendChild(FX.empty("還沒有生成任務", "先在上面導入思路說明。")); }
       else FX.clear(emptyBox);

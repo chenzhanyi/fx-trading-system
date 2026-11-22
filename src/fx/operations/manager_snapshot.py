@@ -471,6 +471,24 @@ def _local_clock(value):
         return None
 
 
+def attach_pause_reasons(batch_rows, root=None):
+    """把協調器 checkpoint 裡的暫停原因掛到對應批次（菜單欄、系統頁、收件庫共用，控制台計劃 P1-2）。"""
+    try:
+        project = Path(root or Path(__file__).resolve().parents[3])
+        checkpoint = json.loads((project / ".cache/main-batch-coordinator/checkpoint.json").read_text(encoding="utf-8"))
+        active = checkpoint.get("active_batch") or {}
+        if active.get("paused_reason"):
+            for batch in batch_rows:
+                reported_plan = ((batch.get("active") or {}).get("plan_id") or
+                                 (batch.get("native_plan") or {}).get("id"))
+                if (batch.get("id") == f"main:{int(active.get('number', 0)):03d}"
+                        and (not active.get("plan_id") or reported_plan == active.get("plan_id"))):
+                    batch["pause_reason"] = str(active["paused_reason"])
+    except (OSError, ValueError, TypeError):
+        pass
+    return batch_rows
+
+
 def _batch_labels(row):
     kind = row.get("kind")
     namespace = row.get("namespace")
@@ -499,19 +517,7 @@ def localize_snapshot(snapshot, root=None):
     batch_rows = batches.get("batches") or []
     # BatchOperations intentionally exposes control state only. Attach the coordinator's
     # persisted pause explanation for menu and window consumers.
-    try:
-        project = Path(root or Path(__file__).resolve().parents[3])
-        checkpoint = json.loads((project / ".cache/main-batch-coordinator/checkpoint.json").read_text(encoding="utf-8"))
-        active = checkpoint.get("active_batch") or {}
-        if active.get("paused_reason"):
-            for batch in batch_rows:
-                reported_plan = ((batch.get("active") or {}).get("plan_id") or
-                                 (batch.get("native_plan") or {}).get("id"))
-                if (batch.get("id") == f"main:{int(active.get('number', 0)):03d}"
-                        and (not active.get("plan_id") or reported_plan == active.get("plan_id"))):
-                    batch["pause_reason"] = str(active["paused_reason"])
-    except (OSError, ValueError, TypeError):
-        pass
+    attach_pause_reasons(batch_rows, root)
     schedule = cot.get("schedule") or {}
     alert = schedule.get("alert") or {}
     severity = {"normal": 0, "waiting": 1, "attention": 2, "failure": 3}

@@ -1075,6 +1075,9 @@
     }
 
     panel.appendChild(riskSimView(data.risk_sim, addCleanup));
+    panel.appendChild(h("p.small", null, h("a", { href: "#/regime", onclick: () => {
+      try { sessionStorage.setItem("fx.regime.strategy", code); } catch (_) { /* 忽略 */ } } }, "看這個策略的市況方格（波動 × 時段）"),
+      h("span.muted", null, "　只有 M1／M15 策略有市況標籤")));
     const periodTable = (title, rows) => h("div.group", null, h("h4", null, title), rows.length ? FX.sortableTable([
       { key: "period", label: "期間" },
       { key: "pnl_pips", label: "盈虧（點）", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },

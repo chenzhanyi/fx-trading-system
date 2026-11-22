@@ -57,7 +57,7 @@
     const skipped = auto.skipped || [];
     return h("section.panel.shadow-auto-section", null, h("h3", null, "自動加入"),
       h("p", null, h(auto.enabled ? "span.badge" : "span.badge.warn", null, auto.enabled ? "已開啟" : "已關閉"),
-        " 管道 " + auto.total.count + "／" + auto.total.cap,
+        ` 管道 ${auto.total.count} 條（自動加入上限 ${auto.total.cap}）`,
         caps.length ? " · " + caps.join(" · ") : "",
         auto.last_scan ? h("span.small.muted", null, " · 最近掃描 " + FX.fmtTime(auto.last_scan)) : null),
       auto.error ? h("p.small.neg", null, "設定有誤：" + auto.error) : null,
@@ -65,7 +65,7 @@
       pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
         [p.strategy, p.version ? "v" + p.version : null, p.symbol, p.reason, FX.fmtTime(p.since)]))
         : h("p.small.muted", null, "沒有等候中的策略。"),
-      skipped.length ? h("details", null, h("summary.small.muted", null, `未加入的已篩選策略 · ${skipped.length}`),
+      skipped.length ? h("details", null, h("summary.small.muted", null, `已篩選但未加入 · ${skipped.length}（原因見表）`),
         table(["策略", "版本", "原因"], skipped.map((p) => [p.strategy, p.version ? "v" + p.version : null, p.reason]))) : null,
       h("p.small.muted", null, "只有通過篩選、且凍結版本與指紋都一致的策略才會自動加入；每個策略版本只建一條管道，優先分配到就緒且記憶體有餘量的 Windows 工作站，其次是 Mac；低用量工作站只放一項。都放不下時留在等候，系統不會自動放寬額度。"));
   }

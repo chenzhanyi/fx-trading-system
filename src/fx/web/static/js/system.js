@@ -40,6 +40,13 @@
     return FX.sortableTable(cols, u.rows.map((r, i) => ({ i: i + 1, ...r })), { sortKey: "i", asc: false, tableClass: "small" });
   }
 
+  // 時間一律顯示新加坡（介面所選時區）時間＋多久以前，UTC 原值放 tooltip（控制台計劃 P2-2）
+  function when(v, prefix = "") {
+    if (!v) return null;
+    const ms = Date.parse(v);
+    if (!Number.isFinite(ms)) return h("span", null, prefix + String(v));
+    return h("span", { title: "UTC " + String(v) }, `${prefix}${FX.fmtTime(v)}（${FX.ago(v)}）`);
+  }
   function textOr(v, empty = "—") {
     if (v === null || v === undefined || v === "") return empty;
     if (typeof v === "boolean") return v ? "是" : "否";
@@ -112,21 +119,21 @@
       try { await FX.post("/api/operations/pull", {}); await reload(); }
       catch (e) { alert(e.message); }
       finally { button.disabled = false; }
-    } }, pull.state === "running" ? "補齊進行中" : "執行四項補齊");
+    } }, pull.state === "running" ? "補齊進行中" : "執行補齊");
     const pullPanel = section("資料補齊", h("p.small.muted", { style: { marginTop: 0 } },
-      "依序處理 FXCM Demo02、Real03、COT 更新與受控 worker 同步；每步顯示實際結果。"), pullButton,
-      h("div.operation-grid", null, ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync"].map((key) => {
+      "依序處理 FXCM Demo02、Real03、COT 更新、COT 回家同步與 OANDA 歷史庫；每步顯示實際結果。"), pullButton,
+      h("div.operation-grid", null, ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history"].map((key) => {
         const step = steps[key] || {};
-        return operationCard(({ fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT 更新", home_sync: "Worker 同步" })[key],
+        return operationCard(({ fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT 更新", home_sync: "COT 回家同步", oanda_history: "OANDA 歷史庫" })[key],
           stateLabel(step.state || "not_started"), step.error_summary || step.error || step.message || step.result_summary || "",
-          step.finished_at_utc || step.finished_at || step.updated_at);
+          when(step.finished_at_utc || step.finished_at || step.updated_at, "完成於 "));
       })));
 
     const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
       operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" : (row.state || row.health),
         [row.error_summary || row.detail || row.last_error,
          row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null].filter(Boolean).join("；"),
-          row.last_success_utc ? `最近成功（UTC）：${row.last_success_utc}` : (row.pid ? `PID ${row.pid}` : row.updated_at)))) :
+          row.last_success_utc ? when(row.last_success_utc, "最近成功 ") : (row.pid ? `PID ${row.pid}` : when(row.updated_at))))) :
       h("p.muted", null, "服務狀態尚未提供。"));
 
     const warningNode = warnings.length
@@ -140,10 +147,10 @@
       : textOr(release.release_time_status);
     const cotPanel = section("COT 持倉資料", h("div.grid-2", null,
       kv([["持倉日", textOr(release.report_date)], ["官方發布日期／時刻（紐約時間）", textOr(release.updated_local_date)],
-          ["發布時間精度", releaseTiming], ["實際收件時間（UTC）", textOr(release.receipt_time_utc)],
+          ["發布時間精度", releaseTiming], ["實際收件時間", when(release.receipt_time_utc) || "—"],
           ["48 小時排程", stateLabel(scheduleAlert.state)], ["最近輪詢狀態", stateLabel(poll.state)],
-          ["最近輪詢嘗試（UTC）", textOr(poll.last_attempt_utc || cot.updated_at_utc || cot.updated_at || cot.checked_at)],
-          ["最近成功輪詢（UTC）", textOr(poll.last_success_utc)]]),
+          ["最近輪詢嘗試", when(poll.last_attempt_utc || cot.updated_at_utc || cot.updated_at || cot.checked_at) || "—"],
+          ["最近成功輪詢", when(poll.last_success_utc) || "—"]]),
       warningNode));
 
     const batchPanel = section("批次計畫", batchList.length ? h("div.operation-grid", null, batchList.map((batch) => {
@@ -172,10 +179,11 @@
       const secondRound = batch.second_round || {};
       const progressText = secondRound.eligible
         ? `首輪 ${progress} · 第二輪已追蹤 ${secondRound.tracked || 0}/${secondRound.eligible}`
-        : `${batch.phase || batch.round || "批次"} · ${progress}`;
+        : `${batch.phase_label || batch.phase || batch.round || "批次"} · ${progress}`;
       return h("article.operation-batch", null,
-        h("div.operation-card-head", null, h("b", null, batch.id), h("span.badge", null, stateLabel(batch.state))),
-        h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at || "—"}`),
+        h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id), h("span.badge", null, stateLabel(batch.state))),
+        h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at ? FX.fmtTime(batch.updated_at) : "—"}`),
+        batch.state === "paused" ? h("div.small.warn", null, "暫停原因：" + (batch.pause_reason_label || "原因未記錄")) : null,
         !controlsAvailable ? h("div.small.muted", null, "控制台未啟動；目前僅顯示已保存狀態。") : null,
         batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
         h("div.operation-actions", null, actions));

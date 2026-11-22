@@ -66,10 +66,15 @@
     const tableBox = h("div", null, FX.loading());
     const jobs = FX.jobsPanel(null);
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "回測列表"),
-      h("div.sub", null, "runs/ 下的每次回測。點一行打開 K 線複盤與統計；保留段的回測整行標紅。"))), filterBox, tableBox, jobs);
+      h("div.sub", null, "手動與調優產生的每次回測。點一行打開 K 線複盤與統計；保留段的回測整行標紅。",
+        h("br"), "篩選產生的回測不寫在這裡：到「策略篩選」點策略，可看該次篩選的逐筆圖表與按月結果。",
+        " ", h("a", { href: "#/screen" }, "前往策略篩選")))), filterBox, tableBox, jobs);
 
     let rows = [];
-    const flt = { strategy: q.get("strategy") || "", symbol: q.get("symbol") || "", segment: q.get("segment") || "" };
+    const flt = { source: q.get("source") || "", strategy: q.get("strategy") || "", symbol: q.get("symbol") || "", segment: q.get("segment") || "" };
+    // 回測來源（控制台計劃 P1-8）：由運行標籤判斷
+    const sourceKey = (r) => { const t = String(r.tag || r.run_id || ""); return /(^|_)opt-/.test(t) ? "optimize" : /(^|_)web-/.test(t) ? "console" : "cli"; };
+    const SOURCE_LABEL = { optimize: "調優", console: "控制台手動", cli: "命令行手動" };
     function updateBtn() {
       const n = selected.size;
       compareBtn.disabled = n < 2 || n > 4;
@@ -85,6 +90,7 @@
         return h("label", null, label, s);
       };
       FX.clear(filterBox).append(
+        sel("source", "來源", uniq((r) => [sourceKey(r), SOURCE_LABEL[sourceKey(r)]])),
         sel("strategy", "策略", uniq((r) => [r.strategy_key || r.strategy_title || "", r.strategy_title || r.strategy_key || "—"])),
         sel("symbol", "品種", uniq((r) => [r.symbol || "", r.symbol || "—"])),
         sel("segment", "段", uniq((r) => [segKey(r), r.holdout ? "保留段" : (r.segment && r.segment.label) || "段外"])),
@@ -103,6 +109,7 @@
         })) },
         { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },
         { key: "strategy_title", label: "策略", cls: () => "clip" },
+        { key: "source", label: "來源", get: (r) => SOURCE_LABEL[sourceKey(r)], optional: true },
         { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze), optional: true },
         { key: "symbol", label: "品種" },
         { key: "timeframe", label: "週期" },
@@ -112,15 +119,18 @@
         { key: "win_rate", label: "勝率", num: true, fmt: (v) => FX.pct(v) },
         { key: "net_pnl_usd", label: "淨盈虧（美元）", num: true, fmt: (v) => FX.usd(v, true), cls: FX.signClass },
         { key: "max_drawdown_usd", label: "最大回撤", num: true, optional: true, fmt: (v, r) => v === null || v === undefined ? "—" : FX.usd(v) + "（" + FX.pctRaw(r.max_drawdown_pct) + "）" },
-        { key: "params", label: "參數", sortable: false, optional: true, get: (r) => FX.paramText(r.strategy_params, r.param_labels), fmt: (_, r) => {
-          const p = FX.paramText(r.strategy_params, r.param_labels), c = FX.costText(r) + "；" + FX.sizingText(r) + "；初始 " + FX.num(r.initial_balance, 0);
-          return h("div.params", { title: p + "\n" + c }, h("div.clamp2", null, p || "—"), h("div.muted.clamp1", null, c));
+        { key: "params", label: "參數（與預設不同）", sortable: false, optional: true, get: (r) => FX.paramText(r.strategy_params, r.param_labels), fmt: (_, r) => {
+          const all = FX.paramText(r.strategy_params, r.param_labels), c = FX.costText(r) + "；" + FX.sizingText(r) + "；初始 " + FX.num(r.initial_balance, 0);
+          const base = defaults[r.strategy_key];
+          const changed = base ? Object.fromEntries(Object.entries(r.strategy_params || {}).filter(([k, v]) => base[k] !== v)) : r.strategy_params;
+          const p = base && !Object.keys(changed).length ? "全部預設" : FX.paramText(changed, r.param_labels);
+          return h("div.params", { title: "全部參數：" + all + "\n" + c }, h("div.clamp2", null, p || "—"), h("div.muted.clamp1", null, c));
         } },
         { key: "elapsed_seconds", label: "耗時", num: true, optional: true, fmt: (v) => v ? FX.num(v, 0) + " 秒" : "—" },
       ];
       FX.clear(tableBox);
       if (!rows.length) { tableBox.appendChild(FX.empty("還沒有回測結果", "先在終端機跑一次回測（只用調參段）。", "python -m fx backtest --segment tune")); return; }
-      const view = rows.filter((r) => (!flt.strategy || (r.strategy_key || r.strategy_title) === flt.strategy)
+      const view = rows.filter((r) => (!flt.source || sourceKey(r) === flt.source) && (!flt.strategy || (r.strategy_key || r.strategy_title) === flt.strategy)
         && (!flt.symbol || r.symbol === flt.symbol) && (!flt.segment || segKey(r) === flt.segment));
       if (!view.length) { tableBox.appendChild(FX.empty("沒有符合過濾條件的回測", "改一下上面的策略、品種或段。")); return; }
       tableBox.appendChild(h("p.small.muted", null, `${view.length} 次回測` + (view.length < rows.length ? `（共 ${rows.length} 次）` : "")));
@@ -132,7 +142,11 @@
     }
     const errBox = h("div");
     main.insertBefore(errBox, filterBox);
+    let defaults = {};   // 策略代號 → 預設參數；參數欄只列與預設不同的（控制台計劃 P1-8）
     FX.meta().then((m) => {
+      const list = Array.isArray(m.strategies) ? m.strategies : Object.values(m.strategies || {});
+      defaults = Object.fromEntries(list.map((x) => [x.key, x.params || {}]));
+      if (rows.length) render();
       const errs = Object.entries(m.strategy_errors || {});
       if (errs.length) errBox.appendChild(h("div.warn", null, "以下策略加載失敗，暫時不能使用（其他策略不受影響）：",
         ...errs.map(([k, why]) => h("div.small", null, `${k}：${why}`))));

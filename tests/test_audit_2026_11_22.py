@@ -537,3 +537,19 @@ def test_cot_sync_first_upload_falls_back_to_put(monkeypatch, tmp_path):
     f.write_bytes(b"x")
     m._sftp_upload_resumable(host, f, ".fx-shadow-worker/cache/cot/.sync/x.zip")
     assert sent == ["reput", "put"]
+
+
+# ── 控制台 P1-2：暫停原因三處同源 ────────────────────────────────
+def test_p1_2_attach_pause_reasons_from_checkpoint(tmp_path):
+    import json
+    from fx.operations.manager_snapshot import _batch_detail, _batch_labels, attach_pause_reasons
+    cp = tmp_path / ".cache" / "main-batch-coordinator" / "checkpoint.json"
+    cp.parent.mkdir(parents=True)
+    cp.write_text(json.dumps({"active_batch": {"number": 1, "plan_id": "p1",
+                                               "paused_reason": "quota_unknown_or_below_25_percent_reserve"}}))
+    rows = [{"id": "main:001", "kind": "main", "namespace": "main", "batch_number": 1, "state": "paused",
+             "active": {"plan_id": "p1"}}, {"id": "main:002", "state": "queued"}]
+    attach_pause_reasons(rows, tmp_path)
+    _batch_labels(rows[0])
+    assert "等待 Codex 額度" in _batch_detail(rows[0]) and rows[0]["pause_reason_label"] == "等待 Codex 額度"
+    assert "pause_reason" not in rows[1]
