@@ -7,8 +7,8 @@
  "source_file": "yt_a8ixjtpiwq0_c133_i01.md",
  "created": "2026-11-22T16:46:26+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，1530 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -272,6 +272,89 @@
     "verify_record_sha256": "c4dbc110247106e184ca40a1a34ed331df5acdabfb652655bec0fa9b719f6f3d",
     "result_sha256": "2615360d398ca6c79ca47304525cefd9da6a84f6b36bf4b937e0b8aaebe17529"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T20:02:11+00:00",
+   "finished": "2026-11-22T20:07:09+00:00",
+   "seconds": 298.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261122-200211",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 28,
+      "cache_creation_input_tokens": 68875,
+      "cache_read_input_tokens": 502573,
+      "output_tokens": 29614,
+      "output_tokens_details": {
+       "thinking_tokens": 11817
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 68875,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6219532999999999,
+     "num_turns": 17,
+     "ai_seconds": 218.0,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 28,
+    "cache_creation_input_tokens": 68875,
+    "cache_read_input_tokens": 502573,
+    "output_tokens": 29614,
+    "output_tokens_details": {
+     "thinking_tokens": 11817
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 68875,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6219532999999999,
+   "num_turns": 17,
+   "ai_seconds": 218.0,
+   "denials": 2,
+   "claude_seconds": 218.0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "89f6935c74c59a5c1588254e78c72225696d1c33be8e5aecf9906e2e3bd731ad",
+    "code_sha256": "09d0c4b0f71cb12fdecf665d2d191435c674f05cf8851832324f88a9faf14cab",
+    "params_sha256": "ed5be2489e212c1db4f747ffaf251445c87c27c4bf6654993ae6218f7f16e108",
+    "verify_record_sha256": "c4dbc110247106e184ca40a1a34ed331df5acdabfb652655bec0fa9b719f6f3d",
+    "result_sha256": "a1b1e07cc894920e97643ca833f1ef78a674661581c185f7cf4c008e44907e36"
+   }
   }
  ],
  "lint": {
@@ -325,7 +408,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261122-200331.md",
+  "sample": "抽查-v1-20261122-200309.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "底部K線並列取最晚、gap=32、趨勢0.00465、收盤1.04776<L 1.04777，止損1.04839、止盈1.04679、12:55 M1止盈出場均重算一致"
+   },
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "H=1.05403、gap=9、收盤1.05404>H，止損1.05277、止盈1.05597重算一致，01:10 M1止損按止損價出場"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "H=1.05993、gap=27、趨勢0.00215，止損1.058545、止盈1.0621825重算一致，06:39 M1止盈出場"
+   },
+   {
+    "trade": "26",
+    "verdict": "符合",
+    "reason": "H=1.06648、gap=41、趨勢0.00445，止損1.06423、止盈1.071255重算一致，14:13 M1止損按止損價出場"
+   },
+   {
+    "trade": "432",
+    "verdict": "符合",
+    "reason": "L=1.17914、gap=46、趨勢0.00347，止損1.180335、止盈1.1767975重算一致，05:23 M1止盈出場，重放序號亦為432"
+   },
+   {
+    "trade": "1237",
+    "verdict": "符合",
+    "reason": "L=1.13047、gap=16、收盤1.13046<L，止損1.1309175、止盈1.12972375重算一致，17:48 M1止損按止損價出場"
+   },
+   {
+    "trade": "1315",
+    "verdict": "符合",
+    "reason": "H=1.12077、gap=37、趨勢0.00162，止損1.1198425、止盈1.12263625重算一致，16:13 M1止損出場（非數據結束強平）"
+   }
+  ],
+  "overall": "7筆全部符合規則單；獨立重放1315筆成交序列與記錄的7個成交編號逐一對上，無分歧。觀察：突破幅度與盒子高度都沒有下限，成交1、10、1237只越過邊界1個最小單位，成交1237止損僅約4.8點。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -375,10 +499,10 @@
   "prepared_sha256": "bec4b1d69683612bbeca585bc7ef37b94933d81a81d1392d2d06f8443497edf6",
   "prepared_size_bytes": 7639
  },
- "updated": "2026-11-22T20:02:11+00:00",
+ "updated": "2026-11-22T20:07:09+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
