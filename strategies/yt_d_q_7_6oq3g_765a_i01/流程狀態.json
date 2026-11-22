@@ -7,7 +7,7 @@
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
  "state": "error",
- "state_note": "收件來源的 COT 授權綁定已變更，已阻止重試",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -174,7 +174,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T14:25:24+00:00",
+ "updated": "2026-11-22T14:38:23+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
