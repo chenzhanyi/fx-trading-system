@@ -7,8 +7,8 @@
  "source_file": "yt_g1cq_gyhoes_42e5_i01.md",
  "created": "2026-11-22T14:38:21+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，31 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -182,6 +182,89 @@
     "verify_record_sha256": "e58d4f7bb4de536aae3a80cf58290021bfb16d4ad1075ba3a162289f9460e044",
     "result_sha256": "56511ee763f511abf0ac659b46224e46c1eb4c1973ab3f90faa5aac6b9dd25b7"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T14:52:47+00:00",
+   "finished": "2026-11-22T14:57:18+00:00",
+   "seconds": 271.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261122-145247",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 26,
+      "cache_creation_input_tokens": 71093,
+      "cache_read_input_tokens": 511941,
+      "output_tokens": 29093,
+      "output_tokens_details": {
+       "thinking_tokens": 9832
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 71093,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6265481,
+     "num_turns": 23,
+     "ai_seconds": 215.9,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 26,
+    "cache_creation_input_tokens": 71093,
+    "cache_read_input_tokens": 511941,
+    "output_tokens": 29093,
+    "output_tokens_details": {
+     "thinking_tokens": 9832
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 71093,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6265481,
+   "num_turns": 23,
+   "ai_seconds": 215.9,
+   "denials": 2,
+   "claude_seconds": 215.9,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3c478987c549dc0b2d810ecaa12527c1a86fafdd6eedd2ca4225d8926434f8eb",
+    "code_sha256": "c5e07f3bdd471d2afe05707be98646eb08f5344006129a4e3cefb549cd49ab21",
+    "params_sha256": "e33d8c9d08df1da8b85e19de62dd996ab5d896dba36d72d59611fea972dcde13",
+    "verify_record_sha256": "e58d4f7bb4de536aae3a80cf58290021bfb16d4ad1075ba3a162289f9460e044",
+    "result_sha256": "3ea7133b63a0886fe6ca258e2150eb7a4ab9b91ec9881d0c3569864a7649e25e"
+   }
   }
  ],
  "lint": {
@@ -236,7 +319,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261122-145343.md",
+  "sample": "抽查-v1-20261122-145308.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "下降趨勢、E6 序列與首次跌破、價值區觸及與時序、止損 1.07174、止盈 1.05641 及 2017-02-14 15:46 止盈出場均與重算一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "上升趨勢、E5 序列與首次突破、F1–F3、止損 1.05416、止盈 1.06619 及 2017-03-01 07:09 止損出場均與重算一致"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "E6 各條成立（前序收盤最小值 1.05226 ≥ 低點乙 1.05223）、F1–F3 成立；止損 1.05833、止盈 1.03925 按取整後高點乙重算一致，2017-03-03 19:00 止損出場正確"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "上升趨勢、E5 序列與首次突破、F1–F3、止損 1.22663、止盈 1.24399 及 2018-03-26 14:00 止盈出場均與重算一致"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "上升趨勢、E5 序列與首次突破、水平位觸及且時序成立、止損 1.13343、止盈 1.14707 及 2019-03-22 08:30 止損出場均與重算一致"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "上升趨勢、E5 序列與首次突破、F1–F3、止損 1.11557、止盈 1.13159 及 2019-08-14 14:09 止損出場均與重算一致（此前最近差 1 個最小單位未觸及）"
+   },
+   {
+    "trade": "28",
+    "verdict": "符合",
+    "reason": "下降趨勢、E6 序列（收盤 1.09715 < 低點乙 1.09716，邊界成立）、F1–F3、止損 1.10009、止盈 1.09127 及 2019-10-10 06:50 止損出場均與重算一致"
+   }
+  ],
+  "overall": "七筆抽樣成交全部符合規則單；獨立重放的 28 筆成交與 manifest 入場記錄逐筆一致，無首差。需提醒用戶：F1/F2 價值區過濾實際上幾乎從不擋單（31 個信號只擋 1 個），水平位過多過寬，與作者原意可能不符。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -286,10 +410,10 @@
   "prepared_sha256": "5201ee8d65d30d2f92f7e1fecf472a80cd7dcfa65cd1fa651a53345575970770",
   "prepared_size_bytes": 12338
  },
- "updated": "2026-11-22T14:52:46+00:00",
+ "updated": "2026-11-22T14:57:18+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
