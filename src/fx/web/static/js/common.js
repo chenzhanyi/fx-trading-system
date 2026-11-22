@@ -451,11 +451,12 @@
     }
     side.append(nav, FX.h("div.side-foot", null, FX.h("span", null, "本機控制台 · 模擬研究")));
   }
-  FX.navCount = function (key, n, level) {
+  FX.navCount = function (key, n, level, tip) {
     const e = navEls[key];
     if (!e) return;
     e.count.hidden = !n;
     e.count.textContent = n ? String(n) : "";
+    if (tip) e.count.title = tip; else e.count.removeAttribute("title");
     e.count.className = "nav-count" + (level === "fault" || level === "run" ? " " + level : "");
   };
   const THEME_KEY = "fx.theme", SIDE_KEY = "fx.side";
@@ -521,7 +522,8 @@
         else if (g.queued) kids.push(lamp("idle", "生成排隊", g.queued, "#/gen", `${g.queued} 條生成任務排隊`));
         if (g.awaiting) kids.push(lamp("warn", "等裁定", g.awaiting, "#/gen", `${g.awaiting} 個策略等你裁定（${g.awaiting_questions} 題）`));
         if (!g.paused && !g.running && !g.queued && !g.awaiting) kids.push(lamp("ok", "生成空閒", null, "#/gen", "沒有生成任務在跑"));
-        FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn");
+        FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn",
+          "需要你處理的策略數（等裁定、抽查不符、實現受阻、引擎做不到、可凍結）；失敗或中斷的不算在內");
       }
       const sc = s.screen;
       const screenActive = (sc?.running || 0) + (sc?.queued || 0);

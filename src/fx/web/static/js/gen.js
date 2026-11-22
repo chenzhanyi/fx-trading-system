@@ -24,8 +24,9 @@
   try { genTab = localStorage.getItem("fx.gen.tab") || "all"; } catch (_) { /* 無痕模式等 */ }
 
   function stateCell(r) {
-    const cls = BAD.has(r.state) ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen" : r.state === "running" ? "span.badge.run"
-      : r.state === "awaiting_ruling" ? "span.badge.warn" : "span.badge";
+    // 黃色只給「需要你處理」（與側欄徽章同一口徑）；失敗或中斷用紅色，免得看起來比徽章數字多
+    const cls = NEEDS.has(r.state) && r.state !== "freezable" ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen"
+      : FAILED.has(r.state) ? "span.badge.fault" : r.state === "running" ? "span.badge.run" : "span.badge";
     const label = phaseLabel(r.current_phase) || r.state_label;
     const kids = [h(cls, { title: r.state_note || "" }, label)];
     if (r.current_phase) kids.push(" ", h("span.small.muted", { title: `開始於 ${FX.fmtTime(r.current_phase_started)}` }, secs(phaseElapsed(r))));
