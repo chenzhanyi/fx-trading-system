@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
- "state": "running",
- "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "state": "error",
+ "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：請確認是否有已支援 ctx.cot 的引擎與 lint 版本",
  "last_step": "ruling",
  "steps": [
   {
@@ -379,6 +379,27 @@
     "params_sha256": "c78a7713a4f36448c887f627b16c541844d787db81afb71aed6af9e2cacbb8fd",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 8,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-11-22T19:06:53+00:00",
+   "finished": "2026-11-22T19:06:53+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：請確認是否有已支援 ctx.cot 的引擎與 lint 版本",
+   "log": "08-ruling-20261122-190653",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "960b710912f882ba1915bac96fe1dd631608c3a6d4872b44787d6af369a29ca7",
+    "code_sha256": null,
+    "params_sha256": "c78a7713a4f36448c887f627b16c541844d787db81afb71aed6af9e2cacbb8fd",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -453,7 +474,7 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "ruling",
+ "running_step": null,
  "gap_reasons": [
   "策略必須用新一期 COT 多頭口數及實際公開時間確認加多；現有引擎無此資料接口，價格訊號不能等價替代。"
  ],
