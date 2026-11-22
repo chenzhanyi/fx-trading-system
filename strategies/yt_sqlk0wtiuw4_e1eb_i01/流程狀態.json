@@ -7,7 +7,7 @@
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
  "state": "error",
- "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
+ "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
  "last_step": "sheet",
  "steps": [
   {
@@ -123,6 +123,96 @@
     "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-22T16:47:33+00:00",
+   "finished": "2026-11-22T16:47:35+00:00",
+   "seconds": 2.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
+   "log": "05-sheet-20261122-164733",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "a54c1c79045cbab358dab58263295e19a49748707de83a33314fe0f3a7a8282f",
+     "archive_sha256": "f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "error",
+     "usage": {
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0,
+     "num_turns": 1,
+     "ai_seconds": 1.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0,
+   "num_turns": 1,
+   "ai_seconds": 1.2,
+   "denials": 0,
+   "claude_seconds": 1.2,
+   "artifact_fingerprints": {
+    "sheet_sha256": "842f5978837bb2aba7ade08aa8504e5b55a2ab4652eb991aa23945cbe6d2aacc",
+    "code_sha256": null,
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -191,7 +281,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T16:47:33+00:00",
+ "updated": "2026-11-22T16:47:35+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
