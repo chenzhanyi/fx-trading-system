@@ -7,7 +7,7 @@
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -101,14 +101,102 @@
   "path": "收件/視頻md/待上传/3Q78D4qexCA_v2.8.md.docx",
   "fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
   "plan": "p20261116-063416-037343",
-  "title": "月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略"
+  "title": "月线假跌破回踩与近期箱体下沿、周线吸筹突破反转点（Weekly Trend Inversion Point）叠加周线M形态猎杀散户止损、次日新COT加多确认与4小时图转多波段策略",
+  "cot_binding": {
+   "source_key": "3Q78D4qexCA:I01",
+   "source_fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
+   "source_requirement_sha256": "3a68cb467bfe93726d2c243fa697b8946eda1fee7061743b7d34b9a8623c1178",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "f90e369352328518fc5ad234a770b0b68f4fc84fd2056c0f445cad7e3a9ec9c1",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "source_archive": {
+   "sha256": "f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4",
+   "size_bytes": 867712,
+   "archive_ref": "f7/f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4.docx",
+   "filename": "3Q78D4qexCA_v2.8.md.docx",
+   "suffix": ".docx"
+  }
  },
- "updated": "2026-11-22T13:57:34+00:00",
+ "updated": "2026-11-22T14:25:23+00:00",
  "queued_step": null,
  "resume_state": "skipped",
  "resume_note": "引擎做不到，已跳過：策略必須用新一期 COT 多頭口數及實際公開時間確認加多；現有引擎無此資料接口，價格訊號不能等價替代。",
  "running_step": null,
  "gap_reasons": [
   "策略必須用新一期 COT 多頭口數及實際公開時間確認加多；現有引擎無此資料接口，價格訊號不能等價替代。"
- ]
+ ],
+ "source_capture": {
+  "kind": "inbox",
+  "key": "3Q78D4qexCA:I01",
+  "fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
+  "normalized_sha256": "ddf74f0e48d0522d4489a00286cdab1b4d256bd5894ad1b5f98ce5641b6fe780",
+  "version": "2.8",
+  "raw_sha256": "f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4",
+  "archive": {
+   "sha256": "f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4",
+   "size_bytes": 867712,
+   "archive_ref": "f7/f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4.docx",
+   "filename": "3Q78D4qexCA_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": {
+   "source_key": "3Q78D4qexCA:I01",
+   "source_fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
+   "source_requirement_sha256": "3a68cb467bfe93726d2c243fa697b8946eda1fee7061743b7d34b9a8623c1178",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "f90e369352328518fc5ad234a770b0b68f4fc84fd2056c0f445cad7e3a9ec9c1",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "prepared_sha256": "dc32acfd69c4dec1a575053390ff9ce9aaa2cb401aebea575f495f07ff55e5c8",
+  "prepared_size_bytes": 13278
+ }
 }
