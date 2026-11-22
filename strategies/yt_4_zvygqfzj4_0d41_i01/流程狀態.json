@@ -7,7 +7,7 @@
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
  "state": "error",
- "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
+ "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
  "last_step": "sheet",
  "steps": [
   {
@@ -102,6 +102,27 @@
     "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-22T14:38:22+00:00",
+   "finished": "2026-11-22T14:38:22+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
+   "log": "04-sheet-20261122-143822",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "27147d6ede65f618f6f42452e0dd6f7c88dfb3f4644082b73fd5849e3a963728",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -168,7 +189,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T14:38:21+00:00",
+ "updated": "2026-11-22T14:38:22+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
