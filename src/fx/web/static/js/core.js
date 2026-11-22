@@ -11,8 +11,6 @@
   const FORMS = [["octa", "正八面體"], ["arc", "弧度線條"], ["wave", "示波波形"]];
   const BRIDGE = { off: "未啟用", wait: "等待來源", closed: "休市", ok: "正常", warn: "警告" };
   const reduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
-  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* 忽略 */ } };
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   // 狀態 → 模式、穩定度、運轉強度（純函式，頁面與說明共用）
@@ -70,8 +68,7 @@
   FX.views.core = function (main) {
     FX.setTitle("系統核心");
     const S = { st: FX.status, ops: null, unreachable: false, d: derive(FX.status, null, false), msgs: ["「核心啟動中……」"], msgIdx: 0 };
-    let form = lsGet("fx.core.form", "octa");
-    if (!FORMS.some((f) => f[0] === form)) form = "octa";
+    let form = "octa", formWhy = "";   // 由狀態自動決定（autoForm），不再手動切換
     let sound = false, audio = null, lastMode = null, dead = false;
     let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0;
 
@@ -79,7 +76,7 @@
     const corners = () => [h("i.core-cn.tl"), h("i.core-cn.tr")];
     const panel = (cls, ...kids) => h("aside.core-panel" + cls, null, ...corners(), ...kids);
     const plate = (t) => h("div.core-plate", null, `[ ${t} ]`);
-    const canvas = h("canvas.core-canvas", { "aria-label": "系統核心三維示意圖", role: "img", title: "點擊切換形態" });
+    const canvas = h("canvas.core-canvas", { "aria-label": "系統核心三維示意圖", role: "img", });
     const stabEl = h("b.core-big", null, "—"), loadEl = h("b.core-big", null, "—");
     const modeEl = h("span.core-mode", null, "—");
     const statusDot = h("i.core-sdot");
@@ -128,9 +125,29 @@
         wkBox.appendChild(h("div.core-wk", null, ...kids));
       });
     }
-    const formBtns = FORMS.map(([k, label]) => h("button.core-btn", { type: "button", "data-k": k, onclick: () => setForm(k) }, label));
-    const paintForms = () => formBtns.forEach((b) => b.classList.toggle("on", b.dataset.k === form));
-    const setForm = (k) => { form = k; lsSet("fx.core.form", k); paintForms(); beep(600, 0.05); };
+    const FORM_RULE = { octa: "正八面體：一切正常", arc: "弧度線條：服務滿載（生成並行已滿、工作站算力或記憶體到頂）或不足（有服務／工作站不在就緒、連不上平台）",
+      wave: "示波波形：其他不穩定因素（依賴連不上、隊列暫停、橋接警告、影子巡檢暫停等）" };
+    const formBtns = FORMS.map(([k, label]) => h("div.core-btn", { "data-k": k, title: FORM_RULE[k] }, label));
+    const formWhyEl = h("p.core-legend.core-formwhy", null, "");
+    const paintForms = () => { formBtns.forEach((b) => b.classList.toggle("on", b.dataset.k === form)); formWhyEl.textContent = formWhy; };
+    // 形態按板塊狀態自動選：服務滿載或不足→弧度線條；其他不穩定→示波波形；正常→正八面體
+    function autoForm(d) {
+      const st = S.st || {}, gen = st.gen || {}, svcs = (S.ops && S.ops.services) || [];
+      const pool = (S.wk && S.wk.pool) || [], workers = (S.wk && S.wk.workers) || [];
+      const short = [], full = [];
+      if (S.unreachable) short.push("連不上平台");
+      svcs.filter((x) => x.state !== "ready" && x.state !== "running").forEach((x) => short.push(x.name + "不在就緒"));
+      workers.filter((w) => w.enabled !== false && w.state && w.state !== "ready" && w.state !== "checking").forEach((w) => short.push((w.hostname || w.id) + "離線"));
+      pool.filter((x) => x.usable === false).forEach((x) => short.push(x.id + "不可用"));
+      if (gen.max_parallel && (gen.running || 0) >= gen.max_parallel) full.push("生成並行已滿");
+      pool.forEach((x) => {
+        if (x.budget_mib && (x.used_mib || 0) >= x.budget_mib) full.push(x.id + "算力已滿");
+        if (x.live_free_mib !== null && x.live_free_mib !== undefined && x.live_free_mib < (x.free_floor_mib || 0)) full.push(x.id + "記憶體不足");
+      });
+      if (short.length || full.length) return ["arc", "服務" + (short.length ? "不足：" + short.join("、") : "滿載：" + full.join("、"))];
+      if (d.mode !== "normal") return ["wave", "不穩定：" + (d.notes[0] || statusText.textContent.replace(/^預警・|^嚴重・/, ""))];
+      return ["octa", "一切正常"];
+    }
     const soundBtn = h("button.core-link", { type: "button", onclick: () => {
       sound = !sound;
       if (sound) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(1200, 0.08); } catch (_) { sound = false; } }
@@ -182,14 +199,13 @@
           h("div.core-sec", null, plate("工作站算力"), wkBox)),
         h("section.core-center", null, stage,
           h("div.core-subbox", null, h("p.core-subhead", null, "系統訊息解析"), sub)),
-        panel("", h("div", null, plate("幾何形態"), h("div.core-forms", null, formBtns),
+        panel("", h("div", null, plate("幾何形態（自動）"), h("div.core-forms", null, formBtns), formWhyEl,
           plate("服務"), svcBox),
           h("div.core-sec.core-sfx", null, h("span", null, "音效"), soundBtn),
           legend)),
       h("footer.core-foot", null, h("span", null, "外匯研究系統・後台核心監視"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("span", null, "實盤下單：關閉"))));
     main.appendChild(root);
     paintForms();
-    canvas.addEventListener("click", () => { const i = FORMS.findIndex((f) => f[0] === form); setForm(FORMS[(i + 1) % FORMS.length][0]); });
 
     // ── 套用狀態 ──
     function setBar(key, frac, text) {
@@ -210,6 +226,9 @@
       stabEl.textContent = d.stability + "%"; loadEl.textContent = Math.round(d.load * 100) + "%";
       stabEl.parentElement.title = d.breakdown.join("\n") || "";
       loadEl.parentElement.title = "生成並行比例×0.6＋篩選執行中×0.5（上限 100%）";
+      const [nf, why] = autoForm(d);
+      if (nf !== form) beep(600, 0.05);
+      form = nf; formWhy = why; paintForms();
       if (lastMode !== null && lastMode !== d.mode) beep(d.mode === "critical" ? 1200 : d.mode === "warning" ? 750 : 440, 0.15);
       lastMode = d.mode;
       if (S.ops && !S.shown) { S.shown = true; S.msgIdx = 0; sub.textContent = S.msgs[0]; }
@@ -237,7 +256,7 @@
     };
     poll();
     const pollWk = () => {
-      FX.get("/api/shadow/workers").then(renderWorkers).catch(() => { FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
+      FX.get("/api/shadow/workers").then((w) => { S.wk = w; renderWorkers(w); apply(); }).catch(() => { FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
         .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
     };
     pollWk();
@@ -294,10 +313,10 @@
       rotY += (spin + 0.02 * d.load) * (rm ? 0.3 : 1);
       // 不穩定度：穩定度 70% 以上為 0（腰部保持正方形、不抖），越低越大
       const inst = rm ? 0 : clamp((70 - d.stability) / 70, 0, 1);
-      const sq = 1 - vol * 0.18, ex = 1 + vol * 0.22;   // 振幅只輕微壓扁，保留拉長的頂與底
+      const ex = 1 + vol * 0.22;
       const t = Date.now() * 0.004;
       const pts = V.map((v, i) => {
-        let x = v.x * ex, y = v.y * sq, z = v.z * ex;
+        let x = v.x * ex, y = v.y, z = v.z * ex;   // 頂、底兩點不伸縮，只有腰部隨振幅擴張
         if (inst > 0) {
           // 腰部四點各自伸縮成非正四邊形，再疊加參考的隨機抖動
           if (i >= 1 && i <= 4) { const k = 1 + inst * 0.45 * Math.sin(t + i * 1.9) + inst * (i % 2 ? 0.25 : -0.2); x *= k; z *= k; }

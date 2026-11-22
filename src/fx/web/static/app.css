@@ -826,3 +826,5 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 .core-hud.is-fs .core-stage { max-width: min(820px, calc(100vh - 200px)); }
 .core-hud.pseudo-fs { position: fixed; inset: 0; z-index: 1000; }
 .core-hud.pseudo-fs { overflow-y: auto; }
+div.core-btn { text-align: center; cursor: help; }
+.core-formwhy { margin: -8px 0 14px; color: var(--em300); word-break: break-word; }
