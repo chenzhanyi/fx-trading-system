@@ -1,0 +1,67 @@
+{
+ "code": "yt_fpsq_nnmqwi_daa6_i01",
+ "title": "强突破慢回踩的三重过滤供需(S&D)策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_fpsq_nnmqwi_daa6_i01.md",
+ "created": "2026-11-22T16:46:46+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "fPSQ_NnmqWI:I01",
+  "path": "收件/視頻md/fPSQ_NnmqWI_v2.7.md.docx",
+  "fingerprint": "3a37896714390d492d6a8eebeedeb16b0a4e645e4827c956d17d991fa4847172",
+  "plan": "p20261119-174325-307073",
+  "title": "强突破慢回踩的三重过滤供需(S&D)策略",
+  "family_id": "main_fpsq_nnmqwi_i01_f95c536c51af",
+  "source_archive": {
+   "sha256": "6984b8b33a8eed0adf6edc32a9c85a6c0eb8de893b0481d15d4fb6df249ca2ec",
+   "size_bytes": 656551,
+   "archive_ref": "69/6984b8b33a8eed0adf6edc32a9c85a6c0eb8de893b0481d15d4fb6df249ca2ec.docx",
+   "filename": "fPSQ_NnmqWI_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "fPSQ_NnmqWI:I01",
+  "fingerprint": "3a37896714390d492d6a8eebeedeb16b0a4e645e4827c956d17d991fa4847172",
+  "normalized_sha256": "92d6d73d7566516c157369f6c1a115e93ec1da9bed5bd66bec583e4464ac3f3c",
+  "version": "2.7",
+  "raw_sha256": "6984b8b33a8eed0adf6edc32a9c85a6c0eb8de893b0481d15d4fb6df249ca2ec",
+  "archive": {
+   "sha256": "6984b8b33a8eed0adf6edc32a9c85a6c0eb8de893b0481d15d4fb6df249ca2ec",
+   "size_bytes": 656551,
+   "archive_ref": "69/6984b8b33a8eed0adf6edc32a9c85a6c0eb8de893b0481d15d4fb6df249ca2ec.docx",
+   "filename": "fPSQ_NnmqWI_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "0aab2e8f601a8667e3b2baed520528b6c37f2f769ed195179e29e80ca483c1a3",
+  "prepared_size_bytes": 6523
+ },
+ "updated": "2026-11-22T16:46:46+00:00"
+}
