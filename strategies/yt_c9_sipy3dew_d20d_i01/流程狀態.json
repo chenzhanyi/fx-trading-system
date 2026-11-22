@@ -1,0 +1,67 @@
+{
+ "code": "yt_c9_sipy3dew_d20d_i01",
+ "title": "布林带+RSI+ADX双周期均值回归策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_c9_sipy3dew_d20d_i01.md",
+ "created": "2026-11-22T16:47:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "c9-SIpy3dEw:I01",
+  "path": "收件/視頻md/c9-SIpy3dEw_v2.7.md(1).docx",
+  "fingerprint": "f796bfcad472275c3a9dcb36357182ef81c71ba81e42f607fba77f544640b4dd",
+  "plan": "p20261119-174325-307073",
+  "title": "布林带+RSI+ADX双周期均值回归策略",
+  "family_id": "main_c9-sipy3dew_i01_fef42d1e4061",
+  "source_archive": {
+   "sha256": "3658fd6abf8840989e2ba20749aba309ce27af17c38d67e6c438e13ef0a24d51",
+   "size_bytes": 14176,
+   "archive_ref": "36/3658fd6abf8840989e2ba20749aba309ce27af17c38d67e6c438e13ef0a24d51.docx",
+   "filename": "c9-SIpy3dEw_v2.7.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "c9-SIpy3dEw:I01",
+  "fingerprint": "f796bfcad472275c3a9dcb36357182ef81c71ba81e42f607fba77f544640b4dd",
+  "normalized_sha256": "926c2881afc2a737b00c170e3893585ee6e65a2fd1e91039940dc695306d9140",
+  "version": "2.7",
+  "raw_sha256": "3658fd6abf8840989e2ba20749aba309ce27af17c38d67e6c438e13ef0a24d51",
+  "archive": {
+   "sha256": "3658fd6abf8840989e2ba20749aba309ce27af17c38d67e6c438e13ef0a24d51",
+   "size_bytes": 14176,
+   "archive_ref": "36/3658fd6abf8840989e2ba20749aba309ce27af17c38d67e6c438e13ef0a24d51.docx",
+   "filename": "c9-SIpy3dEw_v2.7.md(1).docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "862f5574bae2bab85a0f18bfd2476f3f1e54d307b65eae185c6ab15ed7c0d0e9",
+  "prepared_size_bytes": 7127
+ },
+ "updated": "2026-11-22T16:47:01+00:00"
+}
