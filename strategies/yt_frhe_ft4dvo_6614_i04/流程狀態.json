@@ -1,0 +1,67 @@
+{
+ "code": "yt_frhe_ft4dvo_6614_i04",
+ "title": "区间突破后首次回调蓄势（Buildup）待20周期均线（20 MA/EMA）追上低点后突破高点策略（First Pull",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_frhe_ft4dvo_6614_i04.md",
+ "created": "2026-11-22T16:46:54+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "FRHE-ft4dVo:I04",
+  "path": "收件/視頻md/待上传/FRHE-ft4dVo_v2.8.md.docx",
+  "fingerprint": "7c33e595056a89d488e979cd2e63e58790040143fcc657cd93e6e6c5f52d2874",
+  "plan": "p20261119-174325-307073",
+  "title": "区间突破后首次回调蓄势（Buildup）待20周期均线（20 MA/EMA）追上低点后突破高点策略（First Pullback Strategy）",
+  "family_id": "main_frhe-ft4dvo_i04_5f5724cd5d73",
+  "source_archive": {
+   "sha256": "56945830aa2c8a71287f40b78d2af41deb17bd0f5b8e9705180a46b93c313e69",
+   "size_bytes": 883696,
+   "archive_ref": "56/56945830aa2c8a71287f40b78d2af41deb17bd0f5b8e9705180a46b93c313e69.docx",
+   "filename": "FRHE-ft4dVo_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "FRHE-ft4dVo:I04",
+  "fingerprint": "7c33e595056a89d488e979cd2e63e58790040143fcc657cd93e6e6c5f52d2874",
+  "normalized_sha256": "13d96064fb106fc52f38cf1bc1dc24c97b4ae7cab44db6bce44213653229fd49",
+  "version": "2.8",
+  "raw_sha256": "56945830aa2c8a71287f40b78d2af41deb17bd0f5b8e9705180a46b93c313e69",
+  "archive": {
+   "sha256": "56945830aa2c8a71287f40b78d2af41deb17bd0f5b8e9705180a46b93c313e69",
+   "size_bytes": 883696,
+   "archive_ref": "56/56945830aa2c8a71287f40b78d2af41deb17bd0f5b8e9705180a46b93c313e69.docx",
+   "filename": "FRHE-ft4dVo_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "ef690788029c5a73b5929b1001125a3f8b6c7b556acc2dc50561c811e969fad3",
+  "prepared_size_bytes": 10126
+ },
+ "updated": "2026-11-22T16:46:54+00:00"
+}
