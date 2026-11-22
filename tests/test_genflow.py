@@ -2002,3 +2002,16 @@ def test_review_reads_cot_evidence_from_verify_record(env, monkeypatch, tamper):
     assert env.flow._step_review(d) is None
     assert seen == [None if tamper else evidence]
     assert (stt.read(d) or {}).get("state") == "impl_failed"
+
+
+def test_copy_safe_sources_allows_cot_in_ruling_file_when_bound(env, monkeypatch):
+    """已核實 COT 綁定的任務：平台寫的 裁定-*.md 提到 COT 不擋；未綁定時照擋。"""
+    for bound in (True, False):
+        d = _bound_flow(env, monkeypatch, bound=bound)
+        (d / stt.SOURCE_DIR / "裁定-20261122-190359.md").write_text("需要 COT 數據：使用 CFTC COT 持倉報告 作為過濾", encoding="utf-8")
+        if bound:
+            env.flow._copy_safe_sources(d, env.tmp / "stage-ok")
+        else:
+            with pytest.raises(FlowError):
+                env.flow._copy_safe_sources(d, env.tmp / "stage-no")
+        import shutil; shutil.rmtree(d)

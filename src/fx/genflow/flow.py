@@ -1477,8 +1477,10 @@ class Flow:
             except UnicodeDecodeError:
                 continue
             safe = scrub(text)
-            if cot_verified_primary and path.name == stt.ORIGINAL_NAME:
-                cot = {"blocked": False}  # 已核准的 COT 依賴改由寫實現的 COT 契約與證據檢查把關；其他來源檔照舊攔
+            if cot_verified_primary and (path.name == stt.ORIGINAL_NAME or path.name.startswith("裁定-")):
+                # 已核准的 COT 依賴改由寫實現的 COT 契約與證據檢查把關；裁定檔（平台補完說明或用戶裁定）
+                # 談到 COT 是預期的。其他另加的來源檔照舊攔
+                cot = {"blocked": False}
             else:
                 cot = _manual_cot_gate(text, safe)
             if cot.get("blocked") is True:
