@@ -1,0 +1,67 @@
+{
+ "code": "yt_s8ixj6njuc0_03fb_i01",
+ "title": "高周期100/200 SMA定方向叠加1小时/4小时图50/100/200 SMA斜率向上多头排列、近期已测试1—2次后",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_s8ixj6njuc0_03fb_i01.md",
+ "created": "2026-11-22T15:00:57+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "s8Ixj6NJUC0:I01",
+  "path": "收件/視頻md/待上传/s8Ixj6NJUC0_v2.8.md.docx",
+  "fingerprint": "d988d81c7c4861f98f1ef681fb38ae830b66b15df551f30ca7edb97e6e94ea03",
+  "plan": "p20261119-174325-307073",
+  "title": "高周期100/200 SMA定方向叠加1小时/4小时图50/100/200 SMA斜率向上多头排列、近期已测试1—2次后的第3次均线回踩及\"当周已触及50 SMA\"配额过滤波段策略",
+  "family_id": "main_s8ixj6njuc0_i01_4fb9bb140bcd",
+  "source_archive": {
+   "sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+   "size_bytes": 875083,
+   "archive_ref": "6e/6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560.docx",
+   "filename": "s8Ixj6NJUC0_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "s8Ixj6NJUC0:I01",
+  "fingerprint": "d988d81c7c4861f98f1ef681fb38ae830b66b15df551f30ca7edb97e6e94ea03",
+  "normalized_sha256": "ff221872d5a68911e69b319c76390f907d89485535d33c4843ae5c353a0c18eb",
+  "version": "2.8",
+  "raw_sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+  "archive": {
+   "sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+   "size_bytes": 875083,
+   "archive_ref": "6e/6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560.docx",
+   "filename": "s8Ixj6NJUC0_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f2fb42c63f29eb891b34c2885d3fd2eece0e226fe5921d49e1c01a8d747cf9b7",
+  "prepared_size_bytes": 14421
+ },
+ "updated": "2026-11-22T15:00:57+00:00"
+}
