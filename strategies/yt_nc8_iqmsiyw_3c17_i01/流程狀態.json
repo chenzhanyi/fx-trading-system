@@ -7,8 +7,8 @@
  "source_file": "yt_nc8_iqmsiyw_3c17_i01.md",
  "created": "2026-11-22T13:56:48+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，157 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -182,6 +182,89 @@
     "verify_record_sha256": "64063b178a8e39b7372b63eee3b8f0cf4cf233b0e39f2c31dfa446a1328a3a76",
     "result_sha256": "c953e43d893645fa4d15fbfc47ba7ba2cd641cb0c117e03fd53fbc2d36af3425"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T14:19:17+00:00",
+   "finished": "2026-11-22T14:23:58+00:00",
+   "seconds": 281.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261122-141917",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 26,
+      "cache_creation_input_tokens": 76346,
+      "cache_read_input_tokens": 602290,
+      "output_tokens": 27900,
+      "output_tokens_details": {
+       "thinking_tokens": 10217
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 76346,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6446649999999999,
+     "num_turns": 25,
+     "ai_seconds": 213.0,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 26,
+    "cache_creation_input_tokens": 76346,
+    "cache_read_input_tokens": 602290,
+    "output_tokens": 27900,
+    "output_tokens_details": {
+     "thinking_tokens": 10217
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 76346,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6446649999999999,
+   "num_turns": 25,
+   "ai_seconds": 213.0,
+   "denials": 2,
+   "claude_seconds": 213.0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "078b9be4875a77edc771b4cc1463465fea4c25254c0aed479800fdc348fd35e2",
+    "code_sha256": "d3daa414c8d44cffdbbd11a3f865602b3f858ee27944659fb773ae03945a2496",
+    "params_sha256": "73ad902e43426629b8e69457f276f43f1d2989f1aa1d76a830736832d3d3547a",
+    "verify_record_sha256": "64063b178a8e39b7372b63eee3b8f0cf4cf233b0e39f2c31dfa446a1328a3a76",
+    "result_sha256": "5ab0626990add01e0dd63fbda1b274b3bc9cc69d9eac8f81d76646dc76c8169b"
+   }
   }
  ],
  "lint": {
@@ -235,7 +318,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261122-142025.md",
+  "sample": "抽查-v1-20261122-142001.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "做空，空頭研判、區域 B、形態 A、止損 1185.7655、止盈 1177.515、入場與出場均與重算一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "做多，多頭研判、區域 A/B、形態 B、止損 1198.718、止盈取未取整紐約高 1205.8195，入場與出場均一致"
+   },
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "做空，夏令時夜開盤，區域 B、形態 B、止損 1247.7205、止盈 1244.69，入場與出場均一致"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "做多，區域 A/B、形態 A、止損 1229.1665、止盈 1231.855，入場與出場均一致"
+   },
+   {
+    "trade": "25",
+    "verdict": "符合",
+    "reason": "做多，區域 A、形態 B、止損 1258.341、止盈 1265.335，入場與出場均一致"
+   },
+   {
+    "trade": "26",
+    "verdict": "符合",
+    "reason": "做多，成交 25 已平倉，取最晚 b3 的形態 A 缺口，止損 1258.318、止盈 1265.335，入場與出場均一致"
+   },
+   {
+    "trade": "94",
+    "verdict": "符合",
+    "reason": "做空，區域 A、形態 A、止損 1240.895、止盈取未取整紐約低 1236.0665，亞洲時段後持倉到止損，符合 X3"
+   }
+  ],
+  "overall": "7 筆逐條核對全部符合規則單；94 筆整體重放與記錄入場時刻逐筆一致，無首差。觀察：止損緩衝 0.50 美元相對約 0.3 美元點差偏小、M15 缺口無最小寬度、同一晚可重複同向開倉。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -285,10 +409,10 @@
   "prepared_sha256": "9ad26c68d3c7b0e0d1a005c34a19ffdfc00338eeb23dad96b8a0390915d8b92c",
   "prepared_size_bytes": 8272
  },
- "updated": "2026-11-22T14:19:17+00:00",
+ "updated": "2026-11-22T14:23:58+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
