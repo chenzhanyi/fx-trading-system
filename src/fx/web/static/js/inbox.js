@@ -131,10 +131,10 @@
       const counts = data.counts;
       const imported = data.ideas.filter((idea) => idea.code).length;
       FX.fill(summary, Object.entries({
-        "來源檔案": counts.files, "去重後材料": counts.groups, "策略想法": counts.ideas,
-        "重複檔案": counts.duplicates, "COT 暫不可生成": counts.ideas_cot_blocked || 0,
-        "未導入可抽樣": counts.ideas_sampling_eligible || 0,
+        "來源檔案": counts.files, "重複檔案": counts.duplicates, "去重後材料": counts.groups,
+        "策略想法": counts.ideas,
         "已導入生成": imported, "未導入生成": data.ideas.length - imported,
+        "未導入可抽樣": counts.ideas_sampling_eligible || 0, "COT 暫不可生成": counts.ideas_cot_blocked || 0,
       }).map(([label, value]) => h("div.inbox-stat", null, h("span.small.muted", null, label),
         h("b.mono", null, value === undefined ? "—" : FX.num(value, 0)))));
       const invalid = (counts.empty || 0) + (counts.archived || 0) + (counts.not_packet || 0) + (counts.error || 0);
