@@ -1,0 +1,67 @@
+{
+ "code": "yt_vayx0bedaoq_a332_i01",
+ "title": "首调回撤(First Pullback)极速剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_vayx0bedaoq_a332_i01.md",
+ "created": "2026-11-22T16:46:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "VayX0BEdAoQ:I01",
+  "path": "收件/視頻md/VayX0BEdAoQ_v2.7.md.docx",
+  "fingerprint": "eccad30ea392ef3bf7b9014983911e4cb3c68a2660615d2b25a09563a73d00aa",
+  "plan": "p20261119-174325-307073",
+  "title": "首调回撤(First Pullback)极速剥头皮策略",
+  "family_id": "main_vayx0bedaoq_i01_196cba707844",
+  "source_archive": {
+   "sha256": "91d0dcd73aba4b998465de23fb3cc1cf1caaacb6f9ee2241728a248e543f9d14",
+   "size_bytes": 655725,
+   "archive_ref": "91/91d0dcd73aba4b998465de23fb3cc1cf1caaacb6f9ee2241728a248e543f9d14.docx",
+   "filename": "VayX0BEdAoQ_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "VayX0BEdAoQ:I01",
+  "fingerprint": "eccad30ea392ef3bf7b9014983911e4cb3c68a2660615d2b25a09563a73d00aa",
+  "normalized_sha256": "f6c0e74426a2ae0c6049d779d8317898f6129d0fa25e8fa3600a7efbb41881b6",
+  "version": "2.7",
+  "raw_sha256": "91d0dcd73aba4b998465de23fb3cc1cf1caaacb6f9ee2241728a248e543f9d14",
+  "archive": {
+   "sha256": "91d0dcd73aba4b998465de23fb3cc1cf1caaacb6f9ee2241728a248e543f9d14",
+   "size_bytes": 655725,
+   "archive_ref": "91/91d0dcd73aba4b998465de23fb3cc1cf1caaacb6f9ee2241728a248e543f9d14.docx",
+   "filename": "VayX0BEdAoQ_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "822ecde3e1c3d2ae35ff31f9a2e202e628d30f45a35fe7bb5a5f7e9735d232d6",
+  "prepared_size_bytes": 5852
+ },
+ "updated": "2026-11-22T16:46:38+00:00"
+}
