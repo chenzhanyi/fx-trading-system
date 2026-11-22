@@ -7,8 +7,8 @@
  "source_file": "yt_d2p_0xh6aem_93b6_i01.md",
  "created": "2026-11-22T14:25:38+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，223 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -182,6 +182,89 @@
     "verify_record_sha256": "2930ae0f2f5250e76d415ad0ccf4696b9a6a64c1e536de71175d5c78c8abd300",
     "result_sha256": "992340d8a7f5275c229646dc2022634755a4ba821ec3fad562080338acaf4619"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T14:34:32+00:00",
+   "finished": "2026-11-22T14:38:08+00:00",
+   "seconds": 216.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261122-143432",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 30,
+      "cache_creation_input_tokens": 56197,
+      "cache_read_input_tokens": 468042,
+      "output_tokens": 21291,
+      "output_tokens_details": {
+       "thinking_tokens": 5491
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 56197,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.48456219999999994,
+     "num_turns": 21,
+     "ai_seconds": 160.8,
+     "denials": 3
+    }
+   ],
+   "usage": {
+    "input_tokens": 30,
+    "cache_creation_input_tokens": 56197,
+    "cache_read_input_tokens": 468042,
+    "output_tokens": 21291,
+    "output_tokens_details": {
+     "thinking_tokens": 5491
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 56197,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.48456219999999994,
+   "num_turns": 21,
+   "ai_seconds": 160.8,
+   "denials": 3,
+   "claude_seconds": 160.8,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a7790f1576df64c512c06cd7954a44e5d38cfc92a71dbb90ffd983473e3561d1",
+    "code_sha256": "6c7b38b066dc2084ebd649d6f5b83b6b9f323f379efd614a38df8dd94697fc71",
+    "params_sha256": "37a72d43602bcdbe36aa19d18fb4ac10fc7c30105d5e4bcb2b01fdfa73e2f814",
+    "verify_record_sha256": "2930ae0f2f5250e76d415ad0ccf4696b9a6a64c1e536de71175d5c78c8abd300",
+    "result_sha256": "15c1632e6359ddd5e973d34063db3063a204626fe7c3a12b31f063a7e3e90166"
+   }
   }
  ],
  "lint": {
@@ -235,7 +318,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261122-143527.md",
+  "sample": "抽查-v1-20261122-143456.md",
+  "verdicts": [
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "E1/F1 成立（close_r 1.07506 > brk_high_r 1.07251、> avwap_r 1.06680），止損 1.05668071 與記錄一致，X1 於 2017-02-07 08:00 首次成立，出場價 1.06816 一致"
+   },
+   {
+    "trade": "13",
+    "verdict": "符合",
+    "reason": "E2/F2 成立（close_r 1.05693 < brk_low_r 1.05694、< avwap_r 1.05722，差 1 單位），止損 1.07069143 一致，X2 於 02:00 首次成立（1.05722 > 1.05721），出場價 1.05724 一致"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "E1/F1 成立（1.07414 > 1.07370、> 1.06998），止損 1.06279286 一致，X1 於 2017-04-25 02:00 首次成立（1.08551 < 1.08581），出場價 1.08548 一致"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "E1/F1 成立（1.08829 > 1.08776、> 1.08591），止損 1.07427214 一致，X1 於 2017-04-26 15:00 首次成立（1.08763 < 1.08851），出場價 1.08761 一致"
+   },
+   {
+    "trade": "90",
+    "verdict": "符合",
+    "reason": "E2/F2 成立（1.22739 < 1.22777、< 1.23426），止損 1.24669214 一致，X2 於 2018-03-02 20:00 首次成立（1.23309 > 1.23250），出場價 1.23317 一致"
+   },
+   {
+    "trade": "189",
+    "verdict": "符合",
+    "reason": "E2/F2 成立（1.11739 < 1.11756、< 1.11917），止損 1.12617357 一致，X2 於 2019-05-31 21:00 首次成立，週末無 M1，成交於 2019-06-02 21:01 賣價 1.11683，與記錄一致"
+   },
+   {
+    "trade": "223",
+    "verdict": "符合",
+    "reason": "E1/F1 成立（1.11328 > 1.11300、> 1.11257），止損 1.10474643 一致，持倉期間 X1 與止損均未觸發，按最後一根 M1 買價收盤 1.12076 數據結束強平，與記錄一致"
+   }
+  ],
+  "overall": "7 筆抽樣成交全部符合規則單；獨立重放整個成交序列，223 筆入場時刻與記錄逐筆一致，沒有首差。觀察：錨定日更換造成 AVWAP 跳動並導致短持倉（21 筆持倉不超過 2 小時），止損在全部樣本中從未觸發。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -285,10 +409,10 @@
   "prepared_sha256": "8c74a8485d06e52eee449884eb7997aa318791d44045c5c90121c3ffec7fe363",
   "prepared_size_bytes": 6478
  },
- "updated": "2026-11-22T14:34:32+00:00",
+ "updated": "2026-11-22T14:38:08+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
