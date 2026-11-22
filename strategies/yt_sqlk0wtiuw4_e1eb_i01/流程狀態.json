@@ -8,7 +8,7 @@
  "created": "2026-11-19T11:05:48+00:00",
  "state": "running",
  "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "review",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -585,6 +585,24 @@
     "verify_record_sha256": "c0c62b6679adbcf899feef0855704f113f80f0d912e779d4c502f0dba41c6f7e",
     "result_sha256": "2ad535296afb55fe72883920c17099e6cceaf243d38d8720e6afd81575e829e5"
    }
+  },
+  {
+   "n": 11,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T19:35:19+00:00",
+   "finished": "2026-11-22T19:35:19+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "11-review-20261122-193519",
+   "artifact_fingerprints": {
+    "sheet_sha256": "09b66fbf6982ff99fa10bdc7dffd4513922c2da87c4932f565a992fefcb95e8e",
+    "code_sha256": "0417fbf282f24cd1b3c0699e5c447b8a595e216f9e3c92884c16e0f2f611eb99",
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": "c0c62b6679adbcf899feef0855704f113f80f0d912e779d4c502f0dba41c6f7e",
+    "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
+   }
   }
  ],
  "lint": {
@@ -644,7 +662,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -702,7 +724,7 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
- "running_step": "review",
+ "running_step": "freeze",
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
  ],
