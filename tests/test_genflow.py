@@ -1770,3 +1770,39 @@ def test_ai_fill_record_example_in_system_prompt_passes_lint(tmp_path):
     assert not any("要以「參數」開頭" in m for m in msgs), msgs
     (d / "規則單.md").write_text(sheet.replace(example, f"- **E1、參數 {pname}**（2026-01-31）補完內容。"), encoding="utf-8")
     assert any("要以「參數」開頭" in i.msg for i in lint(d).issues if i.check == "S15")
+
+
+def test_cot_regenerable_task_resources_from_inbox_before_sheet(env, monkeypatch):
+    """2026-11-22：早期導入、因 COT 跳過的任務，COT 已核實後重新生成：先經收件庫解析器補來源與授權綁定。"""
+    env.flow.shutdown()
+    flow = env.start_flow(workers=False)
+    d = env.imp("old_cot")
+    stt.update(d, state="skipped", state_note="引擎做不到，已跳過：需要 COT",
+               origin={"kind": "收件庫", "key": "AAAAAAAAAAA:I01", "fingerprint": "f" * 64})
+    monkeypatch.setattr(type(flow), "_cot_now_available", staticmethod(lambda st: st.get("state") in ("skipped", "error")))
+    calls = []
+
+    def resolver(ref):
+        calls.append(ref)
+        return {"text": "# 新來源\n\nCOT 條件已接入。\n", "fingerprint": "f" * 64, "cot_binding": {"b": 1},
+                "path": "收件/x.md", "archive": None, "raw_sha256": "r", "normalized_sha256": "n", "version": 3}
+    flow.inbox_source_resolver = resolver
+    r = flow.start(["old_cot"])
+    assert r["results"]["old_cot"] == {"ok": True, "step": "sheet"}
+    st = stt.read(d)
+    assert calls == [{"key": "AAAAAAAAAAA:I01", "fingerprint": "f" * 64}]
+    assert st["source_capture"]["cot_binding"] == {"b": 1} and st["origin"]["cot_binding"] == {"b": 1}
+    assert (d / stt.SOURCE_DIR / stt.ORIGINAL_NAME).read_text(encoding="utf-8").startswith("# 新來源")
+
+
+def test_cot_regenerable_task_without_binding_is_refused(env, monkeypatch):
+    env.flow.shutdown()
+    flow = env.start_flow(workers=False)
+    d = env.imp("old_cot2")
+    stt.update(d, state="skipped", state_note="引擎做不到，已跳過：需要 COT",
+               origin={"kind": "收件庫", "key": "BBBBBBBBBBB:I01", "fingerprint": "e" * 64})
+    monkeypatch.setattr(type(flow), "_cot_now_available", staticmethod(lambda st: True))
+    flow.inbox_source_resolver = lambda ref: {"text": "x", "fingerprint": "e" * 64, "cot_binding": None}
+    r = flow.start(["old_cot2"])
+    assert r["results"]["old_cot2"]["ok"] is False and "COT 授權綁定" in r["results"]["old_cot2"]["error"]
+    assert stt.read(d)["state"] == "skipped"

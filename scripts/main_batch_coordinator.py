@@ -118,7 +118,16 @@ def json_request(route: str, body=None):
 
 
 def read_quota():
-    """Read Codex app-server rate limits without writing a measurement file."""
+    """Read Codex app-server rate limits without writing a measurement file.
+
+    2026-11-22：用戶核准改用 Claude Code · Sonnet（高思考深度）時，Codex 額度與本批無關；
+    回傳明確標記 provider=claude、untracked=True（不偽造用量數字），由 quota_has_capacity 放行。
+    """
+    try:
+        if _approved_agent(json_request("/api/gen")) == "claude-sonnet-high":
+            return {"provider": "claude", "untracked": True}
+    except Exception:  # noqa: BLE001 - 讀不到生成設定就照舊查 Codex
+        pass
     try:
         proc = subprocess.Popen(["codex", "app-server", "--stdio"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -568,6 +577,8 @@ def expected_plan_settings(manifest, batch):
 
 
 def quota_has_capacity(quota):
+    if quota and quota.get("provider") == "claude" and quota.get("untracked") is True:
+        return True
     return bool(quota and not quota.get("rate_limit_reached_type")
                 and type(quota.get("used_percent")) in (int, float)
                 and quota["used_percent"] < QUOTA_USED_STOP_PERCENT)
@@ -657,16 +668,31 @@ def terminal_hold_reason(final, batch, screen):
     return None, {}
 
 
-def model_policy_ok(gen):
+# 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
+# claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
+APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", "gpt-6.1-sol"),
+                              "claude-sonnet-high": ("claude", "sonnet")}
+
+
+def _approved_agent(gen):
+    """三階段都指向同一個核准組合、且 CLI 可用時回傳其代號，否則 None。"""
     settings = gen.get("settings") or {}
-    if settings.get("provider") != "codex":
-        return False
     roles = settings.get("agent_roles") or {}
     agents = settings.get("agents") or {}
-    return (all(roles.get(role) == "codex-sol" for role in ("sheet", "impl", "review"))
-            and (agents.get("codex-sol") or {}).get("provider") == "codex"
-            and (agents.get("codex-sol") or {}).get("model") == "gpt-6.1-sol"
-            and (agents.get("codex-sol") or {}).get("available") is True)
+    chosen = {roles.get(role) for role in ("sheet", "impl", "review")}
+    if len(chosen) != 1:
+        return None
+    agent_id = chosen.pop()
+    expected = APPROVED_GENERATION_AGENTS.get(agent_id)
+    profile = agents.get(agent_id) or {}
+    if (expected is None or settings.get("provider") != expected[0]
+            or (profile.get("provider"), profile.get("model")) != expected or profile.get("available") is not True):
+        return None
+    return agent_id
+
+
+def model_policy_ok(gen):
+    return _approved_agent(gen) is not None
 
 
 def wait_for_dispatch_window(batch=None):

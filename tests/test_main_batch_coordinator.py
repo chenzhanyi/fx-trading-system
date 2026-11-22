@@ -614,3 +614,22 @@ def test_quota_app_server_read_failure_is_unknown(monkeypatch):
     monkeypatch.setattr(coordinator.subprocess, "Popen", unavailable)
     assert coordinator.read_quota() is None
     assert not coordinator.quota_has_capacity(None)
+
+
+def test_model_policy_accepts_only_uniform_approved_agents():
+    """2026-11-22：主批核准 codex-sol 或 claude-sonnet-high，三階段必須一致且 CLI 可用。"""
+    agents = {"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol", "available": True},
+              "claude-sonnet-high": {"provider": "claude", "model": "sonnet", "available": True},
+              "claude-opus": {"provider": "claude", "model": "opus", "available": True}}
+    def gen(provider, roles, **over):
+        return {"settings": {"provider": provider, "agents": {**agents, **over},
+                             "agent_roles": dict(zip(("sheet", "impl", "review"), roles))}}
+    assert coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3))
+    assert coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high"] * 3))
+    assert not coordinator.model_policy_ok(gen("claude", ["claude-opus"] * 3))
+    assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high", "claude-sonnet-high", "codex-sol"]))
+    assert not coordinator.model_policy_ok(gen("codex", ["claude-sonnet-high"] * 3))
+    assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high"] * 3,
+        **{"claude-sonnet-high": {"provider": "claude", "model": "sonnet", "available": False}}))
+    assert coordinator.quota_has_capacity({"provider": "claude", "untracked": True})
+    assert not coordinator.quota_has_capacity({"provider": "claude"})

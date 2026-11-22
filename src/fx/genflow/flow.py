@@ -444,7 +444,7 @@ class Flow:
     @staticmethod
     def _cot_now_available(st: dict) -> bool:
         """當時因引擎缺 COT 而跳過、而此想法現已在 COT 資格清單核實（控制台計劃 P0-7）。"""
-        if st.get("state") != "skipped" or "COT" not in str(st.get("state_note") or ""):
+        if st.get("state") not in ("skipped", "error") or "COT" not in str(st.get("state_note") or ""):
             return False
         origin = st.get("origin") if isinstance(st.get("origin"), dict) else {}
         key = origin.get("key")
@@ -816,6 +816,47 @@ class Flow:
             self._queue.append((code, step))
             self._cv.notify_all()
 
+    def _resource_cot_task(self, d: Path, st: dict) -> None:
+        """「可重新生成（COT 已接入）」：從收件庫重新取得來源（2026-11-22）。
+
+        早期導入的任務沒有原件封存與 COT 授權綁定，重跑時仍被舊攔截擋下。這裡走與新導入相同的
+        解析器：核對想法指紋未變、COT 資格已核實、原件封存，取得授權綁定後寫回來源與 source_capture，
+        之後才從寫規則單重來。指紋變了、沒有綁定或解析失敗都拒絕，不放寬任何檢查。
+        """
+        origin = st.get("origin") if isinstance(st.get("origin"), dict) else {}
+        key, fingerprint = origin.get("key"), origin.get("fingerprint")
+        if origin.get("kind") != "收件庫" or not key or not fingerprint:
+            raise FlowError(409, "這條任務不是從收件庫導入，無法自動重新取得來源")
+        if not callable(self.inbox_source_resolver):
+            raise FlowError(409, "收件庫來源解析器未啟用")
+        try:
+            prepared = self.inbox_source_resolver({"key": key, "fingerprint": fingerprint})
+        except Exception as e:
+            raise FlowError(409, f"重新取得收件庫來源失敗：{getattr(e, 'message', None) or e}") from None
+        text = prepared.get("text")
+        if not isinstance(text, str) or prepared.get("cot_binding") is None:
+            raise FlowError(409, "收件庫來源沒有 COT 授權綁定，仍不可生成")
+        text = stt.check_text(text, int(self.cfg.upload_max_kb) * 1024)
+        receipt = prepared.get("archive")
+        capture = {"kind": "inbox", "key": key, "fingerprint": prepared.get("fingerprint"),
+                   "normalized_sha256": prepared.get("normalized_sha256"), "version": prepared.get("version"),
+                   "raw_sha256": prepared.get("raw_sha256"), "archive": receipt,
+                   "cot_binding": prepared.get("cot_binding"),
+                   "prepared_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                   "prepared_size_bytes": len(text.encode("utf-8"))}
+        new_origin = {**origin, "fingerprint": prepared.get("fingerprint"), "path": prepared.get("path"),
+                      "cot_binding": prepared["cot_binding"]}
+        if receipt:
+            new_origin["source_archive"] = receipt
+        primary = d / stt.SOURCE_DIR / stt.ORIGINAL_NAME
+        primary.parent.mkdir(exist_ok=True)
+        tmp = primary.with_suffix(".tmp")
+        tmp.write_bytes(text.encode("utf-8"))
+        os.replace(tmp, primary)
+        stt.update(d, source_capture=capture, origin=new_origin,
+                   state_note="已從收件庫重新取得來源（含 COT 授權綁定）")
+        self._commit(d, "COT 已接入：從收件庫重新取得來源")
+
     def start(self, codes) -> dict:
         if not isinstance(codes, list) or not codes:
             raise FlowError(400, "沒有選擇任務")
@@ -824,7 +865,11 @@ class Flow:
             try:
                 d = self.code_dir(c)
                 st = stt.read(d) or {}
-                step = self.next_step(st)
+                if self._cot_now_available(st):          # 不論目前停在哪一步，都先補來源再從寫規則單重來
+                    self._resource_cot_task(d, st)
+                    step = "sheet"
+                else:
+                    step = self.next_step(st)
                 if step is None:
                     out[c] = {"ok": False, "error": f"「{stt.label(st)}」狀態不能直接繼續"}
                     continue
@@ -839,6 +884,8 @@ class Flow:
         st = stt.read(d) or {}
         if step not in self.rerun_steps(st):
             raise FlowError(400, "現在不能重跑這一步")
+        if step == "sheet" and self._cot_now_available(st):
+            self._resource_cot_task(d, st)
         self._enqueue(d, step)
         return {"ok": True, "step": step}
 
