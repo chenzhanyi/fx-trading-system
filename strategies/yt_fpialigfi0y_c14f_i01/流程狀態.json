@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_fpialigfi0y_c14f_i01.md",
  "created": "2026-11-22T16:46:36+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，84 筆成交",
+ "state": "quota",
+ "state_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 8am (Asia/Singapore)",
  "last_step": "review",
  "steps": [
   {
@@ -272,6 +272,88 @@
     "verify_record_sha256": "87c1a5ebcc2c0b88de74616880f25a477d21fe21d97a3ed4cc459c6bb2fe43e3",
     "result_sha256": "8e58d98617a260fc3d36d1d1d6ca64a66634abf7a9d85eba61c0dd74d3674d88"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T20:25:51+00:00",
+   "finished": "2026-11-22T20:27:43+00:00",
+   "seconds": 112.0,
+   "outcome": "quota",
+   "message": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 8am (Asia/Singapore)",
+   "log": "04-review-20261122-202551",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "quota",
+     "usage": {
+      "input_tokens": 18,
+      "cache_creation_input_tokens": 40352,
+      "cache_read_input_tokens": 250218,
+      "output_tokens": 8576,
+      "output_tokens_details": {
+       "thinking_tokens": 2059
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 40352,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.2722258,
+     "num_turns": 13,
+     "ai_seconds": 81.1,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 18,
+    "cache_creation_input_tokens": 40352,
+    "cache_read_input_tokens": 250218,
+    "output_tokens": 8576,
+    "output_tokens_details": {
+     "thinking_tokens": 2059
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 40352,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.2722258,
+   "num_turns": 13,
+   "ai_seconds": 81.1,
+   "denials": 1,
+   "claude_seconds": 81.1,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5d7a8047df17323f6795d6140cb8d64f1fbb1e847be32a128b969869d16f477b",
+    "code_sha256": "e721722c4ae4a567a421dc9d15e9ad3f46f26c3f31b4ec2d9d62dc0c531784b5",
+    "params_sha256": "f7950949fa677f2196486182620b7040a18bcfc81898fee5dd231001dfa55b2d",
+    "verify_record_sha256": "87c1a5ebcc2c0b88de74616880f25a477d21fe21d97a3ed4cc459c6bb2fe43e3"
+   }
   }
  ],
  "lint": {
@@ -375,10 +457,10 @@
   "prepared_sha256": "93e6a87aa0f201015f6c52c9a28081c3febf211a46cd3cd42fcdede55dbcce2d",
   "prepared_size_bytes": 14800
  },
- "updated": "2026-11-22T20:25:50+00:00",
+ "updated": "2026-11-22T20:27:43+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
