@@ -7,7 +7,7 @@
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -108,14 +108,102 @@
   "fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
   "title": "四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
   "research_group": "均線趨勢",
-  "registration_commit": "007b67a"
+  "registration_commit": "007b67a",
+  "cot_binding": {
+   "source_key": "sQlk0wTiuW4:I01",
+   "source_fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+   "source_requirement_sha256": "0026f8244eda015a42ba7c835006413072afe5bf7e891e2d0be13da8b2470287",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "088691",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net"
+     ],
+     "id": "gold_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "68f61825141f736bd924275339a5d6b0c396a4996fd56d89eda8109b3012b64e",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "gold_noncommercial"
+   ]
+  },
+  "source_archive": {
+   "sha256": "f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531",
+   "size_bytes": 871246,
+   "archive_ref": "f7/f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531.docx",
+   "filename": "sQlk0wTiuW4_v2.8.md.docx",
+   "suffix": ".docx"
+  }
  },
- "updated": "2026-11-22T13:57:34+00:00",
+ "updated": "2026-11-22T14:25:23+00:00",
  "queued_step": null,
  "resume_state": "skipped",
  "resume_note": "引擎做不到，已跳過：作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。",
  "running_step": null,
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
- ]
+ ],
+ "source_capture": {
+  "kind": "inbox",
+  "key": "sQlk0wTiuW4:I01",
+  "fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+  "normalized_sha256": "e6ef15ae9fbbb04db85ba679d7ffe7b46b3696a61a1e379240cb6ed94e8c6947",
+  "version": "2.8",
+  "raw_sha256": "f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531",
+  "archive": {
+   "sha256": "f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531",
+   "size_bytes": 871246,
+   "archive_ref": "f7/f735452711a4519b477a1526092345f84b1271875d0543221eda2f3405acc531.docx",
+   "filename": "sQlk0wTiuW4_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": {
+   "source_key": "sQlk0wTiuW4:I01",
+   "source_fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
+   "source_requirement_sha256": "0026f8244eda015a42ba7c835006413072afe5bf7e891e2d0be13da8b2470287",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "088691",
+     "fields": [
+      "long",
+      "short",
+      "net",
+      "change_long",
+      "change_short",
+      "change_net"
+     ],
+     "id": "gold_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "68f61825141f736bd924275339a5d6b0c396a4996fd56d89eda8109b3012b64e",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "gold_noncommercial"
+   ]
+  },
+  "prepared_sha256": "a54c1c79045cbab358dab58263295e19a49748707de83a33314fe0f3a7a8282f",
+  "prepared_size_bytes": 12765
+ }
 }
