@@ -819,3 +819,10 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
   .core-panel > .core-legend { margin-top: auto; }
   .core-stage { max-width: min(680px, calc(100vh - 260px)); }
 }
+.core-head-row { display: flex; align-items: center; gap: 10px; }
+.core-fs { font: inherit; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 4px; cursor: pointer; border: 1px solid var(--em800); background: rgba(15,23,42,.6); color: var(--em400); }
+.core-fs:hover { border-color: var(--em400); color: var(--em300); }
+.core-hud.is-fs, .core-hud:fullscreen { height: 100vh; min-height: 100vh; width: 100vw; }
+.core-hud.is-fs .core-stage { max-width: min(820px, calc(100vh - 200px)); }
+.core-hud.pseudo-fs { position: fixed; inset: 0; z-index: 1000; }
+.core-hud.pseudo-fs { overflow-y: auto; }

@@ -148,6 +148,23 @@
     const legend = h("p.core-legend", { title: "綠：全部正常；黃：有依賴連不上、隊列暫停、橋接警告或影子暫停；紅：有服務不在就緒／運行中，或連不上平台" },
       "綠＝正常　黃＝需留意　紅＝嚴重異常");
     const shadowVal = h("b", null, "—");
+    // 全屏：只讓這個面板全屏。優先用瀏覽器全屏；被拒（例如內嵌視窗）時改為鋪滿整個視窗。Esc 或再按一次退出
+    const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+    let pseudoFs = false;
+    const paintFs = () => { const on = fsEl() === root || pseudoFs; fsBtn.textContent = on ? "✕ 退出全屏" : "⛶ 全屏"; root.classList.toggle("is-fs", on); root.classList.toggle("pseudo-fs", pseudoFs); };
+    const setPseudo = (on) => { pseudoFs = on; paintFs(); };
+    const fsBtn = h("button.core-fs", { type: "button", title: "只讓系統核心面板全屏；按 Esc 退出", onclick: () => {
+      if (pseudoFs) return setPseudo(false);
+      if (fsEl()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      const r = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!r || !(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return setPseudo(true);
+      try { Promise.resolve(r.call(root)).catch(() => setPseudo(true)); } catch (_) { setPseudo(true); }
+      setTimeout(() => { if (!dead && fsEl() !== root && !pseudoFs) setPseudo(true); }, 700);   // 有些內嵌視窗既不允許也不回覆
+    } }, "⛶ 全屏");
+    const onFs = () => paintFs();
+    const onKey = (e) => { if (e.key === "Escape" && pseudoFs) setPseudo(false); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     const stage = h("div.core-stage", null,
       h("div.core-ring-outer"), h("div.core-ring-inner", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2")),
       canvas, eq,
@@ -156,7 +173,7 @@
       h("div.core-scan"),
       h("header.core-head", null,
         h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "研究與影子運行狀態監視・即時診斷"))),
-        h("div.core-head-r", null, clockEl, modeEl)),
+        h("div.core-head-r", null, clockEl, h("div.core-head-row", null, modeEl, fsBtn))),
       h("div.core-grid", null,
         panel("", h("div", null, plate("遙測"),
           barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
@@ -337,6 +354,8 @@
 
     return { destroy() {
       dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearInterval(msgT); clearInterval(clockT); clearInterval(eqT);
+      document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); document.removeEventListener("keydown", onKey);
+      if (fsEl() === root) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) { /* 忽略 */ } }
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
       if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }
