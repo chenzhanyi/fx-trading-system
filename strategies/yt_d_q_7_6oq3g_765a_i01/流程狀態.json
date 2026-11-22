@@ -7,7 +7,7 @@
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：需用戶確認 lint 和引擎是否支持 ctx.cot",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "ruling",
  "steps": [
   {
@@ -473,7 +473,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:10:34+00:00",
+ "updated": "2026-11-22T19:27:45+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
