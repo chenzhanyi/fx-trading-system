@@ -170,6 +170,7 @@
     sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 8a4 4 0 100 8 4 4 0 000-8z",
     moon: "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
     mark: "M3 17l5-6 4 3 6-8M15 6h3v3",
+    core: "M12 2.5l8 9.5-8 9.5-8-9.5zM4 12h16M12 2.5v19",
     live: "M4.9 8.5a10 10 0 0114.2 0M7.8 11.4a6 6 0 018.4 0M10.6 14.3a2 2 0 012.8 0M12 18h.01",
   };
   FX.icon = function (name, size) {
@@ -427,7 +428,8 @@
       { key: "regime", href: "#/regime", label: "市況標記", icon: "data" }] },
     { group: "執行", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" },
       { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" }] },
-    { group: "系統", items: [{ key: "system", href: "#/system", label: "系統", icon: "system" }] },
+    { group: "系統", items: [{ key: "core", href: "#/core", label: "系統核心", icon: "core" },
+      { key: "system", href: "#/system", label: "系統", icon: "system" }] },
   ];
   const navEls = {};
   function buildSide() {
@@ -573,7 +575,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", regime: "regime", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system" };
+    screen: "screen", regime: "regime", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system", core: "core" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -600,6 +602,7 @@
       else if (seg[0] === "strategies") v = seg[1] ? FX.views.strategy(main, seg[1]) : FX.views.strategies(main, q);
       else if (seg[0] === "data") v = FX.views.data(main);
       else if (seg[0] === "live") v = FX.views.live(main);
+      else if (seg[0] === "core") v = FX.views.core(main);
       else if (seg[0] === "system") v = FX.views.system(main);
       else { FX.setTitle("找不到頁面"); main.appendChild(FX.empty("找不到這個頁面", "網址可能打錯了，或者頁面已經改名。", null)); return; }
     } catch (e) {

@@ -718,3 +718,46 @@ table.grid.regime-quality-table th, table.grid.regime-quality-table td { white-s
 .month-cell.empty { color: var(--muted); }
 .month-cell.year-total { border-inline-start: 2px solid var(--line); font-weight: 600; }
 .inbox-stat-note { font-size: 11.5px; line-height: 1.35; }
+
+/* ── 系統核心頁（永遠深色，樣式全部收在 .core-hud 下） ── */
+.core-hud { --core-c: #00ff66; --core-dim: rgba(0,255,102,.16); position: relative; overflow: hidden; background: #03070a; color: var(--core-c);
+  border: 1px solid var(--core-c); border-radius: 10px; padding: 14px 16px 16px; font-family: var(--font-mono); box-shadow: 0 0 22px var(--core-dim), inset 0 0 40px var(--core-dim); }
+.core-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px); }
+.core-hud[data-mode="critical"] { animation: core-shake .35s infinite; }
+@keyframes core-shake { 0%,100% { transform: translate(0,0); } 25% { transform: translate(-1px,1px); } 75% { transform: translate(1px,-1px); } }
+.core-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--core-dim); padding-bottom: 8px; margin-bottom: 12px; }
+.core-title { font-size: 22px; font-weight: 700; letter-spacing: .2em; text-shadow: 0 0 10px var(--core-c); }
+.core-tag { font-size: 12px; opacity: .7; letter-spacing: .12em; }
+.core-head-r { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; }
+.core-mode { font-weight: 700; padding: 1px 10px; border: 1px solid var(--core-c); border-radius: 3px; text-shadow: 0 0 6px var(--core-c); }
+.core-grid { display: grid; grid-template-columns: 1fr; gap: 14px; position: relative; z-index: 1; }
+@media (min-width: 1100px) { .core-grid { grid-template-columns: 240px minmax(0,1fr) 240px; } }
+.core-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.core-plate { font-size: 12px; letter-spacing: .25em; opacity: .75; border-left: 3px solid var(--core-c); padding-left: 8px; margin-top: 2px; }
+.core-bar-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.core-val { text-align: right; }
+.core-track { height: 7px; background: var(--core-dim); border-radius: 2px; overflow: hidden; margin-top: 3px; }
+.core-track i { display: block; height: 100%; width: 0; background: var(--core-c); box-shadow: 0 0 8px var(--core-c); transition: width 1s ease; }
+.core-shadow { font-size: 12px; display: flex; flex-direction: column; gap: 2px; word-break: break-word; }
+.core-shadow b { font-weight: 400; opacity: .85; }
+.core-center { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.core-stage { position: relative; background: radial-gradient(circle at center, var(--core-dim), transparent 70%); border: 1px solid var(--core-dim); border-radius: 6px; }
+.core-canvas { display: block; width: 100%; height: 340px; }
+@media (min-width: 1100px) { .core-canvas { height: 420px; } }
+.core-readout { position: absolute; left: 10px; top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 11px; z-index: 2; }
+.core-readout div { display: flex; flex-direction: column; cursor: help; }
+.core-readout span { opacity: .65; letter-spacing: .15em; }
+.core-big { font-size: 22px; text-shadow: 0 0 8px var(--core-c); }
+.core-sub { min-height: 3em; padding: 10px 12px; border: 1px solid var(--core-dim); border-left: 3px solid var(--core-c); background: rgba(0,0,0,.4); font-size: 14px; transition: opacity .26s; word-break: break-word; }
+.core-sub.fade { opacity: 0; }
+.core-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.core-btn { font: inherit; font-size: 12px; color: var(--core-c); background: transparent; border: 1px solid var(--core-dim); border-radius: 3px; padding: 4px 10px; cursor: pointer; }
+.core-btn:hover, .core-btn.on { border-color: var(--core-c); background: var(--core-dim); }
+.core-svcs { display: flex; flex-direction: column; gap: 4px; }
+.core-svc { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--core-c); text-decoration: none; padding: 2px 0; }
+.core-svc:hover { text-decoration: underline; }
+.core-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.core-dot.ok { background: #00ff66; box-shadow: 0 0 6px #00ff66; }
+.core-dot.bad { background: #ff2244; box-shadow: 0 0 6px #ff2244; }
+.core-legend { font-size: 11px; opacity: .6; margin: 0; cursor: help; }
+@media (prefers-reduced-motion: reduce) { .core-hud[data-mode="critical"] { animation: none; } .core-track i { transition: none; } }
