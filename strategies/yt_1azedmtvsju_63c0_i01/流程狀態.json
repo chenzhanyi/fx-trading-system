@@ -1,0 +1,67 @@
+{
+ "code": "yt_1azedmtvsju_63c0_i01",
+ "title": "〔成績宣稱已裁掉〕",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_1azedmtvsju_63c0_i01.md",
+ "created": "2026-11-22T16:46:58+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "1AzedMTVSJU:I01",
+  "path": "收件/視頻md/1AzedMTVSJU_v2.7.md.docx",
+  "fingerprint": "b73581f1c2662bc841b67f276f554a209b8c18b06ea341b020014cce80a1d16e",
+  "plan": "p20261119-174325-307073",
+  "title": "高胜率订单块与IFVG入场策略 (15m/1m)",
+  "family_id": "main_1azedmtvsju_i01_19d3481f4f5f",
+  "source_archive": {
+   "sha256": "36ca61c5c6c1804000faedac95a3307e9c14ed54b65aaeda8f4a545cc93a675f",
+   "size_bytes": 659971,
+   "archive_ref": "36/36ca61c5c6c1804000faedac95a3307e9c14ed54b65aaeda8f4a545cc93a675f.docx",
+   "filename": "1AzedMTVSJU_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "1AzedMTVSJU:I01",
+  "fingerprint": "b73581f1c2662bc841b67f276f554a209b8c18b06ea341b020014cce80a1d16e",
+  "normalized_sha256": "bf4a84440218667bfc7c1918f85e393cd8fa4c131427471d3257e471197c220c",
+  "version": "2.7",
+  "raw_sha256": "36ca61c5c6c1804000faedac95a3307e9c14ed54b65aaeda8f4a545cc93a675f",
+  "archive": {
+   "sha256": "36ca61c5c6c1804000faedac95a3307e9c14ed54b65aaeda8f4a545cc93a675f",
+   "size_bytes": 659971,
+   "archive_ref": "36/36ca61c5c6c1804000faedac95a3307e9c14ed54b65aaeda8f4a545cc93a675f.docx",
+   "filename": "1AzedMTVSJU_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "3a3cfd656cbcd8ae6ef2d828875b43aa47fa7520d360e3fe8f140e4a09af55a9",
+  "prepared_size_bytes": 6160
+ },
+ "updated": "2026-11-22T16:46:58+00:00"
+}
