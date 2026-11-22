@@ -7,7 +7,7 @@
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -191,7 +191,7 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T14:38:22+00:00",
+ "updated": "2026-11-22T16:47:33+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
