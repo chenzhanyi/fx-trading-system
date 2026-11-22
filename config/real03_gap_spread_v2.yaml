@@ -1,0 +1,54 @@
+# 2026-11 Real03 斷檔點差估計規則 v2。用戶 2026-11-22 裁定：不再等週二/週三的 UTC 小時桶在
+# Real03 上重現。本規則在查看任何影子結果之前預先登記並固定；改動任何一個字節都會改變
+# config sha256 ⟹ 換一份新的凍結 profile，已凍結的 profile 不會被改寫。
+#
+# 取代 config/real03_gap_spread.yaml（schema 1，只用 Real03 斷檔後實測，原文保留作審計記錄，
+# 代碼已不再讀取它）。
+#
+# 每個品種、每個斷檔內需要的 UTC 星期×小時桶，按以下順序取第一個可用的估計：
+#   a. real03：Real03 在 observations_start_utc 之後已有 ≥30 個合格且不重複的實時分鐘
+#      （與 schema 1 相同：按時間取最早 30 個，中位 spread_avg，單位 point）。
+#   b. demo02_scaled：Demo02（同為 FXCM、模擬賬戶、家裡工作站 fxcm-usddemo02）在
+#      [gap_start − 28 天, gap_start) 內該桶有 ≥30 個合格不重複實時分鐘（合格/去重規則同 a；
+#      取窗口內全部合格分鐘的中位 spread_avg）× demo_to_real_factor。
+#      demo_to_real_factor = max(1.0, 校準桶上 (Real03 桶中位 ÷ Demo02 桶中位) 的中位數)；
+#      校準桶 = Real03（a 的規則）與 Demo02（同一 28 天窗口）都 ≥30 分鐘的任意星期×小時桶。
+#      沒有任何校準桶 ⟹ 該品種整個跳過 b（不允許用 1.0），直接用 c。係數只會放寬、不會收窄。
+#      Demo02 數據讀不到或不合格 ⟹ 該品種跳過 b，用 c。
+#   c. fixed_worse：固定較差點差，與篩選「統一較差點差」同值
+#      （config/settings.yaml screen.fixed_spread_pips、config/screen_v2.yaml fixed_spread_pips）。
+#      換算：points = pips × pip_size（config/symbols.yaml）÷ point（Real03 實測報價單位）；
+#      EURUSD 1.6 pips × 0.0001 ÷ 0.00001 = 16 points；XAUUSD 53 pips × 0.01 ÷ 0.01 = 53 points（0.53 美元）。
+# 每個桶都有 a/b/c 之一 ⟹ 兩個品種全部桶齊備即釋放。每桶的來源與輸入都寫進凍結 profile。
+schema_version: 2
+supersedes: config/real03_gap_spread.yaml
+ruling_date: '2026-11-22'
+source: fxcm-usdreal03
+symbols: [XAUUSD, EURUSD]
+gap_start_utc: '2026-11-17T06:45:00Z'
+gap_end_exclusive_utc: '2026-11-18T05:14:00Z'
+observations_start_utc: '2026-11-18T05:14:00Z'
+bucket_timezone: UTC
+bucket: weekday_hour
+minimum_unique_live_minutes: 30
+statistic: median_spread_avg_points
+sample_selection: first_qualifying_minutes_in_time_order
+release: all_required_buckets_for_both_symbols
+bucket_estimate_order: [real03, demo02_scaled, fixed_worse]
+demo02:
+  source: fxcm-usddemo02
+  window_days_before_gap: 28
+  window_end: gap_start_exclusive
+  minimum_unique_live_minutes: 30
+  statistic: median_spread_avg_points
+  sample_selection: all_qualifying_minutes_in_window
+  demo_to_real_factor:
+    rule: max_1_median_real03_over_demo02_calibration_buckets
+    calibration_buckets: real03_and_demo02_both_at_least_minimum
+    minimum_factor: 1.0
+    no_calibration_buckets: skip_demo02_use_fixed_worse
+fixed_worse:
+  unit: pips
+  pips:
+    EURUSD: 1.6
+    XAUUSD: 53.0

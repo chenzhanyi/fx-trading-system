@@ -7,6 +7,7 @@ immutable data-state snapshot once every required bucket is covered.
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import os
 import tempfile
@@ -23,7 +24,17 @@ from .spread import ASK_COLUMNS
 
 PROFILE_SCHEMA = 1
 PROFILE_METHOD = "retrospective_fixed_utc_hour_median"
-PROFILE_CONFIG = Path(__file__).resolve().parents[3] / "config" / "real03_gap_spread.yaml"
+# Schema 2 (user ruling 2026-11-22): per bucket Real03 → Demo02 × factor → fixed worse spread.
+PROFILE_SCHEMA_V2 = 2
+PROFILE_METHOD_V2 = "retrospective_gap_estimate_real03_demo02_fixed"
+ESTIMATE_SOURCES = ("real03", "demo02_scaled", "fixed_worse")
+GAP_ESTIMATE_RULES = {"real03": "gap_estimate_real03_median",
+                      "demo02_scaled": "gap_estimate_demo02_scaled",
+                      "fixed_worse": "gap_estimate_fixed_worse"}
+# Every ask_rule written from a frozen gap profile (feed marks these rows' provenance).
+GAP_PROFILE_RULES = frozenset({PROFILE_METHOD, *GAP_ESTIMATE_RULES.values()})
+PROFILE_CONFIG = Path(__file__).resolve().parents[3] / "config" / "real03_gap_spread_v2.yaml"
+PROFILE_CONFIG_V1 = Path(__file__).resolve().parents[3] / "config" / "real03_gap_spread.yaml"
 PROFILE_STORE = data_config.data_dir() / "state" / "real03-gap-spread"
 WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 WEEKDAY_INDEX = {name: index for index, name in enumerate(WEEKDAY_NAMES)}
@@ -37,7 +48,7 @@ def load_profile_config(path: Path | None = None) -> tuple[dict, str]:
     required = {"schema_version", "source", "symbols", "gap_start_utc", "gap_end_exclusive_utc",
                 "observations_start_utc", "bucket_timezone", "bucket", "minimum_unique_live_minutes",
                 "statistic", "sample_selection", "release"}
-    if not isinstance(cfg, dict) or not required.issubset(cfg) or cfg["schema_version"] != 1:
+    if not isinstance(cfg, dict) or not required.issubset(cfg) or cfg["schema_version"] not in (1, 2):
         raise ValueError("Real03 gap spread config schema invalid")
     if cfg["bucket_timezone"] != "UTC" or cfg["bucket"] != "weekday_hour":
         raise ValueError("only UTC weekday/hour profiles are supported")
@@ -54,7 +65,58 @@ def load_profile_config(path: Path | None = None) -> tuple[dict, str]:
     observations = _utc(cfg["observations_start_utc"])
     if not start < end or observations < start:
         raise ValueError("gap/observation interval invalid")
+    if cfg["schema_version"] == 2:
+        _check_v2_config(cfg)
     return cfg, hashlib.sha256(payload).hexdigest()
+
+
+V2_DEMO02_RULE = {
+    "window_end": "gap_start_exclusive",
+    "minimum_unique_live_minutes": 30,
+    "statistic": "median_spread_avg_points",
+    "sample_selection": "all_qualifying_minutes_in_window",
+}
+V2_FACTOR_RULE = {
+    "rule": "max_1_median_real03_over_demo02_calibration_buckets",
+    "calibration_buckets": "real03_and_demo02_both_at_least_minimum",
+    "minimum_factor": 1.0,
+    "no_calibration_buckets": "skip_demo02_use_fixed_worse",
+}
+
+
+def _check_v2_config(cfg: dict) -> None:
+    """Strict schema-2 checks: a malformed precommitted rule is an error, never a fallback."""
+    if cfg.get("bucket_estimate_order") != list(ESTIMATE_SOURCES):
+        raise ValueError("schema 2 bucket_estimate_order must be real03, demo02_scaled, fixed_worse")
+    demo = cfg.get("demo02")
+    if not isinstance(demo, dict) or not isinstance(demo.get("source"), str) or not demo["source"]:
+        raise ValueError("schema 2 demo02 block invalid")
+    if demo["source"] == cfg["source"]:
+        raise ValueError("schema 2 demo02 source must differ from the Real03 source")
+    days = demo.get("window_days_before_gap")
+    if isinstance(days, bool) or not isinstance(days, int) or days != 28:
+        raise ValueError("schema 2 demo02 window must be exactly 28 days before the gap")
+    if any(demo.get(key) != value for key, value in V2_DEMO02_RULE.items()):
+        raise ValueError("schema 2 demo02 estimation rule unsupported")
+    factor = demo.get("demo_to_real_factor")
+    if not isinstance(factor, dict) or any(factor.get(key) != value for key, value in V2_FACTOR_RULE.items()):
+        raise ValueError("schema 2 demo_to_real_factor rule unsupported")
+    fixed = cfg.get("fixed_worse")
+    if not isinstance(fixed, dict) or fixed.get("unit") != "pips" or not isinstance(fixed.get("pips"), dict):
+        raise ValueError("schema 2 fixed_worse block invalid")
+    if set(fixed["pips"]) != set(cfg["symbols"]):
+        raise ValueError("schema 2 fixed_worse pips must cover exactly the configured symbols")
+    for symbol, value in fixed["pips"].items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or value <= 0:
+            raise ValueError(f"schema 2 fixed_worse pips invalid: {symbol}")
+
+
+def fixed_worse_points(pips: float, pip_size: float, point: float) -> float:
+    """Convert screening's fixed spread (pips) into the profile's spread_avg unit (points)."""
+    pips, pip_size, point = float(pips), float(pip_size), float(point)
+    if not all(np.isfinite(v) and v > 0 for v in (pips, pip_size, point)):
+        raise ValueError("fixed worse spread conversion inputs invalid")
+    return round(pips * pip_size / point, 6)
 
 
 def profile_store_path(config_sha256: str) -> Path:
@@ -91,20 +153,26 @@ def required_gap_buckets(config: dict, session: dict) -> dict[str, int]:
             .value_counts(sort=False).items()}
 
 
-def _finite_spread_rows(frame: pd.DataFrame, symbol: str, config: dict, session: dict) -> pd.DataFrame:
+def _finite_spread_rows(frame: pd.DataFrame, symbol: str, config: dict, session: dict, *,
+                        source: str | None = None, start=None, end=None) -> pd.DataFrame:
+    """Qualifying unique live minutes in [start, end) (default: Real03 after observations start)."""
+    source = config["source"] if source is None else source
+    start = _utc(config["observations_start_utc"]) if start is None else _utc(start)
     required = {"time", "backfill", "spread_avg", "spread_n", "ask_rule", "point", "digits"}
     missing = required - set(frame.columns)
     if missing:
-        raise ValueError(f"Real03 spread samples missing columns: {', '.join(sorted(missing))}")
+        raise ValueError(f"{source} spread samples missing columns: {', '.join(sorted(missing))}")
     d = frame.copy()
     d["time"] = pd.to_datetime(d["time"], utc=True, errors="coerce")
-    if "source" in d and not d["source"].dropna().astype(str).eq(str(config["source"])).all():
+    if "source" in d and not d["source"].dropna().astype(str).eq(str(source)).all():
         raise ValueError("spread frame contains a different source")
     if "symbol" in d and not d["symbol"].dropna().astype(str).eq(symbol).all():
         raise ValueError("spread frame symbol metadata mismatch")
     times = d["time"]
     exact_minute = times.notna() & times.eq(times.dt.floor("min"))
-    in_observation = times.ge(_utc(config["observations_start_utc"]))
+    in_observation = times.ge(start)
+    if end is not None:
+        in_observation &= times.lt(_utc(end))
     candidate = exact_minute & in_observation
     positions = candidate.to_numpy().nonzero()[0]
     if len(positions):
@@ -217,10 +285,175 @@ def build_real03_gap_spread_profile(frame: pd.DataFrame, symbol: str, *, config:
             "buckets": profile}
 
 
+def _sample_records(rows: pd.DataFrame) -> list[dict]:
+    return [{"time_utc": row.time.isoformat(), "spread_avg_points": float(row.spread_avg),
+             "point": float(row.point), "digits": int(row.digits)} for row in rows.itertuples(index=False)]
+
+
+def _samples_sha256(records: list[dict]) -> str:
+    encoded = json.dumps(records, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _real03_bucket_estimates(samples: pd.DataFrame, n_required: int) -> dict[str, pd.DataFrame]:
+    """Schema-1 rule on every weekday/hour: earliest n unique minutes, one consistent unit."""
+    out = {}
+    for (day, hour), rows in samples.groupby(["weekday", "hour"], sort=True):
+        head = rows.head(n_required)
+        if len(rows) >= n_required and head["point"].nunique() == 1 and head["digits"].nunique() == 1:
+            out[_bucket_key(int(day), int(hour))] = head
+    return out
+
+
+def _demo02_bucket_estimates(samples: pd.DataFrame, n_required: int, point: float,
+                             digits: int) -> dict[str, pd.DataFrame]:
+    """All qualifying window minutes of a bucket, only when every one has the Real03 unit."""
+    out = {}
+    for (day, hour), rows in samples.groupby(["weekday", "hour"], sort=True):
+        same_unit = (np.isclose(rows["point"].to_numpy(dtype=float), point, rtol=0, atol=1e-12).all()
+                     and (rows["digits"].astype(int) == int(digits)).all())
+        if len(rows) >= n_required and same_unit:
+            out[_bucket_key(int(day), int(hour))] = rows
+    return out
+
+
+def demo02_window(config: dict) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Demo02 observation window [gap_start - N days, gap_start)."""
+    gap_start = _utc(config["gap_start_utc"])
+    return gap_start - pd.Timedelta(days=int(config["demo02"]["window_days_before_gap"])), gap_start
+
+
+def _factor_from_ratios(ratios: list[float]) -> tuple[float, float]:
+    raw = float(np.median(np.asarray(ratios, dtype=float)))
+    return raw, max(1.0, raw)
+
+
+def build_gap_spread_profile_v2(frame: pd.DataFrame, symbol: str, *, config: dict, session: dict,
+                                demo_frame: pd.DataFrame | None, demo_error: str | None = None,
+                                pip_size: float | None = None) -> dict:
+    """Pure schema-2 calculation for one symbol: each required bucket gets real03,
+    demo02_scaled or fixed_worse. Raises when Real03's own quote unit cannot be
+    established (the fixed fallback must be expressed in that unit)."""
+    if config.get("schema_version") != 2:
+        raise ValueError("schema 2 builder requires a schema 2 config")
+    if symbol not in config["symbols"]:
+        raise ValueError(f"symbol {symbol} is not in the precommitted gap scope")
+    n_required = int(config["minimum_unique_live_minutes"])
+    required = required_gap_buckets(config, session)
+    pip_size = float(data_config.symbol(symbol)["pip_size"] if pip_size is None else pip_size)
+    real = _finite_spread_rows(frame, symbol, config, session)
+    units = sorted({(float(p), int(d)) for p, d in zip(real["point"], real["digits"])})
+    if len(units) != 1:
+        raise ValueError(f"{config['source']} quote unit for {symbol} undetermined: {units}")
+    point, digits = units[0]
+    real_estimates = _real03_bucket_estimates(real, n_required)
+
+    window_start, window_end = demo02_window(config)
+    demo_cfg = config["demo02"]
+    demo_info = {"source": demo_cfg["source"], "window_start_utc": window_start.isoformat(),
+                 "window_end_exclusive_utc": window_end.isoformat(), "status": "ok", "error": None,
+                 "qualifying_minutes": 0, "rejected_observations": {}}
+    demo_estimates: dict[str, pd.DataFrame] = {}
+    if demo_frame is None:
+        demo_info.update(status="unavailable", error=demo_error or "Demo02 frame not provided")
+    else:
+        try:
+            demo = _finite_spread_rows(demo_frame, symbol, config, session, source=demo_cfg["source"],
+                                       start=window_start, end=window_end)
+            demo_info["qualifying_minutes"] = int(len(demo))
+            demo_info["rejected_observations"] = demo.attrs.get("rejected_observations", {})
+            demo_estimates = _demo02_bucket_estimates(demo, n_required, point, digits)
+        except Exception as exc:  # unreadable/invalid Demo02 ⟹ fall through to fixed_worse
+            demo_info.update(status="unavailable", error=f"{type(exc).__name__}: {exc}")
+
+    calibration = {}
+    for key in sorted(set(real_estimates) & set(demo_estimates)):
+        real_median = float(np.median(real_estimates[key]["spread_avg"].to_numpy(dtype=float)))
+        demo_median = float(np.median(demo_estimates[key]["spread_avg"].to_numpy(dtype=float)))
+        if not demo_median > 0:
+            continue  # a zero Demo02 median gives no finite ratio
+        calibration[key] = {"real03_median": real_median, "real03_n": int(len(real_estimates[key])),
+                            "real03_samples_sha256": _samples_sha256(_sample_records(real_estimates[key])),
+                            "demo02_median": demo_median, "demo02_n": int(len(demo_estimates[key])),
+                            "demo02_samples_sha256": _samples_sha256(_sample_records(demo_estimates[key])),
+                            "ratio": real_median / demo_median}
+    if calibration:
+        raw, factor = _factor_from_ratios([item["ratio"] for item in calibration.values()])
+        factor_info = {"status": "applied", "value": factor, "raw_median_ratio": raw,
+                       "calibration_bucket_count": len(calibration), "calibration": calibration}
+    else:
+        factor = None
+        factor_info = {"status": "demo02_unavailable" if demo_info["status"] != "ok" else "no_calibration_buckets",
+                       "value": None, "raw_median_ratio": None, "calibration_bucket_count": 0,
+                       "calibration": {}}
+
+    fixed_pips = float(config["fixed_worse"]["pips"][symbol])
+    fixed_points = fixed_worse_points(fixed_pips, pip_size, point)
+    buckets, coverage = {}, {}
+    for key, open_minutes in sorted(required.items()):
+        day, hour = _parse_bucket_key(key)
+        base = {"weekday": day, "weekday_name": WEEKDAY_NAMES[day], "hour_utc": hour,
+                "point": point, "digits": digits}
+        if key in real_estimates:
+            rows = real_estimates[key]
+            records = _sample_records(rows)
+            bucket = {**base, "estimate_source": "real03",
+                      "spread_avg_points_median": float(np.median(rows["spread_avg"].to_numpy(dtype=float))),
+                      "sample_count": len(records), "sample_first_utc": records[0]["time_utc"],
+                      "sample_last_utc": records[-1]["time_utc"], "samples_sha256": _samples_sha256(records),
+                      "samples": records}
+        elif factor is not None and key in demo_estimates:
+            rows = demo_estimates[key]
+            records = _sample_records(rows)
+            demo_median = float(np.median(rows["spread_avg"].to_numpy(dtype=float)))
+            bucket = {**base, "estimate_source": "demo02_scaled",
+                      "demo02_spread_avg_points_median": demo_median, "demo_to_real_factor": factor,
+                      "spread_avg_points_median": demo_median * factor,
+                      "sample_count": len(records), "sample_first_utc": records[0]["time_utc"],
+                      "sample_last_utc": records[-1]["time_utc"], "samples_sha256": _samples_sha256(records),
+                      "samples": records}
+        else:
+            bucket = {**base, "estimate_source": "fixed_worse", "fixed_spread_pips": fixed_pips,
+                      "pip_size": pip_size, "spread_avg_points_median": fixed_points,
+                      "sample_count": 0, "sample_first_utc": None, "sample_last_utc": None,
+                      "samples_sha256": _samples_sha256([]), "samples": []}
+        buckets[key] = bucket
+        coverage[key] = {"open_minutes_in_gap": open_minutes, "estimate_source": bucket["estimate_source"],
+                         "real03_unique_live_samples": int(((real["weekday"] == day) & (real["hour"] == hour)).sum()),
+                         "demo02_qualifying_samples": int(len(demo_estimates[key])) if key in demo_estimates else 0,
+                         "covered": True}
+    counts = {name: sum(b["estimate_source"] == name for b in buckets.values()) for name in ESTIMATE_SOURCES}
+    return {"symbol": symbol, "source": config["source"], "ready": True,
+            "required_bucket_count": len(required), "covered_bucket_count": len(buckets),
+            "missing_buckets": [], "required_buckets": sorted(required), "coverage": coverage,
+            "reference_point": point, "reference_digits": digits, "pip_size": pip_size,
+            "fixed_worse_points": fixed_points, "demo02": demo_info, "demo_to_real_factor": factor_info,
+            "estimate_source_counts": counts,
+            "rejected_observations": real.attrs.get("rejected_observations", {}),
+            "buckets": buckets}
+
+
 def profile_readiness(frames_by_symbol: Mapping[str, pd.DataFrame], *, config: dict,
-                      sessions_by_symbol: Mapping[str, dict]) -> dict:
+                      sessions_by_symbol: Mapping[str, dict],
+                      demo_frames_by_symbol: Mapping[str, pd.DataFrame] | None = None,
+                      demo_errors_by_symbol: Mapping[str, str] | None = None) -> dict:
     """Pure aggregate readiness; all configured symbols and buckets must pass."""
     symbols = {}
+    if config.get("schema_version") == 2:
+        demo_frames = demo_frames_by_symbol or {}
+        demo_errors = demo_errors_by_symbol or {}
+        for symbol in config["symbols"]:
+            if symbol not in frames_by_symbol or symbol not in sessions_by_symbol:
+                symbols[symbol] = {"symbol": symbol, "source": config["source"], "ready": False,
+                                   "required_bucket_count": 0, "covered_bucket_count": 0,
+                                   "missing_buckets": ["symbol_or_session_missing"], "required_buckets": [],
+                                   "coverage": {}, "buckets": {}}
+                continue
+            symbols[symbol] = build_gap_spread_profile_v2(
+                frames_by_symbol[symbol], symbol, config=config, session=sessions_by_symbol[symbol],
+                demo_frame=demo_frames.get(symbol), demo_error=demo_errors.get(symbol))
+        return {"source": config["source"], "ready": all(symbols[s]["ready"] for s in config["symbols"]),
+                "symbols": symbols}
     for symbol in config["symbols"]:
         if symbol not in frames_by_symbol or symbol not in sessions_by_symbol:
             symbols[symbol] = {"symbol": symbol, "source": config["source"], "ready": False,
@@ -236,6 +469,8 @@ def profile_readiness(frames_by_symbol: Mapping[str, pd.DataFrame], *, config: d
 
 def make_frozen_profile(readiness: dict, *, config: dict, config_sha256: str) -> dict:
     """Purely construct a frozen snapshot; refuses incomplete coverage."""
+    if config.get("schema_version") == 2:
+        return _make_frozen_profile_v2(readiness, config=config, config_sha256=config_sha256)
     if (not readiness.get("ready") or set(readiness.get("symbols", {})) != set(config["symbols"])
             or any(not readiness["symbols"][symbol].get("ready")
                    or readiness["symbols"][symbol].get("missing_buckets")
@@ -260,7 +495,146 @@ def make_frozen_profile(readiness: dict, *, config: dict, config_sha256: str) ->
     return payload
 
 
+SYMBOL_META_KEYS = ("reference_point", "reference_digits", "pip_size", "fixed_worse_points", "demo02",
+                    "demo_to_real_factor", "estimate_source_counts")
+
+
+def _v2_scope(config: dict) -> dict:
+    return {"gap_start_utc": config["gap_start_utc"], "gap_end_exclusive_utc": config["gap_end_exclusive_utc"],
+            "observations_start_utc": config["observations_start_utc"],
+            "bucket_timezone": "UTC", "bucket": "weekday_hour", "minimum_unique_live_minutes": 30,
+            "method": PROFILE_METHOD_V2, "bucket_estimate_order": list(ESTIMATE_SOURCES),
+            "demo02_rule": dict(config["demo02"]), "fixed_worse_rule": dict(config["fixed_worse"])}
+
+
+def _make_frozen_profile_v2(readiness: dict, *, config: dict, config_sha256: str) -> dict:
+    if (not readiness.get("ready") or set(readiness.get("symbols", {})) != set(config["symbols"])
+            or any(not readiness["symbols"][symbol].get("ready")
+                   or readiness["symbols"][symbol].get("missing_buckets")
+                   or set(readiness["symbols"][symbol].get("required_buckets", []))
+                   != set(readiness["symbols"][symbol].get("buckets", {}))
+                   for symbol in config["symbols"])):
+        raise ValueError("Real03 gap spread profile is not complete across both symbols")
+    payload = {"schema_version": PROFILE_SCHEMA_V2, "config_sha256": config_sha256,
+               "source": config["source"], "symbols": list(config["symbols"]), **_v2_scope(config),
+               "profiles": {symbol: readiness["symbols"][symbol]["buckets"] for symbol in config["symbols"]},
+               "required_buckets": {symbol: readiness["symbols"][symbol]["required_buckets"]
+                                    for symbol in config["symbols"]},
+               "symbol_meta": {symbol: {key: readiness["symbols"][symbol][key] for key in SYMBOL_META_KEYS}
+                               for symbol in config["symbols"]}}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    payload["profile_sha256"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return payload
+
+
+def _check_samples(samples, *, day: int, hour: int, lo: pd.Timestamp, hi: pd.Timestamp | None,
+                   point: float, digits: int, label: str) -> list[float]:
+    if not isinstance(samples, list) or not samples:
+        raise ValueError(f"frozen profile samples invalid: {label}")
+    moments = [_utc(item["time_utc"]) for item in samples]
+    values = [float(item["spread_avg_points"]) for item in samples]
+    if (moments != sorted(moments) or len(set(moments)) != len(moments)
+            or any(m < lo or (hi is not None and m >= hi) or m.day_of_week != day or m.hour != hour
+                   or m.second or m.microsecond or m.nanosecond for m in moments)
+            or any(not np.isfinite(v) or v < 0 for v in values)
+            or any(float(item["point"]) != point or int(item["digits"]) != digits for item in samples)):
+        raise ValueError(f"frozen profile samples invalid: {label}")
+    return values
+
+
+def _validate_frozen_profile_v2(profile: dict, *, config: dict, config_sha256: str) -> dict:
+    if profile.get("schema_version") != PROFILE_SCHEMA_V2 or profile.get("config_sha256") != config_sha256:
+        raise ValueError("frozen Real03 profile does not match config/schema")
+    if profile.get("source") != config["source"] or profile.get("symbols") != list(config["symbols"]):
+        raise ValueError("frozen Real03 profile source/symbol scope mismatch")
+    if any(profile.get(key) != value for key, value in _v2_scope(config).items()):
+        raise ValueError("frozen Real03 profile parameters do not match config")
+    base = dict(profile)
+    digest = base.pop("profile_sha256", None)
+    encoded = json.dumps(base, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    if digest != hashlib.sha256(encoded.encode("utf-8")).hexdigest():
+        raise ValueError("frozen Real03 profile hash mismatch")
+    observations = _utc(config["observations_start_utc"])
+    demo_lo, demo_hi = demo02_window(config)
+    for symbol in config["symbols"]:
+        buckets = profile.get("profiles", {}).get(symbol)
+        required = profile.get("required_buckets", {}).get(symbol)
+        meta = profile.get("symbol_meta", {}).get(symbol)
+        expected = set(required_gap_buckets(config, data_config.symbol(symbol)["session"]))
+        if (not isinstance(buckets, dict) or not isinstance(required, list) or not isinstance(meta, dict)
+                or set(required) != expected or set(buckets) != expected or len(required) != len(set(required))):
+            raise ValueError(f"frozen profile bucket coverage incomplete: {symbol}")
+        point, digits = float(meta["reference_point"]), int(meta["reference_digits"])
+        pip_size = float(data_config.symbol(symbol)["pip_size"])
+        if (not np.isfinite(point) or point <= 0 or digits < 0 or digits > 12
+                or not np.isclose(point, 10.0 ** -digits, rtol=0, atol=1e-12)
+                or float(meta["pip_size"]) != pip_size
+                or float(meta["fixed_worse_points"]) != fixed_worse_points(
+                    config["fixed_worse"]["pips"][symbol], pip_size, point)):
+            raise ValueError(f"frozen profile unit metadata invalid: {symbol}")
+        factor_info = meta["demo_to_real_factor"]
+        factor = factor_info.get("value")
+        calibration = factor_info.get("calibration", {})
+        if factor is not None:
+            ratios = []
+            for key, item in calibration.items():
+                if (int(item["real03_n"]) < 30 or int(item["demo02_n"]) < 30
+                        or not float(item["demo02_median"]) > 0
+                        or float(item["ratio"]) != float(item["real03_median"]) / float(item["demo02_median"])):
+                    raise ValueError(f"frozen profile calibration invalid: {symbol}/{key}")
+                ratios.append(float(item["ratio"]))
+            if (not ratios or factor_info.get("status") != "applied"
+                    or int(factor_info["calibration_bucket_count"]) != len(ratios)
+                    or (float(factor_info["raw_median_ratio"]), float(factor)) != _factor_from_ratios(ratios)
+                    or float(factor) < 1.0):
+                raise ValueError(f"frozen profile demo_to_real_factor invalid: {symbol}")
+        elif calibration or factor_info.get("status") == "applied":
+            raise ValueError(f"frozen profile demo_to_real_factor invalid: {symbol}")
+        counts = {name: 0 for name in ESTIMATE_SOURCES}
+        for key, bucket in buckets.items():
+            day, hour = _parse_bucket_key(key)
+            label = f"{symbol}/{key}"
+            source = bucket.get("estimate_source")
+            if (source not in ESTIMATE_SOURCES or bucket.get("weekday") != day
+                    or bucket.get("weekday_name") != WEEKDAY_NAMES[day] or bucket.get("hour_utc") != hour
+                    or float(bucket.get("point")) != point or int(bucket.get("digits")) != digits):
+                raise ValueError(f"frozen profile sample metadata invalid: {label}")
+            counts[source] += 1
+            samples = bucket.get("samples")
+            if bucket.get("samples_sha256") != _samples_sha256(samples if isinstance(samples, list) else []):
+                raise ValueError(f"frozen profile sample hash invalid: {label}")
+            estimate = float(bucket.get("spread_avg_points_median"))
+            if source == "fixed_worse":
+                if (samples != [] or int(bucket.get("sample_count", -1)) != 0
+                        or float(bucket.get("fixed_spread_pips")) != float(config["fixed_worse"]["pips"][symbol])
+                        or float(bucket.get("pip_size")) != pip_size
+                        or estimate != float(meta["fixed_worse_points"])):
+                    raise ValueError(f"frozen profile estimate metadata invalid: {label}")
+                continue
+            if source == "real03":
+                values = _check_samples(samples, day=day, hour=hour, lo=observations, hi=None,
+                                        point=point, digits=digits, label=label)
+                ok = len(values) == 30 and estimate == float(np.median(values))
+            else:
+                values = _check_samples(samples, day=day, hour=hour, lo=demo_lo, hi=demo_hi,
+                                        point=point, digits=digits, label=label)
+                demo_median = float(np.median(values))
+                ok = (factor is not None and len(values) >= 30
+                      and float(bucket.get("demo_to_real_factor")) == float(factor)
+                      and float(bucket.get("demo02_spread_avg_points_median")) == demo_median
+                      and estimate == demo_median * float(factor))
+            if (not ok or int(bucket.get("sample_count", -1)) != len(values)
+                    or bucket.get("sample_first_utc") != samples[0]["time_utc"]
+                    or bucket.get("sample_last_utc") != samples[-1]["time_utc"]):
+                raise ValueError(f"frozen profile estimate metadata invalid: {label}")
+        if meta.get("estimate_source_counts") != counts:
+            raise ValueError(f"frozen profile source counts invalid: {symbol}")
+    return profile
+
+
 def _validate_frozen_profile(profile: dict, *, config: dict, config_sha256: str) -> dict:
+    if config.get("schema_version") == 2:
+        return _validate_frozen_profile_v2(profile, config=config, config_sha256=config_sha256)
     if profile.get("schema_version") != PROFILE_SCHEMA or profile.get("config_sha256") != config_sha256:
         raise ValueError("frozen Real03 profile does not match config/schema")
     if profile.get("source") != config["source"] or profile.get("symbols") != list(config["symbols"]):
@@ -437,12 +811,15 @@ def apply_frozen_profile(frame: pd.DataFrame, symbol: str, profile: dict, *, con
         spread = float(estimate["spread_avg_points_median"])
         point = pd.to_numeric(pd.Series([out.iloc[pos].get("point")]), errors="coerce").iloc[0]
         digits_value = pd.to_numeric(pd.Series([out.iloc[pos].get("digits")]), errors="coerce").iloc[0]
+        estimate_source = estimate.get("estimate_source")
+        rule = PROFILE_METHOD if estimate_source is None else GAP_ESTIMATE_RULES[estimate_source]
         out.iat[pos, col["ask_spread_pts"]] = spread
-        out.iat[pos, col["ask_reference_n"]] = 30
+        out.iat[pos, col["ask_reference_n"]] = int(estimate["sample_count"])
         out.iat[pos, col["ask_reference_sessions"]] = len({s["time_utc"][:10] for s in estimate["samples"]})
-        out.iat[pos, col["ask_reference_bucket"]] = key
-        out.iat[pos, col["ask_observation_start_utc"]] = estimate["sample_first_utc"]
-        out.iat[pos, col["ask_observation_end_utc"]] = estimate["sample_last_utc"]
+        # Schema 2 records the per-bucket estimate source in the bucket label too.
+        out.iat[pos, col["ask_reference_bucket"]] = key if estimate_source is None else f"{key}|{estimate_source}"
+        out.iat[pos, col["ask_observation_start_utc"]] = estimate["sample_first_utc"] or ""
+        out.iat[pos, col["ask_observation_end_utc"]] = estimate["sample_last_utc"] or ""
         out.iat[pos, col["ask_profile_sha256"]] = profile["profile_sha256"]
         unit_matches = (np.isfinite(point) and np.isfinite(digits_value)
                         and digits_value == int(digits_value)
@@ -458,8 +835,13 @@ def apply_frozen_profile(frame: pd.DataFrame, symbol: str, profile: dict, *, con
                 out.iat[pos, col[name]] = np.nan
             continue
         digits = int(digits_value)
-        out.iat[pos, col["ask_rule"]] = PROFILE_METHOD
+        out.iat[pos, col["ask_rule"]] = rule
+        applied = spread
+        if estimate_source is not None:
+            # Schema 2（2026-11-22 裁定）：估計點差向上取整到整數 point，誤差只往偏保守一側
+            applied = float(math.ceil(spread - 1e-9))
+            out.iat[pos, col["ask_spread_pts"]] = applied
         for field, ask_col in zip(("open", "high", "low", "close"), ASK_COLUMNS):
             bid = pd.to_numeric(pd.Series([out.iloc[pos][f"bid_{field}"]]), errors="coerce").iloc[0]
-            out.iat[pos, col[ask_col]] = round(float(bid) + spread * point, digits) if np.isfinite(bid) else np.nan
+            out.iat[pos, col[ask_col]] = round(float(bid) + applied * point, digits) if np.isfinite(bid) else np.nan
     return out

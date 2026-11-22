@@ -28,7 +28,9 @@ from fx.bridge import hourly_spread
 
 @pytest.fixture(scope="module")
 def cfg_pair():
-    cfg, digest = load_profile_config()
+    # Schema-1 semantics (Real03 only) stay pinned on the archived v1 rule file;
+    # the active schema-2 rule is covered by test_bridge_gap_spread_v2.py.
+    cfg, digest = load_profile_config(hourly_spread.PROFILE_CONFIG_V1)
     sessions = {symbol: data_config.symbol(symbol)["session"] for symbol in cfg["symbols"]}
     return cfg, digest, sessions
 

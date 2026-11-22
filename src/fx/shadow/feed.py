@@ -8,9 +8,9 @@ import pandas as pd
 import yaml
 
 from ..bridge.livestore import PRICE_COLS, LiveStore
-from ..bridge.hourly_spread import (apply_frozen_profile, freeze_profile, load_frozen_profile,
-                                    load_profile_config, make_frozen_profile, profile_store_path,
-                                    profile_readiness)
+from ..bridge.hourly_spread import (GAP_PROFILE_RULES, PROFILE_METHOD, apply_frozen_profile, demo02_window,
+                                    freeze_profile, load_frozen_profile, load_profile_config,
+                                    make_frozen_profile, profile_store_path, profile_readiness)
 
 
 FEED_CONFIG = Path(__file__).resolve().parents[3] / "config" / "shadow_feed_merge.yaml"
@@ -73,6 +73,36 @@ class GapSpreadReleaseGate:
             self._cached_report = report
         return report
 
+    def readiness(self, policy: dict, cutoff) -> dict:
+        """Pure readiness from the raw source stores; never writes a profile."""
+        frames = {symbol: self.live.read(policy["source"], symbol,
+                                         start=_utc(policy["observations_start_utc"]), end=cutoff)
+                  for symbol in policy["symbols"]}
+        sessions = {symbol: self.symbol_specs[symbol]["session"] for symbol in policy["symbols"]}
+        if policy.get("schema_version") != 2:
+            return profile_readiness(frames, config=policy, sessions_by_symbol=sessions)
+        # Schema 2: Demo02 pre-gap observations are optional evidence. An
+        # unreadable Demo02 store falls through to the fixed worse spread;
+        # a Real03 read failure above still fails the whole gate closed.
+        window_start, window_end = demo02_window(policy)
+        demo_frames, demo_errors = {}, {}
+        for symbol in policy["symbols"]:
+            try:
+                demo_frames[symbol] = self.live.read(policy["demo02"]["source"], symbol,
+                                                     start=window_start, end=window_end)
+            except Exception as exc:
+                demo_errors[symbol] = f"{type(exc).__name__}: {exc}"
+        return profile_readiness(frames, config=policy, sessions_by_symbol=sessions,
+                                 demo_frames_by_symbol=demo_frames, demo_errors_by_symbol=demo_errors)
+
+    def preview(self, now=None) -> dict:
+        """Dry run: the readiness the next pass would freeze, without writing anything."""
+        policy, config_sha = load_profile_config(self.config_path)
+        cutoff = _utc(now if now is not None else pd.Timestamp.now(tz="UTC")).floor("min")
+        readiness = self.readiness(policy, cutoff)
+        return {**readiness, "config_sha256": config_sha, "profile_path": str(profile_store_path(config_sha)),
+                "profile_exists": profile_store_path(config_sha).exists(), "evaluated_at_utc": cutoff.isoformat()}
+
     def _evaluate(self, now=None) -> dict:
         try:
             policy, config_sha = load_profile_config(self.config_path)
@@ -86,11 +116,7 @@ class GapSpreadReleaseGate:
                         for symbol in self.protected_symbols}, "profile_sha256": profile["profile_sha256"],
                         "profile_path": str(cache_path), "config_sha256": config_sha,
                         "evaluated_at_utc": cutoff.isoformat(), "frozen": True}
-            frames = {symbol: self.live.read(policy["source"], symbol,
-                                             start=_utc(policy["observations_start_utc"]), end=cutoff)
-                      for symbol in policy["symbols"]}
-            sessions = {symbol: self.symbol_specs[symbol]["session"] for symbol in policy["symbols"]}
-            readiness = profile_readiness(frames, config=policy, sessions_by_symbol=sessions)
+            readiness = self.readiness(policy, cutoff)
             if not readiness["ready"]:
                 return {**readiness, "profile_path": str(cache_path), "config_sha256": config_sha,
                         "evaluated_at_utc": cutoff.isoformat(), "frozen": False}
@@ -142,8 +168,12 @@ class ContinuousLiveStore:
         profile = load_frozen_profile(path, config=policy, config_sha256=config_sha)
         donor = apply_frozen_profile(donor, symbol, profile, config=policy, config_sha256=config_sha,
                                      session=self.symbols[symbol]["session"])
-        profile_rows = donor["ask_rule"].eq("retrospective_fixed_utc_hour_median")
+        profile_rows = donor["ask_rule"].isin(GAP_PROFILE_RULES)
+        # Schema-2 rows are estimated costs (Real03 hour median, scaled Demo02 or
+        # fixed worse spread); ask_rule carries the source, ask_profile_sha256 the snapshot.
         donor.loc[profile_rows, "ask_provenance"] = "frozen_gap_profile"
+        donor.loc[profile_rows & donor["ask_rule"].ne(PROFILE_METHOD),
+                  "ask_provenance"] = "frozen_gap_profile_estimated_cost"
         return donor
 
     def sources_for(self, source: str, symbol: str) -> tuple[str, ...]:
