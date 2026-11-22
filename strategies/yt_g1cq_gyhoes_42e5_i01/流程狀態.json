@@ -1,0 +1,67 @@
+{
+ "code": "yt_g1cq_gyhoes_42e5_i01",
+ "title": "4小时图三类回调价值区（支阻转换/20与50 MA/第3次触及趋势线）结合1小时图次级结构破坏（BOS）顺势波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_g1cq_gyhoes_42e5_i01.md",
+ "created": "2026-11-22T14:38:21+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "G1Cq-GYhOEs:I01",
+  "path": "收件/視頻md/待上传/G1Cq-GYhOEs_v2.8.md.docx",
+  "fingerprint": "a3ad8cdb8e8f23543a8ac57d74b9326c246e9866552e337315c7272b304fc9d6",
+  "plan": "p20261119-174325-307073",
+  "title": "4小时图三类回调价值区（支阻转换/20与50 MA/第3次触及趋势线）结合1小时图次级结构破坏（BOS）顺势波段策略",
+  "family_id": "main_g1cq-gyhoes_i01_419c958f471e",
+  "source_archive": {
+   "sha256": "1ffce2006120de7c4f971db3216a484dc92c71530ff1ecbf16737349ec9bac99",
+   "size_bytes": 872953,
+   "archive_ref": "1f/1ffce2006120de7c4f971db3216a484dc92c71530ff1ecbf16737349ec9bac99.docx",
+   "filename": "G1Cq-GYhOEs_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "G1Cq-GYhOEs:I01",
+  "fingerprint": "a3ad8cdb8e8f23543a8ac57d74b9326c246e9866552e337315c7272b304fc9d6",
+  "normalized_sha256": "d6aa07b8881d431a17d24a8dcb31dea779225b82377c5c46a913f186a6f3b334",
+  "version": "2.8",
+  "raw_sha256": "1ffce2006120de7c4f971db3216a484dc92c71530ff1ecbf16737349ec9bac99",
+  "archive": {
+   "sha256": "1ffce2006120de7c4f971db3216a484dc92c71530ff1ecbf16737349ec9bac99",
+   "size_bytes": 872953,
+   "archive_ref": "1f/1ffce2006120de7c4f971db3216a484dc92c71530ff1ecbf16737349ec9bac99.docx",
+   "filename": "G1Cq-GYhOEs_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "5201ee8d65d30d2f92f7e1fecf472a80cd7dcfa65cd1fa651a53345575970770",
+  "prepared_size_bytes": 12338
+ },
+ "updated": "2026-11-22T14:38:21+00:00"
+}
