@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_g1cq_gyhoes_42e5_i01.md",
  "created": "2026-11-22T14:38:21+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -265,6 +265,17 @@
     "verify_record_sha256": "e58d4f7bb4de536aae3a80cf58290021bfb16d4ad1075ba3a162289f9460e044",
     "result_sha256": "3ea7133b63a0886fe6ca258e2150eb7a4ab9b91ec9881d0c3569864a7649e25e"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-22T14:57:19+00:00",
+   "finished": "2026-11-22T14:57:19+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261122-145719"
   }
  ],
  "lint": {
@@ -410,10 +421,10 @@
   "prepared_sha256": "5201ee8d65d30d2f92f7e1fecf472a80cd7dcfa65cd1fa651a53345575970770",
   "prepared_size_bytes": 12338
  },
- "updated": "2026-11-22T14:57:18+00:00",
+ "updated": "2026-11-22T14:57:19+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
