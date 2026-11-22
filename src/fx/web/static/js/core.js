@@ -73,17 +73,23 @@
     let form = lsGet("fx.core.form", "octa");
     if (!FORMS.some((f) => f[0] === form)) form = "octa";
     let sound = false, audio = null, lastMode = null, dead = false;
-    let raf = 0, pollT = 0, msgT = 0, clockT = 0;
+    let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0;
 
-    // ── 結構 ──
-    const canvas = h("canvas.core-canvas", { "aria-label": "系統核心三維示意圖", role: "img" });
+    // ── 結構（沿用參考面板：玻璃面板＋角括號、雷達環、均衡條、字幕框、掃描線） ──
+    const corners = () => [h("i.core-cn.tl"), h("i.core-cn.tr")];
+    const panel = (cls, ...kids) => h("aside.core-panel" + cls, null, ...corners(), ...kids);
+    const plate = (t) => h("div.core-plate", null, `[ ${t} ]`);
+    const canvas = h("canvas.core-canvas", { "aria-label": "系統核心三維示意圖", role: "img", title: "點擊切換形態" });
     const stabEl = h("b.core-big", null, "—"), loadEl = h("b.core-big", null, "—");
     const modeEl = h("span.core-mode", null, "—");
-    const clockEl = h("span.core-clock", null, "");
-    const sub = h("div.core-sub", null, "");
+    const statusDot = h("i.core-sdot");
+    const statusText = h("span.core-stext", null, "讀取中…");
+    const clockEl = h("div.core-clock", null, "");
+    const sub = h("p.core-sub", null, "");
+    const eq = h("div.core-eq", null, ...Array.from({ length: 16 }, () => h("i")));
     const bars = {};
-    const barRow = (key, label) => {
-      const fill = h("i"), val = h("span.core-val", null, "—");
+    const barRow = (key, label, tone) => {
+      const fill = h("i" + (tone ? "." + tone : "")), val = h("span.core-val", null, "—");
       bars[key] = { fill, val };
       return h("div.core-bar", null, h("div.core-bar-top", null, h("span", null, label), val), h("div.core-track", null, fill));
     };
@@ -91,9 +97,9 @@
     const wkBox = h("div.core-wks", null, h("p.core-legend", null, "讀取中…"));
     const WK_NAME = { local: "本機（Mac）", "windows-office": "辦公室工作站", "windows-mt4": "家裡工作站" };
     const gib = (mib) => FX.num(mib / 1024, 1);
-    const wkBar = (label, frac, text, tip, hot) => h("div.core-bar" + (hot ? ".hot" : ""), { title: tip },
+    const wkBar = (label, frac, text, tip, tone) => h("div.core-bar", { title: tip },
       h("div.core-bar-top", null, h("span", null, label), h("span.core-val", null, text)),
-      h("div.core-track", null, h("i", { style: { width: Math.round(clamp(frac, 0, 1) * 100) + "%" } })));
+      h("div.core-track", null, h("i" + (tone ? "." + tone : ""), { style: { width: Math.round(clamp(frac, 0, 1) * 100) + "%" } })));
     // 工作站：記憶體用量取探測的即時可用值（本機無即時值時只畫預算），算力預算＝影子＋研究佔用 ÷ 可分配額度
     function renderWorkers(data) {
       if (!data) return;
@@ -110,26 +116,27 @@
           const used = p.total_mib - p.live_free_mib;
           kids.push(wkBar("記憶體", used / p.total_mib, `${gib(used)}／${gib(p.total_mib)} GiB`,
             `即時可用 ${gib(p.live_free_mib)} GiB；安全下限 ${gib(p.free_floor_mib || 0)} GiB`,
-            p.live_free_mib < (p.free_floor_mib || 0)));
+            p.live_free_mib < (p.free_floor_mib || 0) ? "hot" : "cyan"));
         }
-        const usedB = (p.used_mib || 0), budget = p.budget_mib || 0;
-        const research = p.burst_mib ? 1 : 0;
+        const usedB = p.used_mib || 0, budget = p.budget_mib || 0;
         kids.push(wkBar("算力預算", budget ? usedB / budget : 0, `${gib(usedB)}／${gib(budget)} GiB`,
           `影子管道 ${p.shadow || 0} 條（${gib(p.shadow_mib || 0)} GiB）` + (p.burst_mib ? `；研究運算 ${gib(p.burst_mib)} GiB` : "；目前沒有研究運算") +
           `；總記憶體 ${gib(p.total_mib || 0)} GiB，保留 ${gib(p.reserve_mib || 0)} GiB` +
-          (w.resource_limits ? `；工作站上限 CPU ${w.resource_limits.cpu_percent}%、單項 ${gib(w.resource_limits.memory_mib)} GiB` : ""), false));
-        kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・研究 ${research}` +
+          (w.resource_limits ? `；工作站上限 CPU ${w.resource_limits.cpu_percent}%、單項 ${gib(w.resource_limits.memory_mib)} GiB` : ""), ""));
+        kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・研究 ${p.burst_mib ? 1 : 0}` +
           (w.resource_limits ? `・CPU 上限 ${w.resource_limits.cpu_percent}%` : "")));
         wkBox.appendChild(h("div.core-wk", null, ...kids));
       });
     }
-    const formBtns = FORMS.map(([k, label]) => h("button.core-btn", { type: "button", "data-k": k, onclick: () => { form = k; lsSet("fx.core.form", k); paintForms(); } }, label));
+    const formBtns = FORMS.map(([k, label]) => h("button.core-btn", { type: "button", "data-k": k, onclick: () => setForm(k) }, label));
     const paintForms = () => formBtns.forEach((b) => b.classList.toggle("on", b.dataset.k === form));
-    const soundBtn = h("button.core-btn", { type: "button", onclick: () => {
+    const setForm = (k) => { form = k; lsSet("fx.core.form", k); paintForms(); beep(600, 0.05); };
+    const soundBtn = h("button.core-link", { type: "button", onclick: () => {
       sound = !sound;
-      if (sound) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(660, 0.1); } catch (_) { sound = false; } }
-      soundBtn.textContent = "音效：" + (sound ? "開" : "關"); soundBtn.classList.toggle("on", sound);
-    } }, "音效：關");
+      if (sound) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(1200, 0.08); } catch (_) { sound = false; } }
+      soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound);
+    } }, "關");
+    soundBtn.classList.add("off");
     function beep(freq, dur) {
       if (!sound || !audio) return;
       try {
@@ -140,24 +147,32 @@
     }
     const legend = h("p.core-legend", { title: "綠：全部正常；黃：有依賴連不上、隊列暫停、橋接警告或影子暫停；紅：有服務不在就緒／運行中，或連不上平台" },
       "綠＝正常　黃＝需留意　紅＝嚴重異常");
+    const shadowVal = h("b", null, "—");
+    const stage = h("div.core-stage", null,
+      h("div.core-ring-outer"), h("div.core-ring-inner", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2")),
+      canvas, eq,
+      h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl)));
     const root = h("div.core-hud", { "data-mode": "normal" },
-      h("div.core-head", null, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "研究與影子運行狀態監視")),
-        h("div.core-head-r", null, modeEl, clockEl)),
+      h("div.core-scan"),
+      h("header.core-head", null,
+        h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "研究與影子運行狀態監視・即時診斷"))),
+        h("div.core-head-r", null, clockEl, modeEl)),
       h("div.core-grid", null,
-        h("section.core-col", null, h("div.core-plate", null, "遙測"),
-          barRow("gen", "策略生成"), barRow("screen", "策略篩選"), barRow("svc", "服務"), barRow("frozen", "已凍結策略"),
-          h("div.core-shadow", null, h("span", null, "影子運行"), h("b", null, "—")),
-          h("div.core-plate", null, "工作站算力"), wkBox),
-        h("section.core-center", null, h("div.core-stage", null, canvas,
-          h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl))),
-          sub),
-        h("section.core-col", null, h("div.core-plate", null, "幾何形態"), h("div.core-btns", null, formBtns),
-          h("div.core-plate", null, "服務"), svcBox,
-          h("div.core-plate", null, "控制"), h("div.core-btns", null, soundBtn), legend)));
+        panel("", h("div", null, plate("遙測"),
+          barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
+          h("div.core-sec", null, h("div.core-sec-t", null, "影子運行"), h("div.core-shadow", null, shadowVal)),
+          h("div.core-sec", null, h("div.core-sec-t", null, "系統狀態"), h("div.core-status", null, h("i.core-ping"), statusText)),
+          h("div.core-sec", null, plate("工作站算力"), wkBox)),
+        h("section.core-center", null, stage,
+          h("div.core-subbox", null, h("p.core-subhead", null, "系統訊息解析"), sub)),
+        panel("", h("div", null, plate("幾何形態"), h("div.core-forms", null, formBtns),
+          plate("服務"), svcBox),
+          h("div.core-sec.core-sfx", null, h("span", null, "音效"), soundBtn),
+          legend)),
+      h("footer.core-foot", null, h("span", null, "外匯研究系統・後台核心監視"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("span", null, "實盤下單：關閉"))));
     main.appendChild(root);
     paintForms();
-    const shadowVal = root.querySelector(".core-shadow b");
-    stabEl.parentElement.title = "穩定度計算"; // 之後由 apply 更新
+    canvas.addEventListener("click", () => { const i = FORMS.findIndex((f) => f[0] === form); setForm(FORMS[(i + 1) % FORMS.length][0]); });
 
     // ── 套用狀態 ──
     function setBar(key, frac, text) {
@@ -167,12 +182,18 @@
       const d = derive(S.st, S.ops, S.unreachable);
       S.d = d; S.msgs = buildMessages(S.st, S.ops, S.unreachable);
       const th = THEMES[d.mode];
-      root.dataset.mode = d.mode; root.style.setProperty("--core-c", th.color); root.style.setProperty("--core-dim", th.dim);
+      root.dataset.mode = d.mode; root.style.setProperty("--core-c", th.color);
+      root.classList.toggle("shake", d.stability < 40 && !reduced());
       modeEl.textContent = th.label; modeEl.title = th.tip;
+      statusText.textContent = d.mode === "normal" ? "系統穩定・全部正常" : d.mode === "warning" ? "預警・" + (d.notes[0] || "有項目需要留意") : "嚴重・" + (d.notes[0] || "有服務異常");
+      if (d.mode === "warning" && !d.notes.length) {
+        const sh = ((S.ops && S.ops.services) || []).find((s) => s.id === "shadow");
+        statusText.textContent = "預警・" + (sh && sh.pause_summary ? "影子巡檢暫停" : (S.st && S.st.gen && S.st.gen.paused) ? "生成隊列暫停" : "有依賴連不上");
+      }
       stabEl.textContent = d.stability + "%"; loadEl.textContent = Math.round(d.load * 100) + "%";
       stabEl.parentElement.title = d.breakdown.join("\n") || "";
       loadEl.parentElement.title = "生成並行比例×0.6＋篩選執行中×0.5（上限 100%）";
-      if (lastMode !== null && lastMode !== d.mode) beep(d.mode === "critical" ? 220 : d.mode === "warning" ? 440 : 880, 0.18);
+      if (lastMode !== null && lastMode !== d.mode) beep(d.mode === "critical" ? 1200 : d.mode === "warning" ? 750 : 440, 0.15);
       lastMode = d.mode;
       if (S.ops && !S.shown) { S.shown = true; S.msgIdx = 0; sub.textContent = S.msgs[0]; }
       const st = S.st || {}, gen = st.gen || {}, sc = st.screen || {};
@@ -198,7 +219,6 @@
         .finally(() => { if (!dead) { apply(); pollT = setTimeout(poll, 10000); } });
     };
     poll();
-    let wkT = null;
     const pollWk = () => {
       FX.get("/api/shadow/workers").then(renderWorkers).catch(() => { FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
         .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
@@ -214,7 +234,14 @@
     document.addEventListener("fx-tz", tick);
     apply(); sub.textContent = S.msgs[0];
 
-    // ── 畫布 ──
+    // ── 均衡條（DOM，與參考相同：16 根、70 毫秒刷新） ──
+    let vol = 0;
+    eqT = setInterval(() => {
+      const inst = (100 - S.d.stability) / 100, busy = S.d.load > 0.08 || inst > 0.3;
+      for (const b of eq.children) b.style.height = (busy ? Math.max(4, Math.floor(Math.random() * 26 * Math.max(vol, inst))) : 4) + "px";
+    }, 70);
+
+    // ── 畫布（移植參考的投影、三種形態與不穩定抖動） ──
     const ctx = canvas.getContext("2d");
     let W = 0, H = 0;
     const resize = () => {
@@ -227,108 +254,83 @@
     if (ro) ro.observe(canvas); else window.addEventListener("resize", resize);
     resize();
 
-    const V = [[0, -1.35, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1.35, 0]];
+    const V = [{ x: 0, y: -1.35, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.35, z: 0 }];
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
-    let rotY = 0, phase = 0, vol = 0, volS = 0, loadS = 0, stabS = 100, last = performance.now();
-    const proj = (x, y, z) => { const pz = z + 4.2, k = Math.min(W, H) * 0.62 / pz; return [x * k + W / 2, y * k + H / 2 - 6]; };
-    const xf = (x, y, z) => {
-      const c = Math.cos(rotY), s = Math.sin(rotY), x1 = x * c + z * s, z1 = -x * s + z * c;
-      const ct = Math.cos(TILT), st = Math.sin(TILT);
-      return [x1, y * ct - z1 * st, y * st + z1 * ct];
+    let rotY = 0, phase = 0;
+    const project = (x, y, z) => { const fov = 320 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2, scale: (320 / pz) }; };
+    const transform = (p) => {
+      const cy = Math.cos(rotY), sy = Math.sin(rotY), x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy;
+      const cx = Math.cos(TILT), sx = Math.sin(TILT);
+      return { x: x1, y: p.y * cx - z1 * sx, z: p.y * sx + z1 * cx };
     };
-    function frame(now) {
+    function frame() {
       if (dead) return;
       raf = requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      const rm = reduced(), th = THEMES[S.d.mode];
-      loadS += (S.d.load - loadS) * Math.min(1, dt * 2); stabS += (S.d.stability - stabS) * Math.min(1, dt * 2);
-      const busy = loadS > 0.08;
-      if (busy) { phase += (0.08 + 0.2 * loadS) * dt * 60 * (rm ? 0.4 : 1); vol = clamp((Math.sin(phase) * 0.45 + Math.sin(phase * 2.3) * 0.35 + 0.5) * (0.35 + 0.65 * loadS), 0, 1); }
-      else vol = Math.sin(now * 0.0015) * 0.05 + 0.06;
-      volS += (vol - volS) * Math.min(1, dt * 10);
-      rotY += (0.25 + 1.6 * loadS) * dt * (rm ? 0.3 : 1);
-      const unstable = clamp((70 - stabS) / 70, 0, 1) * (rm ? 0 : 1);
+      const rm = reduced(), d = S.d, color = THEMES[d.mode].color;
+      // 「聲音」振幅：有工作在跑時隨運轉強度脈動（高速運轉），閒置時微弱呼吸
+      if (d.load > 0.08) {
+        phase += 0.08 + 0.12 * d.load;
+        vol = clamp((Math.sin(phase) * 0.45 + Math.sin(phase * 2.3) * 0.35 + 0.5) * (0.4 + 0.6 * d.load), 0, 1);
+      } else vol = Math.sin(Date.now() * 0.003) * 0.05 + 0.02;
+      const spin = d.mode === "critical" ? 0.045 : d.mode === "warning" ? 0.03 : 0.02;
+      rotY += (spin + 0.02 * d.load) * (rm ? 0.3 : 1);
+      const inst = rm ? 0 : (100 - d.stability) / 100;
+      const sq = 1 - vol * 0.45, ex = 1 + vol * 0.55;
+      const pts = V.map((v) => {
+        let x = v.x * ex, y = v.y * sq, z = v.z * ex;
+        if (inst > 0.05) { const j = inst * 0.25; x += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j; }
+        const t = transform({ x, y, z }); return project(t.x, t.y, t.z);
+      });
       ctx.clearRect(0, 0, W, H);
-      ctx.save();
-      if (unstable > 0.2) ctx.translate((Math.random() - 0.5) * 5 * unstable, (Math.random() - 0.5) * 5 * unstable);
-      ctx.strokeStyle = th.color; ctx.fillStyle = th.color; ctx.shadowColor = th.color;
-      drawRadar(now, th);
-      if (form === "octa") drawOcta(unstable); else if (form === "arc") drawArc(unstable); else drawWave(now, unstable);
-      drawEq(now);
-      ctx.restore();
+      if (form === "octa") drawSolid(pts, color, inst, d.mode);
+      else if (form === "arc") drawCurved(pts, color, inst);
+      else drawScope(pts, color, inst);
+      ctx.fillStyle = inst > 0.6 && Math.random() > 0.5 ? "#ff2244" : "#ffffff";
+      ctx.shadowBlur = 15; ctx.shadowColor = color;
+      ctx.beginPath(); ctx.arc(W / 2, H / 2, 3 + vol * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
     }
-    function drawRadar(now, th) {
-      const cx = W / 2, cy = H / 2 - 6, R = Math.min(W, H) * 0.46;
-      ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.globalAlpha = 0.22;
-      for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(cx, cy, (R * i) / 3, 0, Math.PI * 2); ctx.stroke(); }
-      ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
-      const a = reduced() ? 0 : (now * 0.0008) % (Math.PI * 2);
-      if (!reduced()) {
-        ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+    function nodes(pts, grow) {
+      ctx.fillStyle = "#ffffff";
+      pts.forEach((p) => { ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill(); });
     }
-    function drawOcta(unstable) {
-      const sq = 1 + volS * 0.3, st = 1 - volS * 0.12, pts = V.map((v) => {
-        let x = v[0] * sq, y = v[1] * st, z = v[2] * sq;
-        if (unstable > 0) { const j = 0.1 * unstable; x += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j; }
-        return proj(...xf(x, y, z));
-      });
-      ctx.lineWidth = 1.8; ctx.shadowBlur = 8 + volS * 16; ctx.lineJoin = "round";
+    function drawSolid(pts, color, inst, mode) {
+      ctx.lineWidth = mode === "critical" ? 2.8 : 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 20; ctx.shadowColor = color;
       E.forEach(([a, b]) => {
-        if (unstable > 0.3 && Math.random() < unstable * 0.5) return;   // 斷邊
-        ctx.beginPath(); ctx.moveTo(pts[a][0], pts[a][1]); ctx.lineTo(pts[b][0], pts[b][1]); ctx.stroke();
+        if (inst > 0.4 && Math.random() < inst * 0.3) return;   // 低穩定度時斷邊
+        ctx.beginPath(); ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); ctx.stroke();
       });
-      pts.forEach((p) => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.6, 0, Math.PI * 2); ctx.fill(); });
+      nodes(pts, vol * 2.5); ctx.shadowBlur = 0;
     }
-    function drawArc(unstable) {
-      ctx.lineWidth = 1.5; ctx.shadowBlur = 6 + volS * 14;
-      for (let r = 0; r < 6; r++) {
-        const tilt = (r / 6) * Math.PI, amp = 1.15 + volS * 0.3;
-        ctx.beginPath();
-        for (let i = 0; i <= 48; i++) {
-          const t = (i / 48) * Math.PI * 2;
-          let x = Math.cos(t) * amp, y = Math.sin(t) * amp * 1.1, z = 0;
-          const x2 = x * Math.cos(tilt), z2 = x * Math.sin(tilt);
-          if (unstable > 0) { x = x2 + (Math.random() - 0.5) * 0.08 * unstable; } else x = x2;
-          const p = proj(...xf(x, y, z2 + z));
-          if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-        }
-        if (unstable > 0.3 && Math.random() < unstable * 0.4) continue;
-        ctx.stroke();
-      }
+    function drawCurved(pts, color, inst) {
+      ctx.lineWidth = 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 12 + vol * 22; ctx.shadowColor = color;
+      E.forEach(([a, b]) => {
+        const p1 = pts[a], p2 = pts[b], mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, bulge = 0.45 + vol * 0.4 + inst * 0.3;
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
+        ctx.quadraticCurveTo(mx + (mx - W / 2) * bulge, my + (my - H / 2) * bulge, p2.x, p2.y); ctx.stroke();
+      });
+      nodes(pts, 0); ctx.shadowBlur = 0;
     }
-    function drawWave(now, unstable) {
-      ctx.lineWidth = 2; ctx.shadowBlur = 8 + volS * 14;
-      const cy = H / 2 - 6, amp = H * (0.08 + 0.3 * volS), n = 90;
-      for (let k = 0; k < 2; k++) {
-        ctx.globalAlpha = k ? 0.4 : 1; ctx.beginPath();
-        for (let i = 0; i <= n; i++) {
-          const f = i / n, env = Math.sin(f * Math.PI);
-          const y = cy + Math.sin(f * 12 + phase * (k ? 0.7 : 1) + now * 0.002) * amp * env * (k ? 0.6 : 1)
-            + (unstable ? (Math.random() - 0.5) * 22 * unstable : 0);
-          const x = W * 0.06 + f * W * 0.88;
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    function drawScope(pts, color, inst) {
+      ctx.lineWidth = 1.8; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 15; ctx.shadowColor = color;
+      const seg = 16, time = Date.now() * 0.015;
+      E.forEach(([a, b]) => {
+        const p1 = pts[a], p2 = pts[b], dx = (p2.x - p1.x) / seg, dy = (p2.y - p1.y) / seg;
+        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1, nx = -(p2.y - p1.y) / len, ny = (p2.x - p1.x) / len;
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
+        for (let i = 1; i <= seg; i++) {
+          const amp = (4 + vol * 18 + inst * 15) * Math.sin(time + i * 0.8);
+          ctx.lineTo(p1.x + dx * i + nx * amp, p1.y + dy * i + ny * amp);
         }
         ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
-    function drawEq(now) {
-      const n = 28, bw = W / (n * 1.6), gap = bw * 0.6, base = H - 8, x0 = (W - n * (bw + gap)) / 2;
-      ctx.shadowBlur = 0; ctx.globalAlpha = 0.75;
-      for (let i = 0; i < n; i++) {
-        const k = 0.15 + 0.85 * Math.abs(Math.sin(i * 0.7 + phase * 0.8 + (reduced() ? 0 : now * 0.001)));
-        const hh = (4 + k * (6 + volS * 34 + loadS * 18));
-        ctx.fillRect(x0 + i * (bw + gap), base - hh, bw, hh);
-      }
-      ctx.globalAlpha = 1;
+      });
+      ctx.shadowBlur = 0;
     }
     raf = requestAnimationFrame(frame);
 
     return { destroy() {
-      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearInterval(msgT); clearInterval(clockT);
+      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearInterval(msgT); clearInterval(clockT); clearInterval(eqT);
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
       if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }
