@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_mfgqr2thox0_01c1_i01.md",
  "created": "2026-11-22T15:58:11+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，10840 筆成交",
+ "state": "error",
+ "state_note": "抽樣失敗：抽樣沒有成功：        rs.m1, path.with_suffix(\".npz\"), symbol=rs.symbol,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<4 lines>...\n        last_exit_reason=max(allp, key=lambda t: (pd.Timestamp(t[\"exit_time\"]), t[\"trade_id\"]))[\"exit_reason\"],\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/evidence.py\", line 369, in write_ohlc_evidence\n    raise ValueError(f\"OHLC evidence manifest exceeds {MAX_MANIFEST_BYTES} bytes; refusing to omit history\")\nValueError: OHLC evidence manifest exceeds 1048576 bytes; refusing to omit history",
  "last_step": "review",
  "steps": [
   {
@@ -182,6 +182,27 @@
     "verify_record_sha256": "ca803642a830b105a7d6f63e5bd1874c5fc5519df9e94dc54640b27ca7cc8fe6",
     "result_sha256": "949bdaa1966396cd9ebdc9e06ea90612867d551d278b4a1fca7866c870aeaf77"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T16:27:04+00:00",
+   "finished": "2026-11-22T16:29:17+00:00",
+   "seconds": 133.0,
+   "outcome": null,
+   "message": "抽樣失敗：抽樣沒有成功：        rs.m1, path.with_suffix(\".npz\"), symbol=rs.symbol,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<4 lines>...\n        last_exit_reason=max(allp, key=lambda t: (pd.Timestamp(t[\"exit_time\"]), t[\"trade_id\"]))[\"exit_reason\"],\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/evidence.py\", line 369, in write_ohlc_evidence\n    raise ValueError(f\"OHLC evidence manifest exceeds {MAX_MANIFEST_BYTES} bytes; refusing to omit history\")\nValueError: OHLC evidence manifest exceeds 1048576 bytes; refusing to omit history",
+   "log": "03-review-20261122-162704",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "165439ef5ed6d98b73689d457c6eb29a5b03e97fbf02860d978a88bcc8336019",
+    "code_sha256": "5d8f519783a0581bb118fa2b89ccfd27b5d0b41fa21c292a9edf0e20f7381b9b",
+    "params_sha256": "630c089057125f419e4bdbb3391cce104bddb36e19947f24e5ea85e1f8f9f6c0",
+    "verify_record_sha256": "ca803642a830b105a7d6f63e5bd1874c5fc5519df9e94dc54640b27ca7cc8fe6"
+   }
   }
  ],
  "lint": {
@@ -286,10 +307,10 @@
   "prepared_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
   "prepared_size_bytes": 6290
  },
- "updated": "2026-11-22T16:27:04+00:00",
+ "updated": "2026-11-22T16:29:17+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
