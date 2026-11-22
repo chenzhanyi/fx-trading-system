@@ -90,6 +90,12 @@ gen:
       binary: /opt/homebrew/bin/claude
       model: sonnet
       effort: medium
+    claude-sonnet-high:
+      name: Claude Code · Sonnet（高思考深度）   # 2026-11-22 Codex 額度用盡期間改用；規則單／實現／抽查三階段
+      provider: claude
+      binary: /opt/homebrew/bin/claude
+      model: sonnet
+      effort: high
     claude-opus:
       name: Claude Code · Opus
       provider: claude
