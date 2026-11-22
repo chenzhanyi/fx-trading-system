@@ -7,8 +7,8 @@
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
  "state": "running",
- "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -385,6 +385,102 @@
     "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 8,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-11-22T19:03:10+00:00",
+   "finished": "2026-11-22T19:03:31+00:00",
+   "seconds": 21.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "08-ruling-20261122-190310",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "1e00f423784e1d913235ccf1d37968b1f68532511ec235f3ab833a1e3bd7f25f",
+     "archive_sha256": "e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-190310.md",
+     "staged_sha256": "37ca147384528da82f0f6f902bcedfa5ed2bd24ba8e4b1fa15d8bd6a45886343",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 20138,
+      "cache_read_input_tokens": 56656,
+      "output_tokens": 1809,
+      "output_tokens_details": {
+       "thinking_tokens": 367
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 20138,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.10432359999999999,
+     "num_turns": 7,
+     "ai_seconds": 20.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 20138,
+    "cache_read_input_tokens": 56656,
+    "output_tokens": 1809,
+    "output_tokens_details": {
+     "thinking_tokens": 367
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 20138,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.10432359999999999,
+   "num_turns": 7,
+   "ai_seconds": 20.0,
+   "denials": 0,
+   "claude_seconds": 20.0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a32a2b57ba14b8eab1f8173ed88f23090199adde73d5c532bda997b169ba8f59",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -452,11 +548,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:03:10+00:00",
+ "updated": "2026-11-22T19:03:31+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "ruling",
+ "running_step": "impl",
  "gap_reasons": [
   "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
  ],
