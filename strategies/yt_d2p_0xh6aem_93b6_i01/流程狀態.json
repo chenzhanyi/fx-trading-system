@@ -1,0 +1,67 @@
+{
+ "code": "yt_d2p_0xh6aem_93b6_i01",
+ "title": "关键事件锚定VWAP(AVWAP)波段趋势过滤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_d2p_0xh6aem_93b6_i01.md",
+ "created": "2026-11-22T14:25:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "D2P-0xh6aEM:I01",
+  "path": "收件/視頻md/D2P-0xh6aEM_v2.7.md.docx",
+  "fingerprint": "e131d8fa33f4fd854e70667e6c1be062ed8c2835d92136acaf18a1a48357975b",
+  "plan": "p20261119-174325-307073",
+  "title": "关键事件锚定VWAP(AVWAP)波段趋势过滤策略",
+  "family_id": "main_d2p-0xh6aem_i01_863aa05f61f8",
+  "source_archive": {
+   "sha256": "fe7da9abfe6803eda7e688e774ea507701439ec971fe796db8e32308be21803c",
+   "size_bytes": 657173,
+   "archive_ref": "fe/fe7da9abfe6803eda7e688e774ea507701439ec971fe796db8e32308be21803c.docx",
+   "filename": "D2P-0xh6aEM_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "D2P-0xh6aEM:I01",
+  "fingerprint": "e131d8fa33f4fd854e70667e6c1be062ed8c2835d92136acaf18a1a48357975b",
+  "normalized_sha256": "3d66c8e6b382166f98c8ee425bfd56f0f230a568a3b0215f75e342a24bf38330",
+  "version": "2.7",
+  "raw_sha256": "fe7da9abfe6803eda7e688e774ea507701439ec971fe796db8e32308be21803c",
+  "archive": {
+   "sha256": "fe7da9abfe6803eda7e688e774ea507701439ec971fe796db8e32308be21803c",
+   "size_bytes": 657173,
+   "archive_ref": "fe/fe7da9abfe6803eda7e688e774ea507701439ec971fe796db8e32308be21803c.docx",
+   "filename": "D2P-0xh6aEM_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "8c74a8485d06e52eee449884eb7997aa318791d44045c5c90121c3ffec7fe363",
+  "prepared_size_bytes": 6478
+ },
+ "updated": "2026-11-22T14:25:38+00:00"
+}
