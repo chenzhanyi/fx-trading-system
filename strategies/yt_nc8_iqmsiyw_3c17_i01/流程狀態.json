@@ -1,0 +1,67 @@
+{
+ "code": "yt_nc8_iqmsiyw_3c17_i01",
+ "title": "XAUUSD 亚洲盘 FVG 顺势/反转结构入场策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_nc8_iqmsiyw_3c17_i01.md",
+ "created": "2026-11-22T13:56:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "NC8-iqmSiyw:I01",
+  "path": "收件/視頻md/NC8-iqmSiyw_v2.7.md.docx",
+  "fingerprint": "897412479c490ab5ff4b875e2fedf46221c733763eee3bc3f9f27de2f0061ac1",
+  "plan": "p20261119-174325-307073",
+  "title": "XAUUSD 亚洲盘 FVG 顺势/反转结构入场策略",
+  "family_id": "main_nc8-iqmsiyw_i01_318186858f3b",
+  "source_archive": {
+   "sha256": "db6ad988da3fa401dafe406d496e08f6fb6230a0f6f38b551fa2bd4e4137e76f",
+   "size_bytes": 15232,
+   "archive_ref": "db/db6ad988da3fa401dafe406d496e08f6fb6230a0f6f38b551fa2bd4e4137e76f.docx",
+   "filename": "NC8-iqmSiyw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "NC8-iqmSiyw:I01",
+  "fingerprint": "897412479c490ab5ff4b875e2fedf46221c733763eee3bc3f9f27de2f0061ac1",
+  "normalized_sha256": "4746a7fe721d427912acf8c3c02b97a48f81e93ac5678b7bc1e6f481286e30ce",
+  "version": "2.7",
+  "raw_sha256": "db6ad988da3fa401dafe406d496e08f6fb6230a0f6f38b551fa2bd4e4137e76f",
+  "archive": {
+   "sha256": "db6ad988da3fa401dafe406d496e08f6fb6230a0f6f38b551fa2bd4e4137e76f",
+   "size_bytes": 15232,
+   "archive_ref": "db/db6ad988da3fa401dafe406d496e08f6fb6230a0f6f38b551fa2bd4e4137e76f.docx",
+   "filename": "NC8-iqmSiyw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9ad26c68d3c7b0e0d1a005c34a19ffdfc00338eeb23dad96b8a0390915d8b92c",
+  "prepared_size_bytes": 8272
+ },
+ "updated": "2026-11-22T13:56:48+00:00"
+}
