@@ -85,7 +85,7 @@
             fmt: (_x, row) => row.occupancy[key] == null ? "—" : FX.num(row.occupancy[key] * 100, 1) + "%" })),
           { key: "gates", label: "品質門檻", sortable: false },
         ]),
-      ], qualityRows, { tableClass: "regime-version-quality" }) : FX.empty("品質證據尚未就緒", "需要兩個品種完整、且與目前規則及標籤 manifest 綁定的品質報告。")) : null;
+      ], qualityRows, { tableClass: "regime-version-quality" }) : FX.empty("品質證據尚未就緒", "需要兩個品種完整、且與目前規則及標籤產物綁定的品質報告。")) : null;
 
     const groupRows = (data.reports || []).flatMap((r) => (r.groups || []).map((g) => ({
       strategy: r.strategy, symbol: r.symbol, timeframe: r.timeframe,

@@ -553,3 +553,18 @@ def test_p1_2_attach_pause_reasons_from_checkpoint(tmp_path):
     _batch_labels(rows[0])
     assert "等待 Codex 額度" in _batch_detail(rows[0]) and rows[0]["pause_reason_label"] == "等待 Codex 額度"
     assert "pause_reason" not in rows[1]
+
+
+# ── 控制台 P2-4：休市的補數步驟不因通用錯誤字串被判成「部分完成」 ─────────────
+def test_p2_4_closed_pull_step_is_normal_with_receipt():
+    from fx.operations.manager_snapshot import _pull_steps
+    step = {"id": "fxcm_real03", "state": "closed", "error_summary": "步驟回傳非成功狀態：closed",
+            "result": {"state": "closed", "closed_symbols": ["EURUSD", "XAUUSD"],
+                       "receipt": "市場時段目前關閉；未建立補缺請求"}}
+    [row] = _pull_steps({"steps": [step]})
+    assert row["level"] == "normal" and row["outcome"] == "completed"
+    assert row["detail"] == "市場時段目前關閉；未建立補缺請求"
+    # 真的失敗仍然是失敗
+    bad = {"id": "fxcm_real03", "state": "error", "error_summary": "步驟回傳非成功狀態：error", "result": {"state": "error"}}
+    [row] = _pull_steps({"steps": [bad]})
+    assert row["level"] == "failure"

@@ -16,7 +16,7 @@
   const stText = (s) => (ST[s] || [s])[0];
   const stCell = (s) => h("span." + ((ST[s] || [])[1] || "muted"), null, stText(s));
   const pips = (x) => (x === null || x === undefined ? "—" : FX.pips(x, true) + " 點");
-  const v2GateName = (id) => ({ A1: "雙重 bootstrap 下界", A2: "成本壓力", A3: "年份與盈利集中度",
+  const v2GateName = (id) => ({ A1: "雙重重抽樣下界", A2: "成本壓力", A3: "年份與盈利集中度",
     A4: "相關性去重", correlation: "相關性去重", "1": "調參段樣本與下界", "2": "基準期望",
     "3": "成本壓力", "4": "參數鄰域", "5": "驗證段" })[id] || "篩選條件";
 
@@ -152,7 +152,7 @@
     const thresholdLower = m.threshold_lower_bound;
     if (![trades, thresholdTrades, lower, thresholdLower].every((x) => typeof x === "number" && Number.isFinite(x)))
       return gate?.reason || "沒有足夠的已記錄數值說明此門。";
-    return `已記錄狀態：${stText(gate.status)}。成交 ${FX.num(trades, 0)} 筆（門檻至少 ${FX.num(thresholdTrades, 0)} 筆）；bootstrap 採用下界 ${FX.pips(lower, true)}（門檻大於 ${FX.pips(thresholdLower, true)}）。`;
+    return `已記錄狀態：${stText(gate.status)}。成交 ${FX.num(trades, 0)} 筆（門檻至少 ${FX.num(thresholdTrades, 0)} 筆）；重抽樣採用下界 ${FX.pips(lower, true)}（門檻大於 ${FX.pips(thresholdLower, true)}）。`;
   }
   function screenRecordedRangeText(rec, isV2) {
     const key = isV2 ? (rec.lineage?.classification === "A" ? "development" : rec.lineage?.classification === "B" ? "tune" : null)
@@ -925,7 +925,7 @@
       body.push(h("p.small.muted", null, `樣本 ${ci.sample_size ?? g.n_trades ?? "—"} 筆 · 家族 N=${g.family_n ?? ci.family_n ?? "—"} · 信賴水準 ${g.confidence ? FX.pct(g.confidence) : "—"}`));
     }
     if (ci.iid_lower_bound !== undefined || ci.moving_block_lower_bound !== undefined) {
-      body.push(h("p.small.muted", null, `IID 下界 ${pips(ci.iid_lower_bound)} · 移動區塊下界 ${pips(ci.moving_block_lower_bound)} · 採用較低值 ${pips(ci.lower_bound)}`));
+      body.push(h("p.small.muted", null, `逐筆獨立重抽樣下界 ${pips(ci.iid_lower_bound)} · 移動區塊重抽樣下界 ${pips(ci.moving_block_lower_bound)} · 採用較低值 ${pips(ci.lower_bound)}`));
     }
     if (g.positive_years_fraction !== undefined) {
       body.push(h("p.small.muted", null, `正期望年份 ${FX.num(g.positive_years, 0)} / ${FX.num(g.years_with_trades, 0)}（${FX.pct(g.positive_years_fraction)}） · 去最佳年份後 ${pips(g.after_best_profit_year_expectancy_pips)} · 去最佳成交後 ${pips(g.after_best_trade_trim_expectancy_pips)}`));
@@ -1078,13 +1078,29 @@
     panel.appendChild(h("p.small", null, h("a", { href: "#/regime", onclick: () => {
       try { sessionStorage.setItem("fx.regime.strategy", code); } catch (_) { /* 忽略 */ } } }, "看這個策略的市況方格（波動 × 時段）"),
       h("span.muted", null, "　只有 M1／M15 策略有市況標籤")));
-    const periodTable = (title, rows) => h("div.group", null, h("h4", null, title), rows.length ? FX.sortableTable([
-      { key: "period", label: "期間" },
-      { key: "pnl_pips", label: "盈虧（點）", num: true, fmt: (v) => FX.pips(v, true), cls: FX.signClass },
-      { key: "trades", label: "成交筆數", num: true, fmt: (v) => FX.num(v, 0) },
-    ], rows, { sortKey: "period", asc: true }) : h("p.small.muted", null, "沒有成交。"));
-    panel.append(h("div.groups", null, periodTable("按月（出場時間，UTC）", data.monthly),
-      periodTable("按年（出場時間，UTC）", data.yearly)));
+    // 年 × 月熱力方格（控制台計劃 P2-5）：每格月盈虧點數，顏色深淺按全表最大絕對值；右側為全年合計
+    const monthGrid = (monthly, yearly) => {
+      if (!monthly.length && !yearly.length) return h("p.small.muted", null, "沒有成交。");
+      const byMonth = new Map(monthly.map((r) => [r.period, r]));
+      const byYear = new Map(yearly.map((r) => [String(r.period), r]));
+      const years = [...new Set([...monthly.map((r) => r.period.slice(0, 4)), ...byYear.keys()])].sort();
+      const maxAbs = Math.max(1e-9, ...monthly.map((r) => Math.abs(Number(r.pnl_pips) || 0)));
+      const cell = (r, isYear) => {
+        if (!r || (!isYear && !Number(r.trades))) return h("td.month-cell.empty", { title: "沒有成交" }, "—");
+        const v = Number(r.pnl_pips) || 0;
+        const a = isYear ? 0 : Math.round(Math.min(1, Math.abs(v) / maxAbs) * 55);
+        const style = a ? { background: `color-mix(in srgb, var(${v >= 0 ? "--ok" : "--fault"}) ${a}%, transparent)` } : {};
+        return h(`td.month-cell${isYear ? ".year-total" : ""}`, { style, title: `${r.period}：${FX.pips(v, true)}，${FX.num(r.trades, 0)} 筆` },
+          h("div", { class: FX.signClass(v) }, FX.pips(v, true)), h("div.small.muted", null, `${FX.num(r.trades, 0)} 筆`));
+      };
+      return h("div.table-wrap", null, h("table.grid.month-grid", null,
+        h("thead", null, h("tr", null, h("th", null, "年"), ...Array.from({ length: 12 }, (_, i) => h("th.num", null, `${i + 1} 月`)), h("th.num", null, "全年"))),
+        h("tbody", null, years.map((y) => h("tr", null, h("th", null, y),
+          ...Array.from({ length: 12 }, (_, i) => cell(byMonth.get(`${y}-${String(i + 1).padStart(2, "0")}`), false)),
+          cell(byYear.get(y), true))))));
+    };
+    panel.append(h("div.group", null, h("h4", null, "按年 × 月盈虧（出場時間，UTC）"), monthGrid(data.monthly, data.yearly),
+      h("p.small.muted", null, "每格是該月平倉成交的點數與筆數；綠色盈利、紅色虧損，顏色越深金額越大；右欄為全年合計。")));
 
     panel.appendChild(h("h4", null, "各道篩選門與原因"));
     if (!data.gates.length) panel.appendChild(h("p.small.muted", null, "沒有可顯示的篩選門資料。"));

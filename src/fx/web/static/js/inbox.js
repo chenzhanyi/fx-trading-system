@@ -130,14 +130,26 @@
     function renderCatalog() {
       const counts = data.counts;
       const imported = data.ideas.filter((idea) => idea.code).length;
-      FX.fill(summary, Object.entries({
-        "來源檔案": counts.files, "重複檔案": counts.duplicates, "去重後材料": counts.groups,
-        "策略想法": counts.ideas,
-        "已導入生成": imported, "未導入生成": data.ideas.length - imported,
-        "未導入可抽樣": counts.ideas_sampling_eligible || 0, "COT 暫不可生成": counts.ideas_cot_blocked || 0,
-      }).map(([label, value]) => h("div.inbox-stat", null, h("span.small.muted", null, label),
-        h("b.mono", null, value === undefined ? "—" : FX.num(value, 0)))));
       const invalid = (counts.empty || 0) + (counts.archived || 0) + (counts.not_packet || 0) + (counts.error || 0);
+      const n = (v) => FX.num(v || 0, 0);
+      const valid = (counts.files || 0) - invalid, notImported = data.ideas.length - imported;
+      const sampling = counts.ideas_sampling_eligible || 0, cotBlocked = counts.ideas_cot_blocked || 0;
+      // 每張卡一句說明（控制台計劃 P2-6）；加總關係只在數字真的對得上時才寫成等式
+      const eq = (ok, formula, plain) => ok ? formula : plain;
+      FX.fill(summary, [
+        ["來源檔案", counts.files, invalid ? `含 ${n(invalid)} 份空白或非交接包，未納入` : "收件資料夾裡的全部檔案"],
+        ["重複檔案", counts.duplicates, "內容相同的交接包，只算一次"],
+        ["去重後材料", counts.groups, eq(valid - (counts.duplicates || 0) === counts.groups,
+          `＝有效交接包 ${n(valid)} − 重複 ${n(counts.duplicates)}`, "內容不同的交接包份數")],
+        ["策略想法", counts.ideas, eq(imported + notImported === counts.ideas,
+          `＝已導入 ${n(imported)} ＋ 未導入 ${n(notImported)}`, "交接包裡列出的想法總數")],
+        ["已導入生成", imported, "已建立策略生成任務"],
+        ["未導入生成", notImported, eq(sampling + cotBlocked === notImported,
+          `＝可抽樣 ${n(sampling)} ＋ COT 暫不可 ${n(cotBlocked)}`, "還沒建立生成任務")],
+        ["未導入可抽樣", sampling, "未導入、現在就能交給 AI 生成"],
+        ["COT 暫不可生成", cotBlocked, "未導入、需要的 COT 條件還沒接上"],
+      ].map(([label, value, note]) => h("div.inbox-stat", null, h("span.small.muted", null, label),
+        h("b.mono", null, value === undefined ? "—" : FX.num(value, 0)), h("span.small.muted.inbox-stat-note", null, note))));
       scanStatus.textContent = data.scanned_at
         ? `上次掃描 ${FX.fmtTime(data.scanned_at)}${invalid ? ` · ${invalid} 份未納入` : ""}`
         : "掃描「收件」資料夾內的 Word、Markdown 和純文字檔";

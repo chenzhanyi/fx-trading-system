@@ -362,6 +362,11 @@ def _pull_steps(pull):
         if stale:
             detail_parts.append(f"仍有 {len(stale)} 個商品資料過期")
         error = step.get("error_summary") or result.get("error_summary")
+        if confirmed_no_action and str(error or "").startswith("步驟回傳非成功狀態"):
+            # 休市／已是最新：拉取器把非 success 一律寫成這句通用錯誤，實際是「無需補數」，不算部分完成
+            error = None
+            if result.get("receipt"):
+                detail_parts.append(str(result["receipt"]))
         source_empty_note = minutes and any(term in str(error or "") for term in ("來源無報價", "無來源報價", "source empty"))
         if result.get("state") in {"error", "failed"}:
             level = "failure"

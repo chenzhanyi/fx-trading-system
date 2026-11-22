@@ -710,3 +710,11 @@ table.grid.regime-quality-table th, table.grid.regime-quality-table td { white-s
 .operation-card-head > b { overflow-wrap: anywhere; }
 .operation-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .operation-batch { display: flex; flex-direction: column; align-items: flex-start; }
+/* 篩選詳情：年 × 月熱力方格（P2-5） */
+.month-grid { font-size: 12px; }
+.month-grid th, .month-grid td { text-align: right; white-space: nowrap; }
+.month-grid tbody th { text-align: left; }
+.month-cell { min-width: 44px; padding: 4px 4px; }
+.month-cell.empty { color: var(--muted); }
+.month-cell.year-total { border-inline-start: 2px solid var(--line); font-weight: 600; }
+.inbox-stat-note { font-size: 11.5px; line-height: 1.35; }

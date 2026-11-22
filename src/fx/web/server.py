@@ -430,6 +430,12 @@ class Handler(BaseHTTPRequestHandler):
                     row["status_detail"] = _batch_detail(row)
             except Exception:  # noqa: BLE001 - 標籤失敗不影響原始狀態
                 pass
+            # 資料補齊逐步判讀與菜單欄共用（控制台計劃 P2-4）：例如「N 分鐘券商無報價，已記錄」算完成
+            try:
+                from ..operations.manager_snapshot import _pull_steps
+                snapshot["pull_judged"] = {row["id"]: row for row in _pull_steps(snapshot.get("pull") or {}) if row.get("id")}
+            except Exception:  # noqa: BLE001 - 判讀失敗時頁面退回原始狀態
+                snapshot["pull_judged"] = {}
             scheduler = getattr(self.server, "batch_scheduler", None)
             snapshot["batch_scheduler"] = scheduler.status() if scheduler is not None else {"running": False}
             return 200, snapshot

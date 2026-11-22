@@ -21,7 +21,7 @@
   function hashText(value) { return value ? String(value).slice(0, 12) : "—"; }
   function manifestCell(row) {
     if (!row) return h("span.muted", null, "尚未產生");
-    const label = { ready: "已產生", stale: "配置已變更", invalid_manifest: "manifest 無效" }[row.state] || row.state;
+    const label = { ready: "已產生", stale: "配置已變更", invalid_manifest: "產物清單無效" }[row.state] || row.state;
     const tone = row.state === "ready" ? "ok" : row.state === "stale" ? "warn" : "fault";
     return h("span", null, h("span.badge." + tone, null, label), row.years?.length
       ? h("span.small.muted", null, ` ${row.years[0]}–${row.years[row.years.length - 1]} · ${FX.num(row.rows || 0, 0)} 根`)
