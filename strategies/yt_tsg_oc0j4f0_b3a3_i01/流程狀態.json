@@ -1,0 +1,67 @@
+{
+ "code": "yt_tsg_oc0j4f0_b3a3_i01",
+ "title": "前日K线高低点突破突破挂单策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_tsg_oc0j4f0_b3a3_i01.md",
+ "created": "2026-11-22T15:11:09+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "tSg-oc0J4F0:I01",
+  "path": "收件/視頻md/tSg-oc0J4F0_v2.7.md.docx",
+  "fingerprint": "19fac209ec885453927b51974749465cec8ba017e1724c096a7e002130c6c10c",
+  "plan": "p20261119-174325-307073",
+  "title": "前日K线高低点突破突破挂单策略",
+  "family_id": "main_tsg-oc0j4f0_i01_69b2e784ec7e",
+  "source_archive": {
+   "sha256": "8f9b3a61c8dc0b1dd9c0ae6c6df99bf17cbd3840aafbae13cc0dec6b21ac1268",
+   "size_bytes": 13850,
+   "archive_ref": "8f/8f9b3a61c8dc0b1dd9c0ae6c6df99bf17cbd3840aafbae13cc0dec6b21ac1268.docx",
+   "filename": "tSg-oc0J4F0_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "tSg-oc0J4F0:I01",
+  "fingerprint": "19fac209ec885453927b51974749465cec8ba017e1724c096a7e002130c6c10c",
+  "normalized_sha256": "dd37e32abbf90f985a97e9f84719d2265fce0903b13785c6be0e851322040f77",
+  "version": "2.7",
+  "raw_sha256": "8f9b3a61c8dc0b1dd9c0ae6c6df99bf17cbd3840aafbae13cc0dec6b21ac1268",
+  "archive": {
+   "sha256": "8f9b3a61c8dc0b1dd9c0ae6c6df99bf17cbd3840aafbae13cc0dec6b21ac1268",
+   "size_bytes": 13850,
+   "archive_ref": "8f/8f9b3a61c8dc0b1dd9c0ae6c6df99bf17cbd3840aafbae13cc0dec6b21ac1268.docx",
+   "filename": "tSg-oc0J4F0_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "137594f3169dc6c1ff83dfc0d7ddb0786958781266d85bd7b59b5f7a06363a44",
+  "prepared_size_bytes": 6461
+ },
+ "updated": "2026-11-22T15:11:09+00:00"
+}
