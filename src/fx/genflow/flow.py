@@ -473,6 +473,11 @@ class Flow:
             effective_state = "review_failed"
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
+        replaced = superseded().get(d.name)
+        if replaced:
+            lbl = f"已被取代（→ {replaced.get('by')}）"
+            note = replaced.get("basis") or note
+            effective_state = "superseded"
         cot_now = self._cot_now_available(st)
         if cot_now:
             lbl = "可重新生成（COT 已接入）"
@@ -2131,3 +2136,14 @@ def _tail_many(paths, n: int, max_bytes: int = 64_000) -> str:
     if len(encoded) > max_bytes:
         text = encoded[-max_bytes:].decode("utf-8", "replace")
     return "\n".join(text.splitlines()[-n:])
+
+
+def superseded() -> dict:
+    """config/superseded.yaml：已被新代號取代的策略（控制台計劃 P1-4）。讀不到就當沒有。"""
+    try:
+        import yaml
+        from ..data import config as data_config
+        data = yaml.safe_load((data_config.ROOT / "config" / "superseded.yaml").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}

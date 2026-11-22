@@ -904,9 +904,21 @@ class Console:
             "strategies": {"total": len(rows), "lifecycle": srows["lifecycle"]},
             "gen": gen, "recent": {"runs": recent_runs, "screens": recent_screens, "gen": recent_gen},
             "usage": usage, "quality": {"computed_at": qs["computed_at"], "stale": qs["stale"], "state": qs["state"]},
-            "attention": sorted(attention(rows, gen, road, data, usage, qs) + bv["attention"],
+            "attention": sorted(dedupe_attention(attention(rows, gen, road, data, usage, qs) + bv["attention"]),
                                 key=lambda x: {"fault": 0, "warn": 1, "info": 2}[x["level"]]),
         }
+
+
+def dedupe_attention(items: list[dict]) -> list[dict]:
+    """同一句提醒（例如兩個來源各報一次的同一差異）只留一條（控制台計劃 P1-1）。"""
+    seen, out = set(), []
+    for item in items:
+        key = (item.get("level"), item.get("text"), item.get("detail"))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
 
 
 def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: dict) -> list[dict]:
@@ -944,10 +956,13 @@ def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: di
         break
     if usage["holdout"]["count"]:
         add("info", f"保留段已動用 {usage['holdout']['count']} 次", "#/system", "保留段應到最後才用一次")
+    stale_syms = [(sym, int(d["last_age_seconds"] // 86400)) for sym, d in data.items()
+                  if d["last_age_seconds"] is not None and d["last_age_seconds"] > 7 * 86400]
+    if stale_syms:   # 合成一條（控制台計劃 P1-1）
+        days = max(n for _, n in stale_syms)
+        add("info", f"{'、'.join(sym for sym, _ in stale_syms)} 歷史數據停在 {days} 天前", "#/data",
+            "按菜單欄或數據頁的「更新行情與 COT」補齊")
     for sym, d in data.items():
-        if d["last_age_seconds"] is not None and d["last_age_seconds"] > 7 * 86400:
-            add("info", f"{sym} 數據停在 {int(d['last_age_seconds'] // 86400)} 天前", "#/data",
-                "按菜單欄或數據頁的「更新行情與 COT」補齊")
         if d["rows"] and not d["derived_ok"]:
             add("warn", f"{sym} 缺少合成週期", "#/data", "運行 python -m fx build-derived")
     if not qs.get("computed_at"):

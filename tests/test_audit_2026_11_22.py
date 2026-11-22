@@ -467,3 +467,73 @@ def test_menu_dependency_summary_used_in_digest(tmp_path):
     digest = manager_snapshot.present_snapshot(raw, root=tmp_path)["manager_digest"]
     assert "本機 Tailscale 未連線" in (digest["detail"] or "")
     assert "外部連線依賴暫時不可用" not in (digest["detail"] or "")
+
+
+# ── 控制台 P1-1：總覽提醒去重 ─────────────────────────────────
+def test_p1_1_dedupe_attention():
+    from fx.web.console import dedupe_attention
+    a = {"level": "info", "text": "XAUUSD 的小數位數與設置不一致", "detail": "EA 報 2 位", "href": "#/live"}
+    b = {"level": "info", "text": "休市期間的 EA 心跳逾時：Demo02", "detail": "x", "href": "#/live"}
+    assert dedupe_attention([a, b, dict(a)]) == [a, b]
+
+
+# ── 控制台 P1-3：篩選列表一句話原因 ──────────────────────────────
+def test_p1_3_stop_reason_from_record_values():
+    from fx.web.api import stop_reason
+    assert stop_reason({"passed": True}) == "全部通過"
+    assert stop_reason({"stopped_at": "A1", "ruleset_id": "two_round_v2", "gates": {"A1": {
+        "n_trades": 19, "threshold_trades": 30}}}) == "A1：19 筆 < 30"
+    assert stop_reason({"stopped_at": "A1", "ruleset_id": "two_round_v2", "gates": {"A1": {
+        "n_trades": 187, "threshold_trades": 30, "bootstrap": {"lower_bound": -1.94}}}}) == "A1：期望下界 -1.9 點（187 筆）"
+    assert stop_reason({"stopped_at": 2, "gates": {"2": {"expectancy_pips": -0.76}}}) == "基準為正：每筆期望 -0.76 點"
+    assert stop_reason({"stopped_at": "A3", "gates": {"A3": {"after_best_trade_trim_expectancy_pips": -21.0,
+        "removed_best_trade_count": 9}}}) == "A3：去掉最好 9 筆後轉負（-21.0 點）"
+    assert stop_reason({"stopped_at": 3, "gates": {"3": {"tiers": [{"name": "數據點差＋滑點 1.0 點", "passed": False}]}}}) \
+        == "成本壓力：數據點差＋滑點 1.0 點下轉負"
+
+
+# ── 控制台 P1-4：已被取代的版本標出且不算進需要你處理 ─────────────────────
+def test_p1_4_superseded_config_lists_doc_217d():
+    from fx.genflow.flow import superseded
+    s = superseded()
+    assert s["doc_217d_i01"]["by"] == "doc_6497_i01" and s["doc_217d_i02"]["by"] == "doc_6497_i02"
+
+
+# ── COT 回家同步三處缺陷（菜單欄審查時實測照出）─────────────────────────
+def _sync_module():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import cot_sync_live_head
+    return cot_sync_live_head
+
+
+def test_cot_sync_decodes_gbk_error_text():
+    m = _sync_module()
+    assert m._decode("系统找不到指定的路径。".encode("gbk")) == "系统找不到指定的路径。"
+    assert m._decode('{"a":"中"}'.encode("utf-8")) == '{"a":"中"}'
+
+
+def test_cot_sync_relative_python_is_under_worker_root():
+    m = _sync_module()
+    host = type("H", (), {"remote_root": ".fx-shadow-worker", "python": "runtime\\python.exe"})()
+    assert m._remote_python(host) == ".fx-shadow-worker\\runtime\\python.exe"
+    host.python = "C:\\py\\python.exe"
+    assert m._remote_python(host) == "C:\\py\\python.exe"
+
+
+def test_cot_sync_first_upload_falls_back_to_put(monkeypatch, tmp_path):
+    m = _sync_module()
+    sent = []
+
+    def fake_run(command, *, input_text=None, timeout=60):
+        sent.append(input_text.split()[0])
+        if input_text.startswith("reput"):
+            raise RuntimeError("remote COT sync command returned 1: stat remote: No such file or directory")
+        return ""
+    monkeypatch.setattr(m, "_run", fake_run)
+    host = type("H", (), {"sftp_resume_command": lambda self: ["sftp"]})()
+    f = tmp_path / "delta.zip"
+    f.write_bytes(b"x")
+    m._sftp_upload_resumable(host, f, ".fx-shadow-worker/cache/cot/.sync/x.zip")
+    assert sent == ["reput", "put"]

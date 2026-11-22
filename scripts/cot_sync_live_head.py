@@ -152,16 +152,31 @@ def build_delta_bundle(root: Path, base_sha: str, feed_id: str, remote_state: di
             "bundle_bytes": len(bundle_raw), "file_count": len(inventory)}
 
 
+def _decode(raw: bytes) -> str:
+    """遠端 Windows 的輸出：我們自己的 JSON 是 UTF-8；系統／PowerShell 的錯誤訊息常是 GBK（中文 Windows）。
+
+    舊版用 text=True 一律按 UTF-8 解，遇到 GBK 錯誤訊息就拋 UnicodeDecodeError，
+    真正的遠端錯誤反而被蓋掉（菜單欄審查 2026-11-22）。
+    """
+    for encoding in ("utf-8", "gbk"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def _run(command, *, input_text=None, timeout=60):
     try:
-        proc = subprocess.run(command, input=input_text, text=True, capture_output=True,
-                              timeout=timeout, check=False)
+        proc = subprocess.run(command, input=None if input_text is None else input_text.encode("utf-8"),
+                              capture_output=True, timeout=timeout, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError(f"remote COT sync command failed: {type(exc).__name__}") from exc
+    stdout, stderr = _decode(proc.stdout or b""), _decode(proc.stderr or b"")
     if proc.returncode:
-        details = "\n".join(x.strip() for x in (proc.stdout, proc.stderr) if x.strip())
+        details = "\n".join(x.strip() for x in (stdout, stderr) if x.strip())
         raise RuntimeError(f"remote COT sync command returned {proc.returncode}: {details[-2000:]}")
-    return proc.stdout.strip()
+    return stdout.strip()
 
 
 def _remote_head(host, feed_id: str) -> dict:
@@ -190,9 +205,19 @@ def _remote_head(host, feed_id: str) -> dict:
             "remote_head_bytes_sha256": head_sha, "readback": "ssh_get_content_head_and_identity"}
 
 
+def _remote_python(host) -> str:
+    """設定裡的 python 是相對工作程式目錄的路徑（runtime\\python.exe）；SSH 登入時目錄是使用者家目錄，
+    不先 cd 就要把它接在 remote_root 下，否則 Windows 報「系統找不到指定的路徑」。
+    舊版只有在家裡 HEAD 落後、真的要傳增量時才會走到這裡，所以一直沒被照出來（菜單欄審查 2026-11-22）。"""
+    python = str(host.python)
+    if re.match(r"^[A-Za-z]:[\\/]", python) or python.startswith(("\\", "/")):
+        return python
+    return f"{host.remote_root}\\{python}"
+
+
 def _remote_receiver(host, helper_name: str, action: str, args: list[str], *, timeout=120):
     worker_script = f"{host.remote_root}\\{helper_name}"
-    command = host.command(host.python, worker_script, action, *args)
+    command = host.command(_remote_python(host), worker_script, action, *args)
     output = _run(command, timeout=timeout)
     try:
         result = json.loads(output.splitlines()[-1])
@@ -211,8 +236,14 @@ def _sftp_upload_resumable(host, local_file: Path, remote_relative: str):
     # generated in .cache and the remote name is fixed under the trusted worker.
     local_arg = '"' + local.replace("\\", "\\\\").replace('"', '\\"') + '"'
     remote_arg = '"' + remote_relative.replace('"', '\\"') + '"'
-    command = f"reput {local_arg} {remote_arg}\n"
-    return _run(host.sftp_resume_command(), input_text=command, timeout=900)
+    try:
+        return _run(host.sftp_resume_command(), input_text=f"reput {local_arg} {remote_arg}\n", timeout=900)
+    except RuntimeError as exc:
+        # reput 只能接續已存在的半截檔；第一次上傳遠端還沒有檔案（"stat remote: No such file"），
+        # 改用 put 從頭傳（菜單欄審查 2026-11-22）。其他錯誤照樣拋出。
+        if "No such file" not in str(exc):
+            raise
+        return _run(host.sftp_resume_command(), input_text=f"put {local_arg} {remote_arg}\n", timeout=900)
 
 
 def _sftp_remove(host, remote_relative: str):

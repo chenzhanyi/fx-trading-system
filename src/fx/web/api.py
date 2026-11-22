@@ -433,6 +433,56 @@ def _safe_gate(g: dict | None, gid: str) -> dict:
     return g
 
 
+def _num(value, digits=1, signed=True):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return "—"
+    return f"{v:+.{digits}f}" if signed else f"{v:.{digits}f}"
+
+
+def stop_reason(rec: dict) -> str | None:
+    """篩選記錄停下的一句話原因（控制台計劃 P1-3），只讀記錄裡已有的數值，不重算。"""
+    if not isinstance(rec, dict):
+        return None
+    if rec.get("passed"):
+        return "全部通過"
+    sid = rec.get("stopped_at")
+    if sid is None:
+        return None
+    gate = (rec.get("gates") or {}).get(str(sid)) or {}
+    name = {"1": "筆數", "A1": "A1", "2": "基準為正", "3": "成本壓力", "4": "參數鄰域", "5": "驗證段",
+            "A2": "A2", "A3": "A3", "A4": "A4"}.get(str(sid), str(sid))
+    if str(sid) == "1" and rec.get("ruleset_id") == "two_round_v2":
+        name = "門 1"   # 兩輪制 B 類門 1 同時看筆數與下界
+    n, thr = gate.get("n_trades"), gate.get("threshold_trades", gate.get("threshold"))
+    boot = gate.get("bootstrap") or {}
+    if str(sid) in ("1", "A1"):
+        if isinstance(n, (int, float)) and isinstance(thr, (int, float)) and n < thr:
+            return f"{name}：{int(n)} 筆 < {int(thr)}"
+        if isinstance(boot.get("lower_bound"), (int, float)):
+            return f"{name}：期望下界 {_num(boot['lower_bound'])} 點（{int(n or 0)} 筆）"
+        return f"{name}：未達門檻"
+    if str(sid) == "2":
+        return f"基準為正：每筆期望 {_num(gate.get('expectancy_pips'), 2)} 點"
+    if str(sid) in ("3", "A2"):
+        failed = [t.get("name") for t in gate.get("tiers") or gate.get("cases") or [] if t.get("passed") is False]
+        return f"{'A2 ' if str(sid) == 'A2' else ''}成本壓力：{failed[0] if failed else '某檔成本'}下轉負"
+    if str(sid) == "A3":
+        if gate.get("after_best_trade_trim_expectancy_pips") is not None and gate["after_best_trade_trim_expectancy_pips"] <= 0:
+            return f"A3：去掉最好 {gate.get('removed_best_trade_count')} 筆後轉負（{_num(gate['after_best_trade_trim_expectancy_pips'])} 點）"
+        if gate.get("after_best_profit_year_expectancy_pips") is not None and gate["after_best_profit_year_expectancy_pips"] <= 0:
+            return f"A3：去掉最好一年（{gate.get('best_profit_year')}）後轉負"
+        if gate.get("positive_years_fraction") is not None:
+            return f"A3：盈利年份 {gate.get('positive_years')}/{gate.get('years_with_trades')}"
+        return "A3：年度或集中度未過"
+    if str(sid) == "4":
+        return f"參數鄰域：正比例 {_num(gate.get('ratio') or gate.get('positive_ratio'), 2, False)}"
+    if str(sid) in ("A4", "correlation"):
+        return "相關性：與已通過策略重複"
+    return f"停在{name}"
+
+
 def screen_list(app: App) -> tuple[int, dict]:
     from ..stratgen.freeze import freeze_status
     summary = _summary(app)
@@ -458,6 +508,8 @@ def screen_list(app: App) -> tuple[int, dict]:
                      "first_round_passed": rec.get("first_round_passed") if rec else None,
                      "cohort_status": (rec.get("cohort") or rec.get("correlation") or {}).get("status") if rec else None,
                      "stopped_at": rec.get("stopped_at") if rec else None,
+                     "stop_reason": stop_reason(rec) if rec else None,
+                     "ruleset_label": (None if not rec else "兩輪制" if rec.get("ruleset_id") == "two_round_v2" else "舊五門"),
                      "correlation": _record_correlation(summary, rec) if state == "current" else None,
                      "screened_at": rec.get("screened_at") if rec else None})
     return 200, {"strategies": rows, "summary_time": (summary or {}).get("generated_at")}

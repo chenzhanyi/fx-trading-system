@@ -296,7 +296,10 @@ def worker_main(argv=None) -> int:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except Exception as exc:
-        print(json.dumps({"error": f"{type(exc).__name__}: {exc}"},
+        import traceback
+        # 附上最後幾層呼叫位置，否則像 PermissionError 這類只給路徑的錯誤無從定位（2026-11-22）
+        frames = [f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in traceback.extract_tb(exc.__traceback__)[-4:]]
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "where": frames},
                          sort_keys=True, separators=(",", ":")), file=sys.stderr)
         return 2
 

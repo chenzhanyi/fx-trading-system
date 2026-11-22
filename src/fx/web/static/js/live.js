@@ -102,6 +102,23 @@
           rj.recent && rj.recent.length ? h("ul.feed", null, rj.recent.slice(0, 6).map((r) => h("li", null, h("span.t", { title: r.reason }, r.reason),
             h("span.w", null, FX.ago(r.at))))) : h("p.small.muted", null, "沒有。"))));
   }
+  // 拒收明細（控制台計劃 P1-6）：辨認不出來源的拒收只記在接收端總數，這裡按原因分組列出
+  const REJECT_HINT = { "請求體不完整": "多半是轉接隧道中斷時的半截請求；認不出來源，所以不記在各來源的「最近拒收」" };
+  function rejectSummary(rj) {
+    const recent = rj.recent || [];
+    if (!rj.count) return null;
+    const groups = new Map();
+    for (const r of recent) {
+      const g = groups.get(r.reason) || { n: 0, last: r.at, paths: new Set() };
+      g.n += 1; g.paths.add((r.path || "").replace("/bridge/v1/", ""));
+      groups.set(r.reason, g);
+    }
+    return h("details", null, h("summary.small.muted", null, `拒收明細（累計 ${rj.count} 包；下列為最近 ${recent.length} 包）`),
+      h("ul.feed", null, [...groups.entries()].map(([reason, g]) => h("li", null,
+        h("span.t", null, `${reason} × ${g.n}`),
+        h("span.w", null, `最近 ${FX.fmtTime(g.last)}；${[...g.paths].filter(Boolean).join("、")}`),
+        REJECT_HINT[reason] ? h("div.small.muted", null, REJECT_HINT[reason]) : null))));
+  }
   function fmtOff(off) {
     if (off === null || off === undefined) return "未知";
     const s = off >= 0 ? "+" : "−", m = Math.abs(off) / 60;
@@ -133,6 +150,7 @@
           h("div.toolbar", null, FX.dot("ok"), h("b", null, "運行中"), h("span.mono", null, v.listen || ""),
             h("span.muted.small", null, `啟動於 ${FX.fmtTime(v.started_at, "sec")}；拒收累計 ${rj.count || 0} 包`),
             Object.keys(v.unmapped || {}).length ? h("span.badge.warn", { title: "在 config/settings.yaml 的 bridge.symbol_map 加上" }, "未映射品種：" + Object.keys(v.unmapped).join("、")) : null),
+          rejectSummary(rj),
           v.sources.length ? null : h("p.muted", { style: { marginBottom: 0 } }, "接收端在等 EA 連上。EA 裝好後會先發一個 hello，再補發歷史、按分鐘推送。")));
         chartPanel.hidden = !v.sources.length;
       }
