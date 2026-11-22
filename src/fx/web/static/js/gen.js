@@ -166,7 +166,7 @@
     }
     // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
     // 正要點的按鈕和勾選框不會因為每幾秒的刷新而被換掉。
-    let bar = null, tabBar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false;
+    let bar = null, tabBar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false, allCb = null;
     const rowEls = new Map();        // code → {tr, cells: {key: {td, sig}}, cb}
     const cols = [
       { key: "sel", label: "", sortable: false },
@@ -182,6 +182,19 @@
       const ths = cols.map((c) => {
         const th = h("th", { class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") });
         th.textContent = c.label;
+        if (c.key === "sel") {
+          // 全選只作用於當前分頁＋搜尋下看得見的行
+          allCb = h("input", { type: "checkbox", title: "全選目前列出的策略", "aria-label": "全選目前列出的策略",
+            onchange: (e) => {
+              for (const ent of rowEls.values()) {
+                if (ent.tr.hidden) continue;
+                ent.cb.checked = e.target.checked;
+                if (e.target.checked) sel.add(ent.row.code); else sel.delete(ent.row.code);
+              }
+              syncAll();
+            } });
+          th.appendChild(allCb);
+        }
         if (c.sortable !== false) th.addEventListener("click", () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; } order(); });
         c.th = th;
         return th;
@@ -191,7 +204,7 @@
     }
     function makeRow(r) {
       const cb = h("input", { type: "checkbox", onclick: (e) => e.stopPropagation(),
-        onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); } });
+        onchange: (e) => { if (e.target.checked) sel.add(r.code); else sel.delete(r.code); syncAll(); } });
       const tr = h("tr.clickable");
       const cells = {};
       for (const c of cols) {
@@ -216,20 +229,32 @@
         FX.fill(cell.td, c.fmt(r));
       }
     }
+    function syncAll() {
+      if (!allCb) return;
+      const vis = [...rowEls.values()].filter((ent) => !ent.tr.hidden);
+      const n = vis.filter((ent) => sel.has(ent.row.code)).length;
+      allCb.checked = vis.length > 0 && n === vis.length;
+      allCb.indeterminate = n > 0 && n < vis.length;
+      allCb.disabled = vis.length === 0;
+    }
     function applyFilter() {
       if (!tabBar) return;
       const test = (TABS.find(([k]) => k === genTab) || TABS[TABS.length - 1])[2];
       const counts = Object.fromEntries(TABS.map(([k, , f]) => [k, data.tasks.filter(f).length]));
       for (const b of tabBar.querySelectorAll("button[data-tab]")) {
         const [, label] = TABS.find(([k]) => k === b.dataset.tab);
-        b.textContent = `${label} ${counts[b.dataset.tab]}`;
-        b.classList.toggle("primary", b.dataset.tab === genTab);
+        FX.fill(b, [label, h("span.n", null, String(counts[b.dataset.tab]))]);
+        b.classList.toggle("on", b.dataset.tab === genTab);
+        b.setAttribute("aria-pressed", b.dataset.tab === genTab ? "true" : "false");
       }
       for (const ent of rowEls.values()) {
         const r = ent.row;
         const hit = !genQuery || `${r.code} ${r.name || ""}`.toLowerCase().includes(genQuery);
         ent.tr.hidden = !(test(r) && hit);
+        // 換分頁或搜尋後，看不見的行取消勾選，免得「啟動／取消所選」動到畫面外的策略
+        if (ent.tr.hidden && sel.has(r.code)) { sel.delete(r.code); ent.cb.checked = false; }
       }
+      syncAll();
     }
     function order() {
       const c = cols.find((x) => x.key === sortKey);
@@ -275,19 +300,19 @@
       if (!bar) {
         FX.clear(listBox);
         const note = h("span.small.muted");
-        bar = h("div.toolbar", null,
+        bar = h("div.toolbar.gen-actions", null,
           h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
           h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"), note);
         bar.note = note;
         const search = h("input", { type: "search", placeholder: "搜尋代號或名稱", value: genQuery,
           oninput: (e) => { genQuery = e.target.value.trim().toLowerCase(); applyFilter(); } });
-        tabBar = h("div.toolbar.gen-tabs", null, TABS.map(([key, label]) => {
-          const b = h("button.btn", { type: "button", onclick: () => {
+        tabBar = h("div.toolbar.gen-tabs", null, h("span.seg-btns", null, TABS.map(([key, label]) => {
+          const b = h("button", { type: "button", onclick: () => {
             genTab = key; try { localStorage.setItem("fx.gen.tab", key); } catch (_) { /* 忽略 */ }
             applyFilter(); } }, label);
           b.dataset.tab = key;
           return b;
-        }), search);
+        })), search);
         buildTable();
         emptyBox = h("div");
         listBox.append(bar, tabBar, emptyBox, table);
