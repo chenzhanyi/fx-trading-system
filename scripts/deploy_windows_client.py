@@ -328,9 +328,48 @@ def _package(path, *, install, backend_only=False):
                                             separators=(",", ":")) + "\n")
 
 
+def _upload_once(host, file, remote, timeout=600):
+    import time
+    for attempt in range(5):
+        try:
+            subprocess.run(host.upload_command(file, remote), capture_output=True, check=True, timeout=timeout)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 4:
+                raise
+            time.sleep(10 * (attempt + 1))
+
+
 def _upload(host, file, stage):
-    subprocess.run(host.upload_command(file, f"{host.remote_root}/{stage}/{file.name}"),
-                   capture_output=True, check=True, timeout=60)
+    """上傳到 stage；大於 192 KB 時切成 128 KB 分塊逐塊重試，遠端核對 SHA 後合併（2026-11-22：
+    出差手機熱點到家裡的直連會丟包，單一 scp 傳幾百 KB 就被 ServerAlive 斷開）。"""
+    file = Path(file)
+    remote = f"{host.remote_root}/{stage}/{file.name}"
+    size = file.stat().st_size
+    if size <= 192 * 1024:
+        _upload_once(host, file, remote)
+        return
+    chunk_size = 128 * 1024
+    parts = []
+    with tempfile.TemporaryDirectory(prefix="fx-upload-chunks-") as tmp, file.open("rb") as source:
+        index = 0
+        while block := source.read(chunk_size):
+            part = Path(tmp) / f"{file.name}.{index:05d}.part"
+            part.write_bytes(block)
+            parts.append((part.name, hashlib.sha256(block).hexdigest()))
+            _upload_once(host, part, f"{host.remote_root}/{stage}/{part.name}", timeout=300)
+            index += 1
+    listing = ",".join(f"@('{name}','{digest}')" for name, digest in parts)
+    _remote_result(host, f"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path {host.powershell_worker_root} '{stage}'
+$target = Join-Path $dir '{file.name}'
+$out = [IO.File]::Open($target, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+try {{ foreach ($p in @({listing})) {{ $f = Join-Path $dir $p[0]
+    if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne $p[1]) {{ throw ('chunk checksum mismatch: ' + $p[0]) }}
+    $in = [IO.File]::OpenRead($f); try {{ $in.CopyTo($out) }} finally {{ $in.Dispose() }}; Remove-Item -LiteralPath $f }} }} finally {{ $out.Dispose() }}
+if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{_sha256(file)}') {{ throw 'uploaded file checksum mismatch' }}
+""", timeout=300)
 
 
 def _stage_client(host, stage, *, install, backend_only=False):
