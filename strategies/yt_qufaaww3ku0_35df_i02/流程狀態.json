@@ -1,0 +1,67 @@
+{
+ "code": "yt_qufaaww3ku0_35df_i02",
+ "title": "50周期均线（50 MA）顺势回踩叠加锤子线/吞没K线波段策略（Catch the Wave）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qufaaww3ku0_35df_i02.md",
+ "created": "2026-11-22T16:46:43+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "QUFAaWw3kU0:I02",
+  "path": "收件/視頻md/待上传/QUFAaWw3kU0_v2.8.md.docx",
+  "fingerprint": "e66b4132c45059d9952a3c9043c47387b0e95abef539094a6e0227677660b79b",
+  "plan": "p20261119-174325-307073",
+  "title": "50周期均线（50 MA）顺势回踩叠加锤子线/吞没K线波段策略（Catch the Wave）",
+  "family_id": "main_qufaaww3ku0_i02_c85aa0d32550",
+  "source_archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "QUFAaWw3kU0:I02",
+  "fingerprint": "e66b4132c45059d9952a3c9043c47387b0e95abef539094a6e0227677660b79b",
+  "normalized_sha256": "d3b0b604be3171b10b5cf9df948a242c35565f11b73e2492bb3b9212e8ef5211",
+  "version": "2.8",
+  "raw_sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+  "archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f7982e7184a8430f4245510cad6fa7f8513bc2403e9673cec45f0af1891fc0d2",
+  "prepared_size_bytes": 9884
+ },
+ "updated": "2026-11-22T16:46:43+00:00"
+}
