@@ -74,6 +74,11 @@ def check_models(models) -> dict:
     return out
 
 
+def _json_canon(value):
+    """以 JSON 正規形式比較（狀態檔讀回後 tuple 變 list，鍵序不同）；內容任何差異仍判不同。"""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
 @dataclass
 class GenConfig:
     provider: str = "claude"
@@ -1385,6 +1390,7 @@ class Flow:
         st = stt.read(d) or {}
         capture = st.get("source_capture")
         primary_override = None
+        cot_verified_primary = False     # 收件原件的 COT 依賴剛按資格清單逐鍵核實且綁定未變
         if isinstance(capture, dict):
             receipt = capture.get("archive")
             try:
@@ -1439,8 +1445,9 @@ class Flow:
                         pass
                 if cot.get("blocked") is True:
                     raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
-                if cot.get("cot_binding") != capture.get("cot_binding"):
+                if _json_canon(cot.get("cot_binding")) != _json_canon(capture.get("cot_binding")):   # 存檔後 tuple→list，內容須逐字相同
                     raise FlowError(409, "收件來源的 COT 授權綁定已變更，已阻止重試")
+                cot_verified_primary = cot.get("cot_binding") is not None
                 expected = None
                 if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
                     expected = render.render_user_authored_single_idea(parsed, ideas[0])
@@ -1469,7 +1476,10 @@ class Flow:
             except UnicodeDecodeError:
                 continue
             safe = scrub(text)
-            cot = _manual_cot_gate(text, safe)
+            if cot_verified_primary and path.name == stt.ORIGINAL_NAME:
+                cot = {"blocked": False}  # 已核准的 COT 依賴改由寫實現的 COT 契約與證據檢查把關；其他來源檔照舊攔
+            else:
+                cot = _manual_cot_gate(text, safe)
             if cot.get("blocked") is True:
                 raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
             target = dst / path.name
@@ -1500,6 +1510,18 @@ class Flow:
             (ws / "config").mkdir()
             shutil.copyfile(ROOT / "config" / "symbols.yaml", ws / "config" / "symbols.yaml")
             task = task_fn(sorted(before))
+            st_now = stt.read(d) or {}
+            capture_now = st_now.get("source_capture") if isinstance(st_now.get("source_capture"), dict) else {}
+            if capture_now.get("kind") == "inbox" and capture_now.get("cot_binding") is not None:
+                # 2026-11-22：此想法的 COT 依賴已逐鍵核實（綁定剛在 _copy_safe_sources 重新核對），寫規則單時告知可用
+                (wd / "COT_REQUIREMENTS.json").write_text(
+                    json.dumps(capture_now["cot_binding"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                task += ("\n\n## 已核准 COT 資料（本策略可用）\n"
+                         f"引擎已接入此想法所需的 CFTC COT 報告，契約見 `strategies/{code}/COT_REQUIREMENTS.json`"
+                         "（合約代碼、報告類型、類別、欄位、最少歷史報告數均已按原作者逐鍵核准）。"
+                         "COT 條件照原文寫成規則，不要列為「引擎做不到」；只能使用契約內的 requirement 與欄位，"
+                         "報告何時可用由引擎按官方發布時間綁定（發布後的下一個紐約交易時段開盤起才可用），規則只寫「最近一份已可用報告」，"
+                         "不得改用其他指標或品種推斷替代。契約沒涵蓋的 COT 用法仍寫進未決問題或引擎做不到。\n")
             allow = [f"Edit(strategies/{code}/規則單.md)", f"Edit(strategies/{code}/來源/**)",
                      f"Bash(python -m fx strategy lint {code})", f"Bash(python -m fx strategy lint {code} --json)"]
             prof = sandbox.tool_profile(ws, with_data=False) if self.cfg.os_sandbox else None
@@ -1661,7 +1683,12 @@ class Flow:
                 from ..inbox.claims import scrub
                 from ..inbox.dependencies import COT_LABEL
                 sheet_text = sheet.read_text(encoding="utf-8")
-                result = _manual_cot_gate(sheet_text, scrub(sheet_text))
+                capture = st.get("source_capture") if isinstance(st.get("source_capture"), dict) else {}
+                if capture.get("kind") == "inbox" and capture.get("cot_binding") is not None:
+                    # 上面 _copy_safe_sources 已重新核實綁定；規則單寫到 COT 是預期的，實現須宣告同一 COT_REQUIREMENTS
+                    result = {"blocked": False}
+                else:
+                    result = _manual_cot_gate(sheet_text, scrub(sheet_text))
                 if result.get("blocked") is True:
                     raise FlowError(422, f"{result.get('label') or COT_LABEL}：{result.get('reason')}")
         except (FlowError, OSError, UnicodeError, ValueError) as exc:

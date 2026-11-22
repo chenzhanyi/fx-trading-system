@@ -1806,3 +1806,118 @@ def test_cot_regenerable_task_without_binding_is_refused(env, monkeypatch):
     r = flow.start(["old_cot2"])
     assert r["results"]["old_cot2"]["ok"] is False and "COT 授權綁定" in r["results"]["old_cot2"]["error"]
     assert stt.read(d)["state"] == "skipped"
+
+
+def test_cot_binding_compare_survives_json_roundtrip_but_not_content_change():
+    """2026-11-22：重算的綁定含 tuple，狀態檔讀回是 list；內容相同須視為相同，內容變了仍判不同。"""
+    from fx.genflow.flow import _json_canon
+    fresh = {"requirements": [{"fields": ("net", "change_net"), "id": "eur"}], "sha": "a"}
+    stored = json.loads(json.dumps(fresh))
+    assert fresh != stored and _json_canon(fresh) == _json_canon(stored)
+    changed = json.loads(json.dumps(fresh)); changed["requirements"][0]["fields"] = ["net"]
+    assert _json_canon(fresh) != _json_canon(changed)
+
+
+# ── 2026-11-22：已核准 COT 綁定的收件任務放行（原件 / 規則單 / 任務說明）──────────
+COT_TEXT = "# 策略\n\n使用 CFTC COT 持倉報告 作為過濾。\n"
+BINDING = {"requirements": [{"id": "eur", "fields": ["net"]}]}
+
+
+def _bound_flow(env, monkeypatch, *, bound=True, kind="inbox", extra=None, primary_text=COT_TEXT):
+    """建一個收件封存任務；把收件解析鏈整條換掉，只留 _copy_safe_sources 的 COT 放行邏輯。"""
+    import hashlib
+    from fx.inbox import dependencies as dep, extract, packet, render, scan
+    from fx.inbox.ingest import SourceArchive
+    d = env.imp("cot_bound")
+    src = d / stt.SOURCE_DIR
+    (src / stt.ORIGINAL_NAME).write_text(primary_text, encoding="utf-8")
+    if extra:
+        (src / "02-補充.md").write_text(extra, encoding="utf-8")
+    prim = (src / stt.ORIGINAL_NAME).read_bytes()
+    binding = BINDING if bound else None
+    raw = primary_text.encode("utf-8") if kind == "manual" else b"raw"       # 手動來源直接從封存原文重判
+    stt.update(d, source_capture={
+        "kind": kind, "key": "GRP:I01", "fingerprint": "fp", "archive": {"suffix": ".md", "filename": "a.md"},
+        "raw_sha256": hashlib.sha256(raw).hexdigest(), "normalized_sha256": hashlib.sha256(b"T").hexdigest(),
+        "prepared_size_bytes": len(prim), "prepared_sha256": hashlib.sha256(prim).hexdigest(),
+        "cot_binding": binding, "version": 1})
+    monkeypatch.setattr(SourceArchive, "verify", lambda self, receipt: raw)
+    monkeypatch.setattr(extract, "extract_bytes", lambda raw, suffix: [])
+    monkeypatch.setattr(extract, "blocks_to_text", lambda blocks: "T")
+    monkeypatch.setattr(packet, "parse", lambda blocks: {"ideas": [{"id": "I01"}], "material": {}})
+    monkeypatch.setattr(scan, "file_video_id", lambda p, parsed: ("GRP", None))
+    monkeypatch.setattr(scan, "idea_fingerprint", lambda parsed, idea: "fp")
+    monkeypatch.setattr(dep, "classify_idea", lambda idea, parsed: {"blocked": False, "cot_binding": binding})
+    monkeypatch.setattr(render, "render_source", lambda *a, **k: primary_text)
+    return d
+
+
+def test_copy_safe_sources_stages_verified_cot_primary(env, monkeypatch):
+    d = _bound_flow(env, monkeypatch)
+    names, _ = env.flow._copy_safe_sources(d, env.tmp / "stage")
+    assert stt.ORIGINAL_NAME in names and "CFTC" in (env.tmp / "stage" / stt.ORIGINAL_NAME).read_text(encoding="utf-8")
+
+
+def test_copy_safe_sources_still_blocks_cot_in_other_source_file(env, monkeypatch):
+    d = _bound_flow(env, monkeypatch, extra="補充：需要 COT 數據。\n")
+    with pytest.raises(FlowError) as ei:
+        env.flow._copy_safe_sources(d, env.tmp / "stage")
+    assert "COT" in ei.value.message
+
+
+@pytest.mark.parametrize("kind", ["inbox", "manual"])
+def test_copy_safe_sources_blocks_cot_without_binding(env, monkeypatch, kind):
+    d = _bound_flow(env, monkeypatch, bound=False, kind=kind)
+    with pytest.raises(FlowError):
+        env.flow._copy_safe_sources(d, env.tmp / "stage")
+
+
+def _gate_reaches_prepare(env, monkeypatch, d):
+    """_step_impl 通過來源與規則單 COT 閘門就會走到 _prepare；用哨兵異常標記「放行」，被擋則是 error 狀態。"""
+    class Reached(Exception):
+        pass
+
+    def boom(*a, **k):
+        raise Reached
+    monkeypatch.setattr(env.flow, "_prepare", boom)
+    monkeypatch.setattr(env.flow, "_copy_safe_sources", lambda *a, **k: (set(), []))
+    try:
+        env.flow._step_impl(d)
+    except Reached:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_step_impl_sheet_cot_gate_follows_binding(env, monkeypatch, bound):
+    d = env.imp("cot_sheet")
+    (d / "規則單.md").write_text("# 規則單\n\n使用 CFTC COT 持倉報告 作為過濾。\n", encoding="utf-8")
+    cap = {"kind": "inbox", "cot_binding": BINDING if bound else None}
+    stt.update(d, source_capture=cap)
+    assert _gate_reaches_prepare(env, monkeypatch, d) is bound
+    if not bound:
+        assert stt.read(d)["state"] == "error"
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_role1_task_gets_cot_section_only_when_bound(env, monkeypatch, bound):
+    d = env.imp("cot_role1")
+    stt.update(d, source_capture={"kind": "inbox", "cot_binding": BINDING if bound else None})
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof):
+        seen["task"] = task
+        seen["file"] = (ws / "strategies" / d.name / "COT_REQUIREMENTS.json")
+        seen["exists"] = seen["file"].is_file()
+        seen["body"] = seen["file"].read_text(encoding="utf-8") if seen["exists"] else None
+        raise Stop
+    monkeypatch.setattr(env.flow, "_copy_safe_sources", lambda *a, **k: (set(), []))
+    monkeypatch.setattr(env.flow, "_call", fake_call)
+    with pytest.raises(Stop):
+        env.flow._role1(d, "sheet", lambda srcs: "TASK")
+    assert seen["exists"] is bound and ("## 已核准 COT 資料（本策略可用）" in seen["task"]) is bound
+    if bound:
+        assert json.loads(seen["body"]) == BINDING
