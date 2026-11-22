@@ -41,6 +41,7 @@ def test_stale_offline_and_stopped_relays_are_not_reported_ready(tmp_path, monke
         "fxcm-usdreal03": {"last_seen": fresh, "connected": False},
     })
     monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {"bridge": {"state_file": str(state)}})
+    monkeypatch.setattr(manager_snapshot, "_all_markets_closed", lambda _now: False)   # 開市中：逾時才算 stale
     rows = [
         {"id": "relay-demo", "state": "running", "pid": 123},
         {"id": "relay-office", "state": "running", "pid": 456},
@@ -141,7 +142,8 @@ def test_persisted_pull_receipt_normalizes_empty_gaps_and_keeps_sync_failure(tmp
     assert "Demo02：40 分鐘券商無報價，已記錄" in digest["pull"]["detail"]
     assert digest["pull"]["completion_label"] == "上次拉取：11/20 18:45 失敗"
     assert digest["cot"]["level"] == "failure"
-    assert next(row for row in digest["services"] if row["id"] == "cot-poll")["status_level"] == "failure"
+    # 2026-11-22 起 cot-poll 只反映官方來源與排期：家裡同步失敗不再讓它顯示故障（本例官方排期資料缺 ⟹ 注意）
+    assert next(row for row in digest["services"] if row["id"] == "cot-poll")["status_level"] == "attention"
     assert next(row for row in digest["services"] if row["id"] == "cot-sync")["status_level"] == "failure"
 
 

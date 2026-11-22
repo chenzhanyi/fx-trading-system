@@ -499,7 +499,33 @@ def _deps():
             state, detail = "available", f"Office SSH endpoint {endpoint} 可連線；SSH 認證及行情狀態見 relay / EA 心跳"
     except OSError:
         state, detail = "unavailable", f"Office SSH endpoint {endpoint} 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。"
-    return [{"id": "office-ssh", "name": "Office Tailscale SSH", "state": state, "detail": detail}]
+    deps = [{"id": "office-ssh", "name": "Office Tailscale SSH", "state": state, "detail": detail,
+             "summary": f"辦公室 SSH（{endpoint}）連不上" if state == "unavailable" else None}]
+    ts = _tailscale_state()
+    if ts is not None:
+        deps.append(ts)
+    return deps
+
+
+def _tailscale_state():
+    """本機 Tailscale 是否在跑：停了的話家裡、辦公室全部連不上，是最常見的總根因（菜單欄審查 2026-11-22）。"""
+    import shutil
+    exe = shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    if not os.path.exists(exe):
+        return None
+    try:
+        r = subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=3)
+        state = json.loads(r.stdout or "{}").get("BackendState") if r.stdout.strip().startswith("{") else None
+        if state is None and "stopped" in (r.stdout + r.stderr).lower():
+            state = "Stopped"
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {"id": "tailscale", "name": "本機 Tailscale", "state": "unknown", "detail": "無法讀取 Tailscale 狀態",
+                "summary": "本機 Tailscale 狀態讀不到"}
+    if state == "Running":
+        return {"id": "tailscale", "name": "本機 Tailscale", "state": "available", "detail": "Tailscale 已連線", "summary": None}
+    return {"id": "tailscale", "name": "本機 Tailscale", "state": "unavailable",
+            "detail": f"Tailscale 狀態：{state or '未知'}；家裡與辦公室工作站都會連不上",
+            "summary": "本機 Tailscale 未連線（家裡、辦公室都連不上），請打開 Tailscale 連線"}
 
 
 def _remote_pending(root):

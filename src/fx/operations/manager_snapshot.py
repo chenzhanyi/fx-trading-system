@@ -159,6 +159,19 @@ def _mark_heartbeat(row, value, now_epoch):
         row["error_summary"] = "heartbeat 時刻無法解析"
 
 
+def _all_markets_closed(now_epoch: float) -> bool:
+    """所有配置品種此刻都在休市時段（按 config/symbols.yaml 的 session）。讀不到配置就當開市（保守）。"""
+    try:
+        import pandas as pd
+        from ..data.config import symbols as load_symbols
+        from ..data.quality import open_mask
+        stamp = pd.DatetimeIndex([pd.Timestamp(now_epoch, unit="s", tz="UTC")])
+        sessions = [spec.get("session") for spec in load_symbols().values() if spec.get("session")]
+        return bool(sessions) and not any(bool(open_mask(stamp, session)[0]) for session in sessions)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 BARS_REJECT_ATTENTION = 3  # 連續拒收這麼多包就不算就緒（審計 A4）
 
 
@@ -192,6 +205,14 @@ def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
         return
     age = now_epoch - stamp
     row["heartbeat_age_s"] = age
+    if age > stale_after and _all_markets_closed(now_epoch):
+        # 休市時 EA 心跳停住不算問題；開市後仍沒有心跳才轉「注意」（菜單欄審查 2026-11-22）
+        row["state"] = "waiting"
+        row["detail"] = f"休市中，{host_name} 暫無心跳（最後 {_local_clock(value) or value}）；開市後恢復"
+        row["error_summary"] = None
+        row["pending_reason"] = row["detail"]
+        row["heartbeat_state"] = "closed_market"
+        return
     if age < -5 or age > stale_after:
         row["state"] = "stale" if age >= 0 else "offline"
         row["detail"] = (f"{host_name} 最近 heartbeat 已逾時" if age >= 0
@@ -265,12 +286,34 @@ def _localized(level, detail=None):
     return {"level": level, "label": label, "color": color, "detail": detail}
 
 
+_NETWORK_HINTS = (
+    (r"ssh: connect to host (\S+) port \d+: Operation timed out", "連不上 {0}（SSH 逾時）"),
+    (r"ssh: connect to host (\S+) port \d+: Connection refused", "{0} 拒絕 SSH 連線"),
+    (r"ssh: connect to host (\S+) port \d+: No route to host", "沒有通往 {0} 的網路路徑"),
+    (r"ssh: Could not resolve hostname (\S+)", "無法解析主機 {0}"),
+)
+_HOST_NAMES = {"100.83.90.53": "家裡工作站（100.83.90.53）", "100.86.44.110": "辦公室工作站（100.86.44.110）"}
+
+
+def _network_hint(message: str) -> str | None:
+    """把常見的英文 SSH 連線錯誤翻成看得懂的一句（菜單欄審查 2026-11-22）。"""
+    for pattern, template in _NETWORK_HINTS:
+        m = re.search(pattern, message)
+        if m:
+            host = m.group(1).rstrip(":")
+            return template.format(_HOST_NAMES.get(host, host))
+    return None
+
+
 def _operator_error(value, state, subsystem="服務"):
     if not value:
         return None
     message = str(value)
     if re.search(r"[\u4e00-\u9fff]", message):
         return message
+    hint = _network_hint(message)
+    if hint:
+        return f"{subsystem}失敗：{hint}"
     if state in {"error", "failed", "offline", "interrupted", "blocked"}:
         return f"{subsystem}執行失敗，請檢查狀態回執"
     if state == "partial":
@@ -490,16 +533,19 @@ def localize_snapshot(snapshot, root=None):
             pass
     cot_parent_rows = [row for row in services if row.get("id") in {"cot-poll", "cot-sync"}]
     problems = []
-    def add_cot_problem(level, detail):
+    sources = []   # 與 problems 一一對應：sync＝家裡同步（cot-sync 一行），其餘＝官方來源與排期（cot-poll 一行）
+    def add_cot_problem(level, detail, source="poll"):
         if level != "normal":
             problems.append((level, detail))
+            sources.append(source)
     poll = cot.get("poll") or {}
     sync = cot.get("sync") or {}
     poll_state, sync_state = poll.get("state", "unknown"), sync.get("state", "unknown")
     add_cot_problem(_level(poll_state), _operator_error(poll.get("error_summary"), poll_state, "COT 官方來源核對") or
                     ("COT 官方來源核對未完成" if poll_state in {"partial", "error"} else "持倉報告狀態尚未確認"))
     add_cot_problem(_level(sync_state), _operator_error(sync.get("error_summary"), sync_state, "家裡持倉同步") or
-                    ("家裡持倉同步未完成" if sync_state in {"partial", "error"} else "家裡持倉同步狀態尚未確認"))
+                    ("家裡持倉同步未完成" if sync_state in {"partial", "error"} else "家裡持倉同步狀態尚未確認"),
+                    source="sync")
     if alert.get("state") == "overdue":
         add_cot_problem("attention", f"COT 週報逾期：{alert.get('expected_report_date', '期別未明')} 尚未完整")
     elif alert.get("state") == "unknown" or schedule.get("state") in {None, "unknown", "stale"}:
@@ -511,9 +557,14 @@ def localize_snapshot(snapshot, root=None):
     for parent_row in cot_parent_rows:
         parent_level = _level(parent_row.get("state", "unknown"))
         if parent_level != "normal":
-            add_cot_problem(parent_level, _service_detail(parent_row) or "COT 子流程狀態需檢查")
+            add_cot_problem(parent_level, _service_detail(parent_row) or "COT 子流程狀態需檢查",
+                            source="sync" if parent_row.get("id") == "cot-sync" else "poll")
     cot_level = max((level for level, _ in problems), key=lambda item: severity[item], default="normal")
     cot_problem = next((detail for level, detail in problems if level == cot_level), None)
+    # cot-poll 這一行只反映官方來源核對與排期，不吃家裡同步的錯（同步另有 cot-sync 一行）
+    poll_problems = [item for item, src in zip(problems, sources) if src == "poll"]
+    poll_level = max((level for level, _ in poll_problems), key=lambda item: severity[item], default="normal")
+    poll_problem = next((detail for level, detail in poll_problems if level == poll_level), None)
     levels = []
     for row in services:
         state = row.get("state", "unknown")
@@ -525,8 +576,8 @@ def localize_snapshot(snapshot, root=None):
             detail = _shadow_summary(row.get("pending_reason"))
         # A child COT poll/sync failure or overdue alert wins over the launchd parent state.
         if row.get("id") == "cot-poll":
-            status_level = max((status_level, cot_level), key=lambda item: severity[item])
-            detail = cot_problem or detail
+            status_level = max((status_level, poll_level), key=lambda item: severity[item])
+            detail = poll_problem or detail
         elif row.get("id") == "cot-sync":
             sync_level = _level(sync_state)
             status_level = max((status_level, sync_level), key=lambda item: severity[item])
@@ -582,13 +633,20 @@ def localize_snapshot(snapshot, root=None):
             levels.append(level)
 
     dependency_details = []
-    for dependency in snapshot.get("dependencies") or []:
+    deps = list(snapshot.get("dependencies") or [])
+    # 本機 Tailscale 停了是家裡、辦公室都連不上的總根因：排第一，且不再另列各條 SSH 連不上
+    tailscale_down = any(d.get("id") == "tailscale" and d.get("state") == "unavailable" for d in deps)
+    deps.sort(key=lambda d: 0 if d.get("id") == "tailscale" else 1)
+    for dependency in deps:
+        if tailscale_down and dependency.get("id") != "tailscale":
+            levels.append(_level(dependency.get("state", "unknown")))
+            continue
         dep_state = dependency.get("state", "unknown")
         dep_level = _level(dep_state)
         levels.append(dep_level)
         if dep_level in {"attention", "failure"}:
-            dependency_details.append("外部連線依賴暫時不可用" if dep_state == "unavailable" else
-                                      "外部依賴狀態尚未確認")
+            dependency_details.append(dependency.get("summary") or
+                                      ("外部連線依賴暫時不可用" if dep_state == "unavailable" else "外部依賴狀態尚未確認"))
 
     priority = severity
     overall = max(levels, key=lambda item: priority[item]) if levels else "normal"

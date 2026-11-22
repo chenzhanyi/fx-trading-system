@@ -432,3 +432,38 @@ def test_p0_7_skipped_for_cot_flagged_when_idea_now_verified(monkeypatch):
     assert Flow._cot_now_available({**st, "origin": {"key": "K:I02"}}) is False
     assert Flow._cot_now_available({**st, "state_note": "需要成交量"}) is False
     assert Flow._cot_now_available({**st, "state": "frozen"}) is False
+
+
+# ── 菜單欄審查：休市不報注意、SSH 錯誤翻成中文、cot-poll 不吃同步錯 ─────────────
+def test_menu_relay_stale_during_closed_market_is_waiting(monkeypatch):
+    import time
+    from datetime import datetime, timezone
+    from fx.operations import manager_snapshot as ms
+    now = time.time()
+    src = {"last_seen": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(), "connected": True}
+    monkeypatch.setattr(ms, "_all_markets_closed", lambda _n: True)
+    row = {"pid": 1, "state": "running"}
+    ms._enrich_relay(row, src, "windows-mt4", "FXCM-USDDemo02", now, 30)
+    assert row["state"] == "waiting" and "休市" in row["detail"] and row["error_summary"] is None
+    monkeypatch.setattr(ms, "_all_markets_closed", lambda _n: False)
+    row = {"pid": 1, "state": "running"}
+    ms._enrich_relay(row, src, "windows-mt4", "FXCM-USDDemo02", now, 30)
+    assert row["state"] == "stale"
+
+
+def test_menu_ssh_errors_are_translated():
+    from fx.operations.manager_snapshot import _operator_error
+    msg = "RuntimeError: remote COT sync command returned 255: ssh: connect to host 100.83.90.53 port 22: Operation timed out"
+    assert _operator_error(msg, "error", "家裡持倉同步") == "家裡持倉同步失敗：連不上 家裡工作站（100.83.90.53）（SSH 逾時）"
+    assert _operator_error("weird failure", "error", "家裡持倉同步") == "家裡持倉同步執行失敗，請檢查狀態回執"
+
+
+def test_menu_dependency_summary_used_in_digest(tmp_path):
+    from fx.operations import manager_snapshot
+    raw = {"services": [], "cot_report": {"poll": {"state": "success"}, "sync": {"state": "success"}},
+           "batches": {"batches": []}, "pull": {"state": "idle"},
+           "dependencies": [{"id": "tailscale", "state": "unavailable",
+                             "summary": "本機 Tailscale 未連線（家裡、辦公室都連不上），請打開 Tailscale 連線"}]}
+    digest = manager_snapshot.present_snapshot(raw, root=tmp_path)["manager_digest"]
+    assert "本機 Tailscale 未連線" in (digest["detail"] or "")
+    assert "外部連線依賴暫時不可用" not in (digest["detail"] or "")
