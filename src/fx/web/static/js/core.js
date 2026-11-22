@@ -254,11 +254,11 @@
     if (ro) ro.observe(canvas); else window.addEventListener("resize", resize);
     resize();
 
-    const V = [{ x: 0, y: -1.35, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.35, z: 0 }];
+    const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
     let rotY = 0, phase = 0;
-    const project = (x, y, z) => { const fov = 320 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2, scale: (320 / pz) }; };
+    const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2, scale: (320 / pz) }; };
     const transform = (p) => {
       const cy = Math.cos(rotY), sy = Math.sin(rotY), x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy;
       const cx = Math.cos(TILT), sx = Math.sin(TILT);
@@ -275,12 +275,18 @@
       } else vol = Math.sin(Date.now() * 0.003) * 0.05 + 0.02;
       const spin = d.mode === "critical" ? 0.045 : d.mode === "warning" ? 0.03 : 0.02;
       rotY += (spin + 0.02 * d.load) * (rm ? 0.3 : 1);
-      const inst = rm ? 0 : (100 - d.stability) / 100;
-      const sq = 1 - vol * 0.45, ex = 1 + vol * 0.55;
-      const pts = V.map((v) => {
+      // 不穩定度：穩定度 70% 以上為 0（腰部保持正方形、不抖），越低越大
+      const inst = rm ? 0 : clamp((70 - d.stability) / 70, 0, 1);
+      const sq = 1 - vol * 0.18, ex = 1 + vol * 0.22;   // 振幅只輕微壓扁，保留拉長的頂與底
+      const t = Date.now() * 0.004;
+      const pts = V.map((v, i) => {
         let x = v.x * ex, y = v.y * sq, z = v.z * ex;
-        if (inst > 0.05) { const j = inst * 0.25; x += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j; }
-        const t = transform({ x, y, z }); return project(t.x, t.y, t.z);
+        if (inst > 0) {
+          // 腰部四點各自伸縮成非正四邊形，再疊加參考的隨機抖動
+          if (i >= 1 && i <= 4) { const k = 1 + inst * 0.45 * Math.sin(t + i * 1.9) + inst * (i % 2 ? 0.25 : -0.2); x *= k; z *= k; }
+          const j = inst * 0.25; x += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j;
+        }
+        const q = transform({ x, y, z }); return project(q.x, q.y, q.z);
       });
       ctx.clearRect(0, 0, W, H);
       if (form === "octa") drawSolid(pts, color, inst, d.mode);
