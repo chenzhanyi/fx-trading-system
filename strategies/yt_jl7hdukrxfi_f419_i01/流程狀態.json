@@ -1,0 +1,67 @@
+{
+ "code": "yt_jl7hdukrxfi_f419_i01",
+ "title": "1小时/4小时/日线图50 EMA趋势过滤叠加连续3根反色K线回调、50%斐波那契折价区（锚点动态上移）、左侧连续4—6",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jl7hdukrxfi_f419_i01.md",
+ "created": "2026-11-22T16:29:19+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "JL7HdUKRxfI:I01",
+  "path": "收件/視頻md/待上传/JL7HdUKRxfI_v2.8.md.docx",
+  "fingerprint": "8a83b2a9989a8c8c5fd7d43ccf8d51b6c3637d21b7df773740aac0276994e05f",
+  "plan": "p20261119-174325-307073",
+  "title": "1小时/4小时/日线图50 EMA趋势过滤叠加连续3根反色K线回调、50%斐波那契折价区（锚点动态上移）、左侧连续4—6根同色K线需求区与首根顺色确认K线波段策略",
+  "family_id": "main_jl7hdukrxfi_i01_add7bab9a792",
+  "source_archive": {
+   "sha256": "3d3ed82b13f37ab429276a357442cc8fa016f7d02a5e04b33d206fce2dd24b9b",
+   "size_bytes": 868019,
+   "archive_ref": "3d/3d3ed82b13f37ab429276a357442cc8fa016f7d02a5e04b33d206fce2dd24b9b.docx",
+   "filename": "JL7HdUKRxfI_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "JL7HdUKRxfI:I01",
+  "fingerprint": "8a83b2a9989a8c8c5fd7d43ccf8d51b6c3637d21b7df773740aac0276994e05f",
+  "normalized_sha256": "e4e3d87fa9af0f0521b5f25a17df4e5f139981a30f7ee083b1ad611061e25e12",
+  "version": "2.8",
+  "raw_sha256": "3d3ed82b13f37ab429276a357442cc8fa016f7d02a5e04b33d206fce2dd24b9b",
+  "archive": {
+   "sha256": "3d3ed82b13f37ab429276a357442cc8fa016f7d02a5e04b33d206fce2dd24b9b",
+   "size_bytes": 868019,
+   "archive_ref": "3d/3d3ed82b13f37ab429276a357442cc8fa016f7d02a5e04b33d206fce2dd24b9b.docx",
+   "filename": "JL7HdUKRxfI_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9a6d232a42fc912eb0a9fa34439f8186950f64e42843230e190573efe90d64ac",
+  "prepared_size_bytes": 13639
+ },
+ "updated": "2026-11-22T16:29:19+00:00"
+}
