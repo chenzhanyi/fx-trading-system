@@ -7,8 +7,8 @@
  "source_file": "yt_1azedmtvsju_63c0_i01.md",
  "created": "2026-11-22T16:46:58+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，862 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -272,6 +272,89 @@
     "verify_record_sha256": "8df78aa45372f927eee87051f897c223e088188b1b56130ec3251505b44c14c2",
     "result_sha256": "c980a0c90db70925d5f63a3af62e04f029006462c5370998706d6187f9877cbb"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-22T20:06:44+00:00",
+   "finished": "2026-11-22T20:12:16+00:00",
+   "seconds": 332.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261122-200644",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 22,
+      "cache_creation_input_tokens": 77418,
+      "cache_read_input_tokens": 370789,
+      "output_tokens": 31886,
+      "output_tokens_details": {
+       "thinking_tokens": 15530
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 77418,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.6656549,
+     "num_turns": 13,
+     "ai_seconds": 236.6,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 22,
+    "cache_creation_input_tokens": 77418,
+    "cache_read_input_tokens": 370789,
+    "output_tokens": 31886,
+    "output_tokens_details": {
+     "thinking_tokens": 15530
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 77418,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.6656549,
+   "num_turns": 13,
+   "ai_seconds": 236.6,
+   "denials": 1,
+   "claude_seconds": 236.6,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f17c6cfaa6bc043588fdd6747908b7d349efcf15c8e504be74ac8468ed60c609",
+    "code_sha256": "02c337afad4c2c92a8148631529b6af7a0c2536375aa357a79c7631676f98f90",
+    "params_sha256": "67a190ceb99940a09d683fe55de612bbd4b536fd2bb45c96c17d676a38122a33",
+    "verify_record_sha256": "8df78aa45372f927eee87051f897c223e088188b1b56130ec3251505b44c14c2",
+    "result_sha256": "c40e778e356ec154f4d46095f3eec00a6be85ecff88673c4ad1953467dca03b9"
+   }
   }
  ],
  "lint": {
@@ -325,7 +408,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261122-200819.md",
+  "sample": "抽查-v1-20261122-200808.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "S/B/OB、看漲FVG(23:26/23:28/23:29)與IFVG跌破、止損1.05333、止盈1.04997、同根M1開盤跳空按賣開1.05339止損，全部與獨立重放一致"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "做空設定與IFVG觸發成立，止損1.047855、止盈1.0455275、20:44賣高觸及止損按止損價出場，與重放逐項一致"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "做多設定與看跌FVG被收盤突破成立，止損1.067465、止盈1.0691625、06:56買低觸及止損，與重放逐項一致"
+   },
+   {
+    "trade": "209",
+    "verdict": "符合",
+    "reason": "做空設定與IFVG觸發成立，止損1.177945、止盈1.1751275、07:07賣低觸及止盈，與重放逐項一致"
+   },
+   {
+    "trade": "380",
+    "verdict": "符合",
+    "reason": "做空設定與IFVG觸發成立，止損1.185335、止盈1.1815375，次日07:33賣高觸及止損，與重放逐項一致"
+   },
+   {
+    "trade": "495",
+    "verdict": "符合",
+    "reason": "做多設定與IFVG觸發成立，止損1.151035、止盈1.1530125、09:10買低觸及止損，與重放逐項一致"
+   },
+   {
+    "trade": "701",
+    "verdict": "符合",
+    "reason": "做多設定與IFVG觸發成立，止損1.131955、止盈1.1345625、17:03買高觸及止盈（非數據結束強平），與重放逐項一致"
+   }
+  ],
+  "overall": "7筆全部符合規則單；獨立重放701筆成交，第1、4、23、209、380、495、701筆的編號、入場、止損、止盈與出場全部與記錄一致，無序列首差。觀察到FVG缺口門檻極小、成交1在週末開盤異常點差下同根M1被止損等規則層面的問題。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -375,10 +499,10 @@
   "prepared_sha256": "3a3cfd656cbcd8ae6ef2d828875b43aa47fa7520d360e3fe8f140e4a09af55a9",
   "prepared_size_bytes": 6160
  },
- "updated": "2026-11-22T20:06:43+00:00",
+ "updated": "2026-11-22T20:12:16+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
