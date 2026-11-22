@@ -7,8 +7,8 @@
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "校驗區間零成交，已跳過成交抽查",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -502,23 +502,148 @@
     "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 10,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-22T19:28:21+00:00",
+   "finished": "2026-11-22T19:35:19+00:00",
+   "seconds": 418.0,
+   "outcome": "ok",
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "10-impl-20261122-192821",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 20,
+      "cache_creation_input_tokens": 62608,
+      "cache_read_input_tokens": 405106,
+      "output_tokens": 29927,
+      "output_tokens_details": {
+       "thinking_tokens": 18246
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 62608,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.5902525999999999,
+     "num_turns": 18,
+     "ai_seconds": 321.1,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 20,
+    "cache_creation_input_tokens": 62608,
+    "cache_read_input_tokens": 405106,
+    "output_tokens": 29927,
+    "output_tokens_details": {
+     "thinking_tokens": 18246
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 62608,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.5902525999999999,
+   "num_turns": 18,
+   "ai_seconds": 321.1,
+   "denials": 1,
+   "claude_seconds": 321.1,
+   "artifact_fingerprints": {
+    "sheet_sha256": "09b66fbf6982ff99fa10bdc7dffd4513922c2da87c4932f565a992fefcb95e8e",
+    "code_sha256": "0417fbf282f24cd1b3c0699e5c447b8a595e216f9e3c92884c16e0f2f611eb99",
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": "c0c62b6679adbcf899feef0855704f113f80f0d912e779d4c502f0dba41c6f7e",
+    "result_sha256": "2ad535296afb55fe72883920c17099e6cceaf243d38d8720e6afd81575e829e5"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 1,
+  "warnings": [
+   "strategy.py 第 15 行：DEFAULTS 之外出現字面數字 0.01；可調的數字應進參數表"
+  ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "D7 與 F2 要求用 ctx.cot.as_of / ctx.cot.history 讀取 COT 契約 gold_noncommercial 的 change_long、change_short。但 src/fx/backtest/strategy.py 的 Context 沒有 cot 屬性,src 與 docs 裡也沒有任何 COT 相關代碼,lint 的 ctx 白名單同樣不含 cot。問題:引擎和 lint 是否會補上 ctx.cot?如果不會,是暫停這個策略,還是明確裁定去掉 COT 條件、只用月周日三層同向(這會改變 F1、F2、D7)?在得到答覆之前我不會自行選擇。",
-  "Bash 在中途被拒絕,所以沒有運行 python -m fx strategy lint 與 verify;也沒有生成 strategy.py。"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 0,
+  "zero_trades": true,
+  "text": "PROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=18.253\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\n  通過：所有策略決策均使用核准 COT 且重跑證據一致——兩次完整運行各記錄 4627 個逐決策 COT 使用，manifest、契約及使用摘要一致\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-07T09:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-07T09:00:00+00:00 event=end elapsed_seconds=2.571 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T10:17:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=4.972 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-17T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-17T00:59:00+00:00 event=end elapsed_seconds=7.527 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=10.450 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-22T10:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-22T10:01:00+00:00 event=end elapsed_seconds=12.845 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=6 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=6 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=15.567 passed=true\n  通過：截斷測試——6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=53.936\n  通過：試跑成交數——0 筆成交（資訊；不影響通過）\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.002\n結論：全部通過。共 0 筆成交（多 0、空 0），出場原因：無。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_sqlk0wtiuw4_e1eb_i01/校驗記錄.json",
+  "outcome": "completed",
+  "cot_evidence_sha256": "1f22ca34aa6480a955e293be79fb47a0522843a2dde4f7c455bb45c189a5073b",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 4 個參數、4 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 0 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "所有策略決策均使用核准 COT 且重跑證據一致",
+    "passed": true,
+    "detail": "兩次完整運行各記錄 4627 個逐決策 COT 使用，manifest、契約及使用摘要一致"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "0 筆成交（資訊；不影響通過）"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -573,11 +698,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:28:20+00:00",
+ "updated": "2026-11-22T19:35:19+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
- "running_step": "impl",
+ "running_step": "review",
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
  ],
