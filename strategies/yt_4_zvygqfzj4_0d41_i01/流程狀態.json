@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 5 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -481,6 +481,88 @@
     "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 9,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-22T19:03:31+00:00",
+   "finished": "2026-11-22T19:06:15+00:00",
+   "seconds": 164.0,
+   "outcome": "ok",
+   "message": "規則單有 5 處需要澄清",
+   "log": "09-impl-20261122-190331",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 20,
+      "cache_creation_input_tokens": 52847,
+      "cache_read_input_tokens": 317061,
+      "output_tokens": 21630,
+      "output_tokens_details": {
+       "thinking_tokens": 9351
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 52847,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.4594341,
+     "num_turns": 16,
+     "ai_seconds": 163.6,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 20,
+    "cache_creation_input_tokens": 52847,
+    "cache_read_input_tokens": 317061,
+    "output_tokens": 21630,
+    "output_tokens_details": {
+     "thinking_tokens": 9351
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 52847,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.4594341,
+   "num_turns": 16,
+   "ai_seconds": 163.6,
+   "denials": 1,
+   "claude_seconds": 163.6,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a32a2b57ba14b8eab1f8173ed88f23090199adde73d5c532bda997b169ba8f59",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -495,8 +577,11 @@
  },
  "verify": null,
  "blocked_issues": [
-  "{'rule': 'F2 / D5（COT 資料契約）', 'problem': 'src/fx/backtest/strategy.py 的 Context 沒有 cot 屬性（__slots__ 無此項），而 lint 允許的 ctx.* 清單也不含 cot；任務要求使用 ctx.cot.as_of / ctx.cot.history，兩者互相矛盾。as_of/history 的回傳結構和 COT_REQUIREMENTS 的宣告格式也沒有任何說明。', 'options': ['引擎補上 ctx.cot 並把 cot 加入 lint 白名單，同時提供回傳結構與宣告格式說明', '指明 COT 在引擎裡的其他取用方式', '放棄 F2（規則單明確不採用）']}",
-  "{'rule': '寫完後運行 lint / verify', 'problem': \"Bash 工具在本次無人值守運行中被拒絕（don't ask mode），無法運行 python -m fx strategy lint / verify，因此沒有產出 strategy.py，也沒有任何 lint / verify 結果。\", 'options': ['開放 Bash 權限後重跑', '改由其他方式運行校驗']}"
+  "Bash 被拒，python -m fx strategy lint 與 verify 都沒有運行，strategy.py 未經任何檢查或回測。",
+  "COT 契約要求用 ctx.cot.as_of(...)，但任務說明的 lint 清單裡 ctx 屬性不含 cot，lint 可能報錯；工作區裡的 Context 也沒有 cot，as_of 的回傳結構（dict 或屬性對象）無法確認。",
+  "契約要求「完全相同」的 COT_REQUIREMENTS：不確定是整個 COT_REQUIREMENTS.json 還是只有其中 requirements 列表，我寫的是 requirements 列表。",
+  "點值 0.0001 寫成模塊常量 POINT（不在 DEFAULTS），lint 可能對字面數字給警告。",
+  "E6 的替換掛單假設引擎對已有掛單時發出的 PlaceOrder 直接替換舊單，未驗證。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -548,11 +633,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:03:31+00:00",
+ "updated": "2026-11-22T19:06:15+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [
   "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
  ],
