@@ -7,8 +7,8 @@
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -303,6 +303,88 @@
     "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 7,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-22T19:02:45+00:00",
+   "finished": "2026-11-22T19:03:10+00:00",
+   "seconds": 25.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "07-impl-20261122-190245",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 24728,
+      "cache_read_input_tokens": 56667,
+      "output_tokens": 2798,
+      "output_tokens_details": {
+       "thinking_tokens": 556
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 24728,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.1325747,
+     "num_turns": 7,
+     "ai_seconds": 25.0,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 24728,
+    "cache_read_input_tokens": 56667,
+    "output_tokens": 2798,
+    "output_tokens_details": {
+     "thinking_tokens": 556
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 24728,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.1325747,
+   "num_turns": 7,
+   "ai_seconds": 25.0,
+   "denials": 1,
+   "claude_seconds": 25.0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "9ecbac2b3aba5a8004f7ef49fc7bb027abd369227dacd561ab8df40d3264ba01",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -316,7 +398,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "{'rule': 'F2 / D5（COT 資料契約）', 'problem': 'src/fx/backtest/strategy.py 的 Context 沒有 cot 屬性（__slots__ 無此項），而 lint 允許的 ctx.* 清單也不含 cot；任務要求使用 ctx.cot.as_of / ctx.cot.history，兩者互相矛盾。as_of/history 的回傳結構和 COT_REQUIREMENTS 的宣告格式也沒有任何說明。', 'options': ['引擎補上 ctx.cot 並把 cot 加入 lint 白名單，同時提供回傳結構與宣告格式說明', '指明 COT 在引擎裡的其他取用方式', '放棄 F2（規則單明確不採用）']}",
+  "{'rule': '寫完後運行 lint / verify', 'problem': \"Bash 工具在本次無人值守運行中被拒絕（don't ask mode），無法運行 python -m fx strategy lint / verify，因此沒有產出 strategy.py，也沒有任何 lint / verify 結果。\", 'options': ['開放 Bash 權限後重跑', '改由其他方式運行校驗']}"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -367,11 +452,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:02:45+00:00",
+ "updated": "2026-11-22T19:03:10+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "impl",
+ "running_step": "ruling",
  "gap_reasons": [
   "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
  ],
@@ -419,5 +504,9 @@
   },
   "prepared_sha256": "1e00f423784e1d913235ccf1d37968b1f68532511ec235f3ab833a1e3bd7f25f",
   "prepared_size_bytes": 13551
- }
+ },
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261122-190310.md",
+ "pending_extra": "- {'rule': 'F2 / D5（COT 資料契約）', 'problem': 'src/fx/backtest/strategy.py 的 Context 沒有 cot 屬性（__slots__ 無此項），而 lint 允許的 ctx.* 清單也不含 cot；任務要求使用 ctx.cot.as_of / ctx.cot.history，兩者互相矛盾。as_of/history 的回傳結構和 COT_REQUIREMENTS 的宣告格式也沒有任何說明。', 'options': ['引擎補上 ctx.cot 並把 cot 加入 lint 白名單，同時提供回傳結構與宣告格式說明', '指明 COT 在引擎裡的其他取用方式', '放棄 F2（規則單明確不採用）']}\n- {'rule': '寫完後運行 lint / verify', 'problem': \"Bash 工具在本次無人值守運行中被拒絕（don't ask mode），無法運行 python -m fx strategy lint / verify，因此沒有產出 strategy.py，也沒有任何 lint / verify 結果。\", 'options': ['開放 Bash 權限後重跑', '改由其他方式運行校驗']}",
+ "impl_fill_used": true
 }
