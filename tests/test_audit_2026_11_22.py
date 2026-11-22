@@ -356,7 +356,7 @@ def test_p0_1_risk_sim_unavailable_without_stop():
     trades = [{"entry_time": "2023-12-01T00:00:00Z", "exit_time": "2023-12-01T01:00:00Z",
                "direction": "long", "lots": 1, "pnl_pips": 5.0, "pnl_usd": 50.0}]
     data = _aggregate(trades, 10000.0, period, pip_size=0.0001)
-    assert data["risk_sim"]["points"] == [] and "初始止損" in data["risk_sim"]["unavailable_reason"]
+    assert data["risk_sim"]["points"] == [] and "初始止損" in data["risk_sim"]["unavailable_reason"]  # 精簡逐筆沒有這兩欄
     assert data["summary"]["total_pips"] == 5.0
 
 

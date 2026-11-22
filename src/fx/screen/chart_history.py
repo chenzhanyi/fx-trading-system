@@ -237,7 +237,7 @@ def _aggregate(trades: list[dict], initial: float, period: dict, pip_size: float
             "risk_sim": ({"fraction": RISK_SIM_FRACTION, "points": sim_points, "final": sim,
                           "max_drawdown_pct": sim_dd} if risk_ok else
                          {"fraction": RISK_SIM_FRACTION, "points": [], "unavailable_reason":
-                          "逐筆記錄缺少進場價或初始止損，無法換算每筆風險" if rows else "沒有成交"}),
+                          "篩選結果只保存精簡逐筆（不含進場價與初始止損），暫時無法換算每筆風險" if rows else "沒有成交"}),
             "monthly": [by_month[k] for k in sorted(by_month)],
             "yearly": [by_year[k] for k in sorted(by_year)],
             "summary": {"initial_balance": float(initial), "final_balance": equity,
