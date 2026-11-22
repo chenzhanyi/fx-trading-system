@@ -16,7 +16,7 @@ stages:
     name: 只讀 EA
     status: in_progress
     date: "2026-11-13"
-    note: Demo MT4 已驗證 EURUSD、XAUUSD 即時 M1、點差及斷線回補。辦公室第二來源已準備只讀 EA，待掛載及復市接續驗收；尚無行情自動主備切換。
+    note: 家裡 Demo02 與辦公室 Real03 兩路只讀 EA 都已在線並通過心跳驗證，即時 M1、點差及斷線回補已驗證。尚無行情自動主備切換；待復市後驗收 K 線接續。
   - stage: 4
     name: 分析平台
     status: done
@@ -26,12 +26,12 @@ stages:
     name: 策略生成流程
     status: in_progress
     date: "2026-11-13"
-    note: 生成任務已有 5 項凍結、1 項可凍結，另有實現失敗與抽查不符各 1 項待修正。已支援本地 Agent、手動修正重驗及零成交「待優化」；待較大批次驗收。
+    note: 已凍結 51 條，兩輪制篩選 49 條（1 通過、48 淘汰）；COT 已接入，4 條可重新生成。收件庫 800 多個想法分批生成中，目前等 Codex 額度恢復。
   - stage: 6
     name: 影子並行
     status: in_progress
     date: "2026-11-13"
-    note: 三條即時管道已運行，原 Windows 分擔一條 EURUSD；辦公室已通過低用量計算驗收。僅執行已啟用管道；全庫自動加入、資源感知派工及長期運行仍待完成。
+    note: 已登記 4 條管道；影子點差改讀辦公室 Real03，正累積各時段點差樣本。辦公室已通過低用量計算驗收；全庫自動加入、資源感知派工及長期運行仍待完成。
   - stage: 7
     name: 接入黃金
     status: in_progress

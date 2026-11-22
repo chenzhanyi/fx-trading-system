@@ -127,7 +127,8 @@
 
   FX.views.live = function (main) {
     FX.setTitle("實時數據");
-    const sub = h("div.sub", null, "MT4 只讀 EA 推送的實時 M1 與點差。各來源分開監看與保存；本頁不會自動切換主備來源。實時資料另行保存，不會進回測用的歷史 K 線。");
+    const sub = h("div.sub", null, "MT4 只讀 EA 推送的實時 M1 與點差。各來源分開監看與保存；本頁不會自動切換主備來源。實時資料另行保存，不會進回測用的歷史 K 線。 ",
+      FX.connectivityLink("測試工作站與接收端連線"));
     const statusBox = h("div", null, FX.loading());
     const chartPanel = h("section.panel", { hidden: true });
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "實時數據"), sub)), statusBox, chartPanel);

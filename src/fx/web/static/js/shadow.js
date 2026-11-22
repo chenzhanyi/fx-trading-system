@@ -200,7 +200,8 @@
             })) : h("span.small.muted", null, "無")),
           deploy ? h("div.worker-deploy", null, deploy) : null);
       })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
-      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。標有「低用量」的辦公室工作站受 CPU、記憶體與單任務限制；指派是期望執行位置，實際執行器以狀態欄為準。")),
+      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。標有「低用量」的辦公室工作站受 CPU、記憶體與單任務限制；指派是期望執行位置，實際執行器以狀態欄為準。"),
+      h("div.toolbar", null, FX.connectivityLink("測試全部連線"))),
       h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
       h("div.toolbar", null, auto, mac ? h("span.small.muted", null, "Mac " + usageText(mac)) : null),
       h("p.small.muted", null, "自動委派會按各執行位置的記憶體預算與目前實際可用記憶體重新分配管道：優先保留現有指派，只在工作站離線、超出預算或有空閒工作站時改派；先預覽，確認後才生效。"),
@@ -214,7 +215,10 @@
             `${w.hostname || w.host || w.id} · ${labels[w.state] || w.state}`)));
         select.value = assigned;
         const msg = h("span.small.muted");
-        const button = h("button.btn", { "data-focus-key": "apply:" + config.id, onclick: async () => { button.disabled = true; inFlight++; msg.textContent = "儲存中…"; try { await FX.post("/api/shadow/assign", { pipeline: config.id, worker: select.value || null }); msg.textContent = "已儲存"; } catch(e) { msg.textContent = e.message; } finally { button.disabled = false; inFlight--; } } }, "套用");
+        // 只有選了與目前指派不同的工作站才能按「套用」，免得誤按
+        const button = h("button.btn", { "data-focus-key": "apply:" + config.id, disabled: true, title: "先在左邊選一個不同的工作站",
+          onclick: async () => { button.disabled = true; inFlight++; msg.textContent = "儲存中…"; try { await FX.post("/api/shadow/assign", { pipeline: config.id, worker: select.value || null }); msg.textContent = "已儲存"; select.dataset.original = select.value; } catch(e) { msg.textContent = e.message; button.disabled = false; } finally { inFlight--; } } }, "套用");
+        select.addEventListener("change", () => { button.disabled = select.value === (select.dataset.original || ""); msg.textContent = button.disabled ? "" : "未儲存"; });
         const w = workers.find((x) => x.id === assigned);
         return [config.id, select, status.executor === "mac" ? "Mac" : status.executor || "—",
           w ? labels[w.state] || w.state : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];

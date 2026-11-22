@@ -54,7 +54,7 @@
             h("span", null, "M1 ", h("b", null, FX.fmtTime(d.first, "date")), " → ", h("b", null, FX.fmtTime(d.last))),
             h("span", { title: "最後一根 M1 的時間距今" }, FX.dot(ageLevel), " 最後一根 ", h("b", null, FX.ago(d.last))),
             d.derived_ok ? null : h("span.neg", null, "缺少合成週期"))));
-    }), h("p.small.muted", { style: { margin: "8px 0 0" } }, "三段：" + Object.entries(segs).map(([k, [a, b]]) => `${SEG[k]} ${a} 至 ${b || "今"}`).join("；") + "。數據不會自動更新，補數據在終端機運行。"));
+    }), h("p.small.muted", { style: { margin: "8px 0 0" } }, "三段：" + Object.entries(segs).map(([k, [a, b]]) => `${SEG[k]} ${a} 至 ${b || "今"}`).join("；") + "。補數據：到數據頁按「更新行情與 COT」，或系統頁「執行補齊」。"));
   }
 
   function strategyPanel(st) {

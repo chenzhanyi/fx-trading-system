@@ -376,7 +376,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
-        return (path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel"}
+        return (path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel",
+                         "/api/operations/connectivity", "/api/operations/recovery/ack"}   # 唯讀探測／只清提示
                 or bool(re.fullmatch(r"/api/screen/jobs/[0-9a-f]{12}/cancel", path))
                 or bool(re.fullmatch(r"/api/batches/[^/]+/(pause|cancel)", path)))
 
@@ -461,6 +462,18 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, RuntimeError) as exc:
                 raise ApiError(409, str(exc)) from None
             return 202, result
+        if path == "/api/operations/recovery/ack" and method == "POST":
+            # 「上次工作階段需要確認」提示：操作員看過後清除（不改變服務狀態）
+            self._check_token()
+            from ..operations.lifecycle import acknowledge_notice
+            value = acknowledge_notice()
+            return 200, {"ok": True, "acknowledged_at_utc": value.get("acknowledged_at_utc")}
+        if path == "/api/operations/connectivity" and method == "POST":
+            # 一鍵連線測試：唯讀探測（TLS 握手、Tailscale 狀態、工作站 SSH ping），約 5–20 秒
+            self._check_token()
+            from ..data.config import settings as _settings
+            from ..operations.connectivity import run as _connectivity
+            return 200, _connectivity(_settings())
         if path == "/api/operations/pull" and method == "POST":
             self._check_token()
             body = self._read_json(4096)

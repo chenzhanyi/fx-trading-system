@@ -647,3 +647,40 @@ console.log(JSON.stringify({{ made, text: texts.join("") }}));
     assert not {"img", "script", "iframe", "svg", "style", "b", "i", "u"} & set(out["made"])
     for frag in ("<img src=x onerror=alert(1)>", "<script>alert(2)</script>", "<iframe src=//x>", "<style>*{}</style>", "<u>x</u>"):
         assert frag in out["text"]
+
+
+def test_connectivity_and_recovery_ack_require_token_and_use_probes(srv, monkeypatch, tmp_path):
+    """系統頁一鍵連線測試與「我已確認」：需令牌；連線測試只呼叫探測函數，不送憑證。"""
+    from fx.operations import connectivity, lifecycle
+    monkeypatch.setattr(connectivity, "run", lambda settings: {"ok": True, "results": [
+        {"id": "tailscale", "name": "本機 Tailscale", "ok": True, "ms": 1, "detail": "已連線", "group": "本機"}],
+        "checked_at": "2026-11-22T00:00:00+00:00", "elapsed_ms": 1})
+    seen = []
+    monkeypatch.setattr(lifecycle, "acknowledge_notice", lambda root=None: (seen.append(1) or {"acknowledged_at_utc": "x"}))
+    headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
+    for path in ("/api/operations/connectivity", "/api/operations/recovery/ack"):
+        assert _req(srv, "POST", path, "{}", {"Content-Type": "application/json"})[0] == 403
+    status, raw = _req(srv, "POST", "/api/operations/connectivity", "{}", headers)
+    assert status == 200 and json.loads(raw)["results"][0]["id"] == "tailscale"
+    status, raw = _req(srv, "POST", "/api/operations/recovery/ack", "{}", headers)
+    assert status == 200 and json.loads(raw)["ok"] and seen == [1]
+
+
+def test_acknowledge_notice_clears_only_the_notice(tmp_path):
+    from fx.operations import lifecycle
+    lifecycle._mutate(tmp_path, lambda v: {**v, "armed": True, "notice_needed": True, "state": "recovered", "message": "m"})
+    value = lifecycle.acknowledge_notice(tmp_path)
+    assert value["notice_needed"] is False and value["armed"] is True and value["state"] == "armed"
+    assert lifecycle.read_recovery(tmp_path)["notice_needed"] is False
+
+
+def test_connectivity_run_reports_failures_in_chinese(monkeypatch):
+    from fx.operations import connectivity
+    monkeypatch.setattr(connectivity, "check_tailscale", lambda: connectivity._row("tailscale", "本機 Tailscale", False, None, "狀態 Stopped", "本機"))
+    monkeypatch.setattr(connectivity, "_tls", lambda host, timeout=6.0: (_ for _ in ()).throw(TimeoutError("timed out")))
+    monkeypatch.setattr(connectivity, "_tcp", lambda host, port, timeout: 3.0)
+    out = connectivity.run({"shadow": {"workers": {}}, "oanda": {"base_url": "https://example.invalid"}})
+    assert out["ok"] is False
+    byid = {r["id"]: r for r in out["results"]}
+    assert byid["oanda"]["ok"] is False and "逾時" in byid["oanda"]["detail"]
+    assert byid["bridge"]["ok"] is True

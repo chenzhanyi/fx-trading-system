@@ -89,7 +89,7 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
                          "today": today})
             if running and ss.get("digits_mismatch"):
                 add("info", f"{name} 的小數位數與設置不一致",
-                    f"EA 報 {ss.get('digits_ea')} 位，config/symbols.yaml 是 {ss.get('digits_cfg')} 位（照收，價格按 EA 的位數）")
+                    f"EA 報 {ss.get('digits_ea')} 位，品種設置是 {ss.get('digits_cfg')} 位；照收，實時價格按 EA 的位數")
             if running and (ss.get("counts") or {}).get("uncertain"):
                 add("warn", f"{name} 有 {ss['counts']['uncertain']} 根補發根時間不確定",
                     "跨越了券商時差變化，沒有寫進正式數據；見實時數據頁")

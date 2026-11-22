@@ -100,6 +100,42 @@
     let detailTimer = null, destroyed = false, freezeBusy = false, freezeFlash = "";
     main.append(head, box);
     FX.load(box, "/api/strategies/" + encodeURIComponent(code), renderDetail);
+    // 從策略直接跑一次回測：只開放調參段，成本與倉位用平台預設，參數用策略預設；要改參數或成本，到回測列表打開一次回測再重跑
+    async function quickRun(d) {
+      const old = box.querySelector(".quick-run");
+      if (old) { old.remove(); return; }
+      let meta = {};
+      try { meta = await FX.meta(); } catch (_) { /* 讀不到就用預設區間 */ }
+      const tune = (meta.segments && meta.segments.tune) || ["2015-01-01", "2021-01-01"];
+      const tfs = meta.rerun_timeframes || ["M5", "M15", "H1", "H4", "D1"];
+      const start = h("input", { type: "date", value: tune[0], min: tune[0], max: tune[1] });
+      const end = h("input", { type: "date", value: tune[1], min: tune[0], max: tune[1] });
+      const tf = h("select", null, tfs.map((x) => h("option", { value: x, selected: x === d.timeframe }, x)));
+      const msg = h("div");
+      const go = h("button.btn.primary", { type: "submit" }, "開始回測");
+      const panel = h("section.panel.quick-run", { style: { marginBottom: "16px", padding: "12px 16px" } },
+        h("div.plate", null, "跑一次回測"),
+        h("p.small.muted", null, `只限調參段（${tune[0]} 至 ${tune[1]}，終點不含），不動用驗證段與保留段。成本用數據自帶點差、每筆風險 1%、初始資金 10,000 美元，參數全用策略預設。`),
+        tfs.includes(d.timeframe) ? null : h("p.small.warn", null, `策略判定週期 ${d.timeframe || "未知"} 不在可選週期內，請手動選一個。`),
+        h("form.rerun", { onsubmit: async (e) => {
+          e.preventDefault(); FX.clear(msg);
+          if (!(start.value < end.value)) { msg.appendChild(FX.errorBox("起始日期須早於結束日期")); return; }
+          if (end.value > tune[1] || start.value < tune[0]) { msg.appendChild(FX.errorBox(`只能在調參段內：${tune[0]} 至 ${tune[1]}`)); return; }
+          go.disabled = true;
+          try {
+            await FX.post("/api/jobs", { strategy: d.code, symbol: d.symbol, tf: tf.value, start: start.value, end: end.value,
+              cost: "data", slippage: 0, sizing: "risk", risk: 1, balance: 10000, params: {} });
+            msg.appendChild(h("p.ok", null, "已提交，同時最多運行 2 個、其餘排隊。 ", h("a", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "到回測列表看結果")));
+          } catch (err) { msg.appendChild(FX.errorBox(err.message)); }
+          finally { go.disabled = false; }
+        } },
+          h("label.field", null, h("span", null, "品種"), h("input", { value: d.symbol || "", disabled: true })),
+          h("label.field", null, h("span", null, "判定週期"), tf),
+          h("label.field", null, h("span", null, "起始日期（UTC，含）"), start),
+          h("label.field", null, h("span", null, "結束日期（UTC，不含）"), end),
+          h("div.toolbar", null, go)), msg);
+      box.prepend(panel);
+    }
     function renderDetail(d) {
       if (destroyed) return;
       if (optimize && optimize.destroy) optimize.destroy();
@@ -111,6 +147,7 @@
       FX.fill(tb,
         d.screen.state !== "none" ? h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, "篩選明細") : null,
         d.gen ? h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "生成流程") : null,
+        d.has_code && !d.load_error ? h("button.btn.primary", { type: "button", onclick: () => quickRun(d) }, "跑一次回測") : null,
         h("a.btn", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "它的回測"),
         h("a.btn", { href: "#/strategies" }, "返回策略庫"));
 

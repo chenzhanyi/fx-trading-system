@@ -44,7 +44,7 @@
       isFinal ? h("p.notice", null, "趨勢維度已永久退役；本版本只按波動高低與交易時段分組，不提供趨勢排名或 v4。") : null,
       v === "v2" && data.quality_status !== "passed" ? h("p.notice", null, data.quality_status === "failed" ? "v2 品質驗收不通過，不可作為已驗收推薦版本。" : "v2 品質報告尚未完成驗收。") : null,
       !data.enabled ? h("p.notice", null, "配置仍為停用狀態。") : null,
-      h("p.small.muted", null, `標籤區間 ${data.interval?.start || "—"} 至 ${data.interval?.end_exclusive || "—"}（UTC 半開）。`));
+      h("p.small.muted", null, `標籤區間 ${String(data.interval?.start || "—").slice(0, 10)} 至 ${String(data.interval?.end_exclusive || "—").slice(0, 10)}（UTC，終點不含）。`));
 
     const symbols = Object.entries(data.symbols || {}).flatMap(([symbol, tfs]) => Object.entries(tfs || {}).filter(([tf]) => tf !== "H4").map(([timeframe, m]) => ({ symbol, timeframe, state: m?.state || "尚未產生", years: m?.years?.join("–") || "—", rows: m?.rows || 0 })));
     const labels = h("section.panel", null, h("h3", null, "標籤產物"), symbols.length ? FX.sortableTable([

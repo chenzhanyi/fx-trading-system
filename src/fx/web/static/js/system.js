@@ -3,6 +3,35 @@
   "use strict";
   const FX = window.FX, h = FX.h;
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
+  // 一鍵連線測試：本機 Tailscale、MT4 接收端、兩台工作站 SSH、OANDA／CFTC／GitHub；結果留在頁面直到下次測試
+  let lastConnectivity = null;
+  const connectivitySection = () => {
+    const out = h("div");
+    const render = (r) => {
+      if (!r) { FX.fill(out, h("p.small.muted", null, "還沒測試。按「測試全部連線」約需 5–20 秒。")); return; }
+      FX.fill(out,
+        h("p.small", { class: r.ok ? "pos" : "neg" }, `${r.ok ? "全部連得上" : "有連不上的項目"} · 測於 ${FX.fmtTime(r.checked_at)} · 共 ${FX.num(r.elapsed_ms / 1000, 1)} 秒`),
+        h("div.table-wrap", null, h("table.grid", null,
+          h("thead", null, h("tr", null, ["類別", "項目", "結果", "耗時", "說明"].map((x) => h("th", null, x)))),
+          h("tbody", null, r.results.map((x) => h("tr", null, h("td.muted", null, x.group), h("td", null, x.name),
+            h("td", null, h(`span.badge.${x.ok === null ? "idle" : x.ok ? "ok" : "fault"}`, null, x.ok === null ? "未啟用" : x.ok ? "連得上" : "連不上")),
+            h("td.num.mono", null, x.ms === null ? "—" : `${FX.num(x.ms, 0)} 毫秒`), h("td.small", null, x.detail)))))));
+    };
+    const btn = h("button.btn", { type: "button", onclick: async () => {
+      btn.disabled = true; btn.textContent = "測試中…";
+      try { lastConnectivity = await FX.post("/api/operations/connectivity", {}); render(lastConnectivity); }
+      catch (e) { FX.fill(out, FX.errorBox("連線測試失敗：" + e.message)); }
+      finally { btn.disabled = false; btn.textContent = "測試全部連線"; }
+    } }, "測試全部連線");
+    render(lastConnectivity);
+    // 其他頁的「測試連線」入口：帶旗標跳過來時自動開跑並捲到這裡
+    let auto = false;
+    try { auto = sessionStorage.getItem("fx.system.connectivity") === "run"; sessionStorage.removeItem("fx.system.connectivity"); } catch (_) { /* 忽略 */ }
+    if (auto) setTimeout(() => { btn.scrollIntoView({ block: "center" }); btn.click(); }, 0);
+    return section("連線測試", h("p.small.muted", { style: { marginTop: 0 } },
+      "逐項檢查本機 Tailscale、MT4 接收端、家裡與辦公室工作站（SSH＋工作程式）、OANDA、CFTC 與 GitHub。只做連線握手，不送任何密鑰。"),
+      h("div.operation-actions", null, btn), out);
+  };
   const kv = (pairs) => h("dl.kv", null, pairs.filter(Boolean).flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
   // 目前生效的篩選規則（控制台計劃 P0-5）：數值由後端從 config/screen_v2.yaml 讀出，前端不寫死
   const rulesView = (r) => {
@@ -193,10 +222,15 @@
 
     const recoveryPanel = recovery.notice_needed
       ? section("上次工作階段需要確認", h("p.small", null, recovery.message || "上次登入後未確認完成全部停止。"),
-          h("div.small.muted", null, `上次可核時刻：${textOr(recovery.last_known?.bridge_last_seen || recovery.armed_at_utc)}；本次恢復：${textOr(recovery.recovered_at_utc)}`),
-          recovery.log_path ? h("div.small.mono.muted", null, recovery.log_path) : null)
+          h("div.small.muted", { title: recovery.log_path ? `記錄檔：${recovery.log_path}` : "" },
+            `發現於 ${recovery.recovered_at_utc ? FX.fmtTime(recovery.recovered_at_utc) : "—"}；上一次工作階段開始於 ${recovery.armed_at_utc ? FX.fmtTime(recovery.armed_at_utc) : "—"}。看過行情與服務都已恢復後，按「我已確認」關閉提示。`),
+          h("div.operation-actions", null, h("button.btn", { type: "button", onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try { await FX.post("/api/operations/recovery/ack", {}); await reload(); } catch (err) { alert(err.message); e.currentTarget.disabled = false; }
+          } }, "我已確認")))
       : null;
-    box.append(...[recoveryPanel, servicePanel, cotPanel, pullPanel, batchPanel].filter(Boolean));
+    const connectivityPanel = connectivitySection();
+    box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel, batchPanel].filter(Boolean));
   }
 
   FX.views.system = function (main) {
@@ -278,7 +312,8 @@
             { key: "start", label: "區間", fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)), optional: true },
             { key: "result", label: "結果" }]))),
         section("引擎統一行為", h("p.small.muted", { style: { marginTop: 0 } }, "所有策略都一樣、規則單不用重寫的成交規則（來自規則單模板）。"),
-          s.engine_rules ? FX.md(s.engine_rules) : h("p.muted", null, "讀不到規則單模板。")),
+          s.engine_rules ? h("details", null, h("summary.small", { style: { cursor: "pointer" } }, "展開全部 12 條成交規則"),
+            h("div", { style: { marginTop: "8px" } }, FX.md(s.engine_rules))) : h("p.muted", null, "讀不到規則單模板。")),
       );
     });
     return () => { opDead = true; clearTimeout(opTimer); };

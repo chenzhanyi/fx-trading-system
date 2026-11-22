@@ -178,3 +178,10 @@ def _write_unlocked(path, value, root):
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def acknowledge_notice(root=None):
+    """操作員在控制台按「我已確認」：只清除提示，不改變目前是否已武裝（armed）。"""
+    return _mutate(root, lambda value: {**value, "notice_needed": False,
+        "state": "armed" if value.get("armed") else value.get("state", "unknown"),
+        "acknowledged_at_utc": _now()})

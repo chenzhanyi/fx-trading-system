@@ -608,6 +608,10 @@
     current = v || null;
     window.scrollTo(0, 0);
   };
+  /** 「測試連線」入口：跳到系統頁並自動跑一次連線測試。 */
+  FX.connectivityLink = function (label) {
+    return FX.h("a.btn", { href: "#/system", onclick: () => { try { sessionStorage.setItem("fx.system.connectivity", "run"); } catch (_) { /* 忽略 */ } } }, label || "測試連線");
+  };
   FX.go = function (hash) { if (location.hash === hash) FX.route(); else location.hash = hash; };
 
   document.addEventListener("DOMContentLoaded", () => {
