@@ -91,8 +91,8 @@ class Workstations:
                 state = "ready" if (result.get("platform") == "Windows" and
                                     result.get("deps_sha256") == deps_sha256()["combined"]) else "incompatible"
             row = {"state": state, "hostname": result.get("host") or host.host, "error": result.get("error")}
-            if result.get("resource_profile") == "light":
-                row["resource_profile"] = "light"
+            if result.get("resource_profile") in ("light", "limited"):
+                row["resource_profile"] = result["resource_profile"]
                 row["resource_limits"] = result.get("resource_limits")
             if "client" in result:
                 row["client"] = result["client"]

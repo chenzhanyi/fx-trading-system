@@ -77,6 +77,8 @@ def load_settings(root: Path) -> dict:
         validate_limits(settings.get("cpu_percent"), settings.get("memory_mib"))
     if "process_memory_mib" in settings:
         validate_process_memory_mib(settings["process_memory_mib"])
+    if "exclusive" in settings and type(settings["exclusive"]) is not bool:
+        raise ValueError("workstation.json 含有無效的獨佔運算位置設定")
     return settings
 
 
@@ -96,7 +98,15 @@ def load_policy(root: Path | None = None) -> dict:
     if "cpu_percent" in settings:
         policy = {**policy, "enabled": True, "cpu_percent": settings["cpu_percent"],
                   "memory_mib": settings["memory_mib"]}
-    return {**policy, "enabled": settings.get("limits_enabled", policy["enabled"])}
+    # exclusive：啟用上限時是否同時只允許一項運算（具名互斥鎖）。預設 True（舊行為）；
+    # 設為 False 時仍套 CPU／記憶體 Job 上限與記憶體餘量檢查，但影子與研究可以並行（2026-11-22）。
+    out = {**policy, "enabled": settings.get("limits_enabled", policy["enabled"])}
+    if "exclusive" in settings or "exclusive" in policy:      # 沒寫就不帶這個鍵，讀取方一律 .get("exclusive", True)
+        exclusive = settings.get("exclusive", policy.get("exclusive"))
+        if type(exclusive) is not bool:
+            raise ValueError("resource-policy.json 的 exclusive 須為布林值")
+        out["exclusive"] = exclusive
+    return out
 
 
 def configure_worker() -> bool:
@@ -372,6 +382,8 @@ class ComputeSlot:
         if sys.platform != "win32" or not (load_policy().get("enabled") if enabled is None else enabled):
             return self
         check_capacity_if_enabled()
+        if load_policy().get("exclusive", True) is False:
+            return self          # 非獨佔：只做記憶體餘量檢查，不佔具名互斥鎖
         import hashlib
         root = str(runtime_root()).casefold().encode()
         name = "Global\\FxWorkerCompute-" + hashlib.sha256(root).hexdigest()[:24]

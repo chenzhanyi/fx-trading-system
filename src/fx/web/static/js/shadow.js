@@ -185,9 +185,9 @@
             h("div.worker-identity", null, h("strong", null, w.hostname || w.host || w.id),
               h("div.small.muted", null, w.id + (w.host && w.host !== w.hostname ? " · " + w.host : "")),
               w.client?.accepting === false ? h("div.small.muted", null, "暫停接收研究任務") : null,
-              w.resource_profile === "light" ? h("div.small.muted", null, w.resource_limits
-                ? `CPU ≤${w.resource_limits.cpu_percent}% · 記憶體 ≤${w.resource_limits.memory_mib} MiB · 單任務`
-                : "低用量 · 單任務") : null),
+              w.resource_profile === "light" || w.resource_profile === "limited" ? h("div.small.muted", null, (w.resource_limits
+                ? `CPU ≤${w.resource_limits.cpu_percent}% · 單項記憶體 ≤${w.resource_limits.memory_mib} MiB · `
+                : "有資源上限 · ") + (w.resource_profile === "light" ? "單任務" : "影子與研究可並行")) : null),
             h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
               h("span", null, stateLabel))),
           h("div.worker-meta", null, h("span", null, "最近檢查"), h("time", null, FX.fmtTime(w.last_checked))),

@@ -514,3 +514,14 @@ def test_ping_reports_total_physical_and_process_limit(tmp_path, monkeypatch):
     assert reply["process_memory_limit_bytes"] == 2048 * 1024**2
     assert reply["admission"]["physical_available_bytes"] == 9 * GIB
     assert reply["admission"]["commit_available_bytes"] == 3 * GIB
+
+
+def test_exclusive_flag_is_optional_and_validated(tmp_path):
+    import json
+    (tmp_path / "resource-policy.json").write_text('{"enabled": true}', encoding="utf-8")
+    assert "exclusive" not in resources.load_policy(tmp_path)            # 沒寫 ⟹ 讀取方預設獨佔
+    (tmp_path / "workstation.json").write_text(json.dumps({"cpu_percent": 50, "memory_mib": 8192, "exclusive": False}), encoding="utf-8")
+    assert resources.load_policy(tmp_path)["exclusive"] is False
+    (tmp_path / "workstation.json").write_text(json.dumps({"exclusive": "no"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        resources.load_policy(tmp_path)

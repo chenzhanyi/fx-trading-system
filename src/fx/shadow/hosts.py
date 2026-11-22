@@ -581,7 +581,8 @@ def probe(host: Host, *, timeout: float | None = None, mux: bool = False) -> dic
         "deps_sha256": fingerprint,
     }
     if reply.get("resource_policy") == "enabled" and reply.get("resource_limits_applied") is True:
-        result["resource_profile"] = "light"
+        # 舊版工作程式沒有 exclusive 欄位 ⟹ 視為獨佔（light，同時一項）；明確 False ⟹ 有上限但可並行
+        result["resource_profile"] = "limited" if reply.get("exclusive") is False else "light"
         limits = reply.get("resource_limits")
         if isinstance(limits, dict):
             rate, memory = limits.get("cpu_rate"), limits.get("job_memory_limit")

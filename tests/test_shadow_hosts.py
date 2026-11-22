@@ -448,3 +448,14 @@ def test_probe_drops_missing_or_malformed_total_physical(monkeypatch, bad):
 def test_old_worker_without_total_physical_has_no_key(monkeypatch):
     row = _probe_with_reply(monkeypatch, _ready())
     assert "total_physical_bytes" not in row and "process_memory_limit_bytes" not in row
+
+
+@pytest.mark.parametrize("exclusive, profile", [(None, "light"), (True, "light"), (False, "limited")])
+def test_probe_maps_exclusive_to_resource_profile(monkeypatch, exclusive, profile):
+    """2026-11-22：工作站 exclusive=false ⟹ 有上限但影子與研究可並行（limited）；舊版無此欄位仍視為 light。"""
+    extra = {"resource_policy": "enabled", "resource_limits_applied": True,
+             "resource_limits": {"cpu_rate": 5000, "job_memory_limit": 8192 * 1024**2}}
+    if exclusive is not None:
+        extra["exclusive"] = exclusive
+    row = _probe_with_reply(monkeypatch, _ready(**extra))
+    assert row["resource_profile"] == profile

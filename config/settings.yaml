@@ -222,4 +222,4 @@ compute_pool:
       memory_mib: 16384      # 未回報時的估計值（實際約 27 GiB，以工作站回報為準）
       reserve_mib: 8192      # 保留給 Windows、MT4 終端（Real03）與辦公室日常程式
       free_floor_mib: 3072   # 新工作放上去後，實際可用記憶體至少還剩 3 GiB
-      light: true            # 單一運算位置（同時一項）
+      light: false           # 遠端 exclusive=false：影子與研究可並行，按記憶體預算排（2026-11-22）

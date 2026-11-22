@@ -56,7 +56,7 @@ def _inv(*rows):
     return [dict({"id": wid, "state": state}, **extra) for wid, state, extra in rows]
 
 
-READY = _inv(("windows-mt4", "ready", {}), ("windows-office", "ready", {}))
+READY = _inv(("windows-mt4", "ready", {}), ("windows-office", "ready", {"resource_profile": "light"}))  # 辦公室以獨佔（light）回報；倉庫設定 2026-11-22 起改由遠端決定
 OFFLINE = _inv(("windows-mt4", "offline", {}), ("windows-office", "offline", {}))
 
 

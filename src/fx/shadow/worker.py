@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .resources import ComputeSlot, configure_worker, check_capacity_if_enabled, diagnostics
+from .resources import ComputeSlot, configure_worker, check_capacity_if_enabled, diagnostics, load_policy
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 _WORKER_ROOT_RE = re.compile(r"\.fx-shadow-worker(?:-[a-z0-9-]+)?")
@@ -212,6 +212,7 @@ def dispatch(request):
                 "resource_policy": "enabled" if applied else "disabled",
                 "resource_limits_applied": applied,
                 "resource_limits": diagnostics() if applied else None,
+                "exclusive": (load_policy().get("exclusive", True) if applied else None),
                 "client": client, "admission": verdict,
                 "total_physical_bytes": total_physical_bytes(),
                 "process_memory_limit_bytes": process_memory_limit_bytes()}
