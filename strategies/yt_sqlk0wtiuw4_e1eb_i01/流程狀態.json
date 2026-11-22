@@ -7,7 +7,7 @@
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
  "state": "error",
- "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
+ "state_note": "收件來源的 COT 授權綁定已變更，已阻止重試",
  "last_step": "sheet",
  "steps": [
   {
@@ -71,6 +71,27 @@
    "outcome": null,
    "message": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 四维底线同向（1M+1W+1D+COT无反向结构破坏）叠加4小时触发周期\"次级回调转同向突破前高/前低（4H BOS Alignment）\"波段策略（3+1多周期标准版）",
    "log": "02-sheet-20261122-135734",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "842f5978837bb2aba7ade08aa8504e5b55a2ab4652eb991aa23945cbe6d2aacc",
+    "code_sha256": null,
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": null
+   }
+  },
+  {
+   "n": 3,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-11-22T14:25:23+00:00",
+   "finished": "2026-11-22T14:25:23+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "收件來源的 COT 授權綁定已變更，已阻止重試",
+   "log": "03-sheet-20261122-142523",
    "provider": "claude",
    "model": "sonnet",
    "effort": "high",
@@ -151,8 +172,8 @@
  },
  "updated": "2026-11-22T14:25:23+00:00",
  "queued_step": null,
- "resume_state": "skipped",
- "resume_note": "引擎做不到，已跳過：作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。",
+ "resume_state": "error",
+ "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "running_step": null,
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
