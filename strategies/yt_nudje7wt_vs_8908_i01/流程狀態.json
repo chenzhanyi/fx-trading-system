@@ -1,0 +1,67 @@
+{
+ "code": "yt_nudje7wt_vs_8908_i01",
+ "title": "流动性诱导(Inducement)陷阱与真实供需区(True Zone)识别策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_nudje7wt_vs_8908_i01.md",
+ "created": "2026-11-22T16:46:56+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "nudje7WT-Vs:I01",
+  "path": "收件/視頻md/nudje7WT-Vs_v2.7.md.docx",
+  "fingerprint": "a2b434951774410baa814d41150299667df802e4d2cae68adcd87b9c26f626ad",
+  "plan": "p20261119-174325-307073",
+  "title": "流动性诱导(Inducement)陷阱与真实供需区(True Zone)识别策略",
+  "family_id": "main_nudje7wt-vs_i01_2f1069d9cd83",
+  "source_archive": {
+   "sha256": "85213d0f5bd4368012233395349591dfbafde4a059d6e9e2324f149d902504ff",
+   "size_bytes": 657003,
+   "archive_ref": "85/85213d0f5bd4368012233395349591dfbafde4a059d6e9e2324f149d902504ff.docx",
+   "filename": "nudje7WT-Vs_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "nudje7WT-Vs:I01",
+  "fingerprint": "a2b434951774410baa814d41150299667df802e4d2cae68adcd87b9c26f626ad",
+  "normalized_sha256": "61773a16efab73473022e9a4ac4a6adb9d114a156bbc03a7c224511cb3f03388",
+  "version": "2.7",
+  "raw_sha256": "85213d0f5bd4368012233395349591dfbafde4a059d6e9e2324f149d902504ff",
+  "archive": {
+   "sha256": "85213d0f5bd4368012233395349591dfbafde4a059d6e9e2324f149d902504ff",
+   "size_bytes": 657003,
+   "archive_ref": "85/85213d0f5bd4368012233395349591dfbafde4a059d6e9e2324f149d902504ff.docx",
+   "filename": "nudje7WT-Vs_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "a44d91a40ebfb85223416a07e754cab71a610b458620826eb373bde2f2fbbb97",
+  "prepared_size_bytes": 7391
+ },
+ "updated": "2026-11-22T16:46:56+00:00"
+}
