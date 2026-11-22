@@ -589,8 +589,7 @@ class ScreenJobManager:
             held = occupancy(worker) if enabled else None
             label = host.get("hostname") or worker
             if not host.get("research_enabled", True):
-                label += "（僅影子行情）"
-                state = "影子行情專用"
+                state = "shadow_only"      # 設定為不接研究運算（辦公室低用量機）；前端顯示「只跑影子，不接篩選」
             rows.append({"id": worker, "label": label, "state": state,
                          "enabled": enabled,
                          "available": enabled and state == "ready" and admissible(host) and held is None,

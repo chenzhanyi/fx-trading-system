@@ -146,8 +146,8 @@ shadow:
     vpn_host: 100.83.90.53    # 已由 Tailscale peer 狀態核實；只作可達性顯示
   workers:
     windows-office:
-      enabled: true          # 低用量辦公室工作站：worker CPU hard cap 5%、Job memory 1 GiB、同時一項計算
-      research_enabled: false # 研究回測／調優／行情預同步禁用；仍保留既有影子行情工作
+      enabled: true          # 辦公室工作站：worker CPU 上限 50%（最低優先級）、單項 8 GiB、單進程 6 GiB、同時一項（遠端 workstation.json，2026-11-22 用戶同意開放研究）
+      research_enabled: true  # 2026-11-22 起接研究回測／調優；影子行情工作照舊
       host: 100.86.44.110
       port: 22
       host_key_alias: "[127.0.0.1]:9090" # 沿用既有 pinned key identity，SSH 不依賴 UU 本機映射
@@ -219,5 +219,7 @@ compute_pool:
       memory_mib: 8192       # 估計值；實際以工作站回報為準
       reserve_mib: 4096      # MT4 終端常駐
     windows-office:
-      memory_mib: 16384      # 未回報時的估計值
-      light: true            # 低用量辦公室工作站：單一運算位置
+      memory_mib: 16384      # 未回報時的估計值（實際約 27 GiB，以工作站回報為準）
+      reserve_mib: 8192      # 保留給 Windows、MT4 終端（Real03）與辦公室日常程式
+      free_floor_mib: 3072   # 新工作放上去後，實際可用記憶體至少還剩 3 GiB
+      light: true            # 單一運算位置（同時一項）

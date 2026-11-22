@@ -245,7 +245,7 @@
   };
   const WORKER_STATE = {
     local: "可用", ready: "空閒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
-    incompatible: "待更新", offline: "離線", disabled: "停用", paused: "暫停接收",
+    incompatible: "待更新", offline: "離線", disabled: "停用", paused: "暫停接收", shadow_only: "只跑影子，不接篩選",
   };
   const activeJob = (job) => job?.state === "queued" || job?.state === "running";
   const strategyLink = (code) => "#/screen/" + encodeURIComponent(code);
