@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_sqlk0wtiuw4_e1eb_i01.md",
  "created": "2026-11-19T11:05:48+00:00",
- "state": "running",
- "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "state": "error",
+ "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：還是明確裁定去掉 COT 條件、只用月周日三層同向(這會改變 F1、F2、D7)?",
  "last_step": "ruling",
  "steps": [
   {
@@ -385,6 +385,27 @@
     "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 8,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-11-22T19:03:59+00:00",
+   "finished": "2026-11-22T19:04:00+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：還是明確裁定去掉 COT 條件、只用月周日三層同向(這會改變 F1、F2、D7)?",
+   "log": "08-ruling-20261122-190359",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "artifact_fingerprints": {
+    "sheet_sha256": "09b66fbf6982ff99fa10bdc7dffd4513922c2da87c4932f565a992fefcb95e8e",
+    "code_sha256": null,
+    "params_sha256": "0c0987f44cf0a8823f4f43265c070753b3f1019ef403e5fc0e0bd423c5f2af18",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -456,11 +477,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:03:59+00:00",
+ "updated": "2026-11-22T19:04:00+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "ruling",
+ "running_step": null,
  "gap_reasons": [
   "作者要求 COT 機構持倉與月、周、日方向同向；現有引擎無 COT 持倉及發布時間資料介面，無法從 XAUUSD K 線還原，也沒有保留原意的替代。"
  ],
