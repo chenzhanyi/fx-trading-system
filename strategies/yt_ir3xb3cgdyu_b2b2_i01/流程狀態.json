@@ -1,0 +1,67 @@
+{
+ "code": "yt_ir3xb3cgdyu_b2b2_i01",
+ "title": "四腿XABCD谐波形态（Bat/Alt Bat/Gartley/Butterfly/Crab/Deep Crab/Sha",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ir3xb3cgdyu_b2b2_i01.md",
+ "created": "2026-11-22T16:46:33+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ir3XB3CGdYU:I01",
+  "path": "收件/視頻md/待上传/ir3XB3CGdYU_v2.8.md.docx",
+  "fingerprint": "e489a2db88f00da7446b174e7dd63da9f3a9b7585a8b60fcd2d8833327394019",
+  "plan": "p20261119-174325-307073",
+  "title": "四腿XABCD谐波形态（Bat/Alt Bat/Gartley/Butterfly/Crab/Deep Crab/Shark/Cypher）纯纵轴比率（忽略时间扭曲+容差带）PRZ反转区叠加无滞后价格行为确认与3:1—5:1盈亏比波段策略",
+  "family_id": "main_ir3xb3cgdyu_i01_d8c7dae7b764",
+  "source_archive": {
+   "sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+   "size_bytes": 1022265,
+   "archive_ref": "0c/0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286.docx",
+   "filename": "ir3XB3CGdYU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ir3XB3CGdYU:I01",
+  "fingerprint": "e489a2db88f00da7446b174e7dd63da9f3a9b7585a8b60fcd2d8833327394019",
+  "normalized_sha256": "29a0154e49092e69a69f099e67e2ff1b2e6827d371fac673b7df3c05e604bad8",
+  "version": "2.8",
+  "raw_sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+  "archive": {
+   "sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+   "size_bytes": 1022265,
+   "archive_ref": "0c/0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286.docx",
+   "filename": "ir3XB3CGdYU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "fce9efe907fabc0134a3b23c4f068aa571771abe515425d4a441a3b35ab2feee",
+  "prepared_size_bytes": 13742
+ },
+ "updated": "2026-11-22T16:46:33+00:00"
+}
