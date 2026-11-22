@@ -7,7 +7,7 @@
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
  "state": "error",
- "state_note": "需外部數據（COT），暫不可生成：策略條件依賴 COT／持倉報告：# 日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
+ "state_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
  "last_step": "sheet",
  "steps": [
   {
@@ -110,14 +110,94 @@
   "fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
   "title": "日线10/20 EMA多空排列与动态价值带叠加CFTC COT非商业净持仓增减过滤、1小时/4小时图前高/前低Buy/Sell Stop突破入场与1:3固定盈亏比波段策略",
   "research_group": "均線趨勢",
-  "registration_commit": "007b67a"
+  "registration_commit": "007b67a",
+  "cot_binding": {
+   "source_key": "4_zVygQfzj4:I01",
+   "source_fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+   "source_requirement_sha256": "2ab6eb19c850b4f28ed63faee2b1a09c34d6650dbd342ddd9167762aa99399e2",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "net",
+      "change_net"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "030ad00711da17f43992f8e3559d04d14a2c1c2a339136f5b1b0cdfd057b73d3",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "source_archive": {
+   "sha256": "e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b",
+   "size_bytes": 868299,
+   "archive_ref": "e6/e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b.docx",
+   "filename": "4_zVygQfzj4_v2.8.md.docx",
+   "suffix": ".docx"
+  }
  },
- "updated": "2026-11-22T13:57:34+00:00",
+ "updated": "2026-11-22T14:25:22+00:00",
  "queued_step": null,
  "resume_state": "skipped",
  "resume_note": "引擎做不到，已跳過：引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。",
  "running_step": null,
  "gap_reasons": [
   "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
- ]
+ ],
+ "source_capture": {
+  "kind": "inbox",
+  "key": "4_zVygQfzj4:I01",
+  "fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+  "normalized_sha256": "e2509aa5a65cf068564f75c3ff2a197d8ff24266295a7dd87ce358de96ee6229",
+  "version": "2.8",
+  "raw_sha256": "e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b",
+  "archive": {
+   "sha256": "e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b",
+   "size_bytes": 868299,
+   "archive_ref": "e6/e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b.docx",
+   "filename": "4_zVygQfzj4_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": {
+   "source_key": "4_zVygQfzj4:I01",
+   "source_fingerprint": "a9cff3372cd82b9bc713ee65721148f9fc8dcc56287ef4cfcdb22e056dcfc41b",
+   "source_requirement_sha256": "2ab6eb19c850b4f28ed63faee2b1a09c34d6650dbd342ddd9167762aa99399e2",
+   "eligibility_manifest_sha256": "5fa0be17beed6365612ded989e815539e799de277165a6965e3a69b833d011fe",
+   "cot_data_manifest_sha256": "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580",
+   "cot_live_feed_id": "abc217899055b2d0e8348a95d5d6a23a79565b079650f9be33e3dc79024f6dad",
+   "requirements": [
+    {
+     "category": "noncommercial",
+     "contract_code": "099741",
+     "fields": [
+      "net",
+      "change_net"
+     ],
+     "id": "eur_legacy_futures_only_noncommercial",
+     "minimum_history_reports": 2,
+     "report_type": "legacy",
+     "series": "futures_only"
+    }
+   ],
+   "requirements_sha256": "030ad00711da17f43992f8e3559d04d14a2c1c2a339136f5b1b0cdfd057b73d3",
+   "release_time_policy": "ny_next_session_open_v1",
+   "cot_warmup_manifest_sha256": "afe25dc81cddf58d71c5d9a22c04fdde54d61f9ed4d0dc9d912fc11492c8774e",
+   "cot_warmup_requirement_ids": [
+    "eur_legacy_futures_only_noncommercial"
+   ]
+  },
+  "prepared_sha256": "1e00f423784e1d913235ccf1d37968b1f68532511ec235f3ab833a1e3bd7f25f",
+  "prepared_size_bytes": 13551
+ }
 }
