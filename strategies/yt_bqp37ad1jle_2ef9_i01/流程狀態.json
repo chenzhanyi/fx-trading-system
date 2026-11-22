@@ -1,0 +1,67 @@
+{
+ "code": "yt_bqp37ad1jle_2ef9_i01",
+ "title": "4小时图大数关口（Big Figure）未清扫流动性与反向OB/FVG击穿确认叠加慢速小K线回踩4H订单块（OB）/FV",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bqp37ad1jle_2ef9_i01.md",
+ "created": "2026-11-22T16:46:41+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "bQp37aD1JLE:I01",
+  "path": "收件/視頻md/待上传/bQp37aD1JLE_v2.8.md.docx",
+  "fingerprint": "6bc8a9b1ae6adfc1842cda3db941e6b09687ac8affdf20d79ddd6aadfcfea17f",
+  "plan": "p20261119-174325-307073",
+  "title": "4小时图大数关口（Big Figure）未清扫流动性与反向OB/FVG击穿确认叠加慢速小K线回踩4H订单块（OB）/FVG与3:1止盈波段策略",
+  "family_id": "main_bqp37ad1jle_i01_9172178a7247",
+  "source_archive": {
+   "sha256": "aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8",
+   "size_bytes": 867732,
+   "archive_ref": "aa/aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8.docx",
+   "filename": "bQp37aD1JLE_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "bQp37aD1JLE:I01",
+  "fingerprint": "6bc8a9b1ae6adfc1842cda3db941e6b09687ac8affdf20d79ddd6aadfcfea17f",
+  "normalized_sha256": "c128015cdd2562e2ea543c6b75bb8c37bdeb15b25059cb32be363dff6d54ddbf",
+  "version": "2.8",
+  "raw_sha256": "aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8",
+  "archive": {
+   "sha256": "aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8",
+   "size_bytes": 867732,
+   "archive_ref": "aa/aa3c4e246b7787308df16e13aba45bbae6a472ada84749996a1eb3525b0bf4d8.docx",
+   "filename": "bQp37aD1JLE_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e1ca265b5f8ef51e1ea5d157dcb2979bea41b10b2b48af499b75283878b72c21",
+  "prepared_size_bytes": 12743
+ },
+ "updated": "2026-11-22T16:46:41+00:00"
+}
