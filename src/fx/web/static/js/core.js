@@ -327,7 +327,8 @@
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
-    let rotY = 0, phase = 0;
+    const SPHERE_R = 1.3, EDGE_SEG = 24;   // 球化後的半徑；每條邊取樣段數
+    let rotY = 0, phase = 0, sphS = 0;
     const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2, scale: (320 / pz) }; };
     const transform = (p) => {
       const cy = Math.cos(rotY), sy = Math.sin(rotY), x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy;
@@ -338,30 +339,55 @@
       if (dead) return;
       raf = requestAnimationFrame(frame);
       const rm = reduced(), d = S.d, color = THEMES[d.mode].color;
-      // 「聲音」振幅：有工作在跑時隨運轉強度脈動（高速運轉），閒置時微弱呼吸
+      // 「聲音」振幅：有工作在跑時隨運轉強度脈動，閒置時微弱呼吸
       if (d.load > 0.08) {
         phase += 0.08 + 0.12 * d.load;
         vol = clamp((Math.sin(phase) * 0.45 + Math.sin(phase * 2.3) * 0.35 + 0.5) * (0.4 + 0.6 * d.load), 0, 1);
       } else vol = Math.sin(Date.now() * 0.003) * 0.05 + 0.02;
-      const spin = d.mode === "critical" ? 0.045 : d.mode === "warning" ? 0.03 : 0.02;
-      rotY += (spin + 0.02 * d.load) * (rm ? 0.3 : 1);
+      // 穩定度越高轉得越慢：100% 約 15 秒一圈，0% 約 2 秒一圈
+      rotY += (0.007 + 0.045 * (1 - clamp(d.stability / 100, 0, 1))) * (rm ? 0.3 : 1);
       // 不穩定度：穩定度 70% 以上為 0（腰部保持正方形、不抖），越低越大
       const inst = rm ? 0 : clamp((70 - d.stability) / 70, 0, 1);
-      const ex = 1 + vol * 0.22;
+      // 運轉強度越高，脈動幅度越大、形體越接近球；100% 時是一顆球在轉
+      const ex = 1 + vol * (0.08 + 0.32 * d.load);
+      sphS += ((form === "arc" ? 0.35 + 0.65 * d.load ** 1.5 : d.load ** 1.5) - sphS) * 0.03;   // 強度每幾秒才更新一次，形變緩慢過渡
+      const sph = sphS;
       const t = Date.now() * 0.004;
-      const pts = V.map((v, i) => {
-        let x = v.x * ex, y = v.y, z = v.z * ex;   // 頂、底兩點不伸縮，只有腰部隨振幅擴張
+      const verts = V.map((v, i) => {
+        let x = v.x, y = v.y, z = v.z;
         if (inst > 0) {
           // 腰部四點各自伸縮成非正四邊形，再疊加參考的隨機抖動
           if (i >= 1 && i <= 4) { const k = 1 + inst * 0.45 * Math.sin(t + i * 1.9) + inst * (i % 2 ? 0.25 : -0.2); x *= k; z *= k; }
           const j = inst * 0.25; x += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j;
         }
-        const q = transform({ x, y, z }); return project(q.x, q.y, q.z);
+        return { x, y, z };
+      });
+      // 三維點：直線位置與球面位置按球化程度混合，腰部隨振幅擴張（頂、底不伸縮）
+      const place = (x, y, z) => {
+        const n = Math.hypot(x, y, z) || 1, f = 1 - sph + sph * SPHERE_R / n;
+        const q = transform({ x: x * f * ex, y: y * f, z: z * f * ex }); return project(q.x, q.y, q.z);
+      };
+      const lines = E.map(([a, b]) => {
+        const A = verts[a], B = verts[b], out = [];
+        for (let i = 0; i <= EDGE_SEG; i++) { const u = i / EDGE_SEG; out.push(place(A.x + (B.x - A.x) * u, A.y + (B.y - A.y) * u, A.z + (B.z - A.z) * u)); }
+        return out;
+      });
+      const pts = verts.map((v) => place(v.x, v.y, v.z));
+      // 接近球形時補兩條斜向經線，讓球的輪廓完整
+      const extraA = clamp((sph - 0.6) / 0.4, 0, 1);
+      const extra = extraA <= 0 ? [] : [Math.PI / 4, -Math.PI / 4].map((phi) => {
+        const ry = 1.6 * (1 - sph) + SPHERE_R * sph, rw = 1 - sph + SPHERE_R * sph, out = [];
+        for (let i = 0; i <= 48; i++) {
+          const th = (i / 48) * Math.PI * 2, sx = Math.sin(th) * rw;
+          const q = transform({ x: sx * Math.cos(phi) * ex, y: -Math.cos(th) * ry, z: sx * Math.sin(phi) * ex }); out.push(project(q.x, q.y, q.z));
+        }
+        return out;
       });
       ctx.clearRect(0, 0, W, H);
-      if (form === "octa") drawSolid(pts, color, inst, d.mode);
-      else if (form === "arc") drawCurved(pts, color, inst);
-      else drawScope(pts, color, inst);
+      if (form === "wave") drawScope(lines, extra, extraA, color, inst);
+      else drawLines(lines, extra, extraA, color, inst, form === "octa" && d.mode === "critical" ? 2.8 : 2.0, form === "arc" ? 12 : 10);
+      if (form !== "wave") nodes(pts, form === "octa" ? vol * 2.5 : 0);
+      ctx.shadowBlur = 0;
       ctx.fillStyle = inst > 0.6 && Math.random() > 0.5 ? "#ff2244" : "#ffffff";
       ctx.shadowBlur = 15; ctx.shadowColor = color;
       ctx.beginPath(); ctx.arc(W / 2, H / 2, 3 + vol * 5, 0, Math.PI * 2); ctx.fill();
@@ -371,37 +397,29 @@
       ctx.fillStyle = "#ffffff";
       pts.forEach((p) => { ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill(); });
     }
-    function drawSolid(pts, color, inst, mode) {
-      ctx.lineWidth = mode === "critical" ? 2.8 : 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 20; ctx.shadowColor = color;
-      E.forEach(([a, b]) => {
+    const strokePath = (pl) => { ctx.beginPath(); ctx.moveTo(pl[0].x, pl[0].y); for (let i = 1; i < pl.length; i++) ctx.lineTo(pl[i].x, pl[i].y); ctx.stroke(); };
+    function drawLines(lines, extra, extraA, color, inst, width, blur) {
+      ctx.lineWidth = width; ctx.strokeStyle = color; ctx.shadowBlur = blur + vol * 20; ctx.shadowColor = color;
+      lines.forEach((pl) => {
         if (inst > 0.4 && Math.random() < inst * 0.3) return;   // 低穩定度時斷邊
-        ctx.beginPath(); ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); ctx.stroke();
+        strokePath(pl);
       });
-      nodes(pts, vol * 2.5); ctx.shadowBlur = 0;
+      if (extra.length) { ctx.globalAlpha = extraA; extra.forEach(strokePath); ctx.globalAlpha = 1; }
     }
-    function drawCurved(pts, color, inst) {
-      ctx.lineWidth = 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 12 + vol * 22; ctx.shadowColor = color;
-      E.forEach(([a, b]) => {
-        const p1 = pts[a], p2 = pts[b], mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, bulge = 0.45 + vol * 0.4 + inst * 0.3;
-        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(mx + (mx - W / 2) * bulge, my + (my - H / 2) * bulge, p2.x, p2.y); ctx.stroke();
-      });
-      nodes(pts, 0); ctx.shadowBlur = 0;
-    }
-    function drawScope(pts, color, inst) {
+    function drawScope(lines, extra, extraA, color, inst) {
       ctx.lineWidth = 1.8; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 15; ctx.shadowColor = color;
-      const seg = 16, time = Date.now() * 0.015;
-      E.forEach(([a, b]) => {
-        const p1 = pts[a], p2 = pts[b], dx = (p2.x - p1.x) / seg, dy = (p2.y - p1.y) / seg;
-        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1, nx = -(p2.y - p1.y) / len, ny = (p2.x - p1.x) / len;
-        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
-        for (let i = 1; i <= seg; i++) {
-          const amp = (4 + vol * 18 + inst * 15) * Math.sin(time + i * 0.8);
-          ctx.lineTo(p1.x + dx * i + nx * amp, p1.y + dy * i + ny * amp);
+      const time = Date.now() * 0.015;
+      const wave = (pl, step) => {
+        ctx.beginPath(); ctx.moveTo(pl[0].x, pl[0].y);
+        for (let i = 1; i < pl.length; i++) {
+          const a = pl[i - 1], b = pl[Math.min(i + 1, pl.length - 1)], len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          const amp = i === pl.length - 1 ? 0 : (4 + vol * 18 + inst * 15) * Math.sin(time + i * step);
+          ctx.lineTo(pl[i].x - (b.y - a.y) / len * amp, pl[i].y + (b.x - a.x) / len * amp);
         }
         ctx.stroke();
-      });
-      ctx.shadowBlur = 0;
+      };
+      lines.forEach((pl) => wave(pl, 0.8 * 16 / EDGE_SEG));
+      if (extra.length) { ctx.globalAlpha = extraA; extra.forEach((pl) => wave(pl, 0.8 * 16 / EDGE_SEG)); ctx.globalAlpha = 1; }
     }
     raf = requestAnimationFrame(frame);
 
