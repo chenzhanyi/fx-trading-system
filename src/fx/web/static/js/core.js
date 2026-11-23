@@ -69,7 +69,9 @@
     FX.setTitle("系統核心");
     const S = { st: FX.status, ops: null, unreachable: false, d: derive(FX.status, null, false), msgs: ["「核心啟動中……」"], msgIdx: 0 };
     let form = "octa", formWhy = "";   // 由狀態自動決定（autoForm），不再手動切換
-    let sound = false, audio = null, lastMode = null, dead = false;
+    // 音效預設開啟；用戶關掉後記住（僅本瀏覽器）
+    let sound = (() => { try { return localStorage.getItem("fx.core.sound") !== "0"; } catch (_) { return true; } })();
+    let audio = null, lastMode = null, dead = false;
     let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0;
 
     // ── 結構（沿用參考面板：玻璃面板＋角括號、雷達環、均衡條、字幕框、掃描線） ──
@@ -174,14 +176,55 @@
       if (d.mode !== "normal") return ["wave", "不穩定：" + (d.notes[0] || statusText.textContent.replace(/^預警・|^嚴重・/, ""))];
       return ["octa", "一切正常"];
     }
+    const ensureAudio = () => {
+      try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (_) { audio = null; }
+      return audio;
+    };
+    const paintSound = () => { soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound); };
     const soundBtn = h("button.core-link", { type: "button", onclick: () => {
       sound = !sound;
-      if (sound) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(1200, 0.08); } catch (_) { sound = false; } }
-      soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound);
-    } }, "關");
-    soundBtn.classList.add("off");
+      try { localStorage.setItem("fx.core.sound", sound ? "1" : "0"); } catch (_) { /* 忽略 */ }
+      if (sound && ensureAudio()) beep(1200, 0.08);
+      paintSound();
+    } }, "");
+    paintSound();
+    // 開機音效：若有 /static/sounds/core-boot.mp3（自行放入）就播它，否則用合成的開機聲
+    let bootBuf = null, bootPlayed = false;
+    const bootT0Audio = performance.now();
+    const bootReady = fetch("/static/sounds/core-boot.mp3").then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => (b && ensureAudio() ? new Promise((ok) => audio.decodeAudioData(b, (buf) => { bootBuf = buf; ok(); }, () => ok())) : null))
+      .catch(() => {});
+    const whenBootReady = (fn) => Promise.race([bootReady, new Promise((r) => setTimeout(r, 500))]).then(fn);
+    function playBoot() {
+      if (bootPlayed || !sound || !ensureAudio() || audio.state !== "running") return;
+      bootPlayed = true;
+      const t = audio.currentTime + 0.02, out = audio.createGain();
+      out.gain.value = 0.9; out.connect(audio.destination);
+      if (bootBuf) { const src = audio.createBufferSource(); src.buffer = bootBuf; src.connect(out); src.start(t); return; }
+      const tone = (type, f0, f1, at, dur, vol) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = type; o.frequency.setValueAtTime(f0, t + at); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + at + dur * 0.8);
+        g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(vol, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+        o.connect(g); g.connect(out); o.start(t + at); o.stop(t + at + dur + 0.02);
+      };
+      // 與開場動畫對齊：刻度掃出時低頻上掃 → 中心亮點一聲短促「嘀」→ 八面體立起時兩聲上行確認音
+      tone("sawtooth", 90, 520, 0, 0.6, 0.018);
+      tone("sine", 180, 1100, 0.05, 0.55, 0.03);
+      tone("square", 1760, 1760, 0.4, 0.07, 0.02);
+      tone("triangle", 880, 880, 0.72, 0.16, 0.05);
+      tone("triangle", 1320, 1320, 0.92, 0.32, 0.05);
+      tone("sine", 2640, 2640, 0.92, 0.25, 0.012);
+    }
+    // 直接重新整理時瀏覽器會擋住自動播放：開場 3 秒內第一次點擊或按鍵時補播
+    const unlock = () => {
+      document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true);
+      if (!ensureAudio()) return;
+      audio.resume().then(() => { if (performance.now() - bootT0Audio < 3000) whenBootReady(playBoot); }).catch(() => {});
+    };
+    document.addEventListener("pointerdown", unlock, true); document.addEventListener("keydown", unlock, true);
+    if (sound) { ensureAudio(); if (audio && audio.state === "running") whenBootReady(playBoot); }
     function beep(freq, dur) {
-      if (!sound || !audio) return;
+      if (!sound || !audio || audio.state !== "running") return;
       try {
         const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
         o.type = "sine"; o.frequency.value = freq; g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -433,6 +476,8 @@
     return { destroy() {
       dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearTimeout(msgT); if (subRO) subRO.disconnect(); clearInterval(clockT); clearInterval(eqT);
       document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true);
+      if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }
       if (fsEl() === root) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) { /* 忽略 */ } }
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
