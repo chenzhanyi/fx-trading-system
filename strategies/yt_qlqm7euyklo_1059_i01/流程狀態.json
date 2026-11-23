@@ -1,0 +1,67 @@
+{
+ "code": "yt_qlqm7euyklo_1059_i01",
+ "title": "流动性清扫 IFVG (Inversion Fair Value Gap) V型反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qlqm7euyklo_1059_i01.md",
+ "created": "2026-11-23T23:49:10+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "qlQM7EUyKlo:I01",
+  "path": "收件/視頻md/qlQM7EUyKlo_v2.7.md.docx",
+  "fingerprint": "1d55e71059eb9cc58e4f324861ca73421eaa9df39aadd2b086e8364e7e4b52e6",
+  "plan": "p20261123-090635-200076",
+  "title": "流动性清扫 IFVG (Inversion Fair Value Gap) V型反转策略",
+  "family_id": "main_qlqm7euyklo_i01_3751886f12e5",
+  "source_archive": {
+   "sha256": "e8c078034b3d64eb24d40611a8e014547323d35f5c114c9e09e95b91e039b7cb",
+   "size_bytes": 14527,
+   "archive_ref": "e8/e8c078034b3d64eb24d40611a8e014547323d35f5c114c9e09e95b91e039b7cb.docx",
+   "filename": "qlQM7EUyKlo_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "qlQM7EUyKlo:I01",
+  "fingerprint": "1d55e71059eb9cc58e4f324861ca73421eaa9df39aadd2b086e8364e7e4b52e6",
+  "normalized_sha256": "55a3b200d8a5edd57750d9d320a5697506e78f199fd50d9f4b779b4350631b2d",
+  "version": "2.7",
+  "raw_sha256": "e8c078034b3d64eb24d40611a8e014547323d35f5c114c9e09e95b91e039b7cb",
+  "archive": {
+   "sha256": "e8c078034b3d64eb24d40611a8e014547323d35f5c114c9e09e95b91e039b7cb",
+   "size_bytes": 14527,
+   "archive_ref": "e8/e8c078034b3d64eb24d40611a8e014547323d35f5c114c9e09e95b91e039b7cb.docx",
+   "filename": "qlQM7EUyKlo_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "ceb6f2ab78f87ad2f12bec682aa5d89de3f49f7c8cf9cfcecdf6232f4d387eba",
+  "prepared_size_bytes": 7347
+ },
+ "updated": "2026-11-23T23:49:10+00:00"
+}
