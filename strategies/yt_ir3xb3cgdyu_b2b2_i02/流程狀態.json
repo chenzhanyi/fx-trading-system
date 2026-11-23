@@ -1,0 +1,67 @@
+{
+ "code": "yt_ir3xb3cgdyu_b2b2_i02",
+ "title": "五腿5-0谐波形态（扩张枢轴LL+HH后回撤BC的50%叠加B点供需区共振）顺势启动策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ir3xb3cgdyu_b2b2_i02.md",
+ "created": "2026-11-23T09:23:47+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ir3XB3CGdYU:I02",
+  "path": "收件/視頻md/待上传/ir3XB3CGdYU_v2.8.md.docx",
+  "fingerprint": "fc68557314f7af352b6f3ae15c281cc70afb30c10829ae3224c5649e77b95950",
+  "plan": "p20261123-090635-200076",
+  "title": "五腿5-0谐波形态（扩张枢轴LL+HH后回撤BC的50%叠加B点供需区共振）顺势启动策略",
+  "family_id": "main_ir3xb3cgdyu_i02_40dcb8beea7e",
+  "source_archive": {
+   "sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+   "size_bytes": 1022265,
+   "archive_ref": "0c/0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286.docx",
+   "filename": "ir3XB3CGdYU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ir3XB3CGdYU:I02",
+  "fingerprint": "fc68557314f7af352b6f3ae15c281cc70afb30c10829ae3224c5649e77b95950",
+  "normalized_sha256": "29a0154e49092e69a69f099e67e2ff1b2e6827d371fac673b7df3c05e604bad8",
+  "version": "2.8",
+  "raw_sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+  "archive": {
+   "sha256": "0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286",
+   "size_bytes": 1022265,
+   "archive_ref": "0c/0cfe6edaa52829ba6e0e348ee4e731d81777c3304517577c0cb97790714c1286.docx",
+   "filename": "ir3XB3CGdYU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6235bd57e55d9e48a3da95ec80178ff0ee3a5e5d82aff2996aad01c1da0f228e",
+  "prepared_size_bytes": 8621
+ },
+ "updated": "2026-11-23T09:23:47+00:00"
+}
