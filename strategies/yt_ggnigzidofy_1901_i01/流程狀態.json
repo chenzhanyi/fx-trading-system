@@ -7,8 +7,8 @@
  "source_file": "yt_ggnigzidofy_1901_i01.md",
  "created": "2026-11-22T16:46:31+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，4 筆成交",
- "last_step": "review",
+ "state_note": "4 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -272,6 +272,89 @@
     "verify_record_sha256": "a4d36d0a96a7486ffe0da23f5a6b30a8cba429c19d1494ffa8f0a5e7df0f8daa",
     "result_sha256": "752c0da29304c09776e5b20a2aeabf8cc695de3d66cf9bebebf642981431e238"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T00:50:48+00:00",
+   "finished": "2026-11-23T00:54:06+00:00",
+   "seconds": 198.0,
+   "outcome": "ok",
+   "message": "4 筆抽查均符合規則單",
+   "log": "04-review-20261123-005048",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 28,
+      "cache_creation_input_tokens": 55141,
+      "cache_read_input_tokens": 492717,
+      "output_tokens": 18868,
+      "output_tokens_details": {
+       "thinking_tokens": 5728
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 55141,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.45857169999999997,
+     "num_turns": 19,
+     "ai_seconds": 145.1,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 28,
+    "cache_creation_input_tokens": 55141,
+    "cache_read_input_tokens": 492717,
+    "output_tokens": 18868,
+    "output_tokens_details": {
+     "thinking_tokens": 5728
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 55141,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.45857169999999997,
+   "num_turns": 19,
+   "ai_seconds": 145.1,
+   "denials": 1,
+   "claude_seconds": 145.1,
+   "artifact_fingerprints": {
+    "sheet_sha256": "efca314f8d81b28147abdc508e93b8696ef6d5c3b6466f5644b631f38f915874",
+    "code_sha256": "2dd8a8e029290ec202360364a5d52691306ef3adad2ecfe63ba1218d03da272e",
+    "params_sha256": "d58fbe6a2f5e14d1262349197b93f906865a8c244220b323db8ad53a2c3f4aaa",
+    "verify_record_sha256": "a4d36d0a96a7486ffe0da23f5a6b30a8cba429c19d1494ffa8f0a5e7df0f8daa",
+    "result_sha256": "5e8259e22e73f249155e60f49a7b5895f728be1f1b85705ee4152d218b129cfc"
+   }
   }
  ],
  "lint": {
@@ -323,7 +406,33 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261123-005141.md",
+  "sample": "抽查-v1-20261123-005058.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "收盤 1358.39 ≥ 200 日上軌 1358.39，初始止損 1289.0275 與記錄一致，止損上移 2 次吻合，2018-05-15 17:17 買價最低 1289.598 碰到止損 1289.7197，按止損價成交。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "收盤 1242.03 ≤ 下軌 1242.03，初始止損 1303.7904 與記錄一致，止損下移 24 次吻合，2018-10-15 07:21 賣價最高 1229.352 碰到止損 1228.9403，按止損價成交。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "收盤 1326.535 ≥ 上軌 1326.535，初始止損 1266.4856 與記錄一致，止損上移 2 次吻合，2019-03-04 14:50 買價最低 1283.168 碰到止損 1283.1744，按止損價成交。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "收盤 1341.837 ≥ 上軌 1341.837，初始止損 1277.2548 與記錄一致，止損上移與記錄吻合，持倉至數據結束，按最後一根 M1 買價收盤 1516.915 強平。"
+   }
+  ],
+  "overall": "4 筆全部符合規則單，獨立重放的成交序列與記錄一致、無首次分歧。提醒：規則單 risk_pct=2% 與平台實際 1.0% 不一致，X1/X2 因止損等於吊灯線而幾乎不起作用。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -373,10 +482,10 @@
   "prepared_sha256": "68d94e885327062417152a4d22e03d9f02ec4c2acd8398605f5f4c1b1c122c3b",
   "prepared_size_bytes": 13266
  },
- "updated": "2026-11-23T00:50:47+00:00",
+ "updated": "2026-11-23T00:54:06+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
