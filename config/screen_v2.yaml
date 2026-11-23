@@ -11,9 +11,6 @@ rules_revision: 2
 enabled: true
 activation_requires_reviewed_commit: true
 activation:
-  # TODO(after commit): set both fields below to the commit that lands revision 2
-  # and the UTC time it is switched on; run no screening before doing so (the
-  # rules hash changes when these are filled in).
   activated_at_utc: "2026-11-23T14:34:33+00:00"
   reviewed_implementation_commit: "3f12c570be48c230f21214f7b125de68eeb8ccde"
   existing_queued_jobs: preserve_submission_snapshot
