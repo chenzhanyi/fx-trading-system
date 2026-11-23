@@ -141,12 +141,16 @@ def _loaded(service, root=ROOT):
         return False
 
 
+# 控制台忙時（例如同時有幾個狀態請求在算）/api/status 實測可到 1.6 秒；0.7 秒會把健康的控制台誤判成「啟動中」
+HEALTH_TIMEOUT_S = 2.0
+
+
 def _health(port, service):
     if not port:
         return True, "進程存活"
     try:
         bind = _bridge_bind() if service == "bridge" else "127.0.0.1"
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status" if service == "console" else f"http://{bind}:{port}/", timeout=0.7) as response:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status" if service == "console" else f"http://{bind}:{port}/", timeout=HEALTH_TIMEOUT_S) as response:
             if service == "bridge":
                 return False, "端口已回應但不是本系統橋接接收端"
             return response.status == 200, "HTTP 就緒" if response.status == 200 else f"HTTP {response.status}"
@@ -158,10 +162,14 @@ def _health(port, service):
         return False, "健康端點未就緒"
 
 
-def _describe(service, specs, root=ROOT):
+def _describe(service, specs, root=ROOT, assume_ready=()):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
     unowned = _unmanaged_process(service, root, managed_pid=pid)
+    if pid and service in assume_ready:
+        # 呼叫方就是這個服務本身、正在回應請求：不必回頭打自己的健康端點
+        return {"id": service, "name": name, "state": "ready", "detail": "HTTP 就緒", "pid": pid,
+                "unmanaged_process": unowned}
     if pid:
         if service.startswith("relay-"):
             return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,
@@ -853,8 +861,8 @@ def manage(action, target="all", root=ROOT):
         lock.close()
 
 
-def _status_result(selected, specs, root):
-    services = [_describe(s, specs, root) for s in selected]
+def _status_result(selected, specs, root, assume_ready=()):
+    services = [_describe(s, specs, root, assume_ready) for s in selected]
     states = {s["state"] for s in services}
     overall = ("running" if states <= {"ready", "running"} and "running" in states else
                "ready" if states <= {"ready"} else ("stopped" if states <= {"stopped"} else "degraded"))

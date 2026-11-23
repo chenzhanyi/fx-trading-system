@@ -624,3 +624,22 @@ def test_http_relay_releases_loopback_port_after_market_lease_timeout():
     with socket.socket() as client:
         client.settimeout(1)
         assert client.connect_ex(address[0]) != 0
+
+
+def test_console_serving_itself_is_ready_without_probing_own_health(monkeypatch):
+    # 控制台自己算 /api/operations 時不回打自己的 /api/status：負載高時那一下可能超時，被誤判成「啟動中」⟹ 整頁變紅
+    probes = []
+    monkeypatch.setattr(sm, "_pid", lambda *a: 4242)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "_health", lambda *a: probes.append(a) or (False, "健康端點未就緒"))
+    specs = {"console": ("分析控制台", [], 8801)}
+    row = sm._describe("console", specs, "/tmp/root", assume_ready=("console",))
+    assert row["state"] == "ready" and probes == []
+    # 不在自己進程裡（例如菜單欄）照常探測，失敗仍是「啟動中」
+    row = sm._describe("console", specs, "/tmp/root")
+    assert row["state"] == "starting" and probes == [(8801, "console")]
+
+
+def test_health_timeout_tolerates_busy_console():
+    # 實測忙時 /api/status 可到 1.6 秒；門檻必須高於這個值
+    assert sm.HEALTH_TIMEOUT_S >= 1.6

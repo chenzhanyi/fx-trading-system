@@ -411,7 +411,10 @@ class Handler(BaseHTTPRequestHandler):
             snapshot_fn = self.server.operations_snapshot
             if snapshot_fn is None:
                 try:
-                    from ..operations.manager_snapshot import operations_snapshot as snapshot_fn
+                    from functools import partial
+                    from ..operations.manager_snapshot import operations_snapshot
+                    # 本進程就是控制台：正在回應這個請求即證明它就緒，不再回打自己的 /api/status
+                    snapshot_fn = partial(operations_snapshot, serving_console=True)
                 except ImportError:
                     raise ApiError(503, "受控作業狀態尚未啟用") from None
             # Exactly one shared manager read. Batch state is read locally and

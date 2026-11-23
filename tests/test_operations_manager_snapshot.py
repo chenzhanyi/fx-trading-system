@@ -248,3 +248,26 @@ def test_next_release_does_not_reuse_past_alert_or_stale_schedule_event():
     assert cot["expected_release_at_sg"] is None
     assert cot["alert_expected_report_date"] == "2026-11-03"
     assert cot["schedule_time_state"] == "missing"
+
+
+def test_snapshot_passes_self_ready_only_when_serving_console(monkeypatch):
+    import importlib.util as ilu
+    from fx.operations import manager_snapshot as ms
+    seen = []
+    real_exec = None
+
+    class FakeSM:
+        @staticmethod
+        def service_specs(project): return {"console": ("分析控制台", [], 8801)}
+        @staticmethod
+        def _status_result(selected, specs, root, assume_ready=()):
+            seen.append(tuple(assume_ready))
+            return {"services": [], "dependencies": []}
+
+    class Loader:
+        def exec_module(self, module): module.__dict__.update(FakeSM.__dict__)
+    monkeypatch.setattr(ilu, "spec_from_file_location", lambda *a, **k: type("S", (), {"loader": Loader()})())
+    monkeypatch.setattr(ilu, "module_from_spec", lambda spec: type("M", (), {})())
+    ms.operations_snapshot(serving_console=True)
+    ms.operations_snapshot()
+    assert seen == [("console",), ()]

@@ -10,7 +10,8 @@ import re
 from datetime import datetime, timezone
 
 
-def operations_snapshot(root=None):
+def operations_snapshot(root=None, *, serving_console=False):
+    """serving_console=True：由控制台進程自己呼叫（正在回應 /api/operations），控制台直接記為就緒，不回打自己。"""
     # Import lazily: scripts/system_manager is the owner of launchd inspection,
     # while this module is imported by the console server.
     project = Path(root or Path(__file__).resolve().parents[3]).resolve()
@@ -24,7 +25,8 @@ def operations_snapshot(root=None):
     system_manager = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(system_manager)
     service_specs = system_manager.service_specs(project)
-    services = system_manager._status_result(list(service_specs), service_specs, project)
+    services = system_manager._status_result(list(service_specs), service_specs, project,
+                                             assume_ready=("console",) if serving_console else ())
     try:
         from .cot_status import read_status
         cot = read_status(root=project)
