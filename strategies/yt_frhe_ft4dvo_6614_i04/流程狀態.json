@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_frhe_ft4dvo_6614_i04.md",
  "created": "2026-11-22T16:46:54+00:00",
- "state": "running",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -355,6 +355,17 @@
     "verify_record_sha256": "78c3627c600eb838f61989cb48096a4011cf2e088df5dd5db5a894053ed2ee5f",
     "result_sha256": "45067277a42c2e234ccb59a079e501b2cb0cd07dd84086907cf3f22a21078844"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T00:57:23+00:00",
+   "finished": "2026-11-23T00:57:23+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261123-005723"
   }
  ],
  "lint": {
@@ -491,6 +502,6 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
