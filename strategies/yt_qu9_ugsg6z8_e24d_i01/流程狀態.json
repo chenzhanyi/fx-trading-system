@@ -1,0 +1,67 @@
+{
+ "code": "yt_qu9_ugsg6z8_e24d_i01",
+ "title": "动能K线反推与未测试订单块(Unmitigated OB)限制策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qu9_ugsg6z8_e24d_i01.md",
+ "created": "2026-11-23T09:06:35+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Qu9_ugsG6Z8:I01",
+  "path": "收件/視頻md/Qu9_ugsG6Z8_v2.7.md.docx",
+  "fingerprint": "c203bf3d557d35989cad846d71c4d916d6ff66dbb1ce48c88e760a8347fd185a",
+  "plan": "p20261123-090635-200076",
+  "title": "动能K线反推与未测试订单块(Unmitigated OB)限制策略",
+  "family_id": "main_qu9_ugsg6z8_i01_73dcdb7b4995",
+  "source_archive": {
+   "sha256": "873ef273df774c4683f55a2d24537fed236d6095b80462c1eda3a875f7b0cff6",
+   "size_bytes": 656772,
+   "archive_ref": "87/873ef273df774c4683f55a2d24537fed236d6095b80462c1eda3a875f7b0cff6.docx",
+   "filename": "Qu9_ugsG6Z8_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Qu9_ugsG6Z8:I01",
+  "fingerprint": "c203bf3d557d35989cad846d71c4d916d6ff66dbb1ce48c88e760a8347fd185a",
+  "normalized_sha256": "9724e60a3ae3fdd5b8bd526a920cb1920750dd9b905c22f74f21b4fbf34ba846",
+  "version": "2.7",
+  "raw_sha256": "873ef273df774c4683f55a2d24537fed236d6095b80462c1eda3a875f7b0cff6",
+  "archive": {
+   "sha256": "873ef273df774c4683f55a2d24537fed236d6095b80462c1eda3a875f7b0cff6",
+   "size_bytes": 656772,
+   "archive_ref": "87/873ef273df774c4683f55a2d24537fed236d6095b80462c1eda3a875f7b0cff6.docx",
+   "filename": "Qu9_ugsG6Z8_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6099b6164171944df78a0e3b4472190a8b132c34b1bb62249fe2c698f1b2c89c",
+  "prepared_size_bytes": 8222
+ },
+ "updated": "2026-11-23T09:06:35+00:00"
+}
