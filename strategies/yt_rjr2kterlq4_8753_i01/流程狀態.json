@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_rjr2kterlq4_8753_i01.md",
  "created": "2026-11-16T10:43:06+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
+ "state": "quota",
+ "state_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
  "last_step": "review",
  "steps": [
   {
@@ -175,6 +175,88 @@
    "ai_seconds": 301.2,
    "denials": 3,
    "claude_seconds": 301.2
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T01:31:06+00:00",
+   "finished": "2026-11-23T01:46:42+00:00",
+   "seconds": 936.0,
+   "outcome": "quota",
+   "message": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
+   "log": "04-review-20261123-013106",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "quota",
+     "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 51563,
+      "cache_read_input_tokens": 139600,
+      "output_tokens": 27431,
+      "output_tokens_details": {
+       "thinking_tokens": 24494
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 51563,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.49455000000000005,
+     "num_turns": 16,
+     "ai_seconds": 225.7,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 14,
+    "cache_creation_input_tokens": 51563,
+    "cache_read_input_tokens": 139600,
+    "output_tokens": 27431,
+    "output_tokens_details": {
+     "thinking_tokens": 24494
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 51563,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.49455000000000005,
+   "num_turns": 16,
+   "ai_seconds": 225.7,
+   "denials": 1,
+   "claude_seconds": 225.7,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d4145eb9f41d21870cfb3de18b28cc91f921375784959ffd064ae3cec861b0b7",
+    "code_sha256": "8b6e0be0fa2d47dd506854f1b1630162a1e22bc5652c04773cf59b96d27eb218",
+    "params_sha256": "ef7d155b69f03d583463e4602ac8c73ea4326df7e7eb37b7a7f5d7b3014f8baf",
+    "verify_record_sha256": "179ec82bbbc5cd6ef4952c03668aa1a88d4fe630ac84e524a2e75fbf79f8ed81"
+   }
   }
  ],
  "lint": {
@@ -252,10 +334,10 @@
   "plan": "p20261116-063416-037343",
   "title": "高低点清扫与订单块(OB)多重嵌套狙击策略"
  },
- "updated": "2026-11-16T12:14:51+00:00",
+ "updated": "2026-11-23T01:46:42+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
  "running_step": null,
  "rerun_note": null
 }
