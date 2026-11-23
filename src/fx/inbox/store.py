@@ -103,7 +103,30 @@ class Store:
 
     def taken_codes(self, d: dict | None = None) -> dict[str, str]:
         d = d or self.read()
-        return {r["code"]: k for k, r in d["ideas"].items() if isinstance(r, dict) and r.get("code")}
+        taken = {r["code"]: k for k, r in d["ideas"].items() if isinstance(r, dict) and r.get("code")}
+        # 退回未生成的想法，舊代號仍算佔用：重新生成時換新代號，不與已封存的歷史混在一起
+        for k, r in d["ideas"].items():
+            for old in (r.get("released") or []) if isinstance(r, dict) else []:
+                if isinstance(old, dict) and old.get("code"):
+                    taken.setdefault(old["code"], "")   # 佔用者記為空：連同一個鍵也不能取回
+        return taken
+
+    def release_import(self, key: str, *, reason: str, archive: str) -> str | None:
+        """把已導入的想法退回「未生成」：清掉代號與導入記錄，舊代號記進 released 歷史（2026-11-23）。"""
+        def f(d):
+            rec = d["ideas"].get(key)
+            if not isinstance(rec, dict) or not rec.get("code"):
+                return None
+            code = rec["code"]
+            rec.setdefault("released", []).append({"code": code, "imported_at": rec.get("imported_at"),
+                                                   "plan": rec.get("plan"), "released_at": now_iso(),
+                                                   "reason": reason, "archive": archive})
+            for field in ("code", "imported_at", "fingerprint", "plan", "source_file"):
+                rec.pop(field, None)
+            if code in d.get("screen_list", []):
+                d["screen_list"].remove(code)
+            return code
+        return self.update(f)
 
     def assign_code(self, key: str, existing_dirs: set[str]) -> str:
         """給鍵分配（或取回已分配的）代號並記下映射。"""
