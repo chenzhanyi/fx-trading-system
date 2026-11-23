@@ -82,7 +82,33 @@
     const statusDot = h("i.core-sdot");
     const statusText = h("span.core-stext", null, "讀取中…");
     const clockEl = h("div.core-clock", null, "");
-    const sub = h("p.core-sub", null, "");
+    const subText = h("span.core-sub-text", null, "");
+    const sub = h("p.core-sub", null, subText);
+    // 訊息固定一行；放不下時左右來回捲動，捲完一輪才換下一條。
+    let subCycleMs = 5000;
+    const measureMsg = () => {
+      const over = subText.scrollWidth - sub.clientWidth;
+      if (!sub.clientWidth || over <= 4) {
+        sub.classList.remove("scroll"); subCycleMs = 5000; return;
+      }
+      const travel = Math.max(2, over / 40);             // 每秒約 40 px
+      const total = travel * 2 / 0.7;                      // 去＋回佔 70%，兩端停頓各 15%
+      subText.style.setProperty("--core-sub-shift", `-${over}px`);
+      subText.style.animationDuration = `${total}s`;
+      sub.classList.add("scroll");
+      subCycleMs = Math.max(5000, total * 1000);
+    };
+    const setMsg = (text) => {
+      subText.textContent = text || "";
+      sub.classList.remove("scroll");                      // 重新從頭捲（量寬度會強制重排，動畫因此重啟）
+      measureMsg();
+    };
+    const subRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      const before = subCycleMs;
+      measureMsg();
+      if (subCycleMs !== before && !dead && msgT) { clearTimeout(msgT); msgT = setTimeout(nextMsg, subCycleMs); }  // 首次掛上或寬度變了，按新長度重排停留
+    }) : null;
+    if (subRO) subRO.observe(sub);
     const eq = h("div.core-eq", null, ...Array.from({ length: 16 }, () => h("i")));
     const bars = {};
     const barRow = (key, label, tone) => {
@@ -231,7 +257,10 @@
       form = nf; formWhy = why; paintForms();
       if (lastMode !== null && lastMode !== d.mode) beep(d.mode === "critical" ? 1200 : d.mode === "warning" ? 750 : 440, 0.15);
       lastMode = d.mode;
-      if (S.ops && !S.shown) { S.shown = true; S.msgIdx = 0; sub.textContent = S.msgs[0]; }
+      if (S.ops && !S.shown) {
+        S.shown = true; S.msgIdx = 0; setMsg(S.msgs[0]);
+        if (msgT) { clearTimeout(msgT); msgT = setTimeout(nextMsg, subCycleMs); }   // 佔位換成真訊息，停留按新長度重算
+      }
       const st = S.st || {}, gen = st.gen || {}, sc = st.screen || {};
       const svcs = (S.ops && S.ops.services) || [];
       setBar("gen", gen.max_parallel ? (gen.running || 0) / gen.max_parallel : 0, `${gen.running || 0}／${gen.max_parallel || 0}`);
@@ -260,15 +289,20 @@
         .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
     };
     pollWk();
-    msgT = setInterval(() => {
+    const nextMsg = () => {
+      if (dead) return;
       S.msgIdx = (S.msgIdx + 1) % Math.max(1, S.msgs.length);
       sub.classList.add("fade");
-      setTimeout(() => { sub.textContent = S.msgs[S.msgIdx % S.msgs.length]; sub.classList.remove("fade"); }, 260);
-    }, 5000);
+      msgT = setTimeout(() => {
+        setMsg(S.msgs[S.msgIdx % S.msgs.length]); sub.classList.remove("fade");
+        msgT = setTimeout(nextMsg, subCycleMs);              // 按這條訊息量出的長度決定停留多久
+      }, 260);
+    };
     const tick = () => { clockEl.textContent = FX.fmtTime(Date.now() / 1000, "sec") + " " + FX.tzLabel(); };
     tick(); clockT = setInterval(tick, 1000);
     document.addEventListener("fx-tz", tick);
-    apply(); sub.textContent = S.msgs[0];
+    apply(); setMsg(S.msgs[0]);
+    msgT = setTimeout(nextMsg, subCycleMs);
 
     // ── 均衡條（DOM，與參考相同：16 根、70 毫秒刷新） ──
     let vol = 0;
@@ -372,7 +406,7 @@
     raf = requestAnimationFrame(frame);
 
     return { destroy() {
-      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearInterval(msgT); clearInterval(clockT); clearInterval(eqT);
+      dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearTimeout(msgT); if (subRO) subRO.disconnect(); clearInterval(clockT); clearInterval(eqT);
       document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); document.removeEventListener("keydown", onKey);
       if (fsEl() === root) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) { /* 忽略 */ } }
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
