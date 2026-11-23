@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_nudje7wt_vs_8908_i01.md",
  "created": "2026-11-22T16:46:56+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -437,6 +437,17 @@
     "verify_record_sha256": "232d86bc3cc6b6dab0a466dd940f22543c9b5101bef4c5f993f6b64edb732c7e",
     "result_sha256": "ddfb7611f551667fc5a00be3f195feed81454bbc79a2107a3b0506966e921c03"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T08:47:08+00:00",
+   "finished": "2026-11-23T08:47:08+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261123-084708"
   }
  ],
  "lint": {
@@ -581,10 +592,10 @@
   "prepared_sha256": "a44d91a40ebfb85223416a07e754cab71a610b458620826eb373bde2f2fbbb97",
   "prepared_size_bytes": 7391
  },
- "updated": "2026-11-23T08:47:07+00:00",
+ "updated": "2026-11-23T08:47:08+00:00",
  "queued_step": null,
  "resume_state": "quota",
  "resume_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
