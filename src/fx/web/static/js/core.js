@@ -327,8 +327,8 @@
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
-    let rotY = 0, phase = 0, spinS = 0.01;
-    const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2, scale: (320 / pz) }; };
+    let rotY = 0, phase = 0, spinS = 0.01, bob = 0;
+    const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2 + bob, scale: (320 / pz) }; };
     const transform = (p) => {
       const cy = Math.cos(rotY), sy = Math.sin(rotY), x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy;
       const cx = Math.cos(TILT), sx = Math.sin(TILT);
@@ -338,6 +338,8 @@
       if (dead) return;
       raf = requestAnimationFrame(frame);
       const rm = reduced(), d = S.d, color = THEMES[d.mode].color;
+      // 呼吸：整個圖形上下輕微浮動，約 5 秒一個來回，幅度為畫面短邊的 1.5%
+      bob = rm ? 0 : Math.sin(Date.now() * (Math.PI * 2 / 5000)) * Math.min(W, H) * 0.015;
       // 「聲音」振幅：有工作在跑時隨運轉強度脈動，閒置時微弱呼吸
       if (d.load > 0.08) {
         phase += 0.08 + 0.12 * d.load;
@@ -370,7 +372,7 @@
       else drawScope(pts, color, inst);
       ctx.fillStyle = inst > 0.6 && Math.random() > 0.5 ? "#ff2244" : "#ffffff";
       ctx.shadowBlur = 15; ctx.shadowColor = color;
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, 3 + vol * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(W / 2, H / 2 + bob, 3 + vol * 5, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
     }
     function nodes(pts, grow) {
@@ -390,7 +392,7 @@
       E.forEach(([a, b]) => {
         const p1 = pts[a], p2 = pts[b], mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, bulge = 0.45 + vol * 0.4 + inst * 0.3;
         ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(mx + (mx - W / 2) * bulge, my + (my - H / 2) * bulge, p2.x, p2.y); ctx.stroke();
+        ctx.quadraticCurveTo(mx + (mx - W / 2) * bulge, my + (my - H / 2 - bob) * bulge, p2.x, p2.y); ctx.stroke();
       });
       nodes(pts, 0); ctx.shadowBlur = 0;
     }
