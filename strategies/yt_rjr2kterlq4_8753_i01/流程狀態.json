@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_rjr2kterlq4_8753_i01.md",
  "created": "2026-11-16T10:43:06+00:00",
- "state": "quota",
- "state_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -257,6 +257,89 @@
     "params_sha256": "ef7d155b69f03d583463e4602ac8c73ea4326df7e7eb37b7a7f5d7b3014f8baf",
     "verify_record_sha256": "179ec82bbbc5cd6ef4952c03668aa1a88d4fe630ac84e524a2e75fbf79f8ed81"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T08:31:23+00:00",
+   "finished": "2026-11-23T08:46:20+00:00",
+   "seconds": 897.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261123-083123",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 64,
+      "cache_creation_input_tokens": 118347,
+      "cache_read_input_tokens": 2185108,
+      "output_tokens": 64405,
+      "output_tokens_details": {
+       "thinking_tokens": 34504
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 118347,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 1.3360768000000003,
+     "num_turns": 39,
+     "ai_seconds": 527.9,
+     "denials": 4
+    }
+   ],
+   "usage": {
+    "input_tokens": 64,
+    "cache_creation_input_tokens": 118347,
+    "cache_read_input_tokens": 2185108,
+    "output_tokens": 64405,
+    "output_tokens_details": {
+     "thinking_tokens": 34504
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 118347,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 1.3360768000000003,
+   "num_turns": 39,
+   "ai_seconds": 527.9,
+   "denials": 4,
+   "claude_seconds": 527.9,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d4145eb9f41d21870cfb3de18b28cc91f921375784959ffd064ae3cec861b0b7",
+    "code_sha256": "8b6e0be0fa2d47dd506854f1b1630162a1e22bc5652c04773cf59b96d27eb218",
+    "params_sha256": "ef7d155b69f03d583463e4602ac8c73ea4326df7e7eb37b7a7f5d7b3014f8baf",
+    "verify_record_sha256": "179ec82bbbc5cd6ef4952c03668aa1a88d4fe630ac84e524a2e75fbf79f8ed81",
+    "result_sha256": "c34cf3db59e1b6a50e4e76a5d18ad7474a74e152cd511d8f913a3140db390bb7"
+   }
   }
  ],
  "lint": {
@@ -320,7 +403,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261123-083732.md",
+  "sample": "抽查-v1-20261123-083721.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "12-30 空方 OB 回踩後，06:08 多方 FVG 首次被收盤跌破成 IFVG，中線 1.0513725、止損 1.053795、止盈 1.0506、06:34 成交、08:57 止盈，均與記錄一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "同一空方區域，09:46 多方 FVG 被首次收盤跌破，中線 1.04881、止損 1.053795、止盈 1.047765，09:48 成交、11:55 止盈，均一致"
+   },
+   {
+    "trade": "59",
+    "verdict": "符合",
+    "reason": "多方掃掠加 BOS 建立 OB，14:58 空方 FVG 首次被收盤突破成 IFVG，掛單 1.0736025、止損 1.071255、止盈 1.07464，17:59 止損，均一致"
+   },
+   {
+    "trade": "98",
+    "verdict": "符合",
+    "reason": "多方 OB 回踩後 09:24 空方 FVG 被首次收盤突破，掛單 1.11807、止損 1.117005、止盈 1.11967，09:27 成交、12:28 止盈，均一致"
+   },
+   {
+    "trade": "302",
+    "verdict": "符合",
+    "reason": "空方 OB 回踩後 12:32 多方 FVG 被首次收盤跌破，掛單 1.2169675、止損 1.218855、止盈 1.21537，12:40 止損按止損價，均一致"
+   },
+   {
+    "trade": "510",
+    "verdict": "符合",
+    "reason": "多方 OB 回踩後 07:56 空方 FVG 被首次收盤突破，掛單 1.1231475、止損 1.122335、止盈 1.1239，07:57 中途成交、08:18 止損，均一致"
+   },
+   {
+    "trade": "645",
+    "verdict": "符合",
+    "reason": "空方 OB 存活約 2.5 天後回踩，17:20 多方 FVG 被首次收盤跌破，掛單 1.09455、止損 1.10249、止盈 1.093985，17:23 成交、18:41 正常止盈，均一致"
+   }
+  ],
+  "overall": "7 筆樣本全部符合規則單，獨立重放的 645 筆入場出場時刻與記錄逐筆一致。D3／D4 對 BOS 未越過 OB 邊界時候選是否用掉的寫法有歧義（不影響這 7 筆），另有保守路徑極少觸發、FVG 寬度與點差同量級、止損緩衝只有一個報價刻度等觀察事項。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -334,10 +458,10 @@
   "plan": "p20261116-063416-037343",
   "title": "高低点清扫与订单块(OB)多重嵌套狙击策略"
  },
- "updated": "2026-11-23T01:46:42+00:00",
+ "updated": "2026-11-23T08:46:20+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
- "running_step": null,
+ "resume_state": "quota",
+ "resume_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
+ "running_step": "freeze",
  "rerun_note": null
 }
