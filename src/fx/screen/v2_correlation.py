@@ -104,9 +104,11 @@ def _window_bounds(window, classification: str) -> tuple[pd.Timestamp, pd.Timest
     a, b = _utc(start), _utc(end)
     if not a < b:
         raise ValueError("cohort window must be a nonempty UTC half-open interval")
-    expected = {"A": (pd.Timestamp("2015-01-01T00:00:00Z"), pd.Timestamp("2024-01-01T00:00:00Z")),
-                "B": (pd.Timestamp("2015-01-01T00:00:00Z"), pd.Timestamp("2021-01-01T00:00:00Z"))}[classification]
-    if (a, b) != expected:
+    nine = (pd.Timestamp("2015-01-01T00:00:00Z"), pd.Timestamp("2024-01-01T00:00:00Z"))
+    six = (pd.Timestamp("2015-01-01T00:00:00Z"), pd.Timestamp("2021-01-01T00:00:00Z"))
+    # A: rules revision 1 used the nine-year development window; revision 2 uses b_tune.
+    expected = {"A": (nine, six), "B": (six,)}[classification]
+    if (a, b) not in expected:
         raise ValueError(f"{classification} cohort window must be its precommitted UTC half-open interval")
     return a, b
 

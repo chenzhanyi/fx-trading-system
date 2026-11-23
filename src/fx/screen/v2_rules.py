@@ -12,6 +12,30 @@ import yaml
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[3] / "config" / "screen_v2.yaml"
 LEGACY_RULESET_ID = "legacy_five_gate_v1"
+CURRENT_RULES_REVISION = 2
+# Revision 2 (user rulings 2026-11-23). Revision 1 snapshots carry no
+# ``rules_revision`` key and keep scoring A on the nine-year development window.
+A_VALIDATION_GATE_V2 = {
+    "gate_id": "A5", "window": "b_validate", "requires": "A1_A2_A3_pass", "minimum_trades": 10,
+    "acceptance": "min(iid_lower_bound, block_lower_bound) > 0",
+    "confidence": "confidence_by_symbol_family_n",
+    "validation_use": "once_per_frozen_version", "usage_log": "shared_with_B",
+}
+
+
+def rules_revision(config: dict[str, Any]) -> int:
+    return int(config.get("rules_revision", 1)) if isinstance(config, dict) else 1
+
+
+def a_first_batch_window(config: dict[str, Any]) -> str:
+    """Interval name for A1-A4: ``development`` in revision 1, ``b_tune`` from revision 2."""
+    return str(((config or {}).get("A") or {}).get("first_batch_window") or "development")
+
+
+def a_validation_gate(config: dict[str, Any]) -> dict[str, Any] | None:
+    """The class A second-batch validation gate, or None for revision 1 snapshots."""
+    gate = ((config or {}).get("A") or {}).get("validation_gate")
+    return dict(gate) if isinstance(gate, dict) else None
 
 
 @dataclass(frozen=True)
@@ -54,6 +78,9 @@ def validate_rules(config: dict[str, Any]) -> None:
         raise ValueError("unsupported schema_version or enabled value")
     if config["ruleset_id"] != "two_round_v2":
         raise ValueError("unexpected ruleset_id")
+    revision = config.get("rules_revision", 1)
+    if type(revision) is not int or revision not in (1, 2):
+        raise ValueError("unsupported rules_revision")
     def section(name: str, keys: set[str]) -> dict:
         obj = config[name]
         if not isinstance(obj, dict) or not keys <= obj.keys():
@@ -153,6 +180,23 @@ def validate_rules(config: dict[str, Any]) -> None:
             for child in value:
                 ensure_finite(child)
     ensure_finite(config)
+    a_section = config["A"]
+    new_keys = {"first_batch_window", "validation_gate"}
+    if revision == 1:
+        # Historical snapshots: A judged on the nine-year development window, no A5.
+        if new_keys & a_section.keys() or "forbid_upgrade_after_validation_use_or_first_round_failure" in config["family"]:
+            raise ValueError("revision 1 rules cannot carry revision 2 fields")
+        return
+    if a_section.get("first_batch_window") != "b_tune":
+        raise ValueError("revision 2 class A first batch must use b_tune only")
+    if a_section.get("A4", {}).get("correlation_window") != "b_tune":
+        raise ValueError("revision 2 A4 correlation window must be b_tune")
+    if (config.get("correlation_cohort") or {}).get("windows", {}).get("A") != "b_tune":
+        raise ValueError("revision 2 class A cohort window must be b_tune")
+    if a_section.get("validation_gate") != A_VALIDATION_GATE_V2:
+        raise ValueError("revision 2 class A validation gate differs from the ratified rule")
+    if config["family"].get("forbid_upgrade_after_validation_use_or_first_round_failure") is not True:
+        raise ValueError("revision 2 must forbid upgrades after validation use or first-round failure")
 
 
 def load_rules(path: str | Path | None = None) -> RulesSnapshot:

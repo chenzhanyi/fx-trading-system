@@ -720,16 +720,27 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
 def _v2_statistical_passed(record: dict, classification: str) -> bool:
     gates = record.get("gates") or {}
     if classification == "A":
-        return all((gates.get(key) or {}).get("status") == "pass" for key in ("A1", "A2", "A3"))
+        # Revision 2 records also carry the A5 validation gate; revision 1 records do not.
+        keys = ("A1", "A2", "A3", "A5") if "A5" in gates else ("A1", "A2", "A3")
+        return all((gates.get(key) or {}).get("status") == "pass" for key in keys)
     return all((gates.get(str(key)) or {}).get("status") == "pass" for key in range(1, 6))
 
 
 def _v2_anchor_series(cohort_dir: Path, classification: str, window: dict,
                       strategies_dir: Path) -> dict | None:
+    # The anchor series must cover the compared class's window. Revision 2 judges A on
+    # b_tune, so A then uses the six-year (B6) anchor; each file is window-checked below.
+    preferred = ("A9", "B6") if classification == "A" else ("B6",)
+    for suffix in preferred:
+        found = _v2_anchor_file(cohort_dir / f"fixed-legacy-anchor-XAUUSD-{suffix}.json", window, strategies_dir)
+        if found is not None:
+            return found
+    return None
+
+
+def _v2_anchor_file(path: Path, window: dict, strategies_dir: Path) -> dict | None:
     from .v2_correlation import LEGACY_ANCHOR
 
-    suffix = "A9" if classification == "A" else "B6"
-    path = cohort_dir / f"fixed-legacy-anchor-XAUUSD-{suffix}.json"
     if not path.is_file() or path.is_symlink():
         return None
     try:
@@ -961,10 +972,19 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         return replace(ctx, segments=segments, ranges=ranges,
                        screen_authorization=authorization)
 
-    class_ctx = {"A": v2_context(development, development, classification="A",
-                                  authorization=a9_authorization),
-                 "B": v2_context(b_tune, b_validate, classification="B")}
+    from .v2_rules import a_first_batch_window, a_validation_gate
+    class_ctx = {"B": v2_context(b_tune, b_validate, classification="B")}
+    if a_first_batch_window(rules["config"]) == "b_tune":
+        # Revision 2: A1-A4 on b_tune only. A9 remote authorization covers just those
+        # cacheable first-batch runs; the once-only A5 validation run uses B's context.
+        class_ctx["A"] = v2_context(b_tune, b_validate, classification="A", authorization=a9_authorization)
+        if a_validation_gate(rules["config"]) is not None:
+            class_ctx["A_validation"] = class_ctx["B"]
+    else:
+        class_ctx["A"] = v2_context(development, development, classification="A",
+                                    authorization=a9_authorization)
     targets, refused, reservations, classifications, family_ids, existing, existing_targets = [], {}, {}, {}, {}, {}, {}
+    log = validation_log_path(validation_log)
     for d in code_dirs:
         try:
             target = load_target(d, ctx.symbols, expected_version=expected_version,
@@ -990,6 +1010,11 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
             evidence = metadata.get("source_evidence")
             if not isinstance(family_id, str) or classification not in ("A", "B"):
                 raise ScreenRefused(f"{target.code}：凍結版本的家族或 A/B 分類無效")
+            uses_validation = classification == "B" or a_validation_gate(rules["config"]) is not None
+            if uses_validation and (_log_uses(log, target) or validation_pending_path(
+                    log, target.code, target.sheet_sha256, target.code_sha256).exists()):
+                raise ScreenRefused(f"{target.code}：此凍結版本已用過驗證段（或上次使用中斷待核對），"
+                                    "每個版本只能用一次；未預約家族、未計算")
             worker = os.environ.get("FX_SCREEN_WORKER", "local")
             if classification == "A" and worker != "local":
                 if target.timeframe == "M1":
@@ -1030,10 +1055,11 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
             refused[Path(d).name] = str(exc)
     strategies_dir = (Path(code_dirs[0]).parent if code_dirs
                       else config.ROOT / "strategies")
-    log = validation_log_path(validation_log)
 
     def sync_validation_use(record: dict, target: Target) -> None:
-        usage = record.get("validation_use") or (record.get("gates", {}).get("5") or {}).get("validation_use")
+        gates = record.get("gates", {}) or {}
+        usage = (record.get("validation_use") or (gates.get("5") or {}).get("validation_use")
+                 or (gates.get("A5") or {}).get("validation_use"))
         if not usage:
             return
         count = _log_uses(log, target)

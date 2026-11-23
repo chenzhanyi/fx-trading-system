@@ -49,6 +49,21 @@ def test_period_classifier_rejects_future_ranges_and_v2_class_mismatch():
         _record_period(bad_kind)
 
 
+def test_revision2_class_a_chart_uses_tuning_segment():
+    from fx.screen.chart_history import _choose_period
+    from fx.screen.v2_rules import load_rules
+    rec = {"ruleset_id": "two_round_v2", "lineage": {"classification": "A"},
+           "ranges": {"tune": ["2015-01-01T00:00:00+00:00", "2021-01-01T00:00:00+00:00"],
+                      "validate": ["2021-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00"]}}
+    period_id, label, (start, end), kind = _record_period(rec)
+    assert (period_id, label, kind) == ("tune", "調參段", "A")
+    assert end.isoformat().startswith("2021-01-01")
+    rules = load_rules().as_dict()
+    snapshot = {"rules": {**rules, "mode": "v2"}, "legacy": {"config": {}, "segments": {}}}
+    chosen = _choose_period(rec, snapshot)
+    assert chosen[:3] == ("tune", "調參段", (start, end))
+
+
 def test_cached_trade_outside_pre_2024_span_is_rejected_before_metrics():
     from fx.screen.chart_history import _check_trade_interval
     start = __import__("pandas").Timestamp("2015-01-01T00:00:00Z")

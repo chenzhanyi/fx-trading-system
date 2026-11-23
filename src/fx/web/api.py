@@ -452,7 +452,7 @@ def stop_reason(rec: dict) -> str | None:
         return None
     gate = (rec.get("gates") or {}).get(str(sid)) or {}
     name = {"1": "筆數", "A1": "A1", "2": "基準為正", "3": "成本壓力", "4": "參數鄰域", "5": "驗證段",
-            "A2": "A2", "A3": "A3", "A4": "A4"}.get(str(sid), str(sid))
+            "A2": "A2", "A3": "A3", "A4": "A4", "A5": "A5 驗證段"}.get(str(sid), str(sid))
     if str(sid) == "1" and rec.get("ruleset_id") == "two_round_v2":
         name = "門 1"   # 兩輪制 B 類門 1 同時看筆數與下界
     n, thr = gate.get("n_trades"), gate.get("threshold_trades", gate.get("threshold"))
@@ -476,6 +476,12 @@ def stop_reason(rec: dict) -> str | None:
         if gate.get("positive_years_fraction") is not None:
             return f"A3：盈利年份 {gate.get('positive_years')}/{gate.get('years_with_trades')}"
         return "A3：年度或集中度未過"
+    if str(sid) == "A5":
+        if isinstance(n, (int, float)) and isinstance(thr, (int, float)) and n < thr:
+            return f"{name}：{int(n)} 筆 < {int(thr)}"
+        if isinstance(boot.get("lower_bound"), (int, float)):
+            return f"{name}：期望下界 {_num(boot['lower_bound'])} 點（{int(n or 0)} 筆）"
+        return f"{name}：未達門檻"
     if str(sid) == "4":
         return f"參數鄰域：正比例 {_num(gate.get('ratio') or gate.get('positive_ratio'), 2, False)}"
     if str(sid) in ("A4", "correlation"):

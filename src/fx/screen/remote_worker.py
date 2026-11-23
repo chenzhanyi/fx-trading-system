@@ -128,7 +128,12 @@ def _validate_a9_spec(spec: RunSpec, segments: dict, *, enabled: bool) -> tuple[
         raise ValueError("遠端 A9 快照與隨附正式篩選規則不一致")
     rules_config = rules["config"]
     intervals = rules_config["intervals"]
-    dev = intervals["development"]
+    from .v2_rules import a_first_batch_window
+    # Revision 1 judged A on the nine-year development window; revision 2 on b_tune only.
+    first_batch = a_first_batch_window(rules_config)
+    if first_batch not in ("development", "b_tune"):
+        raise ValueError("遠端 A9 第一批區間無效")
+    dev = intervals[first_batch]
     holdout = intervals["holdout"]
     try:
         start = pd.Timestamp(spec.start)
@@ -144,10 +149,16 @@ def _validate_a9_spec(spec: RunSpec, segments: dict, *, enabled: bool) -> tuple[
             or start != dev_start or end != dev_end
             or type(spec.warmup_days) is not int or spec.warmup_days < 0
             or type(auth["warmup_days"]) is not int or auth["warmup_days"] != spec.warmup_days):
-        raise ValueError("遠端 A9 只允許官方九年開發段且需使用可緩存第一輪模式")
+        raise ValueError("遠端 A9 只允許官方 A 類第一批區間且需使用可緩存第一輪模式")
+    if first_batch == "development":
+        validate_pair = [dev_start.isoformat(), dev_end.isoformat()]
+    else:
+        b_validate = intervals["b_validate"]
+        validate_pair = [pd.Timestamp(b_validate["start"]).tz_convert("UTC").isoformat(),
+                         pd.Timestamp(b_validate["end_exclusive"]).tz_convert("UTC").isoformat()]
     expected_segments = {
         "tune": [dev_start.isoformat(), dev_end.isoformat()],
-        "validate": [dev_start.isoformat(), dev_end.isoformat()],
+        "validate": validate_pair,
         "holdout": [holdout["start"], holdout["end_exclusive"]],
     }
     if spec.segments != expected_segments:
@@ -288,7 +299,7 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
         required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
         missing_years = sorted(required_years - years)
         if missing_years:
-            raise ValueError(f"遠端 A9 缺少正式九年行情年度：{missing_years}")
+            raise ValueError(f"遠端 A9 缺少 A 類第一批區間的正式行情年度：{missing_years}")
 
     if (root / "cancel.requested").exists():
         raise RuntimeError("篩選工作已取消")

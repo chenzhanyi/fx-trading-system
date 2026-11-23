@@ -63,7 +63,7 @@ validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追
 
 # 兩輪制持久帳本。路由開關在 screen_v2.yaml；既有家族守衛不因關閉路由而失效。
 screen_v2:
-  remote_a9_enabled: true # A 類九年首輪只派至可核對行情 SHA 且禁止上傳 M1 的研究工作站。
+  remote_a9_enabled: true # A 類首輪（規則第2版起只用調參段）只派至可核對行情 SHA 且禁止上傳 M1 的研究工作站。
   second_round_cot_extension_manifest_sha256: d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2 # 二輪 2024+ COT 獨立歷史延伸；基礎快照保持不變。
   family_ledger: data/screen_v2/family-lineage.sqlite3
   second_round_audit: data/screen_v2/second-round-audit.jsonl

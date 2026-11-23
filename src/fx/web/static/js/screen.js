@@ -17,7 +17,7 @@
   const stCell = (s) => h("span." + ((ST[s] || [])[1] || "muted"), null, stText(s));
   const pips = (x) => (x === null || x === undefined ? "—" : FX.pips(x, true) + " 點");
   const v2GateName = (id) => ({ A1: "雙重重抽樣下界", A2: "成本壓力", A3: "年份與盈利集中度",
-    A4: "相關性去重", correlation: "相關性去重", "1": "調參段樣本與下界", "2": "基準期望",
+    A5: "驗證段（第二批）", A4: "相關性去重", correlation: "相關性去重", "1": "調參段樣本與下界", "2": "基準期望",
     "3": "成本壓力", "4": "參數鄰域", "5": "驗證段" })[id] || "篩選條件";
 
   function freezeBadge(fz) {
@@ -64,7 +64,8 @@
     if (data.available !== true) return { ok: true, available: false, warnings, reason: data.reason || "目前無法確認資料來源。" };
     const period = data.period;
     const classification = data.classification;
-    const expectedPeriod = classification === "A" ? "development" :
+    // A 類：規則第 1 版看九年開發段；第 2 版起只看調參段（與 B 相同）。
+    const expectedPeriod = classification === "A" ? (data.period?.id === "tune" ? "tune" : "development") :
       (classification === "B" || classification === "legacy") ? "tune" : null;
     if (!period || !["development", "tune"].includes(period.id) || period.id !== expectedPeriod ||
         typeof period.start !== "string" || typeof period.end_exclusive !== "string" ||
@@ -76,11 +77,12 @@
     }
     const boundary = data.boundary;
     const boundaryTime = boundary && typeof boundary.time === "string" ? Date.parse(boundary.time) : NaN;
-    const expectedBoundaryLabel = classification === "A" ? "全系統調參／驗證分界（A 仍以九年整段計）" :
-      classification === "B" ? "調參／驗證分界" : "調參段末";
+    const nineYearA = classification === "A" && period.id === "development";
+    const expectedBoundaryLabel = nineYearA ? "全系統調參／驗證分界（A 仍以九年整段計）" :
+      (classification === "A" || classification === "B") ? "調參／驗證分界" : "調參段末";
     if (!boundary || !Number.isFinite(boundaryTime) || boundary.label !== expectedBoundaryLabel ||
-        (classification === "A" && !(Date.parse(period.start) < boundaryTime && boundaryTime < Date.parse(period.end_exclusive))) ||
-        (classification !== "A" && boundaryTime !== Date.parse(period.end_exclusive))) {
+        (nineYearA && !(Date.parse(period.start) < boundaryTime && boundaryTime < Date.parse(period.end_exclusive))) ||
+        (!nineYearA && boundaryTime !== Date.parse(period.end_exclusive))) {
       return { ok: false, reason: "圖表分界與已記錄區間不一致，已停止顯示。" };
     }
     if (!["stored", "replayed"].includes(data.source) || !warnings.includes(HISTORY_WARNING) ||
@@ -155,7 +157,8 @@
     return `已記錄狀態：${stText(gate.status)}。成交 ${FX.num(trades, 0)} 筆（門檻至少 ${FX.num(thresholdTrades, 0)} 筆）；重抽樣採用下界 ${FX.pips(lower, true)}（門檻大於 ${FX.pips(thresholdLower, true)}）。`;
   }
   function screenRecordedRangeText(rec, isV2) {
-    const key = isV2 ? (rec.lineage?.classification === "A" ? "development" : rec.lineage?.classification === "B" ? "tune" : null)
+    const key = isV2 ? (rec.lineage?.classification === "A" ? (rec.ranges?.development ? "development" : "tune")
+      : rec.lineage?.classification === "B" ? "tune" : null)
       : (rec.gates?.["1"] || rec.gates?.["2"] ? "tune" : null);
     const pair = key && rec.ranges?.[key];
     return Array.isArray(pair) && pair.length === 2 ? `${key} ${FX.rangeText(pair[0], pair[1])}` : "";

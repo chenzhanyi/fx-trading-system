@@ -27,9 +27,10 @@ def _v2_snapshot():
     return {**body, "snapshot_sha256": v2_rules.canonical_hash(body)}
 
 
-def _series(classification: str):
+def _series(classification: str, *, revision: int = 2):
+    # Rules revision 2 (2026-11-23): A's cohort window is b_tune, the same six years as B.
     start, end = (("2015-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00")
-                  if classification == "A" else
+                  if classification == "A" and revision == 1 else
                   ("2015-01-01T00:00:00+00:00", "2021-01-01T00:00:00+00:00"))
     days = pd.date_range(start, end, freq="D", inclusive="left", tz="UTC")
     days = days[days.day_of_week < 5]
@@ -50,7 +51,10 @@ def _freeze_v2(directory: Path, family_id: str, classification: str):
 def _record(code: str, freeze: dict, *, family: str, classification: str, rules_hash: str,
             series: dict, n: int = 40, status: str = "pending_cohort"):
     gates = ({"A1": {"status": "pass", "n_trades": n}, "A2": {"status": "pass"},
-              "A3": {"status": "pass"}, "A4": {"status": status}}
+              "A3": {"status": "pass"},
+              "A5": {"status": "pass", "n_trades": 12,
+                     "validation_use": {"range": ["2021-01-01", "2024-01-01"], "passed": True}},
+              "A4": {"status": status}}
              if classification == "A" else
              {"1": {"status": "pass", "n_trades": n}, "2": {"status": "pass"},
               "3": {"status": "pass"}, "4": {"status": "pass", "ratio": 0.8},

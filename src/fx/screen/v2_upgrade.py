@@ -120,10 +120,84 @@ def _ledger_path(path: str | Path | None = None) -> Path:
     return result if result.is_absolute() else config.ROOT / result
 
 
+_VALIDATION_GATES = ("5", "A5")
+
+
+def _version_record(strategies_dir: Path, version: dict) -> dict | None:
+    """Screening record of exactly this frozen version, if it is still on disk."""
+    code = version.get("strategy_code")
+    fingerprints = version.get("freeze_fingerprints") or {}
+    path = strategies_dir / str(code) / "篩選記錄.json"
+    if not isinstance(code, str) or path.is_symlink() or not path.is_file():
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(record, dict) or record.get("code") != code
+            or record.get("sheet_sha256") != fingerprints.get("sheet_sha256")
+            or record.get("code_sha256") != fingerprints.get("code_sha256")
+            or version.get("version_id") != f"{code}:v{record.get('version')}"):
+        return None
+    return record
+
+
+def upgrade_block_reason(family: dict, symbol: str, *, strategies_dir: Path,
+                         ledger: LineageLedger, validation_log: str | Path | None = None) -> str | None:
+    """User ruling 2026-11-23: no new version after validation use or a first-round failure.
+
+    Every existing version of the family is checked against the shared validation usage
+    log (and its in-flight markers), its own screening record, and its first-round
+    reservation. A reserved version whose outcome cannot be read fails closed. B's
+    pre-screen tuning upgrade stays possible because the tuned-from version never entered
+    the first round nor used validation.
+    """
+    from types import SimpleNamespace
+    from . import core
+
+    log = core.validation_log_path(validation_log)
+    for version in family.get("versions") or []:
+        version_id = version.get("version_id")
+        fingerprints = version.get("freeze_fingerprints") or {}
+        ident = SimpleNamespace(code=version.get("strategy_code"),
+                                sheet_sha256=fingerprints.get("sheet_sha256"),
+                                code_sha256=fingerprints.get("code_sha256"))
+        if core._log_uses(log, ident) or core.validation_pending_path(
+                log, ident.code, ident.sheet_sha256, ident.code_sha256).exists():
+            return f"{version_id} 已動用驗證段；按 11-23 裁定，此家族不得再升版"
+        record = _version_record(strategies_dir, version)
+        if record is not None:
+            gates = record.get("gates") if isinstance(record.get("gates"), dict) else {}
+            used = bool(record.get("validation_use")) or any(
+                (gates.get(gid) or {}).get("status") in ("pass", "fail") for gid in _VALIDATION_GATES)
+            # Revision 1 class A was judged on the nine-year window, which contains validation.
+            lineage = record.get("lineage") or {}
+            if (record.get("ruleset_id") == "two_round_v2" and lineage.get("classification") == "A"
+                    and "development" in (record.get("ranges") or {})):
+                used = True
+            if used:
+                return f"{version_id} 已動用驗證段；按 11-23 裁定，此家族不得再升版"
+            if any(isinstance(g, dict) and g.get("status") == "fail" for g in gates.values()):
+                return f"{version_id} 第一輪不合格；按 11-23 裁定，不合格直接否定，不得升版"
+        elif ledger.first_round_reservation(symbol, family["family_id"], version_id) is not None:
+            return (f"{version_id} 已進入第一輪但讀不到對應的篩選記錄（可能仍在篩選或中斷）；"
+                    "結果未明前不得升版")
+    return None
+
+
+def _refuse_if_upgrade_blocked(family: dict, symbol: str, code_dir: Path, ledger: LineageLedger,
+                               validation_log: str | Path | None) -> None:
+    reason = upgrade_block_reason(family, symbol, strategies_dir=code_dir.parent, ledger=ledger,
+                                  validation_log=validation_log)
+    if reason is not None:
+        raise LineageError(f"拒絕升版：{reason}")
+
+
 def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
                     tested_variant: str, ledger_path: str | Path | None = None,
                     version_id: str | None = None,
-                    change_category: str = "implementation_fidelity") -> dict:
+                    change_category: str = "implementation_fidelity",
+                    validation_log: str | Path | None = None) -> dict:
     """Declare the reason while the current frozen artifacts are still unchanged.
 
     `version_id` is the intended next immutable ID, normally ``<code>:v<sheet version>``.
@@ -151,6 +225,7 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
     if not any(v["strategy_code"] == code_dir.name and v["version_id"] == f"{code_dir.name}:v{current['version']}"
                for v in family["versions"]):
         raise LineageError("current frozen version is not registered in the v2 family ledger")
+    _refuse_if_upgrade_blocked(family, symbol, code_dir, ledger, validation_log)
     intended = version_id or f"{code_dir.name}:v{int(current['version']) + 1}"
     if intended == f"{code_dir.name}:v{current['version']}":
         raise LineageError("upgrade target must be a new frozen version")
@@ -223,7 +298,8 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
 
 
 def bind_frozen_version(code_dir: str | Path, symbol: str, frozen_record: dict | None = None,
-                        *, ledger_path: str | Path | None = None) -> dict | None:
+                        *, ledger_path: str | Path | None = None,
+                        validation_log: str | Path | None = None) -> dict | None:
     """Bind actual freeze hashes to the matching pre-edit intent; no intent means refuse."""
     from ..stratgen.freeze import read_freeze
 
@@ -268,6 +344,8 @@ def bind_frozen_version(code_dir: str | Path, symbol: str, frozen_record: dict |
         raise LineageError("upgrade target is not based on the declared current family version")
     if family["source_evidence"] != meta.get("family_source_evidence"):
         raise LineageError("upgrade changed the immutable family source identity")
+    # Re-check at binding: a first round may have failed or used validation after the declaration.
+    _refuse_if_upgrade_blocked(family, symbol, code_dir, ledger, validation_log)
     return ledger.bind_upgrade(symbol, family_id, version_id, code_dir.name,
         {"sheet_sha256": frozen_record["sheet_sha256"], "code_sha256": frozen_record["code_sha256"]},
         meta["source_evidence"])

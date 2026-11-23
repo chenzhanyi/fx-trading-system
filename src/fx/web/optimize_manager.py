@@ -28,6 +28,10 @@ from .optimize_remote import WorkerMemoryError
 
 MAX_CASES = 32
 BATCH_RE = re.compile(r"[a-f0-9]{12}")
+CLIENT_REF_RE = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
+# 篩選口徑（2026-11-23 篩選改進計劃）：固定 screen.lots 手、數據點差、滑點 0，與篩選門 1–2 的基準回測同一口徑；
+# 每組另記按 fx.screen.core.metrics 算的點數成績（不複製公式）。美元成績照舊記在 summary。
+BASES = ("usd", "screen")
 STRATEGY_FILES = ("規則單.md", "strategy.py", "凍結.json")
 METRICS = ("n_trades", "net_pnl_usd", "max_drawdown_pct", "expectancy_usd", "win_rate")
 WAITING_FOR_WORKER = "等待 Windows 工作站就緒"
@@ -243,6 +247,23 @@ class Optimizer:
             raise ApiError(400, "請輸入有效的調參起訖日期") from None
         if not start <= a < b <= end:
             raise ApiError(400, "參數調優只使用調參段")
+        basis = body.get("basis", "usd")
+        if basis not in BASES:
+            raise ApiError(400, "basis 只能是 usd 或 screen")
+        client_ref = body.get("client_ref")
+        if client_ref is not None and (not isinstance(client_ref, str) or not CLIENT_REF_RE.fullmatch(client_ref)):
+            raise ApiError(400, "client_ref 格式不對")
+        lots = None
+        if basis == "screen":
+            if body.get("mode", "manual") != "manual":
+                raise ApiError(400, "篩選口徑只接受事前登記的手動網格")
+            if body.get("timeframes", [info["tf"]]) != [info["tf"]]:
+                raise ApiError(400, "篩選口徑只在策略宣告的判定週期上調參")
+            categorical = {p["name"] for p in info["params"] if "choices" in p}
+            values = body.get("values")
+            if isinstance(values, dict) and categorical & set(values):
+                raise ApiError(400, "類別型參數（開關、出場方式切換等）不調")
+            lots = self._screen_lots()
         cases = make_cases(info["params"], info["timeframes"], info["tf"], body, MAX_CASES)
         if len(cases) < 2:
             raise ApiError(400, "至少選一個與基準不同的可調組合")
@@ -255,6 +276,8 @@ class Optimizer:
                     "cost": bt["cost_model"], "spread": bt.get("spread_pips"), "slippage": bt.get("slippage_pips"),
                     "balance": bt["initial_balance"], "sizing": bt["sizing"],
                     "risk": bt.get("risk_pct"), "lots": bt.get("lots")}
+            if basis == "screen":
+                form.update(cost="data", spread=None, slippage=0.0, sizing="fixed", risk=None, lots=lots)
             try:
                 case["request"] = validate(self.app, form, strategy_factory=factory, allowed_timeframes=OPTIMIZE_TFS)
                 case["request"]["warmup_days"] = bt["warmup_days"]
@@ -268,6 +291,7 @@ class Optimizer:
                  "mode": body.get("mode", "manual"), "status": "queued",
                  "created": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                  "start": body["start"], "end": body["end"], "cases": cases, "message": "",
+                 "basis": basis, "lots": lots, "client_ref": client_ref,
                  "market_files": self._market_files(cases[0]["request"])}
         with self.lock:
             if sum(b["status"] in ("queued", "running", "paused") for b in self._batches()) >= 16:
@@ -391,7 +415,12 @@ class Optimizer:
                     metrics = {k: summary.get(k) for k in METRICS}
                     if metrics["n_trades"] == 0:
                         metrics.update(net_pnl_usd=0, max_drawdown_pct=0)
+                    pips = None
+                    if batch.get("basis") == "screen":
+                        pips = clean(self._pip_metrics(run_id, request["symbol"], batch["lots"], summary))
                     case.update(status="done", run_id=run_id, summary=clean(metrics))
+                    if pips is not None:
+                        case["pips"] = pips
                 except WorkerMemoryError as exc:
                     with self.lock:
                         case.update(status="failed", error_kind="out_of_memory", message=str(exc))
@@ -421,6 +450,24 @@ class Optimizer:
                     self.active.remove(worker)
                     self.worker_slots.release(worker or "local", "optimize")
                 self.batch_threads.discard(threading.current_thread())
+
+    @staticmethod
+    def _screen_lots() -> float:
+        lots = (settings().get("screen") or {}).get("lots")
+        if isinstance(lots, bool) or not isinstance(lots, (int, float)) or not 0 < float(lots) <= 100:
+            raise ApiError(500, "settings.yaml 的 screen.lots 無效")
+        return float(lots)
+
+    def _pip_metrics(self, run_id, symbol, lots, summary):
+        """篩選口徑的點數成績：直接調用篩選用的 fx.screen.core.metrics（同一函數、同一手數）。"""
+        from ..screen.core import metrics as screen_metrics
+
+        trades = self.app.load_json(self.app.run_dir(run_id) / "trades.json")
+        result = {"trades": [{"pnl_usd": float(t["pnl_usd"]), "pnl_pips": float(t["pnl_pips"]),
+                              "size_factor": float(t.get("size_factor", 1.0)),
+                              "n_partials": len(t.get("partial_exits") or ())} for t in trades],
+                  "n_rejects": summary.get("n_rejects", 0)}
+        return screen_metrics(result, self.app.symbols[symbol], float(lots))
 
     def _wait_for_worker(self, batch, message=WAITING_FOR_WORKER):
         with self.lock:

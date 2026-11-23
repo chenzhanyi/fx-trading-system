@@ -1,7 +1,7 @@
 """Read-only chart data for recorded screening runs.
 
-Only baseline development (class A) or tuning (class B/legacy) intervals are
-eligible. Replay is refused unless the original submitted snapshot, frozen
+Only baseline development (class A, rules revision 1) or tuning (class A from
+revision 2, class B and legacy) intervals are eligible. Replay is refused unless the original submitted snapshot, frozen
 strategy, current system fingerprint, and recorded interval all agree.
 """
 from __future__ import annotations
@@ -87,12 +87,15 @@ def _choose_period(record: dict, snapshot: dict) -> tuple[str, str, tuple[pd.Tim
     if mode == "v2":
         kind = (record.get("lineage") or {}).get("classification")
         intervals = rules["config"].get("intervals", {})
-        key = "development" if kind == "A" else "b_tune" if kind == "B" else None
-        if not key or key not in intervals:
+        from .v2_rules import a_first_batch_window
+        a_key = a_first_batch_window(rules["config"]) if kind == "A" else None
+        key = a_key if kind == "A" else "b_tune" if kind == "B" else None
+        if not key or key not in intervals or key not in ("development", "b_tune"):
             raise ChartUnavailable("A/B 類別或凍結區間無效")
         value = intervals[key]
         start, end = _utc(value.get("start")), _utc(value.get("end_exclusive"))
-        period_id, label, record_key = ("development", "開發段", "development") if kind == "A" else ("tune", "調參段", "tune")
+        period_id, label, record_key = (("development", "開發段", "development") if key == "development"
+                                        else ("tune", "調參段", "tune"))
         config = snapshot["legacy"]["config"]
     else:
         period_id, label, record_key = "tune", "調參段", "tune"
@@ -252,8 +255,12 @@ def _record_period(record: dict) -> tuple[str, str, tuple[pd.Timestamp, pd.Times
     kind = lineage.get("classification")
     ruleset = record.get("ruleset_id")
     if ruleset == "two_round_v2":
-        if kind == "A":
+        ranges = record.get("ranges")
+        if kind == "A" and isinstance(ranges, dict) and "development" in ranges:
             key, period_id, label = "development", "development", "開發段"
+        elif kind == "A":
+            # Revision 2: A1-A4 were judged on the tuning segment only.
+            key, period_id, label = "tune", "tune", "調參段"
         elif kind == "B":
             key, period_id, label = "tune", "tune", "調參段"
         else:
@@ -633,7 +640,7 @@ def _build_chart(app, code: str) -> dict:
     if record.get("timeframe") != target.timeframe:
         raise ChartUnavailable("週期指紋不一致")
     period = {"id": period_id, "label": label, "start": _iso(start), "end_exclusive": _iso(end)}
-    if classification == "A":
+    if classification == "A" and period_id == "development":
         intervals = ((record.get("config") or {}).get("intervals") or {})
         validation = intervals.get("b_validate") if isinstance(intervals, dict) else None
         boundary = _utc(validation.get("start")) if isinstance(validation, dict) and validation.get("start") else None
@@ -641,7 +648,7 @@ def _build_chart(app, code: str) -> dict:
             raise ChartUnavailable("缺少有效的全系統調參／驗證分界")
         boundary_payload = {"time": _iso(boundary), "label": "全系統調參／驗證分界（A 仍以九年整段計）"}
     else:
-        boundary_payload = {"time": _iso(end), "label": "調參／驗證分界" if classification == "B" else "調參段末"}
+        boundary_payload = {"time": _iso(end), "label": "調參／驗證分界" if classification in ("A", "B") else "調參段末"}
     cached = _find_cached_trades(app, code, record, target, (start, end))
     current_system = None
     archived = None

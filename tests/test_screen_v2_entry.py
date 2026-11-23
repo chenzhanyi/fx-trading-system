@@ -33,7 +33,7 @@ def _positive_yearly_run_many(specs, **_kwargs):
         final_year = (end - pd.Timedelta(nanoseconds=1)).year
         trades = []
         for year in range(start.year, final_year + 1):
-            for day in range(2, 6):
+            for day in range(2, 8):  # 6/year: 36 trades over the six-year b_tune window
                 entry = pd.Timestamp(year=year, month=1, day=day, tz="UTC")
                 trades.append({"entry_time": entry.isoformat(), "exit_time": (entry + pd.Timedelta(hours=1)).isoformat(),
                                "direction": "long", "lots": 1.0, "size_factor": 1.0,
@@ -74,13 +74,15 @@ def test_screen_v2_context_builds_scoped_remote_specs(tmp_path, monkeypatch, cla
     def capture_context(targets, _ctx, *, ctx_by_class, classifications, **_kwargs):
         target = targets[0]
         kind = classifications[target.code]
-        class_ctx = ctx_by_class[kind]
-        phases = (("tune", True), ("validate", False)) if kind == "B" else (("development", True),)
-        for phase, cacheable in phases:
+        # Revision 2: A's first batch runs on b_tune in its own (A9-capable) context and
+        # its once-only A5 validation run uses the B context.
+        phases = ((("tune", True, ctx_by_class["B"]), ("validate", False, ctx_by_class["B"])) if kind == "B"
+                  else (("tune", True, ctx_by_class["A"]), ("validate", False, ctx_by_class["A_validation"])))
+        for phase, cacheable, class_ctx in phases:
             spec = core._spec(class_ctx, target, phase, target.defaults, "data", None, 0.0,
                               f"synthetic {kind} {phase}", cacheable=cacheable)
             captured.append(spec)
-            if kind == "B" and not holdout_mismatch:
+            if (kind == "B" or phase == "validate") and not holdout_mismatch:
                 validate_spec(spec, host_segments, _symbols())
             else:
                 assert spec.segments != host_segments
@@ -97,17 +99,19 @@ def test_screen_v2_context_builds_scoped_remote_specs(tmp_path, monkeypatch, cla
             (2015, 2021), (2021, 2024)]
         assert all(spec.segments == host_segments for spec in captured)
     elif classification == "A":
-        assert len(captured) == 1
-        assert pd.Timestamp(captured[0].start).year == 2015
-        assert pd.Timestamp(captured[0].end).year == 2024
-        development = snapshot["rules"]["config"]["intervals"]["development"]
-        expected_pair = [pd.Timestamp(development[key]).tz_convert("UTC").isoformat()
-                         for key in ("start", "end_exclusive")]
+        assert len(captured) == 2
+        assert [(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year) for spec in captured] == [
+            (2015, 2021), (2021, 2024)]
+        intervals = snapshot["rules"]["config"]["intervals"]
+        pair = lambda name: [pd.Timestamp(intervals[name][key]).tz_convert("UTC").isoformat()
+                             for key in ("start", "end_exclusive")]
         assert captured[0].segments == {
-            "tune": expected_pair,
-            "validate": expected_pair,
-            "holdout": [snapshot["rules"]["config"]["intervals"]["holdout"]["start"], None],
+            "tune": pair("b_tune"),
+            "validate": pair("b_validate"),
+            "holdout": [intervals["holdout"]["start"], None],
         }
+        assert captured[1].segments == host_segments
+        assert captured[1].screen_authorization is None
 
 
 def test_core_screen_a_retries_after_worker_failure_with_same_family_n(tmp_path, monkeypatch):
@@ -147,6 +151,9 @@ def test_core_screen_a_retries_after_worker_failure_with_same_family_n(tmp_path,
     assert record["gates"]["A1"]["status"] == "pass"
     assert record["gates"]["A2"]["status"] == "pass"
     assert record["gates"]["A3"]["status"] == "pass"
+    assert record["gates"]["A5"]["status"] == "pass"
+    assert record["ranges"]["tune"][1].startswith("2021-01-01") and "development" not in record["ranges"]
+    assert len((tmp_path / "validation.log").read_text(encoding="utf-8").splitlines()) == 2
 
 
 def _write_scored_a(directory: Path, code: str, family: str, n: int, rules_hash: str):
@@ -202,3 +209,33 @@ def test_cohort_submission_order_is_stable_and_new_higher_rank_replaces_old(tmp_
     rev_candidates = {row["code"] for row in rev_artifact["members"] if row["candidate"]}
     assert seq_candidates == rev_candidates == {"charlie_a"}
     assert final_rev["alpha_a"]["cohort"]["status"] == "redundant"
+
+
+@pytest.mark.parametrize("classification", ["A", "B"])
+def test_core_refuses_cleanly_when_version_already_used_validation(tmp_path, monkeypatch, classification):
+    """11-23: a version whose validation use is logged is refused up front, not crashed mid-job."""
+    from types import SimpleNamespace
+    strategies = tmp_path / "strategies"
+    code = f"used_val_{classification.lower()}"
+    directory = make_strategy(strategies, code)
+    frozen = _freeze_v2(directory, f"family-{code}", classification)
+    if classification == "B":
+        frozen_path = directory / "凍結.json"
+        payload = json.loads(frozen_path.read_text(encoding="utf-8"))
+        payload["current"]["screen_v2"]["source_evidence"] = {
+            "tunable_parameters": True, "references": [{"uri": "synthetic:tunable", "sha256": "3" * 64}]}
+        frozen_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    log = tmp_path / "validation.log"
+    core._append_log(log, SimpleNamespace(code=code, version=frozen["version"], sheet_sha256=frozen["sheet_sha256"],
+                                          code_sha256=frozen["code_sha256"], symbol="EURUSD", timeframe="H1"),
+                     ["2021-01-01", "2024-01-01"], True)
+    monkeypatch.setattr(v2, "run_many", lambda *_a, **_k: pytest.fail("must refuse before any run"))
+    ctx = core.make_ctx(cfg=CFG, segments=SEGS, symbols=_symbols(), data_dir=tmp_path,
+                        cache_dir=tmp_path / "cache", workers=1, progress=lambda *_: None)
+    out = core.screen([directory], ctx=ctx, rules_submission=_v2_snapshot(), validation_log=log,
+                      request_id="used-validation")
+    assert "驗證段" in out["refused"][code] and "只能用一次" in out["refused"][code]
+    assert out["records"] == {}
+    assert LineageLedger(settings["screen_v2"]["family_ledger"]).family_n("EURUSD", f"family-{code}") is None

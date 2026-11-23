@@ -239,14 +239,56 @@ def _fake_run_count(*, tune_n, validate_n):
     return run
 
 
-def test_screen_v2_a_path_runs_a1_a2_a3_without_validation_log(rules):
-    context = _fake_context()
-    outcome = v2.screen_v2([_fake_target("a1")], context, config=rules, family_n={"a1": 1},
+def _revision1(rules):
+    """The pre-2026-11-23 rules (A on the nine-year development window, no A5)."""
+    import copy
+    old = copy.deepcopy(rules)
+    old.pop("rules_revision", None)
+    old["A"].pop("first_batch_window")
+    old["A"].pop("validation_gate")
+    old["A"]["A4"]["correlation_window"] = "development"
+    old["correlation_cohort"]["windows"]["A"] = "development"
+    old["family"].pop("forbid_upgrade_after_validation_use_or_first_round_failure")
+    return old
+
+
+def _run_a(rules, code, *, run_many_fn=_fake_run_many, authorize=None, decision=True):
+    calls = []
+
+    def runner(specs, **kw):
+        calls.extend(specs)
+        return run_many_fn(specs, **kw)
+    outcome = v2.screen_v2([_fake_target(code)], _fake_context(), config=rules, family_n={code: 1},
                            ruleset_snapshot={"ruleset_id": "two_round_v2", "config_sha256": "hash", "config": rules},
-                           classifications={"a1": "A"}, family_ids={"a1": "family-a"},
-                           run_many_fn=_fake_run_many,
-                           a4_decisions={"a1": {"status": "pass", "kept": True}})
-    rec, _ = outcome["a1"]
+                           classifications={code: "A"}, family_ids={code: "family-a"},
+                           run_many_fn=runner, authorize_validation_fn=authorize,
+                           a4_decisions={code: {"status": "pass", "kept": True}} if decision else None)
+    return outcome[code][0], calls
+
+
+def _admit_all(candidates):
+    return {t.code for t in candidates}
+
+
+def _tune_years_then_validate(validate_n, *, pnl=None):
+    """Passing six-year first batch; `validate_n` validation trades (optional pnl override)."""
+    def run(specs, **kw):
+        out = []
+        for spec in specs:
+            if spec.cacheable:
+                out.extend(_fake_run_many([spec], **kw))
+                continue
+            result = _fake_run_count(tune_n=0, validate_n=validate_n)([spec], **kw)[0]
+            if pnl is not None:
+                for i, row in enumerate(result["trades"]):
+                    row["pnl_usd"] = row["pnl_pips"] = pnl(i)
+            out.append(result)
+        return out
+    return run
+
+
+def test_screen_v2_a_path_runs_a1_a2_a3_on_tune_then_a5_on_validation(rules):
+    rec, calls = _run_a(rules, "a1", authorize=_admit_all)
     assert rec["gates"]["A1"]["threshold_trades"] == 30
     assert rec["gates"]["A1"]["bootstrap"]["lower_bound"] == min(
         rec["gates"]["A1"]["bootstrap"]["iid_lower_bound"],
@@ -254,11 +296,74 @@ def test_screen_v2_a_path_runs_a1_a2_a3_without_validation_log(rules):
     assert rec["gates"]["A2"]["status"] == "pass"
     assert rec["gates"]["A3"]["status"] == "pass"
     assert rec["round1"]["lower_bound"] > 0
-    assert rec["round1"]["expectancy_lots"] == float(context.cfg["lots"])
-    assert rec["round1"]["symbol_spec"]["pip_size"] == context.symbols["EURUSD"]["pip_size"]
-    assert rec["round1"]["symbol_spec"]["contract_size"] == context.symbols["EURUSD"]["contract_size"]
+    assert rec["round1"]["expectancy_lots"] == 1.0
+    assert rec["round1"]["symbol_spec"]["pip_size"] == 1.0
+    # Rules revision 2: every first-batch run (A1-A3 base + three A2 cost cases) stays
+    # inside b_tune; only the single non-cacheable A5 run touches b_validate.
+    first_batch = [spec for spec in calls if spec.cacheable]
+    assert len(first_batch) == 4
+    assert all(spec.start.startswith("2015-01-01") and spec.end.startswith("2021-01-01") for spec in first_batch)
+    validation = [spec for spec in calls if not spec.cacheable]
+    assert [(spec.start[:10], spec.end[:10]) for spec in validation] == [("2021-01-01", "2024-01-01")]
+    assert rec["gates"]["A5"]["status"] == "pass"
+    assert rec["gates"]["A5"]["threshold_trades"] == 10
+    assert rec["gates"]["A5"]["n_trades"] == 15
+    assert rec["gates"]["A5"]["bootstrap"]["lower_bound"] > 0
+    assert rec["validation_use"] == {"range": ["2021-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00"],
+                                     "passed": True}
+    assert rec["gates"]["A4"]["status"] == "pass" and rec["passed"] is True
+    assert set(rec["ranges"]) == {"tune", "validate"}
+    assert rec["correlation_series"]["start"].startswith("2015-01-01")
+    assert rec["correlation_series"]["end_exclusive"].startswith("2021-01-01")
     assert "5" not in rec["gates"]
+
+
+def test_revision1_a_path_keeps_nine_year_window_without_validation_gate(rules):
+    old = _revision1(rules)
+    from fx.screen import v2_rules
+    v2_rules.validate_rules(old)
+    rec, calls = _run_a(old, "a_old", authorize=None)
+    assert all(spec.cacheable and spec.end.startswith("2024-01-01") for spec in calls)
+    assert "A5" not in rec["gates"] and "validation_use" not in rec
+    assert set(rec["ranges"]) == {"development"}
+    assert rec["passed"] is True
+
+
+@pytest.mark.parametrize("validate_n,status", [(9, "fail"), (10, "pass")])
+def test_a5_minimum_ten_trades_on_validation(rules, validate_n, status):
+    rec, _ = _run_a(rules, f"a5-n{validate_n}", authorize=_admit_all,
+                    run_many_fn=_tune_years_then_validate(validate_n))
+    assert rec["gates"]["A1"]["status"] == "pass"
+    assert rec["gates"]["A5"]["status"] == status
+    assert rec["gates"]["A5"]["n_trades"] == validate_n
+    assert rec["validation_use"]["passed"] is (status == "pass")
+    if status == "fail":
+        assert rec["passed"] is False and rec["stopped_at"] == "A5"
+        assert rec["gates"]["A4"]["status"] == "not_reached"
+
+
+def test_a5_fails_when_validation_lower_bound_not_positive(rules):
+    rec, _ = _run_a(rules, "a5-negative", authorize=_admit_all,
+                    run_many_fn=_tune_years_then_validate(20, pnl=lambda i: -1.0 if i % 2 else 0.5))
+    assert rec["gates"]["A5"]["n_trades"] == 20
+    assert rec["gates"]["A5"]["bootstrap"]["lower_bound"] <= 0
+    assert rec["gates"]["A5"]["status"] == "fail" and rec["passed"] is False
+
+
+def test_a5_not_reached_and_no_validation_run_when_first_batch_fails(rules):
+    admitted = []
+    rec, calls = _run_a(rules, "a-thin", authorize=lambda c: admitted.extend(c) or {t.code for t in c},
+                        run_many_fn=_fake_run_count(tune_n=29, validate_n=50))
+    assert rec["gates"]["A1"]["status"] == "fail"
+    assert rec["gates"]["A5"]["status"] == "not_reached"
+    assert admitted == [] and all(spec.cacheable for spec in calls)
     assert "validation_use" not in rec
+
+
+def test_a5_refuses_cleanly_when_validation_already_used(rules):
+    from fx.screen.core import ScreenRefused
+    with pytest.raises(ScreenRefused, match="驗證段已用過"):
+        _run_a(rules, "a-used", authorize=lambda _c: set())
 
 
 def test_screen_v2_b_fails_closed_before_validation_without_authorization(rules):
@@ -308,3 +413,29 @@ def test_b_minimum_trade_boundaries(rules, tune_n, validate_n, gate1, gate5):
     assert gates["5"]["status"] == gate5
     if validate_n < 10:
         assert gates["5"]["n_trades"] == validate_n
+
+
+def test_rules_revision2_shape_is_enforced(rules):
+    import copy
+    from fx.screen import v2_rules
+    v2_rules.validate_rules(rules)
+    assert v2_rules.rules_revision(rules) == 2 and v2_rules.a_first_batch_window(rules) == "b_tune"
+    assert rules["A"]["minimum_trades"] == 30
+    for mutate in (lambda c: c["A"].__setitem__("first_batch_window", "development"),
+                   lambda c: c["A"]["A4"].__setitem__("correlation_window", "development"),
+                   lambda c: c["correlation_cohort"]["windows"].__setitem__("A", "development"),
+                   lambda c: c["A"]["validation_gate"].__setitem__("minimum_trades", 9),
+                   lambda c: c["A"].pop("validation_gate"),
+                   lambda c: c["family"].pop("forbid_upgrade_after_validation_use_or_first_round_failure"),
+                   lambda c: c.__setitem__("rules_revision", 3)):
+        bad = copy.deepcopy(rules)
+        mutate(bad)
+        with pytest.raises(ValueError):
+            v2_rules.validate_rules(bad)
+    # Revision 1 snapshots stay valid but may not mix in revision 2 fields.
+    old = _revision1(rules)
+    v2_rules.validate_rules(old)
+    mixed = copy.deepcopy(old)
+    mixed["A"]["validation_gate"] = rules["A"]["validation_gate"]
+    with pytest.raises(ValueError, match="revision 1"):
+        v2_rules.validate_rules(mixed)

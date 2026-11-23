@@ -156,3 +156,19 @@ def test_recorded_range_display_excludes_other_ranges_and_unexecuted_v2_fields(t
     assert result == "tune tune-start→tune-end"
     result = _run_frontend_helpers(tmp_path, "window.FX.screenHistoryChart.recordedRangeText({lineage:{classification:'A'},ranges:{development:['dev-start','dev-end'],tune:['tune-start','tune-end'],validate:['held-start','held-end']}},true)")
     assert result == "development dev-start→dev-end"
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_revision2_class_a_tuning_period_chart_is_accepted(tmp_path):
+    """Rules revision 2 (11-23): A1-A4 judged on the tuning segment only, boundary at its end."""
+    data = _chart("A", "tune")
+    data["period"]["end_exclusive"] = "2021-01-01T00:00:00Z"
+    data["gates"][0]["period"] = data["period"]
+    data["boundary"] = {"time": "2021-01-01T00:00:00Z", "label": "調參／驗證分界"}
+    result = _run(tmp_path, data)
+    assert result["ok"] and result["available"] and result["period"]["id"] == "tune"
+    nine_year_label = {**data, "boundary": {"time": "2021-01-01T00:00:00Z",
+                                            "label": "全系統調參／驗證分界（A 仍以九年整段計）"}}
+    assert not _run(tmp_path, nine_year_label)["ok"]
+    text = _run_frontend_helpers(tmp_path, "window.FX.screenHistoryChart.recordedRangeText({lineage:{classification:'A'},ranges:{tune:['tune-start','tune-end'],validate:['val-start','val-end']}},true)")
+    assert text == "tune tune-start→tune-end"

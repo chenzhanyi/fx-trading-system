@@ -259,6 +259,13 @@ def test_cohort_id_identity_is_partitioned_by_symbol_and_class(tmp_path):
 def test_holdout_or_wrong_class_window_is_refused_before_publication(tmp_path):
     row = member("alpha", np.random.default_rng(2).normal(size=len(DAYS)), classification="A")
     with pytest.raises(ValueError, match="precommitted"):
-        cohort.finalize_cohort("EURUSD", "A", [row], rules_hash="r", window=WINDOWS["B"],
+        cohort.finalize_cohort("EURUSD", "A", [row], rules_hash="r",
+                               window={"start": "2015-01-01T00:00:00Z", "end_exclusive": "2025-01-01T00:00:00Z"},
                                cohort_dir=tmp_path)
     assert not (tmp_path / "EURUSD-A.json").exists()
+    # B never accepts A's revision-1 nine-year window.
+    b_row = member("bravo", np.random.default_rng(3).normal(size=len(DAYS_BY_CLASS["B"])))
+    with pytest.raises(ValueError, match="precommitted"):
+        cohort.finalize_cohort("EURUSD", "B", [b_row], rules_hash="r", window=WINDOWS["A"],
+                               cohort_dir=tmp_path)
+    assert not (tmp_path / "EURUSD-B.json").exists()

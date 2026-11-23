@@ -11,6 +11,7 @@ import pandas as pd
 
 from . import v2_bootstrap
 from .runs import run_many
+from .v2_rules import a_first_batch_window, a_validation_gate
 
 
 def _get(obj, name, default=None):
@@ -202,9 +203,10 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
               progress=print, a4_decisions: dict | None = None) -> dict:
     """Run v2 A/B first-round scoring with injected snapshot, N ledger, and runner.
 
-    `ctx_by_class` carries per-class ranges and segment maps frozen at submission. The
-    `authorize_validation_fn(candidates)` callback runs only after gate 4 and before any
-    validation RunSpec is built. The function never reads/writes validation_usage.log; successful
+    `ctx_by_class` carries per-class ranges and segment maps frozen at submission; an optional
+    ``"A_validation"`` entry is the context used for the class A second-batch (A5) run. The
+    `authorize_validation_fn(candidates)` callback runs only after B gate 4 / A gates A1-A3 and
+    before any validation RunSpec is built. The function never reads/writes validation_usage.log; successful
     real gate-5 use is returned as `validation_use` for integration to append atomically.
     `a4_decisions` is supplied by the cohort-owning integration layer; absent decisions remain
     pending and cannot make a record eligible for automatic shadow enrollment.
@@ -223,6 +225,36 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
     elapsed = {t.code: time.perf_counter() for t in targets}
     base_results = {}
     runs_seconds = {t.code: 0.0 for t in targets}
+
+    def admit_validation(target, label: str) -> None:
+        if authorize_validation_fn is None:
+            raise RuntimeError(f"{label} requires an integration admission callback")
+        authorized = authorize_validation_fn([target])
+        if target.code not in (authorized or set()):
+            from .core import ScreenRefused
+            raise ScreenRefused(f"{target.code}：此凍結版本的驗證段已用過或正在使用（每個版本只能用一次），"
+                                "未計算驗證段；請勿重送同一版本")
+
+    def validation_gate(target, vctx, n_family, minimum: int, label: str) -> dict:
+        if "validate" not in vctx.ranges:
+            raise ValueError("submission snapshot missing frozen validate range")
+        result = run([core._spec(vctx, target, "validate", target.defaults, "data", None, 0.0,
+                                 label, cacheable=False)])[0]
+        m = core.metrics(result, vctx.symbols[target.symbol], float(vctx.cfg["lots"]))
+        val_ci = _expectancy_ci(result["trades"], vctx.symbols[target.symbol], float(vctx.cfg["lots"]), n_family, config,
+                                interval_end=vctx.ranges["validate"][1])
+        ok = (m["n_trades"] >= minimum and val_ci["bootstrap"]["lower_bound"] is not None and
+              val_ci["bootstrap"]["lower_bound"] > 0)
+        ran_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return {"status": "pass" if ok else "fail", **m, "confidence": val_ci["confidence"],
+                "bootstrap": val_ci["bootstrap"], "threshold_trades": minimum,
+                "threshold_lower_bound": 0.0, "ran_at": ran_at, "reused": False,
+                "validation_use": {"range": [vctx.ranges["validate"][0].isoformat(),
+                                             vctx.ranges["validate"][1].isoformat()],
+                                   "passed": ok}}
+
+    a_window = "tune" if a_first_batch_window(config) == "b_tune" else "development"
+    a_gate5 = a_validation_gate(config)
 
     def run(specs):
         if not specs:
@@ -250,7 +282,7 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             raise ValueError(f"missing or invalid frozen v2 classification for {code}")
         n_family = _confidence_n(code, target.symbol, family_n, reservation)
         target_ctx = ctx_by_class.get(kind, ctx)
-        interval = "development" if kind == "A" else "tune"
+        interval = a_window if kind == "A" else "tune"
         if interval not in target_ctx.ranges:
             raise ValueError(f"submission snapshot missing frozen {interval} range")
         rec_gates = {}
@@ -267,7 +299,7 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
                                          threshold_trades=int(config["A"]["minimum_trades"]),
                                          threshold_lower_bound=0.0)
             if ci["A1_passed"]:
-                cost_specs = _cost_specs(core, target_ctx, target, "development", config)
+                cost_specs = _cost_specs(core, target_ctx, target, interval, config)
                 cost_results = run([spec for _, spec in cost_specs])
                 cost_rows = []
                 for (tier, _), result in zip(cost_specs, cost_results):
@@ -282,7 +314,21 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             else:
                 rec_gates["A2"] = _status("not_reached")
                 rec_gates["A3"] = _status("not_reached", computed=ci["A3"])
-            if ci["A1_passed"] and rec_gates["A2"]["status"] == "pass" and rec_gates["A3"]["status"] == "pass":
+            first_batch_ok = (ci["A1_passed"] and rec_gates["A2"]["status"] == "pass"
+                              and rec_gates["A3"]["status"] == "pass")
+            if a_gate5 is not None:
+                # Revision 2 second batch: validation segment, once per frozen version, only
+                # after the tune-only A1-A3 pass. Holdout stays untouched until round two.
+                gid = str(a_gate5.get("gate_id") or "A5")
+                if first_batch_ok:
+                    admit_validation(target, "A validation gate")
+                    vctx = ctx_by_class.get("A_validation", target_ctx)
+                    rec_gates[gid] = validation_gate(target, vctx, n_family, int(a_gate5["minimum_trades"]),
+                                                     "v2 A validation")
+                    first_batch_ok = rec_gates[gid]["status"] == "pass"
+                else:
+                    rec_gates[gid] = _status("not_reached")
+            if first_batch_ok:
                 decision = a4_decisions.get(code)
                 rec_gates["A4"] = dict(decision) if decision is not None else _status("pending_cohort")
             else:
@@ -331,28 +377,9 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             else:
                 rec_gates["4"] = _status("not_reached")
             if rec_gates["4"]["status"] == "pass":
-                if authorize_validation_fn is None:
-                    raise RuntimeError("B gate 5 requires an integration admission callback")
-                authorized = authorize_validation_fn([target])
-                if code not in (authorized or set()):
-                    raise RuntimeError(f"B gate 5 for {code} was not admitted before computation")
-                if "validate" not in target_ctx.ranges:
-                    raise ValueError("submission snapshot missing frozen validate range")
-                result = run([core._spec(target_ctx, target, "validate", target.defaults, "data", None, 0.0,
-                                         "v2 validation", cacheable=False)])[0]
-                m = core.metrics(result, target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]))
-                val_ci = _expectancy_ci(result["trades"], target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]), n_family, config,
-                                        interval_end=target_ctx.ranges["validate"][1])
+                admit_validation(target, "B gate 5")
                 min_val = int(config["B"]["minimum_trades_by_interval"]["validate_minimum"])
-                ok = (m["n_trades"] >= min_val and val_ci["bootstrap"]["lower_bound"] is not None and
-                      val_ci["bootstrap"]["lower_bound"] > 0)
-                ran_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                rec_gates["5"] = {"status": "pass" if ok else "fail", **m, "confidence": val_ci["confidence"],
-                                   "bootstrap": val_ci["bootstrap"], "threshold_trades": min_val,
-                                   "threshold_lower_bound": 0.0, "ran_at": ran_at, "reused": False,
-                                   "validation_use": {"range": [target_ctx.ranges["validate"][0].isoformat(),
-                                                                 target_ctx.ranges["validate"][1].isoformat()],
-                                                      "passed": ok}}
+                rec_gates["5"] = validation_gate(target, target_ctx, n_family, min_val, "v2 validation")
             else:
                 rec_gates["5"] = _status("not_reached")
             # Existing correlation stage for B is explicitly separate from A's nine-year rule.
@@ -366,8 +393,9 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             # The statistical gates establish a candidate only. Batch/correlation policy is
             # not finalized here, so B cannot be marked eligible for automatic shadow entry.
             rec_gates["correlation"] = _status("pending_cohort")
+        range_keys = ("development",) if kind == "A" and a_window == "development" else ("tune", "validate")
         range_obj = {k: [a.isoformat(), b.isoformat()] for k, (a, b) in target_ctx.ranges.items()
-                     if k in (("development",) if kind == "A" else ("tune", "validate"))}
+                     if k in range_keys}
         lineage = {"family_id": family_ids.get(code, _get(reservation, "family_id")),
                    "classification": kind, "family_n": n_family,
                    "ruleset_id": snapshot["ruleset_id"], "rules_hash": snapshot["rules_hash"],
@@ -404,7 +432,8 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             rec["passed"] = False
             rec["first_round_passed"] = False
             rec["correlation"] = dict(rec_gates["correlation"])
-        if "5" in rec_gates and "validation_use" in rec_gates["5"]:
-            rec["validation_use"] = rec_gates["5"]["validation_use"]
+        for gid in ("5", str((a_gate5 or {}).get("gate_id") or "A5")):
+            if gid in rec_gates and "validation_use" in rec_gates[gid]:
+                rec["validation_use"] = rec_gates[gid]["validation_use"]
         outcomes[code] = (rec, base_results[code])
     return outcomes

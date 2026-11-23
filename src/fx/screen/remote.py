@@ -398,7 +398,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
             missing_years = sorted(required_years - {item.year for item in files})
             if missing_years:
-                raise ValueError(f"A9 本機缺少正式九年行情年度：{missing_years}")
+                raise ValueError(f"A9 本機缺少 A 類第一批區間的正式行情年度：{missing_years}")
         if not files:
             raise ValueError(f"本機沒有 {spec.symbol} 遠端篩選所需的 M1 數據")
         transfer = market_cache.PayloadTransferAccounting(files)

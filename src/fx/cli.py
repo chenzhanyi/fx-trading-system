@@ -227,6 +227,25 @@ def cmd_strategy_freeze(args):
     print(f"已凍結 {args.code} v{rec['version']}（{rec['date']}）；已寫 {d / '凍結.json'}，並更新規則單的狀態與凍結記錄")
 
 
+def cmd_strategy_retune(args):
+    from .stratgen.retune import RetuneRefused, parse_assignments, retune
+    d = _strategy_dir(args.code)
+    try:
+        out = retune(d, parse_assignments(args.params), reason=args.reason, symbol=args.symbol,
+                     expected_version=args.expected_version)
+    except RetuneRefused as e:
+        sys.exit(f"沒有升版 {args.code}：{e}")
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def cmd_tune_batch(args):
+    from .operations.tune_batch import TuneBatchError, cli_main
+    try:
+        cli_main(args)
+    except TuneBatchError as e:
+        sys.exit(f"調優批次：{e}")
+
+
 def cmd_strategy_list(args):
     from .stratgen.freeze import freeze_status
     from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY, loader
@@ -415,6 +434,13 @@ def main(argv=None):
     x = ssub.add_parser("freeze", help="凍結：寫凍結.json 並更新規則單")
     x.add_argument("code")
     x.set_defaults(func=cmd_strategy_freeze)
+    x = ssub.add_parser("retune", help="把調參段選出的參數凍結為新版本（只改預設值；先登記並提交升版理由）")
+    x.add_argument("code")
+    x.add_argument("--params", nargs="+", required=True, metavar="名=值", help="新的參數預設值")
+    x.add_argument("--reason", required=True, help="升版理由（寫進升版理由文件與裁定記錄）")
+    x.add_argument("--symbol", help="家族所屬品種；默認取規則單的品種")
+    x.add_argument("--expected-version", type=int, help="目前應為的凍結版本；不符就拒絕")
+    x.set_defaults(func=cmd_strategy_retune)
     x = ssub.add_parser("list", help="列出策略與凍結狀態、加載失敗原因")
     x.set_defaults(func=cmd_strategy_list)
     sc = sub.add_parser("screen", help="按提交時固定的篩選規則檢查已凍結策略")
@@ -441,6 +467,14 @@ def main(argv=None):
                                                      "engine_capability", "rule_parameter_adjustment"),
                     default="implementation_fidelity", help="變更類別：實作一致性、成本/倉位風險、引擎能力或規則/參數調整")
     up.set_defaults(func=cmd_screen_upgrade)
+    tb = sub.add_parser("tune-batch", help="B 類調優批次：按已提交的清單跑高原選參、升版凍結並送篩")
+    tb.add_argument("action", choices=("run", "status", "pause"))
+    tb.add_argument("manifest", help="已提交進倉庫的批次清單 JSON")
+    tb.add_argument("--state-dir", help="檢查點目錄；默認 .cache/tune-batch/<清單雜湊前 12 位>/")
+    tb.add_argument("--base-url", default="http://127.0.0.1:8801", help="分析平台地址（提交調優與篩選）")
+    tb.add_argument("--poll-seconds", type=float, default=30.0)
+    tb.add_argument("--once", action="store_true", help="只推進一輪就退出（排查用）")
+    tb.set_defaults(func=cmd_tune_batch)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
     vp.add_argument("--port", type=int, default=8801)

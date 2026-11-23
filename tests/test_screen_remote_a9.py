@@ -31,10 +31,13 @@ def _a9_spec(tmp_path):
     system = core.system_sha256()
     snapshot = _v2_snapshot()
     intervals = snapshot["rules"]["config"]["intervals"]
-    start = pd.Timestamp(intervals["development"]["start"]).tz_convert("UTC")
-    end = pd.Timestamp(intervals["development"]["end_exclusive"]).tz_convert("UTC")
+    # Rules revision 2: A's first batch is the six-year b_tune window only.
+    start = pd.Timestamp(intervals["b_tune"]["start"]).tz_convert("UTC")
+    end = pd.Timestamp(intervals["b_tune"]["end_exclusive"]).tz_convert("UTC")
+    v_start = pd.Timestamp(intervals["b_validate"]["start"]).tz_convert("UTC")
+    v_end = pd.Timestamp(intervals["b_validate"]["end_exclusive"]).tz_convert("UTC")
     segments = {"tune": [start.isoformat(), end.isoformat()],
-                "validate": [start.isoformat(), end.isoformat()],
+                "validate": [v_start.isoformat(), v_end.isoformat()],
                 "holdout": [intervals["holdout"]["start"], intervals["holdout"]["end_exclusive"]]}
     return RunSpec(
         code=code_dir.name, code_dir=str(code_dir), sheet_sha256=frozen["sheet_sha256"],
@@ -53,14 +56,22 @@ def test_a9_contract_accepts_only_exact_official_a_interval(tmp_path):
     spec = _a9_spec(tmp_path)
     warm, end = validate_spec(spec, config.settings()["segments"], config.symbols(), a9_enabled=True)
     assert warm == pd.Timestamp("2014-12-02T00:00:00Z")
-    assert end == pd.Timestamp("2024-01-01T00:00:00Z")
+    assert end == pd.Timestamp("2021-01-01T00:00:00Z")
     validate_spec(spec, spec.segments, config.symbols(), a9_enabled=True)
+    # The revision-1 nine-year development interval is no longer an accepted A9 run.
+    with pytest.raises(ValueError, match="官方 A 類第一批區間"):
+        validate_spec(replace(spec, end="2024-01-01T00:00:00+00:00"), config.settings()["segments"],
+                      config.symbols(), a9_enabled=True)
+    # A validation-segment run (non-cacheable) is never accepted under the A9 contract.
+    with pytest.raises(ValueError, match="官方 A 類第一批區間"):
+        validate_spec(replace(spec, start="2021-01-01T00:00:00+00:00", end="2024-01-01T00:00:00+00:00",
+                              cacheable=False), config.settings()["segments"], config.symbols(), a9_enabled=True)
     with pytest.raises(ValueError, match="尚未啟用"):
         validate_spec(spec, config.settings()["segments"], config.symbols(), a9_enabled=False)
-    with pytest.raises(ValueError, match="官方九年"):
-        validate_spec(replace(spec, end="2023-12-31T23:59:00Z"), config.settings()["segments"],
+    with pytest.raises(ValueError, match="官方 A 類第一批區間"):
+        validate_spec(replace(spec, end="2020-12-31T23:59:00Z"), config.settings()["segments"],
                       config.symbols(), a9_enabled=True)
-    with pytest.raises(ValueError, match="官方九年"):
+    with pytest.raises(ValueError, match="官方 A 類第一批區間"):
         validate_spec(replace(spec, cacheable=False), config.settings()["segments"],
                       config.symbols(), a9_enabled=True)
     with pytest.raises(ValueError, match="規則快照核驗失敗"):
@@ -315,7 +326,7 @@ def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monke
 
     def capture(targets, _ctx, *, ctx_by_class, **_kwargs):
         target = targets[0]
-        spec = core._spec(ctx_by_class["A"], target, "development", target.defaults, "data", None,
+        spec = core._spec(ctx_by_class["A"], target, "tune", target.defaults, "data", None,
                           0.0, "synthetic A9")
         seen.append(spec)
         raise RuntimeError("capture-only")
@@ -328,6 +339,7 @@ def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monke
         "protocol": "fx-screen-a9-v1", "stage": "first_round", "classification": "A",
         "warmup_days": 30,
         "rules_submission": snapshot}
+    assert seen[0].start.startswith("2015-01-01") and seen[0].end.startswith("2021-01-01")
 
 
 def test_unsupported_a9_worker_is_refused_before_family_reservation(tmp_path, monkeypatch):
@@ -414,11 +426,11 @@ def test_a9_sender_refuses_missing_full_year_before_staging(tmp_path, monkeypatc
         "backtest": {"warmup_days": 30}})
     objects = [market_cache.MarketObject("EURUSD", year, tmp_path / f"{year}.parquet", 1,
                                          f"{year:064x}", f"{year:064x}")
-               for year in range(2015, 2024) if year != 2018]
+               for year in range(2015, 2021) if year != 2018]
     monkeypatch.setattr(market_cache, "market_objects", lambda *_args, **_kwargs: objects)
     monkeypatch.setattr(market_cache, "stage_objects",
                         lambda *_args, **_kwargs: pytest.fail("missing year must fail before staging"))
-    with pytest.raises(ValueError, match="缺少正式九年行情年度"):
+    with pytest.raises(ValueError, match="缺少 A 類第一批區間的正式行情年度"):
         remote_module.run_remote(host, spec, cancel_event=threading.Event())
 
 

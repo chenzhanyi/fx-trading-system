@@ -108,11 +108,13 @@ def test_holdout_between_declaration_and_bind_blocks_family_upgrade(tmp_path, mo
     _git_init(tmp_path)
     _git_commit(tmp_path, "strategies/alpha_i01")
     db = _register(ledger_path, sheet_hash, code_hash)
+    # Declared before v1 entered the first round (later declarations are refused outright).
+    declare_upgrade(old, symbol="EURUSD", rationale="修正實現偏差", tested_variant="固定參數實現修正",
+                    ledger_path=ledger_path, version_id="alpha_i01:v2",
+                    validation_log=tmp_path / "validation.log")
+    _git_commit(tmp_path, "strategies/alpha_i01/screen_v2_upgrade_alpha_i01_v2.json")
     db.reserve_first_round("EURUSD", "alpha", "alpha_i01:v1", "screen", {"sheet_sha256": sheet_hash,
                             "code_sha256": code_hash}, snapshot_for_submission())
-    declare_upgrade(old, symbol="EURUSD", rationale="修正實現偏差", tested_variant="固定參數實現修正",
-                    ledger_path=ledger_path, version_id="alpha_i01:v2")
-    _git_commit(tmp_path, "strategies/alpha_i01/screen_v2_upgrade_alpha_i01_v2.json")
     cfg = load_rules().config
     snap = RulesSnapshot("two_round_v2", True, canonical_hash(cfg), canonical_json(cfg), "v2")
     start = cfg["intervals"]["holdout"]["start"]
@@ -122,8 +124,97 @@ def test_holdout_between_declaration_and_bind_blocks_family_upgrade(tmp_path, mo
               "sheet_sha256": "3" * 64, "code_sha256": "4" * 64,
               "screen_v2": {"family_id": "alpha", "classification": "B",
                             "family_source_evidence": FAMILY_SOURCE, "source_evidence": EVIDENCE}}
+    with pytest.raises(LineageError, match="拒絕升版"):
+        bind_frozen_version(old, "EURUSD", record, ledger_path=ledger_path,
+                            validation_log=tmp_path / "validation.log")
+    # The ledger's own holdout guard still holds independently of the 11-23 rule.
     with pytest.raises(LineageError, match="holdout"):
-        bind_frozen_version(old, "EURUSD", record, ledger_path=ledger_path)
+        db.bind_upgrade("EURUSD", "alpha", "alpha_i01:v2", "alpha_i01",
+                        {"sheet_sha256": "3" * 64, "code_sha256": "4" * 64}, EVIDENCE)
+
+
+def _screen_record(directory, sheet_hash, code_hash, gates, **extra):
+    record = {"code": directory.name, "version": 1, "sheet_sha256": sheet_hash, "code_sha256": code_hash,
+              "ruleset_id": "two_round_v2", "lineage": {"classification": "B"}, "gates": gates, **extra}
+    (directory / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+
+
+def _setup_family(tmp_path, monkeypatch):
+    from fx.data import config as data_config
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    old = tmp_path / "strategies" / "alpha_i01"
+    sheet_hash, code_hash = _old_freeze(old)
+    db = _register(tmp_path / "family.sqlite3", sheet_hash, code_hash)
+    return old, sheet_hash, code_hash, db
+
+
+def _declare(old, tmp_path, log=None):
+    return declare_upgrade(old, symbol="EURUSD", rationale="修正", tested_variant="修正後版本",
+                           ledger_path=tmp_path / "family.sqlite3", version_id="alpha_i01:v2",
+                           validation_log=log or tmp_path / "validation.log")
+
+
+def test_upgrade_refused_after_first_round_failure(tmp_path, monkeypatch):
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    _screen_record(old, sheet_hash, code_hash, {"1": {"status": "fail"}, "2": {"status": "not_reached"}})
+    with pytest.raises(LineageError, match="第一輪不合格"):
+        _declare(old, tmp_path)
+    assert db.upgrade_intent("EURUSD", "alpha", "alpha_i01:v2") is None
+    assert db.get_family("EURUSD", "alpha")["upgrades"] == 0
+
+
+@pytest.mark.parametrize("gid", ["5", "A5"])
+def test_upgrade_refused_after_validation_use_in_record(tmp_path, monkeypatch, gid):
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    _screen_record(old, sheet_hash, code_hash, {gid: {"status": "pass"}},
+                   validation_use={"range": ["2021-01-01", "2024-01-01"], "passed": True})
+    with pytest.raises(LineageError, match="已動用驗證段"):
+        _declare(old, tmp_path)
+
+
+def test_upgrade_refused_after_validation_log_use_or_pending_marker(tmp_path, monkeypatch):
+    from fx.screen import core
+    from types import SimpleNamespace
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    log = tmp_path / "validation.log"
+    marker = core.validation_pending_path(log, "alpha_i01", sheet_hash, code_hash)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("pending")
+    with pytest.raises(LineageError, match="已動用驗證段"):
+        _declare(old, tmp_path, log)
+    marker.unlink()
+    core._append_log(log, SimpleNamespace(code="alpha_i01", version=1, sheet_sha256=sheet_hash,
+                                          code_sha256=code_hash, symbol="EURUSD", timeframe="H1"),
+                     ["2021-01-01", "2024-01-01"], False)
+    with pytest.raises(LineageError, match="已動用驗證段"):
+        _declare(old, tmp_path, log)
+
+
+def test_upgrade_refused_when_reserved_version_has_no_readable_outcome(tmp_path, monkeypatch):
+    from fx.screen.v2_rules import snapshot_for_submission
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    db.reserve_first_round("EURUSD", "alpha", "alpha_i01:v1", "screen",
+                           {"sheet_sha256": sheet_hash, "code_sha256": code_hash}, snapshot_for_submission())
+    with pytest.raises(LineageError, match="結果未明"):
+        _declare(old, tmp_path)
+
+
+def test_revision1_class_a_record_counts_as_validation_use(tmp_path, monkeypatch):
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    _screen_record(old, sheet_hash, code_hash, {"A1": {"status": "pass"}, "A4": {"status": "pass"}},
+                   lineage={"classification": "A"}, ranges={"development": ["2015-01-01", "2024-01-01"]})
+    with pytest.raises(LineageError, match="已動用驗證段"):
+        _declare(old, tmp_path)
+
+
+def test_tuning_upgrade_before_first_round_is_still_allowed(tmp_path, monkeypatch):
+    """B's tuned version consumes one upgrade before the family ever enters the first round."""
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    # A record of an unrelated older fingerprint must not block this version.
+    _screen_record(old, "9" * 64, code_hash, {"1": {"status": "fail"}})
+    intent = _declare(old, tmp_path)
+    assert intent["bound"] == 0
+    assert db.get_family("EURUSD", "alpha")["upgrades"] == 1
 
 
 def test_normal_freeze_auto_binds_declared_upgrade(tmp_path, monkeypatch):

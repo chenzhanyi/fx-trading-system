@@ -1035,6 +1035,9 @@ def screen_rules_view(path=None) -> dict:
             ["A2 成本壓力", "三種成本下期望值皆為正：" + "；".join(cost_label(c) for c in a.get("A2", {}).get("cases", []))],
             ["A3 年度與集中度", f"盈利年份 ≥ {a3.get('positive_years_fraction_min', 0) * 100:g}%；去掉最好一年仍為正；"
                                 f"去掉最好 {a3.get('after_removing_best_trade_fraction', 0) * 100:g}% 筆仍為正"],
+            *([["A 類首輪區間", "只用調參段（含 A4 相關性）"]] if a.get("first_batch_window") == "b_tune" else []),
+            *([["A5 驗證段（第二批）", f"A1–A3 都過才跑；每個版本只用一次；筆數 ≥ {(a.get('validation_gate') or {}).get('minimum_trades')}、"
+                                       "期望值單側下界 > 0"]] if a.get("validation_gate") else []),
             ["A4 相關性去重", f"同品種同類日收益相關 > {(a.get('A4') or {}).get('threshold')} 視為重複"],
             ["B 類筆數至少", f"調參段 {bmin.get('tune_minimum')} 筆、驗證段 {bmin.get('validate_minimum')} 筆"],
             ["第二輪", "保留段一次＋影子至少 "

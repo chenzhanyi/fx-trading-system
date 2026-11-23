@@ -1,13 +1,26 @@
 # WP3 reviewed implementation. Numerical rules retain their precommitted values.
 # Submission snapshots preserve the rules of jobs queued before this activation.
+# Revision 2 (user rulings 2026-11-23): class A first batch (A1-A4, including the
+# A4 correlation window) uses only b_tune; a new class A second-batch gate uses
+# b_validate once per frozen version; families that used validation or failed the
+# first round cannot be upgraded. Revision 1 (no rules_revision key) stays valid
+# for historical submission snapshots only.
 schema_version: 1
 ruleset_id: two_round_v2
+rules_revision: 2
 enabled: true
 activation_requires_reviewed_commit: true
 activation:
-  activated_at_utc: "2026-11-18T17:16:08+00:00"
-  reviewed_implementation_commit: "4c1a2960466ed2eb26503ede9a0044ee030dca11"
+  # TODO(after commit): set both fields below to the commit that lands revision 2
+  # and the UTC time it is switched on; run no screening before doing so (the
+  # rules hash changes when these are filled in).
+  activated_at_utc: "PENDING"
+  reviewed_implementation_commit: "PENDING"
   existing_queued_jobs: preserve_submission_snapshot
+  supersedes:
+    rules_revision: 1
+    activated_at_utc: "2026-11-18T17:16:08+00:00"
+    reviewed_implementation_commit: "4c1a2960466ed2eb26503ede9a0044ee030dca11"
 
 intervals:
   development:
@@ -71,6 +84,8 @@ bootstrap:
   store_resolved_block_length_and_both_bounds: true
 
 A:
+  # Revision 2: A1-A4 are judged on b_tune only; minimum_trades stays 30 over 6 years.
+  first_batch_window: b_tune
   minimum_trades: 30
   A1: both_bootstrap_lower_bounds_positive
   A2:
@@ -94,11 +109,20 @@ A:
     remove_at_least_one_trade: true
     trimmed_expectancy_positive: true
   A4:
-    correlation_window: development
+    correlation_window: b_tune
     preserve_existing_same_symbol_daily_correlation_deduplication: true
     threshold: 0.7
     comparison: strict_greater
     keep_priority: existing_order_parameter_neighborhood_ratio_desc_null_as_zero_then_tune_trade_count_desc_then_strategy_code_asc
+  validation_gate:
+    gate_id: A5
+    window: b_validate
+    requires: A1_A2_A3_pass
+    minimum_trades: 10
+    acceptance: "min(iid_lower_bound, block_lower_bound) > 0"
+    confidence: confidence_by_symbol_family_n
+    validation_use: once_per_frozen_version
+    usage_log: shared_with_B
 
 B:
   preserve_existing_five_gate_flow: true
@@ -119,7 +143,7 @@ correlation_cohort:
   include_previously_redundant: true
   submission_order_independent: true
   windows:
-    A: development
+    A: b_tune
     B: b_tune
   preserve_existing_algorithm_and_threshold: true
   redundant_is_statistical_failure: false
@@ -145,6 +169,7 @@ family:
   track_tested_variants: true
   forbid_result_selected_parameters_or_conditions: true
   forbid_upgrade_after_holdout_or_shadow_evidence: true
+  forbid_upgrade_after_validation_use_or_first_round_failure: true
 
 second_round:
   holdout:
