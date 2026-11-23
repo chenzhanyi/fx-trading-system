@@ -286,6 +286,20 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
     return rec
 
 
+def _ai_never_ran(step: dict) -> bool:
+    """額度用盡或限流、且 AI 一個 token 都沒讀寫的失敗步驟（沒有產生任何輸出或文件改動）。"""
+    if step.get("outcome") not in ("error", "quota") or not step.get("finished"):
+        return False
+    from ..genflow.claude import QUOTA_RE
+    if not QUOTA_RE.search(str(step.get("message") or "")):
+        return False
+    calls = step.get("calls") or []
+    usages = [c.get("usage") or {} for c in calls if isinstance(c, dict)] or [step.get("usage") or {}]
+    if any(isinstance(c, dict) and c.get("outcome") == "ok" for c in calls):
+        return False
+    return all(int(u.get("input_tokens") or 0) == 0 and int(u.get("output_tokens") or 0) == 0 for u in usages)
+
+
 def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str) -> dict | None:
     """Derive v2 provenance from real source/artifact hashes and controlled generation records.
 
@@ -323,7 +337,10 @@ def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str)
         verified_current = (verify_record.get("passed") is True
                             and verify_record.get("sheet_sha256") == sheet_hash
                             and verify_record.get("code_sha256") == code_hash)
-        step_events = [x for x in steps if isinstance(x, dict) and x.get("step") in ("sheet", "ruling", "impl", "verify", "review")]
+        # 2026-11-23 用戶裁定：額度用盡／限流而 AI 根本沒運行（輸入輸出 token 皆 0）的失敗步驟不產生任何改動，
+        # 不算「結果驅動的修改」，不計入一次走完的判定；其他失敗照舊使 A 類不成立。
+        step_events = [x for x in steps if isinstance(x, dict) and x.get("step") in ("sheet", "ruling", "impl", "verify", "review")
+                       and not _ai_never_ran(x)]
         successful = all(x.get("finished") and x.get("outcome") == "ok" for x in step_events)
         required = {"sheet", "impl", "review"} <= set(step_names)
         first_impl = next((i for i, x in enumerate(steps) if isinstance(x, dict) and x.get("step") == "impl"), None)

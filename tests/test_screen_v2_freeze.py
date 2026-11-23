@@ -134,3 +134,17 @@ def test_registered_v2_member_cannot_freeze_when_new_provenance_is_missing(tmp_p
                              errors=[], open_questions=[])
     with pytest.raises(freeze_module.FreezeRefused, match="來源分類"):
         freeze_module.freeze(code_dir, lint_report=report)
+
+
+def test_ai_never_ran_quota_step_is_excluded_but_other_failures_are_not():
+    """2026-11-23 裁定：額度用盡且 token 全 0 的失敗步驟不破壞 A 類的一次走完；有輸出或非額度錯誤照舊算失敗。"""
+    from fx.stratgen.freeze import _ai_never_ran
+    zero = {"input_tokens": 0, "output_tokens": 0}
+    quota = {"step": "sheet", "outcome": "error", "finished": "t",
+             "message": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
+             "calls": [{"outcome": "error", "usage": zero}]}
+    assert _ai_never_ran(quota)
+    assert not _ai_never_ran({**quota, "calls": [{"outcome": "error", "usage": {"input_tokens": 5, "output_tokens": 0}}]})
+    assert not _ai_never_ran({**quota, "message": "AI 運行出錯：語法錯誤"})
+    assert not _ai_never_ran({**quota, "outcome": "ok"})
+    assert not _ai_never_ran({**quota, "finished": None})
