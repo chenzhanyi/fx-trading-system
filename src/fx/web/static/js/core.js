@@ -373,7 +373,7 @@
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
-    let rotY = 0, phase = 0, spinS = 0.01, bob = 0, tiltNow = TILT, zoom = 1;
+    let nodeA = 1, rotY = 0, phase = 0, spinS = 0.01, bob = 0, tiltNow = TILT, zoom = 1;
     // 開場（仿原片）：刻度環掃出 → 中心亮一點 → 扁平的小八面體邊放大邊立起來
     const bootT0 = performance.now(), BOOT_DOT = 400, BOOT_GROW = 700, BOOT_END = 1600;
     const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420 * zoom, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2 + bob, scale: (320 / pz) }; };
@@ -426,6 +426,7 @@
       });
       // 轉得快時保留殘影：只淡掉上一幀，不整片清除
       const fade = clamp(1 - (spin - 0.05) * 3.5, 0.25, 1);
+      nodeA = clamp((fade - 0.8) / 0.2, 0, 1);              // 轉快有殘影時白點會拖成一串，隨轉速淡出
       if (fade >= 1) ctx.clearRect(0, 0, W, H);
       else { ctx.save(); ctx.globalCompositeOperation = "destination-out"; ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); ctx.restore(); }
       if (form === "octa") drawSolid(pts, color, inst, d.mode);
@@ -433,7 +434,8 @@
       else drawScope(pts, color, inst);
     }
     function nodes(pts, grow) {
-      ctx.fillStyle = "#ffffff";
+      if (nodeA <= 0) return;
+      ctx.fillStyle = `rgba(255,255,255,${nodeA})`;
       pts.forEach((p, i) => {
         if (i === 0 || i === 5) return;   // 頂、底兩點不畫白點（中心點也已取消），只留腰部四點
         ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill();
