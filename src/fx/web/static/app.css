@@ -744,6 +744,10 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 @media (min-width: 1100px) { .core-grid { grid-template-columns: minmax(250px, 1fr) minmax(0, 2fr) minmax(250px, 1fr); } }
 .core-panel { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 16px; border-radius: 8px; min-width: 0;
   background: rgba(4,18,28,.85); backdrop-filter: blur(6px); border: 1px solid rgba(0,255,102,.4); box-shadow: 0 0 15px rgba(0,255,102,.1); transition: border-color .3s, box-shadow .3s; }
+/* 狀態色切換時漸變：--core-c 註冊成顏色才能過渡；面板邊框與光暈一併淡入淡出 */
+@property --core-c { syntax: "<color>"; inherits: true; initial-value: #00ff66; }
+.core-hud { transition: --core-c .9s ease; }
+.core-hud .core-panel, .core-hud .core-subbox { transition: border-color .9s ease, box-shadow .9s ease; }
 .core-hud[data-mode="warning"] .core-panel, .core-hud[data-mode="warning"] .core-subbox { border-color: rgba(255,204,0,.5); box-shadow: 0 0 15px rgba(255,204,0,.15); }
 .core-hud[data-mode="critical"] .core-panel, .core-hud[data-mode="critical"] .core-subbox { border-color: rgba(255,34,68,.6); box-shadow: 0 0 20px rgba(255,34,68,.25); }
 .core-cn { position: absolute; top: 0; width: 12px; height: 12px; color: var(--em400); border-top: 3px solid currentColor; }

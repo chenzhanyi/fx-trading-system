@@ -374,6 +374,8 @@
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
+    const hexRgb = (hx) => [1, 3, 5].map((i) => parseInt(hx.slice(i, i + 2), 16));
+    const mix = { o: 1, a: 0, w: 0 }, colNow = hexRgb(THEMES.normal.color);
     let nodeA = 1, rotY = 0, phase = 0, spinS = 0.01, bob = 0, tiltNow = TILT, zoom = 1;
     // 開場（仿原片）：刻度環掃出 → 中心亮一點 → 扁平的小八面體邊放大邊立起來
     const bootT0 = performance.now(), BOOT_DOT = 400, BOOT_GROW = 700, BOOT_END = 1600;
@@ -386,7 +388,13 @@
     function frame() {
       if (dead) return;
       raf = requestAnimationFrame(frame);
-      const rm = reduced(), d = S.d, color = THEMES[d.mode].color;
+      const rm = reduced(), d = S.d;
+      // 形態與顏色都向目標緩動（約 1 秒），不再硬切
+      const ease = rm ? 1 : 0.035, tgt = { o: form === "octa" ? 1 : 0, a: form === "arc" ? 1 : 0, w: form === "wave" ? 1 : 0 };
+      for (const k of ["o", "a", "w"]) mix[k] += (tgt[k] - mix[k]) * ease;
+      const tc = hexRgb(THEMES[d.mode].color);
+      for (let i = 0; i < 3; i++) colNow[i] += (tc[i] - colNow[i]) * (rm ? 1 : 0.04);
+      const color = `rgb(${colNow.map(Math.round).join(",")})`;
       const bt = rm ? BOOT_END : performance.now() - bootT0;
       if (bt < BOOT_END) {
         const g = clamp((bt - BOOT_GROW) / (BOOT_END - BOOT_GROW), 0, 1), e = 1 - (1 - g) ** 3;
@@ -430,49 +438,43 @@
       nodeA = clamp((fade - 0.8) / 0.2, 0, 1);              // 轉快有殘影時白點會拖成一串，隨轉速淡出
       if (fade >= 1) ctx.clearRect(0, 0, W, H);
       else { ctx.save(); ctx.globalCompositeOperation = "destination-out"; ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); ctx.restore(); }
-      if (form === "octa") drawSolid(pts, color, inst, d.mode);
-      else if (form === "arc") drawCurved(pts, color, inst);
-      else drawScope(pts, color, inst);
+      drawMorph(pts, color, inst, d.mode);
     }
-    function nodes(pts, grow) {
-      if (nodeA <= 0) return;
-      ctx.fillStyle = `rgba(255,255,255,${nodeA})`;
+    function nodes(pts, grow, k = 1) {
+      const al = nodeA * k;
+      if (al <= 0.01) return;
+      ctx.fillStyle = `rgba(255,255,255,${al})`;
       pts.forEach((p, i) => {
         if (i === 0 || i === 5) return;   // 頂、底兩點不畫白點（中心點也已取消），只留腰部四點
         ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill();
       });
     }
-    function drawSolid(pts, color, inst, mode) {
-      ctx.lineWidth = mode === "critical" ? 2.8 : 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 20; ctx.shadowColor = color;
+    // 三種形態合成一個畫法：直線（八面體）→ 加弧度（弧度線條）→ 疊正弦（示波波形），按權重混合，切換時絲滑過渡
+    function drawMorph(pts, color, inst, mode) {
+      const W_O = mix.o, W_A = mix.a, W_W = mix.w, SEG = 16, time = Date.now() * 0.015;
+      ctx.lineWidth = W_O * (mode === "critical" ? 2.8 : 2.0) + W_A * 2.0 + W_W * 1.8;
+      ctx.strokeStyle = color; ctx.shadowColor = color;
+      ctx.shadowBlur = W_O * (10 + vol * 20) + W_A * (12 + vol * 22) + W_W * (10 + vol * 15);
+      const bulge = W_A * (0.45 + vol * 0.4 + inst * 0.3), ampBase = W_W * (4 + vol * 18 + inst * 15);
+      const cx0 = W / 2, cy0 = H / 2 + bob;
       E.forEach(([a, b]) => {
-        if (inst > 0.4 && Math.random() < inst * 0.3) return;   // 低穩定度時斷邊
-        ctx.beginPath(); ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); ctx.stroke();
-      });
-      nodes(pts, vol * 2.5); ctx.shadowBlur = 0;
-    }
-    function drawCurved(pts, color, inst) {
-      ctx.lineWidth = 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 12 + vol * 22; ctx.shadowColor = color;
-      E.forEach(([a, b]) => {
-        const p1 = pts[a], p2 = pts[b], mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, bulge = 0.45 + vol * 0.4 + inst * 0.3;
+        if (inst > 0.4 && Math.random() < inst * 0.3 * W_O) return;   // 低穩定度時斷邊（八面體成分越多越明顯）
+        const p1 = pts[a], p2 = pts[b], mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        const qx = mx + (mx - cx0) * bulge, qy = my + (my - cy0) * bulge;   // 二次曲線控制點；bulge=0 即直線
         ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(mx + (mx - W / 2) * bulge, my + (my - H / 2 - bob) * bulge, p2.x, p2.y); ctx.stroke();
-      });
-      nodes(pts, 0); ctx.shadowBlur = 0;
-    }
-    function drawScope(pts, color, inst) {
-      ctx.lineWidth = 1.8; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 15; ctx.shadowColor = color;
-      const seg = 16, time = Date.now() * 0.015;
-      E.forEach(([a, b]) => {
-        const p1 = pts[a], p2 = pts[b], dx = (p2.x - p1.x) / seg, dy = (p2.y - p1.y) / seg;
-        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1, nx = -(p2.y - p1.y) / len, ny = (p2.x - p1.x) / len;
-        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
-        for (let i = 1; i <= seg; i++) {
-          const amp = (4 + vol * 18 + inst * 15) * Math.sin(time + i * 0.8);
-          ctx.lineTo(p1.x + dx * i + nx * amp, p1.y + dy * i + ny * amp);
+        for (let i = 1; i <= SEG; i++) {
+          const u = i / SEG, v = 1 - u;
+          let x = v * v * p1.x + 2 * u * v * qx + u * u * p2.x, y = v * v * p1.y + 2 * u * v * qy + u * u * p2.y;
+          if (ampBase > 0.01) {
+            const tx = 2 * v * (qx - p1.x) + 2 * u * (p2.x - qx), ty = 2 * v * (qy - p1.y) + 2 * u * (p2.y - qy), tl = Math.hypot(tx, ty) || 1;
+            const amp = ampBase * Math.sin(time + i * 0.8);
+            x += (-ty / tl) * amp; y += (tx / tl) * amp;
+          }
+          ctx.lineTo(x, y);
         }
         ctx.stroke();
       });
-      ctx.shadowBlur = 0;
+      nodes(pts, W_O * vol * 2.5, 1 - W_W); ctx.shadowBlur = 0;
     }
     raf = requestAnimationFrame(frame);
 
