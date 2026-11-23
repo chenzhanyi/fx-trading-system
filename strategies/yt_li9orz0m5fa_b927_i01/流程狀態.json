@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_li9orz0m5fa_b927_i01.md",
  "created": "2026-11-16T12:50:57+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -348,6 +348,17 @@
     "verify_record_sha256": "72922592a6108dc24d6aa1ecb07fdcdc0dfa17e0e987f2c8c00a34f9828c9706",
     "result_sha256": "c765e55f0cce32fd448a50d908665cb10dd81e401a477f6abe1e47abdbbe023c"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T01:17:59+00:00",
+   "finished": "2026-11-23T01:17:59+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261123-011759"
   }
  ],
  "lint": {
@@ -462,7 +473,7 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-130908.md",
  "pending_extra": "- D9「對每個這種低點，配對……分型高點」及「只接受……首次完成」未規定：多組已確認配對若在同一根 H4 同時首次符合 CHoCH，應凍結哪一組的掛單價。例如兩組高點為 1.09800、1.09900，前根收盤 1.09700、當根收盤 1.09950，兩組均可能同時成立。採中心時間最新的配對、最早的配對，或始終只保留最新配對，會產生不同掛單與止盈價；需要明確指定選擇順序。",
