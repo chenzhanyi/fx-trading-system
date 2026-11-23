@@ -370,14 +370,13 @@
       if (form === "octa") drawSolid(pts, color, inst, d.mode);
       else if (form === "arc") drawCurved(pts, color, inst);
       else drawScope(pts, color, inst);
-      ctx.fillStyle = inst > 0.6 && Math.random() > 0.5 ? "#ff2244" : "#ffffff";
-      ctx.shadowBlur = 15; ctx.shadowColor = color;
-      ctx.beginPath(); ctx.arc(W / 2, H / 2 + bob, 3 + vol * 5, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
     }
     function nodes(pts, grow) {
       ctx.fillStyle = "#ffffff";
-      pts.forEach((p) => { ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill(); });
+      pts.forEach((p, i) => {
+        if (i === 0 || i === 5) return;   // 頂、底兩點不畫白點（中心點也已取消），只留腰部四點
+        ctx.beginPath(); ctx.arc(p.x, p.y, (2.5 + grow) * (p.scale / 100), 0, Math.PI * 2); ctx.fill();
+      });
     }
     function drawSolid(pts, color, inst, mode) {
       ctx.lineWidth = mode === "critical" ? 2.8 : 2.0; ctx.strokeStyle = color; ctx.shadowBlur = 10 + vol * 20; ctx.shadowColor = color;
