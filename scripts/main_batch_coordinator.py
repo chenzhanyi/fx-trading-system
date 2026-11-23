@@ -1574,7 +1574,7 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
 LEDGER_HALT_REASONS = ("四本保護賬本 SHA 有變化", "影子管道出現時四本保護賬本 SHA 已變")
 
 
-def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries=None):
+def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries=None, manual_ruling=None):
     """Re-judge a protected-ledger halt under the 2026-11-23 rule; idempotent.
 
     Clears the halt only when (a) the halt was caused by the old SHA-unchanged
@@ -1629,11 +1629,14 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
         result = {"batch": number, "report": str(report_path), "original_reason": halted.get("reason"),
                   "baseline_at": (baseline or {}).get("at_utc"), "current_at": current.get("at_utc"),
                   "integrity": integrity, "problems": problems}
-        if problems or not integrity["ok"]:
+        manual = bool(manual_ruling) and not integrity["ok"]
+        if problems or (not integrity["ok"] and not manual_ruling):
             result.update(state="unproven", applied=False)
             return result
+        if manual:
+            result["manual_ruling"] = manual_ruling      # 鏈證不出：只在沒有其他問題時，按用戶人工裁定放行
         if not apply:
-            result.update(state="proven_dry_run", applied=False)
+            result.update(state="manual_dry_run" if manual else "proven_dry_run", applied=False)
             return result
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup = STATE_DIR / "halt-review-backups" / f"batch-{number:02d}-{stamp}"
@@ -1649,7 +1652,9 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
                   "original_integrity": report.get("old_ledger_integrity"),
                   "rule": "保護賬本只允許由影子服務改動（取代 SHA 必須不變）",
                   "ruling_date": LEDGER_REVIEW_RULING, "reviewed_at": now(),
-                  "verdict": "批前基線經影子服務寫入日誌逐筆接到現況，未發現非影子服務寫入；解除停批",
+                  "verdict": ("賬本鏈證不出（寫入日誌晚於批前基線）；按用戶人工裁定放行，解除停批" if manual else
+                              "批前基線經影子服務寫入日誌逐筆接到現況，未發現非影子服務寫入；解除停批"),
+                  "manual_ruling": manual_ruling if manual else None,
                   "current_snapshot": current, "integrity": integrity,
                   "evidence_paths": [integrity["journal"], str(backup)]}
         report["ledger_halt_review"] = review
@@ -1856,13 +1861,14 @@ def main():
     parser.add_argument("--reconcile-halt", action="store_true",
                         help="re-judge a protected-ledger halt under the 2026-11-23 shadow-only rule (dry-run)")
     parser.add_argument("--apply", action="store_true", help="with --reconcile-halt: write the reconciliation")
+    parser.add_argument("--manual-ruling", help="with --reconcile-halt: user's manual ruling text when the chain is unprovable")
     args = parser.parse_args()
     if args.apply and not args.reconcile_halt:
         parser.error("--apply only applies to --reconcile-halt")
     if args.reconcile_halt:
         if args.namespace != "main" or args.manifest_path:
             configure_namespace(args.namespace, args.manifest_path)
-        result = reconcile_ledger_halt(apply=args.apply)
+        result = reconcile_ledger_halt(apply=args.apply, manual_ruling=args.manual_ruling)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result.get("state") in ("proven_dry_run", "reconciled", "already_reconciled", "not_halted") else 1
     if args.run:

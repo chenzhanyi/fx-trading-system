@@ -311,3 +311,22 @@ def test_shadow_run_tick_is_journaled_under_its_lease(tmp_path, monkeypatch):
     assert leases == [f"shadow-tick:{P}"]
     assert entry["before"] == before and entry["after"] == lw.ledger_state(d)
     assert entry["writer"]["lease_owner"] == f"shadow-tick:{P}" and entry["kind"] == "tick"
+
+
+def test_reconcile_manual_ruling_releases_only_when_no_other_problem(project, monkeypatch):
+    """鏈證不出時可按用戶人工裁定放行並記入報告；其他問題仍擋。"""
+    d = make_ledger(project, P)
+    base = snapshot(project, [P], coordinator.now())
+    path = _halted_fixture(project, monkeypatch, base)
+    write(d, "foreign")
+    cur = snapshot(project, [P], coordinator.now())
+    ruling = "用戶 2026-11-23 人工裁定放行"
+    assert coordinator.reconcile_ledger_halt(apply=False, current_snapshot=cur, manual_ruling=ruling)["state"] == "manual_dry_run"
+    monkeypatch.setattr(coordinator, "generation_failure_category", lambda row: "狀態未知")
+    blocked = coordinator.reconcile_ledger_halt(apply=True, current_snapshot=cur, manual_ruling=ruling)
+    assert blocked["state"] == "unproven" and coordinator.load_checkpoint()["halted"]
+    monkeypatch.setattr(coordinator, "generation_failure_category", lambda row: "材料本身")
+    done = coordinator.reconcile_ledger_halt(apply=True, current_snapshot=cur, manual_ruling=ruling)
+    assert done["state"] == "reconciled" and "halted" not in coordinator.load_checkpoint()
+    review = json.loads(path.read_text(encoding="utf-8"))["ledger_halt_review"]
+    assert review["manual_ruling"] == ruling and "人工裁定" in review["verdict"]
