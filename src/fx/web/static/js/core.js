@@ -208,8 +208,11 @@
     const onKey = (e) => { if (e.key === "Escape" && pseudoFs) setPseudo(false); };
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
+    const ringInner = h("div.core-ring-inner.booting", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2"),
+      ...[0, 90, 180, 270].map((a) => h("b.core-tri", { style: { transform: `rotate(${a}deg)` } })));
+    setTimeout(() => ringInner.classList.remove("booting"), 750);
     const stage = h("div.core-stage", null,
-      h("div.core-ring-outer"), h("div.core-ring-inner", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2")),
+      h("div.core-ring-outer"), ringInner,
       canvas, eq,
       h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl)));
     const root = h("div.core-hud", { "data-mode": "normal" },
@@ -327,17 +330,32 @@
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
     const E = [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]];
     const TILT = (20 * Math.PI) / 180;
-    let rotY = 0, phase = 0, spinS = 0.01, bob = 0;
-    const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2 + bob, scale: (320 / pz) }; };
+    let rotY = 0, phase = 0, spinS = 0.01, bob = 0, tiltNow = TILT, zoom = 1;
+    // 開場（仿原片）：刻度環掃出 → 中心亮一點 → 扁平的小八面體邊放大邊立起來
+    const bootT0 = performance.now(), BOOT_DOT = 400, BOOT_GROW = 700, BOOT_END = 1600;
+    const project = (x, y, z) => { const fov = 300 * Math.min(W, H) / 420 * zoom, pz = z + 4.2; return { x: (x * fov) / pz + W / 2, y: (y * fov) / pz + H / 2 + bob, scale: (320 / pz) }; };
     const transform = (p) => {
       const cy = Math.cos(rotY), sy = Math.sin(rotY), x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy;
-      const cx = Math.cos(TILT), sx = Math.sin(TILT);
+      const cx = Math.cos(tiltNow), sx = Math.sin(tiltNow);
       return { x: x1, y: p.y * cx - z1 * sx, z: p.y * sx + z1 * cx };
     };
     function frame() {
       if (dead) return;
       raf = requestAnimationFrame(frame);
       const rm = reduced(), d = S.d, color = THEMES[d.mode].color;
+      const bt = rm ? BOOT_END : performance.now() - bootT0;
+      if (bt < BOOT_END) {
+        const g = clamp((bt - BOOT_GROW) / (BOOT_END - BOOT_GROW), 0, 1), e = 1 - (1 - g) ** 3;
+        zoom = 0.08 + 0.92 * e;
+        tiltNow = TILT + (68 * Math.PI / 180 - TILT) * (1 - e);   // 從接近俯視的扁平狀立起到 20°
+        ctx.clearRect(0, 0, W, H);
+        const dotA = clamp((bt - BOOT_DOT) / 200, 0, 1) * (1 - g);
+        if (dotA > 0) {
+          ctx.globalAlpha = dotA; ctx.fillStyle = "#ffffff"; ctx.shadowBlur = 12; ctx.shadowColor = color;
+          ctx.beginPath(); ctx.arc(W / 2, H / 2, 3, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+        }
+        if (bt < BOOT_GROW) return;
+      } else { zoom = 1; tiltNow = TILT; }
       // 呼吸：整個圖形上下輕微浮動，約 5 秒一個來回，幅度為畫面短邊的 1.5%
       bob = rm ? 0 : Math.sin(Date.now() * (Math.PI * 2 / 5000)) * Math.min(W, H) * 0.015;
       // 「聲音」振幅：有工作在跑時隨運轉強度脈動，閒置時微弱呼吸

@@ -770,12 +770,22 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 @keyframes core-spin { to { transform: rotate(360deg); } }
 .core-ring-inner { position: absolute; inset: 16px; border-radius: 50%; border: 2px solid rgba(16,185,129,.2); display: flex; align-items: center; justify-content: center; }
 .core-ring-inner i { position: absolute; background: rgba(16,185,129,.2); }
-/* 內圈刻度：每 5° 一短刻、每 30° 一長刻，沿內圈內緣排一圈 */
+/* 內圈刻度（參考原片儀表）：每 2° 細刻、每 10° 長刻，四個正方位放向外的三角；開場沿順時針掃出 */
+@property --core-sweep { syntax: "<angle>"; inherits: true; initial-value: 360deg; }
 .core-ring-inner::before, .core-ring-inner::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; pointer-events: none; }
-.core-ring-inner::before { background: repeating-conic-gradient(rgba(16,185,129,.55) 0deg .3deg, transparent .3deg 5deg);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)); }
-.core-ring-inner::after { background: repeating-conic-gradient(rgba(52,211,153,.6) 0deg .5deg, transparent .5deg 30deg);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 14px), #000 calc(100% - 14px)); mask: radial-gradient(farthest-side, transparent calc(100% - 14px), #000 calc(100% - 14px)); }
+.core-ring-inner::before { background: repeating-conic-gradient(from -.175deg, rgba(16,185,129,.5) 0deg .35deg, transparent .35deg 2deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)), conic-gradient(#000 var(--core-sweep), transparent 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)), conic-gradient(#000 var(--core-sweep), transparent 0); }
+.core-ring-inner::after { background: repeating-conic-gradient(from -.3deg, rgba(52,211,153,.7) 0deg .6deg, transparent .6deg 10deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 13px), #000 calc(100% - 13px)), conic-gradient(#000 var(--core-sweep), transparent 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 13px), #000 calc(100% - 13px)), conic-gradient(#000 var(--core-sweep), transparent 0); }
+.core-ring-inner b.core-tri { position: absolute; inset: 0; pointer-events: none; transition: opacity .3s; }
+.core-ring-inner b.core-tri::before { content: ""; position: absolute; top: 19px; left: 50%; width: 9px; height: 7px; margin-left: -4.5px;
+  background: rgba(52,211,153,.75); clip-path: polygon(50% 0, 100% 100%, 0 100%); filter: drop-shadow(0 0 3px rgba(52,211,153,.5)); }
+.core-ring-inner.booting { animation: core-sweep .7s cubic-bezier(.4,0,.2,1) both; }
+.core-ring-inner.booting b.core-tri { opacity: 0; }
+.core-ring-inner::before, .core-ring-inner::after { -webkit-mask-composite: source-in; mask-composite: intersect; }   /* 須寫在 mask 簡寫之後，否則被重設 */
+@keyframes core-sweep { from { --core-sweep: 0deg; } to { --core-sweep: 360deg; } }
 .core-ring-inner i.h { width: 100%; height: 1px; } .core-ring-inner i.v { height: 100%; width: 1px; }
 .core-ring-inner i.d1, .core-ring-inner i.d2 { width: 100%; height: 1px; background: rgba(16,185,129,.1); }
 .core-ring-inner i.d1 { transform: rotate(45deg); } .core-ring-inner i.d2 { transform: rotate(-45deg); }
@@ -822,7 +832,7 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 .core-foot-r { display: flex; gap: 16px; }
 .core-hud.shake .core-stage { animation: core-shake .2s cubic-bezier(.36,.07,.19,.97) infinite; }
 @keyframes core-shake { 10%, 90% { transform: translate3d(-1px,0,0); } 20%, 80% { transform: translate3d(2px,1px,0); } 30%, 50%, 70% { transform: translate3d(-3px,-1px,0); } 40%, 60% { transform: translate3d(3px,0,0); } }
-@media (prefers-reduced-motion: reduce) { .core-hud, .core-ring-outer, .core-hud.shake .core-stage, .core-sdot, .core-ping, .core-sub.scroll .core-sub-text { animation: none; } .core-track i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .core-hud, .core-ring-outer, .core-hud.shake .core-stage, .core-sdot, .core-ping, .core-sub.scroll .core-sub-text, .core-ring-inner.booting { animation: none; } .core-track i { transition: none; } }
 @media (min-width: 1100px) {
   .core-hud { height: calc(100vh - var(--top-h)); }
   .core-grid { min-height: 0; grid-template-rows: minmax(0, 1fr); }
