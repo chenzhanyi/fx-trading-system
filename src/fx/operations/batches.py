@@ -435,6 +435,20 @@ class BatchOperations:
         return {"state": "cancelled", "plan_id": plan["id"]}
 
 
+def _native_items_in_flight(plan, other_work) -> int:
+    """計劃裡真正還在生成隊列（排隊或運行）的條目數。
+
+    計劃把「額度用盡、等重新排上」也標成 running，但它已不在生成隊列裡；計算它會讓
+    停機前的排空永遠等不到（2026-11-23：主批 002 暫停後控制台無法安全重啟）。
+    生成隊列裡的任務本身已在 other_work 裡逐條列出，這裡只再數仍在隊列中的計劃條目。"""
+    items = (plan or {}).get("items")
+    if not isinstance(items, list):
+        return int(((plan or {}).get("counts") or {}).get("running", 0) or 0)
+    in_queue = {row.get("code") for row in other_work or [] if row.get("kind") == "generation"}
+    return sum(1 for it in items if isinstance(it, dict) and it.get("status") == "running"
+               and it.get("code") in in_queue)
+
+
 class ConsoleBatchScheduler:
     """Joinable in-process scheduler for main/COT ticks and one-shot R2 tracking."""
 
@@ -587,8 +601,8 @@ class ConsoleBatchScheduler:
         while True:
             plan = self.manager.native_plan()
             plan_running = bool(plan and plan.get("state") == "running")
-            active_count = int(((plan or {}).get("counts") or {}).get("running", 0) or 0)
             other_work = list(self.active_work() or [])
+            active_count = _native_items_in_flight(plan, other_work)
             if not plan_running and active_count == 0 and not other_work:
                 record["drained_at"] = time.time()
                 self._write_quiesce(record)

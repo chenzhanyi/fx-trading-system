@@ -684,3 +684,13 @@ def test_connectivity_run_reports_failures_in_chinese(monkeypatch):
     byid = {r["id"]: r for r in out["results"]}
     assert byid["oanda"]["ok"] is False and "逾時" in byid["oanda"]["detail"]
     assert byid["bridge"]["ok"] is True
+
+
+def test_quiesce_ignores_native_items_waiting_to_be_requeued():
+    """2026-11-23：計劃把「額度用盡、等重新排上」標成 running，但它不在生成隊列裡，不能擋住停機排空。"""
+    from fx.operations.batches import _native_items_in_flight
+    plan = {"counts": {"running": 2}, "items": [
+        {"code": "a", "status": "running"}, {"code": "b", "status": "running"}, {"code": "c", "status": "done"}]}
+    assert _native_items_in_flight(plan, []) == 0
+    assert _native_items_in_flight(plan, [{"kind": "generation", "code": "a", "state": "queued"}]) == 1
+    assert _native_items_in_flight({"counts": {"running": 3}}, []) == 3        # 沒有條目明細時沿用舊口徑
