@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_k_kscjdf8d0_0a3c_i01.md",
  "created": "2026-11-22T16:46:51+00:00",
- "state": "running",
- "state_note": "6 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -355,6 +355,17 @@
     "verify_record_sha256": "1aa4bc4270a9669269a49ab60c9bd200efd7693e0fb3bd560a4e7e24aa38ce0d",
     "result_sha256": "3f47658902de2a940a0fbb86b53504700af233b57dcac42a452f2446ec0dfeb6"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T01:11:24+00:00",
+   "finished": "2026-11-23T01:11:25+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261123-011124"
   }
  ],
  "lint": {
@@ -492,10 +503,10 @@
   "prepared_sha256": "a0de20927b44fe82b1c492e57d0fb37003aec21d1833edf3a07647a2aa4b50a7",
   "prepared_size_bytes": 6179
  },
- "updated": "2026-11-23T01:11:24+00:00",
+ "updated": "2026-11-23T01:11:25+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
