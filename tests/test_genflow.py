@@ -2015,3 +2015,25 @@ def test_copy_safe_sources_allows_cot_in_ruling_file_when_bound(env, monkeypatch
             with pytest.raises(FlowError):
                 env.flow._copy_safe_sources(d, env.tmp / "stage-no")
         import shutil; shutil.rmtree(d)
+
+
+def test_queue_auto_resumes_after_parsed_quota_reset(env, monkeypatch):
+    """2026-11-23：沒有轉換計劃時，額度暫停過了重置時刻要自己恢復；解析不出重置時刻則不自動恢復。"""
+    from datetime import datetime, timedelta, timezone
+    f = env.flow
+    f.pause("額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)")
+    assert f.paused and f._auto_resume_at is not None
+    with f._cv:
+        f._auto_resume_at = datetime.now(timezone.utc) + timedelta(hours=1)
+        f._maybe_auto_resume()
+    assert f.paused                                          # 還沒到重置時刻
+    with f._cv:
+        f._auto_resume_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        f._maybe_auto_resume()
+    assert not f.paused and f._auto_resume_at is None
+    f.pause("額度用盡，原因不明")
+    assert f.paused and f._auto_resume_at is None
+    with f._cv:
+        f._maybe_auto_resume()
+    assert f.paused
+    f.resume_queue()

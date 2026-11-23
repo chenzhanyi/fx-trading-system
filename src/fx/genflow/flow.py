@@ -931,6 +931,18 @@ class Flow:
     def _clear_pause(self):
         self.paused, self.pause_reason, self.pause_since = False, "", None
         self.pause_provider, self.pause_agent = None, None
+        self._auto_resume_at = None
+
+    def _maybe_auto_resume(self) -> None:
+        """額度暫停且錯誤信息寫明了重置時刻：過了重置時刻（加 2 分鐘）自動恢復隊列。
+        沒有轉換計劃時也要能自己恢復（2026-11-23：直接排隊的任務暫停後空等 2 小時）。
+        解析不出重置時刻就不自動恢復，等人或計劃處理。調用者須持有 self._cv。"""
+        at = getattr(self, "_auto_resume_at", None)
+        if self.paused and at is not None:
+            from datetime import datetime, timezone
+            if datetime.now(timezone.utc) >= at:
+                self._clear_pause()
+                self._cv.notify_all()
 
     def pause(self, reason: str, since: str | None = None, *, provider: str | None = None,
               agent: str | None = None) -> None:
@@ -948,6 +960,12 @@ class Flow:
             self.paused, self.pause_reason = True, reason
             self.pause_since = since or stt.now_iso()
             self.pause_provider, self.pause_agent = provider or self.provider, agent
+            try:
+                from ..inbox.plan import MARGIN, parse_reset
+                reset = parse_reset(reason)
+            except Exception:                                   # noqa: BLE001 - 解析失敗就不自動恢復
+                reset = None
+            self._auto_resume_at = (reset + MARGIN) if reset else None
             self._cv.notify_all()
 
     def submit_ruling(self, code: str, body: dict) -> dict:
@@ -1007,6 +1025,7 @@ class Flow:
             with self._cv:
                 while not self._stopping and (self.paused or not self._queue):
                     self._cv.wait(timeout=1.0)
+                    self._maybe_auto_resume()
                 if self._stopping:
                     return
                 code, step = self._queue.popleft()
