@@ -484,9 +484,24 @@ def configured_shadow_root():
     return path if path.is_absolute() else FORMAL_ROOT / path
 
 
+LEDGER_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
+LEDGER_REVIEW_RULING = "2026-11-23"
+FOREIGN_LEDGER_WRITE = "四本保護賬本被非影子服務改動"
+
+
 def snapshot_old_ledgers():
-    """Stable physical SHA snapshot of the four protected SQLite files and WALs."""
-    root = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
+    """Stable physical SHA snapshot of the four protected SQLite files and WALs.
+
+    Taken under a shared lock on the shadow write journal so it never lands
+    inside an in-flight shadow transaction (whose intermediate bytes are not a
+    journaled state).
+    """
+    from fx.shadow.ledger_writes import journal_lock
+    with journal_lock(FORMAL_ROOT, shared=True, timeout=300):
+        return _snapshot_old_ledgers_unlocked(LEDGER_ROOT)
+
+
+def _snapshot_old_ledgers_unlocked(root):
 
     def capture():
         files = {}
@@ -506,6 +521,58 @@ def snapshot_old_ledgers():
         if first == capture():
             return {"at_utc": now(), "sha256": first}
     raise RuntimeError("old ledgers are changing; refusing an unstable snapshot")
+
+
+def _ledger_states(snapshot):
+    """Map a snapshot's {path: sha} to {pipeline: normalized physical state}."""
+    from fx.shadow.ledger_writes import normalize_state
+    raw = {}
+    for path, digest in ((snapshot or {}).get("sha256") or {}).items():
+        item = pathlib.PurePath(path)
+        raw.setdefault(item.parent.name, {})[item.name] = digest
+    return {name: normalize_state(files.get("ledger.sqlite3"), files.get("ledger.sqlite3-wal"))
+            for name, files in raw.items()}
+
+
+def check_old_ledger_integrity(before, after, *, journal_entries=None):
+    """Ruling 2026-11-23: protected ledgers may change only through the shadow service.
+
+    Identical files pass trivially. Otherwise each changed ledger's baseline
+    state must reach its current state through consecutive, hash-linked entries
+    of the shadow service's write journal. Any gap, malformed journal or
+    unjournaled change is a foreign write and fails closed.
+    """
+    from fx.shadow.ledger_writes import JournalCorrupt, journal_path, read_journal, verify_transition
+    before_hashes = (before or {}).get("sha256") or {}
+    after_hashes = (after or {}).get("sha256") or {}
+    changed = sorted(path for path in set(before_hashes) | set(after_hashes)
+                     if before_hashes.get(path) != after_hashes.get(path))
+    result = {"rule": "only_shadow_service_writes", "ruling_date": LEDGER_REVIEW_RULING,
+              "unchanged": not changed, "changed_files": changed,
+              "journal": str(journal_path(FORMAL_ROOT)), "pipelines": {}, "foreign_files": []}
+    if not changed:
+        result["ok"] = True
+        return result
+    before_states, after_states = _ledger_states(before), _ledger_states(after)
+    missing = sorted(set(before_states) ^ set(after_states))
+    if missing or not (before or {}).get("at_utc"):
+        result.update(ok=False, foreign_files=changed,
+                      error="baseline/current snapshot does not cover the same ledgers or lacks a timestamp")
+        return result
+    try:
+        entries = read_journal(journal_path(FORMAL_ROOT)) if journal_entries is None else journal_entries
+    except JournalCorrupt as exc:
+        result.update(ok=False, foreign_files=changed, error=f"shadow write journal is corrupt: {exc}")
+        return result
+    for name in sorted(before_states):
+        if before_states[name] == after_states[name]:
+            continue
+        verdict = verify_transition(entries, name, before_states[name], before["at_utc"], after_states[name])
+        result["pipelines"][name] = verdict
+        if not verdict["ok"]:
+            result["foreign_files"].extend(path for path in changed if pathlib.PurePath(path).parent.name == name)
+    result["ok"] = not result["foreign_files"]
+    return result
 
 
 def _active_gen(gen):
@@ -1077,7 +1144,13 @@ def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledg
                                  if baseline_hashes.get(path) != observed_hashes.get(path))
                 row["old_ledger_sha_at_observation"] = observed
                 row["old_ledger_unchanged_at_observation"] = not changes
-                row["old_ledger_changed_files_at_observation"] = changes
+                foreign = []
+                if changes:
+                    integrity = check_old_ledger_integrity(ledger_baseline, observed)
+                    row["old_ledger_integrity_at_observation"] = integrity
+                    foreign = integrity["foreign_files"]
+                # Only writes not made by the shadow service count as changes (ruling 2026-11-23).
+                row["old_ledger_changed_files_at_observation"] = foreign
         terminal = {"auto_enrolled", "existing_pipeline", "skipped", "identity_ambiguous"}
         sha_stable = lambda row: row.get("state") not in ("auto_enrolled", "existing_pipeline") \
             or (row.get("new_pipeline_sha_observation") or {}).get("stable") is True
@@ -1244,19 +1317,17 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
         report = build_report(manifest, batch, final, active, screen, receipts, source_check, old_after,
                               shadow_evidence=shadow)
         report["old_ledgers_after_screen"] = old_after_screen
-        before_hashes = (active.get("old_ledgers_before") or {}).get("sha256", {})
-        after_hashes = (old_after or {}).get("sha256", {})
-        changed_ledgers = sorted(path for path in set(before_hashes) | set(after_hashes)
-                                 if before_hashes.get(path) != after_hashes.get(path))
-        report["old_ledger_integrity"] = {"unchanged": not changed_ledgers,
-                                           "changed_files": changed_ledgers}
+        integrity = check_old_ledger_integrity(active.get("old_ledgers_before"), old_after)
+        report["old_ledger_integrity"] = integrity
         hold_reason, hold_details = terminal_hold_reason(final, batch, screen)
-        if changed_ledgers:
-            hold_reason, hold_details = "四本保護賬本 SHA 有變化", {"changed_ledger_files": changed_ledgers}
+        if not integrity["ok"]:
+            hold_reason, hold_details = FOREIGN_LEDGER_WRITE, {
+                "changed_ledger_files": integrity["foreign_files"],
+                "ledger_integrity_detail": {k: v for k, v in integrity.items() if k in ("pipelines", "error")}}
         event_changes = sorted({path for row in shadow.values()
                                 for path in row.get("old_ledger_changed_files_at_observation", [])})
         if event_changes:
-            hold_reason, hold_details = "影子管道出現時四本保護賬本 SHA 已變", {
+            hold_reason, hold_details = "影子管道出現時四本保護賬本已被非影子服務改動", {
                 "changed_ledger_files": event_changes}
         if hold_reason:
             report["stopped_at"] = hold_reason
@@ -1358,7 +1429,7 @@ def report_to_markdown(report):
                      f"{ev.get('state', '')} | {ev.get('pipeline_id', '')} | "
                      f"{ev.get('configured_market_source', ev.get('configured_source', ''))} | "
                      f"{sources} | {ev.get('calculation_location', '尚未建立') } | {pipeline_sha} | "
-                     f"{'異常' if ev.get('old_ledger_unchanged_at_observation') is False else '一致' if ev.get('old_ledger_unchanged_at_observation') is True else '—'} | "
+                     f"{'異常' if ev.get('old_ledger_changed_files_at_observation') else '影子服務寫入' if ev.get('old_ledger_unchanged_at_observation') is False else '一致' if ev.get('old_ledger_unchanged_at_observation') is True else '—'} | "
                      f"{ev.get('reason', '')} |")
     lines.extend(["", "## 逐項結果", "", "| Key | 品種 | 代號 | 指紋 | 凍結 | 生成原因 | A/B | 篩查結果 | 停門 | 家族 N | 派工位置 |",
                   "|---|---|---|---|---:|---|---|---|---|---:|---|"])
@@ -1375,7 +1446,8 @@ def report_to_markdown(report):
                      f"{outcome.get('family_n', '')} | "
                      f"{outcome.get('dispatch_worker', '')} |")
     lines.extend(["", "## 四本既有影子賬本 SHA256（含 WAL）", "",
-                  "本工具僅讀取實體檔案，沒有寫入這些賬本。", ""])
+                  "本工具僅讀取實體檔案，沒有寫入這些賬本。自 2026-11-23 裁定起，賬本只允許由影子服務改動："
+                  "批前到批後的變化須能由影子服務寫入日誌逐筆接上。", ""])
     before = (report.get("old_ledgers_before") or {}).get("sha256", {})
     after = (report.get("old_ledgers_after") or {}).get("sha256", {})
     lines.extend(["| File | Before SHA256 | After SHA256 |", "|---|---|---|"])
@@ -1383,8 +1455,23 @@ def report_to_markdown(report):
         lines.append(f"| `{path}` | `{before.get(path)}` | `{after.get(path)}` |")
     integrity = report.get("old_ledger_integrity")
     if integrity is not None:
-        lines.extend(["", f"- 批前後一致：{'是' if integrity.get('unchanged') else '否'}",
-                      f"- 異常變動檔案：{', '.join(integrity.get('changed_files') or []) or '無'}"])
+        if "ok" in integrity:
+            foreign = integrity.get("foreign_files") or []
+            lines.extend(["", f"- 批前後位元組一致：{'是' if integrity.get('unchanged') else '否'}",
+                          f"- 變化全部由影子服務寫入日誌接上：{'是' if integrity.get('ok') else '否'}",
+                          f"- 非影子服務改動的檔案：{', '.join(foreign) or '無'}"])
+            if integrity.get("error"):
+                lines.append(f"- 檢查錯誤：{integrity['error']}")
+        else:
+            lines.extend(["", f"- 批前後一致：{'是' if integrity.get('unchanged') else '否'}",
+                          f"- 異常變動檔案：{', '.join(integrity.get('changed_files') or []) or '無'}"])
+    review = report.get("ledger_halt_review")
+    if review:
+        lines.extend(["", "## 停批覆核（保護賬本）", "",
+                      f"- 原停批原因：{review.get('original_reason')}",
+                      f"- 裁定日期：{review.get('ruling_date')}；規則：{review.get('rule')}",
+                      f"- 覆核時間：{review.get('reviewed_at')}；結論：{review.get('verdict')}",
+                      f"- 證據：{', '.join(review.get('evidence_paths') or [])}"])
     lines.append("")
     return "\n".join(lines)
 
@@ -1482,6 +1569,105 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
             save_checkpoint(checkpoint)
             return candidate
     raise RuntimeError("Uncertain POST has no matching API receipt; will not submit duplicate work")
+
+
+LEDGER_HALT_REASONS = ("四本保護賬本 SHA 有變化", "影子管道出現時四本保護賬本 SHA 已變")
+
+
+def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries=None):
+    """Re-judge a protected-ledger halt under the 2026-11-23 rule; idempotent.
+
+    Clears the halt only when (a) the halt was caused by the old SHA-unchanged
+    rule alone, and (b) the batch baseline now chains to the live ledgers
+    through the shadow service's write journal. Dry-run unless ``apply``.
+    """
+    import fcntl
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with (STATE_DIR / "coordinator.lock").open("a+") as local_lock:
+        try:
+            fcntl.flock(local_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"state": "busy", "applied": False, "reason": "coordinator lock is held"}
+        checkpoint = load_checkpoint()
+        halted = checkpoint.get("halted")
+        if not halted:
+            done = {number: row for number, row in (checkpoint.get("completed") or {}).items()
+                    if (row or {}).get("ledger_halt_review")}
+            return {"state": "already_reconciled" if done else "not_halted", "applied": False,
+                    "reconciled_batches": sorted(done)}
+        number = int(halted.get("batch"))
+        if halted.get("reason") not in LEDGER_HALT_REASONS:
+            return {"state": "refused", "applied": False, "batch": number,
+                    "reason": f"halt reason is not the old ledger-SHA rule: {halted.get('reason')}"}
+        report_path = pathlib.Path(halted.get("report") or "")
+        if report_path.parent.resolve() != REPORTS.resolve() or not report_path.is_file():
+            return {"state": "refused", "applied": False, "batch": number,
+                    "reason": f"halt report missing or outside the report directory: {report_path}"}
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        problems = []
+        if report.get("batch") != number:
+            problems.append("report batch number differs from the halt")
+        if report.get("stopped_at") != halted.get("reason"):
+            problems.append("report stop reason differs from the halt")
+        if checkpoint.get("active_batch") or int(checkpoint.get("next_batch", 1)) != number:
+            problems.append("checkpoint is not positioned at the halted batch")
+        manifest = load_manifest()
+        batches = manifest.get("batches") or []
+        if checkpoint.get("manifest_sha256") not in (None, manifest.get("manifest_sha256")) \
+                or report.get("manifest_sha256") != manifest.get("manifest_sha256"):
+            problems.append("manifest hash differs")
+        if not (1 <= number <= len(batches)) or batches[number - 1].get("sha256") != report.get("batch_sha256"):
+            problems.append("batch hash differs from the fixed manifest")
+        other_reason, _ = terminal_hold_reason(
+            {"items": report.get("items") or [], "state": report.get("generation_state")},
+            {"keys": report.get("keys") or []}, report.get("screen") or {})
+        if other_reason:
+            problems.append(f"batch would still hold for another reason: {other_reason}")
+        baseline = report.get("old_ledgers_before")
+        current = current_snapshot or snapshot_old_ledgers()
+        integrity = check_old_ledger_integrity(baseline, current, journal_entries=journal_entries)
+        result = {"batch": number, "report": str(report_path), "original_reason": halted.get("reason"),
+                  "baseline_at": (baseline or {}).get("at_utc"), "current_at": current.get("at_utc"),
+                  "integrity": integrity, "problems": problems}
+        if problems or not integrity["ok"]:
+            result.update(state="unproven", applied=False)
+            return result
+        if not apply:
+            result.update(state="proven_dry_run", applied=False)
+            return result
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup = STATE_DIR / "halt-review-backups" / f"batch-{number:02d}-{stamp}"
+        backup.mkdir(parents=True, exist_ok=False)
+        import shutil
+        shutil.copy2(CHECKPOINT, backup / "checkpoint.json")
+        shutil.copy2(report_path, backup / report_path.name)
+        md_path = report_path.with_suffix(".md")
+        if md_path.is_file():
+            shutil.copy2(md_path, backup / md_path.name)
+        review = {"original_reason": halted.get("reason"),
+                  "original_changed_ledger_files": report.get("changed_ledger_files"),
+                  "original_integrity": report.get("old_ledger_integrity"),
+                  "rule": "保護賬本只允許由影子服務改動（取代 SHA 必須不變）",
+                  "ruling_date": LEDGER_REVIEW_RULING, "reviewed_at": now(),
+                  "verdict": "批前基線經影子服務寫入日誌逐筆接到現況，未發現非影子服務寫入；解除停批",
+                  "current_snapshot": current, "integrity": integrity,
+                  "evidence_paths": [integrity["journal"], str(backup)]}
+        report["ledger_halt_review"] = review
+        report["old_ledger_integrity"] = integrity
+        report["stopped_at"] = None
+        report.pop("changed_ledger_files", None)
+        path = write_report(report)
+        checkpoint.setdefault("completed", {})[str(number)] = {
+            "plan_id": report.get("plan_id"), "report": str(path),
+            "batch_sha256": report.get("batch_sha256"),
+            "ledger_halt_review": {"ruling_date": LEDGER_REVIEW_RULING, "reviewed_at": review["reviewed_at"],
+                                   "backup": str(backup)}}
+        checkpoint["next_batch"] = number + 1
+        checkpoint["active_batch"] = None
+        checkpoint.pop("halted", None)
+        save_checkpoint(checkpoint)
+        result.update(state="reconciled", applied=True, backup=str(backup))
+        return result
 
 
 def _managed_dispatch_guard(batch):
@@ -1667,7 +1853,18 @@ def main():
     parser.add_argument("--poll-seconds", type=int, default=POLL_SECONDS)
     parser.add_argument("--wait-for-queue", action="store_true",
                         help="for a supplemental namespace, wait until the original main manifest and shared dispatch lock are free")
+    parser.add_argument("--reconcile-halt", action="store_true",
+                        help="re-judge a protected-ledger halt under the 2026-11-23 shadow-only rule (dry-run)")
+    parser.add_argument("--apply", action="store_true", help="with --reconcile-halt: write the reconciliation")
     args = parser.parse_args()
+    if args.apply and not args.reconcile_halt:
+        parser.error("--apply only applies to --reconcile-halt")
+    if args.reconcile_halt:
+        if args.namespace != "main" or args.manifest_path:
+            configure_namespace(args.namespace, args.manifest_path)
+        result = reconcile_ledger_halt(apply=args.apply)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result.get("state") in ("proven_dry_run", "reconciled", "already_reconciled", "not_halted") else 1
     if args.run:
         parser.error("批次派工與續跑由控制台 scheduler 管理；請使用控制台批次操作")
     if args.namespace != "main" or args.manifest_path:

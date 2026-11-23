@@ -153,7 +153,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
                                 release_coordinator = GapReplayRelease(profile_sha)
                             replay_targets = set(release_coordinator.target_pipeline_ids)
-                            with _shadow_write_lease("shadow-release", root):
+                            with _shadow_write_lease("shadow-release", root) as lease_id, \
+                                    _journaled(root, release_coordinator.target_pipeline_ids,
+                                               "shadow-release", lease_id, "gap-replay",
+                                               {"profile_sha256": profile_sha,
+                                                "receipt": str(release_coordinator.path)}):
                                 replay_state = release_coordinator.advance(
                                     root, live, workers, closures=closures, delay_s=delay_s,
                                     broker_empty=broker_empty,
@@ -225,7 +229,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         if name not in workers:
                             workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
                                                      broker_empty=broker_empty)
-                        with _shadow_write_lease(f"shadow-tick:{name}", root):
+                        with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
+                                _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
                             workers[name].tick()
                     except Exception as exc:
                         from ..operations.admission import AdmissionClosed
@@ -242,7 +247,9 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             # here. Reacquire before writing an error state so a
                             # concurrent quiesce cannot leave an unlocked journal
                             # mutation behind.
-                            with _shadow_write_lease(f"shadow-error:{name}", root):
+                            with _shadow_write_lease(f"shadow-error:{name}", root) as lease_id, \
+                                    _journaled(root, (name,), f"shadow-error:{name}", lease_id,
+                                               "error-status"):
                                 _, status = journal.info()
                                 if status.get("error") != message:
                                     journal.set_status({**status, "state": "error", "error": message})
@@ -288,6 +295,14 @@ def _shadow_write_lease(owner, ledger_root=None):
         raise RuntimeError("無法解析影子寫入租約位置") from exc
     from ..operations.admission import AdmissionGate
     return AdmissionGate(admission_root).work_lease(owner)
+
+
+def _journaled(root, pipelines, owner, lease_id, kind, ref=None):
+    """Journal protected-ledger changes made inside an official write lease (ruling 2026-11-23)."""
+    if lease_id is None:
+        return nullcontext()
+    from .ledger_writes import record_writes
+    return record_writes(config.ROOT, root, pipelines, owner=owner, lease_id=lease_id, kind=kind, ref=ref)
 
 
 def _gap_wait_reason(report):

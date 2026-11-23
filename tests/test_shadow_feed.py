@@ -1,3 +1,4 @@
+import pytest
 import pandas as pd
 
 from fx.shadow.feed import ContinuousLiveStore, route_pauses
@@ -16,6 +17,13 @@ ROUTES = {SYMBOL: {"mode": "merged", "enabled": True, "primary": PRIMARY,
                      "fallback": {"source": DONOR, "start_utc_inclusive": CUTOVER.isoformat()},
                      "only_local": True}}
 
+
+
+@pytest.fixture(autouse=True)
+def _isolated_gap_profile_store(tmp_path, monkeypatch):
+    """不讀真倉 data/state 裡已凍結的斷檔點差 profile（11-22 起真的存在了）。"""
+    from fx.bridge import hourly_spread
+    monkeypatch.setattr(hourly_spread, "PROFILE_STORE", tmp_path / "gap-profile-store")
 
 def frame(times, source_value, *, invalid=()):
     rows = []
