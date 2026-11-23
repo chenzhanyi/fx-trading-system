@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_fpialigfi0y_c14f_i01.md",
  "created": "2026-11-22T16:46:36+00:00",
- "state": "quota",
- "state_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 8am (Asia/Singapore)",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -354,6 +354,89 @@
     "params_sha256": "f7950949fa677f2196486182620b7040a18bcfc81898fee5dd231001dfa55b2d",
     "verify_record_sha256": "87c1a5ebcc2c0b88de74616880f25a477d21fe21d97a3ed4cc459c6bb2fe43e3"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T08:39:20+00:00",
+   "finished": "2026-11-23T08:41:54+00:00",
+   "seconds": 154.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261123-083920",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 18,
+      "cache_creation_input_tokens": 50560,
+      "cache_read_input_tokens": 256844,
+      "output_tokens": 14366,
+      "output_tokens_details": {
+       "thinking_tokens": 3476
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 50560,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.3716204,
+     "num_turns": 12,
+     "ai_seconds": 122.0,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 18,
+    "cache_creation_input_tokens": 50560,
+    "cache_read_input_tokens": 256844,
+    "output_tokens": 14366,
+    "output_tokens_details": {
+     "thinking_tokens": 3476
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 50560,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.3716204,
+   "num_turns": 12,
+   "ai_seconds": 122.0,
+   "denials": 1,
+   "claude_seconds": 122.0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5d7a8047df17323f6795d6140cb8d64f1fbb1e847be32a128b969869d16f477b",
+    "code_sha256": "e721722c4ae4a567a421dc9d15e9ad3f46f26c3f31b4ec2d9d62dc0c531784b5",
+    "params_sha256": "f7950949fa677f2196486182620b7040a18bcfc81898fee5dd231001dfa55b2d",
+    "verify_record_sha256": "87c1a5ebcc2c0b88de74616880f25a477d21fe21d97a3ed4cc459c6bb2fe43e3",
+    "result_sha256": "f02bb902343b032b63b74aadd000332626185582f10eb291d4921348812b634d"
+   }
   }
  ],
  "lint": {
@@ -407,7 +490,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261123-083952.md",
+  "sample": "抽查-v1-20261123-083932.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空單：當前下穿、k-1 ATR 上穿、ATR>LWMA，止損 1.05／止盈 1.041／入場 1.04698／止盈出場 1.041 與重算一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多單：k-1 均線上穿、當前 ATR 上穿、F1 成立，止損 1.05542／止盈 1.06442／止盈出場與重算一致"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "空單：當前下穿、k-1 ATR 上穿、F1 成立，止損 1.17275 於 13:59 觸發，與重算一致"
+   },
+   {
+    "trade": "32",
+    "verdict": "符合",
+    "reason": "多單：當前上穿、k-2 ATR 上穿、F1 成立，止損 1.1582／止盈 1.1672 與出場時刻價格重算一致"
+   },
+   {
+    "trade": "46",
+    "verdict": "符合",
+    "reason": "多單：當前上穿、k-2 ATR 上穿、F1 成立，止損 1.162 於 2018-07-02 12:58 觸發，與重算一致"
+   },
+   {
+    "trade": "48",
+    "verdict": "符合",
+    "reason": "多單：k-1 上穿、當前 ATR 上穿、F1 成立，止損 1.16617 於 2018-07-17 16:01 觸發，與重算一致"
+   },
+   {
+    "trade": "72",
+    "verdict": "符合",
+    "reason": "空單：k-1 下穿、當前 ATR 上穿、F1 僅差 1 個最小單位仍成立，止盈 1.13066 於 2019-07-01 15:43 觸發，與重算一致"
+   }
+  ],
+  "overall": "7 筆全部符合規則單；另做整段獨立重放，72 筆入場時刻與記錄逐一相同、無首差。觀察：多筆成交的均線與 ATR 邊界只差 1 個最小單位，規則單沒有最小幅度門檻，容易被噪聲觸發。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -457,10 +581,10 @@
   "prepared_sha256": "93e6a87aa0f201015f6c52c9a28081c3febf211a46cd3cd42fcdede55dbcce2d",
   "prepared_size_bytes": 14800
  },
- "updated": "2026-11-22T20:27:43+00:00",
+ "updated": "2026-11-23T08:41:54+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": null,
+ "resume_state": "quota",
+ "resume_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 8am (Asia/Singapore)",
+ "running_step": "freeze",
  "rerun_note": null
 }
