@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ggnigzidofy_1901_i01.md",
  "created": "2026-11-22T16:46:31+00:00",
- "state": "running",
- "state_note": "4 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -355,6 +355,17 @@
     "verify_record_sha256": "a4d36d0a96a7486ffe0da23f5a6b30a8cba429c19d1494ffa8f0a5e7df0f8daa",
     "result_sha256": "5e8259e22e73f249155e60f49a7b5895f728be1f1b85705ee4152d218b129cfc"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T00:54:07+00:00",
+   "finished": "2026-11-23T00:54:07+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261123-005407"
   }
  ],
  "lint": {
@@ -482,10 +493,10 @@
   "prepared_sha256": "68d94e885327062417152a4d22e03d9f02ec4c2acd8398605f5f4c1b1c122c3b",
   "prepared_size_bytes": 13266
  },
- "updated": "2026-11-23T00:54:06+00:00",
+ "updated": "2026-11-23T00:54:07+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
