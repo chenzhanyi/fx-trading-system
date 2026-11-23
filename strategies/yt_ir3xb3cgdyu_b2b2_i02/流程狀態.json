@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ir3xb3cgdyu_b2b2_i02.md",
  "created": "2026-11-23T09:23:47+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -282,6 +282,17 @@
     "verify_record_sha256": "985c1ffadc9f6539622ead2fc999588a65aae0b1e7e1a6a4f1883d25feac3096",
     "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T13:28:04+00:00",
+   "finished": "2026-11-23T13:28:04+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261123-132804"
   }
  ],
  "lint": {
@@ -393,6 +404,6 @@
  "queued_step": null,
  "resume_state": "quota",
  "resume_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 6:40pm (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
