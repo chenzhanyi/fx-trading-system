@@ -7,8 +7,8 @@
  "source_file": "yt_frhe_ft4dvo_6614_i04.md",
  "created": "2026-11-22T16:46:54+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，10 筆成交",
- "last_step": "review",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -272,6 +272,89 @@
     "verify_record_sha256": "78c3627c600eb838f61989cb48096a4011cf2e088df5dd5db5a894053ed2ee5f",
     "result_sha256": "27582fb22a0418e1b92bc39590aa23ac813fc863977f278ef5fa8b111c77d8ca"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T00:53:41+00:00",
+   "finished": "2026-11-23T00:57:23+00:00",
+   "seconds": 222.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "04-review-20261123-005341",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 38,
+      "cache_creation_input_tokens": 62648,
+      "cache_read_input_tokens": 734114,
+      "output_tokens": 21480,
+      "output_tokens_details": {
+       "thinking_tokens": 7177
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 62648,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.5388793999999999,
+     "num_turns": 25,
+     "ai_seconds": 175.7,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 38,
+    "cache_creation_input_tokens": 62648,
+    "cache_read_input_tokens": 734114,
+    "output_tokens": 21480,
+    "output_tokens_details": {
+     "thinking_tokens": 7177
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 62648,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.5388793999999999,
+   "num_turns": 25,
+   "ai_seconds": 175.7,
+   "denials": 1,
+   "claude_seconds": 175.7,
+   "artifact_fingerprints": {
+    "sheet_sha256": "1263ea7ae5b1af96634211c7ece3c763fb5a7fa141918a58e46b3acb9185d119",
+    "code_sha256": "03c83afa0b7849fe3c44cf38ca232b00538a83bdf90b6fd1f3141d3ee1a1b08d",
+    "params_sha256": "98a3bc8e6f27b4731e9a234e5126c6689a4d90744c7b4a38eccd34e0b4470d77",
+    "verify_record_sha256": "78c3627c600eb838f61989cb48096a4011cf2e088df5dd5db5a894053ed2ee5f",
+    "result_sha256": "45067277a42c2e234ccb59a079e501b2cb0cd07dd84086907cf3f22a21078844"
+   }
   }
  ],
  "lint": {
@@ -323,7 +406,38 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261123-005427.md",
+  "sample": "抽查-v1-20261123-005352.md",
+  "verdicts": [
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "B=2017-05-16、n_build=8、EMA 1.11720 在 [1.11190,1.12287]；掛單 1.12287 於 06-27 08:14 成交；止損 1.10565321 一致；09-13 收盤 1.18854<EMA 1.18931 平倉 1.18848 一致"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "B=2017-08-25、n_build=7、EMA 在整理區間內；掛單 1.202965 於 09-20 18:00 成交；止損 1.17548107 一致；開倉當日 21:00 收盤 1.18925<EMA 1.19119 按 X4 平倉 1.18923 一致"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "B=2017-12-29、n_build=5、EMA 1.19362 在 [1.19157,1.20831]；掛單 1.20831 成交一致；止損 1.18433857 一致；02-07 收盤 1.22637<EMA 1.22973 平倉 1.22625 一致"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "做空 B=2018-05-16、n_build=16、EMA 1.17002 在 [1.15187,1.18519]；掛單 BL 1.15187 成交一致；止損 1.19454429 一致；06-25 收盤 1.17040>EMA 1.16893 平倉 1.17045 一致"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "做空 B=2019-07-31、n_build=10、EMA 1.11731 在 [1.10699,1.12498]；掛單 1.106985 成交一致；止損 1.13134643 一致；08-23 收盤 1.11405>EMA 1.11391，週末後首根 M1 賣價 1.11541 平倉一致"
+   }
+  ],
+  "overall": "5 筆抽樣成交全部符合規則單，獨立重放的 9 筆成交與記錄逐筆一致，無首次分歧；觀察到成交 3 開倉 3 小時即被 EMA 規則平倉，止損價在樣本中從不起作用。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -373,10 +487,10 @@
   "prepared_sha256": "ef690788029c5a73b5929b1001125a3f8b6c7b556acc2dc50561c811e969fad3",
   "prepared_size_bytes": 10126
  },
- "updated": "2026-11-23T00:53:40+00:00",
+ "updated": "2026-11-23T00:57:23+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 3am (Asia/Singapore)",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
