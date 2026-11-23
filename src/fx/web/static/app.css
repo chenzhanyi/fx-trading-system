@@ -790,7 +790,7 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 .core-ring-inner i.d1, .core-ring-inner i.d2 { width: 100%; height: 1px; background: rgba(16,185,129,.1); }
 .core-ring-inner i.d1 { transform: rotate(45deg); } .core-ring-inner i.d2 { transform: rotate(-45deg); }
 .core-canvas { position: relative; z-index: 20; width: 100%; height: 100%; cursor: pointer; }
-.core-eq { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 4px; height: 32px; z-index: 30; }
+.core-eq { position: absolute; bottom: 0; right: 0; display: flex; align-items: flex-end; gap: 4px; height: 32px; z-index: 30; }
 .core-eq i { width: 4px; height: 4px; border-radius: 2px 2px 0 0; background: var(--core-c); transition: height 75ms; }
 .core-readout { position: absolute; left: 0; top: 0; z-index: 30; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
 .core-readout div { display: flex; flex-direction: column; cursor: help; }
