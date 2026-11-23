@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_li9orz0m5fa_b927_i01.md",
  "created": "2026-11-16T12:50:57+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -265,6 +265,89 @@
    "ai_seconds": 2.1,
    "denials": 0,
    "claude_seconds": 2.1
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-23T01:08:46+00:00",
+   "finished": "2026-11-23T01:17:59+00:00",
+   "seconds": 553.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "06-review-20261123-010846",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 66,
+      "cache_creation_input_tokens": 134792,
+      "cache_read_input_tokens": 2504541,
+      "output_tokens": 64056,
+      "output_tokens_details": {
+       "thinking_tokens": 30233
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 134792,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 1.4303141000000001,
+     "num_turns": 47,
+     "ai_seconds": 490.5,
+     "denials": 4
+    }
+   ],
+   "usage": {
+    "input_tokens": 66,
+    "cache_creation_input_tokens": 134792,
+    "cache_read_input_tokens": 2504541,
+    "output_tokens": 64056,
+    "output_tokens_details": {
+     "thinking_tokens": 30233
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 134792,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 1.4303141000000001,
+   "num_turns": 47,
+   "ai_seconds": 490.5,
+   "denials": 4,
+   "claude_seconds": 490.5,
+   "artifact_fingerprints": {
+    "sheet_sha256": "7258f1a3d1ee45575e0dc1b8531f4420727571ebc4baa4533a83cc6b3a522f24",
+    "code_sha256": "9926239e2c6d5b224a09c783dd476a9fb43ba8eaae2c6de992d5b9fabcbdd9ea",
+    "params_sha256": "c2456da184020cad3a26d37af327612440fa315c0be85ef6de491a987604ef63",
+    "verify_record_sha256": "72922592a6108dc24d6aa1ecb07fdcdc0dfa17e0e987f2c8c00a34f9828c9706",
+    "result_sha256": "c765e55f0cce32fd448a50d908665cb10dd81e401a477f6abe1e47abdbbe023c"
+   }
   }
  ],
  "lint": {
@@ -320,7 +403,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261123-010948.md",
+  "sample": "抽查-v1-20261123-010905.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "向上 BOS、起點 A=1.085185、唯一區域內候選 1.088345、止損 A−0.0005、止盈 1.5 倍、M1 入場與止盈出場均核對一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "同起點波段被取代後經同向 BOS 恢復，深層價 1.120225、止損 1.115955、止盈 1.12663、M1 入場與止盈出場均一致"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "向上 BOS、A=1.19151、唯一候選 1.192245、止損 1.19101、止盈 1.1940975，18:18 買價 low 觸及止損並按止損價出場"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "兩個候選但淺層與深層同根觸及，依 D9 走深層模型二，掛單 1.17513、止損 1.17201、止盈 1.17981，13:40 止損出場一致"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "向下 BOS、B=1.161055、唯一候選 1.15925、止損 B+0.0005、止盈 1.1557925，M1 入場與止損出場一致"
+   },
+   {
+    "trade": "16",
+    "verdict": "符合",
+    "reason": "向上 BOS、A=1.134755、唯一候選 1.13565、止損 1.134255、止盈 1.1377425，M1 入場與止盈出場一致"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "向下 BOS、B=1.12325、唯一候選 1.122305、止損 1.12375、止盈 1.1201375，在最後一根 M1 以止盈出場，非強平"
+   }
+  ],
+  "overall": "7 筆成交全部符合規則單；獨立重放與平台 17 筆成交的入出場時刻逐筆一致，沒有首次分歧。觀察：模型一從未下單、止損距離過小導致持倉極短、成交 2 的深層價已過期仍被重掛。"
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -334,11 +458,11 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时图四要素共振（BOS脉冲+0.5折价/溢价+未清扫弱高低点流动性+双点分级入场：第1点等CHoCH/最深点直接挂Limit配强极值宽止损）与1:1.5—1:2止盈策略"
  },
- "updated": "2026-11-16T13:33:37+00:00",
+ "updated": "2026-11-23T01:17:59+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-130908.md",
  "pending_extra": "- D9「對每個這種低點，配對……分型高點」及「只接受……首次完成」未規定：多組已確認配對若在同一根 H4 同時首次符合 CHoCH，應凍結哪一組的掛單價。例如兩組高點為 1.09800、1.09900，前根收盤 1.09700、當根收盤 1.09950，兩組均可能同時成立。採中心時間最新的配對、最早的配對，或始終只保留最新配對，會產生不同掛單與止盈價；需要明確指定選擇順序。",
