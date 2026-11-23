@@ -770,6 +770,12 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 @keyframes core-spin { to { transform: rotate(360deg); } }
 .core-ring-inner { position: absolute; inset: 16px; border-radius: 50%; border: 2px solid rgba(16,185,129,.2); display: flex; align-items: center; justify-content: center; }
 .core-ring-inner i { position: absolute; background: rgba(16,185,129,.2); }
+/* 內圈刻度：每 5° 一短刻、每 30° 一長刻，沿內圈內緣排一圈 */
+.core-ring-inner::before, .core-ring-inner::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; pointer-events: none; }
+.core-ring-inner::before { background: repeating-conic-gradient(rgba(16,185,129,.55) 0deg .3deg, transparent .3deg 5deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 7px)); }
+.core-ring-inner::after { background: repeating-conic-gradient(rgba(52,211,153,.6) 0deg .5deg, transparent .5deg 30deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 14px), #000 calc(100% - 14px)); mask: radial-gradient(farthest-side, transparent calc(100% - 14px), #000 calc(100% - 14px)); }
 .core-ring-inner i.h { width: 100%; height: 1px; } .core-ring-inner i.v { height: 100%; width: 1px; }
 .core-ring-inner i.d1, .core-ring-inner i.d2 { width: 100%; height: 1px; background: rgba(16,185,129,.1); }
 .core-ring-inner i.d1 { transform: rotate(45deg); } .core-ring-inner i.d2 { transform: rotate(-45deg); }
