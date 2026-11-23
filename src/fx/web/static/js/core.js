@@ -154,11 +154,11 @@
       });
     }
     const FORM_RULE = { octa: "正八面體：一切正常", arc: "弧度線條：服務滿載（生成並行已滿、工作站算力或記憶體到頂）或不足（有服務／工作站不在就緒、連不上平台）",
-      wave: "示波波形：其他不穩定因素（依賴連不上、隊列暫停、橋接警告、影子巡檢暫停等）" };
+      wave: "示波波形：嚴重異常（紅色，優先）；或其他不穩定因素（依賴連不上、隊列暫停、橋接警告、影子巡檢暫停等）" };
     const formBtns = FORMS.map(([k, label]) => h("div.core-btn", { "data-k": k, title: FORM_RULE[k] }, label));
     const formWhyEl = h("p.core-legend.core-formwhy", null, "");
     const paintForms = () => { formBtns.forEach((b) => b.classList.toggle("on", b.dataset.k === form)); formWhyEl.textContent = formWhy; };
-    // 形態按板塊狀態自動選：服務滿載或不足→弧度線條；其他不穩定→示波波形；正常→正八面體
+    // 形態按板塊狀態自動選：嚴重（紅）→示波波形（優先）；服務滿載或不足→弧度線條；其他不穩定→示波波形；正常→正八面體
     function autoForm(d) {
       const st = S.st || {}, gen = st.gen || {}, svcs = (S.ops && S.ops.services) || [];
       const pool = (S.wk && S.wk.pool) || [], workers = (S.wk && S.wk.workers) || [];
@@ -172,6 +172,7 @@
         if (x.budget_mib && (x.used_mib || 0) >= x.budget_mib) full.push(x.id + "算力已滿");
         if (x.live_free_mib !== null && x.live_free_mib !== undefined && x.live_free_mib < (x.free_floor_mib || 0)) full.push(x.id + "記憶體不足");
       });
+      if (d.mode === "critical") return ["wave", "嚴重異常：" + (short.concat(full)[0] || d.notes[0] || statusText.textContent.replace(/^預警・|^嚴重・/, ""))];
       if (short.length || full.length) return ["arc", "服務" + (short.length ? "不足：" + short.join("、") : "滿載：" + full.join("、"))];
       if (d.mode !== "normal") return ["wave", "不穩定：" + (d.notes[0] || statusText.textContent.replace(/^預警・|^嚴重・/, ""))];
       return ["octa", "一切正常"];
