@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_rjr2kterlq4_8753_i01.md",
  "created": "2026-11-16T10:43:06+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -340,6 +340,17 @@
     "verify_record_sha256": "179ec82bbbc5cd6ef4952c03668aa1a88d4fe630ac84e524a2e75fbf79f8ed81",
     "result_sha256": "c34cf3db59e1b6a50e4e76a5d18ad7474a74e152cd511d8f913a3140db390bb7"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-23T08:46:21+00:00",
+   "finished": "2026-11-23T08:46:21+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261123-084621"
   }
  ],
  "lint": {
@@ -458,10 +469,10 @@
   "plan": "p20261116-063416-037343",
   "title": "高低点清扫与订单块(OB)多重嵌套狙击策略"
  },
- "updated": "2026-11-23T08:46:20+00:00",
+ "updated": "2026-11-23T08:46:21+00:00",
  "queued_step": null,
  "resume_state": "quota",
  "resume_note": "額度用盡或被限流，可稍後重試：You've hit your 5-hour limit · resets 1:30pm (Asia/Singapore)",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
