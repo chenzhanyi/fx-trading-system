@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bd1oipq2ywk_bf6e_i01.md",
  "created": "2026-11-24T13:47:31+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -443,6 +443,17 @@
     "verify_record_sha256": "182e518589d4cebb0f4d4eda75b14f1822b2256a462701f5184088999a00ee2e",
     "result_sha256": "c935127ffa9ad18805866ad3aed42b490d7bf39b716a9b353b23727fbb5cb248"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-24T14:04:01+00:00",
+   "finished": "2026-11-24T14:04:01+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261124-140401"
   }
  ],
  "lint": {
@@ -589,7 +600,7 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261124-135345.md",
  "pending_extra": "- 參數表 be_r 寫「須低於 tp_r」，但 tp_r 的允許範圍是 1–3、be_r 預設 1.2（範圍 0.8–1.4）。tp_r 取 1 到 1.2 之間、be_r 取預設時兩者矛盾，構造策略失敗，verify 的「允許範圍兩端都能構造」檢查因此不通過。請裁定：(1) 保留「須低於」，並調整 tp_r 或 be_r 的允許範圍／預設值使之不衝突；(2) 去掉「須低於」的硬約束（be_r ≥ tp_r 時保本不會觸發，等於關閉保本）；(3) 把保本觸發改成 tp_r 的固定比例。",
