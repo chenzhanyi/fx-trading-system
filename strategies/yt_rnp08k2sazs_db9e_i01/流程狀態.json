@@ -1,0 +1,67 @@
+{
+ "code": "yt_rnp08k2sazs_db9e_i01",
+ "title": "高质量供需区流动性清扫反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rnp08k2sazs_db9e_i01.md",
+ "created": "2026-11-24T08:49:31+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RnP08K2SAZs:I01",
+  "path": "收件/視頻md/RnP08K2SAZs_v2.7.md.docx",
+  "fingerprint": "cbeca395ac0be1c174c609f6be61583b128cde64dca0099fa31832bc5e672f21",
+  "plan": "p20261123-090635-200076",
+  "title": "高质量供需区流动性清扫反转策略",
+  "family_id": "main_rnp08k2sazs_i01_c070e6029653",
+  "source_archive": {
+   "sha256": "43efb65a8bc54f56b7fe578402e7c9c56f599ebc6c53682a6f37d2d6bf5a9b43",
+   "size_bytes": 656089,
+   "archive_ref": "43/43efb65a8bc54f56b7fe578402e7c9c56f599ebc6c53682a6f37d2d6bf5a9b43.docx",
+   "filename": "RnP08K2SAZs_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RnP08K2SAZs:I01",
+  "fingerprint": "cbeca395ac0be1c174c609f6be61583b128cde64dca0099fa31832bc5e672f21",
+  "normalized_sha256": "f382594c1da4c458fad6623cd5aa42b47e59ead71dd3e5671b6b5b913d3f4b4b",
+  "version": "2.7",
+  "raw_sha256": "43efb65a8bc54f56b7fe578402e7c9c56f599ebc6c53682a6f37d2d6bf5a9b43",
+  "archive": {
+   "sha256": "43efb65a8bc54f56b7fe578402e7c9c56f599ebc6c53682a6f37d2d6bf5a9b43",
+   "size_bytes": 656089,
+   "archive_ref": "43/43efb65a8bc54f56b7fe578402e7c9c56f599ebc6c53682a6f37d2d6bf5a9b43.docx",
+   "filename": "RnP08K2SAZs_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "eded0f7da1603335e4c9a1a054cd5d6db257f1064ffab6fd5f8574218cca4397",
+  "prepared_size_bytes": 6536
+ },
+ "updated": "2026-11-24T08:49:31+00:00"
+}
