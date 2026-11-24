@@ -352,7 +352,8 @@ class ConsoleClient:
 # ── 執行器 ──────────────────────────────────────────────
 class TuneBatchRunner:
     def __init__(self, manifest_path, *, repo_root=None, state_dir=None, client=None, strategies_dir=None,
-                 preflight_fn=None, retune_fn=None, tune_range=None, progress=print, sleep=time.sleep):
+                 preflight_fn=None, retune_fn=None, tune_range=None, progress=print, sleep=time.sleep,
+                 screen_worker="auto"):
         from ..data import config
 
         self.repo_root = Path(repo_root or config.ROOT).resolve()
@@ -360,6 +361,8 @@ class TuneBatchRunner:
         self.manifest, self.sha = load_manifest(self.manifest_path, self.repo_root)
         self.rules = manifest_rules(self.manifest)
         self.workers = list(self.manifest.get("workers") or DEFAULT_WORKERS)
+        # 送篩選的派工：驗證段在開算前就記為已用，網絡不穩時可指定本機避免中途失敗白用一次（2026-11-24）
+        self.screen_worker = screen_worker
         self.cap = int(self.manifest.get("max_concurrent", len(self.workers)))
         self.state_dir = Path(state_dir or self.repo_root / ".cache" / "tune-batch" / self.sha[:12])
         self.strategies_dir = Path(strategies_dir or self.repo_root / "strategies")
@@ -677,7 +680,7 @@ class TuneBatchRunner:
             return False
         sc.update(state="submitting", submitted_at=_now())
         self._save()
-        out = self.client.screen_submit([{"code": code, "version": sc["version"]}], worker="auto")
+        out = self.client.screen_submit([{"code": code, "version": sc["version"]}], worker=self.screen_worker)
         jobs = out.get("jobs") or []
         if jobs:
             # 只記任務代號與狀態；篩選成績（含驗證段）不進本執行器的記錄
@@ -748,7 +751,8 @@ def cli_main(args) -> None:
     from ..data import config
 
     runner = TuneBatchRunner(args.manifest, repo_root=config.ROOT, state_dir=args.state_dir,
-                             client=ConsoleClient(args.base_url))
+                             client=ConsoleClient(args.base_url),
+                             screen_worker=getattr(args, "screen_worker", None) or "auto")
     if args.action == "pause":
         runner.request_pause()
         print("已請求暫停；執行中的 run 會在下一個安全點保存並退出")

@@ -474,6 +474,8 @@ def main(argv=None):
     tb.add_argument("--base-url", default="http://127.0.0.1:8801", help="分析平台地址（提交調優與篩選）")
     tb.add_argument("--poll-seconds", type=float, default=30.0)
     tb.add_argument("--once", action="store_true", help="只推進一輪就退出（排查用）")
+    tb.add_argument("--screen-worker", default="auto",
+                    help="送篩選的工作站：auto（默認）、local 或已登記工作站代號；網絡不穩時用 local")
     tb.set_defaults(func=cmd_tune_batch)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)

@@ -98,6 +98,7 @@ class FakeClient:
         return copy.deepcopy(b)
 
     def screen_submit(self, items, worker="auto"):
+        self.screen_workers = getattr(self, "screen_workers", []) + [worker]
         if self.screen_rejections:
             return {"jobs": [], "rejected": [self.screen_rejections.pop(0)]}
         self.screens.append(items)
@@ -336,3 +337,13 @@ def test_local_worker_is_submitted_without_station(tmp_path):
     r.run(poll_seconds=0)
     workers = [body["worker"] for _, body in client.submits]
     assert workers[:2] == [None, "windows-office"]
+
+
+def test_screen_worker_option_routes_screening(tmp_path):
+    # 驗證段開算前即記為已用：網絡不穩時可指定本機送篩選
+    root, path = make_repo(tmp_path, [entry("a")], max_concurrent=1)
+    client = FakeClient({"a": plateau_score})
+    r = runner_for(root, path, client, [])
+    r.screen_worker = "local"
+    r.run(poll_seconds=0)
+    assert client.screen_workers == ["local"]
