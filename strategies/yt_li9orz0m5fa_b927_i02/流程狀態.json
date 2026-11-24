@@ -1,0 +1,67 @@
+{
+ "code": "yt_li9orz0m5fa_b927_i02",
+ "title": "周线流动性/供给区清扫叠加过度延伸后\"1-2-3三推楔形/通道（Ascending/Descending Wedge）\"",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_li9orz0m5fa_b927_i02.md",
+ "created": "2026-11-24T11:02:10+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "lI9ORz0M5fA:I02",
+  "path": "收件/視頻md/待上传/lI9ORz0M5fA_v2.8.md.docx",
+  "fingerprint": "b2859749fb8ce96d4b86f161778c714fb8ef7a7e3f8d224cbb2e2d18c5f70ff5",
+  "plan": "p20261123-090635-200076",
+  "title": "周线流动性/供给区清扫叠加过度延伸后\"1-2-3三推楔形/通道（Ascending/Descending Wedge）\"与日线双重分型破位（Double BOS）反转策略",
+  "family_id": "main_li9orz0m5fa_i02_62d76838ee24",
+  "source_archive": {
+   "sha256": "172d8e184ef1d8b7b41b1bbda60511f838e9e47ae70e6fa7e5a7783572668723",
+   "size_bytes": 876854,
+   "archive_ref": "17/172d8e184ef1d8b7b41b1bbda60511f838e9e47ae70e6fa7e5a7783572668723.docx",
+   "filename": "lI9ORz0M5fA_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "lI9ORz0M5fA:I02",
+  "fingerprint": "b2859749fb8ce96d4b86f161778c714fb8ef7a7e3f8d224cbb2e2d18c5f70ff5",
+  "normalized_sha256": "0880abe6cf9d2a53eb02bc6aacbe0ed64e7cd5d66050882917f0db50f1a41de9",
+  "version": "2.8",
+  "raw_sha256": "172d8e184ef1d8b7b41b1bbda60511f838e9e47ae70e6fa7e5a7783572668723",
+  "archive": {
+   "sha256": "172d8e184ef1d8b7b41b1bbda60511f838e9e47ae70e6fa7e5a7783572668723",
+   "size_bytes": 876854,
+   "archive_ref": "17/172d8e184ef1d8b7b41b1bbda60511f838e9e47ae70e6fa7e5a7783572668723.docx",
+   "filename": "lI9ORz0M5fA_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "55c028b3d092dd48f71ecfa43c0dd52b38752912001c3de22b0e887e5d000617",
+  "prepared_size_bytes": 11500
+ },
+ "updated": "2026-11-24T11:02:10+00:00"
+}
