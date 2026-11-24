@@ -7,8 +7,8 @@
  "source_file": "yt_c3krwfj9f8q_5aab_i01.md",
  "created": "2026-11-24T09:01:29+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，353 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -182,6 +182,89 @@
     "verify_record_sha256": "f698d897bd9038aa84f1b7577dda0322ee3343189400cd12746abaa65639bcd8",
     "result_sha256": "68a0410971984e67d1839a129e986fb49bef95781b654604ae3f3938afee77c8"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-24T09:10:29+00:00",
+   "finished": "2026-11-24T09:14:18+00:00",
+   "seconds": 229.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261124-091029",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 46,
+      "cache_creation_input_tokens": 83456,
+      "cache_read_input_tokens": 1380776,
+      "output_tokens": 25382,
+      "output_tokens_details": {
+       "thinking_tokens": 6338
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 83456,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.7258136,
+     "num_turns": 30,
+     "ai_seconds": 205.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 46,
+    "cache_creation_input_tokens": 83456,
+    "cache_read_input_tokens": 1380776,
+    "output_tokens": 25382,
+    "output_tokens_details": {
+     "thinking_tokens": 6338
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 83456,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.7258136,
+   "num_turns": 30,
+   "ai_seconds": 205.6,
+   "denials": 0,
+   "claude_seconds": 205.6,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d9091c0ea3ce450eebab2f10b2ceac54643c084d6d5cb708bd8b6e04c1cb22a6",
+    "code_sha256": "f7d225c6e65eacaa6dc8d76721f40d25917d07fa47ecb8fe3bd1a2b08c1a51b3",
+    "params_sha256": "6866e325cca2cb0d88a823ff5e68fda165df40ecdafb9b6da2d51cc74b5a425c",
+    "verify_record_sha256": "f698d897bd9038aa84f1b7577dda0322ee3343189400cd12746abaa65639bcd8",
+    "result_sha256": "71a2c76426d065db1698a04225008cec4b791903df75db6d70bf304e2a4b89b7"
+   }
   }
  ],
  "lint": {
@@ -235,7 +318,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261124-091052.md",
+  "sample": "抽查-v1-20261124-091036.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "平頭底+水平支撐，F1/F3 成立，止損 1.06872475、止盈 1.07700371、14:19 止損出場均與重算一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "看漲吞沒+水平支撐，止損 1.06286525、止盈 1.07068729、13:30 止盈出場均一致"
+   },
+   {
+    "trade": "31",
+    "verdict": "符合",
+    "reason": "平頭頂+水平阻力，F2/F4 成立，止損 1.06973275、止盈 1.06390191、08:49 止盈出場均一致"
+   },
+   {
+    "trade": "74",
+    "verdict": "符合",
+    "reason": "看漲吞沒+水平支撐與上升趨勢線，止損 1.19557425、止盈 1.20656264、18:04 止損出場均一致"
+   },
+   {
+    "trade": "76",
+    "verdict": "符合",
+    "reason": "平頭底+50 均線區（尊重 7 次），週日重開跳空於開盤價 1.18947 止損，符合引擎跳空規則，止損止盈重算一致"
+   },
+   {
+    "trade": "91",
+    "verdict": "符合",
+    "reason": "吞沒與平頭底並存取最低 Plow=1.178475，止損 1.17586725、止盈 1.18541384、13:33 止盈出場均一致"
+   },
+   {
+    "trade": "217",
+    "verdict": "符合",
+    "reason": "射擊之星+水平阻力，F2/F4 成立，止損 1.1410825、止盈 1.13630338，13:33 止損出場一致"
+   }
+  ],
+  "overall": "七筆抽樣全部符合規則單，獨立重放 217 筆入場時刻與記錄逐筆一致；觀察到止盈過近導致盈虧比不利、週末跳空使止損過近而放大手數、水平價值區過寬等規則層面問題。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -285,10 +409,10 @@
   "prepared_sha256": "09b19267110247008c91dea54e0777afe1ad8ed110d9160edd327d7dbc17a776",
   "prepared_size_bytes": 13684
  },
- "updated": "2026-11-24T09:10:29+00:00",
+ "updated": "2026-11-24T09:14:18+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
