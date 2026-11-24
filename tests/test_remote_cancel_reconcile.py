@@ -223,3 +223,21 @@ console.log(JSON.stringify({
     assert out["serviceImmediate"] == ["critical", "normal"]
     assert out["critToWarnImmediate"] == ["critical", "warning"]
     assert out["stability"] == 50
+
+
+def test_core_tune_bar_messages_and_load(tmp_path):
+    out = _run_core(tmp_path, r"""
+const { buildMessages, tuneBar } = window.FX.core;
+const tune = { running: 1, queued: 1, active: [
+  { strategy: "s1", name: "s1", status: "running", cases_done: 12, cases_total: 27 },
+  { strategy: "s2", name: "s2", status: "queued", cases_done: 0, cases_total: 5 }] };
+console.log(JSON.stringify({
+  bar: tuneBar(tune), idle: tuneBar(null), onlyQueued: tuneBar({ running: 0, queued: 2, active: [] }),
+  msgs: buildMessages({ tune }, null, false),
+  loadOn: derive({ tune }, null, false).load, loadOff: derive({}, null, false).load,
+}));
+""")
+    assert out["bar"][1] == "執行 1・排隊 1（12/27）" and abs(out["bar"][0] - 12 / 27) < 1e-9
+    assert out["idle"] == [0, "執行 0・排隊 0"] and out["onlyQueued"][0] == 0.1
+    assert out["msgs"] == ["「調優 s1：12/27 組」", "「調優 s2：排隊中」"]
+    assert out["loadOn"] == pytest.approx(0.4) and out["loadOff"] == 0

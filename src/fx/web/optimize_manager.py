@@ -136,6 +136,26 @@ class Optimizer:
                     except (OSError, ValueError):
                         continue
 
+    def summary(self):
+        """HUD 用的輕量摘要：執行中與排隊中的調優批次。讀檔失敗時回零，不拋錯。"""
+        empty = {"running": 0, "queued": 0, "active": []}
+        try:
+            rows = [b for b in self._batches() if b.get("status") in ("queued", "running", "paused")]
+            rows.sort(key=lambda b: str(b.get("created", "")))
+            active = []
+            for b in rows:
+                cases = b.get("cases") or []
+                active.append({
+                    "strategy": b.get("strategy"), "name": b.get("strategy"), "status": b.get("status"),
+                    "worker": b.get("worker"),
+                    "cases_done": sum(c.get("status") in ("done", "failed") for c in cases),
+                    "cases_total": len(cases), "message": b.get("message"),
+                })
+            return clean({"running": sum(a["status"] == "running" for a in active),
+                          "queued": sum(a["status"] != "running" for a in active), "active": active})
+        except Exception:
+            return empty
+
     def _ensure_thread(self):
         if self.thread is None:
             self.thread = threading.Thread(target=self._dispatch, daemon=True, name="optimizer")

@@ -1364,3 +1364,28 @@ def test_screen_diagnostics_are_bounded_and_pruned_with_job(tmp_path):
         assert (tmp_path / ".cache/screen-diagnostics/000000000001.txt").exists()
     finally:
         manager.shutdown()
+
+
+def test_status_reports_tuning_summary(screen_site):
+    server, _, _ = screen_site
+    status, result = _request(server, "GET", "/api/status")
+    assert status == 200 and result["tune"] == {"running": 0, "queued": 0, "active": []}
+
+    def batch(bid, created, state, cases):
+        d = server.optimizer.root / bid
+        d.mkdir(parents=True)
+        (d / "batch.json").write_text(json.dumps({
+            "id": bid, "strategy": "sample", "status": state, "worker": "local", "message": "x",
+            "created": created, "cases": [{"status": c} for c in cases]}))
+
+    batch("a" * 12, "2026-11-24T02:00:00+00:00", "queued", ["queued"])
+    batch("b" * 12, "2026-11-24T01:00:00+00:00", "running", ["done", "failed", "running", "queued"])
+    batch("c" * 12, "2026-11-24T00:00:00+00:00", "done", ["done"])
+    (server.optimizer.root / ("d" * 12)).mkdir()
+    (server.optimizer.root / ("d" * 12) / "batch.json").write_text("{broken")
+    status, result = _request(server, "GET", "/api/status")
+    tune = result["tune"]
+    assert status == 200 and tune["running"] == 1 and tune["queued"] == 1
+    assert [(a["status"], a["cases_done"], a["cases_total"]) for a in tune["active"]] == [
+        ("running", 2, 4), ("queued", 0, 1)]
+    assert tune["active"][0]["name"] == "sample"

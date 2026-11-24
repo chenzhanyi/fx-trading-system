@@ -38,7 +38,8 @@
     if (out.mode !== "critical" && warn) { out.mode = "warning"; out.cause = "warn"; }
     out.stability = Math.round(clamp(stab, 0, 100));
     const maxp = Math.max(1, gen.max_parallel || 1);
-    out.load = clamp(((gen.running || 0) / maxp) * 0.6 + clamp((screen.running || 0) / 2, 0, 1) * 0.5, 0, 1);
+    const tune = (st && st.tune) || {};
+    out.load = clamp(((gen.running || 0) / maxp) * 0.6 + clamp((screen.running || 0) / 2, 0, 1) * 0.5 + clamp(tune.running || 0, 0, 1) * 0.4, 0, 1);
     return out;
   }
 
@@ -58,7 +59,14 @@
     if (immediate || (next.raw === d.mode && next.streak >= CONFIRM_POLLS)) next.mode = d.mode;
     return next;
   }
-  FX.core = { derive, settleMode };
+  // 策略調優遙測條：[比例, 文字]
+  function tuneBar(tune) {
+    const t = tune || {}, run = t.running || 0, q = t.queued || 0;
+    const cur = (t.active || []).find((a) => a.status === "running");
+    const part = cur && cur.cases_total ? `（${cur.cases_done || 0}/${cur.cases_total}）` : "";
+    return [cur && cur.cases_total ? clamp((cur.cases_done || 0) / cur.cases_total, 0, 1) : (q ? 0.1 : 0), `執行 ${run}・排隊 ${q}${part}`];
+  }
+  FX.core = { derive, settleMode, buildMessages, tuneBar };
 
   function buildMessages(st, ops, unreachable) {
     if (unreachable) return ["「連不上平台，正在重試。」"];
@@ -67,6 +75,9 @@
     ((screen.active) || []).forEach((a) => {
       const prog = a.progress_detail && a.progress_detail.total ? `（${a.progress_detail.completed || 0}/${a.progress_detail.total}）` : "";
       m.push(`「篩選 ${a.name || a.code}：${a.progress || a.message || "運行中"}${prog}」`);
+    });
+    ((st && st.tune && st.tune.active) || []).forEach((a) => {
+      m.push(a.status === "running" && a.cases_total ? `「調優 ${a.name || a.strategy}：${a.cases_done || 0}/${a.cases_total} 組」` : `「調優 ${a.name || a.strategy}：排隊中」`);
     });
     if (gen.running) m.push(`「策略生成運行中：${gen.running} 個並行，排隊 ${gen.queued || 0} 個」`);
     if (gen.paused) m.push(`「生成隊列已暫停${gen.pause_reason ? "：" + gen.pause_reason : ""}」`);
@@ -285,7 +296,7 @@
         h("div.core-head-r", null, clockEl, h("div.core-head-row", null, modeEl, fsBtn))),
       h("div.core-grid", null,
         panel("", h("div", null, plate("遙測"),
-          barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
+          barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("tune", "策略調優", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
           h("div.core-sec", null, h("div.core-sec-t", null, "影子運行"), h("div.core-shadow", null, shadowVal)),
           h("div.core-sec", null, h("div.core-sec-t", null, "系統狀態"), h("div.core-status", null, h("i.core-ping"), statusText)),
           h("div.core-sec", null, plate("工作站算力"), wkBox)),
@@ -322,7 +333,7 @@
       }
       stabEl.textContent = d.stability + "%"; loadEl.textContent = Math.round(d.load * 100) + "%";
       stabEl.parentElement.title = d.breakdown.join("\n") || "";
-      loadEl.parentElement.title = "生成並行比例×0.6＋篩選執行中×0.5（上限 100%）";
+      loadEl.parentElement.title = "生成並行比例×0.6＋篩選執行中×0.5＋調優執行中×0.4（上限 100%）";
       const [nf, why] = autoForm(d);
       if (nf !== form) beep(600, 0.05);
       form = nf; formWhy = why; paintForms();
@@ -336,6 +347,8 @@
       const svcs = (S.ops && S.ops.services) || [];
       setBar("gen", gen.max_parallel ? (gen.running || 0) / gen.max_parallel : 0, `${gen.running || 0}／${gen.max_parallel || 0}`);
       setBar("screen", clamp(((sc.running || 0) + (sc.queued || 0)) / 4, 0, 1), `執行 ${sc.running || 0}・排隊 ${sc.queued || 0}`);
+      const [tf, tl] = tuneBar(st.tune);
+      setBar("tune", tf, tl);
       const ok = svcs.filter((s) => s.state === "ready" || s.state === "running").length;
       setBar("svc", svcs.length ? ok / svcs.length : 0, `${ok}／${svcs.length}`);
       setBar("frozen", gen.total ? (gen.frozen || 0) / gen.total : 0, `${gen.frozen || 0}／${gen.total || 0}`);

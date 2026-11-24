@@ -608,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
             tasks = self.server.screen_jobs.listing()
             return status, {**result, "screen": {**tasks["summary"], "active": [
                 job for job in tasks["jobs"] if job["state"] in ("queued", "running")
-            ]}}
+            ]}, "tune": self.server.optimizer.summary()}
         if path == "/api/overview":
             status, result = con.overview()
             return status, {**result, "offnetwork": self.server.offnetwork_visibility()}
