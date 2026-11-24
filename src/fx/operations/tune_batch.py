@@ -467,7 +467,8 @@ class TuneBatchRunner:
     def _body(self, job, worker):
         start, end = self.tune_range()
         return {"mode": "manual", "basis": "screen", "values": job["values"], "start": start, "end": end,
-                "worker": worker, "client_ref": job["client_ref"]}
+                # "local"＝本機：調優接口以不帶工作站表示本機（仍受本機記憶體預算約束）
+                "worker": None if worker == "local" else worker, "client_ref": job["client_ref"]}
 
     def _drive_job(self, code, version, job) -> bool:
         """推進一個調優批次；返回有沒有變化。job["state"]：new/submitting/submitted/done/failed。"""

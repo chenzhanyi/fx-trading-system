@@ -326,3 +326,13 @@ def test_real_preflight_requires_class_b_and_rejects_switches(demo_repo):
     (d / "凍結.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(TuneBatchError, match="B 類"):
         preflight(demo_entry(), strategies_dir=demo_repo / "strategies", repo_root=demo_repo)
+
+
+def test_local_worker_is_submitted_without_station(tmp_path):
+    # "local"＝本機：提交給調優接口時不帶工作站（接口以 None 表示本機）
+    root, path = make_repo(tmp_path, [entry("a"), entry("b")], workers=["local", "windows-office"], max_concurrent=1)
+    client = FakeClient({"a": losing, "b": losing})
+    r = runner_for(root, path, client, [])
+    r.run(poll_seconds=0)
+    workers = [body["worker"] for _, body in client.submits]
+    assert workers[:2] == [None, "windows-office"]
