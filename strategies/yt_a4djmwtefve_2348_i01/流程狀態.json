@@ -7,8 +7,8 @@
  "source_file": "yt_a4djmwtefve_2348_i01.md",
  "created": "2026-11-24T14:04:02+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，286 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -182,6 +182,89 @@
     "verify_record_sha256": "b02dcd828b99e1fc54e634788babb75b2d6eb2b3c9ab847fd255a6e36e3df722",
     "result_sha256": "02f7e8dcdf8c175ee1940402b3946cc31304f54eca9bd5ef1a8acb294fa64227"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-24T14:17:00+00:00",
+   "finished": "2026-11-24T14:20:26+00:00",
+   "seconds": 206.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261124-141700",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 22,
+      "cache_creation_input_tokens": 82134,
+      "cache_read_input_tokens": 495589,
+      "output_tokens": 19902,
+      "output_tokens_details": {
+       "thinking_tokens": 5353
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 82134,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.5771589,
+     "num_turns": 16,
+     "ai_seconds": 141.1,
+     "denials": 1
+    }
+   ],
+   "usage": {
+    "input_tokens": 22,
+    "cache_creation_input_tokens": 82134,
+    "cache_read_input_tokens": 495589,
+    "output_tokens": 19902,
+    "output_tokens_details": {
+     "thinking_tokens": 5353
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 82134,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.5771589,
+   "num_turns": 16,
+   "ai_seconds": 141.1,
+   "denials": 1,
+   "claude_seconds": 141.1,
+   "artifact_fingerprints": {
+    "sheet_sha256": "c872952baa89a90634f9234bd7e9caa50a2be2cd5427b5a3f99c81cf7aa78b38",
+    "code_sha256": "fc62c97e820baa9da7d572a328a18ee444eefd498c0c78a9fd6ab64507feedcd",
+    "params_sha256": "cd1049caff1b9198b136a118002b7c91dee2c229cec09b999a0a7ba55840e40c",
+    "verify_record_sha256": "b02dcd828b99e1fc54e634788babb75b2d6eb2b3c9ab847fd255a6e36e3df722",
+    "result_sha256": "0c48640195b6ac461d8d3744411d5d9a46aeeb2f415651bb8d52687c367e031c"
+   }
   }
  ],
  "lint": {
@@ -233,7 +316,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261124-141805.md",
+  "sample": "抽查-v1-20261124-141726.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "第一底 low1=1.03751 在 OTZ 內，錘子線觸及終止區，止損 1.03187／止盈 1.047686／手數 0.15／15:33 止盈出場獨立重算全部一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "轉換阻力區第一頂，射擊之星觸及終止區，止損 1.06386536／止盈 1.0555245／手數 0.29／13:30 止盈均一致"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "直接支撐區第一底（恰在下沿），看漲吞沒觸發，止損 1.06344357／止盈 1.069867／手數 0.33，04-06 07:17 止損出場一致"
+   },
+   {
+    "trade": "30",
+    "verdict": "符合",
+    "reason": "轉換支撐區第一底，看漲吞沒（信號開盤=前收取整後相等屬允許邊界），止損 1.08982679／止盈 1.0982825／手數 0.26，05-09 09:26 止損一致"
+   },
+   {
+    "trade": "174",
+    "verdict": "符合",
+    "reason": "直接支撐區第一底，錘子線觸及終止區，止損 1.13806714／止盈 1.143282／手數 0.37，13:35 止盈出場一致"
+   },
+   {
+    "trade": "187",
+    "verdict": "符合",
+    "reason": "轉換阻力區第一頂，射擊之星觸及終止區，止損 1.13241286／止盈 1.126814／手數 0.35，12-17 08:55 止損出場一致"
+   },
+   {
+    "trade": "241",
+    "verdict": "符合",
+    "reason": "直接阻力區第一頂，射擊之星觸及終止區，止損 1.11668214／止盈 1.113725／手數 0.63，最後一根 M1 開盤 14:04 止盈出場（非數據結束強平）一致"
+   }
+  ],
+  "overall": "7 筆全部與規則單一致：入場條件、止損、止盈、手數、出場時刻價格均由原始 M1/H1/H4 獨立重算吻合；觀察項為 E2 無下界、形態對極小實體寬鬆、OTZ 篩選可能偏鬆。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -283,10 +407,10 @@
   "prepared_sha256": "227b5474632fedfc33abce01bc239faef93a59e6b5a0caab0fb655bb1f90793d",
   "prepared_size_bytes": 16851
  },
- "updated": "2026-11-24T14:16:59+00:00",
+ "updated": "2026-11-24T14:20:26+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
