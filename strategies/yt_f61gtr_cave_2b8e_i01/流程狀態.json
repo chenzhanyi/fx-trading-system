@@ -1,0 +1,67 @@
+{
+ "code": "yt_f61gtr_cave_2b8e_i01",
+ "title": "4小时图至少2次测试结构区（OTZ）+1小时图第二底/顶叠加吞没/锤子线/射击之星纯价格行为策略（区域外1—2点止损+1",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_f61gtr_cave_2b8e_i01.md",
+ "created": "2026-11-24T00:15:52+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "F61GtR_CAvE:I01",
+  "path": "收件/視頻md/待上传/F61GtR_CAvE_v2.8.md.docx",
+  "fingerprint": "ac4b5a28f7ecabfe3c44b68017168d661c9ca7843031b47a88cb77c88741c749",
+  "plan": "p20261123-090635-200076",
+  "title": "4小时图至少2次测试结构区（OTZ）+1小时图第二底/顶叠加吞没/锤子线/射击之星纯价格行为策略（区域外1—2点止损+1.4:1固定止盈版）",
+  "family_id": "main_f61gtr_cave_i01_4962af483c15",
+  "source_archive": {
+   "sha256": "23d413f18313b7ba690de1f3918a9239b7e0a11df04c245ef82cacb229bdc252",
+   "size_bytes": 872202,
+   "archive_ref": "23/23d413f18313b7ba690de1f3918a9239b7e0a11df04c245ef82cacb229bdc252.docx",
+   "filename": "F61GtR_CAvE_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "F61GtR_CAvE:I01",
+  "fingerprint": "ac4b5a28f7ecabfe3c44b68017168d661c9ca7843031b47a88cb77c88741c749",
+  "normalized_sha256": "694e838b6d3352982cd230ae4c141f2715a3223d50c825815b555b9bc5f51adf",
+  "version": "2.8",
+  "raw_sha256": "23d413f18313b7ba690de1f3918a9239b7e0a11df04c245ef82cacb229bdc252",
+  "archive": {
+   "sha256": "23d413f18313b7ba690de1f3918a9239b7e0a11df04c245ef82cacb229bdc252",
+   "size_bytes": 872202,
+   "archive_ref": "23/23d413f18313b7ba690de1f3918a9239b7e0a11df04c245ef82cacb229bdc252.docx",
+   "filename": "F61GtR_CAvE_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "88a7f23f140e17fc99249fb4f6d0b432fc8711ad280ea36e451a2a28d50b892d",
+  "prepared_size_bytes": 16639
+ },
+ "updated": "2026-11-24T00:15:52+00:00"
+}
