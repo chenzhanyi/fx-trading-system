@@ -1,0 +1,108 @@
+{
+ "schema": "tune_batch_manifest_v1",
+ "manifest_id": "tune-b-20261124-05",
+ "workers": [
+  "windows-office"
+ ],
+ "max_concurrent": 1,
+ "rules": {
+  "min_trades": 20,
+  "radius": 2,
+  "min_fraction": 0.7,
+  "expand_ratio": 0.2
+ },
+ "note": "按篩選改進計劃（規則第 2 版）；用戶 2026-11-24 指示抽兩份生成並調優、不合格繼續抽。參數與網格只依規則單擬定，未看任何成績；16 個可調參數只搜 3 個核心、各 3 檔、預設置中，其餘逐個掃兩端。只派 office。",
+ "strategies": [
+  {
+   "code": "yt_c3krwfj9f8q_5aab_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "zone_tol_atr": [
+     0.15,
+     0.25,
+     0.35
+    ],
+    "ma_respect_count": [
+     1,
+     2,
+     3
+    ],
+    "stop_buffer_atr": [
+     0.5,
+     1.0,
+     1.5
+    ]
+   },
+   "non_core_scan": {
+    "atr_period": [
+     10,
+     30
+    ],
+    "swing_n": [
+     3,
+     8
+    ],
+    "sr_lookback": [
+     60,
+     200
+    ],
+    "ma_respect_lookback": [
+     30,
+     100
+    ],
+    "wick_body_ratio": [
+     1.5,
+     3.0
+    ],
+    "hammer_close_pos": [
+     0.6,
+     0.8
+    ],
+    "doji_body_max": [
+     0.05,
+     0.15
+    ],
+    "doji_wick_max": [
+     0.05,
+     0.15
+    ],
+    "big_body_atr": [
+     0.3,
+     1.0
+    ],
+    "star_body_max": [
+     0.2,
+     0.5
+    ],
+    "tweezer_tol_atr": [
+     0.05,
+     0.2
+    ],
+    "tp_buffer_atr": [
+     0.05,
+     0.3
+    ]
+   },
+   "constraints": [],
+   "range_source": {
+    "zone_tol_atr": "AI補完",
+    "ma_respect_count": "AI補完",
+    "stop_buffer_atr": "AI補完",
+    "atr_period": "AI補完",
+    "swing_n": "AI補完",
+    "sr_lookback": "AI補完",
+    "ma_respect_lookback": "AI補完",
+    "wick_body_ratio": "AI補完",
+    "hammer_close_pos": "AI補完",
+    "doji_body_max": "AI補完",
+    "doji_wick_max": "AI補完",
+    "big_body_atr": "AI補完",
+    "star_body_max": "AI補完",
+    "tweezer_tol_atr": "AI補完",
+    "tp_buffer_atr": "AI補完"
+   }
+  }
+ ],
+ "manifest_sha256": "3c81eb0db7444415e73812e18bdbf27282afc1d56a5ba081d155e60bc95c9175"
+}
