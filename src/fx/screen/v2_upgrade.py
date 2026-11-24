@@ -193,6 +193,47 @@ def _refuse_if_upgrade_blocked(family: dict, symbol: str, code_dir: Path, ledger
         raise LineageError(f"拒絕升版：{reason}")
 
 
+def ensure_family_registered(code_dir: str | Path, symbol: str, *,
+                             ledger_path: str | Path | None = None) -> bool:
+    """Register a not-yet-screened frozen version's family before a pre-screen upgrade.
+
+    B-class tuning upgrades the freshly frozen v1 before it ever enters the first round,
+    so the family is not in the ledger yet (screening registers it on first submission).
+    This registers the CURRENT frozen version exactly as screening would (same
+    classification, family/version evidence, ``<code>:v<version>`` and freeze hashes) and
+    nothing else: no first-round reservation, no family_n, no validation/holdout state.
+    Returns True when it registered, False when the family already existed (left untouched).
+    A freeze without screen_v2 metadata is refused: legacy strategies are never backfilled.
+    """
+    from ..stratgen.freeze import freeze_status, read_freeze
+
+    code_dir = Path(code_dir)
+    payload = read_freeze(code_dir)
+    current = (payload or {}).get("current") if isinstance(payload, dict) else None
+    meta = current.get("screen_v2") if isinstance(current, dict) else None
+    if not isinstance(meta, dict):
+        raise LineageError("current freeze is not registered as v2 provenance")
+    family_id, classification = meta.get("family_id"), meta.get("classification")
+    if not isinstance(family_id, str) or classification not in ("A", "B"):
+        raise LineageError("current v2 freeze has an invalid family or A/B classification")
+    ledger = LineageLedger(_ledger_path(ledger_path))
+    try:
+        ledger.get_family(symbol, family_id)
+        return False
+    except LineageError:
+        pass
+    status = freeze_status(code_dir)
+    if status.get("status") != "frozen" or status.get("deps_changed"):
+        raise LineageError("current frozen artifacts must be unchanged before registering the family")
+    ledger.register_family(symbol, family_id, classification, meta.get("family_source_evidence"),
+                           version_evidence=meta.get("source_evidence"),
+                           strategy_code=code_dir.name,
+                           version_id=f"{code_dir.name}:v{int(current['version'])}",
+                           freeze_fingerprints={"sheet_sha256": current["sheet_sha256"],
+                                                "code_sha256": current["code_sha256"]})
+    return True
+
+
 def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
                     tested_variant: str, ledger_path: str | Path | None = None,
                     version_id: str | None = None,
@@ -293,8 +334,10 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
         "reason_doc_sha256": hashlib.sha256(raw_doc).hexdigest(),
         "declared_at": document["declared_at"],
     }
-    intent = ledger.declare_upgrade(symbol, family_id, intended, rationale, tested_variant, source)
-    return intent
+    ledger.declare_upgrade(symbol, family_id, intended, rationale, tested_variant, source)
+    # The ledger returns the raw row (source_evidence as JSON text); callers such as
+    # retune read upgrade_declaration from it, so hand back the parsed intent.
+    return ledger.upgrade_intent(symbol, family_id, intended)
 
 
 def bind_frozen_version(code_dir: str | Path, symbol: str, frozen_record: dict | None = None,

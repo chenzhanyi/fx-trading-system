@@ -154,3 +154,48 @@ def test_retune_uses_screening_side_declaration_and_refuses_without_v2_provenanc
         retune(d, {"fast": 12}, reason="r", repo_root=root, backup_root=root / ".cache" / "bk",
                verify_fn=synth_verify, progress=lambda *_: None)
     assert (d / "規則單.md").read_bytes() == before and freeze_status(d)["version"] == 1
+
+
+def test_retune_registers_unscreened_family_before_declaring(repo, monkeypatch):
+    """新生成、從未送篩的 v1：retune 先按篩選端口徑登記家族，再申報升版；不預約第一輪。"""
+    import hashlib
+    import sqlite3
+    from fx.screen.v2_lineage import LineageLedger
+
+    root, d = repo
+    (root / "src").symlink_to(config.ROOT / "src")     # 凍結依賴指紋按 ROOT/src 讀；理由文件須落在 ROOT 下
+    monkeypatch.setattr(config, "ROOT", root)
+    family_source = {"references": [{"uri": "original-idea:demo", "sha256": "1" * 64}],
+                     "source_type": "generated_original_idea", "family_id": "fam_demo"}
+    evidence = {"tunable_parameters": True, "references": [{"uri": "rule-sheet:demo", "sha256": "2" * 64}]}
+    payload = json.loads((d / "凍結.json").read_text(encoding="utf-8"))
+    payload["current"]["screen_v2"] = {"family_id": "fam_demo", "classification": "B",
+                                       "family_source_evidence": family_source, "source_evidence": evidence}
+    (d / "凍結.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    git(root, "commit", "-qam", "v2 provenance")
+    current = payload["current"]
+    ledger_path = root.parent / "family.sqlite3"
+
+    def failing(*a):
+        return {"passed": False, "checks": [{"name": "重跑一致", "passed": False}]}
+    with pytest.raises(RetuneRefused, match="verify"):          # 停在申報之後，不走到凍結
+        retune(d, {"fast": 12}, reason="調參段高原中心", symbol="EURUSD", repo_root=root,
+               ledger_path=ledger_path, backup_root=root / ".cache" / "bk", verify_fn=failing,
+               progress=lambda *_: None)
+    db = LineageLedger(ledger_path)
+    family = db.get_family("EURUSD", "fam_demo")
+    assert [(v["version_id"], v["freeze_fingerprints"]) for v in family["versions"]] == [
+        ("ma_cross_demo:v1", {"sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"]})]
+    assert family["n"] is None and family["upgrades"] == 1
+    assert db.upgrade_intent("EURUSD", "fam_demo", "ma_cross_demo:v2") is not None
+    with sqlite3.connect(ledger_path) as con:
+        assert con.execute("SELECT COUNT(*) FROM first_round_reservations").fetchone()[0] == 0
+    assert "screen_v2_upgrade_ma_cross_demo_v2.json" in git(root, "show", "--name-only", "--format=", "HEAD")
+
+    # 重跑同樣的參數與理由：家族不重複登記、升版次數不多佔。
+    with pytest.raises(RetuneRefused, match="verify"):
+        retune(d, {"fast": 12}, reason="調參段高原中心", symbol="EURUSD", repo_root=root,
+               ledger_path=ledger_path, backup_root=root / ".cache" / "bk2", verify_fn=failing,
+               progress=lambda *_: None)
+    again = db.get_family("EURUSD", "fam_demo")
+    assert len(again["versions"]) == 1 and again["upgrades"] == 1 and again["n"] is None

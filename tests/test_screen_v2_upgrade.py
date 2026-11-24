@@ -258,3 +258,93 @@ def test_normal_freeze_auto_binds_declared_upgrade(tmp_path, monkeypatch):
                    if v["version_id"] == "alpha_i01:v2")
     assert version["freeze_fingerprints"] == {"sheet_sha256": new_sheet, "code_sha256": new_code}
     assert version["upgrade_reason"] == "修正下單單位轉換錯誤"
+
+
+# ── 從未送篩的 v1：升版前按篩選端口徑補登家族（B 類調參流程） ──
+def _reservation_rows(ledger_path):
+    import sqlite3
+    with sqlite3.connect(ledger_path) as db:
+        return db.execute("SELECT COUNT(*) FROM first_round_reservations").fetchone()[0]
+
+
+def test_ensure_family_registers_unscreened_v1_without_reserving_first_round(tmp_path, monkeypatch):
+    from fx.screen.v2_upgrade import ensure_family_registered, validate_registered_upgrade
+    from fx.screen.v2_rules import snapshot_for_submission
+
+    ledger_path = tmp_path / "family.sqlite3"
+    from fx.data import config as data_config
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    old = tmp_path / "strategies" / "alpha_i01"
+    sheet_hash, code_hash = _old_freeze(old)
+    _git_init(tmp_path)
+    _git_commit(tmp_path, "strategies/alpha_i01")
+
+    assert ensure_family_registered(old, "EURUSD", ledger_path=ledger_path) is True
+    db = LineageLedger(ledger_path)
+    family = db.get_family("EURUSD", "alpha")
+    assert family["classification"] == "B" and family["source_evidence"] == FAMILY_SOURCE
+    assert family["n"] is None and family["upgrades"] == 0
+    assert [(v["version_id"], v["strategy_code"], v["freeze_fingerprints"], v["source_evidence"],
+             v["upgrade_reason"]) for v in family["versions"]] == [
+        ("alpha_i01:v1", "alpha_i01", {"sheet_sha256": sheet_hash, "code_sha256": code_hash}, EVIDENCE, None)]
+    assert db.family_n("EURUSD", "alpha") is None
+    assert db.first_round_reservation("EURUSD", "alpha", "alpha_i01:v1") is None
+    assert _reservation_rows(ledger_path) == 0
+    # Idempotent: second call leaves the family untouched.
+    assert ensure_family_registered(old, "EURUSD", ledger_path=ledger_path) is False
+    assert db.get_family("EURUSD", "alpha") == family
+
+    # v1 never screened ⟹ neither validation use nor a failed first round ⟹ upgrade allowed.
+    intent = declare_upgrade(old, symbol="EURUSD", rationale="調參段選參", tested_variant="只改預設值",
+                             ledger_path=ledger_path, change_category="rule_parameter_adjustment",
+                             validation_log=tmp_path / "validation.log")
+    assert intent["version_id"] == "alpha_i01:v2" and intent["bound"] == 0
+    _git_commit(tmp_path, "strategies/alpha_i01/screen_v2_upgrade_alpha_i01_v2.json")
+
+    # Freeze v2 (simulated) binds the declared upgrade.
+    (old / "規則單.md").write_text("sheet v2", encoding="utf-8")
+    (old / "strategy.py").write_text("strategy v2", encoding="utf-8")
+    new_sheet = sheet_sha256(old / "規則單.md")
+    new_code = hashlib.sha256((old / "strategy.py").read_bytes()).hexdigest()
+    rec = {"version": 2, "date": "2099-01-01", "frozen_at": "2099-01-01T00:00:00.000000+00:00",
+           "sheet_sha256": new_sheet, "code_sha256": new_code,
+           "screen_v2": {"family_id": "alpha", "classification": "B",
+                         "family_source_evidence": FAMILY_SOURCE, "source_evidence": EVIDENCE}}
+    bind_frozen_version(old, "EURUSD", rec, ledger_path=ledger_path,
+                        validation_log=tmp_path / "validation.log")
+    payload = json.loads((old / "凍結.json").read_text(encoding="utf-8"))
+    (old / "凍結.json").write_text(json.dumps({"current": rec, "history": payload["history"] + [rec]}),
+                                  encoding="utf-8")
+
+    # What screen/core.py does on the v2 submission: register (idempotent), revalidate, reserve.
+    fingerprints = {"sheet_sha256": new_sheet, "code_sha256": new_code}
+    db.register_family("EURUSD", "alpha", "B", FAMILY_SOURCE, version_evidence=EVIDENCE,
+                       strategy_code="alpha_i01", version_id="alpha_i01:v2", freeze_fingerprints=fingerprints)
+    assert validate_registered_upgrade(old, "EURUSD", ledger_path=ledger_path)["from_version_id"] == "alpha_i01:v1"
+    reservation = db.reserve_first_round("EURUSD", "alpha", "alpha_i01:v2", "screen-v2", fingerprints,
+                                         snapshot_for_submission())
+    assert reservation.family_n == 1 and _reservation_rows(ledger_path) == 1
+    assert db.first_round_reservation("EURUSD", "alpha", "alpha_i01:v1") is None
+
+
+def test_ensure_family_leaves_existing_family_alone(tmp_path, monkeypatch):
+    from fx.screen.v2_upgrade import ensure_family_registered
+    old, sheet_hash, code_hash, db = _setup_family(tmp_path, monkeypatch)
+    before = db.get_family("EURUSD", "alpha")
+    assert ensure_family_registered(old, "EURUSD", ledger_path=tmp_path / "family.sqlite3") is False
+    assert db.get_family("EURUSD", "alpha") == before and len(before["versions"]) == 1
+
+
+def test_ensure_family_refuses_legacy_freeze_without_screen_v2(tmp_path, monkeypatch):
+    from fx.screen.v2_upgrade import ensure_family_registered
+    from fx.data import config as data_config
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    old = tmp_path / "strategies" / "alpha_i01"
+    _old_freeze(old)
+    payload = json.loads((old / "凍結.json").read_text(encoding="utf-8"))
+    payload["current"].pop("screen_v2")
+    (old / "凍結.json").write_text(json.dumps(payload), encoding="utf-8")
+    ledger_path = tmp_path / "family.sqlite3"
+    with pytest.raises(LineageError, match="v2 provenance"):
+        ensure_family_registered(old, "EURUSD", ledger_path=ledger_path)
+    assert not ledger_path.exists()

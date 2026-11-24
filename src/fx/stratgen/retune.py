@@ -342,9 +342,16 @@ def retune(code_dir, params: dict, *, reason: str, symbol: str | None = None,
     progress(f"已備份到 {backup_dir}")
 
     variant = tested_variant_text(changes)
+    from ..screen.v2_lineage import LineageError
     if declare_fn is None:
         from ..screen.v2_upgrade import declare_upgrade as declare_fn
-    from ..screen.v2_lineage import LineageError
+        from ..screen.v2_upgrade import ensure_family_registered
+        # 新生成的 v1 從未送篩，家族尚未登記；按篩選端同一口徑先登記當前凍結版本（不預約第一輪）。
+        try:
+            if ensure_family_registered(code_dir, symbol, ledger_path=ledger_path):
+                progress(f"家族尚未登記，已按篩選端口徑登記當前凍結版本 v{old_version}（未預約第一輪）")
+        except LineageError as exc:
+            raise RetuneRefused(f"升版理由沒有登記：{exc}") from exc
     try:
         intent = declare_fn(code_dir, symbol=symbol, rationale=reason.strip(), tested_variant=variant,
                             ledger_path=ledger_path, change_category=CHANGE_CATEGORY)
