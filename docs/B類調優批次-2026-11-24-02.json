@@ -1,0 +1,139 @@
+{
+ "schema": "tune_batch_manifest_v1",
+ "manifest_id": "tune-b-20261124-02",
+ "workers": [
+  "windows-office"
+ ],
+ "max_concurrent": 1,
+ "rules": {
+  "min_trades": 20,
+  "radius": 2,
+  "min_fraction": 0.7,
+  "expand_ratio": 0.2
+ },
+ "note": "按篩選改進計劃（規則第 2 版）；用戶 2026-11-24 指示「抽兩份生成並調優，不合格繼續抽」。參數、網格與核心參數只依規則單擬定，未看任何成績；核心取 3 個、各 3 檔且預設值置中（鄰居半徑 ±1）。mt4 記憶體不足，只派 office。",
+ "strategies": [
+  {
+   "code": "yt_qlqm7euyklo_1059_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "body_ratio": [
+     0.5,
+     0.6,
+     0.7
+    ],
+    "inv_window": [
+     3,
+     6,
+     9
+    ],
+    "stop_buffer_atr": [
+     0.25,
+     0.5,
+     0.75
+    ]
+   },
+   "non_core_scan": {
+    "liq_lookback": [
+     12,
+     48
+    ],
+    "atr_period": [
+     10,
+     20
+    ],
+    "be_fraction": [
+     0.3,
+     0.7
+    ]
+   },
+   "constraints": [],
+   "range_source": {
+    "body_ratio": "AI補完",
+    "inv_window": "AI補完",
+    "stop_buffer_atr": "AI補完",
+    "liq_lookback": "AI補完",
+    "atr_period": "AI補完",
+    "be_fraction": "AI補完"
+   }
+  },
+  {
+   "code": "yt_f61gtr_cave_2b8e_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "zone_halfwidth": [
+     15,
+     25,
+     35
+    ],
+    "top_tol": [
+     10,
+     15,
+     20
+    ],
+    "wick_ratio": [
+     1.5,
+     2.0,
+     2.5
+    ]
+   },
+   "non_core_scan": {
+    "h4_swing_n": [
+     1,
+     3
+    ],
+    "zone_lookback": [
+     90,
+     360
+    ],
+    "h1_swing_n": [
+     1,
+     3
+    ],
+    "t2_window": [
+     1,
+     2
+    ],
+    "gap_min": [
+     3,
+     8
+    ],
+    "gap_max": [
+     15,
+     48
+    ],
+    "neck_depth": [
+     10,
+     40
+    ],
+    "opp_wick_max": [
+     0.1,
+     0.35
+    ],
+    "sl_buffer": [
+     1
+    ]
+   },
+   "constraints": [
+    "gap_min < gap_max"
+   ],
+   "range_source": {
+    "zone_halfwidth": "AI補完",
+    "top_tol": "AI補完",
+    "wick_ratio": "AI補完",
+    "h4_swing_n": "AI補完",
+    "zone_lookback": "AI補完",
+    "h1_swing_n": "AI補完",
+    "t2_window": "AI補完",
+    "gap_min": "AI補完",
+    "gap_max": "AI補完",
+    "neck_depth": "AI補完",
+    "opp_wick_max": "AI補完",
+    "sl_buffer": "原作者（E008：止損在區外 1 至 2 點）"
+   }
+  }
+ ],
+ "manifest_sha256": "c6aeb18a16cec332882fac20d59f503f1205467def0cf9acd7b490b4b3738c91"
+}
