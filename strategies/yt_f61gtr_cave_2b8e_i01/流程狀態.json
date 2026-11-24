@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_f61gtr_cave_2b8e_i01.md",
  "created": "2026-11-24T00:15:52+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -265,6 +265,17 @@
     "verify_record_sha256": "7ded11ccecd54e1747eec8a8f85eb12773fb8b3d78bdcf50b0f8665f61022cad",
     "result_sha256": "15ec4fa6d52477faed6f5b71553ee2e04da634fc097cef98e77cb2cc9bfd6f51"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-11-24T00:29:17+00:00",
+   "finished": "2026-11-24T00:29:17+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261124-002917"
   }
  ],
  "lint": {
@@ -414,6 +425,6 @@
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
