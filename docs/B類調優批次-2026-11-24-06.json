@@ -1,0 +1,77 @@
+{
+ "schema": "tune_batch_manifest_v1",
+ "manifest_id": "tune-b-20261124-06",
+ "workers": [
+  "windows-office"
+ ],
+ "max_concurrent": 1,
+ "rules": {
+  "min_trades": 20,
+  "radius": 2,
+  "min_fraction": 0.7,
+  "expand_ratio": 0.2
+ },
+ "note": "按篩選改進計劃（規則第 2 版）；用戶 2026-11-24 指示抽兩份生成並調優、不合格繼續抽。參數與網格只依規則單擬定，未看任何成績（邏輯校驗期 0 筆）；核心 3 個、各 3 檔、預設置中。只派 office。",
+ "strategies": [
+  {
+   "code": "yt_li9orz0m5fa_b927_i02",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "ext_atr": [
+     3,
+     6,
+     9
+    ],
+    "wedge_span": [
+     30,
+     40,
+     50
+    ],
+    "bos_window": [
+     5,
+     10,
+     15
+    ]
+   },
+   "non_core_scan": {
+    "fractal_n": [
+     3
+    ],
+    "liq_lookback": [
+     40,
+     120
+    ],
+    "ext_lookback": [
+     40,
+     120
+    ],
+    "sig_h4": [
+     6,
+     24
+    ],
+    "order_valid": [
+     3,
+     12
+    ],
+    "sl_buffer": [
+     0,
+     10
+    ]
+   },
+   "constraints": [],
+   "range_source": {
+    "ext_atr": "AI補完",
+    "wedge_span": "AI補完",
+    "bos_window": "AI補完",
+    "fractal_n": "AI補完",
+    "liq_lookback": "AI補完",
+    "ext_lookback": "AI補完",
+    "sig_h4": "AI補完",
+    "order_valid": "AI補完",
+    "sl_buffer": "AI補完"
+   }
+  }
+ ],
+ "manifest_sha256": "f724a1c4badc1c0ec6dadab3f7fb86a4b763c244f120c917c608f4c91aed94b5"
+}
