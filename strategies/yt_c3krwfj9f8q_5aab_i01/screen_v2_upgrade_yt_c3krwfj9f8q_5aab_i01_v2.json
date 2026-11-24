@@ -1,0 +1,19 @@
+{
+  "change_category": "rule_parameter_adjustment",
+  "declared_at": "2026-11-24T14:04:48.247716+00:00",
+  "development_only": true,
+  "family_id": "main_c3krwfj9f8q_i01_dddda2c3c312",
+  "from_code_sha256": "f7d225c6e65eacaa6dc8d76721f40d25917d07fa47ecb8fe3bd1a2b08c1a51b3",
+  "from_frozen_at": "2026-11-24T09:14:18.736027+00:00",
+  "from_sheet_sha256": "508f708fbfc6873564b9d42785e162c446f449037db4c3684978347355191f0c",
+  "from_strategy_code": "yt_c3krwfj9f8q_5aab_i01",
+  "from_version": 1,
+  "from_version_id": "yt_c3krwfj9f8q_5aab_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "rationale": "B 類第一批：只在調參段 2015-01-01～2021-01-01 跑事前登記的網格，取高原中心（每軸 ±2 格為鄰居、自己與 ≥70% 鄰居每筆期望 > 0、筆數 ≥ 20、鄰域平均最佳）；批次清單 docs/B類調優批次-2026-11-24-05.json（sha256 3c81eb0db7444415）",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_c3krwfj9f8q_5aab_i01:v2",
+  "tested_variant": "只改參數預設值：ma_respect_count=1、stop_buffer_atr=0.5、zone_tol_atr=0.15；規則文字、其他參數與實現邏輯不變"
+}
