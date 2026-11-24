@@ -7,8 +7,8 @@
  "source_file": "yt_s6l3nz3ykww_dc14_i01.md",
  "created": "2026-11-24T11:10:32+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "校驗區間零成交，已跳過成交抽查",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -99,19 +99,142 @@
     "params_sha256": "aeb67ba34a8efe47415e5661dc29fb5802f6aca66bf2ea683e78fd07095a9787",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-11-24T11:12:39+00:00",
+   "finished": "2026-11-24T11:15:43+00:00",
+   "seconds": 184.0,
+   "outcome": "ok",
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "02-impl-20261124-111239",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 43647,
+      "cache_read_input_tokens": 191098,
+      "output_tokens": 10525,
+      "output_tokens_details": {
+       "thinking_tokens": 3920
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 43647,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.2989758,
+     "num_turns": 11,
+     "ai_seconds": 130.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 14,
+    "cache_creation_input_tokens": 43647,
+    "cache_read_input_tokens": 191098,
+    "output_tokens": 10525,
+    "output_tokens_details": {
+     "thinking_tokens": 3920
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 43647,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.2989758,
+   "num_turns": 11,
+   "ai_seconds": 130.4,
+   "denials": 0,
+   "claude_seconds": 130.4,
+   "artifact_fingerprints": {
+    "sheet_sha256": "bbfcdea2aedb6b4fb10ba19c5f49f912f6ee61b1145283cd695db92f00e86ad1",
+    "code_sha256": "64ebeadc67af5f4ae2964b18d0ed8027bfbc3eb0a41d7b730c4a25b9b26412b0",
+    "params_sha256": "aeb67ba34a8efe47415e5661dc29fb5802f6aca66bf2ea683e78fd07095a9787",
+    "verify_record_sha256": "23779ed9848777c13a0a0e89e96a6107afc058b71dd0df376df0d6b81d76994d",
+    "result_sha256": "66c38df77b7e05b2982a5bc7a279543431e2d1943eac508b7b3f29551a9e5666"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 2,
+  "warnings": [
+   "strategy.py 第 18 行：DEFAULTS 之外出現字面數字 10；可調的數字應進參數表",
+   "strategy.py 第 17 行：DEFAULTS 之外出現字面數字 100；可調的數字應進參數表"
+  ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 0,
+  "zero_trades": true,
+  "text": "PROGRESS phase=verify stage=cut_points event=end elapsed_seconds=4.106\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=9.585\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=1.543 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=2.879 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=4.198 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=5.529 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=6.949 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=6 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=6 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=8.445 passed=true\n  通過：截斷測試——6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=29.547\n  通過：試跑成交數——0 筆成交（資訊；不影響通過）\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 0 筆成交（多 0、空 0），出場原因：無。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_s6l3nz3ykww_dc14_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 8 個參數、11 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 0 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "6 個截斷點全部一致（其中 0 個切在持倉中、0 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "0 筆成交（資訊；不影響通過）"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -163,9 +286,10 @@
   "prepared_sha256": "8d684d5212f22fcfe32781f50b1fdca1c343a85c48dbc6cc5b63f39f2f9f06c2",
   "prepared_size_bytes": 7407
  },
- "updated": "2026-11-24T11:12:38+00:00",
+ "updated": "2026-11-24T11:15:43+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "impl"
+ "running_step": "review",
+ "rerun_note": null
 }
