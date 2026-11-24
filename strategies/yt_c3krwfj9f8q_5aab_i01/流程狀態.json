@@ -1,0 +1,67 @@
+{
+ "code": "yt_c3krwfj9f8q_5aab_i01",
+ "title": "200 MA趋势过滤叠加三类价值区（支阻/50 MA/趋势线共振）与五类反转K线形态（TAE框架）波段策略（对面支阻前止",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_c3krwfj9f8q_5aab_i01.md",
+ "created": "2026-11-24T09:01:29+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "C3KRwfj9F8Q:I01",
+  "path": "收件/視頻md/待上传/C3KRwfj9F8Q_v2.8.md.docx",
+  "fingerprint": "52b97daf7475614659dcaaf49a2a974c835aab9db3aaf20eabe9abafff53e51b",
+  "plan": "p20261123-090635-200076",
+  "title": "200 MA趋势过滤叠加三类价值区（支阻/50 MA/趋势线共振）与五类反转K线形态（TAE框架）波段策略（对面支阻前止盈基准版）",
+  "family_id": "main_c3krwfj9f8q_i01_dddda2c3c312",
+  "source_archive": {
+   "sha256": "348c301946edbb9bef8912929ef64bbace470b92ed68c78ddb69e54b44332002",
+   "size_bytes": 874386,
+   "archive_ref": "34/348c301946edbb9bef8912929ef64bbace470b92ed68c78ddb69e54b44332002.docx",
+   "filename": "C3KRwfj9F8Q_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "C3KRwfj9F8Q:I01",
+  "fingerprint": "52b97daf7475614659dcaaf49a2a974c835aab9db3aaf20eabe9abafff53e51b",
+  "normalized_sha256": "f5dc81371ac0a235ec076be721e05d05dd80295ce9f716014a97283b0cdb55b9",
+  "version": "2.8",
+  "raw_sha256": "348c301946edbb9bef8912929ef64bbace470b92ed68c78ddb69e54b44332002",
+  "archive": {
+   "sha256": "348c301946edbb9bef8912929ef64bbace470b92ed68c78ddb69e54b44332002",
+   "size_bytes": 874386,
+   "archive_ref": "34/348c301946edbb9bef8912929ef64bbace470b92ed68c78ddb69e54b44332002.docx",
+   "filename": "C3KRwfj9F8Q_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "09b19267110247008c91dea54e0777afe1ad8ed110d9160edd327d7dbc17a776",
+  "prepared_size_bytes": 13684
+ },
+ "updated": "2026-11-24T09:01:29+00:00"
+}
