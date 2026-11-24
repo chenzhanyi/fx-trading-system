@@ -1,0 +1,67 @@
+{
+ "code": "yt_s6l3nz3ykww_dc14_i01",
+ "title": "高低价双均线组合 ADX 过滤突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_s6l3nz3ykww_dc14_i01.md",
+ "created": "2026-11-24T11:10:32+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "S6l3nZ3YkWw:I01",
+  "path": "收件/視頻md/S6l3nZ3YkWw_v2.7.md.docx",
+  "fingerprint": "55c2cf422af99fa6b98a043452a33ad8bb3c1a192847ccd05973cbdf9d134623",
+  "plan": "p20261123-090635-200076",
+  "title": "高低价双均线组合 ADX 过滤突破策略",
+  "family_id": "main_s6l3nz3ykww_i01_8b2d8ca7787b",
+  "source_archive": {
+   "sha256": "397334cafdba5ecd824366906a3386e7a06badda31fcb1658ae4a62b8bfae4b5",
+   "size_bytes": 223754,
+   "archive_ref": "39/397334cafdba5ecd824366906a3386e7a06badda31fcb1658ae4a62b8bfae4b5.docx",
+   "filename": "S6l3nZ3YkWw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "S6l3nZ3YkWw:I01",
+  "fingerprint": "55c2cf422af99fa6b98a043452a33ad8bb3c1a192847ccd05973cbdf9d134623",
+  "normalized_sha256": "93ff3fabf60b034076e17a24972092587c7ddfcfef7b2c4a56a8ff0911516e57",
+  "version": "2.7",
+  "raw_sha256": "397334cafdba5ecd824366906a3386e7a06badda31fcb1658ae4a62b8bfae4b5",
+  "archive": {
+   "sha256": "397334cafdba5ecd824366906a3386e7a06badda31fcb1658ae4a62b8bfae4b5",
+   "size_bytes": 223754,
+   "archive_ref": "39/397334cafdba5ecd824366906a3386e7a06badda31fcb1658ae4a62b8bfae4b5.docx",
+   "filename": "S6l3nZ3YkWw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "8d684d5212f22fcfe32781f50b1fdca1c343a85c48dbc6cc5b63f39f2f9f06c2",
+  "prepared_size_bytes": 7407
+ },
+ "updated": "2026-11-24T11:10:32+00:00"
+}
