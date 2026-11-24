@@ -1,0 +1,108 @@
+{
+ "schema": "tune_batch_manifest_v1",
+ "manifest_id": "tune-b-20261124-07",
+ "workers": [
+  "local"
+ ],
+ "max_concurrent": 1,
+ "rules": {
+  "min_trades": 20,
+  "radius": 2,
+  "min_fraction": 0.7,
+  "expand_ratio": 0.2
+ },
+ "note": "按篩選改進計劃（規則第 2 版）；用戶 2026-11-24 指示抽兩份生成並調優、不合格繼續抽。參數與網格只依規則單擬定，未看任何成績。pf4 僅 2 個可調參數全搜（bb_period 5 檔、鄰居 ±2；stop_buffer 3 檔）；bd1o 核心 3 個各 3 檔、預設置中。到 office 網絡不穩，只派本機。",
+ "strategies": [
+  {
+   "code": "yt_pf4xugxinkw_e05c_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "bb_period": [
+     10,
+     15,
+     20,
+     30,
+     40
+    ],
+    "stop_buffer": [
+     1,
+     2,
+     3
+    ]
+   },
+   "non_core_scan": {},
+   "constraints": [],
+   "range_source": {
+    "bb_period": "原作者（規則單參數表：10–100，〔原文〕）",
+    "stop_buffer": "AI補完"
+   }
+  },
+  {
+   "code": "yt_bd1oipq2ywk_bf6e_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "zone_width": [
+     0.25,
+     0.5,
+     0.75
+    ],
+    "min_tests": [
+     2,
+     3,
+     4
+    ],
+    "tp_r": [
+     1.0,
+     1.5,
+     2.0
+    ]
+   },
+   "non_core_scan": {
+    "atr_period": [
+     10,
+     30
+    ],
+    "fractal_n": [
+     1,
+     3
+    ],
+    "lookback": [
+     100,
+     300
+    ],
+    "wick_ratio": [
+     1.5,
+     3.0
+    ],
+    "wick_min_atr": [
+     0.25,
+     1.0
+    ],
+    "stop_atr": [
+     1.5,
+     2.0
+    ],
+    "be_frac": [
+     0.6,
+     0.9
+    ]
+   },
+   "constraints": [],
+   "range_source": {
+    "zone_width": "AI補完",
+    "min_tests": "AI補完",
+    "tp_r": "AI補完",
+    "atr_period": "AI補完",
+    "fractal_n": "AI補完",
+    "lookback": "AI補完",
+    "wick_ratio": "AI補完",
+    "wick_min_atr": "AI補完",
+    "stop_atr": "AI補完",
+    "be_frac": "AI補完"
+   }
+  }
+ ],
+ "manifest_sha256": "b224aa9484a56a0ee500d993c413f66115f82d1acb9558f7f484a856738c4b8a"
+}
