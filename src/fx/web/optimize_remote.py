@@ -434,26 +434,9 @@ def _remove_workspace(host: Host, remote: str, *, keep_cancel_sentinel=False) ->
 _CANCEL_DIAGNOSTIC = config.ROOT / ".cache" / "service-manager" / "remote-cancel-uncertain.json"
 
 
-def _record_cancel_uncertain(host, tag, remote, reason):
-    _CANCEL_DIAGNOSTIC.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = _CANCEL_DIAGNOSTIC.with_suffix(".lock")
-    with lock_path.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            value = {"pending": []}
-        pending = [x for x in value.get("pending", []) if x.get("tag") != tag]
-        pending.append({"host_id": host.id, "tag": tag, "job_dir": remote, "reason": reason})
-        value = {"updated": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-                 "pending": pending}
-        tmp = _CANCEL_DIAGNOSTIC.with_suffix(".tmp")
-        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, _CANCEL_DIAGNOSTIC)
-
-
-def _clear_cancel_uncertain(tag):
-    if not _CANCEL_DIAGNOSTIC.exists():
+def _mutate_cancel_diagnostic(mutate, *, create=False):
+    """Apply ``mutate(pending) -> pending`` under the diagnostic flock."""
+    if not create and not _CANCEL_DIAGNOSTIC.exists():
         return
     _CANCEL_DIAGNOSTIC.parent.mkdir(parents=True, exist_ok=True)
     lock_path = _CANCEL_DIAGNOSTIC.with_suffix(".lock")
@@ -462,12 +445,133 @@ def _clear_cancel_uncertain(tag):
         try:
             value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return
-        value["pending"] = [x for x in value.get("pending", []) if x.get("tag") != tag]
-        value["updated"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+            if not create:
+                return
+            value = {"pending": []}
+        pending = mutate([x for x in value.get("pending", []) if isinstance(x, dict)])
+        value = {"updated": _utc_now().isoformat(), "pending": pending}
         tmp = _CANCEL_DIAGNOSTIC.with_suffix(".tmp")
         tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, _CANCEL_DIAGNOSTIC)
+
+
+def _utc_now():
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _record_cancel_uncertain(host, tag, remote, reason):
+    entry = {"host_id": host.id, "tag": tag, "job_dir": remote, "reason": reason,
+             "recorded_at": _utc_now().isoformat()}
+    _mutate_cancel_diagnostic(lambda pending: [x for x in pending if x.get("tag") != tag] + [entry],
+                              create=True)
+
+
+def _clear_cancel_uncertain(tag, job_dir=None):
+    """Remove the entry for ``tag``; with ``job_dir`` only when it still names that workspace."""
+    _mutate_cancel_diagnostic(lambda pending: [
+        x for x in pending
+        if not (x.get("tag") == tag and (job_dir is None or x.get("job_dir") == job_dir))])
+
+
+# A cancel still marked in progress is left to its own thread for this long.
+CANCEL_IN_PROGRESS_GRACE_S = 600
+RECONCILE_INTERVAL_S = 300
+RECONCILE_FIRST_DELAY_S = 30
+
+
+def _pending_cancel_entries():
+    try:
+        value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    pending = value.get("pending") if isinstance(value, dict) else None
+    return [x for x in pending or [] if isinstance(x, dict)]
+
+
+def _entry_age_s(entry, now):
+    import datetime
+    try:
+        recorded = datetime.datetime.fromisoformat(str(entry["recorded_at"]))
+    except (KeyError, TypeError, ValueError):
+        return None  # entries written before timestamps existed are treated as stale
+    if recorded.tzinfo is None:
+        recorded = recorded.replace(tzinfo=datetime.timezone.utc)
+    return (now - recorded).total_seconds()
+
+
+def reconcile_cancel_uncertain(*, load_hosts_fn=None, cancel_fn=None, remove_fn=None,
+                               active_tags_fn=None, now=None, stop=None):
+    """Re-confirm stale "remote cancel unconfirmed" entries and clear the confirmed ones.
+
+    Idempotent: ``_cancel_remote`` exits 0 when no matching process is running.
+    Never raises; returns a summary dict ``{"cleared": [...], "kept": [...], "skipped": [...]}``.
+    No lock is held while talking to a workstation.
+    """
+    summary = {"cleared": [], "kept": [], "skipped": []}
+    try:
+        entries = _pending_cancel_entries()
+        if not entries:
+            return summary
+        now = now or _utc_now()
+        cancel_fn = cancel_fn or _cancel_remote
+        remove_fn = remove_fn or _remove_workspace
+        if load_hosts_fn is None:
+            load_hosts_fn = lambda: load_hosts(config.settings())
+        hosts = load_hosts_fn()
+        try:
+            active = set(active_tags_fn() or ()) if active_tags_fn is not None else set()
+        except Exception:
+            return summary  # cannot tell what is live: do nothing this round
+        for entry in entries:
+            if stop is not None and stop.is_set():
+                break
+            tag, job_dir = entry.get("tag"), entry.get("job_dir")
+            if not isinstance(tag, str) or not isinstance(job_dir, str) or not job_dir:
+                summary["skipped"].append(tag)
+                continue
+            age = _entry_age_s(entry, now)
+            if (tag in active or (entry.get("reason") == "cancel_in_progress"
+                                  and age is not None and age < CANCEL_IN_PROGRESS_GRACE_S)):
+                summary["skipped"].append(tag)
+                continue
+            host = hosts.get(entry.get("host_id"))
+            if host is None:
+                summary["skipped"].append(tag)
+                continue
+            try:
+                expected_python = str(Path(host.worker_path("runtime/python.exe"))).replace("/", "\\")
+                confirmed = bool(cancel_fn(host, job_dir, host.worker_path(f"{job_dir}/manifest.json"),
+                                           expected_python, prevent_start=True))
+            except Exception:
+                confirmed = False
+            if not confirmed:
+                attempted = _utc_now().isoformat()
+
+                def bump(pending, tag=tag, job_dir=job_dir, attempted=attempted):
+                    for x in pending:
+                        if x.get("tag") == tag and x.get("job_dir") == job_dir:
+                            x["attempts"] = int(x.get("attempts") or 0) + 1
+                            x["last_attempt"] = attempted
+                    return pending
+                try:
+                    _mutate_cancel_diagnostic(bump)
+                except OSError:
+                    pass
+                summary["kept"].append(tag)
+                continue
+            try:
+                remove_fn(host, job_dir)
+            except Exception:
+                pass  # leftover workspace is harmless; the process is confirmed gone
+            try:
+                _clear_cancel_uncertain(tag, job_dir)
+                summary["cleared"].append(tag)
+            except OSError:
+                summary["kept"].append(tag)
+    except Exception:
+        pass
+    return summary
 
 
 def _cancel_remote(host, remote, manifest_path, expected_python, *, prevent_start=False):

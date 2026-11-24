@@ -15,9 +15,9 @@
 
   // 狀態 → 模式、穩定度、運轉強度（純函式，頁面與說明共用）
   function derive(st, ops, unreachable) {
-    const out = { mode: "normal", stability: 100, load: 0, notes: [], breakdown: [] };
+    const out = { mode: "normal", cause: null, stability: 100, load: 0, notes: [], breakdown: [] };
     if (unreachable) {
-      out.mode = "critical"; out.stability = 4; out.notes.push("連不上平台");
+      out.mode = "critical"; out.cause = "unreachable"; out.stability = 4; out.notes.push("連不上平台");
       out.breakdown.push("連不上平台：穩定度固定 4%");
       return out;
     }
@@ -30,17 +30,35 @@
     const gen = (st && st.gen) || {}, screen = (st && st.screen) || {}, bridge = (st && st.bridge) || {};
     const shadow = svcs.find((s) => s.id === "shadow");
     let warn = false;
-    if (svcs.some((s) => s.state !== "ready" && s.state !== "running")) out.mode = "critical";
+    if (svcs.some((s) => s.state !== "ready" && s.state !== "running")) { out.mode = "critical"; out.cause = "service"; }
     if (deps.length - depOk > 0) warn = true;
     if (gen.paused) { warn = true; stab -= 10; out.breakdown.push("生成隊列暫停：−10"); }
     if (bridge.level === "warn") { warn = true; stab -= 10; out.breakdown.push("橋接警告：−10"); }
     if (shadow && shadow.pause_summary) { warn = true; stab -= 10; out.breakdown.push("影子巡檢暫停：−10"); }
-    if (out.mode !== "critical" && warn) out.mode = "warning";
+    if (out.mode !== "critical" && warn) { out.mode = "warning"; out.cause = "warn"; }
     out.stability = Math.round(clamp(stab, 0, 100));
     const maxp = Math.max(1, gen.max_parallel || 1);
     out.load = clamp(((gen.running || 0) / maxp) * 0.6 + clamp((screen.running || 0) / 2, 0, 1) * 0.5, 0, 1);
     return out;
   }
+
+  // 防抖：預警類信號（含連不上平台）要連續兩次輪詢都出現才切換顯示；
+  // 服務不在就緒立即顯示嚴重；好轉（含回到正常）立即生效。
+  // hold = { mode: 目前顯示, raw: 上次輪詢的原始模式, streak: 連續次數 }；tick=true 表示這次是輪詢結果。
+  const SEV = { normal: 0, warning: 1, critical: 2 };
+  const CONFIRM_POLLS = 2;
+  function settleMode(hold, d, tick) {
+    const prev = hold || { mode: "normal", raw: "normal", streak: 0 };
+    const next = { mode: prev.mode, raw: prev.raw, streak: prev.streak };
+    if (tick) {
+      next.streak = d.mode === prev.raw ? prev.streak + 1 : 1;
+      next.raw = d.mode;
+    }
+    const immediate = SEV[d.mode] <= SEV[prev.mode] || (d.mode === "critical" && d.cause === "service");
+    if (immediate || (next.raw === d.mode && next.streak >= CONFIRM_POLLS)) next.mode = d.mode;
+    return next;
+  }
+  FX.core = { derive, settleMode };
 
   function buildMessages(st, ops, unreachable) {
     if (unreachable) return ["「連不上平台，正在重試。」"];
@@ -68,6 +86,7 @@
   FX.views.core = function (main) {
     FX.setTitle("系統核心");
     const S = { st: FX.status, ops: null, unreachable: false, d: derive(FX.status, null, false), msgs: ["「核心啟動中……」"], msgIdx: 0 };
+    let hold = null;                   // 防抖後的顯示模式（settleMode）
     let form = "octa", formWhy = "";   // 由狀態自動決定（autoForm），不再手動切換
     // 音效預設開啟；用戶關掉後記住（僅本瀏覽器）
     let sound = (() => { try { return localStorage.getItem("fx.core.sound") !== "0"; } catch (_) { return true; } })();
@@ -163,7 +182,7 @@
       const st = S.st || {}, gen = st.gen || {}, svcs = (S.ops && S.ops.services) || [];
       const pool = (S.wk && S.wk.pool) || [], workers = (S.wk && S.wk.workers) || [];
       const short = [], full = [];
-      if (S.unreachable) short.push("連不上平台");
+      if (d.cause === "unreachable" && d.mode === "critical") short.push("連不上平台");
       svcs.filter((x) => x.state !== "ready" && x.state !== "running").forEach((x) => short.push(x.name + "不在就緒"));
       workers.filter((w) => w.enabled !== false && w.state && w.state !== "ready" && w.state !== "checking").forEach((w) => short.push((w.hostname || w.id) + "離線"));
       pool.filter((x) => x.usable === false).forEach((x) => short.push(x.id + "不可用"));
@@ -284,12 +303,17 @@
     function setBar(key, frac, text) {
       const b = bars[key]; b.fill.style.width = Math.round(clamp(frac, 0, 1) * 100) + "%"; b.val.textContent = text;
     }
-    function apply() {
-      const d = derive(S.st, S.ops, S.unreachable);
+    function apply(tick) {
+      const raw = derive(S.st, S.ops, S.unreachable);
+      hold = settleMode(hold, raw, !!tick);
+      // 穩定度每次都更新；模式、形態、狀態文字用防抖後的模式
+      const keep = S.shownD && S.shownD.mode === hold.mode ? S.shownD : null;
+      const d = hold.mode === raw.mode ? raw : { ...raw, mode: hold.mode, cause: keep ? keep.cause : null, notes: keep ? keep.notes : [] };
+      if (hold.mode === raw.mode) S.shownD = raw;
       S.d = d; S.msgs = buildMessages(S.st, S.ops, S.unreachable);
       const th = THEMES[d.mode];
       root.dataset.mode = d.mode; root.style.setProperty("--core-c", th.color);
-      root.classList.toggle("shake", d.stability < 40 && !reduced());
+      root.classList.toggle("shake", d.mode !== "normal" && d.stability < 40 && !reduced());
       modeEl.textContent = th.label; modeEl.title = th.tip;
       statusText.textContent = d.mode === "normal" ? "系統穩定・全部正常" : d.mode === "warning" ? "預警・" + (d.notes[0] || "有項目需要留意") : "嚴重・" + (d.notes[0] || "有服務異常");
       if (d.mode === "warning" && !d.notes.length) {
@@ -328,7 +352,7 @@
     document.addEventListener("fx-status", onStatus);
     const poll = () => {
       FX.get("/api/operations").then((o) => { S.ops = o; S.unreachable = false; }).catch(() => { S.unreachable = true; })
-        .finally(() => { if (!dead) { apply(); pollT = setTimeout(poll, 10000); } });
+        .finally(() => { if (!dead) { apply(true); pollT = setTimeout(poll, 10000); } });
     };
     poll();
     const pollWk = () => {

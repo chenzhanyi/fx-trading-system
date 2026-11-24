@@ -108,10 +108,15 @@ class Server(ThreadingHTTPServer):
             raise
         self._workstation_stop = Event()
         self._workstation_thread = None
+        self._cancel_reconcile_thread = None
         if workstation_checks:
             self._workstation_thread = Thread(target=self._workstation_heartbeat, daemon=True,
                                               name="workstation-heartbeat")
             self._workstation_thread.start()
+            # 遠端取消未確認的紀錄：定期重新確認並清掉已確認的（同一個停止信號）
+            self._cancel_reconcile_thread = Thread(target=self._cancel_reconcile_loop, daemon=True,
+                                                   name="remote-cancel-reconcile")
+            self._cancel_reconcile_thread.start()
         if console is not None:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
         # 自動把通過篩選的策略加入影子運行；只在正式控制台啟動（測試用的 make_server 預設不啟動）
@@ -187,6 +192,20 @@ class Server(ThreadingHTTPServer):
                 pass
             self._workstation_stop.wait(10)
 
+    def _active_optimize_tags(self):
+        """Tags of tuning cases currently marked running (read from batch files, no lock held)."""
+        return {f"opt-{b['id']}-{c['id']}" for b in self.optimizer._batches()
+                for c in b.get("cases", ()) if c.get("status") == "running"}
+
+    def _cancel_reconcile_loop(self):
+        from .optimize_remote import (RECONCILE_FIRST_DELAY_S, RECONCILE_INTERVAL_S,
+                                      reconcile_cancel_uncertain)
+        delay = RECONCILE_FIRST_DELAY_S
+        while not self._workstation_stop.wait(delay):
+            reconcile_cancel_uncertain(active_tags_fn=self._active_optimize_tags,
+                                       stop=self._workstation_stop)
+            delay = RECONCILE_INTERVAL_S
+
     @staticmethod
     def _configured_workers():
         from ..data.config import settings
@@ -253,6 +272,8 @@ class Server(ThreadingHTTPServer):
         self._workstation_stop.set()
         if self._workstation_thread is not None:
             self._workstation_thread.join()
+        if getattr(self, "_cancel_reconcile_thread", None) is not None:
+            self._cancel_reconcile_thread.join(timeout=30)
         self.optimizer.stop.set()
         self.optimizer.wake.set()
         prewarm = Thread(target=self.market_prewarm.shutdown, daemon=True, name="screen-cache-shutdown")
