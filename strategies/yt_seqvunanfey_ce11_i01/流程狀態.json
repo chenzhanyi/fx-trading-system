@@ -1,0 +1,67 @@
+{
+ "code": "yt_seqvunanfey_ce11_i01",
+ "title": "VWAP 支撑阻力共振反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_seqvunanfey_ce11_i01.md",
+ "created": "2026-11-24T00:29:18+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "SeqVUNanFeY:I01",
+  "path": "收件/視頻md/SeqVUNanFeY_v2.7.md.docx",
+  "fingerprint": "a3dcc51a80454f159663ff2ae864b485f62532c15bcfe41b6eb2771aeade1b91",
+  "plan": "p20261123-090635-200076",
+  "title": "VWAP 支撑阻力共振反转策略",
+  "family_id": "main_seqvunanfey_i01_b6b0a417f8ee",
+  "source_archive": {
+   "sha256": "ae8e1891121426b8dad7bfe633f6b2606e24a7868513b0d35c9e22b2e57012c2",
+   "size_bytes": 14411,
+   "archive_ref": "ae/ae8e1891121426b8dad7bfe633f6b2606e24a7868513b0d35c9e22b2e57012c2.docx",
+   "filename": "SeqVUNanFeY_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "SeqVUNanFeY:I01",
+  "fingerprint": "a3dcc51a80454f159663ff2ae864b485f62532c15bcfe41b6eb2771aeade1b91",
+  "normalized_sha256": "e1ce1bc95b540486a95639fe0388e04562c41ffe4ff3ffce13521b048a4fdd59",
+  "version": "2.7",
+  "raw_sha256": "ae8e1891121426b8dad7bfe633f6b2606e24a7868513b0d35c9e22b2e57012c2",
+  "archive": {
+   "sha256": "ae8e1891121426b8dad7bfe633f6b2606e24a7868513b0d35c9e22b2e57012c2",
+   "size_bytes": 14411,
+   "archive_ref": "ae/ae8e1891121426b8dad7bfe633f6b2606e24a7868513b0d35c9e22b2e57012c2.docx",
+   "filename": "SeqVUNanFeY_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "0c5051ee34ca4875dc3e178d55a954048e60b3ab43262ddf9ad470724145772c",
+  "prepared_size_bytes": 7414
+ },
+ "updated": "2026-11-24T00:29:18+00:00"
+}
