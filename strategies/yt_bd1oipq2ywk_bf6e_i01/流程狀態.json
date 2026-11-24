@@ -1,0 +1,67 @@
+{
+ "code": "yt_bd1oipq2ywk_bf6e_i01",
+ "title": "顺势突破或新反转趋势回踩历史多次双向测试主结构位（Major Structure）叠加长影线拒绝K线波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bd1oipq2ywk_bf6e_i01.md",
+ "created": "2026-11-24T13:47:31+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "bd1oIPQ2YWk:I01",
+  "path": "收件/視頻md/待上传/bd1oIPQ2YWk_v2.8.md.docx",
+  "fingerprint": "dad2edeaad0823a7e277c2c1127a8fa2f0b0f40d1ad0caed76f1c8914189f9a0",
+  "plan": "p20261123-090635-200076",
+  "title": "顺势突破或新反转趋势回踩历史多次双向测试主结构位（Major Structure）叠加长影线拒绝K线波段策略",
+  "family_id": "main_bd1oipq2ywk_i01_acb8ec4a0b17",
+  "source_archive": {
+   "sha256": "9032701a6260a7d143a5bf981d596e6f5c4ab2dbaba88df99d82590bfff9ea80",
+   "size_bytes": 869556,
+   "archive_ref": "90/9032701a6260a7d143a5bf981d596e6f5c4ab2dbaba88df99d82590bfff9ea80.docx",
+   "filename": "bd1oIPQ2YWk_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "bd1oIPQ2YWk:I01",
+  "fingerprint": "dad2edeaad0823a7e277c2c1127a8fa2f0b0f40d1ad0caed76f1c8914189f9a0",
+  "normalized_sha256": "610402ebaac414445eb65c33314f849f1231399f888cfb45f66923efe95a4df0",
+  "version": "2.8",
+  "raw_sha256": "9032701a6260a7d143a5bf981d596e6f5c4ab2dbaba88df99d82590bfff9ea80",
+  "archive": {
+   "sha256": "9032701a6260a7d143a5bf981d596e6f5c4ab2dbaba88df99d82590bfff9ea80",
+   "size_bytes": 869556,
+   "archive_ref": "90/9032701a6260a7d143a5bf981d596e6f5c4ab2dbaba88df99d82590bfff9ea80.docx",
+   "filename": "bd1oIPQ2YWk_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "5cd5bb9184b34c31d02dcc9912ebf728ccb963e7ec33c88881fc8bd3b443bc12",
+  "prepared_size_bytes": 11532
+ },
+ "updated": "2026-11-24T13:47:31+00:00"
+}
