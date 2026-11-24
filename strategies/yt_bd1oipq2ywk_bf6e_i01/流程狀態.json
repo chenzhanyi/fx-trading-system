@@ -7,8 +7,8 @@
  "source_file": "yt_bd1oipq2ywk_bf6e_i01.md",
  "created": "2026-11-24T13:47:31+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，48 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -360,6 +360,89 @@
     "verify_record_sha256": "182e518589d4cebb0f4d4eda75b14f1822b2256a462701f5184088999a00ee2e",
     "result_sha256": "4767bbe0fba8b361d4a637bd59f2f5701c9fa5e61491ee6e06cae71d8f880c4e"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-11-24T13:58:56+00:00",
+   "finished": "2026-11-24T14:04:01+00:00",
+   "seconds": 305.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261124-135856",
+   "provider": "claude",
+   "model": "sonnet",
+   "effort": "high",
+   "agent": "claude-sonnet-high",
+   "calls": [
+    {
+     "provider": "claude",
+     "agent": "claude-sonnet-high",
+     "model": "sonnet",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 38,
+      "cache_creation_input_tokens": 96769,
+      "cache_read_input_tokens": 1014615,
+      "output_tokens": 33335,
+      "output_tokens_details": {
+       "thinking_tokens": 14551
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 96769,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "cost_usd": 0.8219635000000001,
+     "num_turns": 26,
+     "ai_seconds": 260.8,
+     "denials": 2
+    }
+   ],
+   "usage": {
+    "input_tokens": 38,
+    "cache_creation_input_tokens": 96769,
+    "cache_read_input_tokens": 1014615,
+    "output_tokens": 33335,
+    "output_tokens_details": {
+     "thinking_tokens": 14551
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 96769,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "cost_usd": 0.8219635000000001,
+   "num_turns": 26,
+   "ai_seconds": 260.8,
+   "denials": 2,
+   "claude_seconds": 260.8,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d5207869d5b46bee20f7972d9fbcb70a9d3bdf68131cd2d2ebef8e9b8da8f4aa",
+    "code_sha256": "f17e6608cbc9db8958541de4e848e042ea204145d54ef4da040315ca8a033e30",
+    "params_sha256": "59aeb77455abc2e91359a8a20663060be24becc845eb526d8cde1572762de0a1",
+    "verify_record_sha256": "182e518589d4cebb0f4d4eda75b14f1822b2256a462701f5184088999a00ee2e",
+    "result_sha256": "c935127ffa9ad18805866ad3aed42b490d7bf39b716a9b353b23727fbb5cb248"
+   }
   }
  ],
  "lint": {
@@ -411,7 +494,48 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261124-135940.md",
+  "sample": "抽查-v1-20261124-135907.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "上升結構、群1.06123-1.06273(n=5)、下影線0.00238≥ATR一半0.00233、止損1.05656107/止盈1.07653339、02:00保本移動、21:54止盈均與獨立重放一致"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "上升結構、群n=3、下影線0.00292≥2×實體0.00288、止損1.06778286/止盈1.08737571、未達保本、2017-02-07 08:00止損出場均一致"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "下降結構、群1.0653-1.06585(n=4)、上影線0.00211達標、止損1.06860107/止盈1.05644839、2017-02-14 15:46止盈出場均一致"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "上升結構、群n=7、下影線達標、止損1.13350179/止盈1.15382232、07-18 05:00保本移動、09:19止盈均一致"
+   },
+   {
+    "trade": "29",
+    "verdict": "符合",
+    "reason": "下降結構、群n=3、上影線達標、止損1.14359464/止盈1.12750804、未達保本、2018-12-10 01:40止損出場均一致"
+   },
+   {
+    "trade": "39",
+    "verdict": "符合",
+    "reason": "上升結構、群n=6(邊界但兩種口徑都成立)、下影線達標、止損1.12320714/止盈1.12778929、同一根H4內12:42止損出場均一致"
+   },
+   {
+    "trade": "42",
+    "verdict": "符合",
+    "reason": "上升結構、群n=5、下影線達標、止損1.11798714/止盈1.12866929、週日21:00開盤成交、2019-07-23 09:31止損出場(非數據結束)均一致"
+   }
+  ],
+  "overall": "7筆全部符合規則單；整段獨立重放42筆入場時刻與記錄逐筆一致，無分歧；觀察中提示成交39低波動邊界信號、成交29突破前兩個分型高後仍做空、F1約束偏弱及規則單D6選群說法不一致。"
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -461,11 +585,11 @@
   "prepared_sha256": "5cd5bb9184b34c31d02dcc9912ebf728ccb963e7ec33c88881fc8bd3b443bc12",
   "prepared_size_bytes": 11532
  },
- "updated": "2026-11-24T13:58:56+00:00",
+ "updated": "2026-11-24T14:04:01+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261124-135345.md",
  "pending_extra": "- 參數表 be_r 寫「須低於 tp_r」，但 tp_r 的允許範圍是 1–3、be_r 預設 1.2（範圍 0.8–1.4）。tp_r 取 1 到 1.2 之間、be_r 取預設時兩者矛盾，構造策略失敗，verify 的「允許範圍兩端都能構造」檢查因此不通過。請裁定：(1) 保留「須低於」，並調整 tp_r 或 be_r 的允許範圍／預設值使之不衝突；(2) 去掉「須低於」的硬約束（be_r ≥ tp_r 時保本不會觸發，等於關閉保本）；(3) 把保本觸發改成 tp_r 的固定比例。",
