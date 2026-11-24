@@ -87,19 +87,19 @@ gen:
     claude-homebrew:
       name: Claude Code · Sonnet
       provider: claude
-      binary: /opt/homebrew/bin/claude
+      binary: /Users/mac/.local/bin/claude
       model: sonnet
       effort: medium
     claude-sonnet-high:
       name: Claude Code · Sonnet（高思考深度）   # 2026-11-22 Codex 額度用盡期間改用；規則單／實現／抽查三階段
       provider: claude
-      binary: /opt/homebrew/bin/claude
+      binary: /Users/mac/.local/bin/claude
       model: sonnet
       effort: high
     claude-opus:
       name: Claude Code · Opus
       provider: claude
-      binary: /opt/homebrew/bin/claude
+      binary: /Users/mac/.local/bin/claude
       model: opus
       effort: medium
   model: opus                 # 開發類工作用 Opus 中等力度（節省額度）
