@@ -22,10 +22,10 @@ DEFAULTS = {
     "atr_period": 20,
     "swing_n": 5,
     "sr_lookback": 120,
-    "zone_tol_atr": 0.25,
+    "zone_tol_atr": 0.15,
     "ma_respect_lookback": 50,
     "ma_respect_skip": 3,
-    "ma_respect_count": 2,
+    "ma_respect_count": 1,
     "wick_body_ratio": 2.0,
     "hammer_close_pos": 0.7,
     "doji_body_max": 0.1,
@@ -33,7 +33,7 @@ DEFAULTS = {
     "big_body_atr": 0.5,
     "star_body_max": 0.3,
     "tweezer_tol_atr": 0.1,
-    "stop_buffer_atr": 1.0,
+    "stop_buffer_atr": 0.5,
     "tp_buffer_atr": 0.15,
 }
 
