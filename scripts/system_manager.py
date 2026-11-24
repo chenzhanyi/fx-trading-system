@@ -502,11 +502,16 @@ def _deps():
     host = str(office.get("host", "127.0.0.1"))
     port = int(office.get("port", 22))
     endpoint = f"{host}:{port}"
-    try:
-        with socket.create_connection((host, port), timeout=1):
-            state, detail = "available", f"Office SSH endpoint {endpoint} 可連線；SSH 認證及行情狀態見 relay / EA 心跳"
-    except OSError:
-        state, detail = "unavailable", f"Office SSH endpoint {endpoint} 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。"
+    # 手機熱點經 Tailscale 中繼時延遲 0.3–2.5 秒且丟包；單次 1 秒探測會誤報（2026-11-24）。
+    # 最多試兩次、每次 3 秒，任一次連上即可用。
+    state, detail = "unavailable", f"Office SSH endpoint {endpoint} 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。"
+    for _ in range(2):
+        try:
+            with socket.create_connection((host, port), timeout=3):
+                state, detail = "available", f"Office SSH endpoint {endpoint} 可連線；SSH 認證及行情狀態見 relay / EA 心跳"
+                break
+        except OSError:
+            continue
     deps = [{"id": "office-ssh", "name": "Office Tailscale SSH", "state": state, "detail": detail,
              "summary": f"辦公室 SSH（{endpoint}）連不上" if state == "unavailable" else None}]
     ts = _tailscale_state()

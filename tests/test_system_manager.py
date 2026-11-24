@@ -53,9 +53,24 @@ def test_dependency_probes_configured_office_ssh_endpoint(monkeypatch):
         return Connected()
     monkeypatch.setattr(sm.socket, "create_connection", connect)
     result = sm._deps()
-    assert calls == [(('100.86.44.110', 22), 1)]
+    assert calls == [(('100.86.44.110', 22), 3)]
     assert result[0]["state"] == "available"
     assert "SSH 認證" in result[0]["detail"]
+
+
+def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch):
+    calls = []
+    class Connected:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+    def flaky(address, timeout):
+        calls.append(address)
+        if len(calls) == 1:
+            raise OSError("timed out")
+        return Connected()
+    monkeypatch.setattr(sm.socket, "create_connection", flaky)
+    assert sm._deps()[0]["state"] == "available"
+    assert len(calls) == 2
 
 
 def test_start_order_and_stop_order_contract():
