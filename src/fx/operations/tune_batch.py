@@ -353,7 +353,7 @@ class ConsoleClient:
 class TuneBatchRunner:
     def __init__(self, manifest_path, *, repo_root=None, state_dir=None, client=None, strategies_dir=None,
                  preflight_fn=None, retune_fn=None, tune_range=None, progress=print, sleep=time.sleep,
-                 screen_worker="auto"):
+                 screen_worker="auto", workers=None):
         from ..data import config
 
         self.repo_root = Path(repo_root or config.ROOT).resolve()
@@ -361,6 +361,9 @@ class TuneBatchRunner:
         self.manifest, self.sha = load_manifest(self.manifest_path, self.repo_root)
         self.rules = manifest_rules(self.manifest)
         self.workers = list(self.manifest.get("workers") or DEFAULT_WORKERS)
+        # 只改在哪台機器跑、不改任何參數或判定；網絡不穩時可臨時全部改本機（2026-11-24）
+        if workers:
+            self.workers = list(workers)
         # 送篩選的派工：驗證段在開算前就記為已用，網絡不穩時可指定本機避免中途失敗白用一次（2026-11-24）
         self.screen_worker = screen_worker
         self.cap = int(self.manifest.get("max_concurrent", len(self.workers)))
@@ -752,7 +755,8 @@ def cli_main(args) -> None:
 
     runner = TuneBatchRunner(args.manifest, repo_root=config.ROOT, state_dir=args.state_dir,
                              client=ConsoleClient(args.base_url),
-                             screen_worker=getattr(args, "screen_worker", None) or "auto")
+                             screen_worker=getattr(args, "screen_worker", None) or "auto",
+                             workers=[w for w in (getattr(args, "workers", None) or "").split(",") if w] or None)
     if args.action == "pause":
         runner.request_pause()
         print("已請求暫停；執行中的 run 會在下一個安全點保存並退出")

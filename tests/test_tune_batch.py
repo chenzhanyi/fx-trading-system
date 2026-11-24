@@ -347,3 +347,12 @@ def test_screen_worker_option_routes_screening(tmp_path):
     r.screen_worker = "local"
     r.run(poll_seconds=0)
     assert client.screen_workers == ["local"]
+
+
+def test_workers_override_changes_only_where_jobs_run(tmp_path):
+    root, path = make_repo(tmp_path, [entry("a"), entry("b")], max_concurrent=1)
+    client = FakeClient({"a": losing, "b": losing})
+    r = runner_for(root, path, client, [])
+    r.workers = ["local"]
+    r.run(poll_seconds=0)
+    assert {body["worker"] for _, body in client.submits} == {None}
