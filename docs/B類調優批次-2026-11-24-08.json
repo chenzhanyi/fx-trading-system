@@ -1,0 +1,82 @@
+{
+ "schema": "tune_batch_manifest_v1",
+ "manifest_id": "tune-b-20261124-08",
+ "workers": [
+  "local"
+ ],
+ "max_concurrent": 1,
+ "rules": {
+  "min_trades": 20,
+  "radius": 2,
+  "min_fraction": 0.7,
+  "expand_ratio": 0.2
+ },
+ "note": "取代 tune-b-20261124-07 中 bd1o 一項：該項在預檢被拒（wick_ratio、stop_atr 預設值為整數，掃描值寫了小數），一組都未跑、未見任何成績。只把這兩個掃描值改為整數端點，核心網格與其他掃描不變。只派本機。",
+ "strategies": [
+  {
+   "code": "yt_bd1oipq2ywk_bf6e_i01",
+   "version": 1,
+   "symbol": "EURUSD",
+   "core": {
+    "zone_width": [
+     0.25,
+     0.5,
+     0.75
+    ],
+    "min_tests": [
+     2,
+     3,
+     4
+    ],
+    "tp_r": [
+     1.0,
+     1.5,
+     2.0
+    ]
+   },
+   "non_core_scan": {
+    "atr_period": [
+     10,
+     30
+    ],
+    "fractal_n": [
+     1,
+     3
+    ],
+    "lookback": [
+     100,
+     300
+    ],
+    "wick_ratio": [
+     1,
+     3
+    ],
+    "wick_min_atr": [
+     0.25,
+     1.0
+    ],
+    "stop_atr": [
+     2
+    ],
+    "be_frac": [
+     0.6,
+     0.9
+    ]
+   },
+   "constraints": [],
+   "range_source": {
+    "zone_width": "AI補完",
+    "min_tests": "AI補完",
+    "tp_r": "AI補完",
+    "atr_period": "AI補完",
+    "fractal_n": "AI補完",
+    "lookback": "AI補完",
+    "wick_ratio": "AI補完",
+    "wick_min_atr": "AI補完",
+    "stop_atr": "AI補完",
+    "be_frac": "AI補完"
+   }
+  }
+ ],
+ "manifest_sha256": "7bfdfcaf791418f8f4efdbd1ddc028993adf054b8a3a9e77d6054ccf1d998a4f"
+}
