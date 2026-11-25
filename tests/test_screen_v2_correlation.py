@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from fx.screen import v2_correlation as cohort
+from fx.screen import corr as screen_corr
 
 
 WINDOWS = {
@@ -141,6 +142,39 @@ def test_threshold_is_strict_greater_than_point_seven(tmp_path, monkeypatch):
     artifact = cohort.finalize_cohort("XAUUSD", "A", [candidate], rules_hash="r", window=WINDOWS["A"],
                                       anchor=anchor, cohort_dir=tmp_path)
     assert artifact["members"][0]["candidate"] is True
+
+
+@pytest.mark.parametrize("correlation, expected_candidate", [
+    (0.7, True),
+    (0.7 + 1e-12, True),
+    (0.7 + 1e-3, False),
+])
+def test_a4_anchor_threshold_uses_float_tolerance(tmp_path, monkeypatch, correlation, expected_candidate):
+    monkeypatch.setattr(cohort, "pearson", lambda *_: correlation)
+    x = np.arange(len(DAYS), dtype=float)
+    candidate = member("candidate", x, classification="A")
+    candidate["symbol"] = "XAUUSD"
+    anchor = {"code": cohort.LEGACY_ANCHOR, "series_start": WINDOWS["A"]["start"],
+              "series_end_exclusive": WINDOWS["A"]["end_exclusive"], "daily": daily(x)}
+    artifact = cohort.finalize_cohort("XAUUSD", "A", [candidate], rules_hash="r", window=WINDOWS["A"],
+                                      anchor=anchor, cohort_dir=tmp_path)
+    assert artifact["members"][0]["candidate"] is expected_candidate
+
+
+@pytest.mark.parametrize("correlation, expected_candidate", [
+    (0.7, True),
+    (0.7 + 1e-12, True),
+    (0.7 + 1e-3, False),
+])
+def test_a4_peer_threshold_uses_float_tolerance(tmp_path, monkeypatch, correlation, expected_candidate):
+    monkeypatch.setattr(screen_corr, "pearson", lambda *_: correlation)
+    x = np.arange(len(DAYS), dtype=float)
+    records = [member("alpha", x, ratio=0.8, classification="A"),
+               member("beta", x, ratio=0.2, classification="A")]
+    artifact = cohort.finalize_cohort("EURUSD", "A", records, rules_hash="r", window=WINDOWS["A"],
+                                      cohort_dir=tmp_path)
+    by_code = {row["code"]: row for row in artifact["members"]}
+    assert by_code["beta"]["candidate"] is expected_candidate
 
 
 def test_published_artifact_is_idempotent_and_atomic(tmp_path):

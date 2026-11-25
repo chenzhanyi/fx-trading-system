@@ -135,7 +135,8 @@ def score_first_round_sample(trades: list[dict], symbol_spec: dict, lots: float,
 def apply_correlation_dedupe(candidates: list[dict], series: dict[str, pd.Series], threshold: float = 0.7):
     """Adapter to the legacy deterministic dedupe ordering; caller chooses the cohort."""
     from .corr import dedupe
-    return dedupe(candidates, series, threshold)
+    from .v2_correlation import A4_CORRELATION_TOLERANCE
+    return dedupe(candidates, series, threshold, tolerance=A4_CORRELATION_TOLERANCE)
 
 
 def apply_a4_decisions(outcomes: dict[str, tuple[dict, dict | None]], decisions: dict[str, dict]) -> None:
