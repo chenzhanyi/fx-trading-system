@@ -18,6 +18,28 @@ sm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sm)
 
 
+@pytest.fixture(autouse=True)
+def isolate_manager_host(monkeypatch):
+    """Default host probes to deterministic offline values; individual probe tests override them."""
+    class Result:
+        returncode = 1
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Result())
+    monkeypatch.setattr(sm, "_tailscale_state", lambda: None)
+
+    class SocketProbe:
+        def __getattr__(self, name):
+            return getattr(socket, name)
+
+        @staticmethod
+        def create_connection(*args, **kwargs):
+            raise OSError("host probe disabled in unit tests")
+
+    monkeypatch.setattr(sm, "socket", SocketProbe())
+
+
 def test_label_is_unique_to_checkout(tmp_path):
     assert sm.label_for("bridge", tmp_path) != sm.label_for("bridge", tmp_path / "other")
     assert sm.label_for("relay-office", tmp_path).endswith("relay_office")
@@ -233,6 +255,16 @@ def test_individual_shadow_stop_drains_admission_before_bootout(monkeypatch, tmp
                                                                  "state": "ready", "detail": "", "pid": 123})
     entered = threading.Event()
     finish = threading.Event()
+    gate_closed = threading.Event()
+    original_write = AdmissionGate._write
+
+    def observe_close(instance, state):
+        result = original_write(instance, state)
+        if state.get("closed"):
+            gate_closed.set()
+        return result
+
+    monkeypatch.setattr(AdmissionGate, "_write", observe_close)
 
     def active_tick():
         with gate.work_lease("test-shadow-tick"):
@@ -247,12 +279,15 @@ def test_individual_shadow_stop_drains_admission_before_bootout(monkeypatch, tmp
     result = {}
     manager = threading.Thread(target=lambda: result.update(sm.manage("stop", "shadow", tmp_path)))
     manager.start()
-    time.sleep(.15)
-    assert stops == []
-    assert gate.status()["closed"]
-    finish.set()
-    tick.join(2)
-    manager.join(2)
+    try:
+        assert gate_closed.wait(2)
+        status = gate.status()
+        assert status["closed"] and status["active_count"] == 1
+        assert stops == []
+    finally:
+        finish.set()
+        tick.join(2)
+        manager.join(2)
     assert not tick.is_alive() and not manager.is_alive()
     assert result["ok"] and stops == ["shadow"]
     assert not gate.status()["closed"]

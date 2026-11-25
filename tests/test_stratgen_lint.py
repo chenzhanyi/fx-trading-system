@@ -29,7 +29,13 @@ def test_repo_demo_passes_lint(monkeypatch):
     # cleanliness check from expected S18 dependency drift while retaining the
     # real demo files, freeze checks, and every other lint rule.
     from fx.stratgen import freeze
-    monkeypatch.setattr(freeze, "changed_deps", lambda old, new=None: [])
+    original_changed_deps = freeze.changed_deps
+
+    def changed_deps_except_engine(old, new=None):
+        return [path for path in original_changed_deps(old, new)
+                if path != "src/fx/backtest/engine.py"]
+
+    monkeypatch.setattr(freeze, "changed_deps", changed_deps_except_engine)
     rep = lint(DEMO)
     assert rep.ok and not rep.warnings, [i.msg for i in rep.issues]
     assert rep.freezable and rep.has_code and not rep.skipped
