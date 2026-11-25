@@ -146,6 +146,14 @@ class _Engine:
         self.n_orders = 0
         self.closed_views: tuple = ()
 
+    def _through_level(self, level: float, above: bool) -> float:
+        """Normalize a positive-through boundary: round to known digits, else apply 1e-6 pip epsilon."""
+        digits = self.spec.get("digits")
+        if digits is not None:
+            return round(float(level), int(digits))
+        eps = self.pip * 1e-6
+        return float(level) - eps if above else float(level) + eps
+
     def _set_market(self, m1: pd.DataFrame, end: pd.Timestamp):
         m1 = self.cost.apply(m1, self.pip)
         self.end = end
@@ -327,7 +335,7 @@ class _Engine:
             if p.target is None:
                 tp = None
             elif self.thr:
-                tp = self.bh[i:j] >= p.target + self.thr
+                tp = self.bh[i:j] >= self._through_level(p.target + self.thr, True)
             else:
                 tp = self.bh[i:j] >= p.target
         else:
@@ -335,7 +343,7 @@ class _Engine:
             if p.target is None:
                 tp = None
             elif self.thr:
-                tp = self.al[i:j] <= p.target - self.thr
+                tp = self.al[i:j] <= self._through_level(p.target - self.thr, False)
             else:
                 tp = self.al[i:j] <= p.target
         hit = sl if tp is None else (sl | tp)
@@ -415,7 +423,8 @@ class _Engine:
             if oi.kind == "stop":
                 hit = self.ah[i:jj] >= px if long else self.bl[i:jj] <= px
             elif self.thr:
-                hit = self.al[i:jj] <= (px - self.thr) if long else self.bh[i:jj] >= (px + self.thr)
+                hit = (self.al[i:jj] <= self._through_level(px - self.thr, False) if long
+                       else self.bh[i:jj] >= self._through_level(px + self.thr, True))
             else:
                 hit = self.al[i:jj] <= px if long else self.bh[i:jj] >= px
             if hit.any():
@@ -443,6 +452,7 @@ class _Engine:
             op = float(self.ao[k] if d > 0 else self.bo[k])
             if self.thr:
                 trigger = px - self.thr * d
+                trigger = self._through_level(trigger, d < 0)
                 at_open = (trigger - op) * d >= 0      # 開盤已優於穿價後掛單價：仍按掛單價（保守）
             else:
                 at_open = (px - op) * d >= 0            # 開盤已優於掛單價：仍按掛單價（保守）

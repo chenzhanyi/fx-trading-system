@@ -9,6 +9,25 @@ import pandas as pd
 FIELDS = ("open", "high", "low", "close")
 
 
+def validate_cost_value(value, field: str, *, allow_none: bool = False):
+    """Validate a numeric cost setting and preserve its original numeric type."""
+    if value is None and allow_none:
+        return value
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} 必須為有限非負數值")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{field} 必須為有限非負數值")
+    return value
+
+
+def validate_cost_settings(settings: dict) -> dict:
+    """Validate cost keys from a settings backtest section, if present."""
+    for field in ("spread_pips", "slippage_pips", "commission_usd_per_lot", "trade_through_pips"):
+        if field in settings:
+            validate_cost_value(settings[field], field, allow_none=(field == "spread_pips"))
+    return settings
+
+
 @dataclass(frozen=True)
 class CostModel:
     """回測成本設定。風險手數計算不計入直接佣金。"""
@@ -21,14 +40,12 @@ class CostModel:
     def __post_init__(self):
         if self.mode not in ("data", "fixed"):
             raise ValueError(f"成本模型只能是 data/fixed，收到 {self.mode!r}")
-        if self.mode == "fixed" and (self.spread_pips is None or self.spread_pips < 0):
+        validate_cost_value(self.spread_pips, "spread_pips", allow_none=True)
+        validate_cost_value(self.slippage_pips, "slippage_pips")
+        validate_cost_value(self.commission_usd_per_lot, "commission_usd_per_lot")
+        validate_cost_value(self.trade_through_pips, "trade_through_pips")
+        if self.mode == "fixed" and self.spread_pips is None:
             raise ValueError("fixed 成本模型須指定非負的 spread_pips")
-        if self.slippage_pips < 0:
-            raise ValueError("滑點不能為負")
-        if not math.isfinite(self.commission_usd_per_lot) or self.commission_usd_per_lot < 0:
-            raise ValueError("每手佣金必須為有限非負數值")
-        if not math.isfinite(self.trade_through_pips) or self.trade_through_pips < 0:
-            raise ValueError("穿價點數必須為有限非負數值")
 
     def apply(self, m1: pd.DataFrame, pip_size: float) -> pd.DataFrame:
         if self.mode == "data":

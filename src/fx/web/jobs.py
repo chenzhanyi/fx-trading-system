@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from .api import ApiError, App
+from ..backtest.costs import validate_cost_value
 
 RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
 OPTIMIZE_TFS = ["M1", *RERUN_TFS]
@@ -144,6 +145,11 @@ def build_argv(req: dict, tag: str, python: str = sys.executable) -> list[str]:
     if req["cost"] == "fixed":
         argv += ["--spread", _fmt(req["spread"])]
     argv += ["--slippage", _fmt(req["slippage"])]
+    for field, flag in (("commission_usd_per_lot", "--commission"),
+                        ("trade_through_pips", "--trade-through")):
+        if field in req:
+            validate_cost_value(req[field], field)
+            argv += [flag, _fmt(req[field])]
     argv += ["--risk" if req["sizing"] == "risk" else "--lots", _fmt(req["size"])]
     argv += ["--balance", _fmt(req["balance"])]
     if req.get("warmup_days") is not None:

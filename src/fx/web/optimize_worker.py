@@ -261,6 +261,8 @@ def _execute_compute(manifest_path: Path) -> dict:
                             lots=req.get("size") if req.get("sizing") == "fixed" else None,
                             risk=req.get("size") if req.get("sizing") == "risk" else None,
                             balance=req.get("balance"), warmup_days=req.get("warmup_days"),
+                            commission=req.get("commission_usd_per_lot", 0.0),
+                            trade_through=req.get("trade_through_pips", 0.0),
                             disk_market=market_workspace)
     before = {p.name for p in (project / "runs").glob("*") if p.is_dir()} if (project / "runs").exists() else set()
     cmd_backtest(args)

@@ -132,8 +132,13 @@ def build_platform_sizing_context(
         })
 
     cost_data = {k: getattr(cost, k) for k in ("mode", "spread_pips", "slippage_pips")}
+    # Keep the established zero-cost manifest shape unchanged.
+    for key in ("commission_usd_per_lot", "trade_through_pips"):
+        value = getattr(cost, key, 0.0)
+        if value:
+            cost_data[key] = value
     sizing_data = {k: getattr(sizing, k) for k in ("mode", "lots", "risk_pct")}
-    return {
+    context = {
         "initial_balance": initial,
         "cost_model": cost_data,
         "sizing": sizing_data,
@@ -152,6 +157,31 @@ def build_platform_sizing_context(
         "sampled_entries": records,
         "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
     }
+    through = getattr(cost, "trade_through_pips", 0.0)
+    if through:
+        pip = float(spec["pip_size"])
+        digits = spec.get("digits")
+        if digits is None:
+            epsilon = pip * 1e-6
+            boundary = ("upper(level) = level + offset − epsilon; "
+                        "lower(level) = level − offset + epsilon")
+            precision = f"報價位數未設定，epsilon = pip_size × 1e-6 = {epsilon!r} 價格單位"
+        else:
+            offset = pip * float(through)
+            boundary = ("upper(level) = round(level + offset, digits); "
+                        "lower(level) = round(level − offset, digits)")
+            precision = f"digits = {digits}；offset = pip_size × trade_through_pips = {offset!r} 價格單位"
+        context["trade_through_contract"] = {
+            "offset": "offset = pip_size × trade_through_pips; trade_through_pips is pips and offset is in quote-price units",
+            "threshold": boundary,
+            "precision": precision,
+            "long_take_profit": "bid_high >= upper(target)",
+            "short_take_profit": "ask_low <= lower(target)",
+            "long_limit_entry": "ask_open <= lower(limit_price) at open; ask_low <= lower(limit_price) intrabar",
+            "short_limit_entry": "bid_open >= upper(limit_price) at open; bid_high >= upper(limit_price) intrabar",
+            "no_digits_fallback": "When digits is absent, upper comparisons subtract epsilon and lower comparisons add epsilon; epsilon = pip_size × 1e-6. Zero trade-through bypasses the tolerance.",
+        }
+    return context
 
 
 def build_rounding_contract(digits: int) -> dict:

@@ -34,6 +34,101 @@ def test_auto_samples_timeframes_switches_and_sma():
         make_cases(params, ["M15"], "M15", {"values": {"filter": [0]}})
 
 
+@pytest.mark.parametrize("basis", ["usd", "screen"])
+def test_optimizer_cost_capture_argv_and_remote_settings_parity(tmp_path, monkeypatch, basis):
+    import json
+
+    from fx.web.jobs import build_argv
+    from fx.web.optimize_remote import _remote_settings
+    from fx.web import optimize_manager
+    from screen_util import make_strategy
+
+    strategy_dir = make_strategy(tmp_path / "strategies", "cost_probe")
+    app = App(tmp_path / "runs", tmp_path / "data", SYNTH_TUNE, config.symbols(), {},
+              strategies_dir=strategy_dir.parent)
+    jobs = JobManager(app)
+    queue = Optimizer(jobs)
+    queue._ensure_thread = lambda: None
+    st = json.loads(json.dumps(config.settings()))
+    st["backtest"]["commission_usd_per_lot"] = 7.25
+    st["backtest"]["trade_through_pips"] = 0.4
+    monkeypatch.setattr(optimize_manager, "settings", lambda: st)
+    body = {"mode": "manual", "basis": basis, "values": {"entry_hour": [9]},
+            "start": "2024-01-01", "end": "2024-02-01"}
+    try:
+        out = queue.submit("cost_probe", body)
+        batch = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
+        request = batch["cases"][0]["request"]
+        argv = build_argv(request, "opt-test", python="python")
+        assert argv[argv.index("--commission") + 1] == "7.25"
+        assert argv[argv.index("--trade-through") + 1] == "0.4"
+        backtest = _remote_settings(request, [], 30)["backtest"]
+        assert backtest["commission_usd_per_lot"] == request["commission_usd_per_lot"]
+        assert backtest["trade_through_pips"] == request["trade_through_pips"]
+    finally:
+        queue.close()
+        jobs.shutdown()
+    assert "commission_usd_per_lot" not in _remote_settings({}, [], 30)["backtest"]
+    assert "trade_through_pips" not in _remote_settings({}, [], 30)["backtest"]
+
+
+def test_remote_artifact_cost_verification_accepts_legacy_zero_and_rejects_mismatch():
+    from fx.web.optimize_remote import _artifact_costs_match
+
+    assert _artifact_costs_match({}, {})  # old artifacts and requests mean zero
+    request = {"commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
+    assert _artifact_costs_match({**request}, request)
+    assert not _artifact_costs_match({"commission_usd_per_lot": 8.0,
+                                      "trade_through_pips": 0.4}, request)
+    assert not _artifact_costs_match({"commission_usd_per_lot": True,
+                                      "trade_through_pips": 0.4}, request)
+
+
+def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypatch):
+    import json
+    import os
+    import sys
+    import zipfile
+
+    from fx import cli
+    from fx.data import config as data_config
+    from fx.web.optimize_worker import _execute_compute
+    from stratgen_util import SYNTH_TUNE
+
+    root = tmp_path / "stage"
+    root.mkdir()
+    manifest_path = root / "manifest.json"
+    request = {"strategy": "synthetic", "symbol": "EURUSD", "tf": "H1",
+               "start": "2024-01-02", "end": "2024-01-03", "params": {},
+               "cost": "data", "sizing": "fixed", "size": 0.1,
+               "balance": 10000.0, "warmup_days": 0,
+               "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
+    manifest_path.write_text(json.dumps({"tag": "opt-worker", "request": request,
+                                         "data_files": []}), encoding="utf-8")
+    with zipfile.ZipFile(root / "input.zip", "w") as archive:
+        archive.writestr("config/settings.yaml", "segments: {}\n")
+        archive.writestr("config/symbols.yaml", "{}\n")
+    monkeypatch.setattr(data_config, "settings", lambda: {"segments": SYNTH_TUNE})
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    for key in ("FX_DATA_DIR", "FX_RUNS_DIR", "FX_STRATEGIES_DIR"):
+        monkeypatch.setenv(key, str(tmp_path / f"original-{key}"))
+    seen = {}
+
+    def fake_backtest(args):
+        seen.update(commission=args.commission, trade_through=args.trade_through)
+        run_dir = Path(os.environ["FX_RUNS_DIR"]) / "worker-run"
+        run_dir.mkdir(parents=True)
+        (run_dir / "params.json").write_text("{}", encoding="utf-8")
+
+    from pathlib import Path
+    monkeypatch.setattr(cli, "cmd_backtest", fake_backtest)
+    result = _execute_compute(manifest_path)
+    assert seen == {"commission": 7.25, "trade_through": 0.4}
+    assert result == {"run_id": "worker-run"}
+    with zipfile.ZipFile(root / "result.zip") as archive:
+        assert "worker-run/params.json" in archive.namelist()
+
+
 def test_switch_survives_strategy_lint_verify_and_optimizer(tmp_path):
     from fx.screen.core import load_target, neighbors
     from fx.stratgen.freeze import freeze
@@ -291,17 +386,17 @@ def test_remote_deadline_runs_identity_checked_cancel_and_is_classified(tmp_path
     assert checks == ["identity-checked-cancel", "killed-local-transport"]
 
 
-@pytest.mark.parametrize(("bad_telemetry", "cleanup_failure", "calibration_failure", "approval_flow"), [
-    (False, "none", False, False), (True, "none", False, False),
-    (False, "timeout", False, False), (True, "timeout", False, False),
-    (False, "only", False, False), (True, "only", False, False),
-    (False, "none", True, False), (True, "none", True, False),
-    (False, "timeout", True, False), (True, "timeout", True, False),
-    (False, "only", True, False), (True, "only", True, False),
-    (False, "none", False, True),
+@pytest.mark.parametrize(("bad_telemetry", "cleanup_failure", "calibration_failure", "approval_flow", "cost_mismatch"), [
+    (False, "none", False, False, False), (True, "none", False, False, False),
+    (False, "timeout", False, False, False), (True, "timeout", False, False, False),
+    (False, "only", False, False, False), (True, "only", False, False, False),
+    (False, "none", True, False, False), (True, "none", True, False, False),
+    (False, "timeout", True, False, False), (True, "timeout", True, False, False),
+    (False, "only", True, False, False), (True, "only", True, False, False),
+    (False, "none", False, True, False), (False, "none", False, False, True),
 ])
 def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(
-        tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow):
+        tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow, cost_mismatch):
     import hashlib
     import subprocess
     import zipfile
@@ -326,6 +421,8 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                "start": "2024-02-01T00:00:00+00:00", "end": "2024-02-02T00:00:00+00:00",
                "params": {}, "cost": "fixed", "spread": 1.0, "slippage": 0.0,
                "sizing": "risk", "size": 1.0, "balance": 10000.0, "warmup_days": 0}
+    if cost_mismatch:
+        request.update(commission_usd_per_lot=7.25, trade_through_pips=0.4)
     app = SimpleNamespace(symbols={"EURUSD": config.symbol("EURUSD")}, segments=SYNTH_TUNE,
                           data_dir=tmp_path / "data", runs_dir=tmp_path / "runs")
     app.data_dir.mkdir()
@@ -348,7 +445,12 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
     monkeypatch.setattr(market_cache, "end_use", lambda *a, **k: None)
     monkeypatch.setattr(market_cache, "prepare_workspace", lambda *a, **k: None)
     monkeypatch.setattr(market_cache, "stage_objects", lambda *a, **k: None)
-    monkeypatch.setattr(optimize_remote, "_upload", lambda *a, **k: None)
+    uploaded_settings = []
+    def record_upload(_host, path, *_args, **_kwargs):
+        if cost_mismatch and Path(path).name == "input.zip":
+            with zipfile.ZipFile(path) as zf:
+                uploaded_settings.append(__import__("yaml").safe_load(zf.read("config/settings.yaml")))
+    monkeypatch.setattr(optimize_remote, "_upload", record_upload)
     monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *a, **k: None)
     monkeypatch.setattr(optimize_remote, "_worker_context", lambda *a, **k: context)
     monkeypatch.setattr(optimize_remote, "_record_cancel_uncertain", lambda *a, **k: None)
@@ -370,6 +472,9 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                   "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
                   "strategy_freeze": freeze_record,
                   "load_seconds": (None if bad_telemetry else 1.0), "run_seconds": 2.0}
+        if cost_mismatch:
+            params["commission_usd_per_lot"] = 8.0
+            params["trade_through_pips"] = 0.4
         with zipfile.ZipFile(artifact, "w") as archive:
             archive.writestr(f"{active['run_id']}/params.json", json.dumps(params))
             archive.writestr(f"{active['run_id']}/summary.json", json.dumps({"n_decisions": ("unknown" if bad_telemetry else 100)}))
@@ -454,6 +559,12 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                 if item.get("run_id") == "opt-timeout"]
         assert row["status"] == "failed" and row["stage"] == "cleanup"
         assert row["cleanup_failed"] is False
+        return
+    if cost_mismatch:
+        with pytest.raises(ValueError, match="回測產物與派發工作不符"):
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+        assert uploaded_settings[0]["backtest"]["commission_usd_per_lot"] == 7.25
+        assert uploaded_settings[0]["backtest"]["trade_through_pips"] == 0.4
         return
     result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
     assert result == run_id

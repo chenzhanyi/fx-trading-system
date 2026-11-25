@@ -4,13 +4,13 @@ import json
 import pandas as pd
 import pytest
 
-from fx.backtest import Close, CostModel, Open, PlaceOrder, Sizing
+from fx.backtest import Close, CostModel, Open, PlaceOrder, Sizing, run_backtest
 from fx.data import config
 from fx.shadow.execution import ForwardExecution
 from fx.shadow.runner import register
 from fx import cli as backtest_cli
 
-from conftest import SPEC
+from conftest import SPEC, SYNTH_SEGMENTS
 from test_bt_fills import Script, m1, one, run, U
 from fx.backtest.ledger import _jsonable
 
@@ -18,6 +18,12 @@ from fx.backtest.ledger import _jsonable
 def wire(value):
     """Serialize ledger values using the same timestamp normalization as production."""
     return json.dumps(_jsonable(value), sort_keys=True, separators=(",", ":")).encode()
+
+
+def run_with_spec(data, plan, spec, **kwargs):
+    kwargs.setdefault("sizing", Sizing("fixed", lots=0.1))
+    return run_backtest(data, Script(plan), symbol="EURUSD", spec=spec, timeframe="M5",
+                        segments=SYNTH_SEGMENTS, **kwargs)
 
 
 def contains_key(value, key):
@@ -243,6 +249,81 @@ def test_limit_open_improvement_short_of_threshold_waits_for_intra_bar_fill(dire
     assert t["entry_price"] == pytest.approx(expected_entry)
     assert t["exit_reason"] == "end_of_data"
     assert t["exit_time"] == U("10:10")
+
+
+@pytest.mark.parametrize("direction", ["long", "short"])
+@pytest.mark.parametrize("reached,expected", [(True, "target"), (False, "end_of_data")])
+@pytest.mark.parametrize("digits", [None, 5])
+def test_eurusd_tp_threshold_uses_literal_tick_values(direction, reached, expected, digits):
+    # Literal 5-digit quotes: 0.5 pip is exactly 0.00005. EURUSD spec pip is 0.0001.
+    if direction == "long":
+        quote = 1.10005 if reached else 1.10004  # bid high
+        d = m1({6: (1.09900, quote, 1.09900, 1.09900)}, base=1.09900, spread=0)
+        ins = Open("long", stop=1.09000, target=1.10000)
+    else:
+        ask_low = 1.09995 if reached else 1.09996
+        d = m1({6: (1.10100, 1.10100, ask_low, 1.10100)}, base=1.10100, spread=0)
+        ins = Open("short", stop=1.11000, target=1.10000)
+    spec = dict(SPEC)
+    if digits is not None:
+        spec["digits"] = digits
+    t = one(run_with_spec(d, {U("10:05"): ins}, spec,
+                          cost=CostModel(trade_through_pips=0.5)))
+    assert t["exit_reason"] == expected
+
+
+@pytest.mark.parametrize("direction", ["long", "short"])
+@pytest.mark.parametrize("opening", [False, True])
+@pytest.mark.parametrize("reached", [True, False])
+def test_eurusd_limit_trade_through_exact_threshold_and_one_tick_short(direction, opening, reached):
+    # Long limit threshold is ask <= 1.09995; short is bid >= 1.10005.
+    px = 1.10000
+    threshold_quote = 1.09995 if direction == "long" else 1.10005
+    short_quote = 1.09996 if direction == "long" else 1.10004
+    quote = threshold_quote if reached else short_quote
+    # Literal overrides in the M1 fixture keep each trigger's timestamp explicit.
+    bars = {}
+    if opening:
+        op = quote
+        hi, lo = ((px, threshold_quote) if direction == "long"
+                  else (threshold_quote, px))
+        if reached:
+            hi, lo = ((px, op) if direction == "long" else (op, px))
+        bars[5] = (op, hi, lo, px)
+    else:
+        bars[5] = (px, px, px, px)
+        hi, lo = ((px, quote) if direction == "long" else (quote, px))
+        bars[6] = (px, hi, lo, px)
+    d = m1(bars, spread=0)
+    ins = (PlaceOrder("limit", direction, px, 1.09000 if direction == "long" else 1.11000))
+    result = run_with_spec(d, {U("10:05"): ins}, dict(SPEC, digits=5),
+                           cost=CostModel(trade_through_pips=0.5))
+    if reached:
+        t = one(result)
+        assert t["entry_price"] == pytest.approx(px)
+        assert t["entry_order"]["filled_at_open"] is opening
+        expected_time = U("10:05") if opening else U("10:06")
+        assert t["entry_time"] == expected_time
+    elif opening:
+        t = one(result)
+        assert t["entry_order"]["filled_at_open"] is False
+        assert t["entry_time"] == U("10:05")
+    else:
+        assert not result.trades
+        assert result.orders[0]["status"] == "end_of_data"
+
+
+@pytest.mark.parametrize("reached,expected", [(True, "target"), (False, "end_of_data")])
+def test_xauusd_two_digit_tp_threshold_literal_pair(reached, expected):
+    # XAUUSD uses two decimal digits; 5 pips at 0.01 is a literal $0.05 threshold.
+    spec = {"pip_size": 0.01, "contract_size": 100, "min_lot": 0.01, "lot_step": 0.01,
+            "quote_currency": "USD", "digits": 2, "tick_size": 0.01}
+    quote = 2000.05 if reached else 2000.04
+    d = m1({6: (1999.00, quote, 1999.00, 1999.00)}, base=1999.00, spread=0)
+    result = run_backtest(d, Script({U("10:05"): Open("long", stop=1990.00, target=2000.00)}),
+                          symbol="XAUUSD", spec=spec, timeframe="M5", segments=SYNTH_SEGMENTS,
+                          cost=CostModel(trade_through_pips=5))
+    assert one(result)["exit_reason"] == expected
 
 
 def test_shadow_config_legacy_cost_shape_and_forward_execution_restores_new_options(tmp_path):

@@ -61,6 +61,42 @@ def _memory_error_message(payload: dict) -> str | None:
     return "Windows 工作站記憶體不足，已暫停派發這批調優。"
 
 
+def _remote_settings(request: dict, segments, warm_days: int) -> dict:
+    """Build the isolated worker settings from the request's captured values."""
+    backtest = {
+        "initial_balance": request.get("balance") or 10000.0,
+        "cost_model": request.get("cost") or "data", "spread_pips": request.get("spread"),
+        "slippage_pips": request.get("slippage") or 0.0,
+        "sizing": request.get("sizing", "risk"),
+        "risk_pct": request.get("size") if request.get("sizing") == "risk" else 1.0,
+        "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
+        "warmup_days": warm_days}
+    for key in ("commission_usd_per_lot", "trade_through_pips"):
+        value = request.get(key, 0.0)
+        if value != 0:
+            backtest[key] = value
+    return {"segments": segments, "backtest": backtest,
+            "data_dir": "data", "runs_dir": "runs"}
+
+
+def _artifact_costs_match(params: dict, request: dict) -> bool:
+    """Compare recorded optional costs; absent legacy fields mean zero."""
+    from ..backtest.costs import validate_cost_value
+    if not isinstance(params, dict) or not isinstance(request, dict):
+        return False
+    for key in ("commission_usd_per_lot", "trade_through_pips"):
+        try:
+            value = request.get(key, 0.0)
+            validate_cost_value(value, key)
+            recorded = params.get(key, 0.0)
+            validate_cost_value(recorded, key)
+        except (TypeError, ValueError):
+            return False
+        if recorded != value:
+            return False
+    return True
+
+
 def _hash_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -726,14 +762,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         cancel_state = {"uncertain": False, "requested": False}
         bundle = Path(td) / "input.zip"
         manifest = Path(td) / "manifest.json"
-        settings = {"segments": app.segments, "backtest": {
-            "initial_balance": request.get("balance") or 10000.0,
-            "cost_model": request.get("cost") or "data", "spread_pips": request.get("spread"),
-            "slippage_pips": request.get("slippage") or 0.0,
-            "sizing": request.get("sizing", "risk"),
-            "risk_pct": request.get("size") if request.get("sizing") == "risk" else 1.0,
-            "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
-            "warmup_days": warm_days}, "data_dir": "data", "runs_dir": "runs"}
+        settings = _remote_settings(request, app.segments, warm_days)
         with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("config/settings.yaml", __import__("yaml").safe_dump(settings, allow_unicode=True))
             zf.writestr("config/symbols.yaml", __import__("yaml").safe_dump({symbol: app.symbols[symbol]}, allow_unicode=True))
@@ -947,7 +976,8 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                 and params.get("initial_balance") == request.get("balance")
                 and params.get("sizing") == want_sizing
                 and params.get("risk_pct") == (request.get("size") if want_sizing == "risk" else None)
-                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None))
+                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None)
+                and _artifact_costs_match(params, request))
             if (params.get("run_id") != run_id or params.get("strategy_key") != strategy
                     or params.get("symbol") != symbol or params.get("timeframe") != request.get("tf")
                     or actual_start != start or actual_end != end

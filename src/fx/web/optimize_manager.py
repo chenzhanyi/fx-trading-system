@@ -301,6 +301,10 @@ class Optimizer:
             try:
                 case["request"] = validate(self.app, form, strategy_factory=factory, allowed_timeframes=OPTIMIZE_TFS)
                 case["request"]["warmup_days"] = bt["warmup_days"]
+                # Freeze the effective costs into each request so local and
+                # remote execution use the same settings snapshot.
+                for cost_key in ("commission_usd_per_lot", "trade_through_pips"):
+                    case["request"][cost_key] = bt.get(cost_key, 0.0)
             except ApiError as exc:
                 if case["baseline"]:
                     raise
@@ -399,6 +403,10 @@ class Optimizer:
                     if snapshot["status"] != "frozen" or snapshot.get("deps_changed"):
                         raise RuntimeError("凍結快照或引擎版本已變更，請重新校驗策略後再送出")
                     request = case["request"]
+                    # Older persisted optimize batches predate these fields;
+                    # their historical effective cost was zero.
+                    request.setdefault("commission_usd_per_lot", 0.0)
+                    request.setdefault("trade_through_pips", 0.0)
                     start, end = segment_range(self.app.segments, "tune")
                     if not start <= pd.Timestamp(request["start"], tz="UTC") < pd.Timestamp(request["end"], tz="UTC") <= end:
                         raise RuntimeError("調參段設定已變更，請在目前調參段內重新送出")
@@ -409,6 +417,11 @@ class Optimizer:
                     run_id = self.jobs._find_run("", tag)
                     if run_id and not (self.app.run_dir(run_id) / "summary.json").is_file():
                         run_id = None
+                    if run_id:
+                        params = self.app.load_json(self.app.run_dir(run_id) / "params.json")
+                        from .optimize_remote import _artifact_costs_match
+                        if not _artifact_costs_match(params, request):
+                            run_id = None
                     if run_id is None and host:
                         from .optimize_remote import run_remote
                         run_id = run_remote(host, case["request"], root, self.app, tag, cancel_event=self.stop)

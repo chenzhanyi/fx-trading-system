@@ -253,3 +253,88 @@ def test_platform_context_manifest_stays_below_validator_cap_at_bb_scale():
     assert len(manifest.encode("utf-8")) < 1024 * 1024
     assert len(context["trade_entries"]) == 2456
     assert sum(row[3] == "partial" for row in context["balance_timeline"]) == 1284
+
+
+def test_sample_exports_applied_costs_in_manifest_and_markdown(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fx.data import config
+    from fx.stratgen.sample import sample
+    from screen_util import make_strategy
+
+    strategy_dir = make_strategy(tmp_path, "cost_audit")
+    original_settings = config.settings()
+    settings = json.loads(json.dumps(original_settings))
+    settings["backtest"]["commission_usd_per_lot"] = 4.25
+    settings["backtest"]["trade_through_pips"] = 1.5
+    monkeypatch.setattr(config, "settings", lambda: settings)
+
+    times = pd.date_range("2023-12-01", "2024-01-05", freq="min", tz="UTC", inclusive="left")
+    mid = 1.1 + np.arange(len(times)) * 1e-8
+    frame = pd.DataFrame({"time": times, "volume": 1.0})
+    for side, delta in (("bid", -0.00001), ("ask", 0.00001)):
+        for part in ("open", "high", "low", "close"):
+            frame[f"{side}_{part}"] = mid + delta
+    spec = {"quote_currency": "USD", "pip_size": 0.0001, "contract_size": 100_000,
+            "min_lot": 0.01, "lot_step": 0.01, "digits": 5}
+    segments = {"tune": ["2024-01-01", "2024-02-01"],
+                "validate": ["2024-02-01", "2024-03-01"], "holdout": ["2100-01-01", None]}
+    lint_report = SimpleNamespace(errors=[], has_code=True, version=1)
+    path = sample(strategy_dir, 1, "2024-01-02", "2024-01-05", m1=frame,
+                  segments=segments, spec=spec, lint_report=lint_report,
+                  out_dir=tmp_path / "reports")
+    markdown = path.read_text(encoding="utf-8")
+    manifest = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    context = manifest["platform_context"]
+    assert context["cost_model"]["commission_usd_per_lot"] == 4.25
+    assert context["cost_model"]["trade_through_pips"] == 1.5
+    assert context["trade_through_contract"]["threshold"] == \
+        "upper(level) = round(level + offset, digits); lower(level) = round(level − offset, digits)"
+    assert "往返佣金 | 4.25 USD / 手" in markdown
+    assert "穿價點數 | 1.5 點（pip）" in markdown
+    assert "offset = pip_size × 穿價點數" in markdown
+    assert "round(level + offset, digits)" in markdown
+    assert "止盈多單 bid_high >= 上界(target)" in markdown
+    assert "ask_open / ask_low <= 下界(limit_price)" in markdown
+
+    fallback_spec = {**spec, "digits": None}
+    fallback_path = sample(strategy_dir, 1, "2024-01-02", "2024-01-05", m1=frame,
+                           segments=segments, spec=fallback_spec, lint_report=lint_report,
+                           out_dir=tmp_path / "fallback-precision-report")
+    fallback_markdown = fallback_path.read_text(encoding="utf-8")
+    assert "未設定（表格顯示默認 5 位）" in fallback_markdown
+    assert "epsilon = pip_size × 1e-6" in fallback_markdown
+    assert "止盈多單 bid_high >= 上界(target)" in fallback_markdown
+
+    zero_path = sample(strategy_dir, 1, "2024-01-02T00:00Z", "2024-01-02T00:30Z", m1=frame,
+                       segments=segments, spec=spec, lint_report=lint_report,
+                       out_dir=tmp_path / "zero-trade-report")
+    zero_markdown = zero_path.read_text(encoding="utf-8")
+    assert "全區間成交 0 筆" in zero_markdown
+    assert "往返佣金 | 4.25 USD / 手" in zero_markdown
+    assert "穿價點數 | 1.5 點（pip）" in zero_markdown
+    assert not zero_path.with_suffix(".json").exists()
+
+
+def test_zero_cost_platform_context_keeps_legacy_cost_shape():
+    context = build_platform_sizing_context(
+        [], [], spec={"quote_currency": "USD", "pip_size": 0.0001, "contract_size": 100_000,
+                      "min_lot": 0.01, "lot_step": 0.01},
+        cost=CostModel(), sizing=Sizing(), initial_balance=10_000,
+        start_time="2020-01-01T00:00Z", cutoff_time="2020-01-02T00:00Z",
+    )
+    assert context["cost_model"] == {"mode": "data", "spread_pips": None, "slippage_pips": 0.0}
+    assert "trade_through_contract" not in context
+
+
+def test_trade_through_contract_documents_precision_fallback():
+    context = build_platform_sizing_context(
+        [], [], spec={"quote_currency": "USD", "pip_size": 0.0001, "contract_size": 100_000,
+                      "min_lot": 0.01, "lot_step": 0.01},
+        cost=CostModel(trade_through_pips=1.5), sizing=Sizing(), initial_balance=10_000,
+        start_time="2020-01-01T00:00Z", cutoff_time="2020-01-02T00:00Z",
+    )
+    contract = context["trade_through_contract"]
+    assert contract["threshold"] == \
+        "upper(level) = level + offset − epsilon; lower(level) = level − offset + epsilon"
+    assert "epsilon = pip_size × 1e-6" in contract["no_digits_fallback"]
