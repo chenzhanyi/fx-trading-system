@@ -67,7 +67,9 @@ def _add(args, root, settings):
     balance = args.balance if args.balance is not None else bt["initial_balance"]
     warmup = args.warmup_days if args.warmup_days is not None else bt["warmup_days"]
     journal = register(root, args.name, STRATEGIES_DIR / args.strategy, args.source, symbols=config.symbols(),
-                       cost=CostModel(bt["cost_model"], bt.get("spread_pips"), slippage), sizing=sizing,
+                       cost=CostModel(bt["cost_model"], bt.get("spread_pips"), slippage,
+                                      commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
+                                      trade_through_pips=bt.get("trade_through_pips", 0.0)), sizing=sizing,
                        initial_balance=balance, warmup_days=warmup, simulated=args.simulated,
                        source_digits=(settings.get("shadow") or {}).get("source_digits", {}))
     saved, _ = journal.info()

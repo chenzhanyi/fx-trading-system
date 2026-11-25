@@ -14,6 +14,8 @@ class CostModel:
     mode: str = "data"               # data：用數據自帶買賣價；fixed：中間價 ± 點差一半
     spread_pips: float | None = None
     slippage_pips: float = 0.0
+    commission_usd_per_lot: float = 0.0
+    trade_through_pips: float = 0.0
 
     def __post_init__(self):
         if self.mode not in ("data", "fixed"):
@@ -22,6 +24,10 @@ class CostModel:
             raise ValueError("fixed 成本模型須指定非負的 spread_pips")
         if self.slippage_pips < 0:
             raise ValueError("滑點不能為負")
+        if not math.isfinite(self.commission_usd_per_lot) or self.commission_usd_per_lot < 0:
+            raise ValueError("每手佣金必須為有限非負數值")
+        if not math.isfinite(self.trade_through_pips) or self.trade_through_pips < 0:
+            raise ValueError("穿價點數必須為有限非負數值")
 
     def apply(self, m1: pd.DataFrame, pip_size: float) -> pd.DataFrame:
         if self.mode == "data":
@@ -61,7 +67,7 @@ def floor_lots(raw: float, step: float) -> float:
 
 
 def size_lots(sizing: Sizing, spec: dict, equity: float, entry: float, stop: float) -> tuple[float, str | None]:
-    """返回 (手數, 拒絕原因)。風險法：權益 × 風險% ÷ (止損距離 × 合約大小)，向下取整到步長。"""
+    """返回 (手數, 拒絕原因)。風險法：權益 × 風險% ÷ (止損距離 × 合約大小)，向下取整到步長。風險手數計算不計直接佣金。"""
     step, min_lot = float(spec["lot_step"]), float(spec["min_lot"])
     if sizing.mode == "fixed":
         lots = floor_lots(sizing.lots, step)

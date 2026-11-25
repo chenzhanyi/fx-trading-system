@@ -113,9 +113,15 @@ def cmd_backtest(args):
 
     strategy = REGISTRY[args.strategy](**dict(args.param or []))
     freeze = _freeze_status(args.strategy, BUILTIN)
+    commission = getattr(args, "commission", None)
+    trade_through = getattr(args, "trade_through", None)
     cost = CostModel(args.cost or bt["cost_model"],
                      args.spread if args.spread is not None else bt.get("spread_pips"),
-                     args.slippage if args.slippage is not None else bt.get("slippage_pips", 0.0))
+                     args.slippage if args.slippage is not None else bt.get("slippage_pips", 0.0),
+                     commission_usd_per_lot=(commission if commission is not None
+                                              else bt.get("commission_usd_per_lot", 0.0)),
+                     trade_through_pips=(trade_through if trade_through is not None
+                                         else bt.get("trade_through_pips", 0.0)))
     if args.lots is not None:
         sizing = Sizing("fixed", lots=args.lots)
     elif args.risk is not None:
@@ -409,6 +415,8 @@ def main(argv=None):
     bp.add_argument("--cost", choices=["data", "fixed"])
     bp.add_argument("--spread", type=float, help="fixed 成本模型的點差（點）")
     bp.add_argument("--slippage", type=float, help="滑點（點）")
+    bp.add_argument("--commission", type=float, help="每手佣金（美元；往返合計）")
+    bp.add_argument("--trade-through", type=float, help="限價單與止盈觸發所需的額外穿價幅度（點）")
     g = bp.add_mutually_exclusive_group()
     g.add_argument("--lots", type=float, help="固定手數")
     g.add_argument("--risk", type=float, help="每筆風險佔權益的百分比")
