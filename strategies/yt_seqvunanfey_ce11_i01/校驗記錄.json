@@ -1,7 +1,7 @@
 {
  "code": "yt_seqvunanfey_ce11_i01",
  "version": 1,
- "time": "2026-11-24T00:44:11+00:00",
+ "time": "2026-11-25T16:15:17+00:00",
  "sheet_sha256": "d8ea202e5b611579d88d5e33b33e781d70636802176d11e00c630e74b5a8b096",
  "code_sha256": "87a0000901853c62f5044065b0b6fcfd3b0440986350fbacf19c3afc7373ee04",
  "symbol": "EURUSD",
@@ -109,12 +109,12 @@
   "files": {
    "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
-   "src/fx/backtest/engine.py": "c3243295440a3aa7a1bb6dbb41ada2f022359a3e28e94b5ce264e80afbc559ac",
+   "src/fx/backtest/engine.py": "5ae50a7d424be44f83a090209fcd38f76800896b5c6d8809cd4c63ebdd209a46",
    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
    "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
   },
-  "combined": "01705cb3f82c8b9d8659d2bb56752b2d45465e8ed4095a7bd20904fef0151d91"
+  "combined": "35e21397e28954b5fd30b0dc6572d054834e96208e3e0852a75adfc108b68faf"
  },
  "cot_evidence": null,
  "checks": [
@@ -139,6 +139,11 @@
    "detail": "9 個截斷點全部一致（其中 3 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
   },
   {
+   "name": "成交與凍結時相同",
+   "passed": true,
+   "detail": "與凍結 v1 時逐筆相同（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）"
+  },
+  {
    "name": "試跑成交數",
    "passed": true,
    "detail": "2145 筆成交"
@@ -152,80 +157,80 @@
     "index": 1,
     "total": 9,
     "cut": "2017-06-06T01:00:00+00:00",
-    "seconds": 5.7725499579973985,
+    "seconds": 8.353470875008497,
     "passed": true
    },
    {
     "index": 2,
     "total": 9,
     "cut": "2017-09-07T00:15:00+00:00",
-    "seconds": 9.144241917005274,
+    "seconds": 15.373449457983952,
     "passed": true
    },
    {
     "index": 3,
     "total": 9,
     "cut": "2017-09-07T00:16:00+00:00",
-    "seconds": 9.239905333000934,
+    "seconds": 15.877847625000868,
     "passed": true
    },
    {
     "index": 4,
     "total": 9,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 11.421227084007114,
+    "seconds": 18.99770125001669,
     "passed": true
    },
    {
     "index": 5,
     "total": 9,
     "cut": "2018-04-16T00:29:00+00:00",
-    "seconds": 17.14819708300638,
+    "seconds": 28.70114508300321,
     "passed": true
    },
    {
     "index": 6,
     "total": 9,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 22.80518987501273,
+    "seconds": 37.0462082499871,
     "passed": true
    },
    {
     "index": 7,
     "total": 9,
     "cut": "2019-02-21T23:16:00+00:00",
-    "seconds": 28.509782250010176,
+    "seconds": 51.88921858300455,
     "passed": true
    },
    {
     "index": 8,
     "total": 9,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 33.8437316250056,
+    "seconds": 53.372892374987714,
     "passed": true
    },
    {
     "index": 9,
     "total": 9,
     "cut": "2019-12-11T16:01:00+00:00",
-    "seconds": 38.68071487499401,
+    "seconds": 62.207675334007945,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 176.56554000003962
+  "cuts_seconds": 291.81960883300053
  },
  "timings_seconds": {
-  "lint": 2.9199873097240925e-07,
-  "prepare": 0.168953665997833,
-  "parameter_checks": 0.0004782909818459302,
-  "full_run_1": 39.17711641598726,
-  "cut_points": 4.1856249579868745,
-  "full_run_2": 39.08266970800469,
-  "truncation": 176.5718520420196,
-  "total_before_record_write": 259.47189170800266,
-  "write_record": 0.0003206249966751784,
-  "total": 259.4722284579766
+  "lint": 4.5803608372807503e-07,
+  "prepare": 0.17838712502270937,
+  "parameter_checks": 0.0005076249944977462,
+  "full_run_1": 57.8957670420059,
+  "cut_points": 5.560788416012656,
+  "full_run_2": 56.3732846249477,
+  "truncation": 291.85580191598274,
+  "total_before_record_write": 412.23695841699373,
+  "write_record": 0.0008974589873105288,
+  "total": 412.2378823340405
  }
 }

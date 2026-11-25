@@ -36,6 +36,24 @@
    "end": "2019-02-01T00:00:00+00:00",
    "warmup_from": "2018-12-02T00:00:00+00:00",
    "m1_rows": 57407
+  },
+  "deps_confirmed": {
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "5ae50a7d424be44f83a090209fcd38f76800896b5c6d8809cd4c63ebdd209a46",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "35e21397e28954b5fd30b0dc6572d054834e96208e3e0852a75adfc108b68faf"
+   },
+   "verify_time": "2026-11-25T15:52:40+00:00",
+   "trades_sha256": "4c50c33105fbf2b953a11d5bc9f3d185a625e220aaa5ab8b56349a269622e4c0",
+   "changed": [
+    "src/fx/backtest/engine.py"
+   ]
   }
  },
  "history": [
@@ -75,6 +93,24 @@
     "end": "2019-02-01T00:00:00+00:00",
     "warmup_from": "2018-12-02T00:00:00+00:00",
     "m1_rows": 57407
+   },
+   "deps_confirmed": {
+    "deps": {
+     "files": {
+      "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+      "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+      "src/fx/backtest/engine.py": "5ae50a7d424be44f83a090209fcd38f76800896b5c6d8809cd4c63ebdd209a46",
+      "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+      "src/fx/backtest/costs.py": "97770ad61459691c8269aae140dc325e8e28601325f75b6c2c229c1c1ef1888e",
+      "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+     },
+     "combined": "35e21397e28954b5fd30b0dc6572d054834e96208e3e0852a75adfc108b68faf"
+    },
+    "verify_time": "2026-11-25T15:52:40+00:00",
+    "trades_sha256": "4c50c33105fbf2b953a11d5bc9f3d185a625e220aaa5ab8b56349a269622e4c0",
+    "changed": [
+     "src/fx/backtest/engine.py"
+    ]
    }
   }
  ]
