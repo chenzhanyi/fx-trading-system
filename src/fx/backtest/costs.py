@@ -11,6 +11,7 @@ FIELDS = ("open", "high", "low", "close")
 
 @dataclass(frozen=True)
 class CostModel:
+    """回測成本設定。風險手數計算不計入直接佣金。"""
     mode: str = "data"               # data：用數據自帶買賣價；fixed：中間價 ± 點差一半
     spread_pips: float | None = None
     slippage_pips: float = 0.0
@@ -67,7 +68,7 @@ def floor_lots(raw: float, step: float) -> float:
 
 
 def size_lots(sizing: Sizing, spec: dict, equity: float, entry: float, stop: float) -> tuple[float, str | None]:
-    """返回 (手數, 拒絕原因)。風險法：權益 × 風險% ÷ (止損距離 × 合約大小)，向下取整到步長。風險手數計算不計直接佣金。"""
+    """返回 (手數, 拒絕原因)。風險法：權益 × 風險% ÷ (止損距離 × 合約大小)，向下取整到步長。"""
     step, min_lot = float(spec["lot_step"]), float(spec["min_lot"])
     if sizing.mode == "fixed":
         lots = floor_lots(sizing.lots, step)

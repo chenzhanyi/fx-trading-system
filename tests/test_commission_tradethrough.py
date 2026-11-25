@@ -135,14 +135,27 @@ def test_partial_then_ordinary_full_exit_charges_each_exit_leg():
 
 @pytest.mark.parametrize("direction", ["long", "short"])
 def test_stop_orders_and_stop_loss_are_not_delayed_by_trade_through_setting(direction):
-    trigger, stop = ((1.1010, 1.1000) if direction == "long" else (1.0990, 1.1000))
-    d = m1({6: (1.1000, 1.1015, 1.0985, 1.1000)}, spread=0)
+    trigger, stop = ((1.1010, 1.0990) if direction == "long" else (1.0990, 1.1010))
+    # Entry gets only an exact trigger touch; the stop is touched exactly on
+    # the next M1 bar. Separate bars also exercise the normal position scan.
+    if direction == "long":
+        bars = {6: (1.1000, trigger, 1.1000, 1.1000),
+                7: (1.1000, 1.1000, stop, 1.1000)}
+    else:
+        bars = {6: (1.1000, 1.1000, trigger, 1.1000),
+                7: (1.1000, stop, 1.1000, 1.1000)}
+    d = m1(bars, spread=0)
     ins = PlaceOrder("stop", direction, trigger, stop)
     result = run(d, {U("10:05"): ins}, cost=CostModel(trade_through_pips=5))
     t = one(result)
     assert result.orders[0]["status"] == "filled"
+    assert result.orders[0]["end_time"] == U("10:06")
+    assert t["entry_time"] == U("10:06")
+    assert t["entry_order"]["filled_at_open"] is False
+    assert t["entry_order"]["price"] == pytest.approx(trigger)
     assert t["entry_price"] == pytest.approx(trigger)
     assert t["exit_reason"] == "stop"
+    assert t["exit_time"] == U("10:07")
     assert t["exit_price"] == pytest.approx(stop)
 
 
@@ -202,6 +215,34 @@ def test_limit_open_already_beyond_trade_through_still_fills_at_limit(direction)
     t = one(run(d, {U("10:05"): ins}, cost=CostModel(trade_through_pips=5)))
     assert t["entry_order"]["filled_at_open"]
     assert t["entry_price"] == pytest.approx(1.0990 if direction == "long" else 1.1010)
+
+
+@pytest.mark.parametrize("direction", ["long", "short"])
+def test_limit_open_improvement_short_of_threshold_waits_for_intra_bar_fill(direction):
+    # The opening quote improves the limit by 1 pip, short of the 2-pip
+    # requirement. Later in this same M1 bar price reaches both the entry
+    # threshold and target threshold; the target scan must wait until next bar.
+    if direction == "long":
+        bars = {6: (1.0989, 1.1013, 1.0987, 1.1000)}
+        target = 1.1010
+        expected_entry = 1.0990
+    else:
+        bars = {6: (1.1011, 1.1013, 1.0987, 1.1000)}
+        target = 1.0990
+        expected_entry = 1.1010
+    ins = PlaceOrder("limit", direction, expected_entry,
+                     1.0900 if direction == "long" else 1.1100, target)
+    d = m1(bars, n=10, spread=0)
+    res = run(d, {U("10:05"): ins}, cost=CostModel(trade_through_pips=2))
+    t = one(res)
+    assert res.orders[0]["end_time"] == U("10:06")
+    assert t["entry_time"] == U("10:06")
+    order = t["entry_order"]
+    assert order["filled_at_open"] is False
+    assert order["price"] == pytest.approx(expected_entry)
+    assert t["entry_price"] == pytest.approx(expected_entry)
+    assert t["exit_reason"] == "end_of_data"
+    assert t["exit_time"] == U("10:10")
 
 
 def test_shadow_config_legacy_cost_shape_and_forward_execution_restores_new_options(tmp_path):

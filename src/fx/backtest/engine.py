@@ -11,10 +11,10 @@
 6. 掛單（PlaceOrder）：在 time ≥ T 的第一根 M1 開盤生效，之後逐根 M1 判觸發：
    做多 limit 看 ask，須 ask_low ≤ price - pip × trade_through_pips，做空 limit 看 bid，須 bid_high ≥ price + pip × trade_through_pips，開盤判定使用同一門檻。
    stop 單做多看賣價、做空看買價，觸及即按掛單價成交（開盤已越過按開盤價，另加滑點），
-   limit 單按掛單價成交（開盤已優於掛單價也按掛單價：保守），不加滑點；
-   但開盤同時越過掛單價和止損時按開盤價入場，隨即按「開盤已越過止損」以開盤價止損。
+   limit 單按掛單價成交（開盤滿足觸發門檻也按掛單價：保守），不加滑點；
+   limit 單若開盤滿足穿價觸發門檻且同時越過止損，按開盤價入場，並隨即按開盤價止損。
    在一根 M1 中途成交的，同一根只查止損（碰到就按止損價平），不查止盈；從下一根起照第 3 條。
-   在 M1 開盤成交的（stop 跳空、limit 開盤已優於掛單價），這一根起照第 3 條。
+   在 M1 開盤成交的（stop 跳空、limit 開盤滿足穿價觸發門檻），這一根起照第 3 條。
 commission_usd_per_lot 是每手往返佣金，按每次平倉的手數收取（含分批與數據結束強平）。
 兩個判定時刻之間的 M1 用 numpy 批量掃描；策略始終只經閘口取數據。
 
@@ -326,14 +326,18 @@ class _Engine:
             sl = self.bl[i:j] <= p.stop
             if p.target is None:
                 tp = None
-            else:
+            elif self.thr:
                 tp = self.bh[i:j] >= p.target + self.thr
+            else:
+                tp = self.bh[i:j] >= p.target
         else:
             sl = self.ah[i:j] >= p.stop
             if p.target is None:
                 tp = None
-            else:
+            elif self.thr:
                 tp = self.al[i:j] <= p.target - self.thr
+            else:
+                tp = self.al[i:j] <= p.target
         hit = sl if tp is None else (sl | tp)
         if not hit.any():
             return
@@ -410,8 +414,10 @@ class _Engine:
         if jj > i:
             if oi.kind == "stop":
                 hit = self.ah[i:jj] >= px if long else self.bl[i:jj] <= px
-            else:
+            elif self.thr:
                 hit = self.al[i:jj] <= (px - self.thr) if long else self.bh[i:jj] >= (px + self.thr)
+            else:
+                hit = self.al[i:jj] <= px if long else self.bh[i:jj] >= px
             if hit.any():
                 return self._fill_order(i + int(np.argmax(hit)), j)
         if jj < j:
@@ -435,8 +441,11 @@ class _Engine:
                 half = ((self.ah[k] - self.bh[k]) if d > 0 else (self.al[k] - self.bl[k])) / 2 / self.pip
         else:
             op = float(self.ao[k] if d > 0 else self.bo[k])
-            trigger = px - self.thr * d
-            at_open = (trigger - op) * d >= 0          # 開盤已優於穿價後掛單價：仍按掛單價（保守）
+            if self.thr:
+                trigger = px - self.thr * d
+                at_open = (trigger - op) * d >= 0      # 開盤已優於穿價後掛單價：仍按掛單價（保守）
+            else:
+                at_open = (px - op) * d >= 0            # 開盤已優於掛單價：仍按掛單價（保守）
             price, slip = px, 0.0
             through_stop = at_open and (float(oi.stop) - op) * d >= 0
             if through_stop:                            # 開盤同時越過掛單價和止損：按開盤價入場（隨即按開盤價止損）
