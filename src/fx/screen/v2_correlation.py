@@ -25,6 +25,7 @@ SYMBOL_RE = re.compile(r"[A-Z0-9]{3,12}")
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 CLASSIFICATIONS = {"A", "B"}
 LEGACY_ANCHOR = "yt_b60b_zn_3ne_639d_i01"
+A4_CORRELATION_TOLERANCE = 1e-9
 DEFAULT_COHORT_DIR = "data/screen_v2/cohorts"
 _LOCKS = threading.local()
 
@@ -263,7 +264,7 @@ def _finalize_locked(symbol: str, classification: str, records, *, rules_hash: s
         for member in stat_members:
             corr = pearson(series[member["code"]], anchor_data["series"])
             anchor_corr[member["code"]] = corr
-            if corr is not None and corr > threshold:
+            if corr is not None and corr > threshold + A4_CORRELATION_TOLERANCE:
                 member["status"] = "redundant"
                 member["candidate"] = False
                 member["reason"] = f"冗餘（被 {LEGACY_ANCHOR} 取代；相關係數 {corr:.6f}）"
@@ -275,7 +276,8 @@ def _finalize_locked(symbol: str, classification: str, records, *, rules_hash: s
 
     eligible_candidates = [{"code": m["code"], "ratio": m["_ratio"], "n_trades": m["_n_trades"]}
                            for m in eligible]
-    conclusions, matrix = dedupe(eligible_candidates, series, threshold)
+    conclusions, matrix = dedupe(eligible_candidates, series, threshold,
+                                tolerance=A4_CORRELATION_TOLERANCE)
     correlations = {}
     for member in eligible:
         code = member["code"]
@@ -293,7 +295,7 @@ def _finalize_locked(symbol: str, classification: str, records, *, rules_hash: s
         correlations[code] = {"with": result["with"], "pearson": result["corr"]}
     anchor_correlations = {code: value for code, value in sorted(anchor_corr.items())}
     for code, value in anchor_correlations.items():
-        if value is not None and value > threshold:
+        if value is not None and value > threshold + A4_CORRELATION_TOLERANCE:
             correlations[code] = {"with": LEGACY_ANCHOR, "pearson": value}
 
     # Keep internal priority and full daily arrays out of the public artifact.

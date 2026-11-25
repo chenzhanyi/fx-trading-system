@@ -27,7 +27,7 @@ def pearson(a: pd.Series, b: pd.Series) -> float | None:
     return float(np.corrcoef(x, y)[0, 1])
 
 
-def dedupe(cands: list[dict], series: dict, threshold: float) -> tuple[dict, dict]:
+def dedupe(cands: list[dict], series: dict, threshold: float, *, tolerance: float = 0.0) -> tuple[dict, dict]:
     """cands：[{code, ratio, n_trades}]；series：{代號: 每日序列（同一索引）}。
 
     返回 ({代號: 結論}, {代號: {代號: 相關係數}})。結論 {"kept": bool, "with": X, "corr": r, "label": 文案}。
@@ -42,7 +42,7 @@ def dedupe(cands: list[dict], series: dict, threshold: float) -> tuple[dict, dic
     kept, out = [], {}
     for c in order:
         hits = [(mat[c["code"]][k], k) for k in kept
-                if mat[c["code"]][k] is not None and mat[c["code"]][k] > threshold]
+                if mat[c["code"]][k] is not None and mat[c["code"]][k] > threshold + tolerance]
         if hits:
             r, k = max(hits)
             out[c["code"]] = {"kept": False, "with": k, "corr": r, "label": f"與 {k} 高度相關（{r:.2f}），不保留"}

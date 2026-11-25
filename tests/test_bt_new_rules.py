@@ -225,6 +225,35 @@ def test_modify_stop_and_clear_target_together_and_noop():
     assert t["stop"] == 1.0960 and t["target"] is None
 
 
+@pytest.mark.parametrize("direction,initial,valid,invalid,target", [
+    ("long", 1.0950, 1.0990, 1.1000, 1.1100),
+    ("short", 1.1050, 1.1010, 1.1002, 1.0900),
+])
+def test_modify_stop_directional_validation(direction, initial, valid, invalid, target, caplog):
+    d = m1()
+    valid_trade = one(run(d, {U("10:05"): Open(direction, stop=initial),
+                              U("10:10"): Modify(stop=valid)}))
+    assert valid_trade["stop"] == valid
+    assert [m["new"] for m in valid_trade["modifications"] if m["field"] == "stop"] == [valid]
+
+    with caplog.at_level("WARNING", logger="fx.backtest.engine"):
+        invalid_trade = one(run(d, {U("10:05"): Open(direction, stop=initial, target=target),
+                                    U("10:10"): Modify(stop=invalid, clear_target=True)}))
+    assert invalid_trade["stop"] == initial
+    assert invalid_trade["target"] is None
+    assert not [m for m in invalid_trade["modifications"] if m["field"] == "stop"]
+    assert "Ignoring invalid stop modification" in caplog.text
+
+
+def test_modify_stop_to_breakeven_after_price_moves_in_favor():
+    # Long entry is ask=1.1002; at the modification fill, executable bid is 1.1012.
+    d = m1({10: (1.1012, 1.1012, 1.1012, 1.1012)})
+    trade = one(run(d, {U("10:05"): Open("long", stop=1.0950),
+                        U("10:10"): Modify(stop=1.1002)}))
+    assert trade["stop"] == 1.1002
+    assert [m["new"] for m in trade["modifications"] if m["field"] == "stop"] == [1.1002]
+
+
 def test_modify_clear_target_validation():
     with pytest.raises(ValueError, match="取消止盈"):
         Modify(target=1.2, clear_target=True)

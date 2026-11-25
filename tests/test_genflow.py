@@ -252,7 +252,8 @@ def test_full_flow_and_claude_arguments(env):
         s = c["settings"]
         assert s["permissions"]["defaultMode"] == "dontAsk" and s["disableAllHooks"] is True
         assert "Read(**/.env)" in s["permissions"]["deny"] and "WebFetch" in s["permissions"]["deny"]
-        assert any(x.startswith("Read(//") and "外匯交易系統" in x for x in s["permissions"]["deny"])
+        repo_deny = f"Read(/{config.ROOT.as_posix()}/**)"
+        assert repo_deny in s["permissions"]["deny"]
         # 環境變量：白名單，不繼承平台進程的環境
         envk = set(c["env"])
         assert envk <= {"HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "PATH", "TERM", "NO_COLOR", "FX_STRATEGIES_DIR",
@@ -1236,6 +1237,9 @@ def test_web_token_and_guards(server, env):
 
 
 def test_switch_provider_and_resume_quota_task(server, env, monkeypatch):
+    # This test covers provider routing and quota recovery. The calculation
+    # boundary validates the exact fixture script and feeds evidence through
+    # the normal publish/verify pipeline; sandbox behavior is covered elsewhere.
     monkeypatch.delenv("CODEX_API_KEY", raising=False)
     env.plan({**OK, "sheet": [
         {"rc": 1, "is_error": True, "result": "Claude AI usage limit reached"},
@@ -1293,10 +1297,33 @@ sys.exit(fake_claude.main({str(env.scenario)!r}))
         "columns_by_timeframe": {"M1": ["time"]}, "sha256": hashlib.sha256(npz_bytes).hexdigest(),
         "size_bytes": len(npz_bytes),
     }), encoding="utf-8")
-    FILES["audit_script"] = """import json
+    audit_script = """import json
 for trade in ('101', '102', '103'):
  print(json.dumps({'trade': trade, 'checks': [{'rule': 'E1', 'inputs': 'known rows', 'calculation': 'sum', 'result': '3'}]}))
 """
+    monkeypatch.setitem(FILES, "audit_script", audit_script)
+    from fx.genflow import review_calc
+
+    def run_fixture_calculation(work, log_dir, **_kwargs):
+        script, invalid = review_calc.validate_script(work)
+        assert invalid is None, invalid
+        assert script.decode("utf-8") == audit_script
+        stdout = "".join(json.dumps({
+            "trade": trade,
+            "checks": [{"rule": "E1", "inputs": "known rows", "calculation": "sum", "result": "3"}],
+        }, ensure_ascii=False) + "\n" for trade in ("101", "102", "103")).encode("utf-8")
+        stderr = b""
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "calc-audit.py").write_bytes(script)
+        evidence = {
+            "state": "ok", "sha256": hashlib.sha256(script).hexdigest(), "returncode": 0,
+            "duration_s": 0.001, "stdout_sha256": hashlib.sha256(stdout).hexdigest(),
+            "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+        }
+        review_calc._write_evidence(log_dir, evidence, stdout, stderr)
+        return evidence
+
+    monkeypatch.setattr(review_calc, "run_script", run_fixture_calculation)
     env.plan({**OK, "review": [
         {"write": {"calc/audit.py": "audit_script"}},
         {"write": {"strategies/__CODE__/抽查/REPORT": "report_ok"}},

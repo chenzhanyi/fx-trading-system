@@ -21,6 +21,7 @@ end_of_data 的 exit_time 為最後一根 M1 的收盤時刻。
 from __future__ import annotations
 
 import math
+import logging
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -32,7 +33,14 @@ from .segments import HoldoutPass, check_run
 from .strategy import (CancelOrder, Close, ClosedTradeView, Context, Modify, Open, OrderView, PartialExitView,
                        PlaceOrder, PositionView)
 
+log = logging.getLogger(__name__)
+
 PX = ("bid_open", "bid_high", "bid_low", "bid_close", "ask_open", "ask_high", "ask_low", "ask_close")
+
+
+def _stop_is_valid(direction: int, stop: float, reference: float) -> bool:
+    """A long stop must be below its executable reference; a short stop above it."""
+    return (float(stop) - float(reference)) * direction < 0
 
 
 def _ts(ns: int) -> pd.Timestamp:
@@ -250,7 +258,7 @@ class _Engine:
             d = 1 if ins.direction == "long" else -1
             price = float(self.ao[i] + self.slip if d > 0 else self.bo[i] - self.slip)
             stop, tgt = float(ins.stop), (None if ins.target is None else float(ins.target))
-            if (stop - price) * d >= 0:
+            if not _stop_is_valid(d, stop, price):
                 return self._reject(ins, T, bar_time, f"止損 {stop} 不在成交價 {price} 的虧損一側")
             if tgt is not None and (tgt - price) * d <= 0:
                 return self._reject(ins, T, bar_time, f"止盈 {tgt} 不在成交價 {price} 的盈利一側")
@@ -274,6 +282,13 @@ class _Engine:
                 if new is None:
                     continue
                 old = getattr(p, name)
+                if name == "stop":
+                    # Position exits execute at bid for longs and ask for shorts.
+                    reference = float(self.bo[i] if p.dir > 0 else self.ao[i])
+                    if not _stop_is_valid(p.dir, float(new), reference):
+                        log.warning("Ignoring invalid stop modification for %s position: stop=%s reference=%s; preserving %s",
+                                    "long" if p.dir > 0 else "short", new, reference, old)
+                        continue
                 setattr(p, name, float(new))
                 p.modifications.append({"signal_time": T, "time": bar_time, "field": name,
                                         "old": old, "new": float(new)})
@@ -423,7 +438,7 @@ class _Engine:
         stop, tgt = float(oi.stop), (None if oi.target is None else float(oi.target))
         why = None
         through = through_stop
-        if (stop - price) * d >= 0 and not through:
+        if not _stop_is_valid(d, stop, price) and not through:
             why = f"止損 {stop} 不在成交價 {price} 的虧損一側"
         elif tgt is not None and (tgt - price) * d <= 0:
             why = f"止盈 {tgt} 不在成交價 {price} 的盈利一側"

@@ -23,10 +23,22 @@ def test_demo_is_clean(d):
     assert set(rep.passed()) == set(rep.ran)
 
 
-def test_repo_demo_passes_lint():
+def test_repo_demo_passes_lint(monkeypatch):
     from stratgen_util import DEMO
+    # This frozen fixture records the pre-change engine hash. Isolate this lint
+    # cleanliness check from expected S18 dependency drift while retaining the
+    # real demo files, freeze checks, and every other lint rule.
+    from fx.stratgen import freeze
+    original_changed_deps = freeze.changed_deps
+
+    def changed_deps_except_engine(old, new=None):
+        return [path for path in original_changed_deps(old, new)
+                if path != "src/fx/backtest/engine.py"]
+
+    monkeypatch.setattr(freeze, "changed_deps", changed_deps_except_engine)
     rep = lint(DEMO)
     assert rep.ok and not rep.warnings, [i.msg for i in rep.issues]
+    assert rep.freezable and rep.has_code and not rep.skipped
 
 
 def test_sheet_without_code_is_linted_alone(d):

@@ -1,4 +1,4 @@
-import importlib.util, pathlib, unittest
+import importlib.util, pathlib, tempfile, unittest
 p=pathlib.Path(__file__).parents[1]/'scripts'/'monitor_strategy_batch.py'
 spec=importlib.util.spec_from_file_location('monitor',p); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 class MonitorTests(unittest.TestCase):
@@ -20,9 +20,15 @@ class MonitorTests(unittest.TestCase):
    s=m.summarize([r],'p1','once',100); self.assertEqual(s['peak_rss_kb'],123); self.assertEqual(s['case_terminal_states'],{'a':'done'}); self.assertEqual(s['min_memory_free_percent'],42)
   finally:m.get_json,m.process_stats,m.system_memory=old
  def test_ps_spaces_and_descendants(self):
-  rows=['501 1 900 2.5 /Users/mac/Applications/外匯系統管理.app/Contents/MacOS/SystemManager','502 501 1000 3.0 /Users/mac/Documents/外匯 交易/bin/python']
-  ps=m.parse_ps(rows,{501:{'service':'console','name':'SystemManager.app'}})
-  self.assertEqual({x['pid'] for x in ps['processes']},{501,502}); self.assertEqual(ps['rss_kb'],1900)
+  # Derive absolute fixture paths from a temporary root while retaining the
+  # app bundle, Unicode, and spaces that the ps parser must handle.
+  with tempfile.TemporaryDirectory() as temporary:
+   root=pathlib.Path(temporary)
+   app=root/'Applications'/'外匯系統管理.app'/'Contents'/'MacOS'/'SystemManager'
+   worker=root/'Documents'/'外匯 交易'/'bin'/'python'
+   rows=[f'501 1 900 2.5 {app}',f'502 501 1000 3.0 {worker}']
+   ps=m.parse_ps(rows,{501:{'service':'console','name':'SystemManager.app'}})
+   self.assertEqual({x['pid'] for x in ps['processes']},{501,502}); self.assertEqual(ps['rss_kb'],1900)
  def test_memory_pressure_semantics(self):
   self.assertEqual(m.parse_memory_pressure('System-wide memory free percentage: 37%'),37)
   self.assertIsNone(m.parse_memory_pressure('Pages free: 123; Pages inactive: 999999'))
