@@ -474,3 +474,13 @@ exit: {stop: {type: price, value: 1.05}}
     assert research["trades"][0]["r"] == 1.25
     assert research["comparison_basis"]["status"] == "reference_only"
     assert _intake_http(handler, "GET", path + "/" + record["id"]) == (200, record)
+
+
+@pytest.mark.parametrize("marker", ["留出", "階段二", "第二階段", "第2段", "第２段", "阶段二", "第二阶段", "保留段", "影子"])
+def test_row_scan_covers_all_cjk_block_words(tmp_path, marker):
+    content = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,source\n"
+               f"s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,{marker}\n")
+    intake = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000)
+    record = intake.ingest(package([("trades.csv", "fx-research-trades v1", content)]))
+    assert record["disposition"] == "rejected"
+    assert any(item.get("code") == "blocked_row_content" for item in record["rejections"])

@@ -45,6 +45,9 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RECORD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _BLOCK_WORDS = ("stage2", "holdout", "shadow", "account", "留出", "保留段", "影子", "帳戶", "账户",
                 "階段二", "第二階段", "第二段", "第2段")
+# Every non-ASCII marker from _BLOCK_WORDS (plus simplified-Chinese forms) is matched as a substring
+# in row values, so row scanning is never weaker than header/metadata scanning.
+_CJK_BLOCK_WORDS = tuple(dict.fromkeys([w for w in _BLOCK_WORDS if not w.isascii()] + ["阶段二", "第二阶段"]))
 _WIDTH_TRANSLATION = {0xFF01 + offset: chr(0x21 + offset) for offset in range(94)} | {0x3000: " "}
 _DECLARATION_FIELDS = {"stage", "segment", "dataset", "partition", "mode", "artifact", "artifacttype",
                        "type", "kind", "status", "state", "scope", "cohort"}
@@ -100,7 +103,8 @@ def _blocked_row_value(value: str) -> bool:
         return True
     if "stage2" in tokens or any(a == "stage" and b == "2" for a, b in zip(tokens, tokens[1:])):
         return True
-    return any(word in normalized for word in ("保留段", "第二段", "影子", "帳戶", "账户"))
+    compact = re.sub(r"\s+", "", normalized)
+    return any(word in compact for word in _CJK_BLOCK_WORDS)
 
 
 def _blocked_metadata(key: str, value: Any) -> bool:
