@@ -53,12 +53,14 @@
   }
 
   FX.views.inbox = function (main) {
+    if (/^#\/inbox\/external(?:\?|$)/.test(location.hash)) return externalArtifacts(main);
     FX.setTitle("收件庫");
     let data, plan, page = 0, busy = false, alive = true;
     const selected = new Set();
     const heading = h("div.page-head", null,
       h("div", null, h("h2", null, "收件庫"), h("div.sub", null, "從影片交接包挑選要轉成策略的想法。")),
-      h("a.btn", { href: "#/gen" }, "策略生成"));
+      h("div.toolbar", null, h("a.btn.primary", { href: "#/inbox", "aria-current": "page" }, "收件庫"),
+        h("a.btn", { href: "#/inbox/external" }, "外部產物"), h("a.btn", { href: "#/gen" }, "策略生成")));
     const summary = h("section.panel.inbox-summary", { "aria-label": "收件統計" });
     const scanStatus = h("span.small.muted");
     const toolLine = h("span.small.muted.inbox-tool-line");
@@ -450,4 +452,173 @@
     });
     return { destroy() { alive = false; clearTimeout(timer); } };
   };
+
+  // External artifacts are a separate, offline reference workflow. Keep the upload
+  // form mounted while list and detail content changes so selected files survive.
+  function externalArtifacts(main) {
+    FX.setTitle("外部產物");
+    let alive = true, busy = false, records = [], uploadMaxKb = null, uploadMaxFiles = null;
+    let selectedId = new URLSearchParams(location.hash.split("?")[1] || "").get("id");
+    const heading = h("div.page-head", null,
+      h("div", null, h("h2", null, "外部產物"), h("div.sub", null, "離線匯入外部規則、筆記與研究資料，僅供檢視。")),
+      h("div.toolbar", null, h("a.btn", { href: "#/inbox" }, "收件庫"), h("a.btn.primary", { href: "#/inbox/external", "aria-current": "page" }, "外部產物")));
+    const refLine = h("div.external-ref-line", null, "外部參照・單位 R・不參與排名");
+    const notice = h("div", { role: "status", "aria-live": "polite" });
+    const uploadStatus = h("span.small.muted");
+    const fileInput = h("input", { type: "file", multiple: true, "aria-label": "選擇外部參照檔案" });
+    const uploadForm = h("form.panel.external-upload", { onsubmit: (event) => {
+      event.preventDefault(); upload();
+    } },
+      h("div", null, h("h3", null, "匯入外部資料"),
+        h("p.small.muted", null, "選取 manifest.json 或 manifest.yaml，以及它宣告的資料檔。資料只會傳送到本機平台。")),
+      h("div.toolbar", null, fileInput, h("button.btn.primary", { type: "submit" }, "驗證並匯入")),
+      uploadStatus);
+    const list = h("section.panel.external-list", null);
+    const detail = h("section.panel.external-detail", null, FX.empty("選擇一筆外部參照", "匯入後可在此查看清單與驗證結果。"));
+    main.append(heading, refLine, notice, uploadForm, list, detail);
+    fileInput.addEventListener("change", () => {
+      const files = [...(fileInput.files || [])];
+      uploadStatus.textContent = files.length ? `${files.length} 個檔案已選取` : "";
+      if (uploadMaxFiles && files.length > uploadMaxFiles) uploadStatus.textContent += `（上限 ${uploadMaxFiles} 個）`;
+      if (uploadMaxKb && files.some((f) => f.size > uploadMaxKb * 1024)) uploadStatus.textContent += `（單檔上限 ${uploadMaxKb} KB）`;
+    });
+
+    function arr(v) { return Array.isArray(v) ? v : []; }
+    function label(v) {
+      return ({ received: "已收件", draft: "草稿待本地流程", conflict: "有衝突", rejected: "已拒收",
+        valid: "有效", invalid: "無效", warning: "需注意", RULE_INVALID: "規則無效", RULE_ENGINE_GAP: "引擎能力缺口",
+        matched: "已對應", unmapped: "尚未對應", unsupported: "尚不支援", "fx-research-trades": "外匯研究交易",
+        "fx-research-trades v1": "外匯研究交易" })[v] || v || "—";
+    }
+    function badge(value, cls) { return h("span.badge" + (cls ? "." + cls : ""), null, label(value)); }
+    function showError(target, error, retry) { FX.fill(target, FX.errorBox(error.message || String(error), retry)); }
+    async function refreshList(loadSelected = true) {
+      const payload = await FX.get("/api/inbox/external");
+      if (!alive) return;
+      records = arr(payload.records);
+      uploadMaxKb = payload.upload_max_kb;
+      uploadMaxFiles = payload.upload_max_files;
+      renderList();
+      if (loadSelected && selectedId) loadDetail(selectedId);
+    }
+    function renderList() {
+      if (!records.length) {
+        FX.fill(list, h("h3", null, "已匯入資料"), FX.empty("尚無外部參照", "匯入一組帶 manifest 的檔案後，資料會列在這裡。"));
+        return;
+      }
+      const table = h("table.grid.external-table", null,
+        h("thead", null, h("tr", null, ...["外部 ID", "來源", "接收時間", "狀態"].map((x) => h("th", null, x)))),
+        h("tbody", null, records.map((record) => {
+          const id = record.id || record.external_id;
+          return h("tr", null,
+            h("td", null, h("button.inbox-title", { type: "button", onclick: () => loadDetail(id) }, record.external_id || id || "—")),
+            h("td", null, record.source_system || record.source || "—"),
+            h("td", null, record.received_at ? FX.fmtTime(record.received_at) : "—"),
+            h("td", null, badge(record.status, record.status === "rejected" || record.status === "conflict" ? "warn" : "")));
+        })));
+      FX.fill(list, h("h3", null, "已匯入資料"), h("div.table-wrap", null, table));
+    }
+    async function loadDetail(id) {
+      selectedId = id;
+      FX.fill(detail, FX.loading("讀取外部資料…"));
+      try {
+        const d = await FX.get(`/api/inbox/external/${encodeURIComponent(id)}`);
+        if (alive && selectedId === id) renderDetail(d);
+      } catch (e) { if (alive && selectedId === id) showError(detail, e, () => loadDetail(id)); }
+    }
+    function renderDetail(d) {
+      const manifest = d.manifest || {};
+      const files = arr(d.files || manifest.files), rejected = arr(d.rejections || d.rejected), ignored = arr(d.ignored_flags);
+      const rules = arr(d.rules);
+      const ruleReports = rules.filter((x) => x.precheck).map((rule) => ({ name: rule.name, report: rule.precheck }));
+      if (d.precheck) ruleReports.push({ name: "規則", report: d.precheck });
+      const items = ruleReports.flatMap((x) => arr(x.report.items).map((item) => ({ ...item, rule_name: x.name })));
+      const invalids = items.filter((x) => x.code === "RULE_INVALID");
+      const gaps = items.filter((x) => x.code === "RULE_ENGINE_GAP");
+      const research = arr(d.research);
+      const researchRows = research.flatMap((group) => arr(group.trades).map((trade) => ({ ...trade, source_file: group.name, unit: group.unit || "R" })));
+      const researchNames = new Set(research.map((x) => x.name));
+      const rowErrors = rejected.filter((x) => x.line !== undefined && researchNames.has(x.name));
+      const isInvalidTrade = (r) => /invalid|rejected|error|無效|拒收/i.test(r.status || "");
+      const invalidTrades = researchRows.filter(isInvalidTrade);
+      const validTradeCount = researchRows.length - invalidTrades.length;
+      const fieldRows = items;
+      const classCounts = { "等價": 0, "需裁定": 0, "不支援": 0 };
+      for (const item of items) if (Object.hasOwn(classCounts, item.classification)) classCounts[item.classification] += 1;
+      const classification = (item) => item.classification || item.category || "unmapped";
+      const fieldTable = fieldRows.length ? h("div.table-wrap", null, h("table.grid.external-table", null,
+        h("thead", null, h("tr", null, ...["規則檔案", "外部欄位", "本地欄位", "分類", "驗證代碼／說明"].map((x) => h("th", null, x)))),
+        h("tbody", null, fieldRows.map((x) => h("tr", null,
+          h("td.mono", null, x.rule_name || "—"), h("td.mono", null, x.field || "—"), h("td.mono", null, x.local_field || "—"),
+          h("td", null, badge(classification(x), classification(x) === "等價" ? "ok" : classification(x) === "需裁定" ? "warn" : "")),
+          h("td", null, x.code ? h("span.mono", null, x.code, " · ") : null, x.message || "—"))))))
+        : FX.empty("沒有欄位映射結果", "此資料可能不含規則欄位。");
+      const researchTable = researchRows.length ? h("div.table-wrap", null,
+        h("table.grid.external-table", null,
+          h("thead", null, h("tr", null, ...["策略代號", "品種", "方向", "進場時間（UTC）", "出場時間（UTC）", "結果（單位 R）", "狀態／原因"].map((x) => h("th", null, x)))),
+          h("tbody", null, researchRows.map((r) => h("tr", { class: isInvalidTrade(r) ? "neg" : "" },
+            h("td.mono", null, r.strategy_id || "—"), h("td.mono", null, r.symbol || "—"), h("td", null, r.direction || "—"),
+            h("td", null, r.entry_time_utc || r.entry_time || "—"), h("td", null, r.exit_time_utc || r.exit_time || "—"),
+            h("td.mono", null, r.r ?? "—"), h("td", null, r.reason || r.message || label(r.status || "有效")))))))
+        : FX.empty("沒有研究交易列", "此資料包未包含 fx-research-trades v1 記錄。");
+      const rejectionList = (rows) => rows.length ? h("ul.external-reasons", null, rows.map((x) => {
+        if (typeof x === "string") return h("li", null, x);
+        const reasons = arr(x.reasons);
+        return h("li", null, x.name || "資料", x.line !== undefined ? ` 第 ${x.line} 行` : "", "：",
+          x.field ? `${x.field}：` : "", x.code ? `${x.code} · ` : "", x.reason || x.message || x.detail || (reasons.length ? reasons.join("、") : "拒收"));
+      }))
+        : h("p.small.muted", null, "沒有項目。");
+      FX.fill(detail,
+        h("div.external-detail-head", null, h("div", null, h("h3", null, manifest.external_id || d.external_id || d.id || "外部參照詳情"),
+          h("div.small.muted", null, `${manifest.source_system || d.source_system || d.source || "未知來源"} · ${manifest.version || "版本未提供"} · ${manifest.generated_at || "產生時間未提供"}`)),
+        badge(d.status, d.status === "rejected" || d.status === "conflict" ? "warn" : "")),
+        h("div.external-categories", null, Object.entries(classCounts).map(([title, count]) =>
+          h("div.inbox-stat", null, h("span.small.muted", null, title), h("b.mono", null, count))),
+          ...[["RULE_INVALID", invalids.length], ["RULE_ENGINE_GAP", gaps.length]].map(([title, count]) =>
+            h("div.inbox-stat", null, h("span.small.muted", null, title), h("b.mono", null, count)))),
+        h("div.external-categories", null, ["rule", "notes", "fx-research-trades"].map((type) =>
+          h("div.inbox-stat", null, h("span.small.muted", null, label(type)), h("b.mono", null,
+            files.filter((f) => type === "fx-research-trades"
+              ? ["fx-research-trades", "fx-research-trades v1"].includes(f.type)
+              : f.type === type).length)))),
+        h("details", null, h("summary", null, `Manifest 與檔案（${files.length}）`),
+          h("pre.external-manifest", null, JSON.stringify(manifest, null, 2)),
+          files.length ? h("ul", null, files.map((f) => h("li", null, badge(f.type || "未分類"), " ", h("span.mono", null, f.name || f.path || "—"), ` · ${f.stored ? "已保存" : "未保存"}`, f.sha256 ? ` · SHA-256 ${f.sha256}` : ""))) : null),
+        d.conflicts_with?.length ? h("p.neg", null, "此版本與既有記錄衝突：", d.conflicts_with.map((id, i) =>
+          h("span", null, i ? "、" : "", h("a", { href: `#/inbox/external?id=${encodeURIComponent(id)}` }, id))), "。請檢視兩個版本的差異。") : null,
+        h("details", null, h("summary", null, `拒收項目（${rejected.length}）`), rejectionList(rejected)),
+        h("details", null, h("summary", null, `忽略旗標（${ignored.length}）`), ignored.length ? h("ul", null, ignored.map((x) => h("li", null, `${x.field || "旗標"}：${JSON.stringify(x.value)}（${x.effect || "已忽略"}）`))) : h("p.small.muted", null, "沒有忽略旗標。")),
+        h("h4", null, "欄位映射與驗證分類"), fieldTable,
+        h("h4", null, `規則無效（RULE_INVALID · ${invalids.length}）`), rejectionList(invalids),
+        h("h4", null, `引擎能力缺口（RULE_ENGINE_GAP · ${gaps.length}）`), rejectionList(gaps),
+        rules.some((x) => x.draft) ? h("details", null, h("summary", null, "本地草稿（未批准）"), rules.filter((x) => x.draft).map((x) => h("pre.external-manifest", null, x.draft))) : null,
+        h("h4", null, `外部研究交易・單位 R（有效 ${validTradeCount} · 無效 ${invalidTrades.length + rowErrors.length}）`), researchTable,
+        rowErrors.length ? h("details", null, h("summary", null, `無效研究列（${rowErrors.length}）`), rejectionList(rowErrors)) : null);
+    }
+    async function upload() {
+      if (busy) return;
+      const files = [...(fileInput.files || [])];
+      if (!files.length) { notice.textContent = "請先選擇 manifest 與資料檔。"; return; }
+      if (uploadMaxFiles && files.length > uploadMaxFiles) { notice.textContent = `檔案數超過上限 ${uploadMaxFiles}。`; return; }
+      if (uploadMaxKb && files.some((f) => f.size > uploadMaxKb * 1024)) { notice.textContent = `單檔大小超過上限 ${uploadMaxKb} KB。`; return; }
+      busy = true;
+      const submit = uploadForm.querySelector('button[type="submit"]'); submit.disabled = true;
+      FX.clear(notice); notice.append(FX.loading("正在本機驗證並匯入…"));
+      try {
+        const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+        const payloadFiles = await Promise.all(files.map(async (file) => ({ name: file.name, text: decoder.decode(await file.arrayBuffer()) })));
+        const result = await FX.post("/api/inbox/external", { files: payloadFiles });
+        if (!alive) return;
+        selectedId = result.id;
+        FX.clear(notice);
+        notice.append(h(result.status === "rejected" || result.status === "conflict" ? "div.warn" : "div.ok", null,
+          `匯入結果：${label(result.status)}`, result.rejections?.length ? ` · ${result.rejections.length} 項拒收資訊` : ""));
+        await refreshList(false);
+        renderDetail(result);
+      } catch (e) { if (alive) showError(notice, e, null); }
+      finally { busy = false; if (alive) submit.disabled = false; }
+    }
+    refreshList().catch((e) => showError(list, e, refreshList));
+    return { destroy() { alive = false; } };
+  }
 })();

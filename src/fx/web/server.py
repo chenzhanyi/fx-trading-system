@@ -37,6 +37,7 @@ def _fingerprint(data: bytes) -> str:
 TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
+EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -58,11 +59,12 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
                  screen_runner=None, workstation_checks=False, auto_enroll=False,
                  batch_manager=None, operations_snapshot=None, operations_pull=None,
-                 operations_quiesce=None, operations_release=None):
+                 operations_quiesce=None, operations_release=None, external_intake_root: Path | None = None):
         self.app = app
         self.jobs = jobs
         self.gen = gen
         self.console = console
+        self.external_intake_root = external_intake_root
         # Managed operations are injected as in-process adapters. The HTTP server
         # never shells out to a manager that calls back into this same server.
         self.batch_manager = batch_manager
@@ -370,7 +372,8 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
                         raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
-                    if self._safe_during_quiesce(path):
+                    # 離線收件自行原子存檔，勿在 runs/_operations 登記工作租約。
+                    if self._safe_during_quiesce(path) or self._is_external_intake(path):
                         status, obj = self._api(method, path, q)
                     else:
                         from ..operations.admission import AdmissionClosed
@@ -396,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     @staticmethod
+    def _is_external_intake(path: str) -> bool:
+        return path == EXTERNAL_INTAKE_PATH or path.startswith(EXTERNAL_INTAKE_PATH + "/")
+
+    @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
         return (path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel",
                          "/api/operations/connectivity", "/api/operations/recovery/ack"}   # 唯讀探測／只清提示
@@ -406,12 +413,15 @@ class Handler(BaseHTTPRequestHandler):
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
         if ctype != "application/json":           # 逼跨站請求走預檢，而我們不回應預檢
             raise ApiError(415, "請求格式不對")
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ApiError(400, "請求長度格式不對") from None
         if n <= 0 or n > limit:
             raise ApiError(413 if n > limit else 400, "請求內容為空或過大")
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):
             raise ApiError(400, "請求內容不是有效的 JSON") from None
 
     def _check_token(self):
@@ -742,6 +752,45 @@ class Handler(BaseHTTPRequestHandler):
         except PlanError as e:
             raise ApiError(e.status, e.message) from None
 
+    def _external_intake(self, method: str, path: str):
+        from ..data import config
+        from ..external.capabilities import capability_catalog
+        from ..external.intake import ExternalIntake, IntakeError
+
+        if method == "GET" and path == EXTERNAL_INTAKE_PATH + "/capabilities":
+            return 200, capability_catalog()
+        if method == "POST":
+            if path != EXTERNAL_INTAKE_PATH:
+                raise ApiError(404, "沒有這個外部產物接口")
+            self._check_token()
+        elif method != "GET":
+            raise ApiError(405, "不支持的請求")
+
+        gen = getattr(self.server, "gen", None)
+        if gen is None:
+            from ..genflow.flow import GenConfig
+            cfg = GenConfig.from_settings(config.settings().get("gen"))
+        else:
+            cfg = gen.cfg
+        max_kb, max_files = int(cfg.upload_max_kb), int(cfg.upload_max_files)
+        max_file_bytes = max_kb * 1024
+        root = getattr(self.server, "external_intake_root", None) or config.ROOT
+        intake = ExternalIntake(root, max_files=max_files, max_file_bytes=max_file_bytes)
+
+        try:
+            if method == "POST":
+                body = self._read_json(max_file_bytes * max_files * 2 + 65_536)
+                return 200, intake.ingest(body)
+            if path == EXTERNAL_INTAKE_PATH:
+                return 200, {"records": intake.list_records(), "upload_max_kb": max_kb, "upload_max_files": max_files}
+            record_id = path.removeprefix(EXTERNAL_INTAKE_PATH + "/")
+            detail = intake.get_record(record_id)
+        except IntakeError as e:
+            return e.status, {"error": str(e), "code": e.code}
+        if detail is None:
+            raise ApiError(404, "找不到這筆外部收件")
+        return 200, detail
+
     def _api(self, method: str, path: str, q: dict):
         app, jobs = self.server.app, self.server.jobs
         if path == "/api/screen/cache":
@@ -954,6 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, snapshot
         if path == "/api/gen" or path.startswith("/api/gen/"):
             return self._gen(method, path)
+        if self._is_external_intake(path):
+            return self._external_intake(method, path)
         if path == "/api/inbox" or path.startswith("/api/inbox/"):
             return self._inbox(method, path, q)
         if path in CONSOLE_PATHS or path.startswith("/api/strategies/") or path.startswith("/api/batches/") or path.startswith("/api/operations/"):
@@ -1116,7 +1167,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
                 workstation_checks=False, auto_enroll=False, batch_manager=None,
                 operations_snapshot=None, operations_pull=None, operations_quiesce=None,
-                operations_release=None) -> Server:
+                operations_release=None, external_intake_root: Path | None = None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -1138,7 +1189,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
                     workstation_checks=workstation_checks, auto_enroll=auto_enroll,
                     batch_manager=batch_manager, operations_snapshot=operations_snapshot,
                     operations_pull=operations_pull, operations_quiesce=operations_quiesce,
-                    operations_release=operations_release)
+                    operations_release=operations_release, external_intake_root=external_intake_root)
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
