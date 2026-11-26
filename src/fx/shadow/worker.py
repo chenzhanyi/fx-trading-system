@@ -103,7 +103,7 @@ def _init_compute(request):
     global _execution, _market, _name, _cot_binding, _cot_config
     from ..stratgen.freeze import deps_sha256
     from ..strategies.loader import CODE_RE, load_class, open_live_cot_store
-    from .execution import ForwardExecution
+    from .execution import make_execution
     from .journal import encode
     config = request.get("config")
     if not isinstance(config, dict):
@@ -141,11 +141,14 @@ def _init_compute(request):
                         extension_manifest_sha256=config.get("cot_extension_manifest_sha256"))
                          if binding is not None else None)
             strategy_class = load_class(code_dir, cot_binding=binding, cot_store=cot_store)
-            execution = ForwardExecution(config, strategy_class())
+            execution = make_execution(config, strategy_class())
     market = _market_frame(request.get("market", []))
     if not market.empty:
         with contextlib.redirect_stdout(sys.stderr):
-            execution.advance(market)
+            if config.get("incremental_bars", False):
+                execution.advance(market, replay=True)
+            else:
+                execution.advance(market)
     _execution, _market, _name = execution, market, name
     _cot_binding = config.get("cot_binding")
     _cot_config = config
@@ -164,7 +167,6 @@ def _advance(request):
 def _advance_compute(request):
     global _market
     import pandas as pd
-    from .execution import ForwardExecution
     from .journal import encode
     if _execution is None:
         raise ValueError("worker session is not initialized")

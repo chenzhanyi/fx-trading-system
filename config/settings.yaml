@@ -155,6 +155,8 @@ bridge:
   history_check: true        # 定期把實時根與 data/m1 同一時刻對照，查時間是否錯了一小時（只出統計）
 
 shadow:
+  incremental_bars: false   # 僅新 bar 增量處理；已由測試證明與全量結果等價，預設關閉，由使用者決定是否啟用。
+  incremental_bars_audit_every: 0 # 每 N 輪全量稽核一次；0 = 關閉定期稽核。
   home_network:
     worker_id: windows-mt4
     source: fxcm-usddemo02

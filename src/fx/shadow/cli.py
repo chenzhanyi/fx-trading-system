@@ -106,7 +106,7 @@ def _journal_intersects_gap(cfg, gate, now) -> bool:
 
 
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
-         gap_release_gate=None):
+         gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -176,6 +176,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                 replay_state = release_coordinator.advance(
                                     root, live, workers, closures=closures, delay_s=delay_s,
                                     broker_empty=broker_empty,
+                                    incremental_bars=incremental_bars,
+                                    incremental_bars_audit_every=incremental_bars_audit_every,
                                     attempt_at=pd.Timestamp.now(tz="UTC").floor("min"))
                             if replay_state.get("state") != "complete":
                                 replay_pending = True
@@ -227,7 +229,13 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                     if stop_requested.is_set():
                         break
                     name = journal.directory.name
-                    pipeline_config, _ = journal.info()
+                    pipeline_config, current_status = journal.info()
+                    from .execution import IncrementalAuditError
+                    if str(current_status.get("error", "")).startswith(IncrementalAuditError.PREFIX):
+                        failed = True
+                        skipped_pipeline_ids.append(name)
+                        pending_reasons.append(f"{name}：增量等價稽核失敗，已停止此管道")
+                        continue
                     route = (routes or {}).get(pipeline_config.get("symbol"))
                     needs_unready_gap = (profile_pending
                                          and pipeline_config.get("symbol") not in failover_symbols
@@ -257,7 +265,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             workers.pop(name).close()
                         if name not in workers:
                             workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
-                                                     broker_empty=broker_empty)
+                                                     broker_empty=broker_empty, incremental_bars=incremental_bars,
+                                                     incremental_bars_audit_every=incremental_bars_audit_every)
                         with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
                                 _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
                             workers[name].tick()
@@ -280,7 +289,10 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                     _journaled(root, (name,), f"shadow-error:{name}", lease_id,
                                                "error-status"):
                                 _, status = journal.info()
-                                if status.get("error") != message:
+                                from .execution import IncrementalAuditError
+                                if str(status.get("error", "")).startswith(IncrementalAuditError.PREFIX):
+                                    print(f"{name}：{status['error']}", file=sys.stderr, flush=True)
+                                elif status.get("error") != message:
                                     journal.set_status({**status, "state": "error", "error": message})
                                     print(f"{name}：{message}", file=sys.stderr, flush=True)
                         except Exception as storage_error:
@@ -414,6 +426,8 @@ def command(args):
         if args.shadow_action == "add":
             _add(args, root, settings)
         elif args.shadow_action == "run":
+            from .execution import incremental_options
+            incremental_bars, incremental_bars_audit_every = incremental_options(settings.get("shadow") or {})
             live, state_file = paths_from_settings(settings, config.ROOT)
             closures = load_closures((settings.get("shadow") or {}).get("closures", []))
             delay_s = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
@@ -432,7 +446,9 @@ def command(args):
             gap_gate = GapSpreadReleaseGate(raw_live, symbols) if protected_non_failover else None
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
-                      broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate)
+                      broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate,
+                      incremental_bars=incremental_bars,
+                      incremental_bars_audit_every=incremental_bars_audit_every)
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "auto-enroll":
