@@ -143,19 +143,21 @@ class Store:
         finally:
             db.close()
 
+    @staticmethod
+    def read_snapshot(db):
+        return {
+            "state": dict(db.execute("SELECT key,value FROM state")),
+            "cursors": dict(db.execute("SELECT channel,value FROM cursors")),
+            "decisions": db.execute("SELECT decision_id,channel,signal_id,event_ns,phase,first_reason,reasons,payload,config_hash,input_hash FROM decisions ORDER BY event_ns,channel,signal_id").fetchall(),
+            "fills": db.execute("SELECT fill_id,channel,trade_id,event_ns,kind,payload FROM fills ORDER BY event_ns,fill_id").fetchall(),
+            "reservations": db.execute("SELECT r.decision_id,r.channel,r.signal_id,r.state,r.payload FROM reservations r JOIN decisions d USING(decision_id) ORDER BY d.event_ns,r.channel,r.signal_id").fetchall(),
+        }
+
     def read(self):
-        db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
-        try:
+        from contextlib import closing
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
-            return {
-                "state": dict(db.execute("SELECT key,value FROM state")),
-                "cursors": dict(db.execute("SELECT channel,value FROM cursors")),
-                "decisions": db.execute("SELECT decision_id,channel,signal_id,event_ns,phase,first_reason,reasons,payload,config_hash,input_hash FROM decisions ORDER BY event_ns,channel,signal_id").fetchall(),
-                "fills": db.execute("SELECT fill_id,channel,trade_id,event_ns,kind,payload FROM fills ORDER BY event_ns,fill_id").fetchall(),
-                "reservations": db.execute("SELECT r.decision_id,r.channel,r.signal_id,r.state,r.payload FROM reservations r JOIN decisions d USING(decision_id) ORDER BY d.event_ns,r.channel,r.signal_id").fetchall(),
-            }
-        finally:
-            db.close()
+            return self.read_snapshot(db)
 
 
 __all__ = ["Store", "encode", "validate_database_path"]

@@ -7,6 +7,7 @@ the exact facts that were available to the live process.
 from __future__ import annotations
 
 import datetime as dt
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -110,22 +111,36 @@ class Account:
         with sqlite3.connect(f"file:{self.database}?mode=ro", uri=True) as db:
             return {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
 
+    def _load_replay_inputs(self, db):
+        end_event_id = int(db.execute("SELECT COALESCE(MAX(id),0) FROM account_events").fetchone()[0])
+        inputs = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events WHERE id<=? ORDER BY id",
+                            (end_event_id,)).fetchall()
+        decisions = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions").fetchall()
+        reservations = {r[0]: r for r in db.execute(
+            "SELECT decision_id,channel,signal_id,state,payload,created_ns FROM reservations")}
+        return {"end_event_id": end_event_id, "inputs": inputs,
+                "decisions_for_replay": decisions, "reservations_for_replay": reservations}
+
+    def _read_compare_snapshot(self):
+        """Capture replay inputs and live checkpoint in one read transaction."""
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            snapshot = self._load_replay_inputs(db)
+            snapshot["status"] = Store.read_snapshot(db)
+        stored_hash = snapshot["status"]["state"].get("config_hash")
+        snapshot["config_hash"] = json.loads(stored_hash) if stored_hash is not None else self.cfg.config_hash
+        if snapshot["config_hash"] != self.cfg.config_hash:
+            raise ValueError("configured account hash does not match persisted account")
+        return snapshot
+
     def _set(self, db, key, value):
         db.execute("INSERT OR REPLACE INTO state VALUES(?,?)", (key, encode(value)))
 
     def status(self):
         if self.store is None:
-            db = sqlite3.connect(f"file:{self.database}?mode=ro", uri=True)
-            try:
-                snap = {
-                    "state": dict(db.execute("SELECT key,value FROM state")),
-                    "cursors": dict(db.execute("SELECT channel,value FROM cursors")),
-                    "decisions": db.execute("SELECT decision_id,channel,signal_id,event_ns,phase,first_reason,reasons,payload,config_hash,input_hash FROM decisions ORDER BY event_ns,channel,signal_id").fetchall(),
-                    "fills": db.execute("SELECT fill_id,channel,trade_id,event_ns,kind,payload FROM fills ORDER BY event_ns,fill_id").fetchall(),
-                    "reservations": db.execute("SELECT r.decision_id,r.channel,r.signal_id,r.state,r.payload FROM reservations r JOIN decisions d USING(decision_id) ORDER BY d.event_ns,r.channel,r.signal_id").fetchall(),
-                }
-            finally:
-                db.close()
+            with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+                db.execute("BEGIN")
+                snap = Store.read_snapshot(db)
         else:
             snap = self.store.read()
         stored_hash = snap["state"].get("config_hash")
@@ -1344,7 +1359,7 @@ class Account:
                 "peak_equity": state.peak_equity, "halted": state.halted,
                 "daily_locked": state.daily_locked, "holdings": vars(state.holdings)}
 
-    def replay(self, path, now=None):
+    def replay(self, path, now=None, *, _snapshot=None):
         """Rebuild recorded source inputs from zero into a temporary account database."""
         temp = validate_database_path(path, self.protected_roots)
         if temp.exists():
@@ -1354,14 +1369,15 @@ class Account:
         other = Account(self.cfg, temp, self.journals, pause=self.pause, fault=self.fault,
                         protected_roots=self.protected_roots)
         other._replaying = True
-        db = sqlite3.connect(self.database)
-        try:
-            db.execute("BEGIN")
-            inputs = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events ORDER BY id").fetchall()
-            decisions = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions").fetchall()
-            reservations = {r[0]: r for r in db.execute("SELECT decision_id,channel,signal_id,state,payload,created_ns FROM reservations")}
-        finally:
-            db.close()
+        if _snapshot is None:
+            with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as source_db:
+                source_db.execute("BEGIN")
+                snapshot = self._load_replay_inputs(source_db)
+        else:
+            snapshot = _snapshot
+        inputs = snapshot["inputs"]
+        decisions = snapshot["decisions_for_replay"]
+        reservations = snapshot["reservations_for_replay"]
         other._historical_decisions = {(str(r[1]), str(r[2])): (r, reservations.get(r[0])) for r in decisions}
         cutovers = {}
         for _event_id, _at, _kind, raw, _hash in inputs:
@@ -1403,8 +1419,33 @@ class Account:
         return other.status()
 
     def compare(self, path, now=None):
-        replayed = self.replay(path, now)
-        current = self.status()
+        # Pin both input and checkpoint rows to one SQLite read cut.  In WAL mode
+        # this read transaction remains stable while replay runs in its own DB.
+        snapshot = self._read_compare_snapshot()
+        end_event_id = snapshot["end_event_id"]
+        input_hash = digest([[int(row[0]), int(row[1]), row[2], row[3], row[4]]
+                             for row in snapshot["inputs"]])
+        status = snapshot["status"]
+        config_hash = snapshot["config_hash"]
+        metadata = {"end_event_id": end_event_id, "input_hash": input_hash,
+                    "config_hash": config_hash}
+        replayed = self.replay(path, now, _snapshot=snapshot)
+        # A new event after the pinned cut makes this comparison stale, even if
+        # the old checkpoint happens to match.
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            latest_event_id = int(db.execute("SELECT COALESCE(MAX(id),0) FROM account_events").fetchone()[0])
+            advanced = latest_event_id > end_event_id or Store.read_snapshot(db) != status
+        if advanced:
+            return {"equal": None, "mismatch": [], "replayed": replayed,
+                    **metadata, "latest_event_id": latest_event_id,
+                    "reason_code": "SNAPSHOT_ADVANCED",
+                    "message": "資料已推進，請對同一快照比較"}
+        current = {"account_id": "portfolio-1", "config_hash": config_hash,
+                   "state": {k: json.loads(v) for k, v in status["state"].items()},
+                   "cursors": {k: json.loads(v) for k, v in status["cursors"].items()},
+                   "decisions": status["decisions"], "fills": status["fills"],
+                   "reservations": status["reservations"]}
         fields = ("state", "cursors", "decisions", "fills", "reservations")
         mismatch = [{"field": key, "expected": current[key], "actual": replayed[key]}
                     for key in fields if replayed[key] != current[key]]
@@ -1426,7 +1467,9 @@ class Account:
                             item["first_difference"] = {"index": i, "expected": a, "actual": b,
                                                          "expected_count": len(expected), "actual_count": len(actual)}
                             break
-        return {"equal": not mismatch, "mismatch": mismatch, "replayed": replayed}
+        return {"equal": not mismatch, "mismatch": mismatch, "replayed": replayed,
+                **metadata, "latest_event_id": latest_event_id,
+                "reason_code": None, "message": None}
 
 
 __all__ = ["Account"]

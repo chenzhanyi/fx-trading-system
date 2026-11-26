@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+
+import pytest
+
+from fx.risk.store import Store, encode
+from fx.web.api import ApiError
+from fx.web.risk_view import risk_account
+from fx.web.server import Handler
+
+
+NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
+
+
+def settings(path, enabled=True):
+    return {"risk_account": {"enabled": enabled, "database": str(path), "version": 7,
+                             "stale_minutes": 3}}
+
+
+def account_db(path, *, event_ns=NOW.timestamp() * 1e9, decisions=True):
+    store = Store(path, protected_roots=())
+    with store.transaction() as db:
+        state = {"config_hash": "h7", "config": {"version": 7}, "equity": 10000.0,
+                 "realized_equity": 10000.0, "peak_equity": 10200.0, "day_start_equity": 9900.0,
+                 "positions": {"x": {"risk_usd": 50}}, "orders": {}, "ready": True}
+        for key, value in state.items():
+            db.execute("INSERT OR REPLACE INTO state VALUES(?,?)", (key, encode(value)))
+        db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                   (int(event_ns), "source_observation", "[]", "obs-hash"))
+        db.execute("INSERT INTO market_bars VALUES(?,?,?,?,?)",
+                   ("alpha", int(event_ns), int(event_ns), encode({"bid": 1.1, "ask": 1.2}), "quote-hash"))
+        if decisions:
+            payload = {"accepted": False, "reason": "total_open_risk", "reasons": ["total_open_risk"],
+                       "market": {"bid": 1.1, "ask": 1.2, "reliable": True},
+                       "affected_quotes": [], "risk_usd": 25.0}
+            db.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       ("d-1", "alpha", "s-1", int(event_ns), "h7", "input-1", encode({"equity": 10000}),
+                        encode({"equity": 10000, "open_risk_usd": 75}), "total_open_risk",
+                        encode(["total_open_risk", "max_positions"]), "acknowledged", encode(payload)))
+            db.execute("INSERT INTO reservations VALUES(?,?,?,?,?,?)",
+                       ("d-1", "alpha", "s-1", "released", encode({"lots": 0.1}), int(event_ns)))
+    return path
+
+
+def test_disabled_does_not_open_or_create_database(tmp_path):
+    path = tmp_path / "absent.sqlite3"
+    code, data = risk_account(settings(path, False), now=NOW)
+    assert code == 200 and data["account"]["label"] == "已合併但停用"
+    assert not path.exists()
+
+
+def test_enabled_missing_and_empty_account_have_no_data_label(tmp_path):
+    missing = tmp_path / "missing.sqlite3"
+    code, data = risk_account(settings(missing), now=NOW)
+    assert code == 200 and data["account"]["label"] == "尚無模擬資料"
+    assert not missing.exists()
+    empty = Store(tmp_path / "empty.sqlite3", protected_roots=()).path
+    code, data = risk_account(settings(empty), now=NOW)
+    assert data["account"]["label"] == "尚無模擬資料"
+
+
+def test_stale_normal_paging_and_historical_detail(tmp_path):
+    path = account_db(tmp_path / "account.sqlite3")
+    code, data = risk_account(settings(path), now=NOW, page=1, page_size=1)
+    assert code == 200
+    assert data["account"]["label"] == "正常"
+    assert {"entity_id", "state", "label", "reason_code", "as_of", "stale",
+            "freshness_age_seconds", "owner", "next_action"} <= set(data["account"])
+    row = data["decisions"]["items"][0]
+    assert row["actual"] == "未留證" and row["limit"] == "未留證"
+    assert row["first_reason"] == "total_open_risk"
+    assert row["reasons"] == ["total_open_risk", "max_positions"]
+    assert row["input_hash"] == "input-1"
+    assert row["config_version"] == 7
+    assert data["snapshot"]["equity"] == 10000
+    code, detail = risk_account(settings(path), now=NOW, decision_id="d-1")
+    assert code == 200
+    assert detail["decision"]["market_quote"] == {"bid": 1.1, "ask": 1.2, "reliable": True}
+    assert detail["decision"]["reservation"]["state"] == "released"
+    assert detail["decision"]["pre_risk"]["equity"] == 10000
+    code, missing = risk_account(settings(path), now=NOW, decision_id="unknown")
+    assert code == 404
+    earlier = datetime(2026, 11, 27, 12, 5, tzinfo=timezone.utc)
+    _, stale = risk_account(settings(path), now=earlier)
+    assert stale["account"]["label"] == "資料過舊"
+    future = datetime(2026, 11, 27, 11, 55, tzinfo=timezone.utc)
+    _, skewed = risk_account(settings(path), now=future)
+    assert skewed["account"]["state"] == "unknown"
+
+
+def test_explicit_amount_pair_only_and_read_preserves_original_file(tmp_path):
+    path = account_db(tmp_path / "account.sqlite3")
+    before_bytes = path.read_bytes()
+    before_mtime = path.stat().st_mtime_ns
+    _, detail = risk_account(settings(path), now=NOW, decision_id="d-1")
+    assert path.read_bytes() == before_bytes
+    assert path.stat().st_mtime_ns == before_mtime
+    assert detail["decision"]["actual"] == "未留證"
+    assert detail["decision"]["limit"] == "未留證"
+
+
+def test_api_connection_is_read_only_and_preserves_main_and_sidecars(tmp_path, monkeypatch):
+    path = account_db(tmp_path / "account.sqlite3")
+    writer = sqlite3.connect(path)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                   (int((NOW.timestamp() + 1) * 1e9), "operator_control", "{}", "control-hash"))
+    writer.commit()
+    files = (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm"))
+    before = {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()}
+    original = sqlite3.connect
+    rejected = []
+
+    class ReadProbe:
+        def __init__(self, db): self.db = db
+        def execute(self, *args, **kwargs): return self.db.execute(*args, **kwargs)
+        def close(self):
+            with pytest.raises(sqlite3.OperationalError):
+                self.db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(1,'x','{}','x')")
+            rejected.append(True)
+            self.db.close()
+
+    def connect(database, *args, **kwargs):
+        db = original(database, *args, **kwargs)
+        return ReadProbe(db) if "mode=ro" in str(database) else db
+
+    monkeypatch.setattr("fx.web.risk_view.sqlite3.connect", connect)
+    read_time = datetime.fromtimestamp(NOW.timestamp() + 2, timezone.utc)
+    _, result = risk_account(settings(path), now=read_time)
+    assert result["account"]["label"] == "正常"
+    assert result["account"]["as_of"] == datetime.fromtimestamp(NOW.timestamp() + 1, timezone.utc).isoformat()
+    assert rejected
+    after = {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()}
+    assert after == before
+    writer.close()
+
+
+def test_persisted_explicit_pair_can_be_reported(tmp_path):
+    path = account_db(tmp_path / "account.sqlite3")
+    with sqlite3.connect(path) as db:
+        row = db.execute("SELECT payload FROM decisions WHERE decision_id='d-1'").fetchone()
+        payload = json.loads(row[0])
+        payload["evidence"] = {"actual": 75.0, "unit": "USD"}
+        db.execute("UPDATE decisions SET payload=? WHERE decision_id='d-1'", (encode(payload),))
+    _, partial = risk_account(settings(path), now=NOW, decision_id="d-1")
+    assert partial["decision"]["actual"] == "未留證"
+    assert partial["decision"]["limit"] == "未留證"
+    with sqlite3.connect(path) as db:
+        row = db.execute("SELECT payload FROM decisions WHERE decision_id='d-1'").fetchone()
+        payload = json.loads(row[0])
+        payload["evidence"]["limit"] = 100.0
+        db.execute("UPDATE decisions SET payload=? WHERE decision_id='d-1'", (encode(payload),))
+    _, detail = risk_account(settings(path), now=NOW, decision_id="d-1")
+    assert detail["decision"]["actual"] == {"value": 75.0, "unit": "USD"}
+    assert detail["decision"]["limit"] == {"value": 100.0, "unit": "USD"}
+
+
+def test_handler_route_rejects_write_and_bad_pagination_without_server(tmp_path, monkeypatch):
+    handler = object.__new__(Handler)
+    assert Handler._is_risk("/api/risk/account/decision/d-1")
+    handler.headers = {"Host": "127.0.0.1"}
+    handler.path = "/api/risk/account"
+    replies = []
+    handler._json = lambda status, obj: replies.append((status, obj))
+    handler._dispatch("POST")
+    assert replies[-1][0] == 405
+    with pytest.raises(ApiError) as exc:
+        handler._api("GET", "/api/risk/account", {"page": "１２"})
+    assert exc.value.status == 400
+    monkeypatch.setattr("fx.web.risk_view.data_config.settings", lambda: settings(tmp_path / "x.sqlite3", False))
+    code, body = handler._api("GET", "/api/risk/account", {})
+    assert code == 200 and body["account"]["label"] == "已合併但停用"
