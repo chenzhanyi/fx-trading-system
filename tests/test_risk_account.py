@@ -6,6 +6,7 @@ import hashlib
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from argparse import Namespace
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -230,12 +231,20 @@ def test_source_reads_real_pipeline_without_changing_reconcile_or_ledger(tmp_pat
         pipeline.close()
     before = journal.read_snapshot(limit=-1, replay=True)
     passed_before = reconcile(journal)["passed"]
+    physical_before = _shadow_file_hashes(tmp_path / "shadow")
     obs = read_pipeline(journal)
     ledger_sha = hashlib.sha256(encode({k: before[k] for k in ("trades", "orders", "rejects")}).encode()).hexdigest()
     account_cfg = Config.from_dict({"enabled": True, "effective_from": "2024-07-10T10:00:00Z",
                                     "initial_balance": 10000,
                                     "database": str(tmp_path / "risk-account.sqlite3")})
-    Account(account_cfg, tmp_path / "risk-account.sqlite3", [journal]).advance(now="2024-07-10T10:07:00Z")
+    account = Account(account_cfg, tmp_path / "risk-account.sqlite3", [journal]).advance(now="2024-07-10T10:07:00Z")
+    assert _shadow_file_hashes(tmp_path / "shadow") == physical_before
+    account_obj = Account(account_cfg, tmp_path / "risk-account.sqlite3", [journal], read_only=True)
+    replay = account_obj.replay(tmp_path / "replay.sqlite3")
+    assert replay["state"] == account["state"]
+    assert _shadow_file_hashes(tmp_path / "shadow") == physical_before
+    assert account_obj.compare(tmp_path / "compare.sqlite3")["equal"]
+    assert _shadow_file_hashes(tmp_path / "shadow") == physical_before
     after = journal.read_snapshot(limit=-1, replay=True)
     passed_after = reconcile(journal)["passed"]
     after_ledger_sha = hashlib.sha256(encode({k: after[k] for k in ("trades", "orders", "rejects")}).encode()).hexdigest()
@@ -400,6 +409,50 @@ def test_lagged_channel_retains_then_expires_old_signal_but_accepts_new_signal(t
     assert any(str(p.get("trade_id")) == "72" for p in recovered["state"]["positions"].values())
 
 
+@pytest.mark.parametrize("disappears", [False, True])
+def test_recovered_channel_uses_current_time_for_first_seen_old_signal_and_replay(tmp_path, disappears):
+    journal = _open_journal(tmp_path / "late", "late", "EURUSD", "long", 1.1, 1.09,
+                            0.05, 100000, 0.0001)
+    with journal.connect(write=True) as db:
+        entry = db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0]
+        db.execute("DELETE FROM ledger WHERE kind='trades'")
+        quote_time = pd.Timestamp("2026-11-26T00:02:00Z").value
+        db.execute("DELETE FROM bars WHERE time=?", (quote_time,))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = ("2026-11-26T00:03:00Z" if disappears else "2026-11-26T00:01:00Z")
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "max_trade_risk_pct": 20,
+                            "max_open_risk_pct": 100, "max_usd_notional_x": 100,
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    account.advance(now="2026-11-26T00:03:00Z")
+    assert not account.status()["state"].get("blocked_signals")
+    if disappears:
+        account.journals = []
+        account.advance(now="2026-11-26T00:07:00Z")
+        account.journals = [journal]
+    with journal.connect(write=True) as db:
+        db.execute("INSERT INTO ledger VALUES('trades',0,?)", (entry,))
+        stamp = pd.Timestamp("2026-11-26T00:02:00Z")
+        quote = {"time": stamp.isoformat(), "recv_time": (stamp + pd.Timedelta(seconds=2)).isoformat(),
+                 "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+                 "bid_close": 1.1, "ask_close": 1.1001, "source": "test",
+                 "backfill": False, "reliable": True}
+        db.execute("INSERT INTO bars VALUES (?,?)", (stamp.value, encode(quote)))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = "2026-11-26T00:10:00Z"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    recovered = account.advance(now="2026-11-26T00:12:30Z")
+    late = next(row for row in recovered["decisions"] if row[2] == "trade:7:entry")
+    evidence = json.loads(late[7])
+    assert late[5] == "market_stale"
+    assert "signal_expired" in json.loads(late[6])
+    assert evidence["decision_ns"] == pd.Timestamp("2026-11-26T00:12:30Z").value
+    assert not recovered["state"]["positions"]
+    assert account.compare(tmp_path / "replay.sqlite3")["equal"]
+
+
 @pytest.mark.parametrize("priority,expected", [
     (["eur-long", "gold-long", "usd-long-short"], {"eur-long", "usd-long-short"}),
     (["gold-long", "eur-long", "usd-long-short"], {"gold-long", "usd-long-short"}),
@@ -546,9 +599,29 @@ def test_drawdown_halt_latches_across_utc_day_restart_allows_reduction_and_needs
 
 @pytest.mark.parametrize("checkpoint", ["before_reservation", "after_reservation", "before_fill",
                                          "after_fill", "before_ack", "after_ack"])
-def test_account_recovers_each_durable_decision_checkpoint(tmp_path, checkpoint):
-    journal = _journal(tmp_path / "paper")
-    _link_order_fill(journal)
+@pytest.mark.parametrize("source_available", [True, False], ids=["same-source", "source-absent"])
+def test_account_recovers_each_durable_decision_checkpoint(tmp_path, checkpoint, source_available):
+    def crash_fixture(path):
+        journal = _journal(path)
+        # Sole usable quote is the entry close, with a real bid/ask spread.
+        with journal.connect(write=True) as db:
+            trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+            trade.update(entry_time="2026-11-26T00:04:00Z", entry_price=1.1001)
+            trade.pop("entry_order", None)
+            for field in ("exit_time", "exit_price", "exit_reason", "exit_signal_time", "exit_lots",
+                          "pnl_usd", "balance_after", "partial_exits", "modifications"):
+                trade.pop(field, None)
+            db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+            db.execute("DELETE FROM ledger WHERE kind='orders'")
+            db.execute("DELETE FROM bars WHERE time != ?", (pd.Timestamp("2026-11-26T00:04:00Z").value,))
+        return journal
+
+    journal = crash_fixture(tmp_path / "paper")
+    readers = [sqlite3.connect(journal.path.resolve().as_uri() + "?mode=ro", uri=True)]
+    for reader in readers:
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM bars").fetchone()
+    before_hashes = _shadow_file_hashes(tmp_path)
     entry_did = hashlib.sha256(b"portfolio-1:paper:trade:7:entry").hexdigest()
     fired = False
 
@@ -563,18 +636,36 @@ def test_account_recovers_each_durable_decision_checkpoint(tmp_path, checkpoint)
                             "max_usd_notional_x": 50,
                             "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 53},
                             "database": str(tmp_path / "account.sqlite3")})
+    uninterrupted_cfg = cfg
+    uninterrupted = Account(uninterrupted_cfg, tmp_path / "uninterrupted.sqlite3", [journal])
+    uninterrupted_status = uninterrupted.advance(now="2026-11-26T00:07:00Z")
+    if not source_available:
+        uninterrupted.journals = []
+    uninterrupted_status = uninterrupted.advance(now="2026-11-26T00:08:00Z")
     first = Account(cfg, tmp_path / "account.sqlite3", [journal], fault=crash)
     with pytest.raises(RuntimeError, match="injected crash"):
         first.advance(now="2026-11-26T00:07:00Z")
     assert fired
-    recovered = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    assert _shadow_file_hashes(tmp_path) == before_hashes
+    recovered = Account(cfg, tmp_path / "account.sqlite3", [journal] if source_available else [])
     status = recovered.advance(now="2026-11-26T00:08:00Z")
+    assert _shadow_file_hashes(tmp_path) == before_hashes
     keys = [(row[1], row[2]) for row in status["decisions"]]
     assert len(keys) == len(set(keys))
     entry_fills = [row for row in status["fills"] if row[2] == "7" and row[4] == "entry"]
     assert len(entry_fills) == 1
     entry_decisions = [row for row in status["decisions"] if row[2] == "trade:7:entry"]
     assert len(entry_decisions) == 1 and entry_decisions[0][4] == "acknowledged"
+    assert status["state"]["marks"]
+    assert status["state"]["equity"] == pytest.approx(9998.5)
+    replay_status = recovered.replay(tmp_path / "replay.sqlite3")
+    assert status["state"] == uninterrupted_status["state"] == replay_status["state"]
+    for snapshot in (status, uninterrupted_status, replay_status):
+        assert snapshot["state"]["equity"] == pytest.approx(9998.5)
+        assert snapshot["state"]["marks"] == status["state"]["marks"]
+        assert snapshot["state"]["positions"] == status["state"]["positions"]
+    for reader in readers:
+        reader.close()
 
 
 def _rule_cfg(**overrides):
@@ -723,4 +814,106 @@ def test_disabled_cli_does_not_create_account_file(tmp_path, monkeypatch, capsys
     cli.command(Namespace(risk_action="status", advance=False, database=None, shadow_dir=None))
     assert "未建立或修改" in capsys.readouterr().out
     assert not (tmp_path / "no-create.sqlite3").exists()
+
+
+def _shadow_file_hashes(root):
+    root = Path(root)
+    files = sorted(p for p in root.rglob("*") if p.is_file() and
+                   (p.name == "ledger.sqlite3" or p.name in {"ledger.sqlite3-wal", "ledger.sqlite3-shm"}))
+    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+@pytest.mark.parametrize(("case", "expected"), [
+    ("ledger_basename", "檔名 ledger.sqlite3"),
+    ("configured_root", "設定的影子賬本目錄"),
+    ("selected_root", "設定的影子賬本目錄"),
+    ("shadow_schema", "策略影子賬本"),
+    ("symlink", "符號連結"),
+])
+def test_r4_cli_refuses_shadow_database_targets_before_write(tmp_path, monkeypatch, capsys, case, expected):
+    from fx.data import config as data_config
+    from fx.risk import cli
+
+    root = tmp_path / "project"
+    configured = root / "configured-shadow"
+    selected = root / "selected-shadow"
+    configured.mkdir(parents=True)
+    selected.mkdir()
+    journal = _journal(configured / "original")
+    protected_file = journal.path
+    alternate = root / "elsewhere" / "account.sqlite3"
+    alternate.parent.mkdir()
+    if case == "ledger_basename":
+        target = alternate.parent / "ledger.sqlite3"
+        args_shadow = str(selected)
+    elif case == "configured_root":
+        target = configured / "original" / "account.sqlite3"
+        args_shadow = str(selected)
+    elif case == "selected_root":
+        target = selected / "original" / "account.sqlite3"
+        (selected / "original").mkdir()
+        target.write_bytes(protected_file.read_bytes())
+        args_shadow = str(selected)
+    elif case == "shadow_schema":
+        target = alternate
+        target.write_bytes(protected_file.read_bytes())
+        args_shadow = str(selected)
+    else:
+        target = root / "account-link.sqlite3"
+        target.symlink_to(protected_file)
+        args_shadow = str(selected)
+
+    settings = {"risk_account": {"enabled": True, "database": str(target)},
+                "shadow": {"directory": "configured-shadow"}}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr(data_config, "ROOT", root)
+    before = _shadow_file_hashes(configured)
+    target_bytes = target.read_bytes() if target.exists() else None
+    args = Namespace(risk_action="status", advance=True, database=str(target), shadow_dir=args_shadow)
+    with pytest.raises(SystemExit) as exc:
+        cli.command(args)
+    assert exc.value.code != 0
+    assert "組合模擬帳戶" in str(exc.value)
+    assert expected in str(exc.value)
+    assert _shadow_file_hashes(configured) == before
+    if target_bytes is not None and not target.is_symlink():
+        assert target.read_bytes() == target_bytes
+    assert not (root / "risk-account.sqlite3").exists()
+
+
+def test_store_defaults_to_configured_shadow_root(tmp_path, monkeypatch):
+    from fx.data import config as data_config
+    from fx.risk.store import Store
+
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    monkeypatch.setattr(data_config, "settings", lambda: {"shadow": {"directory": "protected-shadow"}})
+    target = tmp_path / "protected-shadow" / "pipeline" / "account.sqlite3"
+    with pytest.raises(ValueError, match="設定的影子賬本目錄"):
+        Store(target)
+    assert not target.exists()
+
+
+def test_store_rejects_shadow_schema_committed_only_in_wal_without_touching_files(tmp_path):
+    from fx.risk.store import Store
+
+    target = tmp_path / "account.sqlite3"
+    db = sqlite3.connect(target)
+    try:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("CREATE TABLE pipeline (id INTEGER)")
+        db.execute("CREATE TABLE bars (id INTEGER)")
+        db.execute("CREATE TABLE ledger (id INTEGER)")
+        db.commit()
+        assert Path(str(target) + "-wal").exists()
+        files = [target, Path(str(target) + "-wal"), Path(str(target) + "-shm")]
+        before = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                  for path in files if path.exists()}
+        with pytest.raises(ValueError, match="策略影子賬本"):
+            Store(target, protected_roots={tmp_path / "unrelated-shadow"})
+        after = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in files if path.exists()}
+        assert after == before
+    finally:
+        db.close()
 

@@ -16,7 +16,7 @@ import pandas as pd
 from pathlib import Path
 
 from .config import Config, digest, time_ns
-from .store import Store, encode
+from .store import Store, encode, validate_database_path
 
 
 def _now_ns(now=None):
@@ -36,23 +36,26 @@ def _now_ns(now=None):
 class Account:
     """One simulated portfolio account, serialized by SQLite BEGIN IMMEDIATE."""
 
-    def __init__(self, cfg, database, journals, *, pause=None, fault=None, read_only=False):
+    def __init__(self, cfg, database, journals, *, pause=None, fault=None, read_only=False,
+                 protected_roots=()):
         self.cfg = cfg if isinstance(cfg, Config) else (
             Config.from_settings(cfg) if isinstance(cfg, dict) and "risk_account" in cfg else Config.from_dict(cfg))
         if not self.cfg.enabled:
             raise ValueError("portfolio risk account is disabled")
-        self.database = Path(database).expanduser().resolve()
+        self.database = validate_database_path(database, protected_roots, inspect_schema=False)
+        self.protected_roots = tuple(protected_roots)
         self.journals = journals if callable(journals) else tuple(journals)
         self.pause = pause
         self.fault = fault
         self.read_only = read_only
         self._guard_shadow_paths()
         if read_only:
+            validate_database_path(self.database, self.protected_roots, inspect_schema=True)
             if not self.database.is_file():
                 raise FileNotFoundError(self.database)
             self.store = None
             return
-        self.store = Store(self.database)
+        self.store = Store(self.database, protected_roots=self.protected_roots)
         with self.store.transaction() as db:
             old = db.execute("SELECT value FROM state WHERE key='config_hash'").fetchone()
             if old and json.loads(old[0]) != self.cfg.config_hash:
@@ -87,9 +90,9 @@ class Account:
         for p in paths:
             try:
                 if self.database == p or self.database.is_relative_to(p):
-                    raise ValueError("account database must be outside shadow journal paths")
+                    raise ValueError("組合帳戶資料庫不可位於策略影子賬本路徑內")
                 if self.database.exists() and p.exists() and os.path.samefile(self.database, p):
-                    raise ValueError("account database aliases a shadow journal")
+                    raise ValueError("組合帳戶資料庫不可與策略影子賬本共用檔案")
             except OSError:
                 pass
 
@@ -226,6 +229,36 @@ class Account:
             obs["paused"] = paused
             results.append(obs)
         results.sort(key=lambda o: str(o["id"]))
+        # Persist the recovery clock with this exact observation for deterministic replay.
+        with sqlite3.connect(self.database) as db:
+            prior_set_row = db.execute(
+                "SELECT at_ns,payload FROM account_events WHERE kind='source_observation' AND at_ns<=? "
+                "ORDER BY id DESC LIMIT 1", (now,)).fetchone()
+        prior_set = {str(x["id"]): x for x in json.loads(prior_set_row[1])} if prior_set_row else {}
+        prior_samples = ({channel: (int(prior_set_row[0]), sample)
+                          for channel, sample in prior_set.items()} if prior_set_row else {})
+        included = self._state_snapshot().get("included", {})
+        for obs in results:
+            channel = str(obs["id"])
+            if prior_set_row and included.get(channel) and channel not in prior_set:
+                obs["recovered_decision_ns"] = now
+                continue
+            sample = prior_samples.get(str(obs["id"]))
+            if not sample:
+                continue
+            prior_at, prior = sample
+            prior_asof, prior_status = prior.get("as_of_ns"), prior.get("status", {})
+            prior_closed_minute = (prior_at // 60_000_000_000) * 60_000_000_000
+            unavailable = (prior_asof is None or int(prior_asof) < prior_closed_minute
+                           or prior_status.get("error") or prior_status.get("state") in
+                           {"gap", "stale", "error", "waiting", "paused"})
+            if unavailable and self._confirmed_closed(prior, prior_closed_minute):
+                unavailable = False
+            status, asof = obs.get("status", {}), obs.get("as_of_ns")
+            available = (not status.get("error") and status.get("state") not in
+                         {"gap", "stale", "error", "waiting", "paused"} and asof is not None)
+            if unavailable and available:
+                obs["recovered_decision_ns"] = now
         # Persist the complete sampled set and all cursor advances before making any decision.
         with self.store.transaction() as db:
             for obs in results:
@@ -244,8 +277,9 @@ class Account:
                     close_ns = int(bar.get("close_ns", int(bar.get("time_ns", 0)) + 60_000_000_000))
                     db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
                                (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
-            db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
-                       (now, "source_observation", encode(results), digest(results)))
+            event = db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                               (now, "source_observation", encode(results), digest(results)))
+            self._set(db, "pending_source_event_id", int(event.lastrowid))
         return results
 
     def advance(self, now=None):
@@ -259,14 +293,24 @@ class Account:
             previous = int(self._state_snapshot().get("last_input_ns", 0) or 0)
             if at < previous:
                 raise ValueError("advance timestamps must be monotonic UTC")
+            pending_id = self._state_snapshot().get("pending_source_event_id")
+            if pending_id is not None:
+                with sqlite3.connect(self.database) as db:
+                    pending = db.execute(
+                        "SELECT at_ns,payload FROM account_events WHERE id=? AND kind='source_observation'",
+                        (int(pending_id),)).fetchone()
+                if pending:
+                    self._advance_observations(json.loads(pending[1]), int(pending[0]),
+                                               retrying=True, event_id=int(pending_id))
             observations = self._observe(at)
             self._last_observations = observations
-            return self._advance_observations(observations, at)
+            current_pending_id = self._state_snapshot().get("pending_source_event_id")
+            return self._advance_observations(observations, at, event_id=current_pending_id)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
 
-    def _advance_observations(self, observations, at):
+    def _advance_observations(self, observations, at, *, retrying=False, event_id=None):
         # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
         with self.store.transaction() as db:
             s = self._state(db)
@@ -313,7 +357,13 @@ class Account:
         by_channel = {str(x["id"]): x for x in observations}
         with sqlite3.connect(self.database) as db:
             valuation_ns = int(self._state_snapshot().get("valuation_ns", -1))
-            bar_times = {int(t) for (t,) in db.execute("SELECT DISTINCT close_ns FROM market_bars WHERE close_ns>?", (valuation_ns,))}
+            bar_times = {int(t) for (t,) in db.execute(
+                "SELECT DISTINCT close_ns FROM market_bars WHERE close_ns>?", (valuation_ns,))}
+            if retrying:
+                # A pending source event may have durably advanced the watermark before
+                # its fills and final marks completed. Revisit its exact watermark.
+                bar_times.update(int(t) for (t,) in db.execute(
+                    "SELECT DISTINCT close_ns FROM market_bars WHERE close_ns=?", (valuation_ns,)))
         times = sorted(bar_times | {int(r[0]) for r in rows})
         rows_by_time = {}
         for row in rows:
@@ -373,6 +423,7 @@ class Account:
             def order_key(r):
                 return (prio.get(r[1], len(prio)), r[1], int(r[3].get("sequence", 0)), r[2])
 
+            roots = [r for r in candidates.values() if (r[1], r[2]) not in parent]
             valuation_ready = self._mark_positions(event_ns, by_channel, ready)
             if not valuation_ready and ready:
                 valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
@@ -400,7 +451,6 @@ class Account:
             for r in sorted(reductions, key=order_key):
                 process_row(r)
             # The exact close mark is applied after known reductions and before new risk.
-            roots = [r for r in candidates.values() if (r[1], r[2]) not in parent]
             roots.sort(key=order_key)
             for root_row in roots:
                 root_id = (root_row[1], root_row[2])
@@ -428,6 +478,8 @@ class Account:
                 for c in included_ids)
             self._set(db, "ready", source_ready and not bool(current_state.get("blocked_signals")))
             self._set(db, "snapshot_complete", True)
+            if event_id is not None and current_state.get("pending_source_event_id") == event_id:
+                db.execute("DELETE FROM state WHERE key='pending_source_event_id'")
         return self.status()
 
     def _mark_positions(self, event_ns, observations, ready):
@@ -826,7 +878,9 @@ class Account:
             except (TypeError, ValueError):
                 mark["reliable"] = False
         recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
-        decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)), int(recv_ns or 0))
+        recovery_ns = int(obs.get("recovered_decision_ns", 0) or 0) if intent_kind == "open" else 0
+        decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)),
+                          recovery_ns, int(recv_ns or 0))
         if was_blocked:
             blocked.pop(blocked_key, None)
         day = dt.datetime.fromtimestamp(decision_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
@@ -878,12 +932,13 @@ class Account:
 
     def replay(self, path, now=None):
         """Rebuild recorded source inputs from zero into a temporary account database."""
-        temp = Path(path).expanduser().resolve()
+        temp = validate_database_path(path, self.protected_roots)
         if temp.exists():
             raise FileExistsError(f"replay target already exists: {temp}")
         if temp == self.database or temp == self.database.with_suffix(self.database.suffix + ".lock"):
             raise ValueError("replay target aliases live account storage")
-        other = Account(self.cfg, temp, self.journals, pause=self.pause, fault=self.fault)
+        other = Account(self.cfg, temp, self.journals, pause=self.pause, fault=self.fault,
+                        protected_roots=self.protected_roots)
         other._replaying = True
         db = sqlite3.connect(self.database)
         try:

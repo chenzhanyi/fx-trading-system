@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import shutil
+from tempfile import TemporaryDirectory
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -47,9 +50,78 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
 
 
+SHADOW_TABLES = {"pipeline", "bars", "ledger"}
+
+
+def validate_database_path(path, protected_roots=(), *, inspect_schema=True):
+    """Reject protected SQLite files before opening any writable connection."""
+    raw = Path(path).expanduser()
+    if raw.name == "ledger.sqlite3":
+        raise ValueError("組合帳戶資料庫不可使用影子賬本檔名 ledger.sqlite3")
+    resolved = raw.parent.resolve() / raw.name
+    if raw.is_symlink() or resolved.is_symlink():
+        raise ValueError("組合帳戶資料庫不可為符號連結")
+    resolved = resolved.resolve()
+    roots = set(protected_roots or ())
+    # Store is also used directly outside the CLI. Protect the configured and
+    # environment-selected roots from the tracked settings.yaml in that case.
+    try:
+        from ..data import config as data_config
+        settings = data_config.settings()
+        configured = Path((settings.get("shadow") or {}).get("directory", "data/shadow"))
+        roots.add(configured if configured.is_absolute() else data_config.ROOT / configured)
+        selected = Path(os.environ.get("FX_SHADOW_DIR") or configured)
+        roots.add(selected if selected.is_absolute() else data_config.ROOT / selected)
+    except (OSError, ValueError, KeyError) as exc:
+        raise ValueError("無法核驗設定的影子賬本路徑，拒絕開啟組合帳戶資料庫") from exc
+    for root in roots:
+        protected = Path(root).expanduser().resolve()
+        if resolved == protected or resolved.is_relative_to(protected):
+            raise ValueError("組合帳戶資料庫不可位於設定的影子賬本目錄內")
+    if inspect_schema and resolved.exists():
+        if not resolved.is_file():
+            raise ValueError("組合帳戶資料庫路徑不是一般檔案")
+        try:
+            wal = Path(str(resolved) + "-wal")
+            def signature(file_path):
+                try:
+                    stat = file_path.stat()
+                    return (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+                except FileNotFoundError:
+                    return None
+            source_signature = (signature(resolved), signature(wal))
+            if wal.exists() and wal.stat().st_size:
+                # SQLite may rewrite -shm on a read-only open. Inspect a private
+                # byte-for-byte snapshot of main+WAL instead, excluding SHM.
+                with TemporaryDirectory(prefix="fx-risk-schema-") as temp:
+                    snapshot = Path(temp) / resolved.name
+                    shutil.copyfile(resolved, snapshot)
+                    shutil.copyfile(wal, Path(str(snapshot) + "-wal"))
+                    db = sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
+                    try:
+                        tables = {str(row[0]).casefold() for row in db.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'")}
+                    finally:
+                        db.close()
+            else:
+                db = sqlite3.connect(resolved.as_uri() + "?mode=ro&immutable=1", uri=True)
+                try:
+                    tables = {str(row[0]).casefold() for row in db.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'")}
+                finally:
+                    db.close()
+            if (signature(resolved), signature(wal)) != source_signature:
+                raise ValueError("策略影子賬本在安全核驗期間有變動，拒絕開啟")
+        except sqlite3.Error as exc:
+            raise ValueError("組合帳戶資料庫不是可讀取的 SQLite 檔案") from exc
+        if tables.intersection(SHADOW_TABLES):
+            raise ValueError("拒絕把策略影子賬本當作組合帳戶資料庫")
+    return resolved
+
+
 class Store:
-    def __init__(self, path):
-        self.path = Path(path).expanduser().resolve()
+    def __init__(self, path, *, protected_roots=()):
+        self.path = validate_database_path(path, protected_roots)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.path) as db:
             db.executescript(SCHEMA)
@@ -86,4 +158,4 @@ class Store:
             db.close()
 
 
-__all__ = ["Store", "encode"]
+__all__ = ["Store", "encode", "validate_database_path"]

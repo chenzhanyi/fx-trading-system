@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from .config import Config
+from .store import validate_database_path
 
 
 def add_args(parser):
@@ -32,6 +33,20 @@ def add_args(parser):
 def _project_path(value: str | Path, root: Path) -> Path:
     path = Path(value).expanduser()
     return (path if path.is_absolute() else root / path).resolve()
+
+
+def _database_target(args, cfg, settings, project_root, database_override=None):
+    """Resolve a destination once and preserve every shadow root that applies."""
+    selected_raw = args.shadow_dir or os.environ.get("FX_SHADOW_DIR") or (
+        settings.get("shadow") or {}).get("directory", "data/shadow")
+    configured_raw = (settings.get("shadow") or {}).get("directory", "data/shadow")
+    env_raw = os.environ.get("FX_SHADOW_DIR") or configured_raw
+    roots = {_project_path(selected_raw, project_root), _project_path(configured_raw, project_root),
+             _project_path(env_raw, project_root)}
+    raw = database_override if database_override is not None else (args.database or cfg.database)
+    if not Path(raw).expanduser().is_absolute():
+        raw = project_root / raw
+    return validate_database_path(raw, roots, inspect_schema=False), roots
 
 
 def _pause_callback(official: bool, project_root: Path, settings: dict):
@@ -69,14 +84,13 @@ def _pause_callback(official: bool, project_root: Path, settings: dict):
     return paused
 
 
-def _account(args, cfg, settings, project_root, *, database_override=None, read_only=False, need_pause_evidence=False):
+def _account(args, cfg, settings, project_root, *, database_override=None, database_context=None,
+             read_only=False, need_pause_evidence=False):
     from ..shadow.runner import journals
-    settings_shadow = (settings.get("shadow") or {}).get("directory", "data/shadow")
-    shadow_raw = args.shadow_dir or os.environ.get("FX_SHADOW_DIR") or settings_shadow
-    shadow_root = _project_path(shadow_raw, project_root)
-    database = Path(database_override).resolve() if database_override is not None else _project_path(args.database or cfg.database, project_root)
-    if database == shadow_root or database.is_relative_to(shadow_root):
-        raise ValueError("組合帳戶資料庫不可位於影子賬本目錄內")
+    database, protected_roots = (database_context if database_context is not None else
+                                 _database_target(args, cfg, settings, project_root, database_override))
+    shadow_root = _project_path(args.shadow_dir or os.environ.get("FX_SHADOW_DIR") or
+                                (settings.get("shadow") or {}).get("directory", "data/shadow"), project_root)
     try:
         from ..shadow.pass_receipt import configured_ledger_root
         official = shadow_root == configured_ledger_root(project_root, settings)
@@ -86,7 +100,7 @@ def _account(args, cfg, settings, project_root, *, database_override=None, read_
     return Account(cfg, database, lambda: list(journals(shadow_root)),
                    pause=(_pause_callback(official, project_root, settings)
                           if need_pause_evidence else (lambda obs, channel_config: bool(obs.get("paused", False)))),
-                   read_only=read_only), database
+                   read_only=read_only, protected_roots=protected_roots), database
 
 
 def _render_status(data):
@@ -118,14 +132,17 @@ def command(args):
             return
         root = Path(data_config.ROOT).resolve()
         action = args.risk_action
+        # Validate the user-selected destination before any early-return branch
+        # (such as an empty read-only status or missing compare database).
+        database_context = _database_target(args, cfg, settings, root)
+        configured_db, _ = database_context
         if action == "status" and not args.advance:
-            default_db = _project_path(args.database or cfg.database, root)
-            if not default_db.exists():
+            if not configured_db.exists():
                 print("組合模擬帳戶尚無資料；使用 `fx risk status --advance` 開始一次觀察。")
                 return
-        if action == "compare" and not _project_path(args.database or cfg.database, root).exists():
+        if action == "compare" and not configured_db.exists():
             raise ValueError("組合帳戶資料庫不存在，無法比較")
-        if action == "replay" and not _project_path(args.database or cfg.database, root).exists():
+        if action == "replay" and not configured_db.exists():
             with TemporaryDirectory(prefix="fx-risk-replay-") as temp:
                 account, _ = _account(args, cfg, settings, root,
                                       database_override=Path(temp) / "replay.sqlite3",
@@ -134,7 +151,7 @@ def command(args):
                 _render_status(result)
                 print("重放已完成（結果只保存在臨時目錄）。")
             return
-        account, database = _account(args, cfg, settings, root,
+        account, database = _account(args, cfg, settings, root, database_context=database_context,
                                      read_only=(action in {"status", "replay", "compare"} and
                                                 not (action == "status" and args.advance)),
                                      need_pause_evidence=(action == "status" and args.advance) or action == "include")
