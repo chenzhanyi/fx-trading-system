@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -310,8 +309,8 @@ def cmd_strategy_list(args):
 
 
 def cmd_screen(args):
-    from .screen.core import (ScreenRefused, make_ctx, render, screen,
-                              submission_snapshot, validate_submission_snapshot)
+    from .screen.core import ScreenRefused, render
+    from .screen.entry import run_screen_request
     from .strategies import loader
     if bool(args.code) == bool(args.all):
         sys.exit("給一個策略代號，或用 --all 篩選全部已凍結策略（二者擇一）")
@@ -324,55 +323,12 @@ def cmd_screen(args):
     else:
         dirs = [_strategy_dir(args.code)]
     try:
-        snapshot_file = getattr(args, "submission_snapshot_file", None)
-        if snapshot_file is not None:
-            try:
-                snapshot_path = Path(snapshot_file)
-                if snapshot_path.is_symlink():
-                    raise ValueError("symbolic link")
-                raw_snapshot = snapshot_path.read_bytes()
-                actual_digest = hashlib.sha256(raw_snapshot).hexdigest()
-                expected_digest = getattr(args, "submission_snapshot_file_sha256", None)
-                if (not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest)
-                        or actual_digest != expected_digest):
-                    raise ValueError("hash mismatch")
-                rules_submission = json.loads(raw_snapshot)
-            except (OSError, TypeError, ValueError):
-                raise ScreenRefused("內部篩選規則快照格式錯誤") from None
-            validate_submission_snapshot(rules_submission)
-            legacy = rules_submission["legacy"]
-        else:
-            rules_submission = submission_snapshot()
-            validate_submission_snapshot(rules_submission)
-            legacy = rules_submission["legacy"]
-        live_screen = config.settings()["screen"]
-        if getattr(args, "no_pregate", False):
-            from .screen.pregate import config as normalize_pregate
-            normalize_pregate(live_screen)  # malformed policy still fails closed
-            live_screen = {}
-        ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers,
-                       pregate_cfg=live_screen)
-        expected = os.environ.get("FX_SCREEN_EXPECTED_VERSION")
-        try:
-            expected_version = int(expected) if expected is not None else None
-        except ValueError:
-            sys.exit("內部篩選版本限制格式錯誤")
-        if expected_version is not None and (expected_version < 1 or args.all or args.rerun or args.tune_only):
-            sys.exit("內部篩選版本限制格式錯誤")
-        sheet_hash = os.environ.get("FX_SCREEN_EXPECTED_SHEET_SHA256")
-        code_hash = os.environ.get("FX_SCREEN_EXPECTED_CODE_SHA256")
-        expected_fingerprint = None
-        if sheet_hash is not None or code_hash is not None:
-            if expected_version is None or not all(re.fullmatch(r"[0-9a-f]{64}", value or "")
-                                                    for value in (sheet_hash, code_hash)):
-                sys.exit("內部篩選指紋格式錯誤")
-            expected_fingerprint = (sheet_hash, code_hash)
-        out = screen(dirs, ctx=ctx, rerun=args.rerun, tune_only=args.tune_only,
-                     summary_path=(root / "_篩選總表.json")
-                     if args.all and rules_submission["rules"]["mode"] != "v2" else None,
-                     expected_version=expected_version, expected_fingerprint=expected_fingerprint,
-                     rules_submission=rules_submission,
-                     request_id=getattr(args, "submission_request_id", None))
+        out = run_screen_request(
+            dirs, workers=args.workers, rerun=args.rerun, tune_only=args.tune_only,
+            no_pregate=getattr(args, "no_pregate", False), all_strategies=args.all,
+            summary_dir=root, submission_snapshot_file=getattr(args, "submission_snapshot_file", None),
+            submission_snapshot_file_sha256=getattr(args, "submission_snapshot_file_sha256", None),
+            submission_request_id=getattr(args, "submission_request_id", None))
     except ScreenRefused as e:
         sys.exit(f"篩選沒有運行：{e}")
     for code, why in sorted(out["refused"].items()):
