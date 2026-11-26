@@ -341,12 +341,17 @@ def cmd_screen(args):
                 raise ScreenRefused("內部篩選規則快照格式錯誤") from None
             validate_submission_snapshot(rules_submission)
             legacy = rules_submission["legacy"]
-            ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers)
         else:
             rules_submission = submission_snapshot()
             validate_submission_snapshot(rules_submission)
             legacy = rules_submission["legacy"]
-            ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers)
+        live_screen = config.settings()["screen"]
+        if getattr(args, "no_pregate", False):
+            from .screen.pregate import config as normalize_pregate
+            normalize_pregate(live_screen)  # malformed policy still fails closed
+            live_screen = {}
+        ctx = make_ctx(cfg=legacy["config"], segments=legacy["segments"], workers=args.workers,
+                       pregate_cfg=live_screen)
         expected = os.environ.get("FX_SCREEN_EXPECTED_VERSION")
         try:
             expected_version = int(expected) if expected is not None else None
@@ -372,6 +377,13 @@ def cmd_screen(args):
         sys.exit(f"篩選沒有運行：{e}")
     for code, why in sorted(out["refused"].items()):
         print(f"拒絕篩選 {why}")
+    for code, verdict in sorted(out.get("skipped", {}).items()):
+        if getattr(args, "submission_snapshot_file", None) and getattr(args, "submission_request_id", None):
+            payload = {"request_id": args.submission_request_id, "code": code,
+                       "version": verdict.get("version"), "sheet_sha256": verdict.get("sheet_sha256"),
+                       "code_sha256": verdict.get("code_sha256"),
+                       "reason": verdict.get("reason", verdict.get("message", "pregate low"))}
+            print("SCREEN_PREGATE_SKIPPED " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
     for code, rec in sorted(out["records"].items()):
         print(render(rec))
         if not args.tune_only:
@@ -508,6 +520,7 @@ def main(argv=None):
     sc.add_argument("--rerun", action="store_true", help="同一凍結版本也重跑驗證段（會再記一行使用記錄）")
     sc.add_argument("--tune-only", action="store_true", help="只跑調參段四道門，結果輸出到終端，不寫正式篩選記錄")
     sc.add_argument("--workers", type=int, help="並行進程數（默認 settings.yaml 的 screen.workers）")
+    sc.add_argument("--no-pregate", action="store_true", help="停用預檢門檻（仍需符合正式篩選門檻）")
     sc.add_argument("--_submission-snapshot-file", dest="submission_snapshot_file", help=argparse.SUPPRESS)
     sc.add_argument("--_submission-snapshot-file-sha256", dest="submission_snapshot_file_sha256", help=argparse.SUPPRESS)
     sc.add_argument("--_submission-request-id", dest="submission_request_id", help=argparse.SUPPRESS)

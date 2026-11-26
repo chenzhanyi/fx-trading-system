@@ -22,7 +22,7 @@ from .api import ApiError, CODE_RE, _record_state, _sheet_info
 from .worker_slots import WorkerSlots
 
 ACTIVE = {"queued", "running"}
-STATES = ("queued", "running", "done", "error", "interrupted", "cancelled")
+STATES = ("queued", "running", "done", "skipped", "error", "interrupted", "cancelled")
 MAX_BATCH = 50
 MAX_ACTIVE = 200
 RECENT = 100
@@ -135,6 +135,7 @@ PROGRESS_PREFIX = "@screen-progress "
 # Emitted by fx.screen.remote in the CLI child; kept as literals so the queue does not import pandas.
 TIMING_PREFIX = "@screen-timing "
 ADMISSION_PREFIX = "@screen-admission "
+PREGATE_SKIPPED_PREFIX = "SCREEN_PREGATE_SKIPPED "
 STRUCTURED_PREFIX = "@screen-"
 MAX_ADMISSION_REQUEUES = 3
 PROBE_INTERVAL = 10.0
@@ -253,7 +254,7 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
         for line in proc.stdout:
             line = line.rstrip()
             if line:
-                if not line.startswith(STRUCTURED_PREFIX):
+                if not line.startswith(STRUCTURED_PREFIX) and not line.startswith(PREGATE_SKIPPED_PREFIX):
                     safe_line = _redact(line)
                     diagnostic.add((safe_line + "\n").encode("utf-8", errors="replace"))
                     tail.append(safe_line[-1000:])
@@ -737,6 +738,8 @@ class ScreenJobManager:
             active.sort(key=lambda job: job["state"] != "running")
             recent.sort(key=lambda job: job["finished"] or "", reverse=True)
             counts["total"] = sum(counts.values())
+            if counts["skipped"] == 0:
+                counts.pop("skipped")
             return {"jobs": active + [self._view(job) for job in recent[:RECENT]], "summary": counts}
 
     def _start_proc(self, jid, proc):
@@ -1063,6 +1066,7 @@ class ScreenJobManager:
             # Compatibility for in-process callers and jobs created by an older controller.
             job["rules_submission"] = legacy_submission_snapshot()
         output = None
+        result = None
         try:
             validation_log = validation_log_path()
             _, fz, record, reasons = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
@@ -1094,9 +1098,21 @@ class ScreenJobManager:
                         raise _Requeue(refused)
                     raise _ScreenFailure(output or f"篩選失敗（返回碼 {rc}）")
                 _, fz, record, _ = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
-                if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
-                        or _record_state(record, fz) != "current"):
+                pre_gate = (self._runinfo.get(jid) or {}).get("pregate_skipped")
+                if pre_gate is not None:
+                    if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
+                            or pre_gate.get("request_id") != job.get("request_id") or pre_gate.get("code") != code
+                            or pre_gate.get("version") != job.get("version")
+                            or any(pre_gate.get(k) != job.get(k) for k in FINGERPRINT)):
+                        raise RuntimeError("篩選預檢略過標記與排隊請求不符")
+                    if _record_state(record, fz) == "current":
+                        raise RuntimeError("篩選命令同時回報略過與已有篩選記錄")
+                    result = ("skipped", "已跳過（觸發頻率不足）；沒有執行篩選。命令列可使用 --no-pregate 停用預檢。", "已略過")
+                elif (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
+                      or _record_state(record, fz) != "current"):
                     raise RuntimeError("篩選命令已結束，但沒有產生請求版本的篩選記錄")
+                else:
+                    result = ("done", "策略篩選已完成", "完成")
         except _Requeue as refused:
             if isinstance(output, _ScreenOutput):
                 output.close()
@@ -1118,7 +1134,8 @@ class ScreenJobManager:
             detail = exc.detail if isinstance(exc, _ScreenFailure) else traceback.format_exc()
             result = self._error_result(job, detail, str(exc) or type(exc).__name__)
         else:
-            result = ("done", "策略篩選已完成", "完成")
+            if result is None:
+                result = ("done", "策略篩選已完成", "完成")
         if isinstance(output, _ScreenOutput):
             output.close()
         with self._condition:
@@ -1192,6 +1209,20 @@ class ScreenJobManager:
                     return
                 if jid in self._runinfo:
                     self._runinfo[jid]["admission"] = reason[:300]
+                return
+            elif value.startswith(PREGATE_SKIPPED_PREFIX):
+                try:
+                    detail = json.loads(value[len(PREGATE_SKIPPED_PREFIX):])
+                    if (not isinstance(detail, dict) or not isinstance(detail.get("request_id"), str)
+                            or not isinstance(detail.get("code"), str)
+                            or type(detail.get("version")) is not int
+                            or not isinstance(detail.get("reason"), str)
+                            or any(not re.fullmatch(r"[0-9a-f]{64}", detail.get(k, "")) for k in FINGERPRINT)):
+                        return
+                except (ValueError, TypeError):
+                    return
+                if jid in self._runinfo:
+                    self._runinfo[jid]["pregate_skipped"] = detail
                 return
             elif value.startswith(STRUCTURED_PREFIX) and not value.startswith(PROGRESS_PREFIX):
                 return

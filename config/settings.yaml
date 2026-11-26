@@ -43,6 +43,9 @@ backtest:
 # 「每筆期望（點）」= 每筆成交按手數加權的點數取平均：一筆的點數 × 實際開倉手數 ÷ screen.lots
 # （策略用 size_factor 縮小倉位時按比例少算；分批平倉的筆按整筆算）。
 screen:
+  pregate:
+    mode: report            # off = 不預檢；report = 只報告；enforce = 跳過低頻策略
+    min_projected_trades: 30 # 按校驗期成交數折算到調參段的最少筆數，預設對應 A 類最少 30 筆
   lots: 1.0                  # 固定手數（成績以點數計，不複利）；size_factor 照常生效
   min_trades_tune: 100       # 門 1：調參段（6 年）成交至少幾筆
   # 門 3：調參段重跑更差的成本，每檔每筆期望仍須 > 0。
