@@ -6,10 +6,84 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import struct
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+
+class M1Fingerprint:
+    """Content identity for raw M1 records, independent of file and chunk boundaries."""
+    def __init__(self):
+        self._hash = hashlib.sha256(b"fx-m1-raw-v1\0")
+        self.rows = 0
+
+    def update(self, frame):
+        if frame.empty:
+            return
+        # Serialize row-by-row so independent chunks yield the same identity.
+        # Numeric encoding is explicit and source text is length-prefixed.
+        times = pd.to_datetime(frame["time"], utc=True).dt.as_unit("ns").astype("int64")
+        numeric = [f"{side}_{field}" for side in ("bid", "ask")
+                   for field in ("open", "high", "low", "close")] + ["volume"]
+        time_values = times.to_numpy(dtype="<i8")
+        number_values = frame[numeric].to_numpy(dtype="<f8")
+        sources = frame["source"].astype(str)
+        for first in range(0, len(frame), 4096):
+            stop = min(first + 4096, len(frame))
+            payload = bytearray()
+            for ns, values, value in zip(time_values[first:stop], number_values[first:stop], sources.iloc[first:stop]):
+                payload.extend(struct.pack("<q", int(ns)))
+                payload.extend(values.tobytes())
+                encoded = value.encode("utf-8")
+                payload.extend(struct.pack("<Q", len(encoded)))
+                payload.extend(encoded)
+            self._hash.update(payload)
+        self.rows += len(frame)
+
+    def result(self):
+        return {"scheme": "fx-m1-raw-v1", "sha256": self._hash.hexdigest(), "rows": self.rows}
+
+
+def fingerprint_m1_parquet(data_dir, symbol, warm, end, *, batch_size=65536):
+    """Hash exactly the raw M1 rows in [warm, end-1 minute], in bounded batches."""
+    import pyarrow.parquet as pq
+    from ..data.store import m1_dir, M1_COLS
+
+    warm, end = pd.Timestamp(warm), pd.Timestamp(end)
+    upper = end - pd.Timedelta(minutes=1)
+    digest = M1Fingerprint()
+    directory = m1_dir(data_dir, symbol)
+    for path in sorted(directory.glob("[0-9][0-9][0-9][0-9].parquet")):
+        year = int(path.stem)
+        if year < warm.year or year > upper.year:
+            continue
+        with pq.ParquetFile(path) as parquet:
+            for batch in parquet.iter_batches(batch_size=batch_size, columns=M1_COLS):
+                frame = batch.to_pandas()
+                frame["time"] = pd.to_datetime(frame["time"], utc=True)
+                frame = frame[(frame["time"] >= warm) & (frame["time"] <= upper)]
+                if len(frame):
+                    digest.update(frame)
+    return digest.result()
+
+
+def m1_file_identity(data_dir, symbol, warm, end):
+    """Cheap in-process mutation guard; values are never persisted as run evidence."""
+    from ..data.store import m1_dir
+
+    warm, upper = pd.Timestamp(warm), pd.Timestamp(end) - pd.Timedelta(minutes=1)
+    directory = m1_dir(data_dir, symbol)
+    result = []
+    for path in sorted(directory.glob("[0-9][0-9][0-9][0-9].parquet")):
+        if not warm.year <= int(path.stem) <= upper.year:
+            continue
+        stat = path.stat()
+        result.append((path.name, stat.st_dev, stat.st_ino, stat.st_size,
+                       stat.st_mtime_ns, stat.st_ctime_ns))
+    return tuple(result)
 
 
 def _jsonable(x):
@@ -87,6 +161,8 @@ def write_run(run_dir: Path, result, extra_params: dict | None = None) -> dict:
     summary["n_rejects"] = len(result.rejects)
     summary["n_decisions"] = result.n_decisions
     params = {**result.params, **(extra_params or {})}
+    if params.get("spread_floor_enabled") is False:
+        params["spread_floor_pips"] = None
     files = {"trades.json": result.trades, "rejects.json": result.rejects,
              "params.json": params, "summary.json": summary}
     orders = getattr(result, "orders", None) or []

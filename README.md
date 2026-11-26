@@ -5,7 +5,7 @@
 - **系統組成**包括歷史行情、MT4 只讀橋接、回測引擎、分析平台、收件庫、策略生成、批量篩選、影子運行與 Windows 研究工作站。
 - **資料流**由歷史 M1 開始，依序經過派生週期與資料品質檢查 → 策略規則單與實作 → `lint`、`verify`、抽查與凍結 → 兩輪制 v2 首輪篩選 → 影子運行。影子管道用 MT4 收到的已收盤 M1 模擬交易，並保存獨立賬本。
 - **主要指令**統一用 `.venv/bin/python -m fx` 執行。`import-archive`、`fetch-oanda` 與 `build-derived` 準備歷史資料。`serve` 啟動分析平台，`bridge` 接收即時行情。`strategy verify <代號>`、`strategy freeze <代號>` 與 `screen <代號>` 驗證、凍結及篩選策略。`shadow run` 處理影子行情。
-- **批次整合**涵蓋第 3 批佣金與穿價成交、第 4 批點差報告與下限、第 5 批共用指標庫、第 6 批觸發頻率預檢、第 8 批影子增量 K 線（預設關閉）及第 9 批共用篩選入口與模組拆分。影子行情主備切換亦已合併。第 7 批帳戶風控仍在 `fix/batch7-account-risk` 開發中、未合併。第 2 批的 `settings.local.yaml` 擱置在分支。
+- **批次整合**涵蓋第 3 批佣金與穿價成交、第 4 批點差報告與下限、第 5 批共用指標庫、第 6 批觸發頻率預檢、第 7 批帳戶風控（已合併進 `main`，官方預設 `risk_account.enabled: false`）、第 8 批影子增量 K 線（預設關閉）及第 9 批共用篩選入口與模組拆分。影子行情主備切換亦已合併進 `main`。第 2 批 `settings.local.yaml` 已放棄，對應分支已刪除。
 - **行情主備**設定 EURUSD、XAUUSD 由 `fxcm-usdreal03` 主供、`fxcm-usddemo02` 備援。路由定義見 [影子行情設定](config/shadow_feed_merge.yaml)。
 - **文件導覽**從[文件索引](docs/索引.md)開始。開發背景見[規劃文檔](規劃文檔.md)、[開發日誌](docs/開發日誌.md)與[歷史開發排程](docs/開發排程.md)。
 
