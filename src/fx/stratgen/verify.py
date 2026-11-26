@@ -91,10 +91,12 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
     if m1.empty:
         raise VerifyRefused("區間內沒有 M1 數據")
     spec = config.symbol(symbol) if spec is None else spec
+    floor = bt.get("spread_floor_pips", {}).get(symbol)
     kwargs = dict(symbol=symbol, spec=spec, timeframe=tf, start=s, end=e,
                   cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0.0),
                                  commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
-                                 trade_through_pips=bt.get("trade_through_pips", 0.0)),
+                                 trade_through_pips=bt.get("trade_through_pips", 0.0),
+                                 spread_floor_pips=floor),
                   sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
                   initial_balance=bt["initial_balance"], segments=segments)
     return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs)

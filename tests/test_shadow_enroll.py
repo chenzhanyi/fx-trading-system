@@ -437,3 +437,19 @@ def test_live_free_memory_limits_one_scan(env):
     out = env.run(cfg, inventory=inv)
     assert list(read_assignments(env.root).values()) == ["windows-mt4"] * 4
     assert len(_pipelines(env.root)) == 6 and out["workers"]["local"]["count"] == 2
+
+
+def test_register_default_picks_spread_floor_by_strategy_symbol(env):
+    """Batch 4: settings backtest.spread_floor_pips is applied per symbol, omitted when unset."""
+    from fx.shadow.enroll import register_default
+
+    cfg = _cfg()
+    cfg["backtest"]["spread_floor_pips"] = {"EURUSD": 0.5}
+    eur = _strategy(env.strategies, "eurfloor", record=False, symbol="EURUSD")
+    xau = _strategy(env.strategies, "xaufloor", record=False, symbol="XAUUSD")
+    eur_saved, _ = register_default(env.root, "eur-floor", eur, "demo", cfg, config.symbols()).info()
+    xau_saved, _ = register_default(env.root, "xau-floor", xau, "demo", cfg, config.symbols()).info()
+    assert eur_saved["cost"]["spread_floor_pips"] == 0.5
+    assert "spread_floor_pips" not in xau_saved["cost"]
+    default_saved, _ = register_default(env.root, "eur-default", eur, "demo", _cfg(), config.symbols()).info()
+    assert "spread_floor_pips" not in default_saved["cost"]

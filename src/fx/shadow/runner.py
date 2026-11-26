@@ -123,7 +123,8 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
                 "symbol": symbol, "timeframe": timeframe, "start": start, "simulated": simulated,
                 "spec": symbols[symbol], "initial_balance": initial_balance, "warmup_days": warmup_days,
                 "cost": {k: v for k, v in vars(cost).items()
-                         if k not in {"commission_usd_per_lot", "trade_through_pips"} or v != 0.0},
+                         if (k not in {"commission_usd_per_lot", "trade_through_pips"} or v != 0.0)
+                         and (k != "spread_floor_pips" or v is not None)},
                 "sizing": vars(sizing), "code_sha256": frozen["code_sha256"],
                 "sheet_sha256": frozen["sheet_sha256"], "deps_sha256": deps_sha256()["combined"]}
     if cot_binding is not None:

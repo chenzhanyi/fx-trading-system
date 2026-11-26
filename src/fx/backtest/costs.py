@@ -22,9 +22,16 @@ def validate_cost_value(value, field: str, *, allow_none: bool = False):
 
 def validate_cost_settings(settings: dict) -> dict:
     """Validate cost keys from a settings backtest section, if present."""
-    for field in ("spread_pips", "slippage_pips", "commission_usd_per_lot", "trade_through_pips"):
+    for field in ("spread_pips", "spread_floor_pips", "slippage_pips", "commission_usd_per_lot", "trade_through_pips"):
         if field in settings:
-            validate_cost_value(settings[field], field, allow_none=(field == "spread_pips"))
+            value = settings[field]
+            if field == "spread_floor_pips":
+                if not isinstance(value, dict):
+                    raise ValueError("spread_floor_pips 必須為品種 → 點差映射")
+                for symbol, floor in value.items():
+                    validate_cost_value(floor, f"spread_floor_pips[{symbol}]", allow_none=True)
+            else:
+                validate_cost_value(value, field, allow_none=(field in ("spread_pips", "spread_floor_pips")))
     return settings
 
 
@@ -32,25 +39,27 @@ def cost_mismatch(params: dict, request: dict) -> str | None:
     """Describe a recorded/requested cost mismatch; only the two added costs default to zero."""
     if not isinstance(params, dict) or not isinstance(request, dict):
         return "invalid params or request"
-    fields = (("cost_model", "cost"), ("spread_pips", "spread"),
+    fields = (("cost_model", "cost"), ("spread_pips", "spread"), ("spread_floor_pips", "spread_floor_pips"),
               ("slippage_pips", "slippage"),
               ("commission_usd_per_lot", "commission_usd_per_lot"),
               ("trade_through_pips", "trade_through_pips"))
+    optional_defaults = {"commission_usd_per_lot": 0.0, "trade_through_pips": 0.0,
+                         "spread_floor_pips": None}
     for recorded_key, request_key in fields:
-        optional_new_cost = recorded_key in ("commission_usd_per_lot", "trade_through_pips")
-        if not optional_new_cost and request_key not in request:
+        optional = recorded_key in optional_defaults
+        if not optional and request_key not in request:
             return f"{request_key}: missing requested value"
-        if not optional_new_cost and recorded_key not in params:
+        if not optional and recorded_key not in params:
             return f"{recorded_key}: missing recorded value"
-        expected = request.get(request_key, 0.0) if optional_new_cost else request[request_key]
-        recorded = params.get(recorded_key, 0.0) if optional_new_cost else params[recorded_key]
+        expected = request.get(request_key, optional_defaults.get(recorded_key))
+        recorded = params.get(recorded_key, optional_defaults.get(recorded_key))
         if recorded_key == "cost_model":
             if expected not in ("data", "fixed") or recorded not in ("data", "fixed"):
                 return f"{recorded_key}: invalid or missing cost mode"
             if recorded != expected:
                 return f"{recorded_key}: expected {expected!r}, got {recorded!r}"
             continue
-        allow_none = recorded_key == "spread_pips"
+        allow_none = recorded_key in ("spread_pips", "spread_floor_pips")
         try:
             validate_cost_value(expected, recorded_key, allow_none=allow_none)
             validate_cost_value(recorded, recorded_key, allow_none=allow_none)
@@ -91,26 +100,37 @@ class CostModel:
     slippage_pips: float = 0.0
     commission_usd_per_lot: float = 0.0
     trade_through_pips: float = 0.0
+    spread_floor_pips: float | None = None
 
     def __post_init__(self):
         if self.mode not in ("data", "fixed"):
             raise ValueError(f"成本模型只能是 data/fixed，收到 {self.mode!r}")
         validate_cost_value(self.spread_pips, "spread_pips", allow_none=True)
+        validate_cost_value(self.spread_floor_pips, "spread_floor_pips", allow_none=True)
         validate_cost_value(self.slippage_pips, "slippage_pips")
         validate_cost_value(self.commission_usd_per_lot, "commission_usd_per_lot")
         validate_cost_value(self.trade_through_pips, "trade_through_pips")
+        if self.mode == "fixed" and self.spread_floor_pips is not None:
+            raise ValueError("fixed 成本模型不可設定 spread_floor_pips")
         if self.mode == "fixed" and self.spread_pips is None:
             raise ValueError("fixed 成本模型須指定非負的 spread_pips")
 
     def apply(self, m1: pd.DataFrame, pip_size: float) -> pd.DataFrame:
-        if self.mode == "data":
+        if self.mode == "data" and self.spread_floor_pips is None:
             return m1
         out = m1.copy()
-        half = self.spread_pips * pip_size / 2
+        half = self.spread_pips * pip_size / 2 if self.mode == "fixed" else 0
         for f in FIELDS:
             mid = (m1[f"bid_{f}"] + m1[f"ask_{f}"]) / 2
-            out[f"bid_{f}"] = mid - half
-            out[f"ask_{f}"] = mid + half
+            if self.mode == "fixed":
+                out[f"bid_{f}"] = mid - half
+                out[f"ask_{f}"] = mid + half
+            else:
+                floor_half = self.spread_floor_pips * pip_size / 2
+                current_half = (m1[f"ask_{f}"] - m1[f"bid_{f}"]) / 2
+                widen = current_half < floor_half
+                out[f"bid_{f}"] = m1[f"bid_{f}"].mask(widen, mid - floor_half)
+                out[f"ask_{f}"] = m1[f"ask_{f}"].mask(widen, mid + floor_half)
         return out
 
 

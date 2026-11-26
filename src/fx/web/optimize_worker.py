@@ -263,6 +263,7 @@ def _execute_compute(manifest_path: Path) -> dict:
                             balance=req.get("balance"), warmup_days=req.get("warmup_days"),
                             commission=req.get("commission_usd_per_lot", 0.0),
                             trade_through=req.get("trade_through_pips", 0.0),
+                            use_spread_floor=False,
                             disk_market=market_workspace)
     before = {p.name for p in (project / "runs").glob("*") if p.is_dir()} if (project / "runs").exists() else set()
     cmd_backtest(args)
