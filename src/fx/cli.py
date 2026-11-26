@@ -520,6 +520,8 @@ def main(argv=None):
     add_sim_args(bsub.add_parser("sim", help="模擬 EA：用 2023 年及以前的歷史 M1 按協議重放"))
     from .shadow.cli import add_args as add_shadow_args
     add_shadow_args(sub.add_parser("shadow", help="影子運行：模擬成交、獨立賬本與重放對照"))
+    from .risk.cli import add_args as add_risk_args
+    add_risk_args(sub.add_parser("risk", help="組合模擬帳戶：限額、狀態與重放對照"))
     args = p.parse_args(argv)
     args.func(args)
 
