@@ -1,7 +1,7 @@
 {
  "code": "yt_7ju3m9bzasm_7662_i01",
  "version": 2,
- "time": "2026-11-26T01:30:03+00:00",
+ "time": "2026-11-26T03:03:16+00:00",
  "sheet_sha256": "60b72e09be4d1e9cd7a0241f4a3e5baf834be1e92f798662a2f29201467a6bce",
  "code_sha256": "c95b58b5be8b90328d1872f98da263b477cdbaea8aa7bde16cae62f65b33e589",
  "symbol": "EURUSD",
@@ -154,14 +154,14 @@
  "trades_sha256": "94a4da0770030f7ac87034f77d5b6da0076df7a9494a778685d9807c5458002e",
  "deps": {
   "files": {
-   "src/fx/indicators.py": "021308299ca6a61804a3056f3ce17abf6010d54a972b5681e1e1074cc40f1371",
+   "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
    "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
-   "src/fx/backtest/costs.py": "e4bf4498af545468468a9b0714d314f0a82e97b2234ca8c926292ec00c8fdf7d",
+   "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
   },
-  "combined": "d6a8910a9d75875b0e05ad5f05aab90cb04e01ab95b1902b0b99ca637fc4688b"
+  "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
  },
  "cot_evidence": null,
  "checks": [
@@ -204,122 +204,122 @@
     "index": 1,
     "total": 15,
     "cut": "2017-04-17T06:46:00+00:00",
-    "seconds": 15.229935250012204,
+    "seconds": 14.63223674998153,
     "passed": true
    },
    {
     "index": 2,
     "total": 15,
     "cut": "2017-06-06T01:00:00+00:00",
-    "seconds": 23.117248209018726,
+    "seconds": 21.37996029102942,
     "passed": true
    },
    {
     "index": 3,
     "total": 15,
     "cut": "2017-07-21T02:30:00+00:00",
-    "seconds": 29.28002212505089,
+    "seconds": 27.93775799998548,
     "passed": true
    },
    {
     "index": 4,
     "total": 15,
     "cut": "2017-07-21T02:45:00+00:00",
-    "seconds": 29.51787116599735,
+    "seconds": 27.80039020901313,
     "passed": true
    },
    {
     "index": 5,
     "total": 15,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 46.64152504201047,
+    "seconds": 43.000492958002724,
     "passed": true
    },
    {
     "index": 6,
     "total": 15,
     "cut": "2018-03-15T06:01:00+00:00",
-    "seconds": 63.21016499999678,
+    "seconds": 60.66523112502182,
     "passed": true
    },
    {
     "index": 7,
     "total": 15,
     "cut": "2018-04-16T00:29:00+00:00",
-    "seconds": 67.92915262503084,
+    "seconds": 64.19432012503967,
     "passed": true
    },
    {
     "index": 8,
     "total": 15,
     "cut": "2018-05-22T00:15:00+00:00",
-    "seconds": 72.7264626250253,
+    "seconds": 69.53191133303335,
     "passed": true
    },
    {
     "index": 9,
     "total": 15,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 88.65436637500534,
+    "seconds": 87.17620729201008,
     "passed": true
    },
    {
     "index": 10,
     "total": 15,
     "cut": "2019-02-21T23:16:00+00:00",
-    "seconds": 110.63717249996262,
+    "seconds": 107.03180075000273,
     "passed": true
    },
    {
     "index": 11,
     "total": 15,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 132.57552066701464,
+    "seconds": 128.2842812089948,
     "passed": true
    },
    {
     "index": 12,
     "total": 15,
     "cut": "2019-08-01T05:16:00+00:00",
-    "seconds": 133.5761904999963,
+    "seconds": 131.04287220799597,
     "passed": true
    },
    {
     "index": 13,
     "total": 15,
     "cut": "2019-11-20T02:45:00+00:00",
-    "seconds": 148.69121066696243,
+    "seconds": 144.69985583302332,
     "passed": true
    },
    {
     "index": 14,
     "total": 15,
     "cut": "2019-12-04T01:31:00+00:00",
-    "seconds": 150.48239754198585,
+    "seconds": 146.8860202920041,
     "passed": true
    },
    {
     "index": 15,
     "total": 15,
     "cut": "2019-12-06T06:15:00+00:00",
-    "seconds": 152.73733229195932,
+    "seconds": 145.39656124997418,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 1265.006572585029
+  "cuts_seconds": 1219.6598996251123
  },
  "timings_seconds": {
-  "lint": 3.7497375160455704e-07,
-  "prepare": 0.20770987501600757,
-  "parameter_checks": 0.000380084034986794,
-  "full_run_1": 156.56084370799363,
-  "cut_points": 4.556774124968797,
-  "full_run_2": 155.94495858397568,
-  "truncation": 1265.0544032499893,
-  "total_before_record_write": 1587.8459361660061,
-  "write_record": 0.0010796660208143294,
-  "total": 1587.847026125004
+  "lint": 3.3300602808594704e-07,
+  "prepare": 0.14489458303432912,
+  "parameter_checks": 0.0002919160178862512,
+  "full_run_1": 148.54736054199748,
+  "cut_points": 4.197576958045829,
+  "full_run_2": 147.4531549999956,
+  "truncation": 1219.6945149160456,
+  "total_before_record_write": 1524.807204791985,
+  "write_record": 0.0010394160053692758,
+  "total": 1524.8082513330155
  }
 }
