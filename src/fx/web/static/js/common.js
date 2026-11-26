@@ -668,6 +668,7 @@
     { group: "執行", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" },
       { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" }] },
     { group: "系統", items: [{ key: "core", href: "#/core", label: "系統核心", icon: "core" },
+      { key: "risk", href: "#/risk", label: "帳戶風控", icon: "system" },
       { key: "system", href: "#/system", label: "系統", icon: "system" }] },
   ];
   const navEls = {};
@@ -815,7 +816,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", regime: "regime", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system", core: "core" };
+    screen: "screen", regime: "regime", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system", core: "core", risk: "risk" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -844,6 +845,7 @@
       else if (seg[0] === "live") v = FX.views.live(main);
       else if (seg[0] === "core") v = FX.views.core(main);
       else if (seg[0] === "system") v = FX.views.system(main);
+      else if (seg[0] === "risk") v = FX.views.risk(main, q);
       else { FX.setTitle("找不到頁面"); main.appendChild(FX.empty("找不到這個頁面", "網址可能打錯了，或者頁面已經改名。", null)); return; }
     } catch (e) {
       main.appendChild(FX.errorBox("頁面出錯：" + e.message, () => FX.route()));

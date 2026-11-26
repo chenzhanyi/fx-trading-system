@@ -180,7 +180,12 @@ def command(args):
                     print("重放已完成（結果只保存在臨時目錄）。")
                 else:
                     result = account.compare(replay_path)
-                    print("組合帳戶 compare：" + ("一致" if result["equal"] else "不一致"))
+                    if result.get("reason_code") == "SNAPSHOT_ADVANCED":
+                        print(result.get("message") or "資料已推進，請對同一快照比較")
+                    else:
+                        print("組合帳戶 compare：" + ("一致" if result["equal"] else "不一致"))
+                    print(f"快照 cutoff：event_id={result.get('end_event_id')}；"
+                          f"input_hash={result.get('input_hash')}；config_hash={result.get('config_hash')}")
                     if result.get("mismatch"):
                         differences = result["mismatch"]
                         print("差異欄位：")
@@ -221,6 +226,8 @@ def command(args):
                                 print(f"  {str(item)[:180]}")
                         if len(differences) > 20:
                             print(f"  …另有 {len(differences) - 20} 項差異")
+                    if result.get("reason_code") == "SNAPSHOT_ADVANCED":
+                        sys.exit(2)
                     if not result["equal"]:
                         sys.exit(1)
         else:

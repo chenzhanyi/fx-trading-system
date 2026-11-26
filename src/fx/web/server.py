@@ -39,6 +39,7 @@ TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 PROJECTION_PATH = "/api/projection"
+RISK_PATH = "/api/risk/account"
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -369,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
-            if self._is_projection(path):
+            if self._is_projection(path) or self._is_risk(path):
                 status, obj = self._api(method, path, q)
             elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
                 with self.server._admission_lock:
@@ -408,6 +409,10 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _is_projection(path: str) -> bool:
         return path == PROJECTION_PATH or path.startswith(PROJECTION_PATH + "/")
+
+    @staticmethod
+    def _is_risk(path: str) -> bool:
+        return path == RISK_PATH or path.startswith(RISK_PATH + "/")
 
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
@@ -799,6 +804,22 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if self._is_risk(path):
+            if method != "GET":
+                raise ApiError(405, "風控頁面只接受讀取請求")
+            from .risk_view import risk_account
+            page = q.get("page", "1")
+            page_size = q.get("page_size", "25")
+            if path == RISK_PATH:
+                if (not page.isascii() or not page.isdigit() or not page_size.isascii() or not page_size.isdigit()
+                        or len(page) > 9 or len(page_size) > 3
+                        or not 1 <= int(page) <= 10**8 or not 1 <= int(page_size) <= 100):
+                    raise ApiError(400, "頁碼或每頁筆數格式不對")
+                return risk_account(page=int(page), page_size=int(page_size))
+            match = re.fullmatch(re.escape(RISK_PATH) + r"/decision/([A-Za-z0-9_.:-]{1,160})", path)
+            if not match:
+                raise ApiError(404, "找不到這筆風控決策")
+            return risk_account(decision_id=match.group(1))
         if self._is_projection(path):
             if method != "GET":
                 raise ApiError(405, "控制台投影只接受讀取請求")
