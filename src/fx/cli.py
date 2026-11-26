@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import inspect
 import json
 import os
 import re
@@ -102,10 +104,12 @@ def cmd_backtest(args):
     import pandas as pd
 
     from .backtest import CostModel, HoldoutPass, Sizing, run_backtest
-    from .backtest.ledger import write_run
+    from .backtest.ledger import (M1Fingerprint, fingerprint_m1_parquet, m1_file_identity,
+                                  write_run)
     from .backtest.segments import (_ts, _v2_strategy_metadata, overlaps_holdout,
                                    requires_v2_holdout_receipt, segment_range)
     from .data import store
+    from .data.resample import NY, DAY_START_HOUR
     from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY
 
     st = config.settings()
@@ -167,6 +171,7 @@ def cmd_backtest(args):
     else:
         sizing = Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"])
     spec = config.symbol(args.symbol)
+    data_root = config.data_dir()
 
     warm = start - pd.Timedelta(days=args.warmup_days if args.warmup_days is not None else bt["warmup_days"])
     last = end - pd.Timedelta(minutes=1)
@@ -177,14 +182,34 @@ def cmd_backtest(args):
     disk_market = getattr(args, "disk_market", None)
     if disk_market is not None:
         from .backtest.disk_market import run_disk_backtest
+        input_identity = m1_file_identity(data_root, args.symbol, warm, end)
         t1 = t0
-        res, m1_rows = run_disk_backtest(disk_market, config.data_dir(), strategy, warm=warm, **options)
+        res, m1_rows = run_disk_backtest(disk_market, data_root, strategy, warm=warm, **options)
+        data_fingerprint = None
+        import pyarrow as pa
+        try:
+            fingerprint = fingerprint_m1_parquet(data_root, args.symbol, warm, end)
+            if (input_identity == m1_file_identity(data_root, args.symbol, warm, end)
+                    and fingerprint["rows"] == m1_rows):
+                data_fingerprint = fingerprint
+        except (OSError, ValueError, pa.ArrowException):
+            # Artifact execution has succeeded; evidence remains optional if a source
+            # file was concurrently changed or cannot be read after the run.
+            pass
     else:
-        m1 = store.read_m1(config.data_dir(), args.symbol, years=years)
+        m1 = store.read_m1(data_root, args.symbol, years=years)
         if m1.empty:
             sys.exit(f"{args.symbol} 在 {list(years)} 年沒有 M1 數據")
         m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= end)].reset_index(drop=True)
         m1_rows = len(m1)
+        data_fingerprint = None
+        try:
+            fingerprint = M1Fingerprint()
+            fingerprint.update(m1)
+            data_fingerprint = fingerprint.result()
+        except (KeyError, TypeError, ValueError):
+            # Lightweight callers and legacy integrations may supply partial frames.
+            pass
         t1 = datetime.now(timezone.utc)
         res = run_backtest(m1, strategy, **options, holdout=HoldoutPass(args.strategy) if args.holdout else None)
     t2 = datetime.now(timezone.utc)
@@ -192,12 +217,30 @@ def cmd_backtest(args):
     if args.tag:
         run_id += f"_{args.tag}"
     run_dir = config.path("runs_dir") / run_id
+    from .stratgen.freeze import deps_sha256
+    dependency_hash = deps_sha256()["combined"]
+    entrypoint = getattr(args, "entrypoint", None)
+    if entrypoint is None:
+        entrypoint = os.environ.get("FX_ENTRYPOINT")
+    if entrypoint is None:
+        entrypoint = "web" if os.environ.get("FX_WEB_BACKTEST") == "1" else "cli"
     extra_params = {
         "run_id": run_id, "strategy_key": args.strategy, "tag": args.tag, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
         "m1_rows": m1_rows, "load_seconds": (t1 - t0).total_seconds(), "strategy_freeze": freeze,
-        "run_seconds": (t2 - t1).total_seconds()}
+        "run_seconds": (t2 - t1).total_seconds(),
+        "spread_floor_enabled": floor is not None,
+        "commission_usd_per_lot": cost.commission_usd_per_lot,
+        "trade_through_pips": cost.trade_through_pips,
+        "spread_source": "data" if cost.mode == "data" else "fixed",
+        "deps_sha256": dependency_hash,
+        "pnl_units": ["USD", "pips"],
+        "entrypoint": entrypoint,
+        "day_boundary": f"{NY} {DAY_START_HOUR:02d}:00",
+    }
     if floor is not None:
         extra_params["spread_floor_pips"] = floor
+    if data_fingerprint is not None:
+        extra_params["data_fingerprint"] = data_fingerprint
     summary = write_run(run_dir, res, extra_params)
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
     keys = ["n_trades", "win_rate", "payoff_ratio", "expectancy_pips", "expectancy_usd", "net_pnl_usd",
@@ -209,8 +252,15 @@ def cmd_backtest(args):
 def _freeze_status(key: str, builtin: dict) -> dict:
     """回測時記下策略的凍結狀態（寫進 params.json）。"""
     if key in builtin:
+        module_path = inspect.getsourcefile(builtin[key])
+        code_hash = None
+        if module_path:
+            try:
+                code_hash = hashlib.sha256(Path(module_path).read_bytes()).hexdigest()
+            except OSError:
+                pass
         return {"status": "builtin", "label": "內置示例（不走凍結流程）", "version": None,
-                "sheet_sha256": None, "code_sha256": None}
+                "sheet_sha256": None, "code_sha256": code_hash}
     from .stratgen.freeze import freeze_status
     from .strategies import loader
     return freeze_status(loader.STRATEGIES_DIR / key)

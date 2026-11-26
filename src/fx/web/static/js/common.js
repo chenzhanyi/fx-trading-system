@@ -303,8 +303,22 @@
     return "—";
   };
   FX.costText = function (p) {
-    const s = p.cost_model === "fixed" ? `統一點差 ${p.spread_pips} 點` : "數據自帶點差";
-    return s + (p.slippage_pips ? `，滑點 ${p.slippage_pips} 點` : "");
+    p = p || {};
+    const value = (key) => p[key] === null || p[key] === undefined ? "未記錄" : String(p[key]);
+    const parts = [p.cost_model === "fixed" ? `統一點差 ${value("spread_pips")} 點` : "數據自帶點差"];
+    if (p.slippage_pips !== null && p.slippage_pips !== undefined && +p.slippage_pips !== 0) parts.push(`滑點 ${value("slippage_pips")} 點`);
+    parts.push(`佣金 ${value("commission_usd_per_lot")} 美元／手`);
+    parts.push(`穿價 ${value("trade_through_pips")} 點`);
+    if (p.spread_floor_enabled === true) {
+      parts.push(`點差下限 ${value("spread_floor_pips")} 點`);
+    } else if (p.spread_floor_enabled === false) {
+      parts.push("點差下限停用");
+    } else if (p.spread_floor_enabled === null && (p.spread_floor_pips === null || p.spread_floor_pips === undefined)) {
+      parts.push("點差下限未記錄");
+    } else if (p.spread_floor_pips !== undefined) {
+      parts.push(p.spread_floor_pips === null ? "點差下限停用" : `點差下限 ${value("spread_floor_pips")} 點`);
+    } else parts.push("點差下限未記錄");
+    return parts.join("，");
   };
   FX.rangeText = function (a, b) {
     const ds = (x) => { const s = FX.toSec(x); if (s === null) return "—"; const d = new Date(s * 1000); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };

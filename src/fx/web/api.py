@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ..backtest.segments import segment_range
+from ..backtest.compare_basis import derive_comparison_basis, compare_bases
 from .bars import TF_SECONDS, TIMEFRAMES, BarStore
 
 RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -224,7 +225,10 @@ def _run_row(app: App, d: Path) -> dict | None:
         "max_drawdown_pct": summary.get("max_drawdown_pct"),
         "strategy_params": params.get("strategy_params") or {}, "param_labels": info["param_labels"],
         "cost_model": params.get("cost_model"), "spread_pips": params.get("spread_pips"),
+        "spread_floor_enabled": params.get("spread_floor_enabled"), "spread_floor_pips": params.get("spread_floor_pips"),
         "slippage_pips": params.get("slippage_pips"), "sizing": params.get("sizing"),
+        "commission_usd_per_lot": params.get("commission_usd_per_lot"),
+        "trade_through_pips": params.get("trade_through_pips"),
         "lots": params.get("lots"), "risk_pct": params.get("risk_pct"),
         "initial_balance": params.get("initial_balance"),
         "ran_at": ran_at, "elapsed_seconds": secs, "tag": params.get("tag"),
@@ -241,6 +245,22 @@ def list_runs(app: App) -> tuple[int, dict]:
                 if r is not None:
                     rows.append(r)
     return 200, {"runs": rows}
+
+
+def compare_runs(app: App, ids) -> tuple[int, dict]:
+    """Compare saved run bases. ids may be the query string's comma-separated value."""
+    if isinstance(ids, str):
+        ids = ids.split(",")
+    if not isinstance(ids, (list, tuple)) or not all(isinstance(x, str) for x in ids) or not 2 <= len(ids) <= 4 or len(set(ids)) != len(ids):
+        raise ApiError(400, "比較需選擇 2 至 4 次不同回測")
+    bases = []
+    for run_id in ids:
+        d = app.run_dir(run_id)
+        params = app.load_json(d / "params.json")
+        summary = app.load_json(d / "summary.json") if (d / "summary.json").is_file() else {}
+        bases.append(derive_comparison_basis(params, summary))
+    result = compare_bases(bases)
+    return 200, {"run_ids": list(ids), **result}
 
 
 def _groups(trades: list[dict]) -> dict:
@@ -273,7 +293,7 @@ def run_detail(app: App, run_id: str) -> tuple[int, dict]:
     key = app.strategy_key(params, d.name)
     info = app.strategy_info(key, params.get("strategy_params") or {})
     seg = app.segment_of(params)
-    return 200, {"run_id": d.name, "params": params, "summary": summary, "groups": _groups(trades),
+    return 200, {"run_id": d.name, "params": params, "summary": summary, "comparison_basis": derive_comparison_basis(params, summary), "groups": _groups(trades),
                  "strategy": info, "segment": seg, "holdout": bool(params.get("holdout")),
                  "rerun_allowed": key is not None}
 

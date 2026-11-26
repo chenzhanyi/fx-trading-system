@@ -655,7 +655,7 @@
         FX.groupTable("按年（出場時間，UTC）", d.groups.by_year, null, order)));
       const sp = d.strategy.params || {}, pl = d.strategy.param_labels || {};
       const prow = [["策略", d.strategy.title || p.strategy], ["品種", p.symbol], ["判定週期", p.timeframe], ["區間（UTC，不含終點）", FX.rangeText(p.start, p.end)],
-        ...Object.entries(sp).map(([k, v]) => [pl[k] || k, v]), ["成本", FX.costText(p)], ["倉位", FX.sizingText(p)], ["初始資金", FX.num(p.initial_balance, 0)],
+        ...Object.entries(sp).map(([k, v]) => [pl[k] || k, v]), ["成本", FX.costText({ ...p, ...(d.comparison_basis || {}).fields })], ["倉位", FX.sizingText(p)], ["初始資金", FX.num(p.initial_balance, 0)],
         ["運行耗時", (p.run_seconds ? FX.num((p.load_seconds || 0) + p.run_seconds, 1) + " 秒" : "—")]];
       pane.append(h("h3", null, "運行參數"), h("dl.kv.wide", null, prow.map(([k, v]) => [h("dt", null, k), h("dd", null, String(v))])));
 

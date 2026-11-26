@@ -222,11 +222,13 @@ class JobManager:
             req.setdefault("trade_through_pips", bt.get("trade_through_pips", 0.0))
         return self.submit_validated(req)
 
-    def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None) -> dict:
+    def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None,
+                         entrypoint: str = "web") -> dict:
         jid = uuid.uuid4().hex[:8]
         tag = tag or f"web-{jid}"
         job = {"id": jid, "status": "queued", "created": _now(), "started": None, "finished": None,
                "request": req, "argv": build_argv(req, tag, self.python), "tag": tag,
+               "entrypoint": entrypoint,
                "base_run": req["base_run"], "run_id": None, "message": ""}
         if strategy_root is not None:
             job["strategy_root"] = str(strategy_root)
@@ -266,6 +268,8 @@ class JobManager:
                 job.update(status="running", started=_now())
             try:
                 env = self.env
+                if job.get("entrypoint"):
+                    env = {**env, "FX_ENTRYPOINT": job["entrypoint"]}
                 if "strategy_root" in job:
                     env = {**env, "FX_STRATEGIES_DIR": job["strategy_root"]}
                 rc, out, err = self.runner(job["argv"], env, str(self.cwd),
