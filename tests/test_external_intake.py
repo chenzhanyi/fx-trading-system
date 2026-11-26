@@ -289,6 +289,97 @@ execution: {cost_model: fixed}
     assert "approved" not in draft.casefold() and "true" not in draft.casefold()
 
 
+@pytest.mark.parametrize("label", ["holdout", "holdout sample"])
+def test_research_json_custom_scope_label_rejects_before_persisting(tmp_path, label):
+    content = json.dumps({"schema": "fx-research-trades_v1", "trades": [{
+        "strategy_id": "s1", "symbol": "EURUSD", "direction": "long",
+        "entry_time_utc": "2026-01-01T00:00:00Z", "exit_time_utc": "2026-01-01T01:00:00Z",
+        "r": 1, "label": label,
+    }]})
+    record = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000).ingest(
+        package([("trades.json", "fx-research-trades v1", content)]))
+
+    assert record["status"] == "rejected"
+    assert any(item.get("code") == "blocked_row_content" for item in record["rejections"])
+    assert not record["research"]
+    assert record["files"][0]["stored"] is False
+    record_dir = tmp_path / "data/external_intake/records" / record["id"]
+    assert not (record_dir / "original").exists()
+
+
+def test_research_csv_overflow_scope_value_rejects_before_persisting(tmp_path):
+    content = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r\n"
+               "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,holdout\n")
+    record = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000).ingest(
+        package([("trades.csv", "fx-research-trades v1", content)]))
+
+    assert record["status"] == "rejected"
+    assert any(item.get("code") == "blocked_row_content" and item.get("line") == 2
+               for item in record["rejections"])
+    assert not record["research"]
+    assert record["files"][0]["stored"] is False
+    record_dir = tmp_path / "data/external_intake/records" / record["id"]
+    assert not (record_dir / "original").exists()
+
+
+@pytest.mark.parametrize("source,status", [
+    ("stage-20", "received"), ("stage21", "received"), ("stage12", "received"),
+    ("Stage-2", "rejected"), ("ＳＴＡＧＥ＿２", "rejected"),
+])
+def test_research_source_scope_detection_respects_stage_boundaries(tmp_path, source, status):
+    content = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,source\n"
+               f"s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,{source}\n")
+    record = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000).ingest(
+        package([("trades.csv", "fx-research-trades v1", content)]))
+
+    assert record["status"] == status
+    if status == "received":
+        assert record["research"][0]["valid_rows"] == 1
+        assert record["files"][0]["stored"] is True
+    else:
+        assert any(item.get("code") == "blocked_row_content" for item in record["rejections"])
+        assert record["files"][0]["stored"] is False
+        record_dir = tmp_path / "data/external_intake/records" / record["id"]
+        assert not (record_dir / "original").exists()
+
+
+def test_identical_retry_reuses_legacy_scope_header_rejection(tmp_path):
+    from fx.external.intake import _parse_manifest
+
+    content = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,segment\n"
+               "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,stage2\n")
+    payload = package([("trades.csv", "fx-research-trades v1", content)])
+    intake = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000)
+    files = {item["name"]: item["text"].encode() for item in payload["files"]}
+    manifest = _parse_manifest("manifest.json", files["manifest.json"])
+    declared = {item["name"]: dict(item) for item in manifest["files"]}
+    legacy = intake._record(manifest, files, declared, disposition="rejected",
+                            rejections=[{"name": "trades.csv", "reasons": ["unverified_scope_header"]}],
+                            ignored_flags=[], rules=[], research=[])
+
+    retry = intake.ingest(payload)
+    assert retry == legacy
+    assert retry["status"] == "rejected"
+    assert retry["rejections"] == [{"name": "trades.csv", "reasons": ["unverified_scope_header"]}]
+    assert len(intake.list_records()) == 1
+
+
+@pytest.mark.parametrize("versioned", [True, False])
+def test_research_json_safe_status_and_embedded_word_are_not_blocked(tmp_path, versioned):
+    trade = {
+        "strategy_id": "s1", "symbol": "EURUSD", "direction": "long",
+        "entry_time_utc": "2026-01-01T00:00:00Z", "exit_time_utc": "2026-01-01T01:00:00Z",
+        "r": 1, "status": "stage-20", "label": "accounting",
+    }
+    content = json.dumps({"schema": "fx-research-trades_v1", "trades": [trade]} if versioned else [trade])
+    record = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000).ingest(
+        package([("trades.json", "fx-research-trades v1", content)]))
+
+    assert record["status"] == "received"
+    assert record["research"][0]["valid_rows"] == 1
+    assert record["files"][0]["stored"] is True
+
+
 def _intake_http(handler, method, path, payload=None, *, content_type="application/json", signed=True,
                  content_length=None):
     from io import BytesIO

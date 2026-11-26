@@ -19,6 +19,7 @@ import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -44,10 +45,10 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RECORD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _BLOCK_WORDS = ("stage2", "holdout", "shadow", "account", "留出", "保留段", "影子", "帳戶", "账户",
                 "階段二", "第二階段", "第二段", "第2段")
+_WIDTH_TRANSLATION = {0xFF01 + offset: chr(0x21 + offset) for offset in range(94)} | {0x3000: " "}
 _DECLARATION_FIELDS = {"stage", "segment", "dataset", "partition", "mode", "artifact", "artifacttype",
                        "type", "kind", "status", "state", "scope", "cohort"}
 _SCOPE_COLUMNS = {"stage", "segment", "dataset", "partition", "artifacttype", "scope", "cohort"}
-_ROW_SCOPE_FIELDS = _DECLARATION_FIELDS | {"purpose", "variant", "source"}
 _APPROVAL_FLAGS = {"approved", "isapproved", "frozen", "isfrozen", "verified", "isverified", "status",
                    "state", "已凍結", "已核准", "已批准", "狀態"}
 _SUMMARY_FIELDS = ("id", "external_id", "source_system", "received_at", "status", "disposition",
@@ -87,6 +88,19 @@ def _label(value: str) -> str:
 def _blocked_word(value: str) -> bool:
     normalized = _label(value)
     return any(word in normalized for word in _BLOCK_WORDS)
+
+
+def _blocked_row_value(value: str) -> bool:
+    # English markers are complete tokens. Fold fullwidth ASCII and ideographic
+    # spaces explicitly so compatibility characters like superscript ² do not
+    # become a stage-2 marker.
+    normalized = str(value).translate(_WIDTH_TRANSLATION).lower()
+    tokens = re.findall(r"[^\W_]+", normalized)
+    if any(token in {"holdout", "shadow", "account"} for token in tokens):
+        return True
+    if "stage2" in tokens or any(a == "stage" and b == "2" for a, b in zip(tokens, tokens[1:])):
+        return True
+    return any(word in normalized for word in ("保留段", "第二段", "影子", "帳戶", "账户"))
 
 
 def _blocked_metadata(key: str, value: Any) -> bool:
@@ -132,17 +146,41 @@ def _strip_flags(value: Any, flags: list[dict], path: str) -> Any:
     return result
 
 
-def _json_flags(text: str) -> set[str]:
+def _json_flags(text: str, *, research: bool = False) -> set[str]:
     try:
-        # Inspect all pairs so a duplicate key cannot hide a restricted field.
-        restricted = False
+        # Keep object pairs intact so duplicate keys cannot hide restricted
+        # names. Research trade values are checked by the row token matcher;
+        # declaration metadata outside the trades array keeps legacy rules.
+        root = json.loads(text, object_pairs_hook=tuple)
+        def blocked(value, *, in_trade_row=False):
+            pending = [value]
+            while pending:
+                node = pending.pop()
+                if isinstance(node, tuple):
+                    for key, item in node:
+                        if in_trade_row:
+                            if _blocked_word(str(key)):
+                                return True
+                        elif _blocked_metadata(str(key), item):
+                            return True
+                        pending.append(item)
+                elif isinstance(node, list):
+                    pending.extend(node)
+            return False
 
-        def inspect_pairs(pairs):
-            nonlocal restricted
-            restricted |= any(_blocked_metadata(key, value) for key, value in pairs)
-            return dict(pairs)
-
-        json.loads(text, object_pairs_hook=inspect_pairs)
+        if research and isinstance(root, list):
+            restricted = blocked(root, in_trade_row=True)
+        elif research and isinstance(root, tuple):
+            restricted = False
+            for key, value in root:
+                if key == "trades" and isinstance(value, list):
+                    restricted = blocked(value, in_trade_row=True)
+                else:
+                    restricted = blocked(((key, value),))
+                if restricted:
+                    break
+        else:
+            restricted = blocked(root)
         return {"blocked_field"} if restricted else set()
     except (ValueError, RecursionError):
         return set()
@@ -218,10 +256,7 @@ def _research_scope_rows(name: str, text: str) -> list[int]:
         pending = list(pairs)
         while pending:
             key, value = pending.pop()
-            sensitive_key = _label(str(key)) in _ROW_SCOPE_FIELDS or _approval_flag(str(key))
-            if isinstance(value, str) and (
-                sensitive_key and _blocked_word(value) or _label(value) in _BLOCK_WORDS
-            ):
+            if isinstance(value, str) and _blocked_row_value(value):
                 return True
             if _label(str(key)) == "stage" and (value == "2" or type(value) is int and value == 2):
                 return True
@@ -240,7 +275,7 @@ def _research_scope_rows(name: str, text: str) -> list[int]:
             elif isinstance(data, tuple):
                 trade_arrays.extend(value for key, value in data if key == "trades" and isinstance(value, list))
             return sorted({i for trades in trade_arrays for i, row in enumerate(trades, 1)
-                           if isinstance(row, tuple) and row_blocked(row)})
+                           if row_blocked([("", row)])})
         reader = csv.reader(io.StringIO(text), strict=True)
         header = [cell.strip() for cell in next(reader, [])]
         previous_line = reader.line_num
@@ -255,7 +290,10 @@ def _research_scope_rows(name: str, text: str) -> list[int]:
                 previous_line = reader.line_num
                 continue
             previous_line = reader.line_num
-            if row_blocked(zip(header, values)):
+            # Include overflow cells as values too: zip(header, values) silently
+            # drops precisely the cells that have no corresponding header.
+            pairs = zip_longest(header, values, fillvalue="")
+            if row_blocked(pairs):
                 blocked.append(start_line)
         return blocked
     except (ValueError, csv.Error, RecursionError):
@@ -416,7 +454,7 @@ class ExternalIntake:
                 if spec["type"] == "rule" and suffix in {".yaml", ".yml"}:
                     flags = _yaml_flags(text)
                 elif suffix == ".json":
-                    flags = _json_flags(text)
+                    flags = _json_flags(text, research=spec["type"] in _RESEARCH_TYPES)
                 elif suffix == ".csv":
                     flags = _csv_flags(text)
                 else:
@@ -485,19 +523,13 @@ class ExternalIntake:
         with self._locked():
             records_dir.mkdir(parents=True, exist_ok=True)
             prior = [r for r in self.list_records() if r["external_id"] == manifest["external_id"]]
-            sensitive_rows = disposition == "rejected" and any(
-                item.get("code") == "blocked_row_content" for item in rejections
-            )
-            for record in prior:
-                if record["package_sha256"] == package_hash:
-                    receipt = self.get_record(record["id"])
-                    already_rejected_for_row_content = receipt is not None and receipt.get("disposition") == "rejected" and any(
-                        item.get("code") == "blocked_row_content" for item in receipt.get("rejections", [])
-                    )
-                    if not sensitive_rows:
-                        return receipt
-                    if already_rejected_for_row_content:
-                        return receipt
+            same = [record for record in prior if record["package_sha256"] == package_hash]
+            if disposition == "rejected":
+                # Safety over idempotency: an identical package that an older rule set accepted
+                # must not be served back as accepted once current rules reject it.
+                same = [record for record in same if record.get("disposition") == "rejected"]
+            if same:
+                return self.get_record(same[0]["id"])
             rec_id = str(uuid.uuid4())
             stored = disposition != "rejected"
             detail = {"id": rec_id, "external_id": manifest["external_id"], "source_system": manifest["source_system"],
