@@ -140,12 +140,15 @@ class Account:
     def _decode_observation_event(payload):
         """Read current account-event envelopes and legacy list payloads."""
         if isinstance(payload, list):
-            return payload, None
+            return payload, None, None
         if isinstance(payload, dict) and isinstance(payload.get("observations"), list):
             recovery = payload.get("account_recovery_decision_ns")
             if recovery is not None and (isinstance(recovery, bool) or not isinstance(recovery, int)):
                 raise ValueError("invalid account recovery timestamp in source observation")
-            return payload["observations"], recovery
+            lagged = payload.get("account_lagged")
+            if lagged is not None and not isinstance(lagged, bool):
+                raise ValueError("invalid account lag flag in source observation")
+            return payload["observations"], recovery, lagged
         raise ValueError("invalid source observation event payload")
 
     def _drain_pending_observation(self):
@@ -167,11 +170,12 @@ class Account:
                 payload = json.loads(pending[1])
                 if digest(payload) != pending[2]:
                     raise ValueError("pending source observation hash mismatch")
-                observations, recovery_ns = self._decode_observation_event(payload)
+                observations, recovery_ns, account_lagged = self._decode_observation_event(payload)
             except (TypeError, json.JSONDecodeError) as exc:
                 raise ValueError(f"pending source observation {pending_id} is invalid") from exc
-            self._advance_observations(observations, int(pending[0]), retrying=True,
-                                       event_id=int(pending_id), account_recovery_ns=recovery_ns)
+            self._advance_observations(observations, int(pending[0]),
+                                       event_id=int(pending_id), account_recovery_ns=recovery_ns,
+                                       account_lagged=account_lagged)
 
     def _control(self, kind, payload, now=None):
         if self.read_only:
@@ -186,16 +190,19 @@ class Account:
             self._drain_pending_observation()
             if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
                 channel = str(payload["channel"])
-                channel_objects = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))): j
-                                   for j in self._channels()}
-                matching = channel_objects.get(channel)
-                if matching is None:
-                    raise ValueError(f"unknown account channel: {channel}")
-                if kind == "include":
-                    from .source import read_pipeline
-                    observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
-                    if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
-                        raise ValueError("paused channel cannot be included")
+                included_now = self._state_snapshot().get("included", {})
+                duplicate_include = kind == "include" and included_now.get(channel, False)
+                if not duplicate_include:
+                    channel_objects = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))): j
+                                       for j in self._channels()}
+                    matching = channel_objects.get(channel)
+                    if matching is None:
+                        raise ValueError(f"unknown account channel: {channel}")
+                    if kind == "include":
+                        from .source import read_pipeline
+                        observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
+                        if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
+                            raise ValueError("paused channel cannot be included")
             if kind == "resume":
                 # Resume retains its pre-existing outbox recovery fallback even when
                 # there was no pending source observation to drain.
@@ -221,10 +228,14 @@ class Account:
                 elif kind in ("include", "exclude"):
                     members = s.get("included", {})
                     channel = str(payload["channel"])
+                    was_included = bool(members.get(channel, False))
                     members[channel] = kind == "include"
                     s["included"] = members
                     since = s.get("membership_since", {})
-                    since[channel] = at
+                    # Repeating include is idempotent: it must not make already
+                    # observed signals appear to predate channel membership.
+                    if kind == "include" and not was_included:
+                        since[channel] = at
                     s["membership_since"] = since
                 for key, value in s.items():
                     self._set(db, key, value)
@@ -271,16 +282,19 @@ class Account:
             prior_set_row = db.execute(
                 "SELECT at_ns,payload FROM account_events WHERE kind='source_observation' AND at_ns<=? "
                 "ORDER BY id DESC LIMIT 1", (now,)).fetchone()
+        prior_account_lagged = False
         if prior_set_row:
             prior_payload = json.loads(prior_set_row[1])
-            prior_observations, _ = self._decode_observation_event(prior_payload)
-            prior_account_lagged = (bool(prior_payload.get("account_lagged", False))
-                                    if isinstance(prior_payload, dict) else
-                                    self._has_lagging_source(
-                                        prior_observations, self._state_snapshot().get("included", {}),
-                                        (int(prior_set_row[0]) // 60_000_000_000) * 60_000_000_000))
-        else:
-            prior_account_lagged = False
+            prior_observations, _, prior_lag_flag = self._decode_observation_event(prior_payload)
+            if isinstance(prior_payload, dict):
+                # Current envelopes carry the authoritative flag. Older envelopes
+                # without it retain their historical non-lagged interpretation.
+                prior_account_lagged = prior_lag_flag is True
+            else:
+                prior_members = self._state_snapshot().get("included", {})
+                prior_account_lagged = self._has_lagging_source(
+                    prior_observations, prior_members,
+                    (int(prior_set_row[0]) // 60_000_000_000) * 60_000_000_000)
         included = self._state_snapshot().get("included", {})
         included_now = {str(o["id"]): bool(included.get(str(o["id"]), not o.get("paused"))
                                              and not o.get("paused"))
@@ -290,7 +304,7 @@ class Account:
                 included_now.setdefault(str(channel), True)
         horizon_ns = (int(now) // 60_000_000_000) * 60_000_000_000
         account_lagged = self._has_lagging_source(results, included_now, horizon_ns)
-        account_recovery_ns = int(now) if prior_account_lagged else None
+        account_recovery_ns = int(now) if prior_account_lagged and not account_lagged else None
         event_payload = {"observations": results, "account_lagged": account_lagged,
                          "account_recovery_decision_ns": account_recovery_ns}
         # Persist the complete sampled set and all cursor advances before making any decision.
@@ -331,16 +345,17 @@ class Account:
                 raise ValueError("advance timestamps must be monotonic UTC")
             self._drain_pending_observation()
             observation_event = self._observe(at)
-            observations, recovery_ns = self._decode_observation_event(observation_event)
+            observations, recovery_ns, account_lagged = self._decode_observation_event(observation_event)
             current_pending_id = self._state_snapshot().get("pending_source_event_id")
             return self._advance_observations(observations, at, event_id=current_pending_id,
-                                              account_recovery_ns=recovery_ns)
+                                              account_recovery_ns=recovery_ns,
+                                              account_lagged=account_lagged)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
 
-    def _advance_observations(self, observations, at, *, retrying=False, event_id=None,
-                              account_recovery_ns=None):
+    def _advance_observations(self, observations, at, *, event_id=None,
+                              account_recovery_ns=None, account_lagged=None):
         # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
         with self.store.transaction() as db:
             s = self._state(db)
@@ -361,8 +376,6 @@ class Account:
                     db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
                                (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
                 if obs.get("paused"):
-                    if members.get(channel):
-                        membership_since[channel] = at
                     members[channel] = False
             self._set(db, "included", members)
             self._set(db, "membership_since", membership_since)
@@ -370,6 +383,7 @@ class Account:
             ready = all(c in known and not known[c].get("paused")
                         and not known[c].get("status", {}).get("error")
                         for c, yes in members.items() if yes)
+            ready = ready and account_lagged is not True
             self._set(db, "ready", ready)
             for channel, obs in known.items():
                 self._set(db, "last_observation_now", at)
@@ -378,113 +392,38 @@ class Account:
         # Recover any committed reservation/fill phase before considering new risk.
         self._recover(at)
         rows = []
+        decided_signals = set()
         with sqlite3.connect(self.database) as db:
-            for channel, sid, event_ns, payload in db.execute(
-                    "SELECT channel,signal_id,event_ns,payload FROM signals WHERE signal_id NOT IN "
-                    "(SELECT signal_id FROM decisions WHERE channel=signals.channel) ORDER BY event_ns,channel,signal_id"):
+            valuation_ns = int(self._state_snapshot().get("valuation_ns", -1))
+            # Include every signal in any pending timestamp group so an
+            # acknowledged parent keeps its original sequence position.
+            query = """SELECT s.channel,s.signal_id,s.event_ns,s.payload,d.signal_id
+                       FROM signals s LEFT JOIN decisions d
+                         ON d.channel=s.channel AND d.signal_id=s.signal_id
+                       WHERE s.event_ns>=? OR d.signal_id IS NULL OR s.event_ns IN (
+                         SELECT pending.event_ns FROM signals pending
+                         LEFT JOIN decisions pd ON pd.channel=pending.channel
+                           AND pd.signal_id=pending.signal_id
+                         WHERE pd.signal_id IS NULL)
+                       ORDER BY s.event_ns,s.channel,s.signal_id"""
+            for channel, sid, event_ns, payload, decision_id in db.execute(query, (valuation_ns,)):
                 if event_ns is not None:
                     rows.append((event_ns, channel, sid, json.loads(payload)))
+                    if decision_id is not None:
+                        decided_signals.add((channel, sid))
         prio = {x: i for i, x in enumerate(self.cfg.priority)}
         by_channel = {str(x["id"]): x for x in observations}
         with sqlite3.connect(self.database) as db:
             valuation_ns = int(self._state_snapshot().get("valuation_ns", -1))
             bar_times = {int(t) for (t,) in db.execute(
                 "SELECT DISTINCT close_ns FROM market_bars WHERE close_ns>?", (valuation_ns,))}
-            if retrying:
-                # A pending source event may have durably advanced the watermark before
-                # its fills and final marks completed. Revisit its exact watermark.
-                bar_times.update(int(t) for (t,) in db.execute(
-                    "SELECT DISTINCT close_ns FROM market_bars WHERE close_ns=?", (valuation_ns,)))
         times = sorted(bar_times | {int(r[0]) for r in rows})
         rows_by_time = {}
         for row in rows:
             rows_by_time.setdefault(int(row[0]), []).append(row)
         for event_ns in times:
-            membership = self._state_snapshot().get("included", {})
-            active_ids = [c for c, is_in in membership.items() if is_in]
-            # Every included channel must have observed this closed instant without error.
-            ready = bool(active_ids) and all(
-                self._channel_ready(by_channel.get(c), event_ns) for c in active_ids)
-            confirming_recv = []
-            with sqlite3.connect(self.database) as db:
-                for channel in active_ids:
-                    found = db.execute("SELECT recv_ns FROM market_bars WHERE channel=? AND close_ns=?",
-                                       (channel, event_ns)).fetchone()
-                    if found and found[0] is not None:
-                        confirming_recv.append(int(found[0]))
-            synchronized_clock = max([event_ns, *confirming_recv])
-            batch = rows_by_time.get(event_ns, [])
-            candidates = {(r[1], r[2]): r for r in batch if r[3].get("kind") in ("entry", "order_place")}
-            by_order = {(r[1], str(r[3].get("order_id"))): r for r in candidates.values()
-                        if r[3].get("kind") == "order_place"}
-            by_trade = {(r[1], str(r[3].get("trade_id"))): r for r in candidates.values()
-                        if r[3].get("kind") == "entry"}
-            dependent, parent = {}, {}
-            for r in batch:
-                sig = r[3]
-                p = None
-                if sig.get("kind") == "entry":
-                    oid = (sig.get("source_row") or {}).get("entry_order", {}).get("order_id")
-                    linked = by_order.get((r[1], str(oid))) if oid is not None else None
-                    if linked: p = linked
-                elif sig.get("kind") == "exit":
-                    p = by_trade.get((r[1], str(sig.get("trade_id"))))
-                    if p and p[3].get("kind") == "entry":
-                        oid = (p[3].get("source_row") or {}).get("entry_order", {}).get("order_id")
-                        p = by_order.get((r[1], str(oid)), p) if oid is not None else p
-                elif sig.get("kind") == "order_release" and sig.get("reason") != "filled":
-                    p = by_order.get((r[1], str(sig.get("order_id"))))
-                if p:
-                    parent[(r[1], r[2])] = (p[1], p[2])
-                    dependent.setdefault((p[1], p[2]), []).append(r)
-
-            def order_key(r):
-                return (prio.get(r[1], len(prio)), r[1], int(r[3].get("sequence", 0)), r[2])
-
-            roots = [r for r in candidates.values() if (r[1], r[2]) not in parent]
-            valuation_ready = self._mark_positions(event_ns, by_channel, ready)
-            if not valuation_ready and ready:
-                valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
-
-            def process_row(r):
-                _, channel, sid, signal = r
-                obs = by_channel.get(channel, {})
-                obs["account_ready"] = ready and valuation_ready
-                obs["synchronized_decision_ns"] = synchronized_clock
-                active = membership.get(channel, False)
-                joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self.cfg.effective_ns))
-                if event_ns < joined and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
-                    self._record_excluded(channel, sid, signal, event_ns, at)
-                    return
-                if not active and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
-                    self._record_excluded(channel, sid, signal, event_ns, at)
-                    return
-                if signal.get("kind") == "order_release" and signal.get("reason") == "filled":
-                    # Entry event performs the one-time reservation-to-position conversion.
-                    return
-                self._process(channel, sid, signal, obs, event_ns, at,
-                              account_recovery_ns=account_recovery_ns)
-
-            reductions = [r for r in batch if (r[1], r[2]) not in parent
-                          and r[3].get("kind") in ("partial", "exit", "modify", "order_release")]
-            for r in sorted(reductions, key=order_key):
-                process_row(r)
-            # The exact close mark is applied after known reductions and before new risk.
-            roots.sort(key=order_key)
-            for root_row in roots:
-                root_id = (root_row[1], root_row[2])
-                process_row(root_row)
-                children = sorted(dependent.get(root_id, []),
-                                  key=lambda r: (0 if r[3].get("kind") == "entry" else 1, order_key(r)))
-                for child in children:
-                    process_row(child)
-                    for grandchild in sorted(dependent.get((child[1], child[2]), []), key=order_key):
-                        process_row(grandchild)
-                valuation_ready = self._mark_positions(event_ns, by_channel, ready)
-            others = [r for r in batch if (r[1], r[2]) not in parent
-                      and r[3].get("kind") not in ("partial", "exit", "modify", "order_release", "entry", "order_place")]
-            for r in sorted(others, key=order_key):
-                process_row(r)
+            self._process_timestamp(event_ns, rows_by_time.get(event_ns, []), by_channel, at,
+                                    account_recovery_ns, account_lagged, prio, decided_signals)
         with self.store.transaction() as db:
             current_state = self._state(db)
             included_ids = [c for c, yes in current_state.get("included", {}).items() if yes]
@@ -495,11 +434,128 @@ class Account:
                 and (by_channel[c].get("status", {}).get("state") == "current"
                      or self._confirmed_closed(by_channel[c], latest_now))
                 for c in included_ids)
-            self._set(db, "ready", source_ready and not bool(current_state.get("blocked_signals")))
+            self._set(db, "ready", source_ready and account_lagged is not True
+                      and not bool(current_state.get("blocked_signals")))
             self._set(db, "snapshot_complete", True)
             if event_id is not None and current_state.get("pending_source_event_id") == event_id:
                 db.execute("DELETE FROM state WHERE key='pending_source_event_id'")
         return self.status()
+
+    def _process_timestamp(self, event_ns, batch, by_channel, at, account_recovery_ns,
+                           account_lagged, prio, decided_signals):
+        membership = self._state_snapshot().get("included", {})
+        active_ids = [c for c, is_in in membership.items() if is_in]
+        # Every included channel must have observed this closed instant without error.
+        ready = bool(active_ids) and all(
+            self._channel_ready(by_channel.get(c), event_ns) for c in active_ids)
+        # Keep market confirmation separate from account-wide entry readiness:
+        # confirmed closes and reductions still advance while another source lags.
+        entry_ready = ready and account_lagged is not True
+        confirming_recv = []
+        with sqlite3.connect(self.database) as db:
+            for channel in active_ids:
+                found = db.execute("SELECT recv_ns FROM market_bars WHERE channel=? AND close_ns=?",
+                                   (channel, event_ns)).fetchone()
+                if found and found[0] is not None:
+                    confirming_recv.append(int(found[0]))
+        synchronized_clock = max([event_ns, *confirming_recv])
+        candidates = {(r[1], r[2]): r for r in batch if r[3].get("kind") in ("entry", "order_place")}
+        by_order = {(r[1], str(r[3].get("order_id"))): r for r in candidates.values()
+                    if r[3].get("kind") == "order_place"}
+        by_trade = {(r[1], str(r[3].get("trade_id"))): r for r in candidates.values()
+                    if r[3].get("kind") == "entry"}
+        dependent, parent = {}, {}
+        for r in batch:
+            sig = r[3]
+            p = None
+            if sig.get("kind") == "entry":
+                oid = (sig.get("source_row") or {}).get("entry_order", {}).get("order_id")
+                linked = by_order.get((r[1], str(oid))) if oid is not None else None
+                if linked: p = linked
+            elif sig.get("kind") in ("partial", "exit", "modify"):
+                p = by_trade.get((r[1], str(sig.get("trade_id"))))
+                if p and p[3].get("kind") == "entry":
+                    oid = (p[3].get("source_row") or {}).get("entry_order", {}).get("order_id")
+                    p = by_order.get((r[1], str(oid)), p) if oid is not None else p
+            elif sig.get("kind") == "order_release" and sig.get("reason") != "filled":
+                p = by_order.get((r[1], str(sig.get("order_id"))))
+            if p:
+                parent[(r[1], r[2])] = (p[1], p[2])
+                dependent.setdefault((p[1], p[2]), []).append(r)
+
+        def order_key(r):
+            return (prio.get(r[1], len(prio)), r[1], int(r[3].get("sequence", 0)), r[2])
+
+        roots = [r for r in candidates.values() if (r[1], r[2]) not in parent]
+        # An acknowledged parent could only have reached risk evaluation after
+        # this close was marked. Recover that durable readiness without marking
+        # its newly opened position again before an undecided dependent exit.
+        valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
+
+        def process_row(r):
+            _, channel, sid, signal = r
+            if (channel, sid) in decided_signals:
+                return
+            obs = by_channel.get(channel, {})
+            obs["account_ready"] = entry_ready and valuation_ready
+            obs["synchronized_decision_ns"] = synchronized_clock
+            active = membership.get(channel, False)
+            joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self.cfg.effective_ns))
+            if event_ns < joined and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
+                self._record_excluded(channel, sid, signal, event_ns, at)
+                return
+            if not active and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
+                self._record_excluded(channel, sid, signal, event_ns, at)
+                return
+            if signal.get("kind") == "order_release" and signal.get("reason") == "filled":
+                # Entry event performs the one-time reservation-to-position conversion.
+                return
+            self._process(channel, sid, signal, obs, event_ns, at,
+                          account_recovery_ns=account_recovery_ns)
+
+        reductions = [r for r in batch if (r[1], r[2]) not in parent
+                      and r[3].get("kind") in ("partial", "exit", "modify", "order_release")]
+        for r in sorted(reductions, key=order_key):
+            process_row(r)
+
+        def process_root(root_row):
+            root_id = (root_row[1], root_row[2])
+            process_row(root_row)
+            children = sorted(dependent.get(root_id, []),
+                              key=lambda r: (0 if r[3].get("kind") == "entry" else 1, order_key(r)))
+            for child in children:
+                process_row(child)
+                for grandchild in sorted(dependent.get((child[1], child[2]), []), key=order_key):
+                    process_row(grandchild)
+
+        roots.sort(key=order_key)
+        # Resume any timestamp group whose root decision was committed before a
+        # crash. Finish its durable children before the close mark or a competing
+        # candidate can change the holdings snapshot/order of risk checks.
+        continued_roots = [r for r in roots if (r[1], r[2]) in decided_signals]
+        continued_ids = {(r[1], r[2]) for r in continued_roots}
+        for root_row in continued_roots:
+            process_root(root_row)
+        # Apply/reapply the bar close after realized exits and terminal orders.
+        # This refreshes peaks after a recovered child exit at an already-marked
+        # timestamp, while never marking its transient pre-exit position.
+        marked_ready = self._mark_positions(event_ns, by_channel, ready)
+        valuation_ready = valuation_ready or marked_ready
+        if not valuation_ready and ready:
+            valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
+
+        # New risk is decided in canonical priority order. Its dependent
+        # fills (including same-close exits) are applied before the next
+        # root and before a new mark, avoiding a transient peak on a trade
+        # that opened and closed within this bar.
+        for root_row in roots:
+            if (root_row[1], root_row[2]) not in continued_ids:
+                process_root(root_row)
+                valuation_ready = self._mark_positions(event_ns, by_channel, ready)
+        others = [r for r in batch if (r[1], r[2]) not in parent
+                  and r[3].get("kind") not in ("partial", "exit", "modify", "order_release", "entry", "order_place")]
+        for r in sorted(others, key=order_key):
+            process_row(r)
 
     def _mark_positions(self, event_ns, observations, ready):
         """Mark every open position at one exact UTC close using its bid/ask close pair."""
@@ -814,38 +870,8 @@ class Account:
                 s = self._state(db)
                 s["realized_equity"] = float(s.get("realized_equity", self.cfg.initial_balance)) + pnl
                 s["equity"] = s["realized_equity"] + float(s.get("unrealized_usd", 0.0))
-                day = dt.datetime.fromtimestamp(int(signal.get("event_ns", 0) or 0) / 1e9,
-                                                 tz=dt.timezone.utc).date().isoformat()
-                if s.get("day") != day:
-                    s["day_start_equity"] = float(s.get("equity", self.cfg.initial_balance)) - pnl
-                    s["daily_locked"] = False
-                s["day"] = day
-                if s["equity"] <= s["day_start_equity"] * (1 - self.cfg.daily_loss_pct / 100):
-                    s["daily_locked"] = True
-                s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)), s["equity"])
-                if not s.get("halted"):
-                    s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
-                if (s["drawdown_reference"] - s["equity"]) / s["drawdown_reference"] >= self.cfg.max_drawdown_pct / 100:
-                    s["halted"] = True
                 for key, value in s.items():
                     self._set(db, key, value)
-        # Maintain calendar basis and peak even when the bar did not realize a trade.
-        s = self._state(db)
-        temporal_ns = max(int(signal.get("event_ns", 0) or 0), int(s.get("valuation_ns", 0) or 0))
-        event_day = dt.datetime.fromtimestamp(temporal_ns / 1e9,
-                                               tz=dt.timezone.utc).date().isoformat()
-        if s.get("day") != event_day:
-            s["day"] = event_day
-            s["day_start_equity"] = float(s.get("equity", self.cfg.initial_balance))
-            s["daily_locked"] = False
-        s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)),
-                               float(s.get("equity", self.cfg.initial_balance)))
-        if not s.get("halted"):
-            s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
-        if (s["drawdown_reference"] - s["equity"]) / s["drawdown_reference"] >= self.cfg.max_drawdown_pct / 100:
-            s["halted"] = True
-        for key, value in s.items():
-            self._set(db, key, value)
 
     def _fault(self, label, decision_id):
         if self.fault:
@@ -932,7 +958,7 @@ class Account:
         recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
         if intent_kind == "open" and account_recovery_ns is not None:
             # Recovery is account-wide and was persisted with this source event.
-            decision_ns = int(account_recovery_ns)
+            decision_ns = max(int(at), int(account_recovery_ns), int(event_ns), int(recv_ns or 0))
         else:
             # Legacy observations retain their original per-channel timestamp behavior.
             recovery_ns = (int(obs.get("recovered_decision_ns", 0) or 0)
@@ -1010,9 +1036,10 @@ class Account:
             if actual_hash != expected_hash:
                 raise ValueError(f"persisted account input corruption at event {kind}@{at}")
             if kind == "source_observation":
-                observations, recovery_ns = other._decode_observation_event(data)
+                observations, recovery_ns, account_lagged = other._decode_observation_event(data)
                 other._advance_observations(observations, int(at),
-                                            account_recovery_ns=recovery_ns)
+                                            account_recovery_ns=recovery_ns,
+                                            account_lagged=account_lagged)
             else:
                 other._control(kind, data, int(at))
         return other.status()
