@@ -27,7 +27,8 @@ def atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, n: int) -> float:
 
 def _period(n: int, name: str = "n") -> int:
     """Validate a positive integral period (excluding booleans)."""
-    if isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n <= 0:
+    if (isinstance(n, (bool, np.bool_, np.timedelta64, np.datetime64))
+            or not isinstance(n, (int, np.integer)) or n <= 0):
         raise ValueError(f"{name} 必須是正整數")
     return int(n)
 

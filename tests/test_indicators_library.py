@@ -320,7 +320,8 @@ def test_frozen_strategy_function_cross_checks():
     (ind.adx, ([2, 3], [0, 1], [1, 2])), (ind.bollinger, ([1, 2],)),
     (ind.donchian, ([2, 3], [0, 1])),
 ])
-@pytest.mark.parametrize("bad", [0, -1, 1.5, True, np.bool_(False), "3"])
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True, np.bool_(False), "3",
+                                 np.timedelta64(3, "ns"), np.timedelta64(3, "D")])
 def test_period_validation(function, arguments, bad):
     with pytest.raises(ValueError, match="正整數"):
         function(*arguments, bad)
