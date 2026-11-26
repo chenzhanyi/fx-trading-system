@@ -300,3 +300,18 @@ def test_remote_worker_handshake_refuses_any_other_engine_digest():
     assert sent == ["ping"] and not worker.ready
     worker.initialize({"id": "p", "deps_sha256": current, "cost": {"mode": "data"}}, "", {})
     assert sent == ["ping", "ping", "init"] and worker.ready
+
+
+def test_remote_optimize_worker_passes_floor_disabled_to_backtest():
+    """The real remote tuning worker hands cmd_backtest use_spread_floor=False; that flag is
+    honoured by cmd_backtest (see test_backtest_cli_spread_floor_config_override_and_web_skip)."""
+    import ast
+    import inspect
+    import textwrap
+
+    from fx.web import optimize_worker
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(optimize_worker._execute_compute)))
+    flags = [kw.value.value for node in ast.walk(tree) if isinstance(node, ast.Call)
+             for kw in node.keywords if kw.arg == "use_spread_floor" and isinstance(kw.value, ast.Constant)]
+    assert flags == [False]
