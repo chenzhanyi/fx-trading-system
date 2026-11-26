@@ -278,3 +278,25 @@ def test_shadow_saves_opt_in_only_and_keeps_strict_engine_digest(tmp_path):
     for settings in (saved, enabled_settings):
         with pytest.raises(ValueError, match="引擎版本與影子賬本不同"):
             _new_execution(default, {**settings, "deps_sha256": "0" * 64})
+
+
+def test_remote_worker_handshake_refuses_any_other_engine_digest():
+    from fx.shadow.remote import RemoteError, RemoteWorker
+    from fx.stratgen.freeze import deps_sha256
+
+    current = deps_sha256()["combined"]
+    sent = []
+
+    def fake_request(payload, timeout=None):
+        sent.append(payload["op"])
+        if payload["op"] == "ping":
+            return {"ok": True, "protocol": 1, "deps_sha256": current}
+        return {"ok": True}
+
+    worker = RemoteWorker(host=None)
+    worker._request = fake_request
+    with pytest.raises(RemoteError, match="worker_incompatible"):
+        worker.initialize({"id": "p", "deps_sha256": "0" * 64, "cost": {"mode": "data"}}, "", {})
+    assert sent == ["ping"] and not worker.ready
+    worker.initialize({"id": "p", "deps_sha256": current, "cost": {"mode": "data"}}, "", {})
+    assert sent == ["ping", "ping", "init"] and worker.ready
