@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from ..bridge.livestore import PRICE_COLS, LiveStore
+from ..bridge.livestore import PRICE_COLS, SOURCE_RE, LiveStore
 from ..bridge.hourly_spread import (GAP_PROFILE_RULES, PROFILE_METHOD, apply_frozen_profile, demo02_window,
                                     freeze_profile, load_frozen_profile, load_profile_config,
                                     make_frozen_profile, profile_store_path, profile_readiness)
@@ -28,8 +28,26 @@ def load_routes(path: Path | None = None) -> dict:
     for symbol, route in raw["symbols"].items():
         if not isinstance(route, dict) or not isinstance(route.get("enabled"), bool):
             raise ValueError(f"invalid shadow feed route for {symbol}")
-        if route.get("mode") not in {"merged", "paused"}:
+        if not isinstance(route.get("mode"), str) or route.get("mode") not in ("merged", "paused", "failover"):
             raise ValueError(f"invalid shadow feed mode for {symbol}")
+        if route.get("mode") == "failover":
+            for field in ("primary", "backup"):
+                value = route.get(field)
+                if not isinstance(value, str) or not SOURCE_RE.fullmatch(value):
+                    raise ValueError(f"invalid shadow feed route for {symbol}: {field} must be a valid LiveStore source ID")
+            if route["primary"] == route["backup"]:
+                raise ValueError(f"invalid shadow feed route for {symbol}: primary and backup must differ")
+            grace = route.get("grace_seconds")
+            finite_grace = False
+            if not isinstance(grace, bool) and isinstance(grace, (int, float)):
+                try:
+                    finite_grace = bool(np.isfinite(float(grace)))
+                except (OverflowError, ValueError):
+                    pass
+            if not finite_grace or grace < 0:
+                raise ValueError(f"invalid shadow feed route for {symbol}: grace_seconds must be finite and nonnegative")
+            if not isinstance(route.get("only_local"), bool):
+                raise ValueError(f"invalid shadow feed route for {symbol}: only_local must be a boolean")
         routes[symbol] = route
     return routes
 
@@ -178,6 +196,8 @@ class ContinuousLiveStore:
 
     def sources_for(self, source: str, symbol: str) -> tuple[str, ...]:
         route = self.routes.get(symbol)
+        if route and route.get("enabled") and route.get("mode") == "failover" and source == route["primary"]:
+            return (route["primary"], route["backup"])
         if route and route.get("enabled") and route.get("mode") == "merged" and source == route["primary"]:
             return (route["primary"], route["fallback"]["source"])
         return (source,)
@@ -185,8 +205,15 @@ class ContinuousLiveStore:
     def route_for(self, symbol: str) -> dict | None:
         return self.routes.get(symbol)
 
-    def read(self, source: str, symbol: str, start=None, end=None) -> pd.DataFrame:
+    def read(self, source: str, symbol: str, start=None, end=None, now=None) -> pd.DataFrame:
+        """Read a continuous view; failover rows wait until minute close plus grace.
+
+        Pass ``now=None`` for replay/tests to expose eligible backup bars immediately.
+        """
         route = self.routes.get(symbol)
+        if (route and route.get("enabled") and route.get("mode") == "failover"
+                and source == route["primary"]):
+            return self._read_failover(route, symbol, start, end, now)
         if not (route and route.get("enabled") and route.get("mode") == "merged"
                 and source == route["primary"]):
             return self.live.read(source, symbol, start=start, end=end)
@@ -311,3 +338,40 @@ class ContinuousLiveStore:
         if end is not None:
             combined = combined.loc[combined["time"] < _utc(end)]
         return combined.reset_index(drop=True)
+
+    def _read_failover(self, route: dict, symbol: str, start=None, end=None, now=None) -> pd.DataFrame:
+        """Select whole raw M1 bars, switching to backup only after its grace."""
+        primary_id, backup_id = route["primary"], route["backup"]
+        primary = self.live.read(primary_id, symbol, start=start, end=end).copy()
+        backup = self.live.read(backup_id, symbol, start=start, end=end).copy()
+        # LiveStore.read guarantees UTC normalized, unique M1 timestamps. Keep
+        # only complete finite bid/ask bars; selection doesn't alter the inputs.
+        if not primary.empty:
+            primary_valid = _finite_quotes(primary) & primary["time"].dt.floor("min").eq(primary["time"])
+            primary = primary.loc[primary_valid].copy()
+        if not backup.empty:
+            backup_valid = _finite_quotes(backup) & backup["time"].dt.floor("min").eq(backup["time"])
+            backup = backup.loc[backup_valid].copy()
+        primary["source"] = primary_id
+        backup["source"] = backup_id
+        unmatched_backup = backup.loc[~backup["time"].isin(primary["time"])]
+        if now is None:
+            # Explicitly omitted time means a replay/test view with no wait.
+            eligible_backup = unmatched_backup
+            waiting = None
+        else:
+            elapsed = (_utc(now) - unmatched_backup["time"] - pd.Timedelta(minutes=1)).dt.total_seconds()
+            qualifies = elapsed.ge(route["grace_seconds"])
+            if not primary.empty:
+                qualifies |= unmatched_backup["time"].lt(primary["time"].max())
+            eligible_backup = unmatched_backup.loc[qualifies].copy()
+            pending = unmatched_backup.loc[~qualifies]
+            waiting = pending["time"].min() if not pending.empty else None
+        combined = pd.concat([eligible_backup, primary], ignore_index=True, sort=False)
+        if not combined.empty:
+            combined = (combined.sort_values("time", kind="stable")
+                        .drop_duplicates("time", keep="last")
+                        .reset_index(drop=True))
+        if waiting is not None:
+            combined.attrs["failover_waiting_since"] = _utc(waiting)
+        return combined

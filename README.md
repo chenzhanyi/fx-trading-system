@@ -127,6 +127,16 @@ python -m fx shadow compare eur-demo
 - 各管道在 `data/shadow/<管道代號>/ledger.sqlite3` 保存策略快照、已採用行情、獨立資金及成交賬本。已採用的 M1 不受後續報價修訂影響。補發棒可以填補尚未處理的缺口，賬本會記錄補發數量。
 - 重啟 `shadow run` 會先用已採用的行情重建策略狀態，再處理新行情。停程序時保留持倉和指令。`shadow compare` 從同一份行情重新執行策略，逐筆對照成交、掛單、拒單和最後狀態。
 
+### 行情主備自動切換
+
+`config/shadow_feed_merge.yaml` 的 EURUSD 和 XAUUSD 採用 `failover`。以 `--source fxcm-usdreal03` 註冊的管道使用 Real03 為主、Demo02（`fxcm-usddemo02`）為備。路由是否啟用取決於管道註冊的來源，已註冊為 Demo02 的管道仍讀取 Demo02。若要讓之後自動建立的管道使用主備路由，可將 `shadow.auto_enroll.sources` 對應品種設為 Real03。
+
+每個 UTC 分鐘優先採用主源的完整 bid/ask M1。主源該分鐘無有效報價時，備源有完整 M1 即等待至收盤後 `grace_seconds`（目前 120 秒），若主源先送來更晚的有效 M1，則可立即用備源補上該分鐘。主源的有效 M1 恢復後自動切回。兩源都缺棒時沿用休市和缺棒規則，交易時段內只有兩源都確認券商無報價才可略過。已入賬的分鐘保留當時採用的來源和價格。實時輪詢以 Mac 提供的當輪 UTC 時間計算寬限，離線讀取 `ContinuousLiveStore.read(now=None)` 可立即採用可用的備源。
+
+`python -m fx shadow status [管道代號]` 以 `last_bar_source` 顯示目前採用的來源，以 `last_feed_switch` 顯示最近一次切換。每次切換另行追加至 `data/shadow/<管道代號>/feed_switches.jsonl`，欄位為 `time`（M1 的 UTC 開始時間）、`recorded_at`（入賬輪詢的 UTC 時間）、`pipeline`、`symbol`、`from`、`to`、`reason`。`primary_unavailable` 表示切到備源，`primary_recovered` 表示切回主源。
+
+`only_local: true` 讓該路由的策略在 Mac 執行。設為 `false` 且指派工作站時，Mac 仍先選好行情，再用原有協議送往工作站。2026-11-17 Real03 斷檔的固定續接與凍結點差屬於 `merged` 模式。
+
 ### Windows 工作站
 
 家裡 `windows-mt4` 經 Tailscale 連到 `100.83.90.53`。SSH、SCP 與行情轉接使用同一份設定，以 `HostKeyAlias=192.168.1.75` 核對原主機金鑰。篩選與調優先核對工作站本地行情 SHA-256，缺檔時會列出品種及年度。研究派工的檔案傳輸量可在 `.cache/remote-timeouts.jsonl` 按 run ID 查詢。辦公室用途限於行情和既有影子。辦公室 SSH 使用 Tailscale `100.86.44.110:22`，以 `HostKeyAlias=[127.0.0.1]:9090` 核對原金鑰。兩條行情轉接都送到 Mac 的 `127.0.0.1:8790`。

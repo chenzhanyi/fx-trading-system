@@ -2,30 +2,16 @@
 schema_version: 1
 symbols:
   XAUUSD:
-    mode: merged
+    mode: failover
     enabled: true
-    primary: fxcm-usddemo02
-    fallback:
-      source: fxcm-usdreal03
-      start_utc_inclusive: "2026-11-17T06:45:00Z"
-    row_precedence: primary_source_wins_same_timestamp
-    merge_unit: complete_bid_ask_m1_bar
-    legacy_snapshot:
-      enabled: false
-      recv_time_exclusive_before: null
-      accepted_original_ask_rules: [fill_spread_now, fill_recent_median]
-      provenance: legacy_snapshot_original_ask
-    only_local: true
+    primary: fxcm-usdreal03
+    backup: fxcm-usddemo02 # 備援來源；僅在主來源缺少分鐘線時接手
+    grace_seconds: 120 # K 線收盤後等待主來源的秒數
+    only_local: true # 僅在 Mac 本機執行策略；false 時可交由工作站執行
   EURUSD:
-    mode: merged
+    mode: failover
     enabled: true
-    primary: fxcm-usddemo02
-    fallback:
-      source: fxcm-usdreal03
-      start_utc_inclusive: "2026-11-17T06:45:00Z"
-    legacy_snapshot:
-      enabled: false
-      recv_time_exclusive_before: null
-      accepted_original_ask_rules: [fill_spread_now, fill_recent_median]
-      provenance: legacy_snapshot_original_ask
-    only_local: true
+    primary: fxcm-usdreal03
+    backup: fxcm-usddemo02 # 備援來源；僅在主來源缺少分鐘線時接手
+    grace_seconds: 120 # K 線收盤後等待主來源的秒數
+    only_local: true # 僅在 Mac 本機執行策略；false 時可交由工作站執行

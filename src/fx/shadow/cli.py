@@ -228,7 +228,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             pending_reasons.append(f"{name}：等待固定接續重放")
                         continue
                     host = (hosts or {}).get(assignments.get(name))
-                    if route and route.get("enabled") and route.get("only_local"):
+                    if (route and route.get("enabled") and route.get("only_local")
+                            and (route.get("mode") != "failover" or route["primary"] == pipeline_config["source"])):
                         host = None
                     if host is not None and not host.enabled:
                         host = None
@@ -401,8 +402,13 @@ def command(args):
                 raise ValueError("bridge.live_max_delay_s 須為非負數")
             from .feed import ContinuousLiveStore, GapSpreadReleaseGate, load_routes
             routes = load_routes()
-            live_store = ContinuousLiveStore(LiveStore(live), config.symbols(), routes)
-            gap_gate = GapSpreadReleaseGate(LiveStore(live), config.symbols())
+            raw_live, symbols = LiveStore(live), config.symbols()
+            live_store = ContinuousLiveStore(raw_live, symbols, routes)
+            # The historical replay advances a fixed pair of Demo02 routes as one release.
+            protected_failover = any(route.get("enabled") and route["mode"] == "failover"
+                                     for symbol, route in routes.items()
+                                     if symbol in GapSpreadReleaseGate.protected_symbols)
+            gap_gate = None if protected_failover else GapSpreadReleaseGate(raw_live, symbols)
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
                       broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate)
