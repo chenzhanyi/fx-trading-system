@@ -616,8 +616,13 @@ class Pipeline:
                     confirmed = lambda: self.broker_empty.ranges_for_sources(sources, settings["symbol"])
                 else:
                     confirmed = lambda: self.broker_empty.ranges(settings["source"], settings["symbol"])
+        admit_blocked = missing_quotes["time"]
+        if waiting_since is not None:
+            # Invalid later primary rows must not let _admit advance past a
+            # backup minute that is still within failover grace.
+            admit_blocked = admit_blocked.loc[admit_blocked < waiting_since]
         eligible, gap, skipped = _admit(market.loc[market["time"] >= cursor], cursor, session, self.closures,
-                                        confirmed, blocked=missing_quotes["time"],
+                                        confirmed, blocked=admit_blocked,
                                         preserve_range_boundaries=preserve_range_boundaries)
         status = {**self.status, "gap": gap}
         if len(missing_quotes):

@@ -342,13 +342,26 @@ class ContinuousLiveStore:
     def _read_failover(self, route: dict, symbol: str, start=None, end=None, now=None) -> pd.DataFrame:
         """Select whole raw M1 bars, switching to backup only after its grace."""
         primary_id, backup_id = route["primary"], route["backup"]
-        primary = self.live.read(primary_id, symbol, start=start, end=end).copy()
+        now = None if now is None else _utc(now)
+        closed_before = None if now is None else now.floor("min")
+        read_end = end if closed_before is None or end is None else max(_utc(end), closed_before)
+        primary_raw = self.live.read(primary_id, symbol, start=start, end=read_end).copy()
+        if not primary_raw.empty:
+            aligned = primary_raw["time"].dt.floor("min").eq(primary_raw["time"])
+            primary_aligned = primary_raw.loc[aligned].copy()
+            finite = _finite_quotes(primary_aligned)
+            output_mask = (primary_aligned["time"] < _utc(end)
+                           if end is not None else pd.Series(True, index=primary_aligned.index))
+            primary = primary_aligned.loc[finite & output_mask].copy()
+            invalid_primary = primary_aligned.loc[~finite & output_mask].copy()
+        else:
+            primary_aligned = primary_raw
+            finite = pd.Series([], dtype=bool, index=primary_raw.index)
+            primary = primary_raw
+            invalid_primary = primary_raw
         backup = self.live.read(backup_id, symbol, start=start, end=end).copy()
         # LiveStore.read guarantees UTC normalized, unique M1 timestamps. Keep
         # only complete finite bid/ask bars; selection doesn't alter the inputs.
-        if not primary.empty:
-            primary_valid = _finite_quotes(primary) & primary["time"].dt.floor("min").eq(primary["time"])
-            primary = primary.loc[primary_valid].copy()
         if not backup.empty:
             backup_valid = _finite_quotes(backup) & backup["time"].dt.floor("min").eq(backup["time"])
             backup = backup.loc[backup_valid].copy()
@@ -360,14 +373,29 @@ class ContinuousLiveStore:
             eligible_backup = unmatched_backup
             waiting = None
         else:
-            elapsed = (_utc(now) - unmatched_backup["time"] - pd.Timedelta(minutes=1)).dt.total_seconds()
+            # Later-valid evidence is independent of the requested output end:
+            # The runner may cap that end for this pass, while a later closed
+            # primary bar can still release an older backup bar.
+            if not primary_aligned.empty:
+                evidence_valid = finite & primary_aligned["time"].lt(closed_before)
+                evidence_times = primary_aligned.loc[evidence_valid, "time"]
+            else:
+                evidence_times = pd.Series([], dtype="datetime64[ns, UTC]")
+            elapsed = (now - unmatched_backup["time"] - pd.Timedelta(minutes=1)).dt.total_seconds()
             qualifies = elapsed.ge(route["grace_seconds"])
-            if not primary.empty:
-                qualifies |= unmatched_backup["time"].lt(primary["time"].max())
+            if not evidence_times.empty:
+                qualifies |= unmatched_backup["time"].lt(evidence_times.max())
             eligible_backup = unmatched_backup.loc[qualifies].copy()
             pending = unmatched_backup.loc[~qualifies]
             waiting = pending["time"].min() if not pending.empty else None
-        combined = pd.concat([eligible_backup, primary], ignore_index=True, sort=False)
+        # Preserve invalid aligned primary rows as blocked evidence only when
+        # there is no backup candidate for that minute. If a candidate exists
+        # but is still inside grace, keep the established waiting behavior.
+        blocked = invalid_primary.loc[
+            ~invalid_primary["time"].isin(backup["time"])
+        ].copy()
+        blocked["source"] = primary_id
+        combined = pd.concat([eligible_backup, primary, blocked], ignore_index=True, sort=False)
         if not combined.empty:
             combined = (combined.sort_values("time", kind="stable")
                         .drop_duplicates("time", keep="last")

@@ -81,6 +81,75 @@ def test_backup_then_primary_recovery_prefers_primary_per_whole_bar(tmp_path, m1
     assert got.loc[2, "ask_open"] - got.loc[2, "bid_open"] == pytest.approx(0.0002)
 
 
+def test_failover_interval_reads_match_full_frame_slices(tmp_path, m1_factory):
+    import numpy as np
+
+    live = LiveStore(tmp_path / "live")
+    rng = np.random.default_rng(73129)
+    minutes = np.arange(30)
+    primary_minutes = minutes[rng.random(len(minutes)) < 0.38]
+    backup_minutes = minutes[rng.random(len(minutes)) < 0.82]
+    live.write(PRIMARY, SYMBOL, bars(m1_factory, primary_minutes, 1.1, PRIMARY))
+    live.write(BACKUP, SYMBOL, bars(m1_factory, backup_minutes, 1.2, BACKUP))
+    feed = ContinuousLiveStore(live, {SYMBOL: {"session": {}}}, route())
+    end = START + pd.Timedelta(minutes=30)
+    now = START + pd.Timedelta(minutes=18)
+    full = feed.read(PRIMARY, SYMBOL, start=START, end=end, now=now)
+
+    # Partition the same range several ways and require concatenated interval reads
+    # to reconstruct the full-frame selection exactly.
+    for _ in range(6):
+        cuts = np.sort(np.concatenate(([0, 30], rng.integers(0, 31, size=12))))
+        parts = []
+        for left, right in zip(cuts, cuts[1:]):
+            begin = START + pd.Timedelta(minutes=int(left))
+            finish = START + pd.Timedelta(minutes=int(right))
+            parts.append(feed.read(PRIMARY, SYMBOL, start=begin, end=finish, now=now))
+        partitioned = pd.concat(parts, ignore_index=True)
+        pd.testing.assert_frame_equal(partitioned, full.reset_index(drop=True))
+
+
+def test_narrow_failover_range_uses_later_closed_primary_for_backup_release(tmp_path, m1_factory):
+    live = LiveStore(tmp_path / "live")
+    live.write(BACKUP, SYMBOL, bars(m1_factory, [0], 1.2, BACKUP))
+    live.write(PRIMARY, SYMBOL, bars(m1_factory, [1], 1.1, PRIMARY))
+    feed = ContinuousLiveStore(live, {SYMBOL: {"session": {}}}, route())
+    # The 10:01 primary bar is closed at 10:02; the 10:00 backup bar has only
+    # one minute of grace elapsed (the configured grace is two minutes).
+    now = START + pd.Timedelta(minutes=2)
+    narrow = feed.read(PRIMARY, SYMBOL, start=START, end=START + pd.Timedelta(minutes=1), now=now)
+    assert list(narrow.time) == [START]
+    assert list(narrow.source) == [BACKUP]
+
+
+def test_invalid_later_primary_does_not_release_young_backup(tmp_path, m1_factory):
+    live = LiveStore(tmp_path / "live")
+    live.write(BACKUP, SYMBOL, bars(m1_factory, [0], 1.2, BACKUP))
+    invalid_primary = bars(m1_factory, [1], 1.1, PRIMARY)
+    invalid_primary.loc[:, "ask_close"] = float("inf")
+    live.write(PRIMARY, SYMBOL, invalid_primary)
+    feed = ContinuousLiveStore(live, {SYMBOL: {"session": {}}}, route())
+
+    got = feed.read(PRIMARY, SYMBOL, start=START, end=START + pd.Timedelta(minutes=2),
+                    now=START + pd.Timedelta(minutes=2))
+    assert START not in set(got["time"])
+    assert BACKUP not in set(got["source"])
+
+
+def test_unclosed_later_primary_does_not_release_young_backup(tmp_path, m1_factory):
+    live = LiveStore(tmp_path / "live")
+    live.write(BACKUP, SYMBOL, bars(m1_factory, [0], 1.2, BACKUP))
+    live.write(PRIMARY, SYMBOL, bars(m1_factory, [1], 1.1, PRIMARY))
+    feed = ContinuousLiveStore(live, {SYMBOL: {"session": {}}}, route())
+
+    # At 10:01:30 the later primary minute is still forming and cannot release
+    # the 10:00 backup bar; only 30 seconds of its two-minute grace have elapsed.
+    got = feed.read(PRIMARY, SYMBOL, start=START, end=START + pd.Timedelta(minutes=2),
+                    now=START + pd.Timedelta(minutes=1, seconds=30))
+    assert START not in set(got["time"])
+    assert BACKUP not in set(got["source"])
+
+
 def test_nonfinite_quote_bars_are_excluded(tmp_path, m1_factory):
     live = LiveStore(tmp_path / "live")
     invalid = bars(m1_factory, [0, 1], 1.2, BACKUP)
@@ -120,6 +189,69 @@ def test_broker_empty_proof_requires_intersection_of_both_missing_sources(tmp_pa
     payload["sources"].pop(BACKUP)
     state.write_text(json.dumps(payload), encoding="utf-8")
     assert empty.ranges_for_sources((PRIMARY, BACKUP), SYMBOL) is None
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_mixed_merged_and_failover_gate_only_blocks_merged_symbol(tmp_path, monkeypatch, ready):
+    from fx.shadow import cli, continuation
+    from fx.shadow import feed
+    from fx.bridge import hourly_spread
+    from fx.shadow.journal import Journal
+    from types import SimpleNamespace
+
+    root = tmp_path / "shadow"
+    root.mkdir()
+    for name, symbol, source in (("fxcm-eur-cz1", "EURUSD", PRIMARY),
+                                 ("fxcm-xau-ma", "XAUUSD", BACKUP)):
+        Journal(root / name).create({"id": name, "symbol": symbol, "source": source,
+                                     "start": START.isoformat(), "warmup_days": 0}, b"{}")
+
+    class Gate:
+        protected_symbols = ("XAUUSD", "EURUSD")
+
+        def __init__(self, *_args):
+            pass
+
+        @staticmethod
+        def evaluate():
+            return {"ready": ready, "profile_sha256": "a" * 64,
+                    "symbols": {"XAUUSD": {"ready": ready, "missing_buckets": ["Tue/06"] if not ready else []},
+                                "EURUSD": {"ready": True, "missing_buckets": []}}}
+
+    replayed = []
+    ticked = []
+    settings = {"shadow": {"directory": str(root)},
+                "bridge": {"live_dir": str(tmp_path / "live"), "state_file": str(tmp_path / "state.json")}}
+    settings["shadow"]["directory"] = str(tmp_path / "configured-ledger-root")
+    monkeypatch.setattr(cli.config, "settings", lambda: settings)
+    monkeypatch.setattr(cli.config, "symbols", lambda: {"EURUSD": {}, "XAUUSD": {}})
+    monkeypatch.setattr(cli, "journal_root", lambda _settings: root)
+    monkeypatch.setattr(cli, "paths_from_settings", lambda *_args: (tmp_path / "live", tmp_path / "state.json"))
+    monkeypatch.setattr(cli, "load_hosts", lambda _settings: {})
+    monkeypatch.setattr(feed, "load_routes", lambda: {
+        **route(), "XAUUSD": {"mode": "merged", "enabled": True}})
+    monkeypatch.setattr(feed, "GapSpreadReleaseGate", Gate)
+    monkeypatch.setattr(cli, "_journal_intersects_gap", lambda *_args: True)
+    monkeypatch.setattr(hourly_spread, "PROFILE_STORE", tmp_path / "profile-cache")
+    monkeypatch.setattr(continuation, "load_profile_config", lambda: (
+        {"gap_end_exclusive_utc": "2026-11-18T05:14:00Z"}, "b" * 64))
+    monkeypatch.setattr(cli, "_record_shadow_pass", lambda *_args, **_kwargs: None)
+
+    def capture_advance(self, *_args, **_kwargs):
+        replayed.extend(self.target_pipeline_ids)
+        return {"state": "pending", "pipelines": {name: {"state": "pending"}
+                                                      for name in self.target_pipeline_ids}}
+
+    monkeypatch.setattr(continuation.GapReplayRelease, "advance", capture_advance)
+
+    monkeypatch.setattr(cli, "Pipeline", lambda journal, *_a, **_k: type(
+        "Worker", (), {"tick": lambda self: ticked.append(journal.directory.name), "close": lambda self: None})())
+    cli.command(SimpleNamespace(shadow_action="run", once=True, poll_seconds=1))
+    assert ticked == ["fxcm-eur-cz1"]
+    if ready:
+        assert set(replayed) == {"fxcm-xau-ma", "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd"}
+    else:
+        assert replayed == []
 
 
 @pytest.mark.parametrize("only_local", [True, False])
@@ -271,6 +403,102 @@ def test_pipeline_requires_both_broker_empty_proofs_for_a_missing_minute(tmp_pat
         ((START + pd.Timedelta(minutes=2)).isoformat(),
          (START + pd.Timedelta(minutes=3)).isoformat(), 1)]
     assert list(second["market"]["time"]) == [START + pd.Timedelta(minutes=i) for i in (0, 1, 3, 4, 5)]
+
+
+@pytest.mark.parametrize("backup_has_valid_bar", [False, True])
+def test_pipeline_invalid_primary_minute_is_not_skipped_on_broker_empty_proof(
+        tmp_path, m1_factory, backup_has_valid_bar):
+    import json
+
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.receiver import STATE_VERSION
+    from fx.data import config
+    from fx.shadow.runner import BrokerEmpty, Pipeline, register
+    from test_shadow import frozen_strategy
+
+    strategy = frozen_strategy(tmp_path)
+    journal = register(tmp_path / "shadow", "invalid-proof", strategy, PRIMARY,
+                       symbols={SYMBOL: config.symbol(SYMBOL)}, cost=CostModel(),
+                       sizing=Sizing("fixed", lots=0.1), initial_balance=10000,
+                       warmup_days=0, now=START, simulated=True)
+    live_store = LiveStore(tmp_path / "live")
+    feed = ContinuousLiveStore(live_store, {SYMBOL: {"session": config.symbol(SYMBOL)["session"]}}, route())
+    invalid = bars(m1_factory, [2], 1.1, PRIMARY)
+    invalid.loc[:, "ask_close"] = float("inf")
+    live_store.write(PRIMARY, SYMBOL,
+                     pd.concat([bars(m1_factory, [0, 1, 3, 4, 5], 1.1, PRIMARY), invalid],
+                               ignore_index=True))
+    if backup_has_valid_bar:
+        live_store.write(BACKUP, SYMBOL, bars(m1_factory, [2], 1.2, BACKUP))
+    state = tmp_path / "bridge.json"
+    missing = int((START + pd.Timedelta(minutes=2)).timestamp())
+    state.write_text(json.dumps({"version": STATE_VERSION, "sources": {
+        PRIMARY: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+        BACKUP: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+    }}), encoding="utf-8")
+    pipeline = Pipeline(journal, feed, delay_s=0, broker_empty=BrokerEmpty(state))
+    try:
+        pipeline.tick(now=START + pd.Timedelta(minutes=6))
+        snapshot = journal.read_snapshot(limit=-1, replay=True)
+        if backup_has_valid_bar:
+            assert snapshot["status"]["gap"] is None
+            assert snapshot["skips"] == []
+            recovered = snapshot["market"].loc[snapshot["market"]["time"] == START + pd.Timedelta(minutes=2)]
+            assert len(recovered) == 1 and recovered.iloc[0]["source"] == BACKUP
+        else:
+            assert snapshot["status"]["gap"] == (START + pd.Timedelta(minutes=2)).isoformat()
+            assert snapshot["skips"] == []
+            assert list(snapshot["market"]["time"]) == [START, START + pd.Timedelta(minutes=1)]
+    finally:
+        pipeline.close()
+
+
+def test_pipeline_grace_edge_does_not_skip_invalid_minute_after_pending_backup(tmp_path, m1_factory):
+    import json
+
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.receiver import STATE_VERSION
+    from fx.data import config
+    from fx.shadow.runner import BrokerEmpty, Pipeline, register
+    from test_shadow import frozen_strategy
+
+    strategy = frozen_strategy(tmp_path)
+    journal = register(tmp_path / "shadow", "grace-empty-proof", strategy, PRIMARY,
+                       symbols={SYMBOL: config.symbol(SYMBOL)}, cost=CostModel(),
+                       sizing=Sizing("fixed", lots=0.1), initial_balance=10000,
+                       warmup_days=0, now=START, simulated=True)
+    live_store = LiveStore(tmp_path / "live")
+    feed = ContinuousLiveStore(live_store, {SYMBOL: {"session": config.symbol(SYMBOL)["session"]}}, route())
+    invalid = bars(m1_factory, [1], 1.1, PRIMARY)
+    invalid.loc[:, "ask_close"] = float("inf")
+    live_store.write(PRIMARY, SYMBOL, invalid)
+    live_store.write(BACKUP, SYMBOL, bars(m1_factory, [0], 1.2, BACKUP))
+
+    missing = int((START + pd.Timedelta(minutes=1)).timestamp())
+    state = tmp_path / "bridge.json"
+    state.write_text(json.dumps({"version": STATE_VERSION, "sources": {
+        PRIMARY: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+        BACKUP: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+    }}), encoding="utf-8")
+    pipeline = Pipeline(journal, feed, delay_s=0, broker_empty=BrokerEmpty(state))
+    try:
+        pipeline.tick(now=START + pd.Timedelta(minutes=2))
+        pending = journal.read_snapshot(limit=-1, replay=True)
+        assert pending["status"]["state"] == "waiting"
+        assert pending["status"]["gap"] is None
+        assert any(row["time"] == (START + pd.Timedelta(minutes=1)).isoformat()
+                   for row in pending["status"].get("missing_quote_bars", []))
+        assert pending["market"].empty
+        assert pending["skips"] == []
+
+        pipeline.tick(now=START + pd.Timedelta(minutes=3))
+        resolved = journal.read_snapshot(limit=-1, replay=True)
+        assert resolved["status"]["gap"] == (START + pd.Timedelta(minutes=1)).isoformat()
+        assert resolved["skips"] == []
+        assert list(resolved["market"]["time"]) == [START]
+        assert list(resolved["market"]["source"]) == [BACKUP]
+    finally:
+        pipeline.close()
 
 
 @pytest.mark.parametrize("bad", [True, -1, float("nan"), float("inf"), "120", None,

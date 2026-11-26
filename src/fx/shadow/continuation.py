@@ -23,17 +23,32 @@ class GapReplayRelease:
     """Pre-compare, back up, incrementally replay and post-compare the four ledgers once."""
 
     protected_symbols = ("XAUUSD", "EURUSD")
-    target_pipeline_ids = ("fxcm-eur-cz1", "fxcm-eur-ma", "fxcm-xau-ma",
-                          "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd")
+    target_symbols = {
+        "EURUSD": ("fxcm-eur-cz1", "fxcm-eur-ma"),
+        "XAUUSD": ("fxcm-xau-ma", "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd"),
+    }
+    target_pipeline_ids = tuple(name for names in target_symbols.values() for name in names)
 
-    def __init__(self, profile_sha256: str):
+    @classmethod
+    def pipeline_ids_for_symbols(cls, symbols):
+        selected = set(symbols)
+        return tuple(name for symbol, names in cls.target_symbols.items()
+                     if symbol in selected for name in names)
+
+    def __init__(self, profile_sha256: str, *, symbols=None):
         policy, config_sha = load_profile_config()
         self.policy = policy
         self.config_sha256 = config_sha
         self.profile_sha256 = profile_sha256
+        self.target_symbols_selected = tuple(self.protected_symbols if symbols is None else symbols)
+        if not self.target_symbols_selected or set(self.target_symbols_selected) - set(self.protected_symbols):
+            raise ValueError("invalid continuation symbol subset")
+        self.target_pipeline_ids = self.pipeline_ids_for_symbols(self.target_symbols_selected)
         self.state_dir = profile_store_path(config_sha).parent
-        self.path = self.state_dir / f"{profile_sha256}.replay.json"
-        self.backup_path = self.state_dir / "backups" / profile_sha256
+        suffix = "" if set(self.target_symbols_selected) == set(self.protected_symbols) else (
+            "." + "-".join(sorted(self.target_symbols_selected)))
+        self.path = self.state_dir / f"{profile_sha256}{suffix}.replay.json"
+        self.backup_path = self.state_dir / "backups" / f"{profile_sha256}{suffix}"
         self._state = None
         self._restart_check = True
 
@@ -160,6 +175,11 @@ class GapReplayRelease:
             cfg, _ = journal.info()
             if cfg.get("symbol") not in self.protected_symbols:
                 raise ValueError("shadow ledger set contains an out-of-scope symbol")
+            expected_symbol = next((symbol for symbol, names in self.target_symbols.items()
+                                    if journal.directory.name in names), None)
+            if (set(self.target_symbols_selected) != set(self.protected_symbols)
+                    and expected_symbol is not None and cfg.get("symbol") != expected_symbol):
+                raise ValueError("continuation ledger symbol does not match its fixed pipeline ID")
             if cfg.get("source") != "fxcm-usddemo02":
                 raise ValueError("shadow source does not match the fixed primary route")
         before_passed, before_compare = self._compare_all(current, closures)
@@ -202,6 +222,22 @@ class GapReplayRelease:
         tick_horizon = cutoff
         attempt_time = pd.to_datetime(attempt_at, utc=True)
         attempt_minute = attempt_time.floor("min").isoformat()
+        if set(self.target_symbols_selected) != set(self.protected_symbols) and not self.path.exists():
+            # A completed historical full release already covers each subset. Reuse
+            # it only when its profile, cutoff, resolved root, and target records match.
+            full_path = self.state_dir / f"{self.profile_sha256}.replay.json"
+            if full_path.is_file():
+                legacy = json.loads(full_path.read_text(encoding="utf-8"))
+                required = set(self.target_pipeline_ids)
+                progress = legacy.get("pipelines") or {}
+                if (legacy.get("state") == "complete"
+                        and legacy.get("config_sha256") == self.config_sha256
+                        and legacy.get("profile_sha256") == self.profile_sha256
+                        and legacy.get("cutoff_utc") == cutoff
+                        and Path(legacy.get("resolved_shadow_root", "")) == root.resolve()
+                        and required <= set(progress)
+                        and all(progress[name].get("state") == "caught_up" for name in required)):
+                    return {**legacy, "pipelines": {name: progress[name] for name in self.target_pipeline_ids}}
         if self.path.exists():
             state = self._state or json.loads(self.path.read_text(encoding="utf-8"))
             self._state = state
@@ -227,6 +263,16 @@ class GapReplayRelease:
             self._write(state)
             return state
         current = [found[name] for name in self.target_pipeline_ids]
+        if set(self.target_symbols_selected) != set(self.protected_symbols):
+            for journal in current:
+                cfg, _ = journal.info()
+                expected = next(symbol for symbol, names in self.target_symbols.items()
+                                if journal.directory.name in names)
+                if cfg.get("symbol") != expected:
+                    state.update(state="halted", error=(
+                        f"continuation ledger symbol does not match its fixed pipeline ID: {journal.directory.name}"))
+                    self._write(state)
+                    return state
 
         if not self._restart_check and state.get("last_attempt_minute") == attempt_minute:
             return state
