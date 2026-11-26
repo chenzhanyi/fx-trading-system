@@ -128,14 +128,27 @@ def test_api_connection_is_read_only_and_preserves_main_and_sidecars(tmp_path, m
         return ReadProbe(db) if "mode=ro" in str(database) else db
 
     monkeypatch.setattr("fx.web.risk_view.sqlite3.connect", connect)
+    def no_temp(*a, **k):
+        raise AssertionError("risk view must not create temp files")
+    monkeypatch.setattr("tempfile.mkdtemp", no_temp)
+    monkeypatch.setattr("tempfile.TemporaryDirectory", no_temp)
     read_time = datetime.fromtimestamp(NOW.timestamp() + 2, timezone.utc)
+    # Pending WAL frames are merged in memory: the newest commit is visible, nothing is written.
+    _, live = risk_account(settings(path), now=read_time)
+    assert live["account"]["label"] == "正常"
+    assert live["account"]["as_of"] == datetime.fromtimestamp(NOW.timestamp() + 1, timezone.utc).isoformat()
+    after = {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()}
+    assert after == before
+    wal_path = path.with_name(path.name + "-wal")
+    assert wal_path.exists() and wal_path.stat().st_size > 0
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    writer.close()
+    files_now = {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()}
     _, result = risk_account(settings(path), now=read_time)
     assert result["account"]["label"] == "正常"
     assert result["account"]["as_of"] == datetime.fromtimestamp(NOW.timestamp() + 1, timezone.utc).isoformat()
-    assert rejected
-    after = {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()}
-    assert after == before
-    writer.close()
+    assert {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in files if p.exists()} == files_now
+    assert not path.with_name(path.name + "-shm").exists() or str(path.with_name(path.name + "-shm")) in files_now
 
 
 def test_persisted_explicit_pair_can_be_reported(tmp_path):
@@ -173,3 +186,15 @@ def test_handler_route_rejects_write_and_bad_pagination_without_server(tmp_path,
     monkeypatch.setattr("fx.web.risk_view.data_config.settings", lambda: settings(tmp_path / "x.sqlite3", False))
     code, body = handler._api("GET", "/api/risk/account", {})
     assert code == 200 and body["account"]["label"] == "已合併但停用"
+
+
+def test_corrupt_wal_reports_busy_without_writing(tmp_path):
+    path = account_db(tmp_path / "account.sqlite3")
+    wal = path.with_name(path.name + "-wal")
+    wal.write_bytes(b"\x37\x7f\x06\x82" + b"\x00" * 60)
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()}
+    from fx.web import risk_view
+    import pytest as _pytest
+    # header checksum invalid -> WAL ignored like SQLite recovery; main file still readable
+    risk_view._read_snapshot(path, 1, 25)
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before

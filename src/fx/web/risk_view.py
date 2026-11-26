@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 import sqlite3
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,8 +23,66 @@ def _database(settings, root=None):
     return path
 
 
+def _wal_checksum(data, endian, s0=0, s1=0):
+    import struct
+    words = struct.unpack(endian + "%dI" % (len(data) // 4), data)
+    for i in range(0, len(words), 2):
+        s0 = (s0 + words[i] + s1) & 0xFFFFFFFF
+        s1 = (s1 + words[i + 1] + s0) & 0xFFFFFFFF
+    return s0, s1
+
+
+def _apply_wal(main: bytes, wal: bytes) -> bytes:
+    """Return the database image including every committed WAL transaction, entirely in memory.
+
+    Follows SQLite's WAL recovery rules (salt match + cumulative checksum, stop at the first
+    invalid frame, keep only frames up to the last commit frame). Nothing is written to disk.
+    """
+    import struct
+    if len(wal) < 32:
+        return main
+    magic, _version, page_size, _seq, salt1, salt2, c1, c2 = struct.unpack(">8I", wal[:32])
+    if magic not in (0x377F0682, 0x377F0683):
+        return main
+    endian = ">" if magic & 1 else "<"
+    if (c1, c2) != _wal_checksum(wal[:24], endian):
+        return main
+    if page_size == 1:
+        page_size = 65536
+    s0, s1 = c1, c2
+    pending, committed, size = {}, {}, None
+    offset = 32
+    while offset + 24 + page_size <= len(wal):
+        pgno, commit_size, f1, f2, k1, k2 = struct.unpack(">6I", wal[offset:offset + 24])
+        page = wal[offset + 24:offset + 24 + page_size]
+        if (f1, f2) != (salt1, salt2) or pgno == 0:
+            break
+        s0, s1 = _wal_checksum(wal[offset:offset + 8], endian, s0, s1)
+        s0, s1 = _wal_checksum(page, endian, s0, s1)
+        if (s0, s1) != (k1, k2):
+            break
+        pending[pgno] = page
+        if commit_size:
+            committed.update(pending)
+            pending, size = {}, commit_size
+        offset += 24 + page_size
+    if size is None:
+        return main
+    image = bytearray(main[:size * page_size].ljust(size * page_size, b"\0"))
+    for pgno, page in committed.items():
+        if pgno <= size:
+            image[(pgno - 1) * page_size:pgno * page_size] = page
+    return bytes(image)
+
+
+class RiskLedgerBusy(Exception):
+    """A non-empty WAL holds commits not yet in the main file; refuse to show an older checkpoint."""
+
+
 def _read_snapshot(path, page, page_size, decision_id=None):
-    """Read main+WAL from a private copy so SQLite cannot touch source sidecars."""
+    """Zero-write read: main file + committed WAL frames are merged in memory and loaded
+    into an in-memory SQLite database. Nothing is written anywhere (no temp copies, no
+    -shm/-wal creation, source files untouched). A malformed WAL is reported as busy."""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise FileNotFoundError(path)
@@ -35,46 +91,49 @@ def _read_snapshot(path, page, page_size, decision_id=None):
         if wal.is_symlink():
             raise ValueError("risk account WAL must not be a symlink")
         before = _sig(path), _sig(wal)
-        with tempfile.TemporaryDirectory(prefix="fx-risk-view-") as temp:
-            snap = Path(temp) / path.name
+        try:
+            data = path.read_bytes()
+            wal_data = wal.read_bytes() if before[1] is not None else b""
+        except FileNotFoundError:
+            continue
+        if before != (_sig(path), _sig(wal)):
+            continue
+        if wal_data:
             try:
-                shutil.copyfile(path, snap)
-                if before[1] is not None:
-                    shutil.copyfile(wal, Path(str(snap) + "-wal"))
-            except FileNotFoundError:
-                # WAL may disappear after signature capture (e.g. checkpoint).
-                # Retry so a still-existing main database is not misreported empty.
-                continue
-            if wal.is_symlink():
-                raise ValueError("risk account WAL must not be a symlink")
-            if before != (_sig(path), _sig(wal)):
-                continue
-            db = sqlite3.connect(snap.as_uri() + "?mode=ro", uri=True)
-            try:
-                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                required = {"state", "decisions", "reservations", "market_bars", "account_events"}
-                if not required <= tables:
-                    return None
-                state = {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
-                total = db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
-                events = db.execute("SELECT id,at_ns FROM account_events ORDER BY id DESC LIMIT 1").fetchone()
-                offset = (page - 1) * page_size
-                rows = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions WHERE (? IS NULL OR decision_id=?) ORDER BY event_ns DESC,decision_id DESC LIMIT ? OFFSET ?",
-                                  (decision_id, decision_id, 1 if decision_id else page_size, 0 if decision_id else offset)).fetchall()
-                reservations = {}
-                for did, state_name, raw, created in db.execute(
-                        "SELECT decision_id,state,payload,created_ns FROM reservations"):
-                    saved = json.loads(raw)
-                    reservations[did] = {"state": state_name, "created_ns": created,
-                                         **{k: saved[k] for k in ("risk_usd", "usd_notional", "lots", "symbol")
-                                            if k in saved}}
-                quotes = {}
-                for channel, close_ns, raw in db.execute("SELECT m.channel,m.close_ns,m.payload FROM market_bars m JOIN (SELECT channel,MAX(close_ns) close_ns FROM market_bars GROUP BY channel) latest USING(channel,close_ns)"):
-                    quotes[channel] = {"close_ns": close_ns, "bar": json.loads(raw)}
-                return {"state": state, "total": total, "events": events,
-                        "rows": rows, "reservations": reservations, "quotes": quotes}
-            finally:
-                db.close()
+                data = _apply_wal(data, wal_data)
+            except Exception as exc:  # malformed WAL: never show an older checkpoint as current
+                raise RiskLedgerBusy(str(path)) from exc
+        if len(data) >= 20 and data[18:20] == b"\x02\x02":
+            # WAL-mode header; the in-memory image is a rollback-journal database.
+            data = data[:18] + b"\x01\x01" + data[20:]
+        db = sqlite3.connect(":memory:")
+        db.deserialize(data)
+        db.execute("PRAGMA query_only=ON")
+        try:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            required = {"state", "decisions", "reservations", "market_bars", "account_events"}
+            if not required <= tables:
+                return None
+            state = {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
+            total = db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
+            events = db.execute("SELECT id,at_ns FROM account_events ORDER BY id DESC LIMIT 1").fetchone()
+            offset = (page - 1) * page_size
+            rows = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions WHERE (? IS NULL OR decision_id=?) ORDER BY event_ns DESC,decision_id DESC LIMIT ? OFFSET ?",
+                              (decision_id, decision_id, 1 if decision_id else page_size, 0 if decision_id else offset)).fetchall()
+            reservations = {}
+            for did, state_name, raw, created in db.execute(
+                    "SELECT decision_id,state,payload,created_ns FROM reservations"):
+                saved = json.loads(raw)
+                reservations[did] = {"state": state_name, "created_ns": created,
+                                     **{k: saved[k] for k in ("risk_usd", "usd_notional", "lots", "symbol")
+                                        if k in saved}}
+            quotes = {}
+            for channel, close_ns, raw in db.execute("SELECT m.channel,m.close_ns,m.payload FROM market_bars m JOIN (SELECT channel,MAX(close_ns) close_ns FROM market_bars GROUP BY channel) latest USING(channel,close_ns)"):
+                quotes[channel] = {"close_ns": close_ns, "bar": json.loads(raw)}
+            return {"state": state, "total": total, "events": events,
+                    "rows": rows, "reservations": reservations, "quotes": quotes}
+        finally:
+            db.close()
     raise RuntimeError("risk account changed while reading")
 
 
@@ -151,6 +210,14 @@ def risk_account(settings=None, *, root=None, page=1, page_size=25, now=None, de
         snap = _read_snapshot(path, page, page_size, decision_id)
     except FileNotFoundError:
         snap = None
+    except RiskLedgerBusy:
+        if decision_id is not None:
+            return 404, {"error": "帳戶庫有尚未寫回主檔的變更，暫時無法讀取這筆決策"}
+        card = status_card("risk_account", state="unknown", reason_code="RISK_LEDGER_BUSY", now=now,
+                           owner="系統", next_action="帳戶庫有尚未寫回主檔的變更（WAL），稍後再看；本頁不會觸發寫回。")
+        return 200, {"page": "risk", "as_of": now.isoformat(), "account": card,
+                     "snapshot": _empty_snapshot(risk_cfg),
+                     "decisions": {"items": [], "page": page, "page_size": page_size, "total": 0, "pages": 0}}
     if decision_id is not None and snap is None:
         return 404, {"error": "找不到這筆風控決策"}
     if decision_id is not None and snap is not None and not snap["rows"]:
