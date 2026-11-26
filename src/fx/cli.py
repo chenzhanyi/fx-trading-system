@@ -115,13 +115,16 @@ def cmd_backtest(args):
     freeze = _freeze_status(args.strategy, BUILTIN)
     commission = getattr(args, "commission", None)
     trade_through = getattr(args, "trade_through", None)
+    # Web requests capture their cost values before launch; omitted overrides mean
+    # the corresponding data-cost/zero default, not a later settings-file value.
+    cost_defaults = {} if os.environ.get("FX_WEB_BACKTEST") == "1" else bt
     cost = CostModel(args.cost or bt["cost_model"],
-                     args.spread if args.spread is not None else bt.get("spread_pips"),
+                     args.spread if args.spread is not None else cost_defaults.get("spread_pips"),
                      args.slippage if args.slippage is not None else bt.get("slippage_pips", 0.0),
                      commission_usd_per_lot=(commission if commission is not None
-                                              else bt.get("commission_usd_per_lot", 0.0)),
+                                              else cost_defaults.get("commission_usd_per_lot", 0.0)),
                      trade_through_pips=(trade_through if trade_through is not None
-                                         else bt.get("trade_through_pips", 0.0)))
+                                         else cost_defaults.get("trade_through_pips", 0.0)))
     if args.lots is not None:
         sizing = Sizing("fixed", lots=args.lots)
     elif args.risk is not None:

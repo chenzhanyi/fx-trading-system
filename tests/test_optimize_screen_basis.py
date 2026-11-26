@@ -90,7 +90,14 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
         run_id = f"20260101-000000_x_{tag}"
         d = app.runs_dir / run_id
         d.mkdir()
-        (d / "params.json").write_text(json.dumps({"cost_model": "data"}), encoding="utf-8")
+        sizing = request["sizing"]
+        size = request["size"]
+        (d / "params.json").write_text(json.dumps({
+            "cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+            "initial_balance": request["balance"], "sizing": sizing,
+            "risk_pct": size if sizing == "risk" else None,
+            "lots": size if sizing == "fixed" else None,
+        }), encoding="utf-8")
         (d / "summary.json").write_text(json.dumps({"n_trades": 2, "net_pnl_usd": 25.0, "n_rejects": 1}),
                                         encoding="utf-8")
         (d / "trades.json").write_text(json.dumps(trades), encoding="utf-8")

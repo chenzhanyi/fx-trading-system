@@ -61,8 +61,11 @@ def test_optimizer_cost_capture_argv_and_remote_settings_parity(tmp_path, monkey
         request = batch["cases"][0]["request"]
         argv = build_argv(request, "opt-test", python="python")
         expected_commission, expected_through = ((7.25, 0.4) if basis == "usd" else (0.0, 0.0))
-        assert float(argv[argv.index("--commission") + 1]) == expected_commission
-        assert float(argv[argv.index("--trade-through") + 1]) == expected_through
+        if basis == "screen":
+            assert "--commission" not in argv and "--trade-through" not in argv
+        else:
+            assert float(argv[argv.index("--commission") + 1]) == expected_commission
+            assert float(argv[argv.index("--trade-through") + 1]) == expected_through
         backtest = _remote_settings(request, [], 30)["backtest"]
         assert backtest["commission_usd_per_lot"] == expected_commission
         assert backtest["trade_through_pips"] == expected_through
@@ -76,13 +79,17 @@ def test_optimizer_cost_capture_argv_and_remote_settings_parity(tmp_path, monkey
 def test_remote_artifact_cost_verification_accepts_legacy_zero_and_rejects_mismatch():
     from fx.backtest.costs import cost_mismatch
 
-    assert cost_mismatch({"cost_model": "data"}, {"cost": "data"}) is None
-    request = {"cost": "data", "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
-    assert cost_mismatch({**request, "cost_model": "data"}, request) is None
-    assert cost_mismatch({"cost_model": "data", "commission_usd_per_lot": 8.0,
-                          "trade_through_pips": 0.4}, request) == \
+    assert cost_mismatch({"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0},
+                         {"cost": "data", "spread": None, "slippage": 0.0}) is None
+    request = {"cost": "data", "spread": None, "slippage": 0.0,
+               "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
+    assert cost_mismatch({"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                          "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}, request) is None
+    assert cost_mismatch({"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                          "commission_usd_per_lot": 8.0, "trade_through_pips": 0.4}, request) == \
         "commission_usd_per_lot: expected 7.25, got 8.0"
-    assert cost_mismatch({"cost_model": "data", "commission_usd_per_lot": True,
+    assert cost_mismatch({"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                          "commission_usd_per_lot": True,
                           "trade_through_pips": 0.4}, request) == \
         "commission_usd_per_lot: invalid expected or recorded value"
     full = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3,
@@ -95,14 +102,27 @@ def test_remote_artifact_cost_verification_accepts_legacy_zero_and_rejects_misma
     assert cost_mismatch({"cost_model": "fixed", "spread_pips": 1.2,
                           "slippage_pips": 0.3, "commission_usd_per_lot": 2.0}, requested) == \
         "commission_usd_per_lot: expected 0.0, got 2.0"
+    full_without_new = {k: v for k, v in full.items()
+                        if k not in ("commission_usd_per_lot", "trade_through_pips")}
+    assert cost_mismatch(full_without_new, requested) is None
+    for key, value in (("commission_usd_per_lot", 0.1), ("trade_through_pips", 0.1)):
+        assert cost_mismatch(full_without_new, {**requested, key: value}) is not None
+    for key in ("cost_model", "spread_pips", "slippage_pips"):
+        assert cost_mismatch({k: v for k, v in full.items() if k != key}, requested) is not None
 
 
-@pytest.mark.parametrize(("source", "mismatch_field"), [
-    ("cached", "spread_pips"), ("cached", "slippage_pips"),
-    ("local", "spread_pips"), ("local", "slippage_pips"),
+@pytest.mark.parametrize(("source", "mismatch_field", "missing", "requested_new_cost"), [
+    (source, field, missing, None)
+    for source in ("cached", "local")
+    for field in ("cost_model", "spread_pips", "slippage_pips")
+    for missing in (True, False)
+] + [
+    (source, None, True, requested)
+    for source in ("cached", "local")
+    for requested in (None, "commission_usd_per_lot", "trade_through_pips")
 ])
 def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
-        tmp_path, monkeypatch, source, mismatch_field):
+        tmp_path, monkeypatch, source, mismatch_field, missing, requested_new_cost):
     from fx.backtest.costs import cost_mismatch
     from fx.web import optimize_manager, optimize_remote
     from screen_util import make_strategy
@@ -118,11 +138,15 @@ def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
     queue._ensure_thread = lambda: None
     request = {"strategy": "cost_probe", "symbol": "EURUSD", "tf": "H1",
                "start": "2024-01-07", "end": "2024-01-09", "params": {},
-               "cost": "fixed", "spread": 1.2, "slippage": 0.3,
+               "cost": "data", "spread": None, "slippage": 0.0,
                "sizing": "fixed", "size": 0.1, "balance": 10000.0,
                "warmup_days": 0, "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
-    request_params = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3,
-                      "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    if requested_new_cost:
+        request[requested_new_cost] = 0.4
+    request_params = {"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                      "initial_balance": 10000.0, "sizing": "fixed", "risk_pct": None, "lots": 0.1,
+                      "commission_usd_per_lot": request["commission_usd_per_lot"],
+                      "trade_through_pips": request["trade_through_pips"]}
     batch = {"id": batch_id, "strategy": "cost_probe", "worker": None, "status": "queued",
              "basis": "usd", "cases": [{"id": "01", "status": "queued", "message": "",
                                            "request": request, "baseline": False}]}
@@ -137,12 +161,22 @@ def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
         (run_dir / "summary.json").write_text(json.dumps({"n_trades": 0}), encoding="utf-8")
 
     try:
+        # Simulate a legacy artifact without either newer cost field, then alter
+        # an existing required field when this case exercises a mismatch.
+        artifact_params = {k: v for k, v in request_params.items()
+                           if k not in ("commission_usd_per_lot", "trade_through_pips")}
+        if missing and mismatch_field is not None:
+            artifact_params.pop(mismatch_field, None)
+        elif mismatch_field == "cost_model":
+            artifact_params[mismatch_field] = "fixed"
+        elif mismatch_field == "spread_pips":
+            artifact_params[mismatch_field] = 1.2
+        elif mismatch_field == "slippage_pips":
+            artifact_params[mismatch_field] = 0.3
+
         if source == "cached":
-            # Legacy artifact has a recorded spread/slippage mismatch and no newer cost fields.
-            legacy = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3}
-            legacy[mismatch_field] = 0.0
             cached_id = f"20261126-cost_probe-EURUSD-H1_{tag}"
-            write_result(cached_id, legacy)
+            write_result(cached_id, artifact_params)
             reruns = []
             fresh_id = f"20261126-cost_probe-EURUSD-H1_{tag}-fresh"
 
@@ -159,18 +193,32 @@ def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
             monkeypatch.setattr(optimize_manager, "probe", lambda *_a, **_k: {"status": "worker_ready"})
             queue._run_batch(batch)
             result = queue.get("cost_probe", batch_id)["cases"][0]
+            if mismatch_field is None:
+                if requested_new_cost is None:
+                    assert reruns == []
+                    assert result["status"] == "done" and result["run_id"] == cached_id
+                else:
+                    assert reruns == [tag]
+                    assert result["status"] == "done" and result["run_id"] == fresh_id
+                    assert requested_new_cost in result["message"]
+                return
             assert reruns == [tag]
             assert result["status"] == "done" and result["run_id"] == fresh_id
             assert mismatch_field in result["message"]
         else:
-            bad_params = dict(request_params)
-            bad_params[mismatch_field] = 0.0
             local_id = f"20261126-cost_probe-EURUSD-H1_{tag}-local"
-            write_result(local_id, bad_params)
+            write_result(local_id, artifact_params)
             monkeypatch.setattr(jobs, "submit_validated", lambda *_a, **_k: {"id": "deadbeef"})
             monkeypatch.setattr(jobs, "get", lambda _: {"status": "done", "run_id": local_id})
             queue._run_batch(batch)
             result = queue.get("cost_probe", batch_id)["cases"][0]
+            if mismatch_field is None:
+                if requested_new_cost is None:
+                    assert result["status"] == "done" and result["run_id"] == local_id
+                else:
+                    assert result["status"] == "failed" and result.get("run_id") is None
+                    assert requested_new_cost in result["message"]
+                return
             assert result["status"] == "failed" and result.get("run_id") is None
             assert mismatch_field in result["message"]
     finally:
@@ -195,7 +243,8 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
     manifest_path = root / "manifest.json"
     request = {"strategy": "synthetic", "symbol": "EURUSD", "tf": "H1",
                "start": "2024-01-02", "end": "2024-01-03", "params": {},
-               "cost": "data", "sizing": "fixed", "size": 0.1,
+               "cost": "data", "spread": None, "slippage": 0.0,
+               "sizing": "fixed", "size": 0.1,
                "balance": 10000.0, "warmup_days": 0,
                "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
     manifest_path.write_text(json.dumps({"tag": "opt-worker", "request": request,
@@ -214,6 +263,7 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
         run_dir = Path(os.environ["FX_RUNS_DIR"]) / "worker-run"
         run_dir.mkdir(parents=True)
         params = {"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                  "initial_balance": 10000.0, "sizing": "fixed", "risk_pct": None, "lots": 0.1,
                   "commission_usd_per_lot": args.commission,
                   "trade_through_pips": reported_trade_through}
         (run_dir / "params.json").write_text(json.dumps(params), encoding="utf-8")
@@ -339,7 +389,10 @@ def test_queue_resumes_on_assigned_worker_without_local_fallback(tmp_path, monke
             raise OSError("connection lost")
         out = app.runs_dir / tag
         out.mkdir()
-        (out / "params.json").write_text(json.dumps({"cost_model": "data"}))
+        (out / "params.json").write_text(json.dumps({
+            "cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+            "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
+        }))
         (out / "summary.json").write_text('{"n_trades":0}')
         return tag
 
@@ -501,6 +554,13 @@ def test_remote_deadline_runs_identity_checked_cancel_and_is_classified(tmp_path
     (False, "only", True, False, False), (True, "only", True, False, False),
     (False, "none", False, True, False), (False, "none", False, False, "commission"),
     (False, "none", False, False, "spread"), (False, "none", False, False, "slippage"),
+    (False, "none", False, False, "missing_new_zero"),
+    (False, "none", False, False, "missing_new_commission"),
+    (False, "none", False, False, "missing_new_through"),
+    (False, "none", False, False, "missing_model"),
+    (False, "none", False, False, "missing_spread"),
+    (False, "none", False, False, "missing_slippage"),
+    (False, "none", False, False, "missing_lots"),
 ])
 def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(
         tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow, cost_mismatch):
@@ -530,6 +590,14 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                "sizing": "risk", "size": 1.0, "balance": 10000.0, "warmup_days": 0}
     if cost_mismatch == "commission":
         request.update(commission_usd_per_lot=7.25, trade_through_pips=0.4)
+    elif cost_mismatch == "missing_new_zero":
+        request.update(commission_usd_per_lot=0.0, trade_through_pips=0.0)
+    elif cost_mismatch == "missing_new_commission":
+        request.update(commission_usd_per_lot=7.25, trade_through_pips=0.0)
+    elif cost_mismatch == "missing_new_through":
+        request.update(commission_usd_per_lot=0.0, trade_through_pips=0.4)
+    elif cost_mismatch in ("missing_model", "missing_spread", "missing_slippage"):
+        request.update(cost="data", spread=None, slippage=0.0)
     app = SimpleNamespace(symbols={"EURUSD": config.symbol("EURUSD")}, segments=SYNTH_TUNE,
                           data_dir=tmp_path / "data", runs_dir=tmp_path / "runs")
     app.data_dir.mkdir()
@@ -579,6 +647,10 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                   "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
                   "strategy_freeze": freeze_record,
                   "load_seconds": (None if bad_telemetry else 1.0), "run_seconds": 2.0}
+        if cost_mismatch in ("missing_model", "missing_spread", "missing_slippage"):
+            params.update(cost_model="data", spread_pips=None, slippage_pips=0.0)
+        if cost_mismatch == "missing_lots":
+            params.pop("lots", None)
         if cost_mismatch:
             if cost_mismatch == "commission":
                 params["commission_usd_per_lot"] = 8.0
@@ -587,6 +659,12 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                 params["spread_pips"] = 0.5
             elif cost_mismatch == "slippage":
                 params["slippage_pips"] = 0.5
+            elif cost_mismatch.startswith("missing_new_"):
+                params.pop("commission_usd_per_lot", None)
+                params.pop("trade_through_pips", None)
+            elif cost_mismatch in ("missing_model", "missing_spread", "missing_slippage"):
+                params.pop({"missing_model": "cost_model", "missing_spread": "spread_pips",
+                            "missing_slippage": "slippage_pips"}[cost_mismatch], None)
         with zipfile.ZipFile(artifact, "w") as archive:
             archive.writestr(f"{active['run_id']}/params.json", json.dumps(params))
             archive.writestr(f"{active['run_id']}/summary.json", json.dumps({"n_decisions": ("unknown" if bad_telemetry else 100)}))
@@ -672,7 +750,7 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         assert row["status"] == "failed" and row["stage"] == "cleanup"
         assert row["cleanup_failed"] is False
         return
-    if cost_mismatch:
+    if cost_mismatch and cost_mismatch != "missing_new_zero":
         with pytest.raises(ValueError, match="回測產物成本不符"):
             optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
         if cost_mismatch == "commission":

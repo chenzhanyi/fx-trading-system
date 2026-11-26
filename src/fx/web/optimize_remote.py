@@ -19,7 +19,7 @@ import uuid
 import zipfile
 
 from ..data import config
-from ..backtest.costs import cost_mismatch
+from ..backtest.costs import backtest_overrides_mismatch
 from .. import remote_timeout as timeout_policy
 from ..shadow.hosts import Host, load_hosts, run_multiplexed
 
@@ -945,7 +945,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                 raise ValueError("遠端回測產物缺少必要檔案")
             params = json.loads((artifact / "params.json").read_text(encoding="utf-8"))
             summary = json.loads((artifact / "summary.json").read_text(encoding="utf-8"))
-            mismatch = cost_mismatch(params, request)
+            mismatch = backtest_overrides_mismatch(params, request)
             if mismatch:
                 raise ValueError(f"遠端回測產物成本不符：{mismatch}")
             if not isinstance(summary, dict):
@@ -957,17 +957,11 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
             expected_hashes = {"sheet_sha256": frozen_cur.get("sheet_sha256"),
                                "code_sha256": frozen_cur.get("code_sha256")}
             recorded_freeze = params.get("strategy_freeze") or {}
-            want_sizing = request.get("sizing")
-            overrides_match = (
-                params.get("initial_balance") == request.get("balance")
-                and params.get("sizing") == want_sizing
-                and params.get("risk_pct") == (request.get("size") if want_sizing == "risk" else None)
-                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None))
             if (params.get("run_id") != run_id or params.get("strategy_key") != strategy
                     or params.get("symbol") != symbol or params.get("timeframe") != request.get("tf")
                     or actual_start != start or actual_end != end
                     or params.get("tag") != tag or params.get("segment") is not None
-                    or params.get("strategy_params") != expected_strategy_params or not overrides_match
+                    or params.get("strategy_params") != expected_strategy_params
                     or recorded_freeze.get("version") != frozen_cur.get("version")
                     or recorded_freeze.get("sheet_sha256") != expected_hashes["sheet_sha256"]
                     or recorded_freeze.get("code_sha256") != expected_hashes["code_sha256"]):

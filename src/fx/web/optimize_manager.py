@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..backtest.segments import segment_range
-from ..backtest.costs import cost_mismatch
+from ..backtest.costs import backtest_overrides_mismatch
 from ..data.config import settings
 from ..data.store import m1_dir
 from ..shadow.hosts import load_hosts, probe
@@ -424,7 +424,7 @@ class Optimizer:
                         run_id = None
                     if run_id:
                         params = json.loads((self.app.run_dir(run_id) / "params.json").read_text(encoding="utf-8"))
-                        mismatch = cost_mismatch(params, request)
+                        mismatch = backtest_overrides_mismatch(params, request)
                         if mismatch:
                             case["message"] = f"同標籤既有結果成本不符（{mismatch}），重新執行"
                             run_id = None
@@ -449,7 +449,7 @@ class Optimizer:
                             self._write(batch)
                         return
                     params = json.loads((self.app.run_dir(run_id) / "params.json").read_text(encoding="utf-8"))
-                    mismatch = cost_mismatch(params, request)
+                    mismatch = backtest_overrides_mismatch(params, request)
                     if mismatch:
                         raise RuntimeError(f"結果成本與請求不符（{mismatch}），未接受此案例")
                     summary = self.app.load_json(self.app.run_dir(run_id) / "summary.json")

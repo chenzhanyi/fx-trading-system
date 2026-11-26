@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from .api import ApiError, App
-from ..backtest.costs import cost_mismatch, validate_cost_value
+from ..backtest.costs import backtest_overrides_mismatch, validate_cost_value
 
 RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
 OPTIMIZE_TFS = ["M1", *RERUN_TFS]
@@ -162,15 +162,12 @@ def build_argv(req: dict, tag: str, python: str = sys.executable) -> list[str]:
             "--tf", req["tf"], "--start", req["start"], "--end", req["end"], "--cost", req["cost"]]
     if req.get("spread") is not None:
         argv += ["--spread", _fmt(req["spread"])]
-    elif req["cost"] == "data":
-        # Avoid inheriting a mutable global fixed-spread default for data-cost jobs.
-        argv += ["--spread", "0"]
     argv += ["--slippage", _fmt(req["slippage"])]
     for field, flag in (("commission_usd_per_lot", "--commission"),
                         ("trade_through_pips", "--trade-through")):
-        if field in req:
-            validate_cost_value(req[field], field)
-            argv += [flag, _fmt(req[field])]
+        value = validate_cost_value(req.get(field, 0.0), field)
+        if value:
+            argv += [flag, _fmt(value)]
     argv += ["--risk" if req["sizing"] == "risk" else "--lots", _fmt(req["size"])]
     argv += ["--balance", _fmt(req["balance"])]
     if req.get("warmup_days") is not None:
@@ -203,7 +200,7 @@ class JobManager:
         self.python = python
         self.cwd = Path(cwd)
         self.env = {**os.environ, **(env or {}), "FX_RUNS_DIR": str(app.runs_dir),
-                    "FX_DATA_DIR": str(app.data_dir), "PYTHONIOENCODING": "utf-8"}
+                    "FX_DATA_DIR": str(app.data_dir), "PYTHONIOENCODING": "utf-8", "FX_WEB_BACKTEST": "1"}
         self.jobs: dict[str, dict] = {}
         self._order: list[str] = []
         self._q: queue.Queue = queue.Queue()
@@ -285,7 +282,7 @@ class JobManager:
                     run_dir = self.app.run_dir(run_id)
                     params = json.loads((run_dir / "params.json").read_text(encoding="utf-8"))
                     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-                    mismatch = cost_mismatch(params, job["request"])
+                    mismatch = backtest_overrides_mismatch(params, job["request"])
                     if mismatch:
                         acceptance_error = f"回測結果成本與請求不符（{mismatch}），未接受結果"
                     elif not isinstance(summary, dict):
