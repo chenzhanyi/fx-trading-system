@@ -1,0 +1,932 @@
+"""Deterministic coordinator for the single portfolio simulation account.
+
+The coordinator reads shadow journals but never writes to them. Account inputs (including
+wall clock observations and operator controls) are stored before their outputs so replay has
+the exact facts that were available to the live process.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import sqlite3
+import fcntl
+import pandas as pd
+from pathlib import Path
+
+from .config import Config, digest, time_ns
+from .store import Store, encode
+
+
+def _now_ns(now=None):
+    if now is None:
+        return int(dt.datetime.now(dt.timezone.utc).timestamp() * 1_000_000_000)
+    if isinstance(now, int):
+        return now
+    if isinstance(now, dt.datetime):
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        return int(now.timestamp() * 1_000_000_000)
+    if isinstance(now, str):
+        return time_ns(now)
+    raise TypeError("now must be UTC ISO time, aware datetime, or nanoseconds")
+
+
+class Account:
+    """One simulated portfolio account, serialized by SQLite BEGIN IMMEDIATE."""
+
+    def __init__(self, cfg, database, journals, *, pause=None, fault=None, read_only=False):
+        self.cfg = cfg if isinstance(cfg, Config) else (
+            Config.from_settings(cfg) if isinstance(cfg, dict) and "risk_account" in cfg else Config.from_dict(cfg))
+        if not self.cfg.enabled:
+            raise ValueError("portfolio risk account is disabled")
+        self.database = Path(database).expanduser().resolve()
+        self.journals = journals if callable(journals) else tuple(journals)
+        self.pause = pause
+        self.fault = fault
+        self.read_only = read_only
+        self._guard_shadow_paths()
+        if read_only:
+            if not self.database.is_file():
+                raise FileNotFoundError(self.database)
+            self.store = None
+            return
+        self.store = Store(self.database)
+        with self.store.transaction() as db:
+            old = db.execute("SELECT value FROM state WHERE key='config_hash'").fetchone()
+            if old and json.loads(old[0]) != self.cfg.config_hash:
+                raise ValueError("account configuration is pinned; create an explicit versioned config migration")
+            db.execute("INSERT OR IGNORE INTO state VALUES('config_hash',?)", (encode(self.cfg.config_hash),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('config',?)", (encode(self.cfg.normalized()),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('equity',?)", (encode(self.cfg.initial_balance),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('realized_equity',?)", (encode(self.cfg.initial_balance),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('peak_equity',?)", (encode(self.cfg.initial_balance),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('drawdown_reference',?)", (encode(self.cfg.initial_balance),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('day_start_equity',?)", (encode(self.cfg.initial_balance),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('day',?)", (encode(None),))
+            db.execute("INSERT OR IGNORE INTO state VALUES('halted','false')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('included','{}')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('membership_since','{}')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('positions','{}')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('orders','{}')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('blocked_signals','{}')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('ready','false')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('snapshot_complete','false')")
+            db.execute("INSERT OR IGNORE INTO state VALUES('last_input_ns','0')")
+
+    def _guard_shadow_paths(self):
+        """Never let the account database alias or live under a shadow journal directory."""
+        paths = []
+        js = self.journals() if callable(self.journals) else self.journals
+        for journal in js:
+            p = getattr(journal, "path", None)
+            if p is not None:
+                paths.append(Path(p).expanduser().resolve())
+                paths.append(Path(p).expanduser().resolve().parent)
+        for p in paths:
+            try:
+                if self.database == p or self.database.is_relative_to(p):
+                    raise ValueError("account database must be outside shadow journal paths")
+                if self.database.exists() and p.exists() and os.path.samefile(self.database, p):
+                    raise ValueError("account database aliases a shadow journal")
+            except OSError:
+                pass
+
+    def _channels(self):
+        return list(self.journals() if callable(self.journals) else self.journals)
+
+    def _lock(self):
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        return (self.database.with_suffix(self.database.suffix + ".lock")).open("a+")
+
+    def _state(self, db):
+        return {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
+
+    def _state_snapshot(self):
+        with sqlite3.connect(f"file:{self.database}?mode=ro", uri=True) as db:
+            return {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
+
+    def _set(self, db, key, value):
+        db.execute("INSERT OR REPLACE INTO state VALUES(?,?)", (key, encode(value)))
+
+    def status(self):
+        if self.store is None:
+            db = sqlite3.connect(f"file:{self.database}?mode=ro", uri=True)
+            try:
+                snap = {
+                    "state": dict(db.execute("SELECT key,value FROM state")),
+                    "cursors": dict(db.execute("SELECT channel,value FROM cursors")),
+                    "decisions": db.execute("SELECT decision_id,channel,signal_id,event_ns,phase,first_reason,reasons,payload,config_hash,input_hash FROM decisions ORDER BY event_ns,channel,signal_id").fetchall(),
+                    "fills": db.execute("SELECT fill_id,channel,trade_id,event_ns,kind,payload FROM fills ORDER BY event_ns,fill_id").fetchall(),
+                    "reservations": db.execute("SELECT r.decision_id,r.channel,r.signal_id,r.state,r.payload FROM reservations r JOIN decisions d USING(decision_id) ORDER BY d.event_ns,r.channel,r.signal_id").fetchall(),
+                }
+            finally:
+                db.close()
+        else:
+            snap = self.store.read()
+        stored_hash = snap["state"].get("config_hash")
+        if stored_hash is not None and json.loads(stored_hash) != self.cfg.config_hash:
+            raise ValueError("configured account hash does not match persisted account")
+        return {"account_id": "portfolio-1", "config_hash": self.cfg.config_hash,
+                "state": {k: json.loads(v) for k, v in snap["state"].items()},
+                "cursors": {k: json.loads(v) for k, v in snap["cursors"].items()},
+                "decisions": snap["decisions"], "fills": snap["fills"], "reservations": snap["reservations"]}
+
+    def _control(self, kind, payload, now=None):
+        if self.read_only:
+            raise PermissionError("read-only account")
+        at = _now_ns(now)
+        if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
+            channel = str(payload["channel"])
+            channels = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", "")))
+                        for j in self._channels()}
+            if channel not in channels:
+                raise ValueError(f"unknown account channel: {channel}")
+            if kind == "include":
+                matching = next((j for j in self._channels() if
+                    str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))) == channel), None)
+                if matching is not None:
+                    from .source import read_pipeline
+                    observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
+                    if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
+                        raise ValueError("paused channel cannot be included")
+        lock = self._lock()
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state_now = self._state_snapshot()
+            if at < int(state_now.get("last_input_ns", state_now.get("last_observation_now", 0)) or 0):
+                raise ValueError("account controls must use a monotonic UTC timestamp")
+            if kind == "resume":
+                self._recover(at)
+                state_now = self._state_snapshot()
+                with sqlite3.connect(self.database) as check_db:
+                    pending = check_db.execute("SELECT COUNT(*) FROM decisions WHERE phase!='acknowledged'").fetchone()[0]
+                    unknown = check_db.execute("SELECT COUNT(*) FROM reservations WHERE state='unknown'").fetchone()[0]
+                if pending or unknown:
+                    raise ValueError("cannot resume until account state and all active sources are consistent")
+            with self.store.transaction() as db:
+                db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                           (at, kind, encode(payload), digest([kind, payload, at])))
+                s = self._state(db)
+                if kind == "halt":
+                    s["halted"] = True
+                elif kind == "resume":
+                # Explicit re-arm: retain lifetime peak as audit evidence, but anchor the active
+                # drawdown reference at current equity. Daily lock remains until next UTC day.
+                    if s.get("halted"):
+                        s["halted"] = False
+                        s["drawdown_reference"] = s["equity"]
+                        s["resume_anchor"] = s["equity"]
+                elif kind in ("include", "exclude"):
+                    members = s.get("included", {})
+                    channel = str(payload["channel"])
+                    members[channel] = kind == "include"
+                    s["included"] = members
+                    since = s.get("membership_since", {})
+                    since[channel] = at
+                    s["membership_since"] = since
+                for key, value in s.items():
+                    self._set(db, key, value)
+                self._set(db, "last_input_ns", at)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+        return self.status()
+
+    def halt(self, *, now=None):
+        return self._control("halt", {}, now)
+
+    def resume(self, *, now=None):
+        return self._control("resume", {}, now)
+
+    def include(self, channel, *, now=None):
+        return self._control("include", {"channel": str(channel)}, now)
+
+    def exclude(self, channel, *, now=None):
+        return self._control("exclude", {"channel": str(channel)}, now)
+
+    def _observe(self, now):
+        from .source import read_pipeline
+        results = []
+        channels = self._channels()
+        for journal in channels:
+            # Source is sampled once for each advance. Persist the complete sample before using it.
+            channel_guess = str(getattr(journal, "pipeline_id", getattr(getattr(journal, "directory", None), "name", getattr(journal, "id", journal))))
+            cursors = self.store.read()["cursors"]
+            cursor = json.loads(cursors[channel_guess]) if channel_guess in cursors else None
+            try:
+                obs = read_pipeline(journal, cursor=cursor, effective_ns=self.cfg.effective_ns)
+            except Exception as exc:
+                obs = {"id": channel_guess, "config": {}, "status": {"state": "error", "error": str(exc)},
+                       "as_of_ns": None, "cursor": cursor or {}, "signals": [], "bars": [], "skips": [],
+                       "paused": False}
+            channel = str(obs.get("id", channel_guess))
+            paused = bool(self.pause(obs, obs.get("config")) if self.pause else obs.get("paused", False))
+            obs["paused"] = paused
+            results.append(obs)
+        results.sort(key=lambda o: str(o["id"]))
+        # Persist the complete sampled set and all cursor advances before making any decision.
+        with self.store.transaction() as db:
+            for obs in results:
+                channel = str(obs["id"])
+                body_hash = digest(obs)
+                db.execute("INSERT OR IGNORE INTO observations(at_ns,channel,kind,payload,input_hash) VALUES(?,?,?,?,?)",
+                           (now, channel, "source", encode(obs), body_hash))
+                self._set(db, "last_observation_now", now)
+                self._set(db, "last_input_ns", now)
+                self._set(db, "observation_hash", body_hash)
+                db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (channel, encode(obs.get("cursor", {}))))
+                for signal in obs.get("signals", []):
+                    db.execute("INSERT OR IGNORE INTO signals VALUES(?,?,?,?)",
+                               (channel, str(signal["id"]), int(signal.get("event_ns", signal.get("signal_ns", 0))), encode(signal)))
+                for bar in obs.get("bars", []):
+                    close_ns = int(bar.get("close_ns", int(bar.get("time_ns", 0)) + 60_000_000_000))
+                    db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
+                               (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
+            db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                       (now, "source_observation", encode(results), digest(results)))
+        return results
+
+    def advance(self, now=None):
+        """Observe all current channels and process closed events in canonical order."""
+        at = _now_ns(now)
+        if self.read_only:
+            raise PermissionError("read-only account")
+        lock = self._lock()
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            previous = int(self._state_snapshot().get("last_input_ns", 0) or 0)
+            if at < previous:
+                raise ValueError("advance timestamps must be monotonic UTC")
+            observations = self._observe(at)
+            self._last_observations = observations
+            return self._advance_observations(observations, at)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+
+    def _advance_observations(self, observations, at):
+        # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
+        with self.store.transaction() as db:
+            s = self._state(db)
+            members = s.get("included", {})
+            membership_since = s.get("membership_since", {})
+            was_started = bool(s.get("snapshot_complete", False))
+            known = {str(o["id"]): o for o in observations}
+            for channel, obs in known.items():
+                if channel not in members:
+                    members[channel] = not bool(obs.get("paused"))
+                    membership_since[channel] = at if was_started else self.cfg.effective_ns
+                for signal in obs.get("signals", []):
+                    sid = str(signal["id"])
+                    db.execute("INSERT OR IGNORE INTO signals VALUES(?,?,?,?)",
+                               (channel, sid, int(signal.get("event_ns", signal.get("signal_ns", 0))), encode(signal)))
+                for bar in obs.get("bars", []):
+                    close_ns = int(bar.get("close_ns", int(bar.get("time_ns", 0)) + 60_000_000_000))
+                    db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
+                               (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
+                if obs.get("paused"):
+                    if members.get(channel):
+                        membership_since[channel] = at
+                    members[channel] = False
+            self._set(db, "included", members)
+            self._set(db, "membership_since", membership_since)
+            self._set(db, "last_input_ns", at)
+            self._set(db, "ready", all(c in known and not known[c].get("paused")
+                                        and not known[c].get("status", {}).get("error")
+                                        for c, yes in members.items() if yes))
+            for channel, obs in known.items():
+                self._set(db, "last_observation_now", at)
+                self._set(db, "observation_hash", digest(obs))
+                db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (channel, encode(obs.get("cursor", {}))))
+        # Recover any committed reservation/fill phase before considering new risk.
+        self._recover(at)
+        rows = []
+        with sqlite3.connect(self.database) as db:
+            for channel, sid, event_ns, payload in db.execute(
+                    "SELECT channel,signal_id,event_ns,payload FROM signals WHERE signal_id NOT IN "
+                    "(SELECT signal_id FROM decisions WHERE channel=signals.channel) ORDER BY event_ns,channel,signal_id"):
+                if event_ns is not None:
+                    rows.append((event_ns, channel, sid, json.loads(payload)))
+        prio = {x: i for i, x in enumerate(self.cfg.priority)}
+        by_channel = {str(x["id"]): x for x in observations}
+        with sqlite3.connect(self.database) as db:
+            valuation_ns = int(self._state_snapshot().get("valuation_ns", -1))
+            bar_times = {int(t) for (t,) in db.execute("SELECT DISTINCT close_ns FROM market_bars WHERE close_ns>?", (valuation_ns,))}
+        times = sorted(bar_times | {int(r[0]) for r in rows})
+        rows_by_time = {}
+        for row in rows:
+            rows_by_time.setdefault(int(row[0]), []).append(row)
+        for event_ns in times:
+            membership = self._state_snapshot().get("included", {})
+            active_ids = [c for c, is_in in membership.items() if is_in]
+            # Every included channel must have observed this closed instant without error.
+            def channel_ready(c):
+                obs = by_channel.get(c)
+                if not obs or obs.get("paused"):
+                    return False
+                status = obs.get("status", {})
+                if status.get("error") or status.get("state") in {"gap", "stale", "error", "waiting", "paused"}:
+                    return False
+                asof = obs.get("as_of_ns")
+                if asof is not None and int(asof) >= event_ns:
+                    return True
+                if self._confirmed_closed(obs, event_ns):
+                    return True
+                return any(int(sk.get("start_ns", 0)) <= event_ns <= int(sk.get("end_ns", -1))
+                           for sk in obs.get("skips", []))
+            ready = bool(active_ids) and all(channel_ready(c) for c in active_ids)
+            confirming_recv = []
+            with sqlite3.connect(self.database) as db:
+                for channel in active_ids:
+                    found = db.execute("SELECT recv_ns FROM market_bars WHERE channel=? AND close_ns=?",
+                                       (channel, event_ns)).fetchone()
+                    if found and found[0] is not None:
+                        confirming_recv.append(int(found[0]))
+            synchronized_clock = max([event_ns, *confirming_recv])
+            batch = rows_by_time.get(event_ns, [])
+            candidates = {(r[1], r[2]): r for r in batch if r[3].get("kind") in ("entry", "order_place")}
+            by_order = {(r[1], str(r[3].get("order_id"))): r for r in candidates.values()
+                        if r[3].get("kind") == "order_place"}
+            by_trade = {(r[1], str(r[3].get("trade_id"))): r for r in candidates.values()
+                        if r[3].get("kind") == "entry"}
+            dependent, parent = {}, {}
+            for r in batch:
+                sig = r[3]
+                p = None
+                if sig.get("kind") == "entry":
+                    oid = (sig.get("source_row") or {}).get("entry_order", {}).get("order_id")
+                    linked = by_order.get((r[1], str(oid))) if oid is not None else None
+                    if linked: p = linked
+                elif sig.get("kind") == "exit":
+                    p = by_trade.get((r[1], str(sig.get("trade_id"))))
+                    if p and p[3].get("kind") == "entry":
+                        oid = (p[3].get("source_row") or {}).get("entry_order", {}).get("order_id")
+                        p = by_order.get((r[1], str(oid)), p) if oid is not None else p
+                elif sig.get("kind") == "order_release" and sig.get("reason") != "filled":
+                    p = by_order.get((r[1], str(sig.get("order_id"))))
+                if p:
+                    parent[(r[1], r[2])] = (p[1], p[2])
+                    dependent.setdefault((p[1], p[2]), []).append(r)
+
+            def order_key(r):
+                return (prio.get(r[1], len(prio)), r[1], int(r[3].get("sequence", 0)), r[2])
+
+            valuation_ready = self._mark_positions(event_ns, by_channel, ready)
+            if not valuation_ready and ready:
+                valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
+
+            def process_row(r):
+                _, channel, sid, signal = r
+                obs = by_channel.get(channel, {})
+                obs["account_ready"] = ready and valuation_ready
+                obs["synchronized_decision_ns"] = synchronized_clock
+                active = membership.get(channel, False)
+                joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self.cfg.effective_ns))
+                if event_ns < joined and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
+                    self._record_excluded(channel, sid, signal, event_ns, at)
+                    return
+                if not active and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
+                    self._record_excluded(channel, sid, signal, event_ns, at)
+                    return
+                if signal.get("kind") == "order_release" and signal.get("reason") == "filled":
+                    # Entry event performs the one-time reservation-to-position conversion.
+                    return
+                self._process(channel, sid, signal, obs, event_ns, at)
+
+            reductions = [r for r in batch if (r[1], r[2]) not in parent
+                          and r[3].get("kind") in ("partial", "exit", "modify", "order_release")]
+            for r in sorted(reductions, key=order_key):
+                process_row(r)
+            # The exact close mark is applied after known reductions and before new risk.
+            roots = [r for r in candidates.values() if (r[1], r[2]) not in parent]
+            roots.sort(key=order_key)
+            for root_row in roots:
+                root_id = (root_row[1], root_row[2])
+                process_row(root_row)
+                children = sorted(dependent.get(root_id, []),
+                                  key=lambda r: (0 if r[3].get("kind") == "entry" else 1, order_key(r)))
+                for child in children:
+                    process_row(child)
+                    for grandchild in sorted(dependent.get((child[1], child[2]), []), key=order_key):
+                        process_row(grandchild)
+                valuation_ready = self._mark_positions(event_ns, by_channel, ready)
+            others = [r for r in batch if (r[1], r[2]) not in parent
+                      and r[3].get("kind") not in ("partial", "exit", "modify", "order_release", "entry", "order_place")]
+            for r in sorted(others, key=order_key):
+                process_row(r)
+        with self.store.transaction() as db:
+            current_state = self._state(db)
+            included_ids = [c for c, yes in current_state.get("included", {}).items() if yes]
+            latest_now = int(current_state.get("last_observation_now", at) or at)
+            source_ready = bool(included_ids) and all(
+                c in by_channel and not by_channel[c].get("paused")
+                and not by_channel[c].get("status", {}).get("error")
+                and (by_channel[c].get("status", {}).get("state") == "current"
+                     or self._confirmed_closed(by_channel[c], latest_now))
+                for c in included_ids)
+            self._set(db, "ready", source_ready and not bool(current_state.get("blocked_signals")))
+            self._set(db, "snapshot_complete", True)
+        return self.status()
+
+    def _mark_positions(self, event_ns, observations, ready):
+        """Mark every open position at one exact UTC close using its bid/ask close pair."""
+        state = self._state_snapshot()
+        if not ready:
+            return False
+        if event_ns < int(state.get("valuation_ns", -1)):
+            return True
+        positions = state.get("positions", {})
+        if not positions:
+            with self.store.transaction() as db:
+                s = self._state(db)
+                s["marks"] = {}
+                s["unrealized_usd"] = 0.0
+                s["equity"] = float(s.get("realized_equity", self.cfg.initial_balance))
+                s["valuation_ns"] = event_ns
+                day = dt.datetime.fromtimestamp(event_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
+                if s.get("day") != day:
+                    s["day"] = day
+                    s["day_start_equity"] = s["equity"]
+                    s["daily_locked"] = False
+                if s["equity"] <= s["day_start_equity"] * (1-self.cfg.daily_loss_pct/100):
+                    s["daily_locked"] = True
+                s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)), s["equity"])
+                if not s.get("halted"):
+                    s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
+                if (s["drawdown_reference"]-s["equity"])/s["drawdown_reference"] >= self.cfg.max_drawdown_pct/100:
+                    s["halted"] = True
+                for key, value in s.items():
+                    self._set(db, key, value)
+            return True
+        proposed = {}
+        for key, position in positions.items():
+            channel = position.get("channel")
+            with sqlite3.connect(self.database) as db:
+                found = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns=?",
+                                   (channel, event_ns)).fetchone()
+            bar = json.loads(found[0]) if found else None
+            if not bar:
+                old = state.get("marks", {}).get(key)
+                obs = observations.get(channel, {})
+                closed = self._confirmed_closed(obs, event_ns)
+                excluded = not self._state_snapshot().get("included", {}).get(channel, False)
+                if old and (closed or excluded):
+                    proposed[key] = {**old, "valuation_ns": event_ns, "carried": True,
+                                     "carry_reason": "closed" if closed else "excluded"}
+                    continue
+                return False
+            bid, ask = bar.get("bid_close"), bar.get("ask_close")
+            try:
+                bid, ask = float(bid), float(ask)
+                if not (bid > 0 and ask >= bid):
+                    return False
+            except (TypeError, ValueError):
+                return False
+            if position.get("contract_size") is None:
+                return False
+            contract = float(position["contract_size"])
+            entry = float(position.get("entry") or position.get("entry_price") or 0)
+            lots = float(position.get("lots") or 0)
+            if not entry or not lots:
+                return False
+            is_long = position.get("direction") == "long"
+            mark = bid if is_long else ask
+            unrealized = ((mark - entry) if is_long else (entry - mark)) * lots * contract
+            proposed[key] = {"time_ns": event_ns, "bid": bid, "ask": ask, "price": mark,
+                             "unrealized_usd": unrealized, "source": bar.get("source"),
+                             "backfill": bar.get("backfill"), "recv_time": bar.get("recv_time"),
+                             "valuation_ns": event_ns, "quote_recv_ns": bar.get("recv_ns"), "carried": False,
+                             "ask_provenance": bar.get("ask_provenance"),
+                             "ask_profile_sha256": bar.get("ask_profile_sha256")}
+        with self.store.transaction() as db:
+            s = self._state(db)
+            s["marks"] = proposed
+            realized = float(s.get("realized_equity", self.cfg.initial_balance))
+            unrealized = sum(float(m["unrealized_usd"]) for m in proposed.values())
+            s["unrealized_usd"] = unrealized
+            s["equity"] = realized + unrealized
+            s["valuation_ns"] = event_ns
+            day = dt.datetime.fromtimestamp(event_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
+            if s.get("day") != day:
+                s["day"] = day
+                s["day_start_equity"] = s["equity"]
+                s["daily_locked"] = False
+            if s["equity"] <= s["day_start_equity"] * (1 - self.cfg.daily_loss_pct / 100):
+                s["daily_locked"] = True
+            s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)), s["equity"])
+            if not s.get("halted"):
+                s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
+            if (s["drawdown_reference"] - s["equity"]) / s["drawdown_reference"] >= self.cfg.max_drawdown_pct / 100:
+                s["halted"] = True
+            for key, value in s.items():
+                self._set(db, key, value)
+        return True
+
+    @staticmethod
+    def _confirmed_closed(obs, event_ns):
+        if obs.get("status", {}).get("state") != "closed" or obs.get("as_of_ns") is None:
+            return False
+        asof = int(obs["as_of_ns"])
+        if asof >= event_ns:
+            return True
+        session = (obs.get("config", {}).get("spec") or {}).get("session")
+        if not session:
+            return False
+        try:
+            from ..shadow.runner import _first_expected
+            start = pd.Timestamp(asof, unit="ns", tz="UTC")
+            end = pd.Timestamp(event_ns, unit="ns", tz="UTC")
+            closures = tuple(obs.get("config", {}).get("closures", ()))
+            return _first_expected(start, end, session, closures) is None
+        except (TypeError, ValueError, KeyError):
+            return False
+
+    def _record_excluded(self, channel, sid, signal, event_ns, at, *, reason="channel_excluded"):
+        did = hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
+        body = {"accepted": False, "reason": reason, "reasons": [reason],
+                "signal": signal, "config_hash": self.cfg.config_hash, "at_ns": at}
+        with self.store.transaction() as db:
+            db.execute("INSERT OR IGNORE INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (did, channel, sid, event_ns, self.cfg.config_hash, digest(signal), "{}", "{}",
+                        reason, encode([reason]), "acknowledged", encode(body)))
+            if signal.get("kind") == "entry":
+                order_id = (signal.get("source_row") or {}).get("entry_order", {}).get("order_id")
+                if order_id is not None:
+                    orders = self._state(db).get("orders", {})
+                    linked = orders.pop(f"{channel}:{order_id}", None)
+                    if linked and linked.get("reservation_decision"):
+                        db.execute("UPDATE reservations SET state='released' WHERE decision_id=?",
+                                   (linked["reservation_decision"],))
+                    self._set(db, "orders", orders)
+            blocked = self._state(db).get("blocked_signals", {})
+            blocked.pop(f"{channel}:{sid}", None)
+            self._set(db, "blocked_signals", blocked)
+
+    def _decision_exists(self, channel, sid):
+        with sqlite3.connect(self.database) as db:
+            return db.execute("SELECT 1 FROM decisions WHERE channel=? AND signal_id=?",
+                              (channel, sid)).fetchone() is not None
+
+    def _recover(self, at):
+        # Outbox phase 1 is the durable reservation; phase 2 is the idempotent local receipt;
+        # phase 3 acknowledges that receipt and finalizes the reservation.
+        with sqlite3.connect(self.database) as db:
+            todo = db.execute("SELECT decision_id,channel,signal_id,event_ns,payload,phase FROM decisions WHERE phase!='acknowledged' ORDER BY event_ns,channel,signal_id").fetchall()
+        for did, channel, sid, event_ns, payload, phase in todo:
+            d = json.loads(payload)
+            d["decision_id"] = did
+            if phase == "reserved":
+                self._fault("before_fill", did)
+                with self.store.transaction() as db:
+                    if d.get("accepted"):
+                        trade_id = str(d["signal"].get("trade_id") or sid)
+                        fill_kind = str(d["signal"].get("kind", "entry"))
+                        if fill_kind in {"entry", "partial", "exit"}:
+                            fill_id = hashlib.sha256(f"{channel}:{sid}:fill".encode()).hexdigest()
+                            db.execute("INSERT OR IGNORE INTO fills VALUES(?,?,?,?,?,?,?)",
+                                       (fill_id, channel, trade_id, did, event_ns, fill_kind, encode(d)))
+                    db.execute("UPDATE decisions SET phase='filled' WHERE decision_id=?", (did,))
+                self._fault("after_fill", did)
+                phase = "filled"
+            if phase == "filled":
+                self._fault("before_ack", did)
+                with self.store.transaction() as db:
+                    if d.get("accepted"):
+                        self._apply_accepted(db, d, channel, sid)
+                    db.execute("UPDATE decisions SET phase='acknowledged' WHERE decision_id=?", (did,))
+                    fill_kind = d.get("signal", {}).get("kind")
+                    reservation_state = "open" if d.get("accepted") and fill_kind == "order_place" else (
+                        "consumed" if d.get("accepted") else "released")
+                    db.execute("UPDATE reservations SET state=? WHERE decision_id=?", (reservation_state, did))
+                    if not d.get("accepted") and fill_kind == "entry" and d.get("linked_order_id"):
+                        state = self._state(db)
+                        orders = state.get("orders", {})
+                        linked = orders.pop(f"{channel}:{d['linked_order_id']}", None)
+                        if linked and linked.get("reservation_decision"):
+                            db.execute("UPDATE reservations SET state='released' WHERE decision_id=?",
+                                       (linked["reservation_decision"],))
+                        self._set(db, "orders", orders)
+                    state = self._state(db)
+                    held = self._holdings(state.get("positions", {}), state.get("orders", {}))
+                    post = {"equity": state.get("equity"), "day_start_equity": state.get("day_start_equity"),
+                            "peak_equity": state.get("drawdown_reference", state.get("peak_equity")),
+                            "halted": state.get("halted"), "daily_locked": state.get("daily_locked"),
+                            "holdings": vars(held)}
+                    db.execute("UPDATE decisions SET post_risk=? WHERE decision_id=?", (encode(post), did))
+                self._fault("after_ack", did)
+
+    def _apply_accepted(self, db, d, channel, sid):
+        """Apply the simulated economic effect in the same commit as ACK."""
+        signal = d["signal"]
+        kind = signal.get("kind", "entry")
+        positions = self._state(db).get("positions", {})
+        orders = self._state(db).get("orders", {})
+        trade = str(signal.get("trade_id") or sid)
+        intent_kind = {"entry": "open", "order_place": "open", "partial": "reduce", "exit": "reduce",
+                       "order_release": "release", "modify": "protective"}.get(kind, "open")
+        if intent_kind == "open":
+            row = signal.get("source_row") or {}
+            linked = d.get("linked_order_id") if kind == "entry" else None
+            reserved = orders.pop(f"{channel}:{linked}", None) if linked is not None else None
+            if kind == "order_place":
+                key = str(signal.get("order_id") or trade)
+                short = signal.get("direction") == "long"
+                orders[f"{channel}:{key}"] = {**signal, "channel": channel,
+                    "risk_usd": d.get("risk_usd", 0), "usd_notional": d.get("usd_notional", 0),
+                    "usd_short": d.get("usd_notional", 0) if short else 0,
+                    "usd_long": d.get("usd_notional", 0) if not short else 0,
+                    "reservation_decision": d.get("decision_id")}
+            else:
+                short = signal.get("direction") == "long"
+                positions[f"{channel}:{trade}"] = {**signal, "channel": channel,
+                    "risk_usd": d.get("risk_usd", 0),
+                    "usd_short": d.get("usd_notional", 0) if short else 0,
+                    "usd_long": d.get("usd_notional", 0) if not short else 0}
+                if reserved and reserved.get("reservation_decision"):
+                    db.execute("UPDATE reservations SET state='consumed' WHERE decision_id=?",
+                               (reserved["reservation_decision"],))
+        elif intent_kind in ("reduce", "release"):
+            key = f"{channel}:{signal.get('order_id') if kind == 'order_release' else trade}"
+            if intent_kind == "release":
+                released = orders.pop(key, None)
+                if released and released.get("reservation_decision"):
+                    db.execute("UPDATE reservations SET state='released' WHERE decision_id=?",
+                               (released["reservation_decision"],))
+            elif kind == "exit":
+                positions.pop(key, None)
+            elif key in positions:
+                current = float(positions[key].get("lots", 0))
+                remaining = max(0.0, current - float(signal.get("lots", 0) or 0))
+                positions[key]["lots"] = remaining
+                fraction = remaining/current if current else 0.0
+                for field in ("risk_usd", "usd_long", "usd_short"):
+                    positions[key][field] = float(positions[key].get(field, 0)) * fraction
+                if remaining == 0:
+                    positions.pop(key, None)
+        elif intent_kind == "protective":
+            key = f"{channel}:{trade}"
+            if key in positions:
+                field = signal.get("field")
+                if field == "stop" and signal.get("new") is not None:
+                    stop = float(signal["new"])
+                    entry = float(positions[key].get("entry") or positions[key].get("entry_price") or 0)
+                    if entry > 0 and stop > 0:
+                        positions[key]["stop"] = stop
+                        pip = float(positions[key].get("pip_size") or 0)
+                        contract = float(positions[key].get("contract_size") or 0)
+                        buffer = float(self.cfg.risk_buffer_pips.get(positions[key].get("symbol"), 0))
+                        distance = max(0.0, entry-stop) if positions[key].get("direction") == "long" else max(0.0, stop-entry)
+                        positions[key]["risk_usd"] = (distance + buffer*pip) * float(positions[key].get("lots", 0)) * contract
+                elif field in ("target", "clear_target"):
+                    positions[key]["target"] = None if field == "clear_target" else signal.get("new")
+        s = self._state(db)
+        marks = s.get("marks", {})
+        for key in list(marks):
+            if key not in positions:
+                marks.pop(key, None)
+            elif key == f"{channel}:{signal.get('trade_id')}" and kind == "partial":
+                current_lots = float(positions[key].get("lots", 0) or 0)
+                if current_lots >= 0:
+                    marks[key]["unrealized_usd"] *= current_lots / (current_lots + float(signal.get("lots", 0) or 0))
+        s["marks"] = marks
+        s["unrealized_usd"] = sum(float(m.get("unrealized_usd", 0)) for m in marks.values())
+        s["equity"] = float(s.get("realized_equity", self.cfg.initial_balance)) + s["unrealized_usd"]
+        s["positions"], s["orders"] = positions, orders
+        for key, value in s.items():
+            self._set(db, key, value)
+        # Realized legs and calendar boundaries are part of the same acknowledged effect.
+        pnl = float(signal.get("pnl_usd", 0) or 0)
+        if kind in ("partial", "exit") and pnl:
+            fill = db.execute("SELECT payload FROM fills WHERE decision_id=? AND kind=?",
+                              (d.get("decision_id"), kind)).fetchone()
+            if fill:
+                receipt = json.loads(fill[0])
+                receipt["pnl_usd"] = pnl
+                receipt["signal_input_hash"] = signal.get("input_hash")
+                db.execute("UPDATE fills SET payload=? WHERE decision_id=? AND kind=?",
+                           (encode(receipt), d.get("decision_id"), kind))
+                s = self._state(db)
+                s["realized_equity"] = float(s.get("realized_equity", self.cfg.initial_balance)) + pnl
+                s["equity"] = s["realized_equity"] + float(s.get("unrealized_usd", 0.0))
+                day = dt.datetime.fromtimestamp(int(signal.get("event_ns", 0) or 0) / 1e9,
+                                                 tz=dt.timezone.utc).date().isoformat()
+                if s.get("day") != day:
+                    s["day_start_equity"] = float(s.get("equity", self.cfg.initial_balance)) - pnl
+                    s["daily_locked"] = False
+                s["day"] = day
+                if s["equity"] <= s["day_start_equity"] * (1 - self.cfg.daily_loss_pct / 100):
+                    s["daily_locked"] = True
+                s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)), s["equity"])
+                if not s.get("halted"):
+                    s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
+                if (s["drawdown_reference"] - s["equity"]) / s["drawdown_reference"] >= self.cfg.max_drawdown_pct / 100:
+                    s["halted"] = True
+                for key, value in s.items():
+                    self._set(db, key, value)
+        # Maintain calendar basis and peak even when the bar did not realize a trade.
+        s = self._state(db)
+        temporal_ns = max(int(signal.get("event_ns", 0) or 0), int(s.get("valuation_ns", 0) or 0))
+        event_day = dt.datetime.fromtimestamp(temporal_ns / 1e9,
+                                               tz=dt.timezone.utc).date().isoformat()
+        if s.get("day") != event_day:
+            s["day"] = event_day
+            s["day_start_equity"] = float(s.get("equity", self.cfg.initial_balance))
+            s["daily_locked"] = False
+        s["peak_equity"] = max(float(s.get("peak_equity", self.cfg.initial_balance)),
+                               float(s.get("equity", self.cfg.initial_balance)))
+        if not s.get("halted"):
+            s["drawdown_reference"] = max(float(s.get("drawdown_reference", self.cfg.initial_balance)), s["equity"])
+        if (s["drawdown_reference"] - s["equity"]) / s["drawdown_reference"] >= self.cfg.max_drawdown_pct / 100:
+            s["halted"] = True
+        for key, value in s.items():
+            self._set(db, key, value)
+
+    def _fault(self, label, decision_id):
+        if self.fault:
+            self.fault(label, decision_id)
+
+    def _process(self, channel, sid, signal, obs, event_ns, at):
+        from .rules import Holding, Intent, Market, RiskState, decide
+
+        state = self._state_snapshot()
+        positions = state.get("positions", {})
+        orders = state.get("orders", {})
+        equity = float(state.get("equity", self.cfg.initial_balance))
+        peak = float(state.get("drawdown_reference", state.get("peak_equity", equity)))
+        day_start = float(state.get("day_start_equity", equity))
+        halted = bool(state.get("halted", False))
+        prior_day = state.get("day")
+        kind = signal.get("kind", "entry")
+        if kind == "reject_evidence":
+            self._record_excluded(channel, sid, signal, event_ns, at, reason="source_rejected")
+            return
+        blocked = state.get("blocked_signals", {})
+        blocked_key = f"{channel}:{sid}"
+        was_blocked = blocked_key in blocked
+        if kind in ("entry", "order_place") and not obs.get("account_ready", False):
+            blocked[blocked_key] = {"channel": channel, "event_ns": event_ns, "reason": "recovery_pending",
+                                    "observation_hash": digest(obs)}
+            with self.store.transaction() as db:
+                self._set(db, "blocked_signals", blocked)
+            return
+        row = signal.get("source_row") or {}
+        linked_order = (row.get("entry_order") or {}).get("order_id") if kind == "entry" else None
+        risk_orders = dict(orders)
+        if linked_order is not None:
+            risk_orders.pop(f"{channel}:{linked_order}", None)
+        if kind in ("partial", "exit") and f"{channel}:{signal.get('trade_id')}" not in positions:
+            with sqlite3.connect(self.database) as db:
+                pending = db.execute("SELECT payload FROM signals WHERE channel=?", (channel,)).fetchall()
+                prior_entries = [json.loads(x[0]) for x in pending
+                                 if json.loads(x[0]).get("kind") == "entry"
+                                 and str(json.loads(x[0]).get("trade_id")) == str(signal.get("trade_id"))]
+                unresolved = any(self._decision_exists(channel, e.get("id")) is False for e in prior_entries)
+            if unresolved:
+                return
+            self._record_excluded(channel, sid, signal, event_ns, at, reason="position_unavailable")
+            return
+        if kind == "entry" and linked_order is not None and f"{channel}:{linked_order}" not in orders:
+            self._record_excluded(channel, sid, signal, event_ns, at, reason="source_order_unreserved")
+            return
+        if kind == "order_place" and was_blocked:
+            with sqlite3.connect(self.database) as db:
+                terminal_rows = db.execute("SELECT event_ns,payload FROM signals WHERE channel=?", (channel,)).fetchall()
+            if any(json.loads(p).get("kind") == "order_release"
+                   and str(json.loads(p).get("order_id")) == str(signal.get("order_id"))
+                   and int(t) <= at for t, p in terminal_rows):
+                self._record_excluded(channel, sid, signal, event_ns, at, reason="order_already_terminal")
+                return
+        holdings = self._holdings(positions, risk_orders)
+        intent_kind = {"entry":"open", "order_place":"open", "partial":"reduce", "exit":"reduce",
+                       "order_release":"release", "modify":"protective"}.get(kind, "open")
+        price = signal.get("entry")
+        source_cfg = next((x.get("config", {}) for x in self._last_observations if str(x.get("id")) == channel), {}) if hasattr(self, "_last_observations") else {}
+        spec = source_cfg.get("spec", {})
+        contract_size = signal.get("contract_size", spec.get("contract_size", spec.get("contract_size_units")))
+        pip_size = signal.get("pip_size", spec.get("pip_size"))
+        intent = Intent(intent_kind, signal.get("symbol"), signal.get("direction"), price,
+                        signal.get("stop"), signal.get("lots", 0), contract_size,
+                        pip_size, event_ns if linked_order is not None else int(signal.get("signal_ns") or event_ns),
+                        None if signal.get("expiry_ns") is None else int(signal["expiry_ns"]))
+        # Select an exact bar-close mark; its receiver timestamp is the freshness evidence.
+        # Closed source bars retain the bid/ask OHLC fields and full row for audit evidence.
+        with sqlite3.connect(self.database) as db:
+            found = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns=?",
+                               (channel, event_ns)).fetchone()
+        exact = json.loads(found[0]) if found else None
+        mark = {}
+        if exact:
+            mark = {"recv_ns": exact.get("recv_ns"), "source": exact.get("source", exact.get("source_kind")),
+                    "quality": exact.get("quality"), "bar": exact, "reliable": exact.get("reliable", True)}
+            try:
+                mark["reliable"] = bool(mark["reliable"] and float(exact.get("bid_close")) > 0
+                                        and float(exact.get("ask_close")) >= float(exact.get("bid_close")))
+            except (TypeError, ValueError):
+                mark["reliable"] = False
+        recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
+        decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)), int(recv_ns or 0))
+        if was_blocked:
+            blocked.pop(blocked_key, None)
+        day = dt.datetime.fromtimestamp(decision_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
+        if prior_day != day:
+            day_start = equity
+        market = Market(decision_ns, recv_ns, bool(mark.get("reliable", False)),
+                        bool(exact is not None and obs.get("account_ready", False) and not obs.get("paused", False)))
+        recovery_ready = bool(obs.get("account_ready", False)) or intent_kind != "open"
+        daily_locked = bool(state.get("daily_locked", False)) if prior_day == day else False
+        risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
+                               holdings, recovery_ready)
+        decision = decide(risk_state, intent, market, self.cfg)
+        # Staleness / TTL are evaluated against the recorded instant. Previously blocked entries
+        # are revisited at recovery wall time; source event time stays immutable.
+        did = hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
+        decision_signal = {k: v for k, v in signal.items() if k != "source_row"}
+        body = {"accepted": decision.accepted, "reason": decision.reason, "reasons": list(decision.reasons),
+                "risk_usd": decision.risk_usd, "usd_notional": decision.usd_notional,
+                "signal": decision_signal, "linked_order_id": linked_order,
+                "market": mark, "observation_hash": digest([signal.get("input_hash"), mark]),
+                "config_hash": self.cfg.config_hash, "decision_ns": decision_ns}
+        pre = self._risk_snapshot(risk_state)
+        self._fault("before_reservation", did)
+        with self.store.transaction() as db:
+            self._set(db, "blocked_signals", blocked)
+            if intent_kind == "open" and decision.accepted:
+                db.execute("INSERT OR IGNORE INTO reservations VALUES(?,?,?,?,?,?)",
+                           (did, channel, sid, "unknown", encode(body), at))
+            db.execute("INSERT OR IGNORE INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (did, channel, sid, event_ns, self.cfg.config_hash, digest([signal.get("input_hash"), mark]), encode(pre), encode(pre),
+                        decision.reason, encode(list(decision.reasons)), "reserved", encode(body)))
+        self._fault("after_reservation", did)
+        self._recover(at)
+        # ACK applies all economic output atomically in _recover().
+
+    @staticmethod
+    def _holdings(positions, orders):
+        from .rules import Holding
+        items = list(positions.values()) + list(orders.values())
+        return Holding(len(items), sum(float(x.get("risk_usd", 0)) for x in items),
+                       sum(float(x.get("usd_long", 0)) for x in items),
+                       sum(float(x.get("usd_short", 0)) for x in items))
+
+    @staticmethod
+    def _risk_snapshot(state):
+        return {"equity": state.equity, "day_start_equity": state.day_start_equity,
+                "peak_equity": state.peak_equity, "halted": state.halted,
+                "daily_locked": state.daily_locked, "holdings": vars(state.holdings)}
+
+    def replay(self, path, now=None):
+        """Rebuild recorded source inputs from zero into a temporary account database."""
+        temp = Path(path).expanduser().resolve()
+        if temp.exists():
+            raise FileExistsError(f"replay target already exists: {temp}")
+        if temp == self.database or temp == self.database.with_suffix(self.database.suffix + ".lock"):
+            raise ValueError("replay target aliases live account storage")
+        other = Account(self.cfg, temp, self.journals, pause=self.pause, fault=self.fault)
+        other._replaying = True
+        db = sqlite3.connect(self.database)
+        try:
+            inputs = db.execute("SELECT at_ns,kind,payload,input_hash FROM account_events ORDER BY id").fetchall()
+        finally:
+            db.close()
+        # Replay only persisted inputs; no source read or fresh pause decision is made.
+        for at, kind, payload, expected_hash in inputs:
+            data = json.loads(payload)
+            actual_hash = digest(data) if kind == "source_observation" else digest([kind, data, int(at)])
+            if actual_hash != expected_hash:
+                raise ValueError(f"persisted account input corruption at event {kind}@{at}")
+            if kind == "source_observation":
+                other._advance_observations(data, int(at))
+            else:
+                other._control(kind, data, int(at))
+        return other.status()
+
+    def compare(self, path, now=None):
+        replayed = self.replay(path, now)
+        current = self.status()
+        fields = ("state", "cursors", "decisions", "fills", "reservations")
+        mismatch = [{"field": key, "expected": current[key], "actual": replayed[key]}
+                    for key in fields if replayed[key] != current[key]]
+        if mismatch:
+            # Report focused field paths for first divergent serialized row as well.
+            for item in mismatch:
+                if item["field"] in ("state", "cursors"):
+                    exp, act = item.pop("expected"), item.pop("actual")
+                    item["differences"] = [{"key": k, "expected": exp.get(k), "actual": act.get(k)}
+                                           for k in sorted(set(exp) | set(act)) if exp.get(k) != act.get(k)]
+                    continue
+                if item["field"] in ("decisions", "fills", "reservations"):
+                    expected, actual = item["expected"], item["actual"]
+                    limit = max(len(expected), len(actual))
+                    for i in range(limit):
+                        a = expected[i] if i < len(expected) else None
+                        b = actual[i] if i < len(actual) else None
+                        if a != b:
+                            item["first_difference"] = {"index": i, "expected": a, "actual": b,
+                                                         "expected_count": len(expected), "actual_count": len(actual)}
+                            break
+        return {"equal": not mismatch, "mismatch": mismatch, "replayed": replayed}
+
+
+__all__ = ["Account"]

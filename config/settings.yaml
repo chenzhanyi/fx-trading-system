@@ -71,6 +71,28 @@ screen:
   cache_dir: .cache/screen   # 回測結果緩存（不入庫）；同一策略指紋、參數、區間、成本不重算
 validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追加）
 
+# 組合模擬帳戶風控（版本化；初版只服務模擬帳戶，不接真實下單路徑）。
+risk_account:
+  enabled: false
+  version: 1
+  effective_from: "2026-11-26T00:00:00Z"
+  initial_balance: 10000.0
+  max_trade_risk_pct: 1.0
+  max_open_risk_pct: 4.0
+  daily_loss_pct: 3.0
+  max_drawdown_pct: 15.0
+  max_positions: 4
+  max_usd_notional_x: 3.0
+  stale_minutes: 3
+  signal_ttl_minutes: 5
+  # 固定點差風險緩衝；與 screen.fixed_spread_pips 保持一致。
+  risk_buffer_pips:
+    EURUSD: 1.6  # fallback
+    XAUUSD: 53.0 # 0.53 美元，pip_size 0.01
+  # 明確優先序；空列表時由管道 ID 穩定排序。
+  priority: []
+  database: data/risk/accounts.sqlite3
+
 # 兩輪制持久帳本。路由開關在 screen_v2.yaml；既有家族守衛不因關閉路由而失效。
 screen_v2:
   remote_a9_enabled: true # A 類首輪（規則第2版起只用調參段）只派至可核對行情 SHA 且禁止上傳 M1 的研究工作站。

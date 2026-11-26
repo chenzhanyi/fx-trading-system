@@ -1,0 +1,726 @@
+"""Source adapter contract tests for portfolio risk observations."""
+from __future__ import annotations
+
+import json
+import hashlib
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from argparse import Namespace
+
+import pandas as pd
+import pytest
+
+from fx.shadow.journal import Journal, encode
+from fx.risk.source import read_pipeline
+from fx.risk.config import Config
+from fx.risk.rules import Holding, Intent, Market, RiskState, decide
+from fx.risk.account import Account
+
+
+def _journal(path):
+    journal = Journal(path)
+    cfg = {
+        "id": "paper", "symbol": "EURUSD", "timeframe": "M5", "start": "2026-11-25T00:00:00Z",
+        "warmup_days": 2, "initial_balance": 10000.0,
+        "sizing": {"mode": "risk", "lots": 0.1, "risk_pct": 1.0},
+        "spec": {"pip_size": 0.0001, "contract_size": 100000, "min_lot": 0.01,
+                 "lot_step": 0.01, "quote_currency": "USD"},
+    }
+    journal.create(cfg, b"")
+    with journal.connect(write=True) as db:
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode({
+            "state": "running", "as_of": "2026-11-26T00:06:00Z", "execution": {
+                "balance": 10000.0, "position": None, "order": None, "pending": None,
+            }}),))
+        for minute in range(5):
+            stamp = pd.Timestamp("2026-11-26T00:00:00Z") + pd.Timedelta(minutes=minute)
+            bar = {"time": stamp.isoformat(), "recv_time": (stamp + pd.Timedelta(seconds=2)).isoformat(),
+                   "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+                   "bid_close": 1.1, "ask_close": 1.1001,
+                   "source": "test", "backfill": False, "reliable": True}
+            db.execute("INSERT INTO bars VALUES (?,?)", (stamp.value, encode(bar)))
+        trade = {
+            "trade_id": 7, "symbol": "EURUSD", "direction": "long", "signal_time": "2026-11-26T00:00:00Z",
+            "entry_time": "2026-11-26T00:01:00Z", "entry_price": 1.1, "lots": 0.15,
+            "initial_stop": 1.099, "initial_target": 1.102, "stop": 1.099,
+            "exit_time": "2026-11-26T00:04:00Z", "exit_price": 1.101,
+            "exit_reason": "signal_close", "exit_signal_time": "2026-11-26T00:03:00Z",
+            "pnl_usd": 13.0, "balance_after": 10013.0, "exit_lots": 0.1,
+            "partial_exits": [{"time": "2026-11-26T00:02:00Z", "signal_time": "2026-11-26T00:01:00Z",
+                                "lots": 0.05, "lots_after": 0.1, "price": 1.1005, "pnl_usd": 2.5}],
+            "modifications": [{"time": "2026-11-26T00:03:00Z", "signal_time": "2026-11-26T00:02:00Z",
+                               "field": "stop", "old": 1.099, "new": 1.1}],
+        }
+        order = {"order_id": 2, "kind": "limit", "direction": "short", "price": 1.102,
+                 "stop": 1.103, "target": 1.1, "size_factor": 1.0,
+                 "signal_time": "2026-11-25T23:59:00Z", "placed_time": "2026-11-26T00:00:00Z",
+                 "expire_at": None, "expire_bars": 5, "status": "cancelled",
+                 "end_time": "2026-11-26T00:03:00Z", "end_signal_time": "2026-11-26T00:02:00Z",
+                 "note": "cancel", "trade_id": None}
+        db.execute("INSERT INTO ledger VALUES('trades',0,?)", (encode(trade),))
+        db.execute("INSERT INTO ledger VALUES('orders',0,?)", (encode(order),))
+        db.execute("INSERT INTO ledger VALUES('rejects',0,?)", (encode({
+            "signal_time": "2026-11-26T00:02:00Z", "bar_time": "2026-11-26T00:03:00Z",
+            "kind": "open", "direction": "long", "reason": "fixture evidence"}),))
+        db.execute("INSERT INTO skips VALUES(?,?,?)", (pd.Timestamp("2026-11-26T00:05:00Z").value,
+                    pd.Timestamp("2026-11-26T00:06:00Z").value,
+                    encode({"start": "2026-11-26T00:05:00Z", "end": "2026-11-26T00:06:00Z",
+                            "reason": "source_empty"})))
+    return journal
+
+
+def _link_order_fill(journal):
+    with journal.connect(write=True) as db:
+        trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        trade["entry_order"] = {"order_id": 2, "kind": "limit", "price": 1.102,
+                                "signal_time": "2026-11-25T23:59:00Z",
+                                "placed_time": "2026-11-26T00:00:00Z"}
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+        order = json.loads(db.execute("SELECT row FROM ledger WHERE kind='orders' AND seq=0").fetchone()[0])
+        order.update(status="filled", end_time="2026-11-26T00:01:00Z", trade_id=7)
+        db.execute("UPDATE ledger SET row=? WHERE kind='orders' AND seq=0", (encode(order),))
+
+
+def _open_journal(path, channel, symbol, direction, price, stop, lots, contract, pip):
+    journal = _journal(path)
+    with journal.connect(write=True) as db:
+        config = json.loads(db.execute("SELECT config FROM pipeline WHERE id=1").fetchone()[0])
+        config["id"], config["symbol"] = channel, symbol
+        config["spec"] = {"pip_size": pip, "contract_size": contract, "min_lot": 0.01,
+                          "lot_step": 0.01, "quote_currency": "USD"}
+        db.execute("UPDATE pipeline SET config=? WHERE id=1", (encode(config),))
+        for time, raw in db.execute("SELECT time,row FROM bars").fetchall():
+            bar = json.loads(raw)
+            bar.update(open=price, high=price + pip, low=price - pip, close=price,
+                       bid_close=price, ask_close=price + pip)
+            db.execute("UPDATE bars SET row=? WHERE time=?", (encode(bar), time))
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row.update(symbol=symbol, direction=direction, entry_price=price, lots=lots,
+                   initial_stop=stop, initial_target=None, stop=stop, target=None,
+                   partial_exits=[], modifications=[])
+        for field in ("exit_time", "exit_price", "exit_reason", "exit_signal_time", "exit_lots",
+                      "pnl_usd", "balance_after"):
+            row.pop(field, None)
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+        db.execute("DELETE FROM ledger WHERE kind IN ('orders','rejects')")
+    return journal
+
+
+def _append_bar_and_advance(journal, time):
+    stamp = pd.Timestamp(time)
+    with journal.connect(write=True) as db:
+        row = {"time": stamp.isoformat(), "recv_time": (stamp + pd.Timedelta(seconds=2)).isoformat(),
+               "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+               "bid_close": 1.1, "ask_close": 1.1001, "source": "test",
+               "backfill": False, "reliable": True}
+        db.execute("INSERT INTO bars VALUES (?,?)", (stamp.value, encode(row)))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = (stamp + pd.Timedelta(minutes=1)).isoformat()
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+
+
+def _set_pipeline_as_of(journal, time):
+    with journal.connect(write=True) as db:
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = time
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+
+
+def test_source_reads_seq_zero_and_normalizes_events(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    obs = read_pipeline(journal)
+    assert obs["id"] == "paper"
+    assert obs["cursor"] == {"trades": 0, "orders": 0, "rejects": 0,
+                              "bars": pd.Timestamp("2026-11-26T00:04:00Z").value,
+                              "skips": pd.Timestamp("2026-11-26T00:05:00Z").value}
+    signals = {s["id"]: s for s in obs["signals"]}
+    assert signals["trade:7:entry"]["event_ns"] == pd.Timestamp("2026-11-26T00:02:00Z").value
+    assert signals["trade:7:partial:1"]["lots_after"] == 0.1
+    assert signals["trade:7:exit"]["pnl_usd"] == 10.5
+    assert signals["trade:7:exit"]["lots"] == 0.1
+    assert signals["trade:7:modify:1"]["new"] == 1.1
+    assert signals["order:2:place"]["lots"] is not None
+    assert signals["order:2:release"]["event_ns"] == pd.Timestamp("2026-11-26T00:04:00Z").value
+    assert signals["reject:0"]["kind"] == "reject_evidence"
+    assert obs["bars"][-1]["close_ns"] == pd.Timestamp("2026-11-26T00:05:00Z").value
+    assert obs["skips"][0]["reason"] == "source_empty"
+
+
+def test_source_cursor_is_incremental_and_includes_appended_sequence(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    first = read_pipeline(journal)
+    with journal.connect(write=True) as db:
+        db.execute("INSERT INTO ledger VALUES('rejects',1,?)", (encode({
+            "signal_time": "2026-11-26T00:05:00Z", "bar_time": "2026-11-26T00:05:00Z",
+            "kind": "close", "direction": None, "reason": "later evidence"}),))
+    second = read_pipeline(journal, first["cursor"])
+    assert [s["id"] for s in second["signals"]] == ["reject:1"]
+    assert second["cursor"]["rejects"] == 1
+    assert second["bars"] == []
+
+
+def test_expired_order_releases_at_its_own_aligned_timestamp(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        order = json.loads(db.execute("SELECT row FROM ledger WHERE kind='orders' AND seq=0").fetchone()[0])
+        order.update(status="expired", end_time="2026-11-26T00:03:00Z", expire_at="2026-11-26T00:03:00Z")
+        db.execute("UPDATE ledger SET row=? WHERE kind='orders' AND seq=0", (encode(order),))
+    obs = read_pipeline(journal)
+    release = next(s for s in obs["signals"] if s["kind"] == "order_release")
+    assert release["event_ns"] == pd.Timestamp("2026-11-26T00:03:00Z").value
+    assert release["reason"] == "expired"
+
+
+def test_active_and_terminal_order_place_have_same_semantic_hash(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        db.execute("DELETE FROM ledger WHERE kind='orders' AND seq=0")
+        order = {"order_id": 2, "kind": "limit", "direction": "short", "price": 1.102,
+                 "stop": 1.103, "target": 1.1, "size_factor": 1.0,
+                 "signal_time": "2026-11-25T23:59:00Z", "placed_time": "2026-11-26T00:00:00Z",
+                 "expire_at": None, "expire_bars": 5, "bars_left": 4}
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["execution"]["order"] = order
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    live = read_pipeline(journal)
+    live_place = next(s for s in live["signals"] if s["id"] == "order:2:place")
+    with journal.connect(write=True) as db:
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["execution"]["order"] = None
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+        order.update(status="cancelled", end_time="2026-11-26T00:03:00Z", end_signal_time=None,
+                     note="cancel", trade_id=None)
+        db.execute("INSERT INTO ledger VALUES('orders',0,?)", (encode(order),))
+    terminal = read_pipeline(journal, live["cursor"])
+    terminal_place = next(s for s in terminal["signals"] if s["id"] == "order:2:place")
+    assert live_place["input_hash"] == terminal_place["input_hash"]
+
+
+def test_source_refuses_symlinked_journal_file(tmp_path):
+    journal = _journal(tmp_path / "real")
+    alias = tmp_path / "alias"
+    alias.mkdir()
+    (alias / "ledger.sqlite3").symlink_to(journal.path)
+    with pytest.raises(ValueError, match="symlink"):
+        read_pipeline(Journal(alias))
+
+
+def test_source_reads_real_pipeline_without_changing_reconcile_or_ledger(tmp_path):
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.livestore import LiveStore
+    from fx.data import config as data_config
+    from fx.shadow.runner import Pipeline, reconcile, register
+    from test_bt_fills import m1
+    from test_shadow import frozen_strategy
+
+    strategy = frozen_strategy(tmp_path)
+    start = pd.Timestamp("2024-07-10T10:02:00Z")
+    journal = register(tmp_path / "shadow", "risk-source", strategy, "sim",
+                       symbols={"EURUSD": data_config.symbol("EURUSD")},
+                       cost=CostModel(), sizing=Sizing("fixed", lots=0.1),
+                       initial_balance=10000, warmup_days=1, now=start, simulated=True)
+    frame = m1(n=6, start="2024-07-10T10:00:00")
+    stream = frame.rename(columns={"volume": "ticks"}).assign(
+        backfill=False, recv_time=frame["time"] + pd.Timedelta(minutes=1))
+    LiveStore(tmp_path / "live").write("sim", "EURUSD", stream)
+    pipeline = Pipeline(journal, LiveStore(tmp_path / "live"))
+    try:
+        pipeline.tick(now="2024-07-10T10:07:00Z")
+    finally:
+        pipeline.close()
+    before = journal.read_snapshot(limit=-1, replay=True)
+    passed_before = reconcile(journal)["passed"]
+    obs = read_pipeline(journal)
+    ledger_sha = hashlib.sha256(encode({k: before[k] for k in ("trades", "orders", "rejects")}).encode()).hexdigest()
+    account_cfg = Config.from_dict({"enabled": True, "effective_from": "2024-07-10T10:00:00Z",
+                                    "initial_balance": 10000,
+                                    "database": str(tmp_path / "risk-account.sqlite3")})
+    Account(account_cfg, tmp_path / "risk-account.sqlite3", [journal]).advance(now="2024-07-10T10:07:00Z")
+    after = journal.read_snapshot(limit=-1, replay=True)
+    passed_after = reconcile(journal)["passed"]
+    after_ledger_sha = hashlib.sha256(encode({k: after[k] for k in ("trades", "orders", "rejects")}).encode()).hexdigest()
+    assert after_ledger_sha == ledger_sha
+    assert before["trades"] == after["trades"]
+    assert before["orders"] == after["orders"]
+    assert before["status"] == after["status"]
+    assert passed_before is True and passed_after is True
+    assert any(s["kind"] == "entry" for s in obs["signals"])
+    assert obs["bars"]
+
+
+def test_account_uses_linked_order_reservation_for_same_bar_entry(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    _link_order_fill(journal)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z",
+                            "max_usd_notional_x": 50,
+                            "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 53},
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    status = account.advance(now="2026-11-26T00:07:00Z")
+    decisions = status["decisions"]
+    assert decisions
+    # A fill's release is paired with its entry. It does not count as a second
+    # independent position/release decision at that same M1 close.
+    kinds = [json.loads(row[7]).get("signal", {}).get("kind") for row in decisions]
+    assert kinds.count("entry") == 1
+    assert kinds.count("order_release") == 0
+    assert sum(row[2] == "7" and row[4] == "entry" for row in status["fills"]) == 1
+    assert not status["state"].get("orders")
+
+
+def test_account_rejects_entry_when_exact_event_close_mark_is_missing(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        db.execute("DELETE FROM bars WHERE time=?", (pd.Timestamp("2026-11-26T00:01:00Z").value,))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z",
+                            "database": str(tmp_path / "account.sqlite3")})
+    status = Account(cfg, tmp_path / "account.sqlite3", [journal]).advance(now="2026-11-26T00:07:00Z")
+    entry_rows = [row for row in status["decisions"] if row[2] == "trade:7:entry"]
+    assert len(entry_rows) == 1
+    assert "market_unavailable" in json.loads(entry_rows[0][6])
+    assert not status["state"].get("positions")
+
+
+def test_account_rejects_entry_with_quote_older_than_three_minutes(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        raw, = db.execute("SELECT row FROM bars WHERE time=?",
+                          (pd.Timestamp("2026-11-26T00:01:00Z").value,)).fetchone()
+        bar = json.loads(raw)
+        bar["recv_time"] = "2026-11-25T23:58:00Z"
+        db.execute("UPDATE bars SET row=? WHERE time=?",
+                   (encode(bar), pd.Timestamp("2026-11-26T00:01:00Z").value))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z",
+                            "database": str(tmp_path / "account.sqlite3")})
+    status = Account(cfg, tmp_path / "account.sqlite3", [journal]).advance(now="2026-11-26T00:07:00Z")
+    entry = next(row for row in status["decisions"] if row[2] == "trade:7:entry")
+    assert "market_stale" in json.loads(entry[6])
+
+
+def test_same_close_uses_each_channel_receive_time_and_ttl_strict_boundary(tmp_path):
+    a = _open_journal(tmp_path / "a", "a", "EURUSD", "long", 1.1, 1.09, 0.05, 100000, 0.0001)
+    b = _open_journal(tmp_path / "b", "b", "EURUSD", "short", 1.1, 1.11, 0.05, 100000, 0.0001)
+    for journal, trade_id, receive_time in ((a, 81, "2026-11-26T00:02:00Z"),
+                                             (b, 82, "2026-11-26T00:06:00Z")):
+        with journal.connect(write=True) as db:
+            trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+            trade.update(trade_id=trade_id, signal_time="2026-11-26T00:01:00Z",
+                         entry_time="2026-11-26T00:01:00Z")
+            db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+            time_ns = pd.Timestamp("2026-11-26T00:01:00Z").value
+            raw, = db.execute("SELECT row FROM bars WHERE time=?", (time_ns,)).fetchone()
+            bar = json.loads(raw)
+            bar["recv_time"] = receive_time
+            db.execute("UPDATE bars SET row=? WHERE time=?", (encode(bar), time_ns))
+            status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+            status["as_of"] = "2026-11-26T00:07:00Z"
+            db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "signal_ttl_minutes": 5,
+                            "stale_minutes": 3, "max_trade_risk_pct": 20, "max_open_risk_pct": 100,
+                            "database": str(tmp_path / "account.sqlite3")})
+    status = Account(cfg, tmp_path / "account.sqlite3", [a, b]).advance(now="2026-11-26T00:07:00Z")
+    results = {row[1]: row for row in status["decisions"] if row[2].endswith(":entry")}
+    assert "market_stale" in json.loads(results["a"][6])
+    assert results["b"][5] == "accepted"
+
+
+def test_same_close_mark_to_market_loss_locks_later_candidate_before_entry(tmp_path):
+    a = _open_journal(tmp_path / "a", "a", "EURUSD", "long", 1.1, 1.073, 0.15, 100000, 0.0001)
+    b = _open_journal(tmp_path / "b", "b", "EURUSD", "short", 1.1, 1.11, 0.05, 100000, 0.0001)
+    with a.connect(write=True) as db:
+        trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        trade["trade_id"] = 91
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+    with b.connect(write=True) as db:
+        trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        trade.update(trade_id=92, signal_time="2026-11-26T00:05:00Z",
+                     entry_time="2026-11-26T00:05:00Z")
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "daily_loss_pct": 3,
+                            "max_trade_risk_pct": 10, "max_open_risk_pct": 10,
+                            "max_usd_notional_x": 100,
+                            "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 0},
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [a])
+    first = account.advance(now="2026-11-26T00:05:00Z")
+    assert next(row for row in first["decisions"] if row[2] == "trade:91:entry")[5] == "accepted"
+    for journal, bid, ask in ((a, 1.075, 1.0751), (b, 1.1, 1.1001)):
+        stamp = pd.Timestamp("2026-11-26T00:05:00Z")
+        with journal.connect(write=True) as db:
+            bar = {"time": stamp.isoformat(), "recv_time": "2026-11-26T00:06:00Z",
+                   "open": bid, "high": bid + 0.0001, "low": bid - 0.0001, "close": bid,
+                   "bid_close": bid, "ask_close": ask, "source": "test",
+                   "backfill": False, "reliable": True}
+            db.execute("INSERT INTO bars VALUES (?,?)", (stamp.value, encode(bar)))
+            status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+            status["as_of"] = "2026-11-26T00:06:00Z"
+            db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    account.journals = [a, b]
+    after = account.advance(now="2026-11-26T00:06:00Z")
+    candidate = next(row for row in after["decisions"] if row[2] == "trade:92:entry")
+    assert candidate[5] == "daily_loss_limit"
+    assert after["state"]["equity"] <= after["state"]["day_start_equity"] * 0.97
+
+
+def test_lagged_channel_retains_then_expires_old_signal_but_accepts_new_signal(tmp_path):
+    lagged = _open_journal(tmp_path / "lagged", "lagged", "EURUSD", "long", 1.1, 1.09, 0.05, 100000, 0.0001)
+    live = _open_journal(tmp_path / "live", "live", "EURUSD", "short", 1.1, 1.11, 0.05, 100000, 0.0001)
+    with lagged.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row["trade_id"] = 70
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+    with live.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row["trade_id"] = 71
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+        # Future, timely entry observed after recovery.
+        row2 = dict(row)
+        row2.update(trade_id=72, signal_time="2026-11-26T00:10:00Z",
+                    entry_time="2026-11-26T00:10:00Z", entry_price=1.1, lots=0.05,
+                    initial_stop=1.11, stop=1.11)
+        db.execute("INSERT INTO ledger VALUES('trades',1,?)", (encode(row2),))
+    _set_pipeline_as_of(lagged, "2026-11-26T00:01:00Z")
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "max_trade_risk_pct": 20,
+                            "max_open_risk_pct": 100, "max_usd_notional_x": 100,
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [lagged, live])
+    first = account.advance(now="2026-11-26T00:03:00Z")
+    assert first["state"].get("blocked_signals")
+    _set_pipeline_as_of(lagged, "2026-11-26T00:12:00Z")
+    _append_bar_and_advance(live, "2026-11-26T00:10:00Z")
+    recovered = account.advance(now="2026-11-26T00:12:00Z")
+    old = [r for r in recovered["decisions"] if r[2] == "trade:71:entry"]
+    assert old and "signal_expired" in json.loads(old[0][6])
+    assert any(str(p.get("trade_id")) == "72" for p in recovered["state"]["positions"].values())
+
+
+@pytest.mark.parametrize("priority,expected", [
+    (["eur-long", "gold-long", "usd-long-short"], {"eur-long", "usd-long-short"}),
+    (["gold-long", "eur-long", "usd-long-short"], {"gold-long", "usd-long-short"}),
+])
+def test_account_prioritizes_cross_pipeline_exposure_and_keeps_other_usd_bucket(
+        tmp_path, priority, expected):
+    journals = [
+        _open_journal(tmp_path / "eur", "eur-long", "EURUSD", "long", 1.1, 1.09, 0.15, 100000, 0.0001),
+        _open_journal(tmp_path / "gold", "gold-long", "XAUUSD", "long", 2000, 1990, 0.07, 100, 0.01),
+        _open_journal(tmp_path / "short", "usd-long-short", "EURUSD", "short", 1.1, 1.11, 0.1, 100000, 0.0001),
+    ]
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "priority": priority,
+                            "max_usd_notional_x": 3, "max_trade_risk_pct": 20,
+                            "max_open_risk_pct": 100, "max_positions": 5,
+                            "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 0},
+                            "database": str(tmp_path / "account.sqlite3")})
+    status = Account(cfg, tmp_path / "account.sqlite3", journals).advance(now="2026-11-26T00:07:00Z")
+    decisions = {row[1]: row for row in status["decisions"] if row[2].endswith(":entry")}
+    accepted = {channel for channel, row in decisions.items() if not json.loads(row[6])}
+    assert accepted == expected
+    rejected = set(decisions) - expected
+    assert len(rejected) == 1
+    blocked = decisions[next(iter(rejected))]
+    assert "usd_short_exposure" in json.loads(blocked[6])
+
+
+def test_same_db_concurrent_advances_match_single_run_and_replay(tmp_path):
+    channels = [
+        _open_journal(tmp_path / "eur", "eur-long", "EURUSD", "long", 1.1, 1.09, 0.15, 100000, 0.0001),
+        _open_journal(tmp_path / "gold", "gold-long", "XAUUSD", "long", 2000, 1990, 0.07, 100, 0.01),
+        _open_journal(tmp_path / "short", "usd-long-short", "EURUSD", "short", 1.1, 1.11, 0.1, 100000, 0.0001),
+    ]
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "max_usd_notional_x": 3,
+                            "max_trade_risk_pct": 20, "max_open_risk_pct": 100,
+                            "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 0},
+                            "database": "shared.sqlite3"})
+    now = "2026-11-26T00:07:00Z"
+    single = Account(cfg, tmp_path / "single.sqlite3", channels).advance(now=now)
+    left = Account(cfg, tmp_path / "shared.sqlite3", channels)
+    right = Account(cfg, tmp_path / "shared.sqlite3", list(reversed(channels)))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda agent: agent.advance(now=now), (left, right)))
+    raced = left.status()
+    for field in ("state", "cursors", "decisions", "fills", "reservations"):
+        if field == "state":
+            for key in ("equity", "positions", "orders", "included", "halted"):
+                assert raced[field][key] == single[field][key]
+        else:
+            assert raced[field] == single[field]
+    assert left.compare(tmp_path / "shared-replay.sqlite3")["equal"] is True
+
+
+def test_channel_exclusion_persists_and_paused_channel_is_not_auto_included(tmp_path):
+    excluded = _open_journal(tmp_path / "excluded", "excluded", "EURUSD", "long", 1.1, 1.09,
+                             0.05, 100000, 0.0001)
+    paused = _open_journal(tmp_path / "paused", "paused", "EURUSD", "short", 1.1, 1.11,
+                           0.05, 100000, 0.0001)
+    _set_pipeline_as_of(paused, "2026-11-26T00:06:00Z")
+    with paused.connect(write=True) as db:
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["state"] = "paused"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z",
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [excluded, paused])
+    account.exclude("excluded", now="2026-11-26T00:00:00Z")
+    first = account.advance(now="2026-11-26T00:07:00Z")
+    assert first["state"]["included"] == {"excluded": False, "paused": False}
+    second = account.advance(now="2026-11-26T00:08:00Z")
+    assert second["state"]["included"] == {"excluded": False, "paused": False}
+    account.include("excluded", now="2026-11-26T00:09:00Z")
+    assert account.status()["state"]["included"]["excluded"] is True
+
+
+def test_daily_loss_lock_survives_restart_until_next_utc_session(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        trade["pnl_usd"], trade["balance_after"] = -500.0, 9500.0
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+        db.execute("DELETE FROM ledger WHERE kind='orders'")
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "daily_loss_pct": 3,
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    day_status = account.advance(now="2026-11-26T00:07:00Z")
+    assert day_status["state"]["daily_locked"] is True
+    restarted = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    assert restarted.status()["state"]["daily_locked"] is True
+    _append_bar_and_advance(journal, "2026-11-29T21:00:00Z")
+    weekend_status = restarted.advance(now="2026-11-29T21:02:00Z")
+    assert weekend_status["state"]["day"] == "2026-11-29"
+    assert weekend_status["state"]["daily_locked"] is False
+
+
+def test_drawdown_halt_latches_across_utc_day_restart_allows_reduction_and_needs_resume(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect(write=True) as db:
+        trade = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        trade["pnl_usd"], trade["balance_after"] = -2000.0, 8000.0
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(trade),))
+        # A second open trade remains live after the first trade's realized loss; its
+        # later partial close must stay available while the account is halted.
+        reduction = dict(trade)
+        reduction.update(trade_id=8, signal_time="2026-11-26T00:00:00Z",
+                         entry_time="2026-11-26T00:00:00Z", entry_price=1.1, lots=0.05,
+                         initial_stop=1.09, stop=1.09, exit_time=None, exit_reason=None,
+                         exit_price=None, exit_signal_time=None, pnl_usd=0, balance_after=10000,
+                         partial_exits=[{"time": "2026-11-26T00:05:00Z",
+                                         "signal_time": "2026-11-26T00:04:00Z", "lots": 0.01,
+                                         "lots_after": 0.04, "price": 1.1, "pnl_usd": 0}])
+        db.execute("INSERT INTO ledger VALUES('trades',1,?)", (encode(reduction),))
+        db.execute("DELETE FROM ledger WHERE kind='orders'")
+        bar_time = pd.Timestamp("2026-11-26T00:05:00Z")
+        bar = {"time": bar_time.isoformat(), "recv_time": (bar_time + pd.Timedelta(seconds=2)).isoformat(),
+               "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+               "bid_close": 1.1, "ask_close": 1.1001, "source": "test", "backfill": False,
+               "reliable": True}
+        db.execute("INSERT INTO bars VALUES (?,?)", (bar_time.value, encode(bar)))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = "2026-11-26T00:06:00Z"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "daily_loss_pct": 50,
+                            "max_drawdown_pct": 15,
+                            "database": str(tmp_path / "account.sqlite3")})
+    account = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    status = account.advance(now="2026-11-26T00:07:00Z")
+    assert status["state"]["halted"] is True
+    reduced = next(row for row in status["decisions"] if row[2] == "trade:8:partial:1")
+    assert reduced[5] == "accepted"
+    restarted = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    assert restarted.status()["state"]["halted"] is True
+    _append_bar_and_advance(journal, "2026-11-29T21:00:00Z")
+    next_day = restarted.advance(now="2026-11-29T21:02:00Z")
+    assert next_day["state"]["halted"] is True
+    assert next_day["state"]["day"] == "2026-11-29"
+    resumed = restarted.resume(now="2026-11-29T21:03:00Z")
+    assert resumed["state"]["halted"] is False
+
+
+@pytest.mark.parametrize("checkpoint", ["before_reservation", "after_reservation", "before_fill",
+                                         "after_fill", "before_ack", "after_ack"])
+def test_account_recovers_each_durable_decision_checkpoint(tmp_path, checkpoint):
+    journal = _journal(tmp_path / "paper")
+    _link_order_fill(journal)
+    entry_did = hashlib.sha256(b"portfolio-1:paper:trade:7:entry").hexdigest()
+    fired = False
+
+    def crash(label, _decision_id):
+        nonlocal fired
+        if label == checkpoint and _decision_id == entry_did and not fired:
+            fired = True
+            raise RuntimeError("injected crash")
+
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z",
+                            "max_usd_notional_x": 50,
+                            "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 53},
+                            "database": str(tmp_path / "account.sqlite3")})
+    first = Account(cfg, tmp_path / "account.sqlite3", [journal], fault=crash)
+    with pytest.raises(RuntimeError, match="injected crash"):
+        first.advance(now="2026-11-26T00:07:00Z")
+    assert fired
+    recovered = Account(cfg, tmp_path / "account.sqlite3", [journal])
+    status = recovered.advance(now="2026-11-26T00:08:00Z")
+    keys = [(row[1], row[2]) for row in status["decisions"]]
+    assert len(keys) == len(set(keys))
+    entry_fills = [row for row in status["fills"] if row[2] == "7" and row[4] == "entry"]
+    assert len(entry_fills) == 1
+    entry_decisions = [row for row in status["decisions"] if row[2] == "trade:7:entry"]
+    assert len(entry_decisions) == 1 and entry_decisions[0][4] == "acknowledged"
+
+
+def _rule_cfg(**overrides):
+    values = {"enabled": True, "initial_balance": 10000, "max_trade_risk_pct": 100,
+              "max_open_risk_pct": 100, "daily_loss_pct": 50, "max_drawdown_pct": 50,
+              "max_positions": 10, "max_usd_notional_x": 3,
+              "risk_buffer_pips": {"EURUSD": 0.0, "XAUUSD": 0.0}}
+    values.update(overrides)
+    return Config.from_dict(values)
+
+
+def _intent(symbol="EURUSD", direction="long", price=1.1, stop=1.099,
+            lots=0.1, contract=100000, pip=0.0001, signal_ns=100):
+    return Intent("open", symbol, direction, price, stop, lots, contract, pip, signal_ns)
+
+
+def _market(ns=100, recv=None, reliable=True, ready=True):
+    return Market(ns, ns if recv is None else recv, reliable, ready)
+
+
+def _state(**changes):
+    values = dict(equity=10000, day_start_equity=10000, peak_equity=10000,
+                  holdings=Holding(), recovery_ready=True)
+    values.update(changes)
+    return RiskState(**values)
+
+
+def test_usd_notional_limits_are_bucketed_by_usd_direction():
+    cfg = _rule_cfg(max_usd_notional_x=3)
+    eur_long = _intent("EURUSD", "long", 1.1, 1.09, 0.15, 100000)
+    gold_long = _intent("XAUUSD", "long", 2000, 1990, 0.07, 100)
+    short_usd = _intent("EURUSD", "short", 1.1, 1.11, 0.1, 100000)
+    first = decide(_state(), eur_long, _market(), cfg)
+    combined = decide(_state(holdings=Holding(count=1, usd_short=first.usd_notional)),
+                      gold_long, _market(), cfg)
+    independent = decide(_state(holdings=Holding(count=1, usd_short=first.usd_notional)),
+                         short_usd, _market(), cfg)
+    assert first.accepted
+    assert first.usd_notional == pytest.approx(16500)
+    assert "usd_short_exposure" in combined.reasons
+    assert independent.accepted
+
+
+@pytest.mark.parametrize(("state", "intent", "market", "expected"), [
+    (_state(halted=True), _intent(), _market(), "halted"),
+    (_state(recovery_ready=False), _intent(), _market(), "recovery_pending"),
+    (_state(), _intent(stop=None), _market(), "invalid_data"),
+    (_state(), _intent("UNKNOWN"), _market(), "unknown_symbol"),
+    (_state(), _intent(), _market(ready=False), "market_unavailable"),
+    (_state(), _intent(), _market(ns=181_000_000_000, recv=0), "market_stale"),
+    (_state(), _intent(signal_ns=0), _market(ns=600_000_000_000), "signal_expired"),
+    (_state(day_start_equity=11000), _intent(), _market(), "daily_loss_limit"),
+    (_state(peak_equity=12000), _intent(), _market(), "max_drawdown"),
+    (_state(holdings=Holding(count=10)), _intent(), _market(), "max_positions"),
+    (_state(), _intent(stop=1.099, lots=2), _market(), "single_trade_risk"),
+    (_state(holdings=Holding(open_risk_usd=9999)), _intent(), _market(), "total_open_risk"),
+])
+def test_rule_reason_codes(state, intent, market, expected):
+    decision = decide(state, intent, market, _rule_cfg(stale_minutes=3, signal_ttl_minutes=5,
+                                                        daily_loss_pct=3, max_drawdown_pct=15,
+                                                        max_trade_risk_pct=1, max_open_risk_pct=1))
+    assert expected in decision.reasons
+
+
+def test_all_rule_hits_keep_the_documented_reason_priority():
+    cfg = _rule_cfg(max_trade_risk_pct=1, max_open_risk_pct=1, daily_loss_pct=3,
+                    max_drawdown_pct=15, max_positions=4, max_usd_notional_x=1,
+                    signal_ttl_minutes=5, stale_minutes=3)
+    state = _state(equity=1000, day_start_equity=1100, peak_equity=1200,
+                   halted=True, recovery_ready=False,
+                   holdings=Holding(count=4, open_risk_usd=1000, usd_short=100000))
+    intent = _intent(price=1.1, stop=1.0, lots=1, signal_ns=0)
+    market = _market(ns=600_000_000_000, recv=0)
+    decision = decide(state, intent, market, cfg)
+    assert decision.reasons == (
+        "halted", "recovery_pending", "market_stale", "signal_expired",
+        "daily_loss_limit", "max_drawdown", "max_positions", "single_trade_risk",
+        "total_open_risk", "usd_short_exposure",
+    )
+
+
+def test_reduce_release_and_protective_actions_are_unconditional():
+    cfg = _rule_cfg()
+    for kind in ("reduce", "release", "protective"):
+        intent = Intent(kind, "UNKNOWN", "invalid", float("nan"), None, 0, 0, 0, -1)
+        decision = decide(_state(halted=True), intent, _market(ready=False), cfg)
+        assert decision.accepted
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("enabled", "true"),
+    ("initial_balance", True),
+    ("initial_balance", "10000"),
+    ("initial_balance", float("inf")),
+    ("max_trade_risk_pct", -1),
+    ("max_open_risk_pct", float("nan")),
+    ("stale_minutes", -1),
+    ("signal_ttl_minutes", -1),
+    ("max_positions", True),
+    ("risk_buffer_pips", {"EURUSD": -0.1}),
+])
+def test_account_config_rejects_invalid_values(field, value):
+    with pytest.raises(ValueError):
+        Config.from_dict({field: value})
+
+
+@pytest.mark.parametrize("values", [
+    {"unexpected": 1, 7: 2},
+    {"priority": ["Risk Pipe"]},
+    {"priority": ["UPPERCASE"]},
+])
+def test_account_config_uses_value_errors_and_shadow_pipeline_ids(values):
+    with pytest.raises(ValueError):
+        Config.from_dict(values)
+
+
+def test_cli_compare_returns_nonzero_after_account_state_tampering(tmp_path, monkeypatch, capsys):
+    from fx.data import config as data_config
+    from fx.risk import cli
+
+    root = tmp_path / "project"
+    root.mkdir()
+    db_path = root / "account.sqlite3"
+    settings = {"risk_account": {"enabled": True, "database": "account.sqlite3"},
+                "shadow": {"directory": "shadow"}}
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr(data_config, "ROOT", root)
+    ConfigInstance = Config.from_settings(settings)
+    Account(ConfigInstance, db_path, []).halt(now="2026-11-26T00:00:00Z")
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE state SET value='9999' WHERE key='equity'")
+    args = Namespace(risk_action="compare", database=None, shadow_dir=None)
+    with pytest.raises(SystemExit) as err:
+        cli.command(args)
+    assert err.value.code == 1
+    assert "不一致" in capsys.readouterr().out
+
+
+def test_disabled_cli_does_not_create_account_file(tmp_path, monkeypatch, capsys):
+    from fx.data import config as data_config
+    from fx.risk import cli
+
+    monkeypatch.setattr(data_config, "settings", lambda: {"risk_account": {"enabled": False,
+                                                                             "database": "no-create.sqlite3"}})
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    cli.command(Namespace(risk_action="status", advance=False, database=None, shadow_dir=None))
+    assert "未建立或修改" in capsys.readouterr().out
+    assert not (tmp_path / "no-create.sqlite3").exists()
+
