@@ -82,7 +82,9 @@ def register_default(root: Path, name: str, code_dir: Path, source: str, cfg: di
 
     bt = cfg["backtest"]
     return register(root, name, code_dir, source, symbols=symbols,
-                    cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0)),
+                    cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0),
+                                   commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
+                                   trade_through_pips=bt.get("trade_through_pips", 0.0)),
                     sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
                     initial_balance=bt["initial_balance"], warmup_days=bt["warmup_days"],
                     source_digits=(cfg.get("shadow") or {}).get("source_digits", {}),

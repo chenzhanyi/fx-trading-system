@@ -19,6 +19,7 @@ import uuid
 import zipfile
 
 from ..data import config
+from ..backtest.costs import backtest_overrides_mismatch
 from .. import remote_timeout as timeout_policy
 from ..shadow.hosts import Host, load_hosts, run_multiplexed
 
@@ -59,6 +60,24 @@ def _memory_error_message(payload: dict) -> str | None:
     if isinstance(detail, str) and detail.startswith("Windows 可提交記憶體"):
         return detail
     return "Windows 工作站記憶體不足，已暫停派發這批調優。"
+
+
+def _remote_settings(request: dict, segments, warm_days: int) -> dict:
+    """Build the isolated worker settings from the request's captured values."""
+    backtest = {
+        "initial_balance": request.get("balance") or 10000.0,
+        "cost_model": request.get("cost") or "data", "spread_pips": request.get("spread"),
+        "slippage_pips": request.get("slippage") or 0.0,
+        "sizing": request.get("sizing", "risk"),
+        "risk_pct": request.get("size") if request.get("sizing") == "risk" else 1.0,
+        "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
+        "warmup_days": warm_days}
+    for key in ("commission_usd_per_lot", "trade_through_pips"):
+        # Keep explicitly requested zeroes in the remote settings snapshot.
+        if key in request:
+            backtest[key] = request[key]
+    return {"segments": segments, "backtest": backtest,
+            "data_dir": "data", "runs_dir": "runs"}
 
 
 def _hash_file(path: Path) -> str:
@@ -726,14 +745,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         cancel_state = {"uncertain": False, "requested": False}
         bundle = Path(td) / "input.zip"
         manifest = Path(td) / "manifest.json"
-        settings = {"segments": app.segments, "backtest": {
-            "initial_balance": request.get("balance") or 10000.0,
-            "cost_model": request.get("cost") or "data", "spread_pips": request.get("spread"),
-            "slippage_pips": request.get("slippage") or 0.0,
-            "sizing": request.get("sizing", "risk"),
-            "risk_pct": request.get("size") if request.get("sizing") == "risk" else 1.0,
-            "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
-            "warmup_days": warm_days}, "data_dir": "data", "runs_dir": "runs"}
+        settings = _remote_settings(request, app.segments, warm_days)
         with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("config/settings.yaml", __import__("yaml").safe_dump(settings, allow_unicode=True))
             zf.writestr("config/symbols.yaml", __import__("yaml").safe_dump({symbol: app.symbols[symbol]}, allow_unicode=True))
@@ -933,6 +945,11 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                 raise ValueError("遠端回測產物缺少必要檔案")
             params = json.loads((artifact / "params.json").read_text(encoding="utf-8"))
             summary = json.loads((artifact / "summary.json").read_text(encoding="utf-8"))
+            mismatch = backtest_overrides_mismatch(params, request)
+            if mismatch:
+                raise ValueError(f"遠端回測產物成本不符：{mismatch}")
+            if not isinstance(summary, dict):
+                raise ValueError("遠端回測產物 summary 格式不正確")
             actual_start = pd.Timestamp(params.get("start"))
             actual_end = pd.Timestamp(params.get("end"))
             freeze = json.loads((code_dir / "凍結.json").read_text(encoding="utf-8"))
@@ -940,19 +957,11 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
             expected_hashes = {"sheet_sha256": frozen_cur.get("sheet_sha256"),
                                "code_sha256": frozen_cur.get("code_sha256")}
             recorded_freeze = params.get("strategy_freeze") or {}
-            want_sizing = request.get("sizing")
-            overrides_match = (params.get("cost_model") == request.get("cost")
-                and params.get("spread_pips") == request.get("spread")
-                and params.get("slippage_pips") == request.get("slippage")
-                and params.get("initial_balance") == request.get("balance")
-                and params.get("sizing") == want_sizing
-                and params.get("risk_pct") == (request.get("size") if want_sizing == "risk" else None)
-                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None))
             if (params.get("run_id") != run_id or params.get("strategy_key") != strategy
                     or params.get("symbol") != symbol or params.get("timeframe") != request.get("tf")
                     or actual_start != start or actual_end != end
                     or params.get("tag") != tag or params.get("segment") is not None
-                    or params.get("strategy_params") != expected_strategy_params or not overrides_match
+                    or params.get("strategy_params") != expected_strategy_params
                     or recorded_freeze.get("version") != frozen_cur.get("version")
                     or recorded_freeze.get("sheet_sha256") != expected_hashes["sheet_sha256"]
                     or recorded_freeze.get("code_sha256") != expected_hashes["code_sha256"]):

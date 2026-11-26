@@ -4,15 +4,18 @@
 1. 先處理 time < T 的全部 M1（成交、止損止盈），再把閘口時間設為 T、調用策略一次。
 2. 指令在 time ≥ T 的第一根 M1 開盤成交/生效；開倉多按 ask_open、空按 bid_open，平倉相反。
 3. 持倉期間逐根 M1 查止損止盈（成交那根起）；同根雙觸按止損；開盤已越過止損按開盤價，止盈按止盈價。
+   多單止盈須 bid_high ≥ target + pip × trade_through_pips，空單須 ask_low ≤ target - pip × trade_through_pips。非零穿價門檻比較加 pip × 1e-6 的浮點容差；設為 0 即觸價，止損規則不變。
 4. 數據結束仍持倉 ⟹ 以最後一根 M1 收盤強平（end_of_data）。
 5. 分批平倉（Close.fraction < 1）：平掉的部分按市價平倉的規則成交，剩下的手數沿用原止損止盈；
    成交記錄仍是一筆一行，各次部分平倉記在 partial_exits 裡，盈虧、成本按全部分批合計。
 6. 掛單（PlaceOrder）：在 time ≥ T 的第一根 M1 開盤生效，之後逐根 M1 判觸發：
-   做多看賣價、做空看買價；stop 單觸及即按掛單價成交（開盤已越過按開盤價，另加滑點），
-   limit 單按掛單價成交（開盤已優於掛單價也按掛單價：保守），不加滑點；
-   但開盤同時越過掛單價和止損時按開盤價入場，隨即按「開盤已越過止損」以開盤價止損。
+   做多 limit 看 ask，須 ask_low ≤ price - pip × trade_through_pips，做空 limit 看 bid，須 bid_high ≥ price + pip × trade_through_pips，開盤判定使用同一門檻；非零穿價比較加 pip × 1e-6 的浮點容差。
+   stop 單做多看賣價、做空看買價，觸及即按掛單價成交（開盤已越過按開盤價，另加滑點），
+   limit 單按掛單價成交（開盤滿足觸發門檻也按掛單價：保守），不加滑點；
+   limit 單若開盤滿足穿價觸發門檻且同時越過止損，按開盤價入場，並隨即按開盤價止損。
    在一根 M1 中途成交的，同一根只查止損（碰到就按止損價平），不查止盈；從下一根起照第 3 條。
-   在 M1 開盤成交的（stop 跳空、limit 開盤已優於掛單價），這一根起照第 3 條。
+   在 M1 開盤成交的（stop 跳空、limit 開盤滿足穿價觸發門檻），這一根起照第 3 條。
+commission_usd_per_lot 是每手往返佣金，按每次平倉的手數收取（含分批與數據結束強平）。
 兩個判定時刻之間的 M1 用 numpy 批量掃描；策略始終只經閘口取數據。
 
 時刻約定：exit_time 為成交所在 M1 的開盤時刻（觸及型出場在該根內，具體時刻不可知）；
@@ -129,6 +132,7 @@ class _Engine:
         self.pip = float(spec["pip_size"])
         self.contract = float(spec["contract_size"])
         self.slip = cost.slippage_pips * self.pip
+        self.thr = self.pip * cost.trade_through_pips if cost.trade_through_pips else 0.0
         self.balance = float(initial_balance)
         self.initial_balance = float(initial_balance)
         self.pos: _Pos | None = None
@@ -320,10 +324,20 @@ class _Engine:
         p = self.pos
         if p.dir > 0:
             sl = self.bl[i:j] <= p.stop
-            tp = self.bh[i:j] >= p.target if p.target is not None else None
+            if p.target is None:
+                tp = None
+            elif self.thr:
+                tp = self.bh[i:j] >= p.target + self.thr - self.pip * 1e-6
+            else:
+                tp = self.bh[i:j] >= p.target
         else:
             sl = self.ah[i:j] >= p.stop
-            tp = self.al[i:j] <= p.target if p.target is not None else None
+            if p.target is None:
+                tp = None
+            elif self.thr:
+                tp = self.al[i:j] <= p.target - self.thr + self.pip * 1e-6
+            else:
+                tp = self.al[i:j] <= p.target
         hit = sl if tp is None else (sl | tp)
         if not hit.any():
             return
@@ -400,6 +414,10 @@ class _Engine:
         if jj > i:
             if oi.kind == "stop":
                 hit = self.ah[i:jj] >= px if long else self.bl[i:jj] <= px
+            elif self.thr:
+                eps = self.pip * 1e-6
+                hit = (self.al[i:jj] <= px - self.thr + eps if long
+                       else self.bh[i:jj] >= px + self.thr - eps)
             else:
                 hit = self.al[i:jj] <= px if long else self.bh[i:jj] >= px
             if hit.any():
@@ -425,7 +443,12 @@ class _Engine:
                 half = ((self.ah[k] - self.bh[k]) if d > 0 else (self.al[k] - self.bl[k])) / 2 / self.pip
         else:
             op = float(self.ao[k] if d > 0 else self.bo[k])
-            at_open = (px - op) * d >= 0                # 開盤已優於掛單價：仍按掛單價（保守）
+            if self.thr:
+                eps = self.pip * 1e-6
+                trigger = px - self.thr * d + eps * d
+                at_open = (trigger - op) * d >= 0      # 開盤已優於穿價後掛單價：仍按掛單價（保守）
+            else:
+                at_open = (px - op) * d >= 0            # 開盤已優於掛單價：仍按掛單價（保守）
             price, slip = px, 0.0
             through_stop = at_open and (float(oi.stop) - op) * d >= 0
             if through_stop:                            # 開盤同時越過掛單價和止損：按開盤價入場（隨即按開盤價止損）
@@ -483,18 +506,33 @@ class _Engine:
         slip = self.cost.slippage_pips
         diff = (price - p.entry_price) * p.dir
         pnl_usd = diff * self.contract * part
+        pnl_pips = diff / self.pip
         mpp = self.pip * self.contract * part
+        cost_pips = p.entry_spread_pips + p.entry_slip_pips + exit_half + slip
+        cost_usd = cost_pips * mpp
+        commission = 0.0
+        if self.cost.commission_usd_per_lot > 0:
+            commission = self.cost.commission_usd_per_lot * part
+            commission_pips = commission / mpp
+            pnl_usd -= commission
+            pnl_pips -= commission_pips
+            cost_pips += commission_pips
+            cost_usd += commission
         self.balance += pnl_usd
         lots_after = round(p.lots - part, 10)
-        p.partials.append({
+        rec = {
             "signal_time": T, "time": _ts(self.t[i]), "price": price, "lots": part, "lots_after": lots_after,
             "fraction": float(ins.fraction), "note": ins.reason, "indicators": dict(ins.indicators),
             "exit_spread_pips": exit_half, "exit_slippage_pips": slip,
-            "pnl_pips": diff / self.pip, "pnl_usd": pnl_usd,
+            "pnl_pips": pnl_pips, "pnl_usd": pnl_usd,
             # 這一部分分攤到的成本：入場點差與滑點按手數分攤 + 這次出場的點差與滑點
-            "cost_usd": (p.entry_spread_pips + p.entry_slip_pips + exit_half + slip) * mpp,
+            "cost_usd": cost_usd,
             "balance_after": self.balance,
-        })
+        }
+        if self.cost.commission_usd_per_lot > 0:
+            rec["cost_pips"] = cost_pips
+            rec["commission_usd"] = commission
+        p.partials.append(rec)
         p.lots = lots_after
 
     def _excursion(self, a: int, b: int, extra: list[float]) -> tuple[float, float]:
@@ -531,10 +569,20 @@ class _Engine:
         diff = (price - p.entry_price) * p.dir
         money_per_pip = self.pip * self.contract * p.lots
         pnl_usd = diff * self.contract * p.lots
+        pnl_pips = diff / self.pip
         slip_pips = p.entry_slip_pips + exit_slip
         cost_pips = p.entry_spread_pips + exit_half + slip_pips
+        cost_usd = cost_pips * money_per_pip
+        commission = 0.0
+        if self.cost.commission_usd_per_lot > 0:
+            commission = self.cost.commission_usd_per_lot * p.lots
+            commission_pips = commission / money_per_pip
+            pnl_usd -= commission
+            pnl_pips -= commission_pips
+            cost_pips += commission_pips
+            cost_usd += commission
         self.balance += pnl_usd
-        self.trades.append({
+        rec = {
             "trade_id": p.trade_id, "symbol": self.symbol, "direction": "long" if p.dir > 0 else "short",
             "signal_time": p.signal_time, "entry_time": p.entry_time, "entry_price": p.entry_price,
             "lots": p.lots, "size_factor": p.size_factor, "initial_stop": p.initial_stop, "initial_target": p.initial_target,
@@ -545,10 +593,13 @@ class _Engine:
             "entry_spread_pips": p.entry_spread_pips, "exit_spread_pips": float(exit_half),
             "slippage_pips": slip_pips, "cost_pips": cost_pips,
             "spread_cost_usd": (p.entry_spread_pips + exit_half) * money_per_pip,
-            "slippage_usd": slip_pips * money_per_pip, "cost_usd": cost_pips * money_per_pip,
-            "pnl_pips": diff / self.pip, "pnl_usd": pnl_usd, "mfe_pips": mfe, "mae_pips": mae,
+            "slippage_usd": slip_pips * money_per_pip, "cost_usd": cost_usd,
+            "pnl_pips": pnl_pips, "pnl_usd": pnl_usd, "mfe_pips": mfe, "mae_pips": mae,
             "balance_after": self.balance,
-        })
+        }
+        if self.cost.commission_usd_per_lot > 0:
+            rec["commission_usd"] = commission
+        self.trades.append(rec)
         self._closed_view(self.trades[-1])
         self.pos = None
 
@@ -558,16 +609,26 @@ class _Engine:
         price, exit_half = float(price), float(exit_half)
         diff = (price - p.entry_price) * p.dir
         last_usd = diff * self.contract * p.lots
+        last_commission = 0.0
+        if self.cost.commission_usd_per_lot > 0:
+            last_commission = self.cost.commission_usd_per_lot * p.lots
+            last_usd -= last_commission
         self.balance += last_usd
         L0 = p.entry_lots
         legs = [(x["lots"], x["price"], x["exit_spread_pips"], x["exit_slippage_pips"], x["pnl_usd"])
                 for x in p.partials] + [(p.lots, price, exit_half, float(exit_slip), last_usd)]
         mpp = self.pip * self.contract * L0
         pnl_usd = sum(x[4] for x in legs)
+        commission_usd = sum(x.get("commission_usd", 0.0) for x in p.partials) + last_commission
         exit_spread = sum(x[0] * x[2] for x in legs) / L0      # 按手數加權
         exit_slip_w = sum(x[0] * x[3] for x in legs) / L0
         slip_pips = p.entry_slip_pips + exit_slip_w
         cost_pips = p.entry_spread_pips + exit_spread + slip_pips
+        pnl_pips = pnl_usd / mpp
+        cost_usd = cost_pips * mpp
+        if commission_usd > 0:
+            cost_pips += commission_usd / mpp
+            cost_usd += commission_usd
         rec = {
             "trade_id": p.trade_id, "symbol": self.symbol, "direction": "long" if p.dir > 0 else "short",
             "signal_time": p.signal_time, "entry_time": p.entry_time, "entry_price": p.entry_price,
@@ -579,10 +640,13 @@ class _Engine:
             "entry_spread_pips": p.entry_spread_pips, "exit_spread_pips": exit_spread,
             "slippage_pips": slip_pips, "cost_pips": cost_pips,
             "spread_cost_usd": (p.entry_spread_pips + exit_spread) * mpp,
-            "slippage_usd": slip_pips * mpp, "cost_usd": cost_pips * mpp,
-            "pnl_pips": pnl_usd / mpp, "pnl_usd": pnl_usd, "mfe_pips": mfe, "mae_pips": mae,
+            "slippage_usd": slip_pips * mpp,
+            "cost_usd": cost_usd,
+            "pnl_pips": pnl_pips, "pnl_usd": pnl_usd, "mfe_pips": mfe, "mae_pips": mae,
             "balance_after": self.balance,
         }
+        if self.cost.commission_usd_per_lot > 0:
+            rec["commission_usd"] = commission_usd
         if p.partials:
             rec["exit_lots"] = p.lots
             rec["avg_exit_price"] = sum(x[0] * x[1] for x in legs) / L0
@@ -632,7 +696,7 @@ class _Engine:
                 "n_closed": len(self.trades)}
 
     def _params(self) -> dict:
-        return {
+        params = {
             "symbol": self.symbol, "timeframe": self.tf, "start": self.start, "end": self.end,
             "cost_model": self.cost.mode, "spread_pips": self.cost.spread_pips,
             "slippage_pips": self.cost.slippage_pips, "sizing": self.sizing.mode,
@@ -642,6 +706,12 @@ class _Engine:
             "strategy": type(self.strategy).__name__,
             "strategy_params": dict(getattr(self.strategy, "params", {}) or {}),
         }
+        # Keep legacy parameter serialization stable when the new costs are disabled.
+        if self.cost.commission_usd_per_lot > 0:
+            params["commission_usd_per_lot"] = self.cost.commission_usd_per_lot
+        if self.cost.trade_through_pips > 0:
+            params["trade_through_pips"] = self.cost.trade_through_pips
+        return params
 
 
 def run_backtest(m1: pd.DataFrame, strategy, *, symbol: str, spec: dict, timeframe: str,

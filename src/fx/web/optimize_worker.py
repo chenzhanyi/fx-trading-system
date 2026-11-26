@@ -261,6 +261,8 @@ def _execute_compute(manifest_path: Path) -> dict:
                             lots=req.get("size") if req.get("sizing") == "fixed" else None,
                             risk=req.get("size") if req.get("sizing") == "risk" else None,
                             balance=req.get("balance"), warmup_days=req.get("warmup_days"),
+                            commission=req.get("commission_usd_per_lot", 0.0),
+                            trade_through=req.get("trade_through_pips", 0.0),
                             disk_market=market_workspace)
     before = {p.name for p in (project / "runs").glob("*") if p.is_dir()} if (project / "runs").exists() else set()
     cmd_backtest(args)
@@ -268,6 +270,18 @@ def _execute_compute(manifest_path: Path) -> dict:
     if len(candidates) != 1 or not (candidates[0] / "params.json").is_file():
         raise RuntimeError("backtest did not create exactly one run artifact")
     run_dir = candidates[0]
+    params_path = run_dir / "params.json"
+    summary_path = run_dir / "summary.json"
+    if not summary_path.is_file():
+        raise RuntimeError("backtest result is missing summary.json")
+    try:
+        result_params = json.loads(params_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"backtest result params.json is invalid: {exc}") from exc
+    from fx.backtest.costs import cost_mismatch
+    mismatch = cost_mismatch(result_params, req)
+    if mismatch is not None:
+        raise RuntimeError(f"backtest result cost mismatch: {mismatch}")
     archive = root / "result.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(run_dir.rglob("*")):

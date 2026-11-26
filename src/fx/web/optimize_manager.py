@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..backtest.segments import segment_range
+from ..backtest.costs import backtest_overrides_mismatch
 from ..data.config import settings
 from ..data.store import m1_dir
 from ..shadow.hosts import load_hosts, probe
@@ -298,6 +299,8 @@ class Optimizer:
                     "risk": bt.get("risk_pct"), "lots": bt.get("lots")}
             if basis == "screen":
                 form.update(cost="data", spread=None, slippage=0.0, sizing="fixed", risk=None, lots=lots)
+            for cost_key in ("commission_usd_per_lot", "trade_through_pips"):
+                form[cost_key] = 0.0 if basis == "screen" else bt.get(cost_key, 0.0)
             try:
                 case["request"] = validate(self.app, form, strategy_factory=factory, allowed_timeframes=OPTIMIZE_TFS)
                 case["request"]["warmup_days"] = bt["warmup_days"]
@@ -399,6 +402,16 @@ class Optimizer:
                     if snapshot["status"] != "frozen" or snapshot.get("deps_changed"):
                         raise RuntimeError("凍結快照或引擎版本已變更，請重新校驗策略後再送出")
                     request = case["request"]
+                    # Older persisted optimize batches predate these fields;
+                    # their historical effective cost was zero.
+                    if batch.get("basis") == "screen":
+                        request["commission_usd_per_lot"] = 0.0
+                        request["trade_through_pips"] = 0.0
+                        with self.lock:
+                            self._write(batch)
+                    else:
+                        request.setdefault("commission_usd_per_lot", 0.0)
+                        request.setdefault("trade_through_pips", 0.0)
                     start, end = segment_range(self.app.segments, "tune")
                     if not start <= pd.Timestamp(request["start"], tz="UTC") < pd.Timestamp(request["end"], tz="UTC") <= end:
                         raise RuntimeError("調參段設定已變更，請在目前調參段內重新送出")
@@ -409,6 +422,12 @@ class Optimizer:
                     run_id = self.jobs._find_run("", tag)
                     if run_id and not (self.app.run_dir(run_id) / "summary.json").is_file():
                         run_id = None
+                    if run_id:
+                        params = json.loads((self.app.run_dir(run_id) / "params.json").read_text(encoding="utf-8"))
+                        mismatch = backtest_overrides_mismatch(params, request)
+                        if mismatch:
+                            case["message"] = f"同標籤既有結果成本不符（{mismatch}），重新執行"
+                            run_id = None
                     if run_id is None and host:
                         from .optimize_remote import run_remote
                         run_id = run_remote(host, case["request"], root, self.app, tag, cancel_event=self.stop)
@@ -429,7 +448,13 @@ class Optimizer:
                         with self.lock:
                             self._write(batch)
                         return
+                    params = json.loads((self.app.run_dir(run_id) / "params.json").read_text(encoding="utf-8"))
+                    mismatch = backtest_overrides_mismatch(params, request)
+                    if mismatch:
+                        raise RuntimeError(f"結果成本與請求不符（{mismatch}），未接受此案例")
                     summary = self.app.load_json(self.app.run_dir(run_id) / "summary.json")
+                    if not isinstance(summary, dict):
+                        raise RuntimeError("結果 summary 格式不正確，未接受此案例")
                     if market_files is not None and self._market_files(request) != market_files:
                         raise RuntimeError("調參行情已更新，請用同一份行情重新送出整批調優")
                     metrics = {k: summary.get(k) for k in METRICS}
@@ -441,6 +466,9 @@ class Optimizer:
                     case.update(status="done", run_id=run_id, summary=clean(metrics))
                     if pips is not None:
                         case["pips"] = pips
+                    if batch.get("basis") == "screen":
+                        case["costs"] = {"commission_usd_per_lot": request.get("commission_usd_per_lot", 0.0),
+                                         "trade_through_pips": request.get("trade_through_pips", 0.0)}
                 except WorkerMemoryError as exc:
                     with self.lock:
                         case.update(status="failed", error_kind="out_of_memory", message=str(exc))

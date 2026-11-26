@@ -27,7 +27,10 @@ def symbol(name: str) -> dict:
 
 
 def settings() -> dict:
-    return _load("settings.yaml")
+    result = _load("settings.yaml")
+    from ..backtest.costs import validate_cost_settings
+    validate_cost_settings(result.get("backtest", {}))
+    return result
 
 
 # 不接受環境變量覆蓋的鍵。保留段使用記錄若能被環境變量改寫，就等於能悄悄繞開記錄；

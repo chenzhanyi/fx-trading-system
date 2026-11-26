@@ -199,8 +199,12 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     strat = rs.cls()
     res = run_backtest(rs.m1, strat, **rs.kwargs)
     trades = res.trades
-    digits = int(rs.spec.get("digits", 5))
+    spec_digits = rs.spec.get("digits")
+    digits = 5 if spec_digits is None else int(spec_digits)
     tick = 10.0 ** -digits
+    cost = rs.kwargs["cost"]
+    digits_label = ("未設定（表格顯示默認 5 位）" if cost.trade_through_pips and spec_digits is None
+                    else f"{digits} 位")
     chosen = pick(trades, n, seed)
     boundary = pick_boundary(trades, chosen, tick)
     bset = {t["trade_id"] for t in boundary}
@@ -224,7 +228,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           "「符合 / 不符合 / 算不出來（規則單哪一句不夠明確）」。", ""]
     L += ["| 項目 | 內容 |", "|---|---|",
           f"| 生成時間（UTC） | {now:%Y-%m-%d %H:%M:%S} |",
-          f"| 品種 / 判定週期 / 報價小數位 | {rs.symbol} / {rs.timeframe} / {digits} 位（最小單位 {tick:.{digits}f}） |",
+          f"| 品種 / 判定週期 / 報價小數位 | {rs.symbol} / {rs.timeframe} / {digits_label}（最小單位 {tick:.{digits}f}） |",
           f"| 數據區間 | {rs.start.date()} ~ {rs.end.date()}（不含），暖機自 {rs.warm.date()} |",
           f"| 參數 | {'，'.join(f'{k}={v}' for k, v in params.items())} |",
           f"| 抽樣 | 全區間成交 {len(trades)} 筆；本次抽查 {len(allp)} 筆（按種子 {seed} 抽 {len(chosen)} 筆，"
@@ -233,6 +237,10 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           f"本文件覆蓋 {len(covered)} 種 |",
           f"| 規則單指紋 | `{sheet_sha256(code_dir / SHEET_NAME)}` |",
           f"| strategy.py 指紋 | `{file_sha256(code_dir / CODE_NAME)}` |"]
+    if cost.commission_usd_per_lot:
+        L += [f"| 往返佣金 | {cost.commission_usd_per_lot} USD / 手 |"]
+    if cost.trade_through_pips:
+        L += [f"| 穿價點數 | {cost.trade_through_pips} 點（pip） |"]
     if res.orders:
         st: dict = {}
         for o in res.orders:
@@ -241,6 +249,19 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
               "rejected": "觸發但被拒", "end_of_data": "數據結束時仍掛著"}
         L += [f"| 掛單 | 共 {len(res.orders)} 張：" + "、".join(f"{ST.get(k, k)} {v}" for k, v in sorted(st.items())) + " |"]
     L += [""]
+    if cost.trade_through_pips:
+        offset = float(rs.spec["pip_size"]) * float(cost.trade_through_pips)
+        comparisons = (
+            "止盈多單 bid_high >= 上界(target)，止盈空單 ask_low <= 下界(target)；"
+            "多單 limit 入場 ask_open / ask_low <= 下界(limit_price)，"
+            "空單 limit 入場 bid_open / bid_high >= 上界(limit_price)。"
+        )
+        eps = float(rs.spec["pip_size"]) * 1e-6
+        precision = f"epsilon = pip_size × 1e-6 = {eps!r} 價格單位"
+        boundaries = "上界(level) = level + offset − epsilon；下界(level) = level − offset + epsilon。"
+        L += ["穿價說明：報告提到的「觸發／觸及」須按此 offset 門檻重新核算。",
+              f"{precision}；offset = pip_size × 穿價點數 = {offset!r} 價格單位；"
+              f"{boundaries}{comparisons}", ""]
     L += ["說明：", "",
           f"- {FINGERPRINT_TEXT}",
           "- 時間一律 UTC，K 線以開盤時刻標記；「收盤時刻」是名義收盤（M15 那根 10:00 開、10:15 收）。",

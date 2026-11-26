@@ -26,6 +26,10 @@ backtest:
   cost_model: data           # data = 用數據自帶買賣價；fixed = 中間價 ± 指定點差的一半
   spread_pips: null          # fixed 模式必填
   slippage_pips: 0.0
+  # 兩項默認關閉。設為非零會改變回測與校驗成交，相關策略須重新凍結並重新 verify。
+  commission_usd_per_lot: 0.0  # 美元/手往返佣金，按各次平倉手數扣除
+  trade_through_pips: 0.0     # 限價單/止盈需多穿過的點數。仍按掛單價/止盈價成交。0 = 觸價即成交
+  # 限價單開盤達到穿價門檻且越過止損時，按開盤價入場並立即按開盤價止損。
   sizing: risk               # risk = 按風險比例；fixed = 固定手數
   risk_pct: 1.0
   lots: 0.1

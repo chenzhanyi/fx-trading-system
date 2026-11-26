@@ -9,19 +9,98 @@ import pandas as pd
 FIELDS = ("open", "high", "low", "close")
 
 
+def validate_cost_value(value, field: str, *, allow_none: bool = False):
+    """Validate a numeric cost setting and preserve its original numeric type."""
+    if value is None and allow_none:
+        return value
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} 必須為有限非負數值")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{field} 必須為有限非負數值")
+    return value
+
+
+def validate_cost_settings(settings: dict) -> dict:
+    """Validate cost keys from a settings backtest section, if present."""
+    for field in ("spread_pips", "slippage_pips", "commission_usd_per_lot", "trade_through_pips"):
+        if field in settings:
+            validate_cost_value(settings[field], field, allow_none=(field == "spread_pips"))
+    return settings
+
+
+def cost_mismatch(params: dict, request: dict) -> str | None:
+    """Describe a recorded/requested cost mismatch; only the two added costs default to zero."""
+    if not isinstance(params, dict) or not isinstance(request, dict):
+        return "invalid params or request"
+    fields = (("cost_model", "cost"), ("spread_pips", "spread"),
+              ("slippage_pips", "slippage"),
+              ("commission_usd_per_lot", "commission_usd_per_lot"),
+              ("trade_through_pips", "trade_through_pips"))
+    for recorded_key, request_key in fields:
+        optional_new_cost = recorded_key in ("commission_usd_per_lot", "trade_through_pips")
+        if not optional_new_cost and request_key not in request:
+            return f"{request_key}: missing requested value"
+        if not optional_new_cost and recorded_key not in params:
+            return f"{recorded_key}: missing recorded value"
+        expected = request.get(request_key, 0.0) if optional_new_cost else request[request_key]
+        recorded = params.get(recorded_key, 0.0) if optional_new_cost else params[recorded_key]
+        if recorded_key == "cost_model":
+            if expected not in ("data", "fixed") or recorded not in ("data", "fixed"):
+                return f"{recorded_key}: invalid or missing cost mode"
+            if recorded != expected:
+                return f"{recorded_key}: expected {expected!r}, got {recorded!r}"
+            continue
+        allow_none = recorded_key == "spread_pips"
+        try:
+            validate_cost_value(expected, recorded_key, allow_none=allow_none)
+            validate_cost_value(recorded, recorded_key, allow_none=allow_none)
+        except (TypeError, ValueError, OverflowError):
+            return f"{recorded_key}: invalid expected or recorded value"
+        if recorded != expected:
+            return f"{recorded_key}: expected {expected!r}, got {recorded!r}"
+    return None
+
+
+def backtest_overrides_mismatch(params: dict, request: dict) -> str | None:
+    """Validate costs and the recorded backtest overrides used by web jobs."""
+    mismatch = cost_mismatch(params, request)
+    if mismatch:
+        return mismatch
+    if any(key not in request for key in ("balance", "sizing", "size")):
+        return "missing requested backtest override"
+    sizing = request.get("sizing")
+    expected = {
+        "initial_balance": request.get("balance"),
+        "sizing": sizing,
+        "risk_pct": request.get("size") if sizing == "risk" else None,
+        "lots": request.get("size") if sizing == "fixed" else None,
+    }
+    for key, value in expected.items():
+        if key not in params:
+            return f"{key}: missing recorded value"
+        if params[key] != value:
+            return f"{key}: expected {value!r}, got {params[key]!r}"
+    return None
+
+
 @dataclass(frozen=True)
 class CostModel:
+    """回測成本設定。風險手數計算不計入直接佣金。"""
     mode: str = "data"               # data：用數據自帶買賣價；fixed：中間價 ± 點差一半
     spread_pips: float | None = None
     slippage_pips: float = 0.0
+    commission_usd_per_lot: float = 0.0
+    trade_through_pips: float = 0.0
 
     def __post_init__(self):
         if self.mode not in ("data", "fixed"):
             raise ValueError(f"成本模型只能是 data/fixed，收到 {self.mode!r}")
-        if self.mode == "fixed" and (self.spread_pips is None or self.spread_pips < 0):
+        validate_cost_value(self.spread_pips, "spread_pips", allow_none=True)
+        validate_cost_value(self.slippage_pips, "slippage_pips")
+        validate_cost_value(self.commission_usd_per_lot, "commission_usd_per_lot")
+        validate_cost_value(self.trade_through_pips, "trade_through_pips")
+        if self.mode == "fixed" and self.spread_pips is None:
             raise ValueError("fixed 成本模型須指定非負的 spread_pips")
-        if self.slippage_pips < 0:
-            raise ValueError("滑點不能為負")
 
     def apply(self, m1: pd.DataFrame, pip_size: float) -> pd.DataFrame:
         if self.mode == "data":
