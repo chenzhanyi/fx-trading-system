@@ -1,0 +1,331 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+from fx.web.projection_pages import loaders
+from fx.web.projection_status import status_card
+
+
+def _app(tmp_path):
+    strategies = tmp_path / "strategies"
+    data = tmp_path / "data"
+    strategies.mkdir()
+    data.mkdir()
+    return SimpleNamespace(strategies_dir=strategies, data_dir=data)
+
+
+def test_loaders_only_return_named_panels_for_page(tmp_path):
+    app = _app(tmp_path)
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    assert set(loaders(app, "gen", now)) == {"gen"}
+    assert set(loaders(app, "screen", now)) == {"screen", "pregate", "screen_jobs", "batches"}
+    assert set(loaders(app, "overview", now)) == {"gen", "screen", "pregate", "scheduler"}
+    assert set(loaders(app, "system", now)) == {"scheduler", "work", "batches"}
+
+
+def test_pregate_missing_or_incomplete_estimate_is_explicitly_unknown(tmp_path):
+    app = _app(tmp_path)
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    value = loaders(app, "screen", now)["pregate"]()
+    card = value["cards"][0]
+    assert card["state"] == "unknown"
+    assert card["reason_code"] == "PREGATE_INSUFFICIENT_DATA"
+    assert card["display_message"] == "無法估算"
+
+    report_dir = Path(app.data_dir) / "screen_pregate"
+    report_dir.mkdir()
+    (report_dir / "alpha.json").write_text(json.dumps({
+        "code": "alpha", "time": "2026-11-27T00:00:00+00:00", "mode": "enforce", "status": "unknown"
+    }), encoding="utf-8")
+    card = loaders(app, "screen", now)["pregate"]()["cards"][0]
+    assert card["reason_code"] == "PREGATE_INSUFFICIENT_DATA"
+    assert card["display_message"] == "無法估算"
+
+
+def test_pregate_complete_estimate_projects_threshold_and_stale_state(tmp_path):
+    app = _app(tmp_path)
+    strategy = Path(app.strategies_dir) / "alpha"
+    strategy.mkdir()
+    (strategy / "凍結.json").write_text(json.dumps({"current": {
+        "version": 2, "code_sha256": "code-hash", "sheet_sha256": "sheet-hash"
+    }}), encoding="utf-8")
+    report_dir = Path(app.data_dir) / "screen_pregate"
+    report_dir.mkdir()
+    (report_dir / "alpha.json").write_text(json.dumps({
+        "code": "alpha", "time": "2026-11-26T23:59:00+00:00", "mode": "report", "status": "pass",
+        "version": 2, "code_sha256": "code-hash", "sheet_sha256": "sheet-hash",
+        "projected_tune_trades": 12.0, "threshold": 8.0,
+    }), encoding="utf-8")
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    panel = loaders(app, "screen", now)["pregate"]()
+    card = panel["cards"][0]
+    assert card["state"] == "normal"
+    assert card["reason_code"] == "PREGATE_FREQUENCY_ESTIMATED"
+    assert card["projected_tune_trades"] == 12.0
+    assert card["threshold"] == 8.0
+
+
+def test_scheduler_thread_without_fresh_heartbeat_is_not_alive(tmp_path):
+    app = _app(tmp_path)
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    server = SimpleNamespace(batch_scheduler=SimpleNamespace(status=lambda: {
+        "running": True, "last_tick": "2026-11-26T23:00:00+00:00", "last_error": None,
+    }))
+    scheduler = loaders(app, "system", now, server=server)["scheduler"]()
+    assert scheduler["thread_alive"] is True
+    assert scheduler["heartbeat_alive"] is False
+    assert scheduler["running"] is False
+    assert scheduler["cards"][0]["state"] == "stale"
+
+
+def test_fresh_scheduler_heartbeat_is_alive_only_with_fresh_tick(tmp_path):
+    app = _app(tmp_path)
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    server = SimpleNamespace(batch_scheduler=SimpleNamespace(status=lambda: {
+        "running": True, "last_tick": "2026-11-26T23:59:00+00:00", "last_error": None,
+    }))
+    scheduler = loaders(app, "system", now, server=server)["scheduler"]()
+    assert scheduler["heartbeat_alive"] is True
+    assert scheduler["cards"][0]["state"] == "normal"
+
+    failed = SimpleNamespace(batch_scheduler=SimpleNamespace(status=lambda: {
+        "running": True, "last_tick": "2026-11-26T23:59:00+00:00", "last_error": "tick failed",
+    }))
+    result = loaders(app, "system", now, server=failed)["scheduler"]()
+    assert result["heartbeat_alive"] is False
+    assert result["cards"][0]["state"] == "fault"
+    assert result["cards"][0]["reason_code"] == "SCHEDULER_TICK_FAILED"
+
+
+def test_work_uses_actual_runtime_and_finished_timestamps(tmp_path):
+    app = _app(tmp_path)
+    task = Path(app.strategies_dir) / "alpha"
+    task.mkdir()
+    (task / "流程狀態.json").write_text(json.dumps({
+        "title": "Alpha title", "state": "frozen", "updated": "2026-11-26T23:58:00+00:00",
+        "steps": [{"step": "freeze", "started": "2026-11-26T23:57:00+00:00",
+                   "finished": "2026-11-26T23:58:00+00:00"}],
+    }), encoding="utf-8")
+    active_task = Path(app.strategies_dir) / "beta"
+    active_task.mkdir()
+    (active_task / "流程狀態.json").write_text(json.dumps({
+        "title": "Beta title", "state": "running", "running_step": "impl",
+        "updated": "2026-11-27T00:00:00+00:00", "steps": [],
+    }), encoding="utf-8")
+
+    class ScreenJobs:
+        def listing(self):
+            return {"jobs": [
+                {"id": "123456789abc", "code": "gamma", "state": "running",
+                 "created": "2026-11-26T23:59:00+00:00", "started": "2026-11-27T00:00:00+00:00",
+                 "updated": "2026-11-27T00:00:00+00:00"},
+                {"id": "abcdef123456", "code": "delta", "state": "passed",
+                 "started": "2026-11-26T22:00:00+00:00", "finished": "2026-11-26T22:01:00+00:00",
+                 "updated": "2026-11-26T22:01:00+00:00"},
+            ]}
+
+    import threading
+    gen = SimpleNamespace(_lock=threading.RLock(), _running={
+        "beta": {"step": "impl", "since": "2026-11-26T23:59:30+00:00", "phase": "implement"},
+    })
+    server = SimpleNamespace(gen=gen, screen_jobs=ScreenJobs())
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    work = loaders(app, "system", now, server=server)["work"]()
+    assert {row["code"] for row in work["current"]} == {"beta", "gamma"}
+    beta = next(row for row in work["current"] if row["code"] == "beta")
+    assert beta["started_at"] == "2026-11-26T23:59:30+00:00"
+    assert beta["current_phase"] == "implement"
+    alpha = next(row for row in work["last_completed"] if row.get("code") == "alpha")
+    assert alpha["finished_at"] == "2026-11-26T23:58:00+00:00"
+    screen_done = next(row for row in work["last_completed"] if row.get("code") == "delta")
+    assert screen_done["finished_at"] == "2026-11-26T22:01:00+00:00"
+
+
+def test_status_card_fresh_stale_and_missing_timestamps():
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    fresh = status_card("source", state="normal", reason_code="SOURCE_OK", next_action="none",
+                        at="2026-11-26T23:59:00+00:00", now=now, stale_after=120)
+    stale = status_card("source", state="normal", reason_code="SOURCE_OK", next_action="none",
+                        at="2026-11-26T23:00:00+00:00", now=now, stale_after=120,
+                        stale_reason="SOURCE_HEARTBEAT_STALE")
+    missing = status_card("source", state="normal", reason_code="SOURCE_OK", next_action="none",
+                          now=now, missing_reason="SOURCE_TIMESTAMP_MISSING")
+    assert fresh["state"] == "normal" and fresh["reason_code"] == "SOURCE_OK"
+    assert fresh["stale"] is False
+    assert fresh["as_of"] == "2026-11-26T23:59:00+00:00"
+    assert fresh["owner"] == "系統"
+    assert stale["state"] == "stale" and stale["reason_code"] == "SOURCE_HEARTBEAT_STALE"
+    assert stale["stale"] is True
+    assert stale["as_of"] == "2026-11-26T23:00:00+00:00"
+    assert stale["owner"] == "系統"
+    assert missing["state"] == "unknown" and missing["reason_code"] == "SOURCE_TIMESTAMP_MISSING"
+    assert missing["stale"] is False
+    assert missing["as_of"] is None
+    assert missing["owner"] == "待前置"
+
+
+def test_waiting_human_is_separate_from_generation_fault(tmp_path):
+    app = _app(tmp_path)
+    task = Path(app.strategies_dir) / "alpha"
+    task.mkdir()
+    (task / "流程狀態.json").write_text(json.dumps({
+        "title": "Alpha", "state": "awaiting_ruling", "updated": "2026-11-27T00:00:00+00:00",
+    }), encoding="utf-8")
+    task = Path(app.strategies_dir) / "beta"
+    task.mkdir()
+    (task / "流程狀態.json").write_text(json.dumps({
+        "title": "Beta", "state": "error", "updated": "2026-11-27T00:00:00+00:00",
+    }), encoding="utf-8")
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    panel = loaders(app, "gen", now)["gen"]()
+    by_code = {card["code"]: card for card in panel["cards"]}
+    assert by_code["alpha"]["state"] == "action_required"
+    assert by_code["alpha"]["reason_code"] == "GEN_AWAITING_HUMAN"
+    assert by_code["beta"]["state"] == "fault"
+
+
+def test_get_projection_isolates_panel_error_and_preserves_others(tmp_path, monkeypatch):
+    from fx.web import projection_pages
+    from fx.web.projection import get_projection
+
+    app = _app(tmp_path)
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    monkeypatch.setattr(projection_pages, "_screen_rows", lambda app: (_ for _ in ()).throw(OSError("screen source")))
+    status, response = get_projection(app, "overview", now=now)
+    assert status == 200
+    assert response["panels"]["gen"]["summary"]["total"] == 0
+    assert response["panels"]["screen"]["error"]["reason_code"] == "PROJECTION_SOURCE_ERROR"
+
+
+def test_screen_old_current_version_record_is_historical_not_failed(tmp_path, monkeypatch):
+    from fx.web import projection_pages
+
+    app = _app(tmp_path)
+    monkeypatch.setattr(projection_pages, "_screen_rows", lambda app: [{
+        "code": "alpha", "record_state": "current", "screened_at": "2026-11-01T00:00:00+00:00",
+        "passed": False, "gate_results": {"1": {"status": "fail"}},
+    }])
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    screen = loaders(app, "screen", now)["screen"]()
+    assert screen["summary"]["current"] == 0
+    assert screen["summary"]["historical"] == 1
+    assert screen["summary"]["failed"] == 0
+    assert screen["cards"][0]["state"] == "stale"
+
+
+def test_gen_summary_excludes_stale_tasks_but_keeps_total(tmp_path):
+    app = _app(tmp_path)
+    for code, updated in (("old", "2026-11-25T00:00:00+00:00"),
+                          ("fresh", "2026-11-27T00:00:00+00:00")):
+        task = Path(app.strategies_dir) / code
+        task.mkdir()
+        (task / "流程狀態.json").write_text(json.dumps({
+            "title": code, "state": "running", "running_step": "impl", "updated": updated,
+        }), encoding="utf-8")
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    summary = loaders(app, "gen", now)["gen"]()["summary"]
+    assert summary["total"] == 2
+    assert summary["running"] == 1
+    assert summary["historical"] == 1
+
+
+def test_screen_jobs_current_excludes_stale_and_missing_timestamps():
+    class ScreenJobs:
+        def listing(self):
+            return {"jobs": [
+                {"id": "111111111111", "code": "fresh", "state": "running",
+                 "started": "2026-11-27T00:00:00+00:00"},
+                {"id": "222222222222", "code": "old", "state": "running",
+                 "started": "2026-11-01T00:00:00+00:00"},
+                {"id": "333333333333", "code": "missing", "state": "queued"},
+            ]}
+
+    from fx.web.projection_pages import _screen_jobs
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    panel = _screen_jobs(SimpleNamespace(screen_jobs=ScreenJobs()), now)
+    assert [row["code"] for row in panel["current"]] == ["fresh"]
+    assert {row["status"] for row in panel["stale_work"]} == {"stale", "unknown"}
+
+
+def test_batches_exclude_stale_running_from_current_and_group_faults(tmp_path):
+    class BatchManager:
+        def listing(self):
+            return {"batches": [
+                {"id": "fresh", "state": "running", "updated_at": "2026-11-27T00:00:00+00:00"},
+                {"id": "old", "state": "running", "updated_at": "2026-11-25T00:00:00+00:00"},
+                {"id": "broken", "state": "halted", "updated_at": "2026-11-27T00:00:00+00:00"},
+            ]}
+
+    from fx.web.projection_pages import _batches
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    server = SimpleNamespace(batch_manager=BatchManager())
+    panel = _batches(server, now)
+    assert [row["id"] for row in panel["current"]] == ["fresh"]
+    stale_card = next(card for card in panel["cards"] if card["batch_id"] == "old")
+    assert stale_card["state"] == "stale"
+    assert [(row["id"], row["status"], row["reason_code"]) for row in panel["stale_work"]] == [
+        ("old", "stale", "BATCH_ACTIVE_STALE")]
+    assert [(row["id"], row["status"], row["reason_code"]) for row in panel["fault_work"]] == [
+        ("broken", "fault", "BATCH_HALTED")]
+    app = _app(tmp_path)
+    screen_panel = loaders(app, "screen", now, server=server)["batches"]()
+    system_panel = loaders(app, "system", now, server=server)["batches"]()
+    for page_panel in (screen_panel, system_panel):
+        assert [row["id"] for row in page_panel["current"]] == ["fresh"]
+        assert [row["id"] for row in page_panel["stale_work"]] == ["old"]
+        assert [row["id"] for row in page_panel["fault_work"]] == ["broken"]
+
+
+def test_handler_dispatch_projection_is_read_only_and_post_rejected(tmp_path, monkeypatch):
+    from fx.web.server import Handler
+    from fx.shadow import feed
+
+    app = _app(tmp_path)
+    app.runs_dir = tmp_path / "runs"
+    app.shadow_root = tmp_path / "shadow"
+    app.operations_root = app.runs_dir / "_operations"
+    app.runs_dir.mkdir()
+    app.shadow_root.mkdir()
+    app.operations_root.mkdir(parents=True)
+    (app.operations_root / "admission.json").write_text(json.dumps({
+        "schema": "fx-operation-admission-v1", "closed": True,
+        "closed_at": "2026-11-26T23:59:00+00:00",
+    }), encoding="utf-8")
+    monkeypatch.setattr(feed, "load_routes", lambda: {})
+
+    def snapshot(root):
+        paths = [root, *root.rglob("*")]
+        return {p.relative_to(root.parent): (p.stat().st_mtime_ns, p.stat().st_size, p.is_dir()) for p in paths}
+
+    before = snapshot(tmp_path)
+    calls = []
+    lease_calls = []
+
+    class AdmissionGate:
+        def work_lease(self, source):
+            lease_calls.append(source)
+            raise AssertionError("projection requests must not acquire a work lease")
+
+    server = SimpleNamespace(app=app, admission_gate=AdmissionGate(), _admission_closed=False)
+
+    def handler(method, page):
+        instance = object.__new__(Handler)
+        instance.path = f"/api/projection/{page}"
+        instance.server = server
+        instance.close_connection = False
+        instance._host_ok = lambda: True
+        instance._json = lambda status, payload: calls.append((status, payload))
+        instance._dispatch(method)
+        return calls[-1]
+
+    for page in ("overview", "gen", "screen", "shadow", "system"):
+        status, payload = handler("GET", page)
+        assert status == 200 and payload["page"] == page
+    status, payload = handler("POST", "gen")
+    assert status == 405
+    assert lease_calls == []
+    after = snapshot(tmp_path)
+    assert after == before

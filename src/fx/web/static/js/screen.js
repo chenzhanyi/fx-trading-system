@@ -375,6 +375,7 @@
 
     const selectedStations = new Set(), selectedSymbols = new Set();
     let workers = [], manifest = [], syncJobs = [];
+    let workersLoaded = false, manifestLoaded = false;
     let disposed = false, reading = false, ready = false, sending = false, configError = "", timer = null;
 
     function fillChoices(container, items, selected, limit, empty) {
@@ -384,6 +385,10 @@
         FX.fill(container, items.length ? items.map(({ id, label, description }) => {
           const input = h("input", { type: "checkbox", value: id, onchange: () => {
             if (input.checked) selected.add(id); else selected.delete(id);
+            // Keep background status/queue refreshes from replacing choices while
+            // the user is assembling an unsent sync request.
+            if (selectedStations.size || selectedSymbols.size) section.setAttribute("data-user-editing", "true");
+            else section.removeAttribute("data-user-editing");
             updateForm();
           } });
           return h("label", null, input, h("span", null, label, description ? h("small.muted", null, description) : null));
@@ -404,8 +409,12 @@
     function updateForm() {
       const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
       const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id));
-      for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
-      for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+      // Refreshes may update the available choices, but an unsent request (or
+      // a request being submitted) owns its selections until it completes.
+      if (!sending && !FX.isEditing()) {
+        for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
+        for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+      }
       fillChoices(stationChoices, stations.map(({ id, label }) => ({ id, label })), selectedStations, 8, "尚無啟用的 Windows 工作站。");
       const symbols = manifest.filter((item) => item.files > 0);
       fillChoices(symbolChoices, symbols.map((item) => ({ id: item.symbol, label: item.symbol,
@@ -446,20 +455,31 @@
     async function load() {
       if (disposed || reading) return;
       clearTimeout(timer);
+      if (FX.isEditing() && manifestLoaded) {
+        timer = setTimeout(load, 3000);
+        return;
+      }
       reading = true;
       try {
         const data = await FX.get(CACHE_PATH);
         if (disposed || sending) return;
+        const editing = FX.isEditing();
+        if (editing && manifestLoaded) return;
+        // Initialize each option source once even if the user has already
+        // selected from the other source. Later polling must not replace it
+        // while that selection is being edited.
+        if (!Array.isArray(data.symbols)) throw new Error("同步品種清單格式有誤。");
+        manifest = data.symbols;
+        manifestLoaded = true;
+        configError = data.config_error || "";
+        syncJobs = data.jobs;
         ready = true;
         section.hidden = false;
-        configError = data.config_error || "";
-        manifest = data.symbols;
-        syncJobs = data.jobs;
         FX.fill(status, configError ? h("p.small.neg", { role: "alert" }, configError) : null);
         updateForm();
         renderJobs();
       } catch (error) {
-        if (disposed) return;
+        if (disposed || (FX.isEditing() && manifestLoaded)) return;
         ready = false;
         section.hidden = error.status === 404;
         if (!section.hidden) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
@@ -481,10 +501,14 @@
         if (disposed) return;
         syncJobs = [...result.jobs, ...syncJobs.filter((job) => !result.jobs.some((added) => added.id === job.id))];
         selectedStations.clear();
+        section.removeAttribute("data-user-editing");
         renderJobs();
         FX.fill(feedback, h("p.small", { role: "status" }, `已加入 ${result.jobs.length} 台工作站的同步任務。`));
       } catch (error) {
-        if (!disposed) FX.fill(feedback, h("p.small.neg", { role: "alert" }, error.message));
+        if (!disposed) {
+          if (selectedStations.size || selectedSymbols.size) section.setAttribute("data-user-editing", "true");
+          FX.fill(feedback, h("p.small.neg", { role: "alert" }, error.message));
+        }
       } finally {
         sending = false;
         if (!disposed) {
@@ -495,8 +519,10 @@
     }
 
     load();
-    return { section, setWorkers(rows) {
+    return { section, workersLoaded() { return workersLoaded; }, setWorkers(rows) {
+      if (sending || (workersLoaded && FX.isEditing())) return;
       workers = rows;
+      workersLoaded = true;
       updateForm();
       renderJobs();
     }, destroy() {
@@ -516,7 +542,8 @@
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。"))), center, historical.section, batch, box);
+      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。"))), center, historical.section, batch, box);
+    const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
       heading.focus({ preventScroll: true });
@@ -764,11 +791,16 @@
 
     async function loadQueue() {
       if (destroyed || loadingQueue) return;
+      if (FX.isEditing() && historical.workersLoaded()) { clearTimeout(timer); timer = setTimeout(loadQueue, 3000); return; }
       loadingQueue = true;
       clearTimeout(timer);
       try {
         const d = await FX.get(QUEUE_PATH);
         if (destroyed || submitting) return;
+        if (FX.isEditing()) {
+          if (!historical.workersLoaded() && Array.isArray(d.workers)) historical.setWorkers(d.workers);
+          return;
+        }
         queueReady = true;
         FX.clear(jobsError);
         eligibility.clear();
@@ -794,7 +826,7 @@
         if (terminalKey !== null && terminalKey !== finished) loadStrategies();
         terminalKey = finished;
       } catch (e) {
-        if (destroyed || submitting) return;
+        if (destroyed || submitting || FX.isEditing()) return;
         queueReady = false;
         updateSelection();
         if (e.status === 404) {
@@ -861,7 +893,7 @@
 
     loadStrategies();
     loadQueue();
-    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); } };
+    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); stopProjection(); } };
   };
 
   function metricLine(m) {

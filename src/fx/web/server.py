@@ -38,6 +38,7 @@ TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 EXTERNAL_INTAKE_PATH = "/api/inbox/external"
+PROJECTION_PATH = "/api/projection"
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -368,7 +369,9 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
-            if method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
+            if self._is_projection(path):
+                status, obj = self._api(method, path, q)
+            elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
                         raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
@@ -401,6 +404,10 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _is_external_intake(path: str) -> bool:
         return path == EXTERNAL_INTAKE_PATH or path.startswith(EXTERNAL_INTAKE_PATH + "/")
+
+    @staticmethod
+    def _is_projection(path: str) -> bool:
+        return path == PROJECTION_PATH or path.startswith(PROJECTION_PATH + "/")
 
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
@@ -792,6 +799,12 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if self._is_projection(path):
+            if method != "GET":
+                raise ApiError(405, "控制台投影只接受讀取請求")
+            from .projection import get_projection
+            page = path.removeprefix(PROJECTION_PATH + "/")
+            return get_projection(self.server.app, page, server=self.server)
         app, jobs = self.server.app, self.server.jobs
         if path == "/api/screen/cache":
             if method == "GET":

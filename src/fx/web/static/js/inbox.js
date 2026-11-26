@@ -438,6 +438,7 @@
 
     let timer;
     async function poll() {
+      if (FX.isEditing()) { if (alive) timer = setTimeout(poll, 3000); return; }
       try {
         await refreshPlan();
       } catch (e) {
@@ -460,7 +461,7 @@
     let alive = true, busy = false, records = [], uploadMaxKb = null, uploadMaxFiles = null;
     let selectedId = new URLSearchParams(location.hash.split("?")[1] || "").get("id");
     const heading = h("div.page-head", null,
-      h("div", null, h("h2", null, "外部產物"), h("div.sub", null, "離線匯入外部規則、筆記與研究資料，僅供檢視。")),
+      h("div", null, h("h2", null, "外部產物"), h("div.sub", null, "上傳外部規則、筆記與研究材料供離線檢視；上傳內容不會直接執行。")),
       h("div.toolbar", null, h("a.btn", { href: "#/inbox" }, "收件庫"), h("a.btn.primary", { href: "#/inbox/external", "aria-current": "page" }, "外部產物")));
     const refLine = h("div.external-ref-line", null, "外部參照・單位 R・不參與排名");
     const notice = h("div", { role: "status", "aria-live": "polite" });

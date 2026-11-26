@@ -865,3 +865,41 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 .core-hud.pseudo-fs { overflow-y: auto; }
 div.core-btn { text-align: center; cursor: help; }
 .core-formwhy { margin: -8px 0 14px; color: var(--em300); word-break: break-word; }
+/* Standardized operational projection cards */
+.projection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin:0 0 16px}
+.projection-slot{margin:0 0 16px}
+.projection-panel{min-width:0}
+.projection-panel h3{margin:0 0 10px;font-size:var(--fs-md)}
+.projection-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
+.projection-card{display:flex;min-width:0;flex-direction:column;gap:7px;padding:10px 12px;border:1px solid var(--line);border-left:2px solid var(--line-strong);border-radius:var(--r-md);background:var(--panel);color:inherit;text-decoration:none}
+a.projection-card:hover{border-color:var(--accent);text-decoration:none}
+.projection-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.projection-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.projection-label{font-size:var(--fs-sm);color:var(--muted)}
+.projection-value{font:600 var(--fs-lg)/1.2 var(--font-mono,monospace);overflow-wrap:anywhere}
+.projection-detail,.projection-time,.projection-asof{font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}
+.projection-asof{margin:9px 0 0;text-align:right}
+.projection-fault{margin:0;color:var(--fault);font-size:var(--fs-sm)}
+.projection-next{font-size:var(--fs-sm);font-weight:600;color:var(--accent);overflow-wrap:anywhere}
+.projection-counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.projection-count{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-xs)}
+.projection-count summary,.projection-more summary,.projection-route summary{cursor:pointer}.projection-count[open]{align-items:flex-start;flex-direction:column}
+.projection-id-list{display:flex;gap:4px;flex-wrap:wrap}.projection-id{font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.projection-evidence{margin-top:10px;border-top:1px solid var(--line)}
+.projection-more{margin-top:8px}.projection-more>summary{font-size:var(--fs-xs);color:var(--muted)}
+.projection-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:6px;margin-top:10px}
+.projection-metric{display:flex;flex-direction:column;gap:3px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-xs)}
+.projection-metric b{font:600 var(--fs-lg)/1.1 var(--font-mono,monospace)}
+.projection-reports,.projection-pipelines{display:grid;gap:8px;margin-top:10px}
+.projection-report,.projection-pipeline{display:grid;gap:7px;padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);min-width:0}
+.projection-route{padding:8px 0;border-top:1px solid var(--line);font-size:var(--fs-xs)}.projection-route summary{cursor:pointer;overflow-wrap:anywhere}
+.projection-pipeline-head{display:grid;grid-template-columns:minmax(90px,1fr) minmax(110px,1.4fr) auto;gap:8px;align-items:center}
+.projection-pipeline-head a{color:var(--accent);font-weight:650}.projection-pipeline-evidence{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:var(--fs-xs);color:var(--muted)}
+.projection-cost{display:grid;gap:5px;padding-top:7px;border-top:1px solid var(--line);font-size:var(--fs-xs)}
+.projection-cost>div{display:flex;gap:7px;flex-wrap:wrap}.projection-cost>div b{color:var(--muted)}.projection-cost-hint{color:var(--muted)}
+.projection-work{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:10px}
+.projection-work-group{min-width:0;padding:9px;border:1px solid var(--line);border-radius:var(--r-md)}
+.projection-work-group h4{margin:0 0 8px;font-size:var(--fs-sm)}
+.projection-work-row{display:grid;gap:4px;padding:7px 0;border-top:1px solid var(--line);font-size:var(--fs-xs);overflow-wrap:anywhere}
+.projection-work-row time{color:var(--muted)}
+@media(max-width:600px){.projection-cards{grid-template-columns:1fr 1fr}.projection-card{padding:9px}.projection-asof{text-align:left}}
