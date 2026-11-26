@@ -100,7 +100,7 @@ def evaluate(code_dir: Any, *, frozen: Any, settings: Any) -> dict:
         if record_path.is_symlink():
             return _unknown("校驗記錄.json 是符號連結")
         record = json.loads(record_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+    except Exception:  # any malformed record (incl. RecursionError) must stay advisory: unknown
         return _unknown("無法讀取校驗記錄.json")
     if not isinstance(record, dict):
         return _unknown("校驗記錄格式無效")
@@ -158,7 +158,7 @@ def check_target(target: Any, *, option: Any, tune_range: Any, data_dir: Any,
         else:
             payload = json.loads(freeze_path.read_text(encoding="utf-8"))
             current = payload.get("current") if isinstance(payload, dict) else None
-    except (OSError, ValueError, TypeError):
+    except Exception:  # malformed freeze file -> unknown, never abort screening
         current = None
     target_identity = {key: getattr(target, key, None) for key in ("version", "code_sha256", "sheet_sha256")}
     if (not isinstance(current, dict) or type(current.get("version")) is not int
@@ -171,7 +171,10 @@ def check_target(target: Any, *, option: Any, tune_range: Any, data_dir: Any,
         frozen = current
     settings = {"screen": {"pregate": option}, "segments": {"tune": tune_range}}
     if frozen is not None:
-        verdict = evaluate(code_dir, frozen=frozen, settings=settings)
+        try:
+            verdict = evaluate(code_dir, frozen=frozen, settings=settings)
+        except Exception as exc:  # pregate is advisory; unexpected input never blocks screening
+            verdict = _unknown(f"預檢無法判定：{type(exc).__name__}")
     code = str(getattr(target, "code", code_dir.name))
     report = {"time": datetime.now(timezone.utc).isoformat(), "version": target_identity["version"],
               "code": code, "code_sha256": target_identity["code_sha256"],

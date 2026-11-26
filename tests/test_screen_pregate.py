@@ -61,7 +61,8 @@ def test_evaluate_equality_pass_and_identity_mismatches_are_unknown(tmp_path):
         assert pregate.evaluate(tmp_path, frozen=current, settings=settings)["status"] == "unknown"
 
 
-@pytest.mark.parametrize("record_text", [None, "{bad json}", "[]", "{}"])
+@pytest.mark.parametrize("record_text", [None, "{bad json}", "[]", "{}", "[" * 100000 + "]" * 100000,
+                                         b"\xff\xfe".decode("latin-1")])
 def test_missing_or_malformed_verification_is_unknown(tmp_path, record_text):
     if record_text is not None:
         (tmp_path / "校驗記錄.json").write_text(record_text, encoding="utf-8")
@@ -313,3 +314,24 @@ def test_web_queue_consumes_identity_bound_pregate_skip(tmp_path, monkeypatch):
         assert manager.listing()["summary"]["skipped"] == 1
     finally:
         manager.shutdown()
+
+
+@pytest.mark.parametrize("mode", ["report", "enforce"])
+def test_deeply_nested_verification_record_never_aborts_screening(tmp_path, monkeypatch, mode):
+    directory = make_strategy(tmp_path / "strategies", "nested_run")
+    (directory / "校驗記錄.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    ctx = core.make_ctx(cfg={**CFG, "pregate": {"mode": mode, "min_projected_trades": 1}},
+                        segments=SEGS, data_dir=tmp_path, cache_dir=tmp_path / "cache", workers=1,
+                        progress=lambda *_: None)
+    observed = {}
+
+    def scorer(targets, _ctx, **_kwargs):
+        observed["targets"] = [t.code for t in targets]
+        return {}
+
+    monkeypatch.setattr(core, "screen_targets", scorer)
+    result = core.screen([directory], ctx=ctx)
+    assert observed["targets"] == [directory.name]
+    assert directory.name not in result.get("skipped", {})
+    report = json.loads((tmp_path / "screen_pregate" / "nested_run.json").read_text())
+    assert report["status"] == "unknown"
