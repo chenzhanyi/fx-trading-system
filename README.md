@@ -1,6 +1,13 @@
 # 外匯交易系統
 
-目前有數據層、回測引擎、MT4 只讀行情接收、分析平台、策略生成與批量篩選、收件庫、影子運行及 Windows 委派調優。Demo MT4 已接入 EURUSD／XAUUSD，辦公室第二行情源待掛載驗收；目前沒有實盤下單或行情自動主備切換。詳見[規劃文檔](規劃文檔.md)、[開發日誌](docs/開發日誌.md)與[後續開發排程](docs/開發排程.md)。
+## 目前狀態一覽
+
+- **系統組成**包括歷史行情、MT4 只讀橋接、回測引擎、分析平台、收件庫、策略生成、批量篩選、影子運行與 Windows 研究工作站。
+- **資料流**由歷史 M1 開始，依序經過派生週期與資料品質檢查 → 策略規則單與實作 → `lint`、`verify`、抽查與凍結 → 兩輪制 v2 首輪篩選 → 影子運行。影子管道用 MT4 收到的已收盤 M1 模擬交易，並保存獨立賬本。
+- **主要指令**統一用 `.venv/bin/python -m fx` 執行。`import-archive`、`fetch-oanda` 與 `build-derived` 準備歷史資料。`serve` 啟動分析平台，`bridge` 接收即時行情。`strategy verify <代號>`、`strategy freeze <代號>` 與 `screen <代號>` 驗證、凍結及篩選策略。`shadow run` 處理影子行情。
+- **批次整合**涵蓋第 3 批佣金與穿價成交、第 4 批點差報告與下限、第 5 批共用指標庫、第 6 批觸發頻率預檢、第 8 批影子增量 K 線（預設關閉）及第 9 批共用篩選入口與模組拆分。影子行情主備切換亦已合併。第 7 批帳戶風控仍在 `fix/batch7-account-risk` 開發中、未合併。第 2 批的 `settings.local.yaml` 擱置在分支。
+- **行情主備**設定 EURUSD、XAUUSD 由 `fxcm-usdreal03` 主供、`fxcm-usddemo02` 備援。路由定義見 [影子行情設定](config/shadow_feed_merge.yaml)。
+- **文件導覽**從[文件索引](docs/索引.md)開始。開發背景見[規劃文檔](規劃文檔.md)、[開發日誌](docs/開發日誌.md)與[歷史開發排程](docs/開發排程.md)。
 
 ## 安裝
 
@@ -19,6 +26,7 @@ Mac 日常啟停可使用菜單欄的 **外匯系統管理.app**，統一管理�
 .venv/bin/python -m fx fetch-oanda       # 用 OANDA 補 2024-01-01 至今（續傳、可重跑）
 .venv/bin/python -m fx build-derived     # 合成 M5/M15/H1/H4/D1 緩存
 .venv/bin/python -m fx quality-report    # 生成 reports/data_quality.md 與 .json
+.venv/bin/python -m fx data spread-report --symbol EURUSD  # 比較歷史／實時 M1 點差
 .venv/bin/python -m fx backtest --segment tune          # 示例策略、EURUSD、M15、調參段
 .venv/bin/python -m fx serve             # 分析平台：http://127.0.0.1:8801/（--port 換端口）
 .venv/bin/python -m fx bridge            # MT4 接收端（默認 127.0.0.1:8790）；bridge status 看狀態，bridge sim 模擬 EA
@@ -26,7 +34,7 @@ Mac 日常啟停可使用菜單欄的 **外匯系統管理.app**，統一管理�
 .venv/bin/python -m pytest -m slow       # 另跑讀真實數據的慢測試（EURUSD 2019 截斷測試）
 ```
 
-各命令可加 `--symbols EURUSD XAUUSD` 只處理部分品種。品種規格在 `config/symbols.yaml`，路徑與參數在 `config/settings.yaml`。
+`import-archive`、`fetch-oanda`、`build-derived`、`quality-report` 可加 `--symbols EURUSD XAUUSD` 只處理部分品種。品種規格在 `config/symbols.yaml`，路徑與參數在 `config/settings.yaml`。
 
 ## 數據說明
 
@@ -40,9 +48,11 @@ Mac 日常啟停可使用菜單欄的 **外匯系統管理.app**，統一管理�
 
 - 代碼：`src/fx/backtest/`。`gate.py` 時鐘閘口（策略唯一的取數入口）；`engine.py` 成交模擬；`strategy.py` 策略協議與指令；`costs.py` 成本模型與手數；`ledger.py` 賬本輸出；`segments.py` 保留段守衛；`truncation.py` 通用截斷測試。示例策略在 `src/fx/strategies/ma_cross.py`。
 - 策略協議：`on_bar(ctx)` 返回 `None` 或 `Open(方向, stop, target=None, indicators={}, size_factor=1.0)` / `Modify(stop=, target=, clear_target=False)` / `Close(reason, indicators={}, fraction=1.0)` / `PlaceOrder(kind, 方向, price, stop, target=None, size_factor=1.0, expire_at=None, expire_bars=None)` / `CancelOrder(reason)`。`ctx.bars(tf, n)` 只給已收盤的 K 線副本；指標在切片上現算。`ctx.order` 是當前掛單、`ctx.closed_trades` 是判定時刻之前已平倉的成交（只讀）。分批平倉、掛單的成交規則見 `docs/策略生成/規則單模板.md` 的「引擎統一行為」第 7–10 條。
-- 指標庫 `src/fx/indicators.py` 提供 `sma`、`ema`、`rma`、`true_range`、`atr`、`atr_series`、`rsi`、`adx`、`bollinger`、`donchian`、`macd`。策略公式相符時優先使用庫函數。公式、NaN 與預熱規則見 `docs/策略生成/系統prompt.md` 的「指標實作約定」。
-- 命令行：`python -m fx backtest [--segment tune|validate | --start --end] [--strategy ma_cross] [--symbol EURUSD] [--tf M15] [--cost data|fixed --spread 點] [--slippage 點] [--commission 美元/手] [--trade-through 點] [--lots 手 | --risk 百分比] [--param 名=值] [--tag 標記]`。`--tag` 附加在 run_id 末尾（分析平台重跑時用來避免同秒重名）。
-- `--commission` 是每手往返佣金，按各次平倉手數扣除（含分批平倉）。`--trade-through` 設定限價單/止盈觸發所需的額外穿價幅度，成交仍按掛單價／止盈價，設為 0 則觸價即成交。若限價單開盤滿足穿價觸發門檻且同時越過止損，按開盤價入場並立即按開盤價止損，與引擎成交規則一致。兩者默認為 0，可在 `config/settings.yaml` 的 `backtest:` 設定。非零會改變回測與 verify 成交，相關策略須重新凍結並重新 verify。
+- 指標庫 `src/fx/indicators.py` 是策略共用實作，提供 `sma`、`ema`、`rma`、`true_range`、`atr`、`atr_series`、`rsi`、`adx`、`bollinger`、`donchian`、`macd`。策略公式相符時優先使用庫函數，避免策略自行實作造成計算差異。公式、NaN 與預熱規則見 `docs/策略生成/系統prompt.md` 的「指標實作約定」。
+- 命令行：`python -m fx backtest [--segment tune|validate|holdout] [--start UTC --end UTC] [--strategy ma_cross] [--symbol EURUSD] [--tf M15] [--cost data|fixed --spread 點] [--spread-floor 點] [--slippage 點] [--commission 美元/手] [--trade-through 點] [--lots 手 | --risk 百分比] [--param 名=值] [--tag 標記]`。`--tag` 附加在 run_id 末尾（分析平台重跑時用來避免同秒重名）。`--segment holdout` 的結束日沒有預設值，必須另給 `--end`；一般策略若覆蓋保留段，還須加 `--holdout`，而兩輪制家族必須走 `screen-holdout`。
+- `--commission` 是每手往返佣金（`backtest.commission_usd_per_lot`），按各次平倉手數扣除（含分批平倉）。`--trade-through` 設定限價單／止盈觸發所需的額外穿價幅度（`backtest.trade_through_pips`），成交仍按掛單價／止盈價，設為 0 則觸價即成交。若限價單開盤滿足穿價觸發門檻且同時越過止損，按開盤價入場並立即按開盤價止損。兩個設定均預設為 0。變更成本口徑後須重新 verify。若 verify 失敗，修正策略或設定後再次 verify；規則單與策略碼未變時 freeze 會拒絕重複凍結同一版本。
+- `--spread-floor` 僅作用於 `--cost data`，覆蓋 `backtest.spread_floor_pips` 中該品種的下限；目前設定為 `{}`（停用）。該品種的設定值非 `null` 時使用 `--cost fixed` 會被拒絕。下限會擴大低於下限的 M1 OHLC 買賣價差。調整設定後須重新 verify。分析平台的網頁重跑不套用此下限。
+- 使用 `.venv/bin/python -m fx data spread-report --symbol EURUSD [--years 年份 ...] [--live-source 來源] [--out 目錄]` 比較歷史與即時 M1 點差。`--symbol` 必填，`--years` 可選擇一個或多個 UTC 年份，`--live-source` 可限定即時來源。Markdown 與 JSON 預設寫入 `reports/spread`。
 - 輸出：`runs/<run_id>/`（不入庫）下 `trades.json`、`rejects.json`、`params.json`、`summary.json`；用了掛單時另有 `orders.json`。成交仍一筆一行：分批平倉的各次記在該行 `partial_exits`（`lots` 是開倉手數、`exit_lots` 是最後一次平倉的手數，盈虧與成本是合計，點數按開倉手數加權），掛單入場的記在 `entry_order`（在一根 M1 中途成交的，之後出場時的 `mfe_pips`／`mae_pips` 含成交那根整根的高低點，其中有成交之前的部分，會略為高估；成交當根就出場的以成交價為起點，不受影響）；這幾欄只在用到時出現，不用新能力的策略成交記錄與之前逐值相同。
 - 保留段（2024 起）：守衛在引擎入口 `run_backtest` 裡——實際回測區間觸及保留段而沒有顯式放行（`HoldoutPass`）就拋 `HoldoutError`；放行時追加一行到 `holdout_usage.log`（入庫）。命令行加 `--holdout` 走的就是這條路；截斷測試、`strategy verify`、`strategy sample` 都經過 `run_backtest`，因此一樣受保護。
 - 成交規則與時刻約定見 `engine.py` 開頭註釋。
@@ -138,9 +148,11 @@ python -m fx shadow compare eur-demo
 
 `only_local: true` 讓該路由的策略在 Mac 執行。設為 `false` 且指派工作站時，Mac 仍先選好行情，再用原有協議送往工作站。2026-11-17 Real03 斷檔的固定續接與凍結點差屬於 `merged` 模式。
 
+影子增量 K 線由 `config/settings.yaml` 的 `shadow.incremental_bars` 控制，預設為 `false`，採用全量重播。啟用增量後可設 `shadow.incremental_bars_audit_every` 每隔指定輪數做一次全量稽核，預設 `0` 表示關閉定期稽核。
+
 ### Windows 工作站
 
-家裡 `windows-mt4` 經 Tailscale 連到 `100.83.90.53`。SSH、SCP 與行情轉接使用同一份設定，以 `HostKeyAlias=192.168.1.75` 核對原主機金鑰。篩選與調優先核對工作站本地行情 SHA-256，缺檔時會列出品種及年度。研究派工的檔案傳輸量可在 `.cache/remote-timeouts.jsonl` 按 run ID 查詢。辦公室用途限於行情和既有影子。辦公室 SSH 使用 Tailscale `100.86.44.110:22`，以 `HostKeyAlias=[127.0.0.1]:9090` 核對原金鑰。兩條行情轉接都送到 Mac 的 `127.0.0.1:8790`。
+家裡 `windows-mt4` 經 Tailscale 連到 `100.83.90.53`。SSH、SCP 與行情轉接使用同一份設定，以 `HostKeyAlias=192.168.1.75` 核對原主機金鑰。篩選與調優先核對工作站本地行情 SHA-256，缺檔時會列出品種及年度。研究派工的檔案傳輸量可在 `.cache/remote-timeouts.jsonl` 按 run ID 查詢。辦公室工作站已啟用研究派工，也承載行情和既有影子；具體能力以 `shadow.workers.<代號>.research_enabled` 為準。辦公室 SSH 使用 Tailscale `100.86.44.110:22`，以 `HostKeyAlias=[127.0.0.1]:9090` 核對原金鑰。兩條行情轉接都送到 Mac 的 `127.0.0.1:8790`。
 
 在 `config/settings.yaml` 的 `shadow.workers` 登記主機、SSH 使用者、獨立私鑰路徑和已核對的 known-hosts 檔案。每台可指定 `port`（預設 22）。控制台「影子運行」顯示工作站狀態、上次檢查、管道指派和最後一次成功入賬的執行器。Windows 工作程式用 SSH 啟動，部署和運行均使用已登記的端點。首次更改工作站設定後重啟 `shadow run` 載入；管道指派可從頁面即時切換。
 
@@ -176,18 +188,48 @@ shadow:
 
 凍結之後、進入影子運行之前，用歷史數據把站不住的策略淘汰掉。原則是**篩選而非排名**：每條標準是一道過/不過的門，不挑成績最好的。
 
+### 現行兩輪制 v2
+
+目前啟用的規則為 `two_round_v2` 第 2 版，詳見 [screen_v2.yaml](config/screen_v2.yaml)。`config/settings.yaml` 的 `screen_v2.family_ledger`、`screen_v2.second_round_audit` 與 `screen_v2.cohort_dir` 指定家族帳本、稽核及分組資料位置。日常首輪使用 `screen`。
+
 ```sh
-.venv/bin/python -m fx screen <代號>          # 篩選一個策略
-.venv/bin/python -m fx screen --all           # 篩選 strategies/ 下全部策略，再查相關性
-.venv/bin/python -m fx screen <代號> --rerun  # 同一凍結版本也重新動用驗證段（會再記一行使用記錄）
-.venv/bin/python -m fx screen --all --workers 4   # 並行進程數（默認 settings.yaml 的 screen.workers = 6）
+.venv/bin/python -m fx screen <代號>              # 依凍結的兩輪制快照執行首輪
+.venv/bin/python -m fx screen --all               # 提交全部已發現策略並重算 v2 cohort
+.venv/bin/python -m fx screen <代號> --workers 4  # 覆蓋並行數
+.venv/bin/python -m fx screen --all --workers 4   # 覆蓋並行數並提交全部策略
+.venv/bin/python -m fx screen-upgrade <代號> --symbol EURUSD --reason "事前理由" --variant "事前變體"
+.venv/bin/python -m fx screen-holdout <家族代號> --symbol EURUSD  # 只供完成影子資格後的第二輪
+.venv/bin/python -m fx tune-batch run <已提交清單.json> # B 類批次調優流程
+```
+
+- A 類首輪的 A1–A3 用調參段 `b_tune`。A1 至少 30 筆且家族樣本數對應的一側 bootstrap 下界為正，A2 是三檔成本壓力均為正，A3 檢查跨年穩定性。A4 在同品種同類的整個 v2 cohort 重算相關性去重。A 類 A5 驗證段門只在 A1–A3 通過後使用，至少 10 筆且下界為正，每個凍結版本一次。
+- 只接受帶有有效家族、A/B 分類與來源證據的凍結版本。相同凍結指紋和規則指紋已有結果時會沿用該記錄；相同版本改用新規則會被拒絕。沒有可沿用結果，而該版本的驗證段已使用或留有中斷待核對記錄時，送篩會拒絕。
+- B 類沿用五道門及參數鄰域門，兩輪制的 6 年調參段最低 20 筆，3 年驗證段最低 10 筆。每個凍結版本只使用一次驗證段。`screen` 按提交快照中的分類和規則運行，不要改用舊規則結果推斷目前資格。
+- `--rerun` 會被 CLI 接受，但在 v2 路徑沒有作用，不能重跑驗證段或繞過每凍結版本一次的使用守衛。
+- v2 會拒絕舊制 `--tune-only`。
+- `screen-holdout` 要求首輪記錄合格，並以策略首次篩選後建立的真實行情影子管道驗證：至少 3 個日曆月、20 筆完整生命週期的已平倉成交、所有賬本重放核對通過，且影子每筆期望達到首輪下界。通過後才預約唯一一次保留段。失敗或中斷的預約會封閉家族。
+- 升版必須先以 `screen-upgrade` 登記理由與變體，再提交理由文件，才可改策略。升版資格限於尚未使用驗證段且首輪未失敗的家族。家族有升版次數及首輪版本數限制，參數變更理由須在檢視成績前登記。
+
+`screen_v2.yaml` 是篩選門檻的正式來源；下面的「舊五道門」文字僅供理解及重現歷史篩選記錄，不代表目前 v2 所有類別的流程。
+
+### 觸發頻率預檢
+
+`config/settings.yaml` 的 `screen.pregate.mode` 控制首輪預檢，在本機回測或遠端派工前執行。它適用舊五道門和目前兩輪制首輪。校驗記錄的凍結版本、策略程式與規則單指紋都須和目前版本一致；估算成交數為校驗成交數 × 調參段 UTC 日曆天數 ÷ 校驗段 UTC 日曆天數（起日含、迄日不含）。校驗記錄缺失、無效或指紋不符時，預檢為未知，照常篩選。
+
+- `off` 關閉預檢。設定缺少 `screen.pregate` 區塊時也採用此模式。
+- `report` 為目前預設，照常完成篩選，在終端顯示估算結果，另寫 `data/screen_pregate/<代號>.json`（隨資料目錄設定）。
+- `enforce` 在估算數低於 `screen.pregate.min_projected_trades`（預設 30）時跳過，僅存預檢結果，不記為正式篩選失敗。`python -m fx screen <代號> --no-pregate` 可直接執行本次的正式篩選。
+
+### 舊五道門（歷史記錄）
+
+以下門檻與旗標只描述舊制記錄。
+
+```sh
+.venv/bin/python -m fx screen <代號> --rerun         # 舊制：重新動用驗證段
+.venv/bin/python -m fx screen <代號> --tune-only    # 舊制：只跑調參段前四門
 ```
 
 - **只接受**已凍結、規則單和 `strategy.py` 與凍結版本一致、凍結後系統代碼沒改過（或改過但 verify 已確認成交不變）的策略；其他一律拒絕並說明原因。品種和判定週期取自規則單的基本信息。
-- **觸發頻率預檢**適用於舊五道門與兩輪制首輪，在本機回測或遠端派工之前執行。校驗記錄的版本、策略程式與規則單指紋都須與目前凍結版本一致。估算筆數為校驗成交數 × 調參段天數 ÷ 校驗段天數，兩段均按 UTC 日曆日期之差計算（起日含、迄日不含）。校驗記錄缺失、無效或指紋不符時，預檢結果為未知，照常篩選。
-  - `off` 關閉預檢。舊設定缺少 `screen.pregate` 區塊時也採用此模式。
-  - `report` 為預設，照常完成篩選，在終端顯示估算結果，另寫入 `data/screen_pregate/<代號>.json`（隨資料目錄設定）。正式篩選記錄、總表、兩輪制帳本及回測快取沿用原有口徑。
-  - `enforce` 在估算筆數低於 `screen.pregate.min_projected_trades`（預設 30）時跳過，僅存預檢結果，不記為正式篩選失敗。可用 `python -m fx screen <代號> --no-pregate` 略過本次預檢，依原篩選規則執行。
 - **口徑**：固定手數（`screen.lots`，默認 1 手），成績以點計，不複利。「每筆期望（點）」= 每筆的點數按手數加權後取平均（一筆的美元盈虧 ÷ 每點價值 ÷ 固定手數）：策略用 `size_factor` 縮小倉位的筆按比例少算；分批平倉的筆按整筆算。記錄裡另有不加權的平均點數供參考。
 - **五道門**（按順序，前一道不過就停，後面標「未查」）：
   1. 筆數：調參段（2015–2020）全段、預設參數、數據點差，成交 ≥ `min_trades_tune`。
@@ -199,13 +241,12 @@ shadow:
 - **保留段**：篩選組裝區間時先查，調參段或驗證段觸及保留段就拒絕；引擎守衛另擋一次（篩選從不放行保留段）。
 - **相關性**（只在 `--all`）：通過五道門的策略按品種分組，比調參段每日盈虧（點，按出場日 UTC 歸日，沒有出場的工作日記 0）的皮爾遜相關係數；高於 `max_correlation` 的一對只留一個——鄰域穩健比例高的留下，並列看調參段筆數多的，再並列按代號字母序。被去掉的標「與 X 高度相關」。不看驗證段成績。
 - **輸出**（入庫）：`strategies/<代號>/篩選記錄.json`（凍結版本與指紋、各門的數字與門檻、成本各檔、鄰域每個參數挪動後的結果、運行時間、系統代碼指紋）；`--all` 另寫 `strategies/_篩選總表.json`。
-- **調參段初篩**可用 `python -m fx screen <代號> --tune-only`。執行前四道門並在終端顯示結果，驗證段與正式篩選記錄留到完整篩選。
 - **並行與緩存**：同一階段的回測放進同一個進程池（spawn）。結果緩存在 `.cache/screen/`（不入庫），鍵是策略指紋、系統代碼指紋、參數、區間、成本、手數、所讀 M1 文件的大小與修改時間；重跑篩選不重算。門檻與檔位在 `config/settings.yaml` 的 `screen:` 段，是在看任何篩選結果之前定的，之後不按結果回頭調。
 - 代碼：`src/fx/screen/`（`core.py` 五道門與記錄、`runs.py` 單次回測、緩存與並行、`corr.py` 相關性）。
 
 ## MT4 橋接（只讀 EA 與接收端）
 
-Windows 上的 MT4 掛一個只讀 EA（`mt4/FxBridgeEA.mq4`），每根 M1 收盤把買價 K 線和這一分鐘的點差推給 Mac 上的接收端；接收端校驗、換算成 UTC、落盤，控制台「實時數據」頁顯示連接狀態。協議見 `docs/橋接協議.md`（唯一定義在 `src/fx/bridge/protocol.py`），EA 的安裝步驟見 `mt4/安裝說明.md`。**EA 還沒有在真的 MT4 上編譯、運行過**；Mac 這邊用按同一協議寫的模擬 EA 測通。
+Windows 上的 MT4 使用只讀 EA（`mt4/FxBridgeEA.mq4`），每根 M1 收盤把買價 K 線和這一分鐘的點差推給 Mac 上的接收端；接收端校驗、換算成 UTC、落盤，控制台「實時數據」頁顯示連接狀態。協議見 `docs/橋接協議.md`（唯一定義在 `src/fx/bridge/protocol.py`），EA 的安裝步驟見 `mt4/安裝說明.md`。Demo02／Real03 來源的正式接收與心跳已有運行驗收（見[橋接與離網影子驗收](docs/橋接與離網影子驗收-2026-11-18.md)及[管理器統一驗收](docs/系統管理統一驗收-2026-11-20.md)）；該驗收沒有重新編譯或重啟 Windows 上的 MT4 EA。Mac 也可用協議相同的模擬 EA 驗證接收端。
 
 ```sh
 .venv/bin/python -m fx bridge                 # 啟動接收端（獨立進程；默認只綁 127.0.0.1:8790）
@@ -253,12 +294,12 @@ Windows 上的 MT4 掛一個只讀 EA（`mt4/FxBridgeEA.mq4`），每根 M1 收�
   - K 線複盤：點成交表某一行，圖跳到那筆；入場箭頭（藍＝多、橙＝空）、出場圓點（綠＝盈、紅＝虧），止損止盈虛線只畫在持倉期間，中途改單畫成階梯；右側列出這筆的全部欄位。上一筆／下一筆按鈕或鍵盤左右鍵，順序跟成交表當前的排序和篩選走。週期可切 M1–D1（默認回測的判定週期），價格可切買價／賣價／中間價（兩者記在網址裡，切換主題、刷新後保留）；拖動到邊緣自動續載。可疊加 SMA / EMA，在當前顯示的 K 線上計算；策略若聲明了默認疊加（如均線交叉的快慢線，按中間價算，與策略一致）會自動加上。
   - 統計：摘要、資金曲線與回撤、按出場原因／多空／年的分組表、運行參數、被拒指令。
   - 改參數重跑：預填這次的參數，改完點「運行」。後台調用 `python -m fx backtest`，同時最多 2 個，其餘排隊；完成後可打開新結果或與原結果對比。
-- **策略篩選**：策略表列出凍結狀態、五道門的結論及最近篩選時間。可從策略詳情加入單筆任務，也可在篩選任務頁勾選策略批次加入佇列。任務列出凍結版本、排隊與執行時間、工作站和當前階段的已完成項數。自動選擇把不同策略分派到空閒的已就緒 Windows 工作站，每台同時執行一個篩選或調優任務。同一策略依序通過各道門。所有已就緒的工作站都在忙時，後續任務留在佇列等待。沒有工作站就緒時，自動選擇可以使用本機。指定工作站暫時不可用時，任務保留在佇列等待。平台重啟後恢復排隊中的任務，執行中的任務標為中斷。工作站的驗證結果未確認時，該版本會保留待確認狀態，避免重複動用驗證段。
+- **策略篩選**：策略表列出凍結狀態、目前篩選規則的各門結論及最近篩選時間。可從策略詳情加入單筆任務，也可在篩選任務頁勾選策略批次加入佇列。任務列出凍結版本、排隊與執行時間、工作站和當前階段的已完成項數。自動選擇會依策略類別、行情來源授權和工作站能力，分派到空閒且已就緒的 Windows 工作站，每台同時執行一個篩選或調優任務；受限的工作站來源不會上傳 M1。所有合資格工作站都在忙時，後續任務留在佇列等待。沒有工作站就緒時，自動選擇可以使用本機。指定工作站暫時不可用時，任務保留在佇列等待。平台重啟後恢復排隊中的任務，執行中的任務標為中斷。工作站的驗證結果未確認時，該版本會保留待確認狀態，避免重複動用驗證段。
 - **工作站歷史資料**：在策略篩選的任務頁勾選工作站與品種，點「預先同步歷史資料」，即可查看各站同步進度。同步涵蓋配置的調參段、驗證段及所需暖機資料，排除保留段，也不會啟動回測。檔案存放於工作站設定的 `remote_root/cache`，預設為 `.fx-shadow-worker/cache`。遠端篩選與調優共用這個磁碟快取，會按內容雜湊重用已同步且未變更的行情檔。
 - **對比**：統計並排（不同的行加底色，較好綠、較差紅）、參數差異、資金曲線疊圖。
 - **時間**：右上角切換「本地時間 / UTC」，默認本地時間；只改顯示，K 線一律按數據的 open_time 放置（H4/D1 以紐約 17:00 為日界）。
-- **保留段**：平台不提供保留段。重跑的結束日期最晚是保留段起點（不含），前後端都會拒絕，也從不傳 `--holdout`；K 線接口不給保留段的行情，只有打開一次標了保留段的回測時，才給該回測區間之內的那部分。保留段只能從命令行顯式運行。
-- 安全：只綁 127.0.0.1，只接受 Host 為 127.0.0.1／localhost 的請求；回測編號、品種、週期、策略代號、抽查報告名都過白名單，讀不到 `runs/`、`data/`、`strategies/` 之外的文件。控制台的接口（`/api/status`、`/api/overview`、`/api/data`、`/api/data/quality`、`/api/live`、`/api/live/bars?source=&symbol=&minutes=`、`/api/strategies[/<代號>[/samples/<報告>]]`、`/api/system`）全部只讀；唯一的寫是 `POST /api/data/quality`（觸發重算質量統計），與策略生成的寫操作一樣要帶頁面令牌。
+- **保留段**：平台不提供保留段。重跑的結束日期最晚是保留段起點（不含），前後端都會拒絕，也從不傳 `--holdout`；K 線接口不給保留段的行情，只有打開一次標了保留段的回測時，才給該回測區間之內的那部分。舊式保留段只能從命令行顯式運行；兩輪制家族的唯一正式二輪入口是 `screen-holdout`。
+- 安全：只綁 127.0.0.1，只接受 Host 為 127.0.0.1／localhost 的請求；回測編號、品種、週期、策略代號、抽查報告名都過白名單，讀不到 `runs/`、`data/`、`strategies/` 之外的文件。`/api/status`、`/api/overview`、`/api/data`、`/api/data/quality`、`/api/live`、`/api/live/bars`、`/api/strategies`、`/api/system` 等查詢接口只讀；另有策略生成、收件庫、篩選、調優、影子及批次等明確寫入接口，並要求頁面令牌（包括重算質量統計的 `POST /api/data/quality`）。
 - 策略的可選聲明（都不是策略協議的必填項）：類屬性 `title`（中文名）、`param_labels`、`indicator_labels`（中文標籤），方法 `chart_overlays()` 返回 `[{"kind": "sma"|"ema", "period": n, "price": "mid"|"display", "label": "…"}]`。
 - **策略生成**：見上面「策略生成頁」。
 - 代碼：`src/fx/web/`（`server.py` HTTP、`api.py` 數據接口、`console.py` 控制台的只讀接口與質量統計任務、`bars.py` K 線取數、`jobs.py` 重跑隊列、`static/` 前端：`app.css` 是全部設計變量與樣式，`js/common.js` 是外殼、路由與共用部件，每頁一個腳本）。K 線取數讀 `data/m1`（M1）和 `data/derived`（其他週期），所以導入數據後要先 `build-derived`。
