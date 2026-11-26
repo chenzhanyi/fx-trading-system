@@ -285,3 +285,54 @@ def test_batch_table_view_select_all_filter_and_hidden_selection(tmp_path):
     assert out["empty"] is True and "已勾選 50 項（其中 50 項不在目前篩選中）" in out["afterEmpty"]
     for page in (out["after1"], out["statusOptions"]):
         assert "/api/" not in page
+
+
+def test_cache_form_keeps_symbol_checked_when_initial_station_request_resolves(tmp_path):
+    out = _run_node(tmp_path, r"""
+  let resolveQueue;
+  const queuePending = new Promise((resolve) => { resolveQueue = resolve; });
+  let posted = null;
+  FX.get = async (path) => {
+    if (path === "/api/screen/cache") return { symbols: [{ symbol: "EURUSD", files: 2, bytes: 120 }], jobs: [] };
+    if (path === "/api/screen/jobs") return queuePending;
+    if (path === "/api/screen") return { strategies: [], summary_time: null };
+    return { jobs: [], workers: [], symbols: [] };
+  };
+  FX.post = async (path, payload) => { posted = { path, payload }; return { jobs: [] }; };
+  const main = document.createElement("main");
+  El_.prototype.hasAttribute = function (name) { return Object.prototype.hasOwnProperty.call(this.attrs, name); };
+  El_.prototype.removeAttribute = function (name) { delete this.attrs[name]; };
+  Object.defineProperty(El_.prototype, "value", { get() { return this.attrs.value; }, set(v) { this.attrs.value = v; } });
+  Object.defineProperty(El_.prototype, "parentElement", { get() { return this.parentNode?.nodeType === 1 ? this.parentNode : null; } });
+  Node_.prototype.querySelectorAll = function (selector) {
+    const match = selector === "input" ? (n) => n.tagName === "input"
+      : selector === "[data-user-editing=true]" ? (n) => n.attrs?.["data-user-editing"] === "true" : () => false;
+    return all(this, match).filter((n) => n !== this);
+  };
+  document.getElementById = (id) => id === "main" ? main : null;
+  const view = FX.views.screenList(main, new URLSearchParams());
+  await tick();
+  const symbol = all(main, (n) => n.tagName === "input" && n.attrs.value === "EURUSD")[0];
+  out.symbolAvailableBeforeStations = Boolean(symbol);
+  symbol.checked = true; fire(symbol, "change");
+  out.editingBeforeStations = FX.isEditing();
+  resolveQueue({ strategies: [], jobs: [], summary: {}, workers: [{ id: "ws-a", label: "工作站 A", enabled: true }] });
+  await tick();
+  const station = all(main, (n) => n.tagName === "input" && n.attrs.value === "ws-a")[0];
+  const renderedSymbol = all(main, (n) => n.tagName === "input" && n.attrs.value === "EURUSD")[0];
+  out.symbolStillChecked = renderedSymbol.checked;
+  out.stationAvailable = Boolean(station);
+  if (station) {
+    station.checked = true; fire(station, "change");
+    const send = all(main, (n) => n.tagName === "button" && text(n).includes("預先同步歷史資料"))[0];
+    out.submitEnabled = !send.disabled;
+    fire(send, "click"); await tick();
+    out.posted = posted;
+  }
+  view.destroy();
+""")
+    assert out["symbolAvailableBeforeStations"] is True
+    assert out["editingBeforeStations"] is True
+    assert out["symbolStillChecked"] is True
+    assert out["stationAvailable"] is True and out["submitEnabled"] is True
+    assert out["posted"] == {"path": "/api/screen/cache", "payload": {"workers": ["ws-a"], "symbols": ["EURUSD"]}}

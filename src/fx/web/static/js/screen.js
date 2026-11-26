@@ -375,6 +375,7 @@
 
     const selectedStations = new Set(), selectedSymbols = new Set();
     let workers = [], manifest = [], syncJobs = [];
+    let workersLoaded = false, manifestLoaded = false;
     let disposed = false, reading = false, ready = false, sending = false, configError = "", timer = null;
 
     function fillChoices(container, items, selected, limit, empty) {
@@ -454,7 +455,7 @@
     async function load() {
       if (disposed || reading) return;
       clearTimeout(timer);
-      if (FX.isEditing()) {
+      if (FX.isEditing() && manifestLoaded) {
         timer = setTimeout(load, 3000);
         return;
       }
@@ -462,19 +463,23 @@
       try {
         const data = await FX.get(CACHE_PATH);
         if (disposed || sending) return;
-        // A request may have started just before a checkbox was changed. Ignore
-        // its snapshot so it cannot prune or otherwise disturb the live form.
-        if (FX.isEditing()) return;
+        const editing = FX.isEditing();
+        if (editing && manifestLoaded) return;
+        // Initialize each option source once even if the user has already
+        // selected from the other source. Later polling must not replace it
+        // while that selection is being edited.
+        if (!Array.isArray(data.symbols)) throw new Error("同步品種清單格式有誤。");
+        manifest = data.symbols;
+        manifestLoaded = true;
+        configError = data.config_error || "";
+        syncJobs = data.jobs;
         ready = true;
         section.hidden = false;
-        configError = data.config_error || "";
-        manifest = data.symbols;
-        syncJobs = data.jobs;
         FX.fill(status, configError ? h("p.small.neg", { role: "alert" }, configError) : null);
         updateForm();
         renderJobs();
       } catch (error) {
-        if (disposed || FX.isEditing()) return;
+        if (disposed || (FX.isEditing() && manifestLoaded)) return;
         ready = false;
         section.hidden = error.status === 404;
         if (!section.hidden) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
@@ -514,9 +519,10 @@
     }
 
     load();
-    return { section, setWorkers(rows) {
-      if (sending || FX.isEditing()) return;
+    return { section, workersLoaded() { return workersLoaded; }, setWorkers(rows) {
+      if (sending || (workersLoaded && FX.isEditing())) return;
       workers = rows;
+      workersLoaded = true;
       updateForm();
       renderJobs();
     }, destroy() {
@@ -785,13 +791,16 @@
 
     async function loadQueue() {
       if (destroyed || loadingQueue) return;
-      if (FX.isEditing()) { clearTimeout(timer); timer = setTimeout(loadQueue, 3000); return; }
+      if (FX.isEditing() && historical.workersLoaded()) { clearTimeout(timer); timer = setTimeout(loadQueue, 3000); return; }
       loadingQueue = true;
       clearTimeout(timer);
       try {
         const d = await FX.get(QUEUE_PATH);
         if (destroyed || submitting) return;
-        if (FX.isEditing()) return;
+        if (FX.isEditing()) {
+          if (!historical.workersLoaded() && Array.isArray(d.workers)) historical.setWorkers(d.workers);
+          return;
+        }
         queueReady = true;
         FX.clear(jobsError);
         eligibility.clear();

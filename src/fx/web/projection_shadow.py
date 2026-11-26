@@ -8,7 +8,6 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
 SHADOW_STALE_SECONDS = 300
 
@@ -87,9 +86,10 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
     current_source = last_source
     history = []
     history_error = None
+    history_exception_class = None
     history_path = journal.directory / "feed_switches.jsonl"
-    if history_path.is_file():
-        try:
+    try:
+        if history_path.is_file():
             if history_path.is_symlink():
                 raise ValueError("feed switch history is a symbolic link")
             before_history = history_path.stat()
@@ -105,10 +105,11 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
             after_history = history_path.stat()
             if (before_history.st_ino, before_history.st_size, before_history.st_mtime_ns) != (
                     after_history.st_ino, after_history.st_size, after_history.st_mtime_ns):
-                history.clear()
                 raise ValueError("feed switch history changed during read")
-        except (OSError, ValueError) as exc:
-            history_error = "SHADOW_HISTORY_READ_ERROR"
+    except Exception as exc:
+        history.clear()
+        history_error = "SHADOW_HISTORY_READ_ERROR"
+        history_exception_class = type(exc).__name__
     route = _route(config.get("symbol"), routes)
     if route and config.get("source") != route.get("primary"):
         route["enabled"] = False
@@ -153,6 +154,7 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
                      "source_transitions": history, "history_error": history_error,
                      "history_source": "feed_switches.jsonl" if history_error else None,
                      "history_reason_code": "PROJECTION_SOURCE_ERROR" if history_error else None,
+                     "history_exception_class": history_exception_class,
                      "error": "SHADOW_ROUTE_CONFIG_ERROR" if route_error else None}
                     if route_error or history_error else None)
     else:
@@ -172,7 +174,8 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
                     "last_switch": status.get("last_feed_switch"),
                     "source_transitions": history, "history_error": history_error,
                     "history_source": "feed_switches.jsonl" if history_error else None,
-                    "history_reason_code": "PROJECTION_SOURCE_ERROR" if history_error else None}
+                    "history_reason_code": "PROJECTION_SOURCE_ERROR" if history_error else None,
+                    "history_exception_class": history_exception_class}
     cost = config.get("cost") if isinstance(config.get("cost"), dict) else {}
     measured_quote = None
     estimated_quote = None
@@ -213,33 +216,47 @@ def shadow(app, now=None) -> dict:
     """Return an observational dashboard snapshot; all pipeline databases are opened ro."""
     from ..shadow.runner import journals
     from ..shadow.feed import load_routes
-    from .projection_status import admission
+    from .projection_status import admission, status_card
 
     now = now or datetime.now(timezone.utc)
+    source_details = []
     route_error = None
     try:
         routes = load_routes()
-    except (OSError, ValueError, yaml.YAMLError):
+    except Exception as exc:
         routes = {}
         route_error = "SHADOW_ROUTE_CONFIG_ERROR"
+        source_details.append({"source": "shadow_feed_merge.yaml", "reason_code": "PROJECTION_SOURCE_ERROR",
+                               "exception_class": type(exc).__name__})
     try:
         admission_card = admission(app, now)
     except Exception as exc:
-        from .projection_status import status_card
         admission_card = status_card("admission", state="fault", reason_code="ADMISSION_READ_ERROR",
                                      next_action="檢查作業受理狀態檔。", now=now,
                                      error=type(exc).__name__)
+        source_details.append({"source": "admission.json", "reason_code": "PROJECTION_SOURCE_ERROR",
+                               "exception_class": type(exc).__name__})
     admission_closed = admission_card.get("closed") is True
     pipelines = []
     errors = []
-    for journal in journals(_root(app)):
+
+    def discover_journals():
+        try:
+            yield from journals(_root(app))
+        except Exception as exc:
+            errors.append({"reason_code": "SHADOW_JOURNAL_DISCOVERY_ERROR"})
+            source_details.append({"source": "shadow_journal_discovery", "reason_code": "PROJECTION_SOURCE_ERROR",
+                                   "exception_class": type(exc).__name__})
+
+    for journal in discover_journals():
         try:
             pipelines.append(_pipeline(journal, routes, now, admission_closed=admission_closed,
                                        route_error=route_error))
         except Exception as exc:
             code = str(exc) if str(exc) in ("SHADOW_LEDGER_BUSY", "SHADOW_LEDGER_READ_ERROR") else "SHADOW_LEDGER_READ_ERROR"
             errors.append({"id": journal.directory.name, "reason_code": code})
-            from .projection_status import status_card
+            source_details.append({"source": "ledger.sqlite3", "pipeline_id": journal.directory.name,
+                                   "reason_code": "PROJECTION_SOURCE_ERROR", "exception_class": type(exc).__name__})
             card = status_card(journal.directory.name, state="unknown", reason_code=code,
                                next_action="檢查管道資料及 WAL 狀態。", at=None, now=now,
                                pipeline_state="unknown")
@@ -259,7 +276,6 @@ def shadow(app, now=None) -> dict:
                                            for p in pipelines)
     if (all_current and admission_card.get("state") == "normal" and not admission_closed
             and not errors and not route_error):
-        from .projection_status import status_card
         observed = min(p["card"]["as_of"] for p in pipelines)
         cards.append(status_card("shadow", state="normal", reason_code="SHADOW_PIPELINES",
                                  next_action="查看影子管道狀態。", at=observed, now=now,
@@ -267,13 +283,13 @@ def shadow(app, now=None) -> dict:
     if route_error:
         errors.append({"reason_code": route_error})
         if not pipelines:
-            from .projection_status import status_card
             cards.append(status_card("shadow_routes", state="fault", reason_code=route_error,
                                      next_action="檢查 failover 路由配置。", now=now))
-    source_errors = ([{"source": "shadow_feed_merge.yaml", "reason_code": "PROJECTION_SOURCE_ERROR"}]
-                     if route_error else [])
-    source_errors.extend({"source": "feed_switches.jsonl", "pipeline_id": p["id"],
-                          "reason_code": "PROJECTION_SOURCE_ERROR"}
-                         for p in pipelines if (p.get("failover") or {}).get("history_error"))
+    source_details.extend({"source": "feed_switches.jsonl", "pipeline_id": p["id"],
+                           "reason_code": "PROJECTION_SOURCE_ERROR",
+                           "exception_class": (p.get("failover") or {}).get("history_exception_class")}
+                          for p in pipelines if (p.get("failover") or {}).get("history_error"))
+    source_errors = [{key: detail[key] for key in ("source", "pipeline_id", "reason_code") if key in detail}
+                     for detail in source_details]
     return {"cards": cards, "pipelines": pipelines, "counts": counts, "errors": errors,
-            "source_errors": source_errors}
+            "source_errors": source_errors, "source_details": source_details}

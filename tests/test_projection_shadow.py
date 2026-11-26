@@ -1,10 +1,12 @@
 import json
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 import pytest
 
 from fx.shadow.journal import Journal
 from fx.web import projection_shadow
+from fx.web.projection import get_projection
 
 
 def _app(tmp_path, *, closed=True):
@@ -106,6 +108,106 @@ def test_bad_route_yaml_isolated_to_source_and_keeps_admission_and_pipelines(tmp
     assert len(result["pipelines"]) == 1
     assert result["source_errors"] == [{"source": "shadow_feed_merge.yaml",
                                         "reason_code": "PROJECTION_SOURCE_ERROR"}]
+
+
+def test_bad_bool_tag_route_yaml_catches_key_error_with_source_class(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-bool")
+    journal.create({"id": "pipe-bool", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(journal)
+    bad_config = tmp_path / "shadow_feed_merge.yaml"
+    bad_config.write_text("schema_version: 1\nsymbols:\n  XAUUSD:\n    enabled: !!bool ture\n")
+    monkeypatch.setattr("fx.shadow.feed.FEED_CONFIG", bad_config)
+
+    status, response = get_projection(_app(tmp_path, closed=False), "shadow", now="2026-11-27T00:12:00Z")
+    result = response["panels"]["shadow"]
+
+    assert status == 200
+    assert result["cards"][0]["entity_id"] == "admission"
+    assert len(result["pipelines"]) == 1
+    assert result["pipelines"][0]["id"] == "pipe-bool"
+    assert result["pipelines"][0]["configured_source"] == "fxcm-usdreal03"
+    assert result["cards"][0]["reason_code"] == "ADMISSION_OPEN"
+    assert result["source_errors"] == [{"source": "shadow_feed_merge.yaml",
+                                        "reason_code": "PROJECTION_SOURCE_ERROR"}]
+    assert result["source_details"] == [{"source": "shadow_feed_merge.yaml",
+                                         "reason_code": "PROJECTION_SOURCE_ERROR",
+                                         "exception_class": "KeyError"}]
+
+
+def test_runtime_route_loader_error_isolated_with_source_class(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-runtime")
+    journal.create({"id": "pipe-runtime", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(journal)
+
+    def fail_routes():
+        raise RuntimeError("config loader failed")
+
+    monkeypatch.setattr("fx.shadow.feed.load_routes", fail_routes)
+    status, response = get_projection(_app(tmp_path, closed=False), "shadow", now="2026-11-27T00:12:00Z")
+    result = response["panels"]["shadow"]
+
+    assert status == 200
+    assert result["cards"][0]["entity_id"] == "admission"
+    assert len(result["pipelines"]) == 1
+    assert result["pipelines"][0]["id"] == "pipe-runtime"
+    assert result["pipelines"][0]["configured_source"] == "fxcm-usdreal03"
+    assert result["cards"][0]["reason_code"] == "ADMISSION_OPEN"
+    assert result["source_errors"] == [{"source": "shadow_feed_merge.yaml",
+                                        "reason_code": "PROJECTION_SOURCE_ERROR"}]
+    assert result["source_details"] == [{"source": "shadow_feed_merge.yaml",
+                                         "reason_code": "PROJECTION_SOURCE_ERROR",
+                                         "exception_class": "RuntimeError"}]
+
+
+def test_bad_admission_and_ledger_keep_healthy_pipeline_and_source_classes(tmp_path, monkeypatch):
+    root = tmp_path / "shadow"
+    corrupt = root / "pipe-corrupt"
+    corrupt.mkdir(parents=True)
+    (corrupt / "ledger.sqlite3").write_bytes(b"not a sqlite database")
+    healthy = Journal(root / "pipe-healthy")
+    healthy.create({"id": "pipe-healthy", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(healthy)
+    app = _app(tmp_path, closed=False)
+    (app.runs_dir / "_operations" / "admission.json").write_text("{")
+    monkeypatch.setattr("fx.shadow.feed.load_routes", lambda: {})
+
+    _, response = get_projection(app, "shadow", now="2026-11-27T00:12:00Z")
+    result = response["panels"]["shadow"]
+
+    assert result["cards"][0]["reason_code"] == "ADMISSION_READ_ERROR"
+    assert {row["id"] for row in result["pipelines"]} == {"pipe-corrupt", "pipe-healthy"}
+    assert result["counts"]["unknown"]["ids"] == ["pipe-corrupt"]
+    assert result["source_details"] == [
+        {"source": "admission.json", "reason_code": "PROJECTION_SOURCE_ERROR",
+         "exception_class": "JSONDecodeError"},
+        {"source": "ledger.sqlite3", "pipeline_id": "pipe-corrupt",
+         "reason_code": "PROJECTION_SOURCE_ERROR", "exception_class": "DatabaseError"},
+    ]
+
+
+def test_switch_read_runtime_error_is_local_source_failure(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-switch-read")
+    journal.create({"id": "pipe-switch-read", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(journal)
+    log = journal.directory / "feed_switches.jsonl"
+    log.write_text("{}\n")
+    monkeypatch.setattr("fx.shadow.feed.load_routes", lambda: {})
+    path_open = Path.open
+
+    def fail_log(self, *args, **kwargs):
+        if self == log:
+            raise RuntimeError("switch log read failed")
+        return path_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_log)
+    _, response = get_projection(_app(tmp_path, closed=False), "shadow", now="2026-11-27T00:12:00Z")
+    result = response["panels"]["shadow"]
+
+    assert len(result["pipelines"]) == 1
+    assert result["pipelines"][0]["failover"]["source_transitions"] == []
+    assert result["source_details"] == [{"source": "feed_switches.jsonl", "pipeline_id": "pipe-switch-read",
+                                         "reason_code": "PROJECTION_SOURCE_ERROR",
+                                         "exception_class": "RuntimeError"}]
 
 
 def test_bad_switch_log_has_local_projection_source_error(tmp_path, monkeypatch):
