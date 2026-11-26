@@ -792,6 +792,194 @@ def test_channel_exclusion_persists_and_paused_channel_is_not_auto_included(tmp_
     assert account.status()["state"]["included"]["excluded"] is True
 
 
+def _set_trade_entry(journal, *, entry_time, signal_time, price, stop):
+    with journal.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row.update(signal_time=signal_time, entry_time=entry_time, entry_price=price,
+                   initial_stop=stop, stop=stop, initial_target=None, target=None)
+        for field in ("exit_time", "exit_price", "exit_reason", "exit_signal_time", "exit_lots",
+                      "pnl_usd", "balance_after", "partial_exits", "modifications"):
+            row.pop(field, None)
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = "2026-11-26T00:07:00Z"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+
+
+def _set_quote(journal, minute, *, bid, ask):
+    stamp = pd.Timestamp(f"2026-11-26T00:{minute:02d}:00Z").value
+    with journal.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (stamp,)).fetchone()[0])
+        row.update(bid_close=bid, ask_close=ask, reliable=True)
+        db.execute("UPDATE bars SET row=? WHERE time=?", (encode(row), stamp))
+
+
+@pytest.mark.parametrize("eur_ask,equity,gold_entry,expected", [
+    (1.1010, 9980, 1983.0, "usd_long_exposure"),
+    (1.0990, 10020, 2017.5, "accepted"),
+])
+def test_cross_symbol_usd_exposure_revalues_existing_short_before_entry(
+        tmp_path, eur_ask, equity, gold_entry, expected):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1100,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", gold_entry,
+                         gold_entry + 10, .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=gold_entry, stop=gold_entry + 10)
+    _set_quote(eur, 2, bid=eur_ask - .0001, ask=eur_ask)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    b_entry = next(row for row in result["decisions"] if row[1] == "b" and row[2] == "trade:7:entry")
+    with sqlite3.connect(db_path) as db:
+        pre_risk_raw, first_reason, payload_raw = db.execute(
+            "SELECT pre_risk,first_reason,payload FROM decisions "
+            "WHERE channel='b' AND signal_id='trade:7:entry'").fetchone()
+    pre_risk = json.loads(pre_risk_raw)
+    assert pre_risk["equity"] == pytest.approx(equity)
+    assert pre_risk["holdings"]["usd_long"] == pytest.approx(22020 if eur_ask > 1.1 else 21980)
+    assert json.loads(payload_raw)["usd_notional"] == pytest.approx(gold_entry * .04 * 100)
+    assert first_reason == expected
+    assert b_entry[4] == "acknowledged"
+    if expected == "accepted":
+        assert any(row[1] == "b" and row[2] == "7" and row[4] == "entry" for row in result["fills"])
+    else:
+        assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    assert account.compare(tmp_path / "replay.sqlite3")["equal"] is True
+
+
+def test_usd_exposure_revalues_existing_pending_reservation_before_entry(tmp_path):
+    eur = _open_journal(tmp_path / "eur-order", "a", "EURUSD", "short", 1.1000, 1.1040,
+                        .20, 100000, .0001)
+    with eur.connect(write=True) as db:
+        db.execute("DELETE FROM ledger")
+        config = json.loads(db.execute("SELECT config FROM pipeline WHERE id=1").fetchone()[0])
+        config["sizing"] = {"mode": "fixed", "lots": .20}
+        db.execute("UPDATE pipeline SET config=? WHERE id=1", (encode(config),))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["execution"]["order"] = {
+            "order_id": 9, "kind": "limit", "direction": "short", "price": 1.1,
+            "stop": 1.104, "signal_time": "2026-11-26T00:00:00Z",
+            "placed_time": "2026-11-26T00:01:00Z",
+        }
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    _set_quote(eur, 3, bid=1.1009, ask=1.1010)
+    gold = _open_journal(tmp_path / "gold-entry", "b", "XAUUSD", "short", 1998, 2008,
+                         .04, 100, .1)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:03:00Z",
+                     signal_time="2026-11-26T00:02:00Z", price=1998, stop=2008)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    with sqlite3.connect(db_path) as db:
+        pre_risk_raw, first_reason, payload_raw = db.execute(
+            "SELECT pre_risk,first_reason,payload FROM decisions "
+            "WHERE channel='b' AND signal_id='trade:7:entry'").fetchone()
+    pre_risk = json.loads(pre_risk_raw)
+    assert pre_risk["equity"] == pytest.approx(10000)
+    assert pre_risk["holdings"]["usd_long"] == pytest.approx(22020)
+    assert json.loads(payload_raw)["usd_notional"] == pytest.approx(1998 * .04 * 100)
+    assert first_reason == "usd_long_exposure"
+    assert any(row[1] == "a" and row[2] == "order:9:place" and row[5] == "accepted"
+               for row in result["decisions"])
+    assert any(row[2] == "order:9:place" and row[3] == "open" for row in result["reservations"])
+    assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    assert account.compare(tmp_path / "reservation-replay.sqlite3")["equal"] is True
+
+
+def test_cli_excludes_durable_missing_member_and_releases_retained_signal(tmp_path, monkeypatch):
+    from fx import cli as fx_cli
+    from fx.data import config as data_config
+    from fx.shadow import runner
+    from fx.risk import account as account_module
+
+    shadow_root = tmp_path / "sources"
+    shadow_root.mkdir()
+    source_a = _open_journal(shadow_root / "a", "a", "EURUSD", "short", 1.1000, 1.1100,
+                             .20, 100000, .0001)
+    source_b = _open_journal(shadow_root / "b", "b", "XAUUSD", "short", 2000, 2010,
+                             .01, 100, .1)
+    _set_trade_entry(source_a, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    # Begin with B present but without a candidate signal; both sources reach 00:01.
+    with source_b.connect(write=True) as db:
+        b_trade = json.loads(db.execute(
+            "SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        db.execute("DELETE FROM ledger WHERE kind='trades'")
+    for journal in (source_a, source_b):
+        with journal.connect(write=True) as db:
+            db.execute("DELETE FROM bars WHERE time>?", (pd.Timestamp("2026-11-26T00:01:00Z").value,))
+            status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+            status["as_of"] = "2026-11-26T00:02:00Z"
+            db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    cfg_values = {"enabled": True, "initial_balance": 10000,
+                  "effective_from": "2026-11-26T00:00:00Z", "max_usd_notional_x": 3,
+                  "risk_buffer_pips": {"EURUSD": 0, "XAUUSD": 0},
+                  "database": str(tmp_path / "account.sqlite3")}
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    monkeypatch.setattr(data_config, "settings", lambda: {
+        "risk_account": cfg_values, "shadow": {"directory": str(tmp_path / "configured-shadow")}})
+    original_now_ns = account_module._now_ns
+    monkeypatch.setattr(account_module, "_now_ns", lambda value=None: original_now_ns(
+        value if value is not None else "2026-11-26T00:03:01Z"))
+    db_path = tmp_path / "account.sqlite3"
+    discovered = list(runner.journals(shadow_root))
+    account = Account(Config.from_dict(cfg_values), db_path, discovered)
+    initial = account.advance(now="2026-11-26T00:02:00Z")
+    assert any(row[1] == "a" and row[2] == "7" and row[4] == "entry" for row in initial["fills"])
+
+    # Remove A from discovery and publish B's next valid event at 00:02.
+    away = tmp_path / "away-a"
+    source_a.directory.rename(away)
+    b_trade.update(signal_time="2026-11-26T00:01:00Z", entry_time="2026-11-26T00:02:00Z",
+                   entry_price=2000, initial_stop=2010, stop=2010,
+                   initial_target=None, target=None)
+    for field in ("exit_time", "exit_price", "exit_reason", "exit_signal_time", "exit_lots",
+                  "pnl_usd", "balance_after", "partial_exits", "modifications"):
+        b_trade.pop(field, None)
+    with source_b.connect(write=True) as db:
+        db.execute("INSERT INTO ledger VALUES('trades',0,?)", (encode(b_trade),))
+    with source_b.connect(write=True) as db:
+        stamp = pd.Timestamp("2026-11-26T00:02:00Z")
+        bar = {"time": stamp.isoformat(), "recv_time": (stamp + pd.Timedelta(seconds=2)).isoformat(),
+               "open": 2000, "high": 2001, "low": 1999, "close": 2000,
+               "bid_close": 2000, "ask_close": 2000.1, "source": "test",
+               "backfill": False, "reliable": True}
+        db.execute("INSERT INTO bars VALUES(?,?)", (stamp.value, encode(bar)))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = "2026-11-26T00:03:00Z"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    sources = list(runner.journals(shadow_root))
+    deferred = Account(Config.from_dict(cfg_values), db_path, sources).advance(now="2026-11-26T00:03:00Z")
+    assert "b:trade:7:entry" in deferred["state"]["blocked_signals"]
+
+    # The CLI can update durable membership even though A is absent from discovery.
+    assert fx_cli.main(["risk", "exclude", "a", "--database", str(db_path),
+                        "--shadow-dir", str(shadow_root)]) is None
+    # Repeating the membership control is safe, while inclusion still requires a live source.
+    assert fx_cli.main(["risk", "exclude", "a", "--database", str(db_path),
+                        "--shadow-dir", str(shadow_root)]) is None
+    with pytest.raises(SystemExit, match="unknown account channel: a"):
+        fx_cli.main(["risk", "include", "a", "--database", str(db_path),
+                     "--shadow-dir", str(shadow_root)])
+    after_exclude = Account(Config.from_dict(cfg_values), db_path, list(runner.journals(shadow_root))).status()
+    assert after_exclude["state"]["included"]["a"] is False
+    next_result = Account(Config.from_dict(cfg_values), db_path, list(runner.journals(shadow_root))).advance(
+        now="2026-11-26T00:03:30Z")
+    retained = next((row for row in next_result["decisions"] if row[1] == "b" and row[2] == "trade:7:entry"), None)
+    assert retained is not None, next_result
+    assert retained[5] == "accepted"
+    assert any(row[1] == "b" and row[2] == "7" and row[4] == "entry" for row in next_result["fills"])
+    assert Account(Config.from_dict(cfg_values), db_path, list(runner.journals(shadow_root))).compare(
+        tmp_path / "exclude-replay.sqlite3")["equal"] is True
+
+
 def test_daily_loss_lock_survives_restart_until_next_utc_session(tmp_path):
     journal = _journal(tmp_path / "paper")
     with journal.connect(write=True) as db:

@@ -140,7 +140,9 @@ class Account:
     def _decode_observation_event(payload):
         """Read current account-event envelopes and legacy list payloads."""
         if isinstance(payload, list):
-            return payload, None, None
+            # Historical events omit the revaluation marker and retain their
+            # original risk calculation during replay.
+            return payload, None, None, False
         if isinstance(payload, dict) and isinstance(payload.get("observations"), list):
             recovery = payload.get("account_recovery_decision_ns")
             if recovery is not None and (isinstance(recovery, bool) or not isinstance(recovery, int)):
@@ -148,7 +150,10 @@ class Account:
             lagged = payload.get("account_lagged")
             if lagged is not None and not isinstance(lagged, bool):
                 raise ValueError("invalid account lag flag in source observation")
-            return payload["observations"], recovery, lagged
+            revalue = payload.get("account_revalue_existing_usd", False)
+            if not isinstance(revalue, bool):
+                raise ValueError("invalid exposure revaluation flag in source observation")
+            return payload["observations"], recovery, lagged, revalue
         raise ValueError("invalid source observation event payload")
 
     def _drain_pending_observation(self):
@@ -170,12 +175,13 @@ class Account:
                 payload = json.loads(pending[1])
                 if digest(payload) != pending[2]:
                     raise ValueError("pending source observation hash mismatch")
-                observations, recovery_ns, account_lagged = self._decode_observation_event(payload)
+                observations, recovery_ns, account_lagged, revalue = self._decode_observation_event(payload)
             except (TypeError, json.JSONDecodeError) as exc:
                 raise ValueError(f"pending source observation {pending_id} is invalid") from exc
             self._advance_observations(observations, int(pending[0]),
                                        event_id=int(pending_id), account_recovery_ns=recovery_ns,
-                                       account_lagged=account_lagged)
+                                       account_lagged=account_lagged,
+                                       revalue_existing_usd=revalue)
 
     def _control(self, kind, payload, now=None):
         if self.read_only:
@@ -191,14 +197,16 @@ class Account:
             if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
                 channel = str(payload["channel"])
                 included_now = self._state_snapshot().get("included", {})
-                duplicate_include = kind == "include" and included_now.get(channel, False)
-                if not duplicate_include:
-                    channel_objects = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))): j
-                                       for j in self._channels()}
+                known_exclusion = kind == "exclude" and channel in included_now
+                if not known_exclusion:
+                    channel_objects = {
+                        str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))): j
+                        for j in self._channels()}
                     matching = channel_objects.get(channel)
+                    # Inclusion always requires a live source, even when repeated.
                     if matching is None:
                         raise ValueError(f"unknown account channel: {channel}")
-                    if kind == "include":
+                    if kind == "include" and not included_now.get(channel, False):
                         from .source import read_pipeline
                         observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
                         if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
@@ -285,7 +293,7 @@ class Account:
         prior_account_lagged = False
         if prior_set_row:
             prior_payload = json.loads(prior_set_row[1])
-            prior_observations, _, prior_lag_flag = self._decode_observation_event(prior_payload)
+            prior_observations, _, prior_lag_flag, _ = self._decode_observation_event(prior_payload)
             if isinstance(prior_payload, dict):
                 # Current envelopes carry the authoritative flag. Older envelopes
                 # without it retain their historical non-lagged interpretation.
@@ -306,7 +314,8 @@ class Account:
         account_lagged = self._has_lagging_source(results, included_now, horizon_ns)
         account_recovery_ns = int(now) if prior_account_lagged and not account_lagged else None
         event_payload = {"observations": results, "account_lagged": account_lagged,
-                         "account_recovery_decision_ns": account_recovery_ns}
+                         "account_recovery_decision_ns": account_recovery_ns,
+                         "account_revalue_existing_usd": True}
         # Persist the complete sampled set and all cursor advances before making any decision.
         with self.store.transaction() as db:
             for obs in results:
@@ -345,17 +354,19 @@ class Account:
                 raise ValueError("advance timestamps must be monotonic UTC")
             self._drain_pending_observation()
             observation_event = self._observe(at)
-            observations, recovery_ns, account_lagged = self._decode_observation_event(observation_event)
+            observations, recovery_ns, account_lagged, revalue = self._decode_observation_event(observation_event)
             current_pending_id = self._state_snapshot().get("pending_source_event_id")
             return self._advance_observations(observations, at, event_id=current_pending_id,
                                               account_recovery_ns=recovery_ns,
-                                              account_lagged=account_lagged)
+                                              account_lagged=account_lagged,
+                                              revalue_existing_usd=revalue)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
 
     def _advance_observations(self, observations, at, *, event_id=None,
-                              account_recovery_ns=None, account_lagged=None):
+                              account_recovery_ns=None, account_lagged=None,
+                              revalue_existing_usd=False):
         # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
         with self.store.transaction() as db:
             s = self._state(db)
@@ -443,7 +454,8 @@ class Account:
                     self._set(db, "blocked_signals", pending)
                 break
             self._process_timestamp(event_ns, rows_by_time.get(event_ns, []), by_channel, at,
-                                    account_recovery_ns, prio, decided_signals, active_ids)
+                                    account_recovery_ns, prio, decided_signals, active_ids,
+                                    revalue_existing_usd)
         with self.store.transaction() as db:
             current_state = self._state(db)
             included_ids = [c for c, yes in current_state.get("included", {}).items() if yes]
@@ -462,7 +474,7 @@ class Account:
         return self.status()
 
     def _process_timestamp(self, event_ns, batch, by_channel, at, account_recovery_ns,
-                           prio, decided_signals, active_ids):
+                           prio, decided_signals, active_ids, revalue_existing_usd=False):
         membership = self._state_snapshot().get("included", {})
         # Coverage is guaranteed by the ordered advance loop; valuation still
         # needs an active source, though reductions need no valuation.
@@ -528,7 +540,8 @@ class Account:
                 # Entry event performs the one-time reservation-to-position conversion.
                 return
             self._process(channel, sid, signal, obs, event_ns, at,
-                          account_recovery_ns=account_recovery_ns)
+                          account_recovery_ns=account_recovery_ns, observations=by_channel,
+                          revalue_existing_usd=revalue_existing_usd)
 
         reductions = [r for r in batch if (r[1], r[2]) not in parent
                       and r[3].get("kind") in ("partial", "exit", "modify", "order_release")]
@@ -621,11 +634,8 @@ class Account:
                                      "carry_reason": "closed" if closed else "excluded"}
                     continue
                 return False
-            bid, ask = bar.get("bid_close"), bar.get("ask_close")
             try:
-                bid, ask = float(bid), float(ask)
-                if not (bid > 0 and ask >= bid):
-                    return False
+                bid, ask = self._quote_pair(bar)
             except (TypeError, ValueError):
                 return False
             if position.get("contract_size") is None:
@@ -894,7 +904,8 @@ class Account:
         if self.fault:
             self.fault(label, decision_id)
 
-    def _process(self, channel, sid, signal, obs, event_ns, at, *, account_recovery_ns=None):
+    def _process(self, channel, sid, signal, obs, event_ns, at, *, account_recovery_ns=None,
+                 observations=None, revalue_existing_usd=False):
         from .rules import Holding, Intent, Market, RiskState, decide
 
         state = self._state_snapshot()
@@ -931,7 +942,13 @@ class Account:
         if kind == "entry" and linked_order is not None and f"{channel}:{linked_order}" not in orders:
             self._record_excluded(channel, sid, signal, event_ns, at, reason="source_order_unreserved")
             return
-        holdings = self._holdings(positions, risk_orders)
+        if revalue_existing_usd:
+            holdings, holdings_mark_ready = self._revalue_holdings(
+                positions, risk_orders, event_ns=event_ns, observations=observations,
+                state=state)
+        else:
+            holdings = self._holdings(positions, risk_orders)
+            holdings_mark_ready = True
         intent_kind = {"entry":"open", "order_place":"open", "partial":"reduce", "exit":"reduce",
                        "order_release":"release", "modify":"protective"}.get(kind, "open")
         price = signal.get("entry")
@@ -977,7 +994,8 @@ class Account:
             day_start = equity
         market = Market(decision_ns, recv_ns, bool(mark.get("reliable", False)),
                         bool(exact is not None and obs.get("account_ready", False)
-                             and obs.get("valuation_ready", False) and not obs.get("paused", False)))
+                             and obs.get("valuation_ready", False) and not obs.get("paused", False)
+                             and holdings_mark_ready))
         recovery_ready = bool(obs.get("account_ready", False)) or intent_kind != "open"
         daily_locked = bool(state.get("daily_locked", False)) if prior_day == day else False
         risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
@@ -1014,6 +1032,73 @@ class Account:
                        sum(float(x.get("usd_long", 0)) for x in items),
                        sum(float(x.get("usd_short", 0)) for x in items))
 
+    def _revalue_holdings(self, positions, orders, *, event_ns, observations, state):
+        from .rules import Holding
+        items = [(key, x, True) for key, x in positions.items()]
+        items += [(key, x, False) for key, x in orders.items()]
+        marks_ready = True
+        usd_long = usd_short = 0.0
+        with sqlite3.connect(self.database) as db:
+            for key, item, is_position in items:
+                channel = item.get("channel")
+                if not channel:
+                    marks_ready = False
+                    continue
+                row = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns=?",
+                                 (channel, int(event_ns))).fetchone()
+                mark_price = None
+                bar = json.loads(row[0]) if row else None
+                if bar is None:
+                    excluded = not state.get("included", {}).get(channel, False)
+                    closed = self._confirmed_closed(observations.get(channel, {}), int(event_ns))
+                    if not (excluded or closed):
+                        marks_ready = False
+                        continue
+                    if is_position:
+                        old = state.get("marks", {}).get(key)
+                        if old and int(old.get("time_ns", -1)) <= int(event_ns):
+                            mark_price = old.get("price")
+                    else:
+                        prior = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns<? "
+                                           "ORDER BY close_ns DESC LIMIT 1",
+                                           (channel, int(event_ns))).fetchone()
+                        bar = json.loads(prior[0]) if prior else None
+                if bar is not None:
+                    try:
+                        bid, ask = self._quote_pair(bar)
+                        mark_price = bid if item.get("direction") == "long" else ask
+                    except (TypeError, ValueError):
+                        marks_ready = False
+                        continue
+                if mark_price is None:
+                    marks_ready = False
+                    continue
+                try:
+                    contract = float(item.get("contract_size") or 0)
+                    lots = float(item.get("lots") or 0)
+                    mark_price = float(mark_price)
+                    if mark_price <= 0 or contract <= 0 or lots <= 0:
+                        marks_ready = False
+                        continue
+                    notional = mark_price * contract * lots
+                    usd_long += notional if item.get("direction") == "short" else 0.0
+                    usd_short += notional if item.get("direction") == "long" else 0.0
+                except (KeyError, TypeError, ValueError):
+                    marks_ready = False
+                    continue
+        holding = Holding(len(items), sum(float(x.get("risk_usd", 0)) for _, x, _ in items),
+                          usd_long, usd_short)
+        return holding, marks_ready
+
+    @staticmethod
+    def _quote_pair(bar):
+        """Extract the same validated bid/ask pair for equity and exposure marks."""
+        bid = float(bar.get("bid_close"))
+        ask = float(bar.get("ask_close"))
+        if not (bid > 0 and ask >= bid):
+            raise ValueError("invalid bid/ask quote")
+        return bid, ask
+
     @staticmethod
     def _risk_snapshot(state):
         return {"equity": state.equity, "day_start_equity": state.day_start_equity,
@@ -1042,10 +1127,11 @@ class Account:
             if actual_hash != expected_hash:
                 raise ValueError(f"persisted account input corruption at event {kind}@{at}")
             if kind == "source_observation":
-                observations, recovery_ns, account_lagged = other._decode_observation_event(data)
+                observations, recovery_ns, account_lagged, revalue = other._decode_observation_event(data)
                 other._advance_observations(observations, int(at),
                                             account_recovery_ns=recovery_ns,
-                                            account_lagged=account_lagged)
+                                            account_lagged=account_lagged,
+                                            revalue_existing_usd=revalue)
             else:
                 other._control(kind, data, int(at))
         return other.status()
