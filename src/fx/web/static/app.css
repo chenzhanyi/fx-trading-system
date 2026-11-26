@@ -613,6 +613,18 @@ label.pick { display: inline-flex; align-items: center; justify-content: center;
 .inbox-plan-head h3 { margin: 0; }
 .inbox-plan-head .toolbar { margin-inline-start: auto; }
 .inbox-plan progress { width: 100%; margin-top: 8px; }
+.external-upload, .external-list, .external-detail { padding: 14px 16px; margin-bottom: 12px; }
+.external-upload h3, .external-list h3, .external-detail h3 { margin: 0 0 8px; }
+.external-upload p { margin: 0 0 10px; }
+.external-ref-line { padding: 10px 14px; margin: 10px 0 12px; border-inline-start: 3px solid var(--accent, #567); background: var(--panel, transparent); font-weight: 650; letter-spacing: .02em; }
+.external-list .table-wrap, .external-detail .table-wrap { max-width: 100%; overflow: auto; }
+.external-table { min-width: 640px; }
+.external-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.external-categories { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.external-manifest { max-height: 280px; overflow: auto; padding: 10px; background: var(--surface, transparent); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.external-reasons { padding-inline-start: 22px; }
+.external-detail h4 { margin: 16px 0 8px; }
+.external-detail .badge { white-space: nowrap; }
 .inbox-plan-items { max-height: 360px; overflow: auto; }
 .inbox-dialog {
   width: min(880px, calc(100% - 28px));
