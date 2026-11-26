@@ -1,6 +1,8 @@
 """Advance the shared execution engine without closing positions at each poll."""
 from __future__ import annotations
 
+import numbers
+
 import pandas as pd
 
 from ..backtest import CostModel, Sizing
@@ -11,6 +13,34 @@ BAR_COLUMNS = ("time", *PX, "volume", "source", "backfill", "recv_time", "ask_ru
                "ask_spread_pts", "ask_reference_n", "ask_reference_sessions", "point", "digits",
                "ask_provenance", "ask_reference_bucket", "ask_observation_start_utc",
                "ask_observation_end_utc", "ask_profile_sha256")
+
+
+class IncrementalAuditError(RuntimeError):
+    """Fail closed when the incremental path differs from the reference engine."""
+
+    PREFIX = "incremental_bars_audit_mismatch:"
+
+    def __init__(self, detail):
+        super().__init__(f"{self.PREFIX} {detail}")
+
+
+def incremental_options(config):
+    """Read strict opt-in settings without coercing malformed config values."""
+    enabled = config.get("incremental_bars", False)
+    every = config.get("incremental_bars_audit_every", 0)
+    if type(enabled) is not bool:
+        raise ValueError("incremental_bars 必須為布林值")
+    if isinstance(every, bool) or not isinstance(every, numbers.Integral) or every < 0:
+        raise ValueError("incremental_bars_audit_every 必須為非負整數")
+    return enabled, int(every)
+
+
+def make_execution(config, strategy):
+    enabled, audit_every = incremental_options(config)
+    if enabled:
+        from .incremental import IncrementalExecution
+        return IncrementalExecution(config, strategy, audit_every=audit_every)
+    return ForwardExecution(config, strategy)
 
 
 class ForwardExecution(_Engine):

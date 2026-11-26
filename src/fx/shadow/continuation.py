@@ -217,7 +217,8 @@ class GapReplayRelease:
         return state
 
     def advance(self, root: Path, live, workers: dict, *, closures: dict, delay_s: float,
-                broker_empty, attempt_at) -> dict:
+                broker_empty, attempt_at, incremental_bars=False,
+                incremental_bars_audit_every=0) -> dict:
         cutoff = pd.to_datetime(self.policy["gap_end_exclusive_utc"], utc=True).isoformat()
         tick_horizon = cutoff
         attempt_time = pd.to_datetime(attempt_at, utc=True)
@@ -263,6 +264,17 @@ class GapReplayRelease:
             self._write(state)
             return state
         current = [found[name] for name in self.target_pipeline_ids]
+        from .execution import IncrementalAuditError
+        for journal in current:
+            _, committed_status = journal.info()
+            diagnostic = committed_status.get("error", "")
+            if isinstance(diagnostic, str) and diagnostic.startswith(IncrementalAuditError.PREFIX):
+                progress = state["pipelines"].get(journal.directory.name, {})
+                progress.update(state="halted", error=diagnostic)
+                progress["last_sha256"] = self._logical_hash(journal)
+                state.update(state="halted", error=f"{journal.directory.name}: {diagnostic}")
+                self._write(state)
+                return state
         if set(self.target_symbols_selected) != set(self.protected_symbols):
             for journal in current:
                 cfg, _ = journal.info()
@@ -335,7 +347,8 @@ class GapReplayRelease:
             try:
                 if worker is None:
                     worker = Pipeline(journal, live, closures=closures, delay_s=delay_s,
-                                      broker_empty=broker_empty)
+                                      broker_empty=broker_empty, incremental_bars=incremental_bars,
+                                      incremental_bars_audit_every=incremental_bars_audit_every)
                     workers[name] = worker
                 old_status = encode(worker.status)
                 worker.tick(now=attempt_time, market_end=tick_horizon)
@@ -343,7 +356,16 @@ class GapReplayRelease:
                 failed_worker = workers.pop(name, None)
                 if failed_worker is not None and hasattr(failed_worker, "close"):
                     failed_worker.close()
-                progress.update(state="retry_error", error=f"{type(exc).__name__}: {exc}")
+                from .execution import IncrementalAuditError
+                if isinstance(exc, IncrementalAuditError):
+                    _, committed_status = journal.info()
+                    detail = committed_status.get("error")
+                    if not isinstance(detail, str) or not detail.startswith(IncrementalAuditError.PREFIX):
+                        detail = str(exc)
+                    progress.update(state="halted", error=detail)
+                    state.update(state="halted", error=f"{name}: {detail}")
+                else:
+                    progress.update(state="retry_error", error=f"{type(exc).__name__}: {exc}")
                 progress["last_sha256"] = self._logical_hash(journal)
                 self._write(state)
                 return state

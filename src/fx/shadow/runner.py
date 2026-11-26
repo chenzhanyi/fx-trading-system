@@ -24,7 +24,8 @@ from ..data import config
 from ..data.quality import open_mask
 from ..stratgen.freeze import deps_sha256, freeze_status, read_freeze
 from ..stratgen.sheet import SHEET_NAME, TIMEFRAMES, parse
-from .execution import BAR_COLUMNS, ForwardExecution
+from .execution import (BAR_COLUMNS, ForwardExecution, IncrementalAuditError,
+                        incremental_options as _execution_incremental_options)
 from .journal import Journal, encode
 from .remote import RemoteError, RemoteWorker
 
@@ -159,7 +160,35 @@ def _new_execution(journal: Journal, settings):
         cot_store = (open_live_cot_store(binding, **cot_options)
                      if binding is not None else None)
         strategy = load_class(code_dir, cot_binding=binding, cot_store=cot_store)()
+        enabled, _ = _execution_incremental_options(settings)
+        if enabled:
+            from .execution import make_execution
+            return make_execution(settings, strategy)
         return ForwardExecution(settings, strategy)
+
+
+def _replay_execution(execution, market, incremental=False):
+    if incremental:
+        execution.advance(market, replay=True)
+    else:
+        execution.advance(market)
+
+
+def _remote_audit_error(exc):
+    """Convert only the worker's typed audit error envelope into the local type."""
+    if isinstance(exc, IncrementalAuditError):
+        return exc
+    marker = f"IncrementalAuditError: {IncrementalAuditError.PREFIX}"
+    detail = str(exc)
+    if detail.startswith(marker):
+        return IncrementalAuditError(detail[len(marker):].strip())
+    return None
+
+
+def _with_runtime_options(settings, options):
+    if options == {"incremental_bars": False, "incremental_bars_audit_every": 0}:
+        return dict(settings)
+    return {**settings, **options}
 
 
 def _cot_evidence(execution, binding, settings=None):
@@ -410,7 +439,8 @@ LATE_CHECK_WINDOW = pd.Timedelta(days=7)
 
 class Pipeline:
     def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None,
-                 broker_empty: BrokerEmpty | None = None):
+                 broker_empty: BrokerEmpty | None = None, incremental_bars=False,
+                 incremental_bars_audit_every=0):
         self.journal, self.live = journal, live
         self.host = host
         self.broker_empty = broker_empty
@@ -419,6 +449,12 @@ class Pipeline:
         self.remote_retry_at = 0.0
         saved = journal.read_snapshot(limit=-1, replay=True)
         self.config, self.status = saved["config"], saved["status"]
+        self._raise_if_audit_failed()
+        incremental_bars, incremental_bars_audit_every = _execution_incremental_options(
+            {"incremental_bars": incremental_bars,
+             "incremental_bars_audit_every": incremental_bars_audit_every})
+        self.incremental_config = {"incremental_bars": incremental_bars,
+                                  "incremental_bars_audit_every": incremental_bars_audit_every}
         self.ledgers = {kind: saved[kind] for kind in ("trades", "orders", "rejects")}
         self.start = pd.Timestamp(self.config["start"])
         self.closures = (closures or {}).get((self.config["source"], self.config["symbol"]), ())
@@ -427,24 +463,48 @@ class Pipeline:
         self.skips = saved["skips"]
         self.switch_log = journal.directory / "feed_switches.jsonl"
         self.switch_stage = journal.directory / "feed_switches.pending.json"
-        self.run_settings = dict(self.config)
+        self.run_settings = _with_runtime_options(self.config, self.incremental_config)
         for field in ("cot_live_manifest_sha256", "cot_extension_manifest_sha256",
                       "cot_composite_manifest_sha256"):
             if self.status.get(field):
                 self.run_settings[field] = self.status[field]
         self.execution = None if host is not None else _new_execution(journal, self.run_settings)
         if host is None and not self.market.empty:
-            self.execution.advance(self.market)
+            _replay_execution(self.execution, self.market, incremental=incremental_bars)
             if encode(self.execution.snapshot()) != encode(self.status["execution"]):
                 raise ValueError("重放後的持倉或賬戶狀態與賬本不符")
             if any(encode(rows) != encode(saved[kind]) for kind, rows in self.execution.ledgers().items()):
                 raise ValueError("重放後的成交、掛單或拒單紀錄與賬本不符")
             _check_cot_replay(self.execution, self.run_settings, self.status)
 
+    def _candidate_advance(self, execution, market):
+        try:
+            execution.advance(market)
+        except IncrementalAuditError as exc:
+            if self.incremental_config["incremental_bars"]:
+                self._latch_audit_error(exc)
+            raise
+
+    def _raise_if_audit_failed(self):
+        diagnostic = self.status.get("error", "")
+        if isinstance(diagnostic, str) and diagnostic.startswith(IncrementalAuditError.PREFIX):
+            raise IncrementalAuditError(diagnostic[len(IncrementalAuditError.PREFIX):].strip())
+
+    def _latch_audit_error(self, exc):
+        detail = str(exc)
+        _, committed = self.journal.info()
+        status = {**committed, "state": "error", "error": detail}
+        self.journal.set_status(status)
+        self.status = status
+        self.close()
+
     def _refresh_cot_index(self):
         binding = self.config.get("cot_binding")
         if binding is None:
-            self.run_settings = self.config
+            if hasattr(self, "incremental_config"):
+                self.run_settings = _with_runtime_options(self.config, self.incremental_config)
+            else:
+                self.run_settings = self.config
             return
         from ..strategies.loader import open_live_cot_store, peek_live_cot_head_sha256
 
@@ -469,7 +529,8 @@ class Pipeline:
         if self.host is None:
             replay = _new_execution(self.journal, refreshed)
             if not self.market.empty:
-                replay.advance(self.market)
+                _replay_execution(replay, self.market,
+                                  incremental=_execution_incremental_options(refreshed)[0])
                 if (encode(replay.snapshot()) != encode(self.status.get("execution"))
                         or any(encode(rows) != encode(self.ledgers[kind])
                                for kind, rows in replay.ledgers().items())):
@@ -545,6 +606,7 @@ class Pipeline:
         os.replace(tmp, self.switch_stage)
 
     def tick(self, now=None, *, market_end=None):
+        self._raise_if_audit_failed()
         now = pd.to_datetime(now if now is not None else now_utc(), utc=True)
         self._recover_switch_stage(self.market)
         self._refresh_cot_index()
@@ -689,7 +751,7 @@ class Pipeline:
         offsets = {kind: len(rows) for kind, rows in self.ledgers.items()}
         remote_used = False
         if self.host is None:
-            self.execution.advance(combined)
+            self._candidate_advance(self.execution, combined)
             ledgers = self.execution.ledgers()
             execution_state = self.execution.snapshot()
             cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
@@ -757,6 +819,10 @@ class Pipeline:
                     remote_used = True
                     self.remote_failure = None
                 except Exception as exc:
+                    audit_error = _remote_audit_error(exc)
+                    if audit_error is not None:
+                        self._latch_audit_error(audit_error)
+                        raise audit_error from exc
                     initializing = self.remote is not None and not self.remote.ready
                     if self.remote is not None:
                         self.remote.close()
@@ -772,13 +838,14 @@ class Pipeline:
                     if self.execution is None:
                         self.execution = _new_execution(self.journal, settings)
                         if not self.market.empty:
-                            self.execution.advance(self.market)
+                            _replay_execution(self.execution, self.market,
+                                              incremental=self.incremental_config["incremental_bars"])
                             if (encode(self.execution.snapshot()) != encode(self.status.get("execution"))
                                     or any(encode(rows) != encode(self.ledgers[kind])
                                            for kind, rows in self.execution.ledgers().items())):
                                 raise ValueError("重放後的持倉或賬本與已提交紀錄不符")
                             _check_cot_replay(self.execution, settings, self.status)
-                    self.execution.advance(combined)
+                    self._candidate_advance(self.execution, combined)
                     ledgers = self.execution.ledgers()
                     execution_state = self.execution.snapshot()
                     cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
@@ -787,13 +854,14 @@ class Pipeline:
                 if self.execution is None:
                     self.execution = _new_execution(self.journal, settings)
                     if not self.market.empty:
-                        self.execution.advance(self.market)
+                        _replay_execution(self.execution, self.market,
+                                          incremental=self.incremental_config["incremental_bars"])
                         if (encode(self.execution.snapshot()) != encode(self.status.get("execution"))
                                 or any(encode(rows) != encode(self.ledgers[kind])
                                        for kind, rows in self.execution.ledgers().items())):
                             raise ValueError("重放後的持倉或賬本與已提交紀錄不符")
                         _check_cot_replay(self.execution, settings, self.status)
-                self.execution.advance(combined)
+                self._candidate_advance(self.execution, combined)
                 ledgers = self.execution.ledgers()
                 execution_state = self.execution.snapshot()
                 cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
