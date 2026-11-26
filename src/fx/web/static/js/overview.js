@@ -107,13 +107,16 @@
 
   FX.views.overview = function (main) {
     FX.setTitle("總覽");
-    const head = h("div.page-head", null, h("div", null, h("h2", null, "總覽"), h("div.sub", null, "整套系統現在的狀態。")));
+    const refreshLine = h("div.sub.muted", null, "讀取總覽狀態…");
+    const head = h("div.page-head", null, h("div", null, h("h2", null, "總覽"),
+      h("div.sub", null, "整套系統現在的狀態。此頁只讀；建立或調整作業請前往對應頁面。"), refreshLine));
     const box = h("div");
-    main.append(head, box);
-    let timer = null;
+    const projections = h("div.projection-grid", { "aria-label": "作業狀態" });
+    main.append(head, projections, box);
+    let timer = null, dead = false;
     function render(o) {
       FX.clear(box);
-      FX.clear(head.firstChild.lastChild).append(`更新於 ${FX.fmtTime(o.now, "sec")}（${FX.tzLabel()}）· 每 30 秒自動刷新`);
+      FX.clear(refreshLine).append(`更新於 ${FX.fmtTime(o.now, "sec")}（${FX.tzLabel()}）· 每 30 秒自動刷新`);
       const stopped = o.offnetwork?.stopped_pipelines || [];
       const stopSummary = stopped.map((p) => `${p.id}：${p.as_of ? FX.fmtTime(p.as_of, "sec") : "尚無處理時間"}`).join("；");
       const vpnNotice = o.offnetwork?.worker_connection === "vpn" ? h("section.panel", { style: { marginBottom: "16px" } },
@@ -151,13 +154,34 @@
       );
     }
     function load(first) {
+      if (dead) return;
+      if (FX.isEditing()) { clearTimeout(timer); timer = setTimeout(() => load(false), 3000); return; }
       if (first) FX.clear(box).appendChild(FX.loading());
-      FX.get("/api/overview").then(render).catch((e) => { if (first || !box.firstChild || box.querySelector(".loading")) FX.clear(box).appendChild(FX.errorBox(e.message, () => load(true))); })
-        .finally(() => { clearTimeout(timer); timer = setTimeout(() => load(false), 30000); });
+      FX.get("/api/projection/overview").then((p) => {
+        if (dead) return;
+        const opened = new Set(Array.from(projections.querySelectorAll?.("details[open][data-projection-key]") || []).map((node) => node.getAttribute("data-projection-key")));
+        FX.clear(projections);
+        const panels = p.panels || {};
+        const titles = { overview: "總覽狀態", gen: "生成作業狀態", screen: "篩選作業狀態", pregate: "頻率預檢", scheduler: "排程狀態", admission: "入場狀態", shadow: "影子作業狀態" };
+        const links = { gen: "#/gen", screen: "#/screen", pregate: "#/screen", scheduler: "#/system", admission: "#/system", shadow: "#/shadow" };
+        Object.entries(panels).forEach(([name, panel]) => {
+          try { projections.appendChild(FX.projectionPanel(titles[name] || name, panel, links[name] || null, { compact: true })); }
+          catch (e) { projections.appendChild(FX.projectionPanel(titles[name] || name, { error: { message: e.message } })); }
+        });
+        Array.from(projections.querySelectorAll?.("details[data-projection-key]") || []).forEach((node) => {
+          if (opened.has(node.getAttribute("data-projection-key"))) node.open = true;
+        });
+        projections.hidden = !projections.childElementCount;
+      }).catch((e) => {
+        if (dead) return;
+        FX.clear(projections).appendChild(FX.projectionPanel("標準化狀態", { error: { message: e.message } }));
+      });
+      FX.get("/api/overview").then((o) => { if (!dead) render(o); }).catch((e) => { if (!dead && (first || !box.firstChild || box.querySelector(".loading"))) FX.clear(box).appendChild(FX.errorBox(e.message, () => load(true))); })
+        .finally(() => { if (!dead) { clearTimeout(timer); timer = setTimeout(() => load(false), 30000); } });
     }
     load(true);
     const onTz = () => load(false);
     document.addEventListener("fx-tz", onTz);
-    return { destroy() { clearTimeout(timer); document.removeEventListener("fx-tz", onTz); } };
+    return { destroy() { dead = true; clearTimeout(timer); document.removeEventListener("fx-tz", onTz); } };
   };
 })();

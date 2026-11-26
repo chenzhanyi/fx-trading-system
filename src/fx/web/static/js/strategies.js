@@ -324,9 +324,11 @@
     async function refreshDetail() {
       if (detailTimer) clearTimeout(detailTimer); detailTimer = null;
       if (destroyed) return;
+      if (FX.isEditing()) { detailTimer = setTimeout(refreshDetail, 3000); return; }
       try {
         const fresh = await FX.get("/api/strategies/" + encodeURIComponent(code));
         if (destroyed) return;
+        if (FX.isEditing()) { detailTimer = setTimeout(refreshDetail, 3000); return; }
         const gen = fresh.gen || {};
         const freezing = gen.step === "freeze" || gen.queued_step === "freeze" || gen.live?.step === "freeze";
         if (freezeBusy && ["queued", "running"].includes(gen.state) && freezing) {

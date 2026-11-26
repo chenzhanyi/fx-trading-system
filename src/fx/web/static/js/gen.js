@@ -112,7 +112,7 @@
   // ── 列表 ────────────────────────────────────────────
   FX.views.genList = function (main) {
     FX.setTitle("策略生成");
-    let timer = null, data = null, sel = new Set(), switchingProvider = false;
+    let timer = null, data = null, sel = new Set(), switchingProvider = false, dead = false;
     const msg = h("div");
     const banner = h("div");
     const provider = h("select", { id: "gen-provider" }, Object.entries(PROVIDER).map(([value, name]) =>
@@ -142,14 +142,18 @@
     const listBox = h("div", null, FX.loading());
     const importBox = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略生成"),
-      h("div.sub", null, "導入別人寫的交易思路說明，勾選後批量交給 AI：先整理成規則單，有含糊之處停下來等你裁定；之後寫實現、校驗、抽查，全過了再由你決定凍結。"))),
+      h("div.sub", null, "導入別人寫的交易思路說明，勾選後批量交給 AI：先整理成規則單，有含糊之處停下來等你裁定；之後寫實現、校驗、抽查，全過了再由你決定凍結。可在此匯入材料、調整生成工具並啟停生成任務。"))),
       h("div.gen-role-toolbar", null,
         h("label", { for: "gen-provider" }, "策略生成工具", provider),
         ...roles.map((role) => h("label", null, roleNames[role], roleSelects[role]))),
       banner, msg, importBox, h("h3", null, "生成任務"), listBox);
+    const stopProjection = FX.mountProjection(main, "gen", "生成作業狀態", "#/gen");
 
-    function refresh() {
-      return FX.get("/api/gen").then((d) => { data = d; render(); }).catch((e) => {
+    function refresh(force = false) {
+      if (dead) return Promise.resolve();
+      if (!force && FX.isEditing()) { if (timer) clearTimeout(timer); timer = setTimeout(refresh, 3000); return Promise.resolve(); }
+      return FX.get("/api/gen").then((d) => { if (dead) return; if (!force && FX.isEditing()) { timer = setTimeout(refresh, 3000); return; } data = d; render(); }).catch((e) => {
+        if (dead) return;
         bar = null; rowEls.clear();
         FX.clear(listBox).appendChild(FX.errorBox(e.message, refresh));
         if (timer) clearTimeout(timer);
@@ -162,7 +166,7 @@
         const errs = Object.entries(r.results || {}).filter(([, v]) => !v.ok).map(([k, v]) => `${k}：${v.error}`);
         if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
         else if (okText) msg.appendChild(h("div.ok", null, okText));
-        return refresh();
+        return refresh(true);
       }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
     }
     // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
@@ -303,7 +307,7 @@
         if (select.value !== chosen) select.value = chosen;
         select.disabled = savingRoles;
       });
-      if (!importBox.firstChild) importBox.appendChild(importForm(data, refresh));
+      if (!importBox.firstChild) importBox.appendChild(importForm(data, () => refresh(true)));
       sel = new Set([...sel].filter((c) => data.tasks.some((t) => t.code === c)));
       if (!bar) {
         FX.clear(listBox);
@@ -341,10 +345,10 @@
       else FX.clear(emptyBox);
       if (timer) clearTimeout(timer);
       const busy = data.tasks.some((t) => t.state === "running" || t.state === "queued");
-      timer = setTimeout(refresh, busy ? 3000 : 15000);
+      if (!dead) timer = setTimeout(refresh, busy ? 3000 : 15000);
     }
     refresh();
-    return { destroy() { if (timer) clearTimeout(timer); } };
+    return { destroy() { dead = true; if (timer) clearTimeout(timer); stopProjection(); } };
   };
 
   function importForm(data, after) {
@@ -412,7 +416,7 @@
   // ── 詳情 ────────────────────────────────────────────
   FX.views.gen = function (main, code) {
     FX.setTitle(code, "策略生成");
-    let timer = null;
+    let timer = null, dead = false;
     const box = h("div", null, FX.loading());
     const msg = h("div");
     main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/gen" }, "返回列表"))), msg, box);
@@ -422,11 +426,14 @@
         const errs = Object.entries((r && r.results) || {}).filter(([, v]) => !v.ok).map(([k, v]) => v.error);
         if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
         else if (okText) msg.appendChild(h("div.ok", null, okText));
-        load();
+        load(true);
       }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
     }
-    function load() {
-      FX.get("/api/gen/" + encodeURIComponent(code)).then(render).catch((e) => FX.clear(box).appendChild(FX.errorBox(e.message, load)));
+    function load(force = false) {
+      if (dead) return;
+      if (!force && FX.isEditing()) { clearTimeout(timer); timer = setTimeout(load, 3000); return; }
+      FX.get("/api/gen/" + encodeURIComponent(code)).then((d) => { if (!dead && (force || !FX.isEditing())) render(d); else if (!dead) timer = setTimeout(load, 3000); })
+        .catch((e) => { if (!dead) FX.clear(box).appendChild(FX.errorBox(e.message, load)); });
     }
     function render(d) {
       FX.clear(box);
@@ -463,17 +470,17 @@
       box.appendChild(timeline(d.steps));
       if (d.sheet) box.appendChild(h("details.group", { open: d.state === "awaiting_ruling" ? false : null }, h("summary", null, h("h3", { style: { display: "inline" } }, "規則單")), FX.md(d.sheet)));
       if (timer) clearTimeout(timer);
-      if (d.state === "running" || d.state === "queued") timer = setTimeout(load, 3000);
+      if (!dead && (d.state === "running" || d.state === "queued")) timer = setTimeout(load, 3000);
     }
     load();
-    return { destroy() { if (timer) clearTimeout(timer); } };
+    return { destroy() { dead = true; if (timer) clearTimeout(timer); } };
   };
 
   function rulingForm(d, post) {
     const qs = d.questions;
     const req = qs.filter((q) => q.required).length;
     const inputs = {};
-    const form = h("div.gen-questions");
+    const form = h("div.gen-questions", { "data-user-editing": "true" });
     for (const q of qs) {
       const name = "q-" + q.id;
       const radios = [];
@@ -515,7 +522,7 @@
   function supplementForm(d, post) {
     const ta = h("textarea", { rows: 4, style: { width: "100%" }, placeholder: "針對上面的問題寫你的裁定或補充說明（原話會逐字保存），AI 會據此修改規則單，再重新寫實現" });
     const issues = d.blocked_issues || [];
-    return h("div.group", null, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : "補充裁定"),
+    return h("div.group", { "data-user-editing": "true" }, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : "補充裁定"),
       issues.length ? h("ol", null, issues.map((x) => h("li", null, x))) : null,
       d.state === "engine_gap" ? h("p.small.muted", null, "有要求引擎目前做不到：" + (d.gap_questions || []).join("、") + "。如果改主意（例如去掉這條要求），在這裡寫明。") : null,
       ta, h("div.toolbar", null, h("button.btn.primary", { onclick: () => post(`/api/gen/${d.code}/ruling`, { supplement: ta.value }, "已保存，AI 會據此修改規則單") }, "提交補充裁定")));

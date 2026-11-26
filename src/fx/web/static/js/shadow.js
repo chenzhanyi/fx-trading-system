@@ -36,13 +36,13 @@
     if (!rows.length) return h("div.empty", null, h("b", null, "尚未建立影子管道"),
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
-    return table(["管道", "策略", "品種／週期", "行情來源", "狀態", "處理至", "已平倉", "模擬權益"],
+    return table(["管道", "策略", "品種／週期", "配置來源", "上次賬本記錄狀態", "賬本時間", "已平倉", "模擬權益"],
       rows.map(({ config, status, auto, newer_version, offnetwork, pause }) => [
         h("span", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
           auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
         h("span", null, config.strategy + " v" + config.version,
           newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), config.symbol + " · " + config.timeframe,
-        config.source + (config.simulated ? "（模擬）" : ""), statusView(status, offnetwork, pause), FX.fmtTime(status.as_of),
+        config.source + (config.simulated ? "（模擬）" : ""), h("span", null, h("span.small.muted", null, "上次賬本記錄 · "), statusView(status, offnetwork, pause)), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
   }
@@ -261,7 +261,8 @@
     const box = h("div", null, FX.loading());
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head", null, h("div", null, h("h2", null, name || "影子運行"),
-      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。")), back), box);
+      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back), box);
+    const stopProjection = name ? () => {} : FX.mountProjection(main, "shadow", null, "#/shadow");
     let timer, active = true, busy = false, again = false;
     async function refresh() {
       if (busy) { again = true; return; }
@@ -305,6 +306,6 @@
     }
     rerender = () => { if (active) { clearTimeout(timer); refresh(); } };
     refresh();
-    return { destroy() { active = false; clearTimeout(timer); rerender = null; rebalance = null; } };
+    return { destroy() { active = false; clearTimeout(timer); rerender = null; rebalance = null; stopProjection(); } };
   };
 })();

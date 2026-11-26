@@ -237,7 +237,8 @@
     FX.setTitle("系統");
     const box = h("div"), operationsBox = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
-      h("div.sub", null, "查看受控作業、批次與本機代碼版本；設置值僅供檢視。"))), operationsBox, box);
+      h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), operationsBox, box);
+    const stopProjection = FX.mountProjection(main, "system", null, "#/system");
     let opTimer = null, opDead = false;
     const loadOperations = async () => {
       try { renderOperations(operationsBox, await FX.get("/api/operations"), loadOperations); }
@@ -316,6 +317,6 @@
             h("div", { style: { marginTop: "8px" } }, FX.md(s.engine_rules))) : h("p.muted", null, "讀不到規則單模板。")),
       );
     });
-    return () => { opDead = true; clearTimeout(opTimer); };
+    return () => { opDead = true; clearTimeout(opTimer); stopProjection(); };
   };
 })();

@@ -516,7 +516,8 @@
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。"))), center, historical.section, batch, box);
+      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。"))), center, historical.section, batch, box);
+    const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
       heading.focus({ preventScroll: true });
@@ -764,11 +765,13 @@
 
     async function loadQueue() {
       if (destroyed || loadingQueue) return;
+      if (FX.isEditing()) { clearTimeout(timer); timer = setTimeout(loadQueue, 3000); return; }
       loadingQueue = true;
       clearTimeout(timer);
       try {
         const d = await FX.get(QUEUE_PATH);
         if (destroyed || submitting) return;
+        if (FX.isEditing()) return;
         queueReady = true;
         FX.clear(jobsError);
         eligibility.clear();
@@ -861,7 +864,7 @@
 
     loadStrategies();
     loadQueue();
-    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); } };
+    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); stopProjection(); } };
   };
 
   function metricLine(m) {
