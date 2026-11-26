@@ -302,16 +302,43 @@ def test_remote_worker_handshake_refuses_any_other_engine_digest():
     assert sent == ["ping", "ping", "init"] and worker.ready
 
 
-def test_remote_optimize_worker_passes_floor_disabled_to_backtest():
-    """The real remote tuning worker hands cmd_backtest use_spread_floor=False; that flag is
-    honoured by cmd_backtest (see test_backtest_cli_spread_floor_config_override_and_web_skip)."""
-    import ast
-    import inspect
-    import textwrap
 
-    from fx.web import optimize_worker
+@pytest.mark.parametrize("symbol, floors, expected", [
+    ("EURUSD", {"EURUSD": 0.4}, 0.4), ("EURUSD", {"XAUUSD": 30.0}, None), ("EURUSD", {}, None)])
+def test_verify_prepare_picks_spread_floor_by_sheet_symbol(monkeypatch, tmp_path, symbol, floors, expected):
+    from fx.stratgen import verify
+    from test_shadow import frozen_strategy
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(optimize_worker._execute_compute)))
-    flags = [kw.value.value for node in ast.walk(tree) if isinstance(node, ast.Call)
-             for kw in node.keywords if kw.arg == "use_spread_floor" and isinstance(kw.value, ast.Constant)]
-    assert flags == [False]
+    settings = config.settings()
+    settings["backtest"]["spread_floor_pips"] = floors
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    strategy = frozen_strategy(tmp_path, symbol=symbol)
+    m1 = make_m1(["2020-01-06T00:00Z", "2020-01-06T00:01Z"])
+    setup = verify.prepare(strategy, "2020-01-06", "2020-01-07", m1=m1, segments=SYNTH_SEGMENTS,
+                           spec=config.symbol(symbol))
+    assert setup.kwargs["cost"].spread_floor_pips == expected
+
+
+@pytest.mark.parametrize("floors, expected", [({"XAUUSD": 30.0}, 30.0), ({"EURUSD": 0.4}, None), ({}, None)])
+def test_shadow_cli_add_picks_spread_floor_by_sheet_symbol(monkeypatch, tmp_path, capsys, floors, expected):
+    from argparse import Namespace
+
+    from fx.shadow import cli as shadow_cli
+    from fx.shadow.runner import journal_for
+    from fx.strategies import loader
+    from test_shadow import frozen_strategy
+
+    strategy = frozen_strategy(tmp_path, "XAUUSD")
+    monkeypatch.setattr(loader, "STRATEGIES_DIR", tmp_path)
+    settings = {"backtest": {"sizing": "fixed", "lots": 0.1, "risk_pct": 1.0,
+                             "initial_balance": 10000, "warmup_days": 0, "cost_model": "data",
+                             "spread_pips": None, "slippage_pips": 0.0, "spread_floor_pips": floors},
+                "shadow": {"directory": str(tmp_path / "shadow"), "source_digits": {}}}
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    monkeypatch.setattr(shadow_cli, "journal_root", lambda _settings: tmp_path / "shadow")
+    args = Namespace(shadow_action="add", name="gold-floor", strategy=strategy.name, source="fxcm-usddemo02",
+                     simulated=False, balance=None, slippage=None, warmup_days=None, lots=None, risk=None)
+    shadow_cli.command(args)
+    cost = journal_for(tmp_path / "shadow", "gold-floor").info()[0]["cost"]
+    assert cost.get("spread_floor_pips") == expected
+    assert ("spread_floor_pips" in cost) == (expected is not None)

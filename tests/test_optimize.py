@@ -259,7 +259,8 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
     seen = {}
 
     def fake_backtest(args):
-        seen.update(commission=args.commission, trade_through=args.trade_through)
+        seen.update(commission=args.commission, trade_through=args.trade_through,
+                    use_spread_floor=args.use_spread_floor)
         run_dir = Path(os.environ["FX_RUNS_DIR"]) / "worker-run"
         run_dir.mkdir(parents=True)
         params = {"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
@@ -273,7 +274,7 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
     monkeypatch.setattr(cli, "cmd_backtest", fake_backtest)
     if reported_trade_through == 0.4:
         result = _execute_compute(manifest_path)
-        assert seen == {"commission": 7.25, "trade_through": 0.4}
+        assert seen == {"commission": 7.25, "trade_through": 0.4, "use_spread_floor": False}
         assert result == {"run_id": "worker-run"}
         with zipfile.ZipFile(root / "result.zip") as archive:
             assert "worker-run/params.json" in archive.namelist()
@@ -281,7 +282,7 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
     else:
         with pytest.raises(RuntimeError, match="trade_through_pips: expected 0.4, got 0.5"):
             _execute_compute(manifest_path)
-        assert seen == {"commission": 7.25, "trade_through": 0.4}
+        assert seen == {"commission": 7.25, "trade_through": 0.4, "use_spread_floor": False}
         assert not (root / "result.zip").exists()
 
 
