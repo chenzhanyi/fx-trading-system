@@ -30,16 +30,22 @@ class M1Fingerprint:
                    for field in ("open", "high", "low", "close")] + ["volume"]
         time_values = times.to_numpy(dtype="<i8")
         number_values = frame[numeric].to_numpy(dtype="<f8")
-        sources = frame["source"].astype(str)
+        # `source` is optional in M1 (see resample); a missing column is encoded with a
+        # distinct sentinel length so it never collides with an empty-string source.
+        has_source = "source" in frame.columns
+        sources = frame["source"].astype(str) if has_source else pd.Series([""] * len(frame))
         for first in range(0, len(frame), 4096):
             stop = min(first + 4096, len(frame))
             payload = bytearray()
             for ns, values, value in zip(time_values[first:stop], number_values[first:stop], sources.iloc[first:stop]):
                 payload.extend(struct.pack("<q", int(ns)))
                 payload.extend(values.tobytes())
-                encoded = value.encode("utf-8")
-                payload.extend(struct.pack("<Q", len(encoded)))
-                payload.extend(encoded)
+                if has_source:
+                    encoded = value.encode("utf-8")
+                    payload.extend(struct.pack("<Q", len(encoded)))
+                    payload.extend(encoded)
+                else:
+                    payload.extend(struct.pack("<Q", 0xFFFFFFFFFFFFFFFF))
             self._hash.update(payload)
         self.rows += len(frame)
 

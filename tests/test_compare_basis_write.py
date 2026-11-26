@@ -92,3 +92,13 @@ def test_cli_run_writes_comparison_evidence(tmp_path, monkeypatch, disk):
     assert params["trade_through_pips"] == 0.0
     from fx.backtest.compare_basis import derive_comparison_basis
     assert derive_comparison_basis(params)["missing"] == []
+
+
+def test_fingerprint_without_optional_source_column():
+    frame = _m1(4).drop(columns=["source"])
+    a = M1Fingerprint(); a.update(frame)
+    b = M1Fingerprint(); b.update(frame.iloc[:2]); b.update(frame.iloc[2:])
+    assert a.result() == b.result() and a.result()["rows"] == 4
+    empty = _m1(4); empty["source"] = ""
+    c = M1Fingerprint(); c.update(empty)
+    assert c.result()["sha256"] != a.result()["sha256"]
