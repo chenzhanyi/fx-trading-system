@@ -46,6 +46,8 @@ class Market:
     recv_ns: int | None = None
     reliable: bool = True
     ready: bool = True
+    affected_quotes: tuple[dict, ...] = ()
+    quote_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,15 @@ def _finite(value: object) -> bool:
         return math.isfinite(float(value))
     except (OverflowError, ValueError):
         return False
+
+
+def quote_is_stale(decision_ns: object, recv_ns: object, stale_minutes: object) -> bool:
+    """Shared inclusive-threshold age check for every quote valuation path."""
+    if (isinstance(decision_ns, bool) or not isinstance(decision_ns, int)
+            or isinstance(recv_ns, bool) or not isinstance(recv_ns, int)
+            or not _finite(stale_minutes)):
+        return False
+    return decision_ns - recv_ns > float(stale_minutes) * 60 * 1_000_000_000
 
 
 def decide(state: RiskState, intent: Intent, market: Market, cfg: Config) -> Decision:
@@ -101,12 +112,14 @@ def decide(state: RiskState, intent: Intent, market: Market, cfg: Config) -> Dec
         reasons.append("invalid_data")
     if isinstance(intent.symbol, str) and intent.symbol not in {"EURUSD", "XAUUSD"}:
         reasons.append("unknown_symbol")
-    market_unavailable = (not market_time_ok or not market.ready or not market.reliable)
+    market_unavailable = (not market_time_ok or not market.ready or not market.reliable
+                          or market.quote_reason in {"missing", "unreliable"}
+                          or bool(market.affected_quotes))
     if market_time_ok and market.recv_ns > market.decision_ns:
         market_unavailable = True
     if market_unavailable:
         reasons.append("market_unavailable")
-    if market_time_ok and market.decision_ns - market.recv_ns > cfg.stale_minutes * 60 * 1_000_000_000:
+    if market_time_ok and quote_is_stale(market.decision_ns, market.recv_ns, cfg.stale_minutes):
         reasons.append("market_stale")
     expiry_ok = intent.expiry_ns is None or (isinstance(intent.expiry_ns, int) and not isinstance(intent.expiry_ns, bool))
     if isinstance(intent.signal_ns, int) and not isinstance(intent.signal_ns, bool) and market_time_ok and expiry_ok:

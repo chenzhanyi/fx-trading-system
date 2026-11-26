@@ -175,13 +175,41 @@ class Account:
                 payload = json.loads(pending[1])
                 if digest(payload) != pending[2]:
                     raise ValueError("pending source observation hash mismatch")
+                legacy_pending = not (isinstance(payload, dict) and payload.get("quote_validation_version") == 2)
+                if not getattr(self, "_replaying", False) and legacy_pending:
+                    self._record_legacy_cutover(int(pending_id), int(pending[0]))
                 observations, recovery_ns, account_lagged, revalue = self._decode_observation_event(payload)
+                if legacy_pending and not getattr(self, "_replaying", False):
+                    revalue = True
             except (TypeError, json.JSONDecodeError) as exc:
                 raise ValueError(f"pending source observation {pending_id} is invalid") from exc
             self._advance_observations(observations, int(pending[0]),
                                        event_id=int(pending_id), account_recovery_ns=recovery_ns,
                                        account_lagged=account_lagged,
                                        revalue_existing_usd=revalue)
+
+    def _record_legacy_cutover(self, source_event_id, at):
+        """Durably record the live-upgrade boundary before draining a legacy event."""
+        with sqlite3.connect(self.database) as db:
+            rows = db.execute("SELECT decision_id FROM decisions ORDER BY decision_id").fetchall()
+            exists = db.execute("SELECT payload FROM account_events WHERE kind='legacy_quote_cutover'").fetchall()
+        for (raw,) in exists:
+            try:
+                if json.loads(raw).get("source_event_id") == source_event_id:
+                    return
+            except (TypeError, AttributeError, json.JSONDecodeError):
+                continue
+        payload = {"source_event_id": source_event_id,
+                   "valuation_ns": int(self._state_snapshot().get("valuation_ns", -1)),
+                   "decision_ids": [r[0] for r in rows]}
+        snapshot = self._state_snapshot()
+        payload["threshold_state"] = {key: snapshot.get(key) for key in
+                                      ("peak_equity", "drawdown_reference", "day", "day_start_equity",
+                                       "daily_locked", "halted")}
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                       (int(at), "legacy_quote_cutover", encode(payload),
+                        digest(["legacy_quote_cutover", payload, int(at)])))
 
     def _control(self, kind, payload, now=None):
         if self.read_only:
@@ -315,7 +343,8 @@ class Account:
         account_recovery_ns = int(now) if prior_account_lagged and not account_lagged else None
         event_payload = {"observations": results, "account_lagged": account_lagged,
                          "account_recovery_decision_ns": account_recovery_ns,
-                         "account_revalue_existing_usd": True}
+                         "account_revalue_existing_usd": True,
+                         "quote_validation_version": 2}
         # Persist the complete sampled set and all cursor advances before making any decision.
         with self.store.transaction() as db:
             for obs in results:
@@ -488,6 +517,14 @@ class Account:
                     confirming_recv.append(int(found[0]))
         synchronized_clock = max([event_ns, *confirming_recv])
         candidates = {(r[1], r[2]): r for r in batch if r[3].get("kind") in ("entry", "order_place")}
+        blocked = self._state_snapshot().get("blocked_signals", {})
+        deferred_in_group = any(f"{r[1]}:{r[2]}" in blocked for r in candidates.values())
+        recovered_clock = max([int(o.get("recovered_decision_ns", 0) or 0)
+                               for o in by_channel.values()] or [0])
+        mark_clock = max(int(synchronized_clock), int(account_recovery_ns or 0), recovered_clock,
+                         int(at if deferred_in_group else 0))
+        for channel_obs in by_channel.values():
+            channel_obs["effective_decision_ns"] = mark_clock
         by_order = {(r[1], str(r[3].get("order_id"))): r for r in candidates.values()
                     if r[3].get("kind") == "order_place"}
         by_trade = {(r[1], str(r[3].get("trade_id"))): r for r in candidates.values()
@@ -569,7 +606,7 @@ class Account:
         # Apply/reapply the bar close after realized exits and terminal orders.
         # This refreshes peaks after a recovered child exit at an already-marked
         # timestamp, while never marking its transient pre-exit position.
-        marked_ready = self._mark_positions(event_ns, by_channel, ready)
+        marked_ready = self._mark_positions(event_ns, by_channel, ready, decision_ns=mark_clock)
         valuation_ready = valuation_ready or marked_ready
         if not valuation_ready and ready:
             valuation_ready = int(self._state_snapshot().get("valuation_ns", -1)) >= event_ns
@@ -581,14 +618,27 @@ class Account:
         for root_row in roots:
             if (root_row[1], root_row[2]) not in continued_ids:
                 process_root(root_row)
-                valuation_ready = self._mark_positions(event_ns, by_channel, ready)
+                valuation_ready = self._mark_positions(event_ns, by_channel, ready, decision_ns=mark_clock)
         others = [r for r in batch if (r[1], r[2]) not in parent
                   and r[3].get("kind") not in ("partial", "exit", "modify", "order_release", "entry", "order_place")]
         for r in sorted(others, key=order_key):
             process_row(r)
 
-    def _mark_positions(self, event_ns, observations, ready):
+    def _mark_positions(self, event_ns, observations, ready, *, decision_ns=None):
         """Mark every open position at one exact UTC close using its bid/ask close pair."""
+        legacy_cutoff = getattr(self, "_legacy_valuation_cutoff_ns", None)
+        legacy_valuation = bool(getattr(self, "_legacy_valuation_mode", False)
+                                and (legacy_cutoff is None or int(event_ns) < int(legacy_cutoff)))
+        cutoff = getattr(self, "_legacy_valuation_cutoff_ns", None)
+        seed = getattr(self, "_legacy_cutover_seed", None)
+        if (seed and not getattr(self, "_legacy_cutover_seeded", False)
+                and cutoff is not None and int(event_ns) >= int(cutoff)):
+            with self.store.transaction() as db:
+                state_row = self._state(db)
+                state_row.update(seed)
+                for key, value in state_row.items():
+                    self._set(db, key, value)
+            self._legacy_cutover_seeded = True
         state = self._state_snapshot()
         if not ready:
             return False
@@ -618,6 +668,8 @@ class Account:
                     self._set(db, key, value)
             return True
         proposed = {}
+        decision_ns = int(event_ns if decision_ns is None else decision_ns)
+        quote_ready = True
         for key, position in positions.items():
             channel = position.get("channel")
             with sqlite3.connect(self.database) as db:
@@ -629,15 +681,44 @@ class Account:
                 obs = observations.get(channel, {})
                 closed = self._confirmed_closed(obs, event_ns)
                 excluded = not self._state_snapshot().get("included", {}).get(channel, False)
-                if old and (closed or excluded):
-                    proposed[key] = {**old, "valuation_ns": event_ns, "carried": True,
-                                     "carry_reason": "closed" if closed else "excluded"}
+                if legacy_valuation:
+                    if old and (closed or excluded):
+                        proposed[key] = {**old, "valuation_ns": event_ns, "carried": True,
+                                         "carry_reason": "closed" if closed else "excluded"}
+                        continue
+                    return False
+                if closed or excluded:
+                    with sqlite3.connect(self.database) as db:
+                        prior = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns<? "
+                                           "ORDER BY close_ns DESC LIMIT 1", (channel, event_ns)).fetchone()
+                    bar = json.loads(prior[0]) if prior else None
+                    if bar is None and old and (old.get("status") == "usable" or old.get("last_usable")):
+                        proposed[key] = {**old, "valuation_ns": event_ns, "carried": True,
+                                         "carry_reason": "closed" if closed else "excluded"}
+                        continue
+                if bar is None:
+                    quote_ready = False
+                    old = self._migrate_legacy_mark(position, old, event_ns,
+                                                    int(state.get("valuation_ns", event_ns)), decision_ns)
+                    proposed[key] = self._unavailable_mark(old, position, event_ns, "missing", decision_ns)
                     continue
-                return False
-            try:
-                bid, ask = self._quote_pair(bar)
-            except (TypeError, ValueError):
-                return False
+            if legacy_valuation:
+                try:
+                    bid, ask = float(bar.get("bid_close")), float(bar.get("ask_close"))
+                    if not (bid > 0 and ask >= bid):
+                        return False
+                    quote_reason = None
+                except (TypeError, ValueError):
+                    return False
+            else:
+                bid, ask, quote_reason = self._validated_quote(bar, decision_ns)
+            if quote_reason:
+                quote_ready = False
+                old = state.get("marks", {}).get(key)
+                old = self._migrate_legacy_mark(position, old, event_ns,
+                                                int(state.get("valuation_ns", event_ns)), decision_ns)
+                proposed[key] = self._unavailable_mark(old, position, event_ns, quote_reason, decision_ns)
+                continue
             if position.get("contract_size") is None:
                 return False
             contract = float(position["contract_size"])
@@ -648,12 +729,17 @@ class Account:
             is_long = position.get("direction") == "long"
             mark = bid if is_long else ask
             unrealized = ((mark - entry) if is_long else (entry - mark)) * lots * contract
-            proposed[key] = {"time_ns": event_ns, "bid": bid, "ask": ask, "price": mark,
+            mark_ns = int(bar.get("close_ns", event_ns))
+            proposed[key] = {"time_ns": mark_ns, "bid": bid, "ask": ask, "price": mark,
                              "unrealized_usd": unrealized, "source": bar.get("source"),
                              "backfill": bar.get("backfill"), "recv_time": bar.get("recv_time"),
                              "valuation_ns": event_ns, "quote_recv_ns": bar.get("recv_ns"), "carried": False,
                              "ask_provenance": bar.get("ask_provenance"),
                              "ask_profile_sha256": bar.get("ask_profile_sha256")}
+            if not legacy_valuation:
+                proposed[key]["status"] = "usable"
+                proposed[key]["last_usable"] = {"time_ns": mark_ns, "price": mark,
+                                                  "recv_ns": bar.get("recv_ns"), "bid": bid, "ask": ask}
         with self.store.transaction() as db:
             s = self._state(db)
             s["marks"] = proposed
@@ -676,7 +762,98 @@ class Account:
                 s["halted"] = True
             for key, value in s.items():
                 self._set(db, key, value)
-        return True
+        return quote_ready
+
+    def _unavailable_mark(self, old, position, event_ns, reason, decision_ns=None):
+        old = old or {}
+        mark = dict(old if (old.get("status") == "usable" or old.get("last_usable")) else {})
+        last_good = mark.get("last_usable") if mark.get("status") != "usable" else None
+        if last_good:
+            mark["price"] = last_good.get("price")
+            mark["time_ns"] = last_good.get("time_ns")
+        if not mark.get("price") or (mark.get("status") != "usable" and not last_good):
+            mark["price"] = float(position.get("entry") or position.get("entry_price") or 0)
+        entry = float(position.get("entry") or position.get("entry_price") or 0)
+        lots = float(position.get("lots") or 0)
+        contract = float(position.get("contract_size") or 0)
+        price = float(mark.get("price") or entry)
+        is_long = position.get("direction") == "long"
+        mark["unrealized_usd"] = ((price - entry) if is_long else (entry - price)) * lots * contract
+        mark.update({"valuation_ns": event_ns, "carried": True, "status": "unavailable",
+                     "quote_reason": reason})
+        mark.setdefault("time_ns", None)
+        mark.setdefault("quote_recv_ns", None)
+        retained = mark.get("last_usable") or mark
+        if retained.get("bid") is not None and retained.get("ask") is not None:
+            recv = retained.get("recv_ns", mark.get("quote_recv_ns"))
+            reason_now = self._validated_quote({"bid_close": retained.get("bid"),
+                                                "ask_close": retained.get("ask"),
+                                                "recv_ns": recv, "reliable": True},
+                                               int(event_ns if decision_ns is None else decision_ns))[2]
+            mark["retained_quote_status"] = reason_now or "usable"
+        else:
+            mark["retained_quote_status"] = "missing"
+        return mark
+
+    def _migrate_legacy_mark(self, position, old, event_ns, before_ns, decision_ns):
+        """Bootstrap a last usable mark from raw history when legacy state has no quality tag."""
+        if not old or "status" in old or old.get("last_usable"):
+            return old
+        channel = position.get("channel")
+        if not channel:
+            return old
+        limit = min(int(before_ns), int(event_ns) - 1)
+        start = int(position.get("event_ns", position.get("signal_ns", 0)) or 0)
+        with sqlite3.connect(self.database) as db:
+            rows = db.execute("SELECT close_ns,payload FROM market_bars WHERE channel=? AND close_ns>=? "
+                              "AND close_ns<=? ORDER BY close_ns DESC", (channel, start, limit)).fetchall()
+        for close_ns, payload in rows:
+            bar = json.loads(payload)
+            try:
+                recv_ns = int(bar.get("recv_ns"))
+            except (TypeError, ValueError):
+                continue
+            if recv_ns > int(decision_ns):
+                continue
+            # Establish validity at the quote's original close, then preserve the mark.
+            bid, ask, reason = self._validated_quote(bar, max(int(close_ns), recv_ns))
+            if reason:
+                continue
+            price = bid if position.get("direction") == "long" else ask
+            entry = float(position.get("entry") or position.get("entry_price") or 0)
+            lots = float(position.get("lots") or 0)
+            contract = float(position.get("contract_size") or 0)
+            is_long = position.get("direction") == "long"
+            unrealized = ((price - entry) if is_long else (entry - price)) * lots * contract
+            return {"time_ns": int(close_ns), "price": price, "bid": bid, "ask": ask,
+                    "quote_recv_ns": recv_ns, "unrealized_usd": unrealized,
+                    "status": "usable", "last_usable": {"time_ns": int(close_ns), "price": price,
+                    "recv_ns": recv_ns, "bid": bid, "ask": ask}}
+        return None
+
+    def _validated_quote(self, bar, decision_ns):
+        """Single quote predicate for decision, position and reservation valuation."""
+        from .rules import quote_is_stale
+        if not bar:
+            return None, None, "missing"
+        if bar.get("bid_close") is None or bar.get("ask_close") is None or bar.get("recv_ns") is None:
+            return None, None, "missing"
+        try:
+            if isinstance(bar.get("bid_close"), bool) or isinstance(bar.get("ask_close"), bool):
+                raise ValueError("boolean quote")
+            if isinstance(bar.get("recv_ns"), bool) or not isinstance(bar.get("recv_ns"), int):
+                raise ValueError("invalid receive timestamp")
+            bid, ask = self._quote_pair(bar)
+            recv_ns = bar.get("recv_ns")
+            if bar.get("reliable", True) is False:
+                return None, None, "unreliable"
+            if int(recv_ns) > int(decision_ns):
+                return None, None, "unreliable"
+            if quote_is_stale(int(decision_ns), int(recv_ns), self.cfg.stale_minutes):
+                return None, None, "stale"
+            return bid, ask, None
+        except (TypeError, ValueError, OverflowError):
+            return None, None, "unreliable"
 
     @staticmethod
     def _confirmed_closed(obs, event_ns):
@@ -904,6 +1081,30 @@ class Account:
         if self.fault:
             self.fault(label, decision_id)
 
+    def _restore_recorded_decision(self, channel, sid, at):
+        """Replay a durable historical outcome without rejudging it under new rules."""
+        recorded = getattr(self, "_historical_decisions", {}).get((str(channel), str(sid)))
+        if not recorded:
+            return False
+        row, reservation = recorded
+        did, ch, signal_id, event_ns, config_hash, input_hash, pre, post, first, reasons, phase, payload = row
+        replay_row = (did, ch, signal_id, event_ns, config_hash, input_hash, pre, post, first, reasons,
+                      "reserved", payload)
+        with self.store.transaction() as db:
+            db.execute("INSERT OR IGNORE INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", replay_row)
+            if reservation:
+                db.execute("INSERT OR IGNORE INTO reservations VALUES(?,?,?,?,?,?)", reservation)
+            state = self._state(db)
+            blocked = state.get("blocked_signals", {})
+            if f"{ch}:{signal_id}" in blocked:
+                blocked.pop(f"{ch}:{signal_id}", None)
+                self._set(db, "blocked_signals", blocked)
+        self._recover(at)
+        with self.store.transaction() as db:
+            db.execute("UPDATE decisions SET config_hash=?,input_hash=?,pre_risk=?,post_risk=?,first_reason=?,reasons=?,phase=?,payload=? WHERE decision_id=?",
+                       (config_hash, input_hash, pre, post, first, reasons, phase, payload, did))
+        return True
+
     def _process(self, channel, sid, signal, obs, event_ns, at, *, account_recovery_ns=None,
                  observations=None, revalue_existing_usd=False):
         from .rules import Holding, Intent, Market, RiskState, decide
@@ -917,6 +1118,12 @@ class Account:
         halted = bool(state.get("halted", False))
         prior_day = state.get("day")
         kind = signal.get("kind", "entry")
+        legacy_allowlist = getattr(self, "_historical_decision_allowlist", None)
+        if (getattr(self, "_replaying", False) and getattr(self, "_legacy_valuation_mode", False)
+                and (legacy_allowlist is None or hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
+                     in legacy_allowlist)
+                and self._restore_recorded_decision(channel, sid, at)):
+            return
         if kind == "reject_evidence":
             self._record_excluded(channel, sid, signal, event_ns, at, reason="source_rejected")
             return
@@ -942,13 +1149,16 @@ class Account:
         if kind == "entry" and linked_order is not None and f"{channel}:{linked_order}" not in orders:
             self._record_excluded(channel, sid, signal, event_ns, at, reason="source_order_unreserved")
             return
+        quote_clock = max(int(event_ns), int(obs.get("effective_decision_ns",
+                                                    obs.get("synchronized_decision_ns", event_ns))))
         if revalue_existing_usd:
-            holdings, holdings_mark_ready = self._revalue_holdings(
+            holdings, holdings_mark_ready, affected_quotes = self._revalue_holdings(
                 positions, risk_orders, event_ns=event_ns, observations=observations,
-                state=state)
+                state=state, decision_ns=quote_clock)
         else:
             holdings = self._holdings(positions, risk_orders)
             holdings_mark_ready = True
+            affected_quotes = []
         intent_kind = {"entry":"open", "order_place":"open", "partial":"reduce", "exit":"reduce",
                        "order_release":"release", "modify":"protective"}.get(kind, "open")
         price = signal.get("entry")
@@ -970,21 +1180,12 @@ class Account:
         if exact:
             mark = {"recv_ns": exact.get("recv_ns"), "source": exact.get("source", exact.get("source_kind")),
                     "quality": exact.get("quality"), "bar": exact, "reliable": exact.get("reliable", True)}
-            try:
-                mark["reliable"] = bool(mark["reliable"] and float(exact.get("bid_close")) > 0
-                                        and float(exact.get("ask_close")) >= float(exact.get("bid_close")))
-            except (TypeError, ValueError):
-                mark["reliable"] = False
         recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
-        if intent_kind == "open" and account_recovery_ns is not None:
-            # Recovery is account-wide and was persisted with this source event.
-            decision_ns = max(int(at), int(account_recovery_ns), int(event_ns), int(recv_ns or 0))
-        else:
-            # Legacy observations retain their original per-channel timestamp behavior.
-            recovery_ns = (int(obs.get("recovered_decision_ns", 0) or 0)
-                           if intent_kind == "open" else 0)
-            decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)),
-                              recovery_ns, int(recv_ns or 0))
+        decision_ns = quote_clock
+        if exact:
+            bid, ask, quote_reason = self._validated_quote(exact, decision_ns)
+            mark.update({"reliable": quote_reason not in ("unreliable", "missing"), "quote_reason": quote_reason,
+                         "bid": bid, "ask": ask})
         if was_blocked:
             blocked.pop(blocked_key, None)
         # Risk limits are evaluated on the signal's place in the event timeline.
@@ -994,8 +1195,8 @@ class Account:
             day_start = equity
         market = Market(decision_ns, recv_ns, bool(mark.get("reliable", False)),
                         bool(exact is not None and obs.get("account_ready", False)
-                             and obs.get("valuation_ready", False) and not obs.get("paused", False)
-                             and holdings_mark_ready))
+                             and obs.get("valuation_ready", False) and not obs.get("paused", False)),
+                             tuple(affected_quotes), mark.get("quote_reason"))
         recovery_ready = bool(obs.get("account_ready", False)) or intent_kind != "open"
         daily_locked = bool(state.get("daily_locked", False)) if prior_day == day else False
         risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
@@ -1004,11 +1205,13 @@ class Account:
         # Staleness / TTL are evaluated against the recorded instant. Previously blocked entries
         # are revisited at recovery wall time; source event time stays immutable.
         did = hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
+        observation_hash = digest([signal.get("input_hash"), mark, affected_quotes])
         decision_signal = {k: v for k, v in signal.items() if k != "source_row"}
         body = {"accepted": decision.accepted, "reason": decision.reason, "reasons": list(decision.reasons),
                 "risk_usd": decision.risk_usd, "usd_notional": decision.usd_notional,
                 "signal": decision_signal, "linked_order_id": linked_order,
-                "market": mark, "observation_hash": digest([signal.get("input_hash"), mark]),
+                "market": mark, "affected_quotes": affected_quotes,
+                "observation_hash": observation_hash,
                 "config_hash": self.cfg.config_hash, "decision_ns": decision_ns}
         pre = self._risk_snapshot(risk_state)
         self._fault("before_reservation", did)
@@ -1018,7 +1221,7 @@ class Account:
                 db.execute("INSERT OR IGNORE INTO reservations VALUES(?,?,?,?,?,?)",
                            (did, channel, sid, "unknown", encode(body), at))
             db.execute("INSERT OR IGNORE INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (did, channel, sid, event_ns, self.cfg.config_hash, digest([signal.get("input_hash"), mark]), encode(pre), encode(pre),
+                       (did, channel, sid, event_ns, self.cfg.config_hash, observation_hash, encode(pre), encode(pre),
                         decision.reason, encode(list(decision.reasons)), "reserved", encode(body)))
         self._fault("after_reservation", did)
         self._recover(at)
@@ -1032,17 +1235,22 @@ class Account:
                        sum(float(x.get("usd_long", 0)) for x in items),
                        sum(float(x.get("usd_short", 0)) for x in items))
 
-    def _revalue_holdings(self, positions, orders, *, event_ns, observations, state):
+    def _revalue_holdings(self, positions, orders, *, event_ns, observations, state, decision_ns=None):
         from .rules import Holding
         items = [(key, x, True) for key, x in positions.items()]
         items += [(key, x, False) for key, x in orders.items()]
         marks_ready = True
+        affected_quotes = []
+        decision_ns = int(event_ns if decision_ns is None else decision_ns)
         usd_long = usd_short = 0.0
         with sqlite3.connect(self.database) as db:
             for key, item, is_position in items:
                 channel = item.get("channel")
                 if not channel:
                     marks_ready = False
+                    affected_quotes.append({"owner": None, "symbol": item.get("symbol"),
+                                            "reason": "missing", "key": key,
+                                            "kind": "position" if is_position else "reservation"})
                     continue
                 row = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns=?",
                                  (channel, int(event_ns))).fetchone()
@@ -1053,25 +1261,41 @@ class Account:
                     closed = self._confirmed_closed(observations.get(channel, {}), int(event_ns))
                     if not (excluded or closed):
                         marks_ready = False
+                        affected_quotes.append({"owner": channel, "symbol": item.get("symbol"),
+                                                "reason": "missing", "key": key,
+                                                "kind": "position" if is_position else "reservation",
+                                                "close_ns": None, "recv_ns": None})
                         continue
-                    if is_position:
-                        old = state.get("marks", {}).get(key)
-                        if old and int(old.get("time_ns", -1)) <= int(event_ns):
-                            mark_price = old.get("price")
-                    else:
-                        prior = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns<? "
-                                           "ORDER BY close_ns DESC LIMIT 1",
-                                           (channel, int(event_ns))).fetchone()
-                        bar = json.loads(prior[0]) if prior else None
+                    prior = db.execute("SELECT payload FROM market_bars WHERE channel=? AND close_ns<? "
+                                       "ORDER BY close_ns DESC LIMIT 1",
+                                       (channel, int(event_ns))).fetchone()
+                    bar = json.loads(prior[0]) if prior else None
+                quote_reason = "missing" if bar is None else None
                 if bar is not None:
-                    try:
-                        bid, ask = self._quote_pair(bar)
+                    bid, ask, quote_reason = self._validated_quote(bar, decision_ns)
+                    if quote_reason is None:
                         mark_price = bid if item.get("direction") == "long" else ask
-                    except (TypeError, ValueError):
-                        marks_ready = False
+                if quote_reason:
+                    marks_ready = False
+                    affected_quotes.append({"owner": channel, "symbol": item.get("symbol"),
+                                            "reason": quote_reason, "key": key,
+                                            "kind": "position" if is_position else "reservation",
+                                            "close_ns": bar.get("close_ns") if bar else None,
+                                            "recv_ns": bar.get("recv_ns") if bar else None})
+                    if is_position:
+                        old = state.get("marks", {}).get(key) or {}
+                        last_good = old.get("last_usable", {}) if old.get("status") != "usable" else old
+                        mark_price = last_good.get("price") or item.get("entry") or item.get("entry_price")
+                    else:
+                        # Reservation's prior price is not a current valuation.
                         continue
                 if mark_price is None:
                     marks_ready = False
+                    affected_quotes.append({"owner": channel, "symbol": item.get("symbol"),
+                                            "reason": "missing", "key": key,
+                                            "kind": "position" if is_position else "reservation",
+                                            "close_ns": bar.get("close_ns") if bar else None,
+                                            "recv_ns": bar.get("recv_ns") if bar else None})
                     continue
                 try:
                     contract = float(item.get("contract_size") or 0)
@@ -1079,23 +1303,36 @@ class Account:
                     mark_price = float(mark_price)
                     if mark_price <= 0 or contract <= 0 or lots <= 0:
                         marks_ready = False
+                        affected_quotes.append({"owner": channel, "symbol": item.get("symbol"),
+                                                "reason": "unreliable", "key": key,
+                                                "kind": "position" if is_position else "reservation"})
                         continue
                     notional = mark_price * contract * lots
                     usd_long += notional if item.get("direction") == "short" else 0.0
                     usd_short += notional if item.get("direction") == "long" else 0.0
                 except (KeyError, TypeError, ValueError):
                     marks_ready = False
+                    affected_quotes.append({"owner": channel, "symbol": item.get("symbol"),
+                                            "reason": "unreliable", "key": key,
+                                            "kind": "position" if is_position else "reservation",
+                                            "close_ns": bar.get("close_ns") if bar else None,
+                                            "recv_ns": bar.get("recv_ns") if bar else None})
                     continue
+        affected_quotes.sort(key=lambda x: (str(x.get("owner", "")), str(x.get("symbol", "")),
+                                            str(x.get("kind", "")), str(x.get("key", "")), str(x.get("reason", ""))))
         holding = Holding(len(items), sum(float(x.get("risk_usd", 0)) for _, x, _ in items),
                           usd_long, usd_short)
-        return holding, marks_ready
+        return holding, marks_ready, affected_quotes
 
     @staticmethod
     def _quote_pair(bar):
         """Extract the same validated bid/ask pair for equity and exposure marks."""
+        if isinstance(bar.get("bid_close"), bool) or isinstance(bar.get("ask_close"), bool):
+            raise ValueError("boolean quote")
         bid = float(bar.get("bid_close"))
         ask = float(bar.get("ask_close"))
-        if not (bid > 0 and ask >= bid):
+        import math
+        if not (math.isfinite(bid) and math.isfinite(ask) and bid > 0 and ask > 0 and ask >= bid):
             raise ValueError("invalid bid/ask quote")
         return bid, ask
 
@@ -1117,21 +1354,48 @@ class Account:
         other._replaying = True
         db = sqlite3.connect(self.database)
         try:
-            inputs = db.execute("SELECT at_ns,kind,payload,input_hash FROM account_events ORDER BY id").fetchall()
+            db.execute("BEGIN")
+            inputs = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events ORDER BY id").fetchall()
+            decisions = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions").fetchall()
+            reservations = {r[0]: r for r in db.execute("SELECT decision_id,channel,signal_id,state,payload,created_ns FROM reservations")}
         finally:
             db.close()
+        other._historical_decisions = {(str(r[1]), str(r[2])): (r, reservations.get(r[0])) for r in decisions}
+        cutovers = {}
+        for _event_id, _at, _kind, raw, _hash in inputs:
+            if _kind == "legacy_quote_cutover":
+                marker = json.loads(raw)
+                cutovers[int(marker["source_event_id"])] = marker
         # Replay only persisted inputs; no source read or fresh pause decision is made.
-        for at, kind, payload, expected_hash in inputs:
+        for source_event_id, at, kind, payload, expected_hash in inputs:
             data = json.loads(payload)
             actual_hash = digest(data) if kind == "source_observation" else digest([kind, data, int(at)])
             if actual_hash != expected_hash:
                 raise ValueError(f"persisted account input corruption at event {kind}@{at}")
             if kind == "source_observation":
+                marker = cutovers.get(int(source_event_id))
+                other._legacy_valuation_mode = not (isinstance(data, dict)
+                                                    and data.get("quote_validation_version") == 2)
+                other._legacy_valuation_cutoff_ns = (int(marker.get("valuation_ns", -1))
+                                                     if marker else None)
+                other._historical_decision_allowlist = (set(marker.get("decision_ids", []))
+                                                         if marker else None)
+                other._legacy_cutover_seed = (marker.get("threshold_state") if marker else None)
+                other._legacy_cutover_seeded = False
                 observations, recovery_ns, account_lagged, revalue = other._decode_observation_event(data)
+                if marker:
+                    revalue = True
                 other._advance_observations(observations, int(at),
                                             account_recovery_ns=recovery_ns,
                                             account_lagged=account_lagged,
                                             revalue_existing_usd=revalue)
+                other._legacy_valuation_mode = False
+                other._legacy_valuation_cutoff_ns = None
+                other._historical_decision_allowlist = None
+                other._legacy_cutover_seed = None
+                other._legacy_cutover_seeded = False
+            elif kind == "legacy_quote_cutover":
+                continue
             else:
                 other._control(kind, data, int(at))
         return other.status()

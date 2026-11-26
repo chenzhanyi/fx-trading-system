@@ -814,6 +814,35 @@ def _set_quote(journal, minute, *, bid, ask):
         db.execute("UPDATE bars SET row=? WHERE time=?", (encode(row), stamp))
 
 
+def _set_quote_quality(journal, minute, *, reliable, recv_time=None, bid=None, ask=None):
+    """Adjust one source close without changing the rest of its synthetic ledger."""
+    stamp = pd.Timestamp(f"2026-11-26T00:{minute:02d}:00Z").value
+    with journal.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (stamp,)).fetchone()[0])
+        row["reliable"] = reliable
+        if recv_time is not None:
+            row["recv_time"] = recv_time
+        if bid is not None:
+            row["bid_close"] = bid
+        if ask is not None:
+            row["ask_close"] = ask
+        db.execute("UPDATE bars SET row=? WHERE time=?", (encode(row), stamp))
+
+
+def _set_trade_entry_with_trade_id(journal, *, trade_id, entry_time, signal_time, price, stop):
+    """Append another synthetic entry using the standard fixture's trade schema."""
+    with journal.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row.update(trade_id=trade_id, signal_time=signal_time, entry_time=entry_time,
+                   entry_price=price, initial_stop=stop, stop=stop, initial_target=None,
+                   target=None, exit_lots=None)
+        for field in ("exit_time", "exit_price", "exit_reason", "exit_signal_time", "pnl_usd",
+                      "balance_after", "partial_exits", "modifications"):
+            row.pop(field, None)
+        seq = db.execute("SELECT COALESCE(MAX(seq),-1)+1 FROM ledger WHERE kind='trades'").fetchone()[0]
+        db.execute("INSERT INTO ledger VALUES('trades',?,?)", (seq, encode(row)))
+
+
 @pytest.mark.parametrize("eur_ask,equity,gold_entry,expected", [
     (1.1010, 9980, 1983.0, "usd_long_exposure"),
     (1.0990, 10020, 2017.5, "accepted"),
@@ -2085,4 +2114,288 @@ def test_deferred_pre_midnight_entry_uses_old_day_daily_lock_then_next_day_reset
     assert recovered["state"]["day"] == "2026-11-27"
     assert recovered["state"]["daily_locked"] is False
     assert account.compare(tmp_path / "midnight-recovery-replay.sqlite3")["equal"] is True
+
+
+@pytest.mark.parametrize("eur_ask", [1.0990, 1.1010])
+def test_unreliable_existing_eurusd_mark_cannot_change_cross_channel_entry(tmp_path, eur_ask):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1100,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", 2017.5, 2027.5,
+                         .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=2017.5, stop=2027.5)
+    _set_quote_quality(eur, 2, reliable=False, bid=eur_ask - .0001, ask=eur_ask)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    entry = next(row for row in result["decisions"] if row[1] == "b" and row[2] == "trade:7:entry")
+    with sqlite3.connect(db_path) as db:
+        pre_raw, reason, reasons_raw, payload_raw = db.execute(
+            "SELECT pre_risk,first_reason,reasons,payload FROM decisions WHERE channel='b' "
+            "AND signal_id='trade:7:entry'").fetchone()
+    pre = json.loads(pre_raw)
+    payload = json.loads(payload_raw)
+    assert pre["equity"] == pytest.approx(9998.0)
+    assert reason == entry[5] == "market_unavailable"
+    assert "market_unavailable" in json.loads(reasons_raw)
+    assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    assert payload["market"]["reliable"] is True  # B's own quote is sound.
+    assert [(q["owner"], q["symbol"], q["reason"]) for q in payload["affected_quotes"]] == [
+        ("a", "EURUSD", "unreliable")
+    ]
+    assert account.compare(tmp_path / "unreliable-replay.sqlite3")["equal"] is True
+
+
+@pytest.mark.parametrize("bad_ask", [1.4, .9], ids=["would-hit-daily-loss", "would-raise-peak"])
+def test_unreliable_existing_mark_does_not_trip_daily_lock_and_valid_mark_recovers(tmp_path, bad_ask):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1100,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", 2017.5, 2027.5,
+                         .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=2017.5, stop=2027.5)
+    _set_quote_quality(eur, 2, reliable=False, bid=bad_ask - .0001, ask=bad_ask)
+    _set_quote_quality(eur, 3, reliable=True, bid=1.0989, ask=1.0990)
+    _set_trade_entry_with_trade_id(gold, trade_id=8, entry_time="2026-11-26T00:03:00Z",
+                                   signal_time="2026-11-26T00:02:00Z", price=2017.5, stop=2027.5)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    account = Account(cfg, tmp_path / "account.sqlite3", [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    decisions = {(row[1], row[2]): row for row in result["decisions"]}
+    assert decisions[("b", "trade:7:entry")][5] == "market_unavailable"
+    assert decisions[("b", "trade:8:entry")][5] == "accepted"
+    with sqlite3.connect(tmp_path / "account.sqlite3") as db:
+        first_pre = json.loads(db.execute(
+            "SELECT pre_risk FROM decisions WHERE channel='b' "
+            "AND signal_id='trade:7:entry'").fetchone()[0])
+    assert first_pre["equity"] == pytest.approx(9998.0)
+    assert first_pre["peak_equity"] == pytest.approx(10000.0)
+    assert first_pre["daily_locked"] is False
+    assert result["state"]["daily_locked"] is False
+    assert any(row[1] == "b" and row[2] == "8" and row[4] == "entry" for row in result["fills"])
+    assert account.compare(tmp_path / "unreliable-recovery-replay.sqlite3")["equal"] is True
+
+
+@pytest.mark.parametrize(("eur_recv", "expected", "quote_reason"), [
+    ("2026-11-26T00:03:00Z", "market_unavailable", "stale"),
+    ("2026-11-26T00:03:01Z", "accepted", None),
+    ("2026-11-26T00:03:30Z", "accepted", None),
+])
+def test_existing_mark_freshness_uses_receive_time_at_three_minute_boundary(
+        tmp_path, eur_recv, expected, quote_reason):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1100,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", 2017.5, 2027.5,
+                         .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:05:01Z",
+                     signal_time="2026-11-26T00:04:01Z", price=2017.5, stop=2027.5)
+    # The raw 00:05:01 bars close at 00:06:01. A receives its quote at 00:03:xx;
+    # B receives its own quote at 00:06:01.
+    for minute in (5, 6):
+        _append_bar_and_advance(eur, f"2026-11-26T00:{minute:02d}:00Z",
+                                confirmed_through="2026-11-26T00:07:00Z")
+    _append_bar_and_advance(eur, "2026-11-26T00:05:01Z", confirmed_through="2026-11-26T00:07:00Z")
+    with eur.connect(write=True) as db:
+        old_time = pd.Timestamp("2026-11-26T00:05:01Z").value
+        quote = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (old_time,)).fetchone()[0])
+        quote.update(recv_time=eur_recv, reliable=True, bid_close=1.0989, ask_close=1.0990)
+        db.execute("UPDATE bars SET row=? WHERE time=?", (encode(quote), old_time))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["as_of"] = "2026-11-26T00:07:00Z"
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    for minute in (5, 6):
+        _append_bar_and_advance(gold, f"2026-11-26T00:{minute:02d}:00Z",
+                                confirmed_through="2026-11-26T00:07:00Z")
+    _append_bar_and_advance(gold, "2026-11-26T00:05:01Z", confirmed_through="2026-11-26T00:07:00Z")
+    with gold.connect(write=True) as db:
+        mark_time = pd.Timestamp("2026-11-26T00:05:01Z").value
+        bar = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (mark_time,)).fetchone()[0])
+        bar["recv_time"] = "2026-11-26T00:06:01Z"
+        bar["reliable"] = True
+        db.execute("UPDATE bars SET row=? WHERE time=?", (encode(bar), mark_time))
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    entry = next(row for row in result["decisions"] if row[1] == "b" and row[2] == "trade:7:entry")
+    with sqlite3.connect(db_path) as db:
+        pre_raw, payload_raw = db.execute(
+            "SELECT pre_risk,payload FROM decisions WHERE channel='b' AND signal_id='trade:7:entry'").fetchone()
+        payload = json.loads(payload_raw)
+    assert entry[5] == expected, payload
+    if quote_reason:
+        assert json.loads(pre_raw)["equity"] == pytest.approx(9998.0)
+        assert [(q["owner"], q["symbol"], q["reason"]) for q in payload["affected_quotes"]] == [
+            ("a", "EURUSD", quote_reason)
+        ]
+        assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    else:
+        assert json.loads(pre_raw)["equity"] == pytest.approx(10020.0)
+        assert payload["affected_quotes"] == []
+        assert any(row[1] == "b" and row[2] == "7" and row[4] == "entry" for row in result["fills"])
+    assert payload["decision_ns"] == pd.Timestamp("2026-11-26T00:06:01Z").value
+    assert account.compare(tmp_path / "stale-mark-replay.sqlite3")["equal"] is True
+
+
+def test_unreliable_quote_cannot_reprice_pending_reservation_for_new_entry(tmp_path):
+    eur = _open_journal(tmp_path / "eur-order", "a", "EURUSD", "short", 1.1000, 1.1040,
+                        .20, 100000, .0001)
+    with eur.connect(write=True) as db:
+        db.execute("DELETE FROM ledger")
+        config = json.loads(db.execute("SELECT config FROM pipeline WHERE id=1").fetchone()[0])
+        config["sizing"] = {"mode": "fixed", "lots": .20}
+        db.execute("UPDATE pipeline SET config=? WHERE id=1", (encode(config),))
+        status = json.loads(db.execute("SELECT status FROM pipeline WHERE id=1").fetchone()[0])
+        status["execution"]["order"] = {
+            "order_id": 9, "kind": "limit", "direction": "short", "price": 1.1,
+            "stop": 1.104, "signal_time": "2026-11-26T00:00:00Z",
+            "placed_time": "2026-11-26T00:01:00Z",
+        }
+        db.execute("UPDATE pipeline SET status=? WHERE id=1", (encode(status),))
+    _set_quote_quality(eur, 3, reliable=False, bid=1.1009, ask=1.1010)
+    gold = _open_journal(tmp_path / "gold-entry", "b", "XAUUSD", "short", 1998, 2008,
+                         .04, 100, .1)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:03:00Z",
+                     signal_time="2026-11-26T00:02:00Z", price=1998, stop=2008)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "max_usd_notional_x": 4})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    with sqlite3.connect(db_path) as db:
+        pre_raw, reason, payload_raw = db.execute(
+            "SELECT pre_risk,first_reason,payload FROM decisions WHERE channel='b' "
+            "AND signal_id='trade:7:entry'").fetchone()
+    payload = json.loads(payload_raw)
+    assert reason == "market_unavailable"
+    assert json.loads(pre_raw)["holdings"]["usd_long"] == pytest.approx(0)
+    assert any(q["owner"] == "a" and q["symbol"] == "EURUSD"
+               and q["reason"] == "unreliable" and q["kind"] == "reservation"
+               for q in payload["affected_quotes"])
+    assert any(row[1] == "a" and row[2] == "order:9:place" and row[5] == "accepted"
+               for row in result["decisions"])
+    assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    assert account.compare(tmp_path / "unreliable-reservation-replay.sqlite3")["equal"] is True
+
+
+def test_unusable_quotes_do_not_block_channel_a_close_or_channel_b_reduction(tmp_path):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1040,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", 2017.5, 2027.5,
+                         .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=2017.5, stop=2027.5)
+    with eur.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row.update(exit_time="2026-11-26T00:04:00Z", exit_signal_time="2026-11-26T00:03:00Z",
+                   exit_price=1.1000, exit_reason="signal_close", exit_lots=.20,
+                   pnl_usd=0, balance_after=10000)
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+    with gold.connect(write=True) as db:
+        row = json.loads(db.execute("SELECT row FROM ledger WHERE kind='trades' AND seq=0").fetchone()[0])
+        row["partial_exits"] = [{"time": "2026-11-26T00:03:00Z",
+                                 "signal_time": "2026-11-26T00:02:00Z", "lots": .01,
+                                 "lots_after": .03, "price": 2017.5, "pnl_usd": 0}]
+        db.execute("UPDATE ledger SET row=? WHERE kind='trades' AND seq=0", (encode(row),))
+    _set_quote_quality(eur, 3, reliable=False, bid=1.0999, ask=1.1001)
+    _set_quote_quality(eur, 4, reliable=False, bid=1.0999, ask=1.1001)
+    _set_quote_quality(gold, 3, reliable=False, bid=2017.4, ask=2017.6)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z", "max_usd_notional_x": 4})
+    account = Account(cfg, tmp_path / "account.sqlite3", [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    decisions = {(row[1], row[2]): row for row in result["decisions"]}
+    assert decisions[("a", "trade:7:exit")][5] == "accepted"
+    assert decisions[("b", "trade:7:partial:1")][5] == "accepted"
+    with sqlite3.connect(tmp_path / "account.sqlite3") as db:
+        b_partial_pre = json.loads(db.execute(
+            "SELECT pre_risk FROM decisions WHERE channel='b' "
+            "AND signal_id='trade:7:partial:1'").fetchone()[0])
+    assert b_partial_pre["holdings"]["count"] == 2
+    assert "a:7" not in result["state"]["positions"]
+    assert result["state"]["positions"]["b:7"]["lots"] == pytest.approx(.03)
+    assert any(row[1] == "a" and row[2] == "7" and row[4] == "exit" for row in result["fills"])
+    assert any(row[1] == "b" and row[2] == "7" and row[4] == "partial" for row in result["fills"])
+    assert account.compare(tmp_path / "unusable-exits-replay.sqlite3")["equal"] is True
+
+
+def test_persisted_carry_mark_survives_consecutive_unusable_closes_then_recovers(tmp_path):
+    journal = _open_journal(tmp_path / "paper", "paper", "EURUSD", "short", 1.1000, 1.1040,
+                            .20, 100000, .0001)
+    _set_trade_entry(journal, entry_time="2026-11-26T00:00:00Z",
+                     signal_time="2026-11-25T23:59:00Z", price=1.1000, stop=1.1040)
+    # Entry is marked at close 00:01; the 00:02 close records a profitable,
+    # validated ask that must survive three bad closes without being replaced.
+    _set_quote_quality(journal, 1, reliable=True, bid=1.0989, ask=1.0990,
+                       recv_time="2026-11-26T00:01:02Z")
+    _set_quote_quality(journal, 2, reliable=False, bid=1.0989, ask=1.0990)
+    _set_quote_quality(journal, 3, reliable=True, bid=1.0989, ask=1.0990,
+                       recv_time="2026-11-26T00:00:00Z")
+    missing_time = pd.Timestamp("2026-11-26T00:04:00Z").value
+    with journal.connect(write=True) as db:
+        missing_bar = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (missing_time,)).fetchone()[0])
+        missing_bar.pop("bid_close", None)
+        missing_bar.pop("ask_close", None)
+        db.execute("UPDATE bars SET row=? WHERE time=?", (encode(missing_bar), missing_time))
+    _append_bar_and_advance(journal, "2026-11-26T00:05:00Z",
+                            confirmed_through="2026-11-26T00:07:00Z")
+    _set_quote_quality(journal, 5, reliable=True, bid=1.0994, ask=1.0995)
+    _set_pipeline_as_of(journal, "2026-11-26T00:02:00Z")
+
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [journal])
+    first = account.advance(now="2026-11-26T00:02:00Z")
+    key = "paper:7"
+    good = first["state"]["marks"][key]
+    assert good["status"] == "usable"
+    assert good["price"] == pytest.approx(1.0990)
+    good_time = pd.Timestamp("2026-11-26T00:02:00Z").value
+    good_recv = pd.Timestamp("2026-11-26T00:01:02Z").value
+    assert good["time_ns"] == good_time
+    assert good["quote_recv_ns"] == good_recv
+    held_equity = first["state"]["equity"]
+    held_peak = first["state"]["peak_equity"]
+    held_drawdown = first["state"]["drawdown_reference"]
+    assert held_equity == pytest.approx(10020.0)
+
+    for close, reason in ((3, "unreliable"), (4, "stale"), (5, "missing")):
+        stamp = f"2026-11-26T00:{close:02d}:00Z"
+        _set_pipeline_as_of(journal, stamp)
+        carried = account.advance(now=stamp)
+        mark = carried["state"]["marks"][key]
+        assert mark["status"] == "unavailable", (close, carried["state"]["valuation_ns"], mark,
+                                                  carried["state"].get("equity"))
+        assert mark["quote_reason"] == reason
+        assert mark["price"] == pytest.approx(1.0990)
+        assert mark["time_ns"] == good_time
+        assert mark["quote_recv_ns"] == good_recv
+        assert carried["state"]["equity"] == pytest.approx(held_equity)
+        assert carried["state"]["peak_equity"] == pytest.approx(held_peak)
+        assert carried["state"]["drawdown_reference"] == pytest.approx(held_drawdown)
+
+    _set_pipeline_as_of(journal, "2026-11-26T00:06:00Z")
+    recovered = account.advance(now="2026-11-26T00:06:00Z")
+    mark = recovered["state"]["marks"][key]
+    assert mark["status"] == "usable"
+    assert mark["price"] == pytest.approx(1.0995)
+    assert mark["time_ns"] == pd.Timestamp("2026-11-26T00:06:00Z").value
+    assert mark["quote_recv_ns"] == pd.Timestamp("2026-11-26T00:05:02Z").value
+    assert recovered["state"]["equity"] == pytest.approx(10010.0)
+    assert recovered["state"]["peak_equity"] == pytest.approx(held_peak)
+    assert recovered["state"]["drawdown_reference"] == pytest.approx(held_drawdown)
+    assert account.compare(tmp_path / "carry-mark-replay.sqlite3")["equal"] is True
 
