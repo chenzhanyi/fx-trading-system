@@ -117,6 +117,12 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
     profile_pending = False
     replay_pending = False
     replay_targets = set()
+    from .continuation import GapReplayRelease
+    failover_symbols = {symbol for symbol, route in (routes or {}).items()
+                        if route.get("enabled") and route.get("mode") == "failover"}
+    replay_symbols = tuple(symbol for symbol in GapReplayRelease.protected_symbols
+                           if symbol not in failover_symbols)
+    fixed_targets = set(GapReplayRelease.pipeline_ids_for_symbols(replay_symbols))
     with (root / ".runner.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -131,16 +137,14 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                 failed = False
                 profile_pending = False
                 replay_pending = False
-                replay_targets = set()
+                replay_targets = set(fixed_targets)
                 pending_reasons = []
-                if gap_release_gate is not None:
+                if gap_release_gate is not None and replay_symbols:
                     try:
                         gate_report = gap_release_gate.evaluate()
                         if not gate_report.get("ready"):
                             profile_pending = True
                             pending_reasons.append(_gap_wait_reason(gate_report))
-                            from .continuation import GapReplayRelease
-                            replay_targets = set(GapReplayRelease.target_pipeline_ids)
                             missing_signature = tuple((symbol, tuple(sorted(report.get("missing_buckets", []))))
                                                       for symbol, report in sorted(gate_report.get("symbols", {}).items()))
                             signature = ("buckets_missing", gate_report.get("error"), missing_signature)
@@ -151,16 +155,18 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                     covered = int(report.get("covered_bucket_count", 0))
                                     counts.append(f"{symbol} {covered}/{required} 桶足額")
                                 summary = "；".join(counts) or str(gate_report.get("error", "配置檢查失敗"))
-                                print("影子管道暫停：Real03 斷檔點差樣本桶尚未全部足額；此輪不接觸正式賬本狀態。"
-                                      + summary, file=sys.stderr, flush=True)
+                                if set(replay_symbols) == set(GapReplayRelease.protected_symbols):
+                                    message = "影子管道暫停：Real03 斷檔點差樣本桶尚未全部足額；此輪不接觸正式賬本狀態。"
+                                else:
+                                    message = "影子管道等待：Real03 斷檔點差樣本桶尚未全部足額；failover 管道仍會按路由處理。"
+                                print(message + summary, file=sys.stderr, flush=True)
                                 last_gate_message = signature
                         else:
-                            from .continuation import GapReplayRelease
                             profile_sha = gate_report.get("profile_sha256")
                             if not profile_sha:
                                 raise ValueError("ready profile has no sha256")
                             if release_coordinator is None or release_coordinator.profile_sha256 != profile_sha:
-                                release_coordinator = GapReplayRelease(profile_sha)
+                                release_coordinator = GapReplayRelease(profile_sha, symbols=replay_symbols)
                             replay_targets = set(release_coordinator.target_pipeline_ids)
                             with _shadow_write_lease("shadow-release", root) as lease_id, \
                                     _journaled(root, release_coordinator.target_pipeline_ids,
@@ -184,13 +190,19 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                 signature = ("replay", state_name, caught, replay_state.get("error"),
                                              tuple(replay_state.get("missing_pipeline_ids", ())))
                                 if signature != last_gate_message:
-                                    detail = replay_state.get("error") or f"{caught}/4 本已到達固定截止"
+                                    detail = replay_state.get("error") or (
+                                        f"{caught}/{len(release_coordinator.target_pipeline_ids)} 本已到達固定截止")
                                     print(f"影子管道暫停：一次性接續重放 {state_name}；{detail}",
                                           file=sys.stderr, flush=True)
                                     last_gate_message = signature
                             else:
                                 if last_gate_message is not None:
-                                    print("四本接續帳已通過重放後 compare，影子管道恢復日常更新。", flush=True)
+                                    if len(release_coordinator.target_pipeline_ids) == len(GapReplayRelease.target_pipeline_ids):
+                                        message = "四本接續帳已通過重放後 compare，影子管道恢復日常更新。"
+                                    else:
+                                        message = (f"{len(release_coordinator.target_pipeline_ids)} 本接續帳已通過重放後 compare，"
+                                                   "影子管道恢復日常更新。")
+                                    print(message, flush=True)
                                 last_gate_message = None
                     except Exception as exc:
                         from ..operations.admission import AdmissionClosed
@@ -203,8 +215,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         pending_reasons.append(f"點差樣本檢查待完成：{message}")
                         signature = ("gate_error", message)
                         if signature != last_gate_message:
-                            print(f"影子管道暫停：Real03 樣本桶檢查失敗；此輪不接觸正式賬本狀態。{message}",
-                                  file=sys.stderr, flush=True)
+                            if set(replay_symbols) == set(GapReplayRelease.protected_symbols):
+                                notice = "影子管道暫停：Real03 樣本桶檢查失敗；此輪不接觸正式賬本狀態。"
+                            else:
+                                notice = "影子管道等待：Real03 樣本桶檢查失敗；failover 管道仍會按路由處理。"
+                            print(notice + message, file=sys.stderr, flush=True)
                             last_gate_message = signature
                 assignments = read_assignments(root) if hosts else {}
                 skipped_pipeline_ids = []
@@ -214,10 +229,14 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                     name = journal.directory.name
                     pipeline_config, _ = journal.info()
                     route = (routes or {}).get(pipeline_config.get("symbol"))
-                    needs_unready_gap = (profile_pending and _journal_intersects_gap(
-                        pipeline_config, gap_release_gate, pd.Timestamp.now(tz="UTC")))
-                    if (needs_unready_gap or (profile_pending and name in replay_targets)
-                            or (replay_pending and name in replay_targets)
+                    needs_unready_gap = (profile_pending
+                                         and pipeline_config.get("symbol") not in failover_symbols
+                                         and _journal_intersects_gap(
+                                             pipeline_config, gap_release_gate, pd.Timestamp.now(tz="UTC")))
+                    protected_replay_target = (name in replay_targets
+                                               and pipeline_config.get("symbol") not in failover_symbols)
+                    if (needs_unready_gap or (profile_pending and protected_replay_target)
+                            or (replay_pending and protected_replay_target)
                             or (route and route.get("mode") == "paused")):
                         skipped_pipeline_ids.append(name)
                         if route and route.get("mode") == "paused":
@@ -228,7 +247,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             pending_reasons.append(f"{name}：等待固定接續重放")
                         continue
                     host = (hosts or {}).get(assignments.get(name))
-                    if route and route.get("enabled") and route.get("only_local"):
+                    if (route and route.get("enabled") and route.get("only_local")
+                            and (route.get("mode") != "failover" or route["primary"] == pipeline_config["source"])):
                         host = None
                     if host is not None and not host.enabled:
                         host = None
@@ -401,8 +421,15 @@ def command(args):
                 raise ValueError("bridge.live_max_delay_s 須為非負數")
             from .feed import ContinuousLiveStore, GapSpreadReleaseGate, load_routes
             routes = load_routes()
-            live_store = ContinuousLiveStore(LiveStore(live), config.symbols(), routes)
-            gap_gate = GapSpreadReleaseGate(LiveStore(live), config.symbols())
+            raw_live, symbols = LiveStore(live), config.symbols()
+            live_store = ContinuousLiveStore(raw_live, symbols, routes)
+            # Keep the historical two-symbol profile checks while gating/replaying
+            # only protected symbols that are not served by failover.
+            protected_non_failover = any(
+                not (routes.get(symbol, {}).get("enabled")
+                     and routes.get(symbol, {}).get("mode") == "failover")
+                for symbol in GapSpreadReleaseGate.protected_symbols)
+            gap_gate = GapSpreadReleaseGate(raw_live, symbols) if protected_non_failover else None
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
                       broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate)

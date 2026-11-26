@@ -425,6 +425,8 @@ class Pipeline:
         self.delay = pd.Timedelta(seconds=delay_s)
         self.market = saved["market"]
         self.skips = saved["skips"]
+        self.switch_log = journal.directory / "feed_switches.jsonl"
+        self.switch_stage = journal.directory / "feed_switches.pending.json"
         self.run_settings = dict(self.config)
         for field in ("cot_live_manifest_sha256", "cot_extension_manifest_sha256",
                       "cot_composite_manifest_sha256"):
@@ -482,19 +484,89 @@ class Pipeline:
             self.execution = None
         self.run_settings = refreshed
 
+    def _recover_switch_stage(self, committed):
+        """Publish staged switch events only when their destination bars committed."""
+        if not self.switch_stage.exists():
+            return
+        payload = json.loads(self.switch_stage.read_text(encoding="utf-8"))
+        events = payload["events"]
+        valid = []
+        if not committed.empty:
+            times = committed["time"]
+            sources = committed["source"].astype(str)
+            for event in events:
+                timestamp = pd.Timestamp(event["time"])
+                index = int(times.searchsorted(timestamp, side="left"))
+                if (index > 0 and index < len(times) and times.iloc[index] == timestamp
+                        and sources.iloc[index - 1] == event["from"]
+                        and sources.iloc[index] == event["to"]):
+                    valid.append(event)
+        if valid:
+            self._append_switches(valid)
+        self.switch_stage.unlink()
+
+    def _append_switches(self, events):
+        existing = set()
+        with self.switch_log.open("a+b") as stream:
+            stream.seek(0)
+            data = stream.read()
+            complete_end = data.rfind(b"\n") + 1
+            for line in data[:complete_end].splitlines():
+                row = json.loads(line.decode("utf-8"))
+                existing.add((row.get("time"), row.get("from"), row.get("to")))
+            tail = data[complete_end:]
+            stream.seek(0, os.SEEK_END)
+            for row in events:
+                key = (row["time"], row["from"], row["to"])
+                if key not in existing:
+                    encoded = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+                    encoded = encoded.encode("utf-8")
+                    if tail:
+                        if not encoded.startswith(tail):
+                            raise ValueError("feed switch JSONL has an incomplete record not matching staged events")
+                        stream.write(encoded[len(tail):])
+                        tail = b""
+                    else:
+                        stream.write(encoded)
+                    existing.add(key)
+            if tail:
+                raise ValueError("feed switch JSONL has an incomplete record with no staged continuation")
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    def _stage_switches(self, events):
+        if not events:
+            return
+        tmp = self.switch_stage.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as stream:
+            json.dump({"events": events}, stream, ensure_ascii=False, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, self.switch_stage)
+
     def tick(self, now=None, *, market_end=None):
         now = pd.to_datetime(now if now is not None else now_utc(), utc=True)
+        self._recover_switch_stage(self.market)
         self._refresh_cot_index()
         settings = self.run_settings
         session = settings["spec"]["session"]
+        route = (self.live.route_for(settings["symbol"])
+                 if hasattr(self.live, "route_for") else None)
+        active_failover = bool(route and route.get("enabled") and route.get("mode") == "failover"
+                               and route.get("primary") == settings["source"])
         closed_before = now.floor("min")
         read_end = closed_before if market_end is None else min(
             closed_before, pd.to_datetime(market_end, utc=True).floor("min"))
         initial = self.market.empty
         cursor = self.start if initial else self.market["time"].iloc[-1] + M1_STEP
         warmup = self.start - pd.Timedelta(days=settings["warmup_days"])
-        market = self.live.read(settings["source"], settings["symbol"], start=warmup if initial else cursor,
-                                end=read_end)
+        read_kwargs = {"start": warmup if initial else cursor, "end": read_end}
+        if active_failover:
+            read_kwargs["now"] = now
+        market = self.live.read(settings["source"], settings["symbol"], **read_kwargs)
+        waiting_since = market.attrs.pop("failover_waiting_since", None)
+        if waiting_since is not None:
+            waiting_since = pd.to_datetime(waiting_since, utc=True)
         if "source" not in market:
             market = market.assign(source=settings["source"])
         market = market.rename(columns={"ticks": "volume"})
@@ -524,9 +596,13 @@ class Pipeline:
         confirmed = None
         preserve_range_boundaries = False
         if self.broker_empty is not None:
-            route = (self.live.route_for(settings["symbol"])
-                     if hasattr(self.live, "route_for") else None)
-            if (route and route.get("enabled") and route.get("mode") == "merged"
+            if active_failover:
+                sources = (self.live.sources_for(settings["source"], settings["symbol"])
+                           if hasattr(self.live, "sources_for") else
+                           (route["primary"], route["backup"]))
+                confirmed = (lambda: self.broker_empty.ranges_for_sources(sources, settings["symbol"])
+                             if hasattr(self.broker_empty, "ranges_for_sources") else None)
+            elif (route and route.get("enabled") and route.get("mode") == "merged"
                     and route.get("primary") == settings["source"]
                     and hasattr(self.broker_empty, "ranges_for_route")):
                 preserve_range_boundaries = True
@@ -540,8 +616,13 @@ class Pipeline:
                     confirmed = lambda: self.broker_empty.ranges_for_sources(sources, settings["symbol"])
                 else:
                     confirmed = lambda: self.broker_empty.ranges(settings["source"], settings["symbol"])
+        admit_blocked = missing_quotes["time"]
+        if waiting_since is not None:
+            # Invalid later primary rows must not let _admit advance past a
+            # backup minute that is still within failover grace.
+            admit_blocked = admit_blocked.loc[admit_blocked < waiting_since]
         eligible, gap, skipped = _admit(market.loc[market["time"] >= cursor], cursor, session, self.closures,
-                                        confirmed, blocked=missing_quotes["time"],
+                                        confirmed, blocked=admit_blocked,
                                         preserve_range_boundaries=preserve_range_boundaries)
         status = {**self.status, "gap": gap}
         if len(missing_quotes):
@@ -561,13 +642,17 @@ class Pipeline:
             status["state"] = "gap"
         else:
             next_bar = cursor if eligible.empty else eligible["time"].iloc[-1] + M1_STEP
-            overdue = _first_expected(next_bar, (now - self.delay).floor("min"), session, self.closures)
+            stale_end = (now - self.delay).floor("min")
+            if waiting_since is not None:
+                stale_end = min(stale_end, waiting_since)
+            overdue = _first_expected(next_bar, stale_end, session, self.closures)
+            pending_wait = waiting_since is not None and next_bar >= waiting_since
             if overdue is not None:
                 status.update(state="stale", stale_since=overdue)
             elif not _expected(pd.DatetimeIndex([closed_before]), session, self.closures)[0]:
                 status["state"] = "closed"
             else:
-                status["state"] = "waiting" if initial and eligible.empty else "current"
+                status["state"] = "waiting" if pending_wait or (initial and eligible.empty) else "current"
         if eligible.empty:
             if encode(status) != encode(self.status):
                 self.journal.set_status(status)
@@ -575,8 +660,6 @@ class Pipeline:
             return
 
         recorded = now.isoformat()
-        route = (self.live.route_for(settings["symbol"])
-                 if hasattr(self.live, "route_for") else None)
         new_skips = []
         for row in skipped:
             pieces = [row]
@@ -726,6 +809,23 @@ class Pipeline:
                       sources_admitted={str(key): int(value) for key, value in
                                         eligible["source"].value_counts().items()},
                       executor=executor)
+        feed_switches = []
+        if active_failover:
+            prior_source = str(self.market["source"].iloc[-1]) if not self.market.empty else None
+            for row in admitted.itertuples(index=False):
+                destination = str(row.source)
+                if (prior_source is not None and destination != prior_source
+                        and destination in {route["primary"], route["backup"]}):
+                    reason = ("primary_unavailable" if destination == route["backup"]
+                              else "primary_recovered")
+                    feed_switches.append({"time": pd.Timestamp(row.time).isoformat(),
+                                          "recorded_at": recorded, "pipeline": settings["id"],
+                                          "symbol": settings["symbol"], "from": prior_source,
+                                          "to": destination, "reason": reason})
+                prior_source = destination
+        if feed_switches:
+            last = feed_switches[-1]
+            status["last_feed_switch"] = {key: last[key] for key in ("time", "from", "to", "reason")}
         if settings.get("cot_binding") is not None:
             status["cot_evidence"] = cot_evidence
             status["cot_live_manifest_sha256"] = settings["cot_live_manifest_sha256"]
@@ -749,6 +849,7 @@ class Pipeline:
                 segments.append(segment)
             status["cot_segments"] = segments
         try:
+            self._stage_switches(feed_switches)
             self.journal.commit(admitted, status, ledgers, offsets, skips=new_skips)
         except Exception:
             if self.remote is not None:
@@ -759,6 +860,9 @@ class Pipeline:
         self.ledgers = ledgers
         self.skips = [*self.skips, *new_skips]
         self.market, self.status = combined, status
+        if feed_switches:
+            self._append_switches(feed_switches)
+            self.switch_stage.unlink()
         if remote_used:
             self.execution = None
 
