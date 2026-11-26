@@ -18,6 +18,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import main_batch_policy as _policy
+import main_batch_reporting as _reporting
+import main_batch_screening as _screening
+import main_batch_shadow as _shadow
+
 BASE = "http://127.0.0.1:8801"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -426,12 +434,7 @@ OLD_SHADOWS = ("fxcm-eur-cz1", "fxcm-eur-ma", "fxcm-xau-ma",
                "auto-yt-b60b-zn-3ne-639d-i01-v1-xauusd")
 
 
-def family_n_from_record(record):
-    """Prefer the compatibility root field, falling back to the v2 lineage receipt."""
-    if record.get("family_n") is not None:
-        return record["family_n"]
-    lineage = record.get("lineage") or {}
-    return lineage.get("family_n")
+family_n_from_record = _shadow.family_n_from_record
 
 
 def snapshot_shadow_pipeline_sha(pipeline_id, shadow_root, *, observed_at=None, attempts=3):
@@ -575,9 +578,7 @@ def check_old_ledger_integrity(before, after, *, journal_entries=None):
     return result
 
 
-def _active_gen(gen):
-    queue = gen.get("queue") or {}
-    return bool(queue.get("queued") or queue.get("running"))
+_active_gen = _policy.active_gen
 
 
 def preflight(manifest):
@@ -644,97 +645,42 @@ def expected_plan_settings(manifest, batch):
 
 
 def quota_has_capacity(quota):
-    if quota and quota.get("provider") == "claude" and quota.get("untracked") is True:
-        return True
-    return bool(quota and not quota.get("rate_limit_reached_type")
-                and type(quota.get("used_percent")) in (int, float)
-                and quota["used_percent"] < QUOTA_USED_STOP_PERCENT)
+    return _policy.quota_has_capacity(quota, QUOTA_USED_STOP_PERCENT)
 
 
 def coordinator_pause_reason(*, manual_pause, development_busy, model_ok, quota):
-    if manual_pause:
-        return "manual_pause"
-    if development_busy:
-        return "development_work"
-    if not model_ok:
-        return "model_policy_changed"
-    if not quota_has_capacity(quota):
-        return "quota_unknown_or_below_25_percent_reserve"
-    return None
+    return _policy.coordinator_pause_reason(
+        manual_pause=manual_pause, development_busy=development_busy, model_ok=model_ok,
+        quota=quota, capacity_check=quota_has_capacity)
 
 
-def dispatch_worker(timeframe):
-    if timeframe not in ("M1", "M5", "M15", "H1", "H4", "D1"):
-        raise ValueError("unsupported timeframe")
-    return "local" if timeframe == "M1" else "auto"
+dispatch_worker = _policy.dispatch_worker
 
 
-def strategy_verified_for_screen(strategy, freeze_evidence):
-    verify = strategy.get("verify") or {}
-    freeze = strategy.get("freeze") or {}
-    return bool(freeze_evidence and freeze.get("status") == "frozen"
-                and freeze.get("version") == freeze_evidence.get("version")
-                and verify.get("passed") is True and verify.get("current") is True)
+strategy_verified_for_screen = _policy.strategy_verified_for_screen
 
 
-def checkpoint_owns_plan(active, plan):
-    return bool(active and active.get("plan_id") and plan
-                and plan.get("id") == active.get("plan_id"))
+checkpoint_owns_plan = _policy.checkpoint_owns_plan
 
 
 def may_resume_owned_plan(active, plan, quota, *, model_ok, development_busy):
-    return (checkpoint_owns_plan(active, plan) and active.get("paused_reason") in {
-                "manual_pause", "development_work", "model_policy_changed",
-                "quota_unknown_or_below_25_percent_reserve"}
-            and plan.get("state") == "paused"
-            and not (plan.get("quota") or {}).get("active") and quota_has_capacity(quota)
-            and model_ok and not development_busy)
+    return _policy.may_resume_owned_plan(
+        active, plan, quota, model_ok=model_ok, development_busy=development_busy,
+        owns_plan=checkpoint_owns_plan, capacity_check=quota_has_capacity)
 
 
 def may_auto_resume_coordinator_plan(active, plan, quota, *, model_ok, development_busy):
-    """Only reverse a pause this coordinator recorded for a recoverable guard."""
-    recoverable_reasons = {
-        "development_work", "model_policy_changed",
-        "quota_unknown_or_below_25_percent_reserve",
-    }
-    reason = active.get("paused_reason")
-    owner = active.get("pause_owner")
-    # Older coordinator checkpoints predate pause_owner. Their explicit reason
-    # is enough to identify an automatic guard; manual/unknown reasons are not.
-    owned_pause = owner == "coordinator" or (owner is None and reason in recoverable_reasons)
-    return (owned_pause and reason in recoverable_reasons
-            and checkpoint_owns_plan(active, plan)
-            and plan.get("state") == "paused"
-            and not (plan.get("quota") or {}).get("active")
-            and quota_has_capacity(quota) and model_ok and not development_busy)
+    return _policy.may_auto_resume_coordinator_plan(
+        active, plan, quota, model_ok=model_ok, development_busy=development_busy,
+        owns_plan=checkpoint_owns_plan, capacity_check=quota_has_capacity)
 
 
 def terminal_hold_reason(final, batch, screen):
-    rows = final.get("items", [])
-    item_keys = [row.get("key") for row in rows]
-    missing_keys = sorted(set(batch["keys"]) - set(item_keys))
-    duplicates = sorted(key for key, count in collections.Counter(item_keys).items() if count > 1)
-    if duplicates or missing_keys:
-        return "生成項目清單與鎖定鍵集不一致", {"missing_keys": missing_keys, "duplicate_keys": duplicates}
-    if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
-        return "生成計畫終態未知", {"last_error": final.get("last_error")}
-    pending = [row.get("key") for row in rows
-               if generation_failure_category(row) in ("未執行/仍在運行", "狀態未知")]
-    if pending:
-        return "有未執行或狀態未知的生成項目", {"uncompleted_items": pending}
-    unverified = {key: row for key, row in screen.items()
-                  if row.get("category") == "source_integrity_mismatch"
-                  or row.get("category") == "freeze_verify_mismatch"
-                  or row.get("state") in ("held", "queued", "running")}
-    if unverified:
-        return "派工/來源完整性尚未核實", {"screen_items_requiring_review": sorted(unverified)}
-    unaccounted = [row.get("key") for row in rows
-                   if row.get("status") == "done" and row.get("code") and row.get("key") not in screen]
-    if unaccounted:
-        return "生成完成項目缺少篩查收據", {"screen_items_requiring_review": unaccounted}
-    return None, {}
+    return _policy.terminal_hold_reason(final, batch, screen, generation_failure_category)
 
 
+# 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
+# claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
 # 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
 # claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
 APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", "gpt-6.1-sol"),
@@ -742,20 +688,7 @@ APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", "gpt-6.1-sol"),
 
 
 def _approved_agent(gen):
-    """三階段都指向同一個核准組合、且 CLI 可用時回傳其代號，否則 None。"""
-    settings = gen.get("settings") or {}
-    roles = settings.get("agent_roles") or {}
-    agents = settings.get("agents") or {}
-    chosen = {roles.get(role) for role in ("sheet", "impl", "review")}
-    if len(chosen) != 1:
-        return None
-    agent_id = chosen.pop()
-    expected = APPROVED_GENERATION_AGENTS.get(agent_id)
-    profile = agents.get(agent_id) or {}
-    if (expected is None or settings.get("provider") != expected[0]
-            or (profile.get("provider"), profile.get("model")) != expected or profile.get("available") is not True):
-        return None
-    return agent_id
+    return _policy.approved_agent(gen, APPROVED_GENERATION_AGENTS)
 
 
 def model_policy_ok(gen):
@@ -853,335 +786,37 @@ def active_development_work(own_codes=()):
 
 
 def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
-    dispositions, receipts = {}, []
-    groups = collections.defaultdict(list)
-    family_ids = batch.get("family_ids", {})
-    for item in items:
-        key, code = item.get("key"), item.get("code")
-        if not code or item.get("status") != "done":
-            if code:
-                try:
-                    detail = json_request("/api/gen/" + urllib.parse.quote(code))
-                    item["generation_evidence"] = {k: detail.get(k) for k in
-                        ("state", "state_note", "last_step_label", "symbol", "origin")}
-                except Exception as exc:
-                    item["generation_evidence"] = {"read_error": str(exc)[:300]}
-            dispositions[key or "?"] = {"code": code, "state": item.get("status"),
-                                           "reason": item.get("note") or "generation incomplete"}
-            continue
-        directory = FORMAL_ROOT / "strategies" / code
-        try:
-            if directory.is_symlink():
-                raise RuntimeError("strategy directory is a symlink")
-            state_path, freeze_path = directory / "流程狀態.json", directory / "凍結.json"
-            if state_path.is_symlink() or freeze_path.is_symlink():
-                raise RuntimeError("strategy metadata is a symlink")
-            flow = json.loads(state_path.read_text(encoding="utf-8"))
-            frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
-            origin = flow.get("origin") or {}
-            current = frozen.get("current") or {}
-            v2 = current.get("screen_v2") or {}
-            strategy = json_request("/api/strategies/" + urllib.parse.quote(code))
-            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
-            freeze_evidence = verified_freeze(code)
-            if not strategy_verified_for_screen(strategy, freeze_evidence):
-                dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
-                                     "reason": "current freeze hash/verification evidence does not match"}
-                continue
-            if (origin.get("key") != key or origin.get("family_id") != family_ids.get(key)
-                    or v2.get("family_id") != family_ids.get(key)
-                    or origin.get("fingerprint") != batch["idea_snapshots"][key]["fingerprint"]):
-                dispositions[key] = {"code": code, "state": "held", "category": "source_integrity_mismatch",
-                                      "reason": "origin/family/fingerprint mismatch"}
-                continue
-            classification, timeframe = v2.get("classification"), strategy.get("timeframe")
-            if classification not in ("A", "B") or timeframe not in ("M1", "M5", "M15", "H1", "H4", "D1"):
-                dispositions[key] = {"code": code, "state": "held", "category": "classification_missing",
-                                     "reason": "frozen classification/timeframe missing"}
-                continue
-            if detail.get("state") in ("queued", "running"):
-                if detail.get("version") is not None and detail.get("version") != strategy.get("version"):
-                    dispositions[key] = {"code": code, "state": "held", "category": "active_job_version_mismatch",
-                                         "job_id": detail.get("id"), "reason": "existing native job is for a different version"}
-                    continue
-                groups["_existing"].append({"key": key, "code": code, "version": strategy.get("version"),
-                    "classification": classification, "timeframe": timeframe,
-                    "family_id": family_ids[key], "existing_job_id": detail.get("id"),
-                    "worker_requested": detail.get("worker_requested"),
-                    "existing_worker": detail.get("worker")})
-                continue
-            if detail.get("record_state") == "current":
-                outcome = json_request("/api/screen/" + urllib.parse.quote(code))
-                record = outcome.get("record") or {}
-                verify = (json_request("/api/strategies/" + urllib.parse.quote(code)).get("verify") or {})
-                stopped = record.get("stopped_at")
-                category = ("A3_fail" if classification == "A" and stopped == "A3" else
-                            "zero_trades" if verify.get("n_trades") == 0 else
-                            "first_round_pass" if record.get("first_round_passed") is True else
-                            "screen_record_present")
-                dispositions[key] = {"code": code, "state": "already_screened", "job_id": detail.get("id"),
-                    "category": category, "classification": classification,
-                    "timeframe": timeframe, "version": strategy.get("version"),
-                    "family_id": family_ids[key], "stopped_at": stopped,
-                    "first_round_passed": record.get("first_round_passed"),
-                    "statistical_passed": record.get("statistical_passed"),
-                    "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
-                    "gates": record.get("gates"),
-                    "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
-                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
-                    "message": detail.get("message")}
-                continue
-            if detail.get("state") == "skipped":
-                dispositions[key] = {"code": code, "state": "skipped", "category": "pregate_skipped",
-                    "job_id": detail.get("id"), "reason": detail.get("message"),
-                    "classification": classification, "timeframe": timeframe,
-                    "version": strategy.get("version"), "family_id": family_ids[key],
-                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested")}
-                continue
-            if detail.get("state") in ("error", "cancelled", "interrupted"):
-                dispositions[key] = {"code": code, "state": detail.get("state"),
-                    "category": "screen_error", "job_id": detail.get("id"),
-                    "reason": detail.get("message"), "classification": classification,
-                    "timeframe": timeframe, "family_id": family_ids[key],
-                    "dispatch_worker": detail.get("worker")}
-                continue
-            if detail.get("eligible") is not True:
-                reasons = detail.get("reasons") or []
-                reason_text = " ".join(str(x) for x in reasons).lower()
-                category = "family_pre_refusal" if "family" in reason_text or "家族" in reason_text else "screen_guard_refused"
-                dispositions[key] = {"code": code, "state": "guarded", "category": category,
-                                     "reason": reasons, "classification": classification,
-                                     "timeframe": timeframe, "family_id": family_ids[key]}
-                continue
-            worker = dispatch_worker(timeframe)
-            groups[worker].append({"key": key, "code": code, "version": strategy.get("version"),
-                                   "symbol": strategy.get("symbol"),
-                                   "classification": classification, "timeframe": timeframe,
-                                   "family_id": family_ids[key]})
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            dispositions[key or code] = {"code": code, "state": "held", "reason": str(exc)[:400]}
-
-    submitted = {}
-    for worker, rows in groups.items():
-        if worker == "_existing":
-            submitted.update({row["code"]: row for row in rows})
-            continue
-        for offset in range(0, len(rows), 50):
-            subset = rows[offset:offset + 50]
-            if one_tick and (PAUSE_FILE.exists() or active_development_work()):
-                return dispositions, receipts, True
-            while PAUSE_FILE.exists() or active_development_work():
-                if one_tick:
-                    return dispositions, receipts, True
-                time.sleep(max(5, poll_seconds))
-            receipt = json_request("/api/screen/jobs", {
-                "worker": worker,
-                "items": [{"code": row["code"], "version": row["version"]} for row in subset],
-            })
-            receipts.append({"worker": worker, "keys": [row["key"] for row in subset],
-                             "jobs": receipt.get("jobs", []), "rejected": receipt.get("rejected", [])})
-            accepted_codes = {job.get("code") for job in receipt.get("jobs", [])}
-            rejected_codes = {item.get("code") for item in receipt.get("rejected", [])}
-            for row in subset:
-                if row["code"] in accepted_codes:
-                    submitted[row["code"]] = row
-                elif row["code"] in rejected_codes:
-                    rejection = next(x for x in receipt.get("rejected", []) if x.get("code") == row["code"])
-                    dispositions[row["key"]] = {"code": row["code"], "state": "screen_rejected",
-                                                 "category": "screen_guard_refused",
-                                                 "reason": rejection.get("reason"),
-                                                 "classification": row["classification"],
-                                                 "timeframe": row["timeframe"], "family_id": row["family_id"]}
-    if one_tick and submitted:
-        for code in list(submitted):
-            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
-            if detail.get("state") in ("queued", "running"):
-                return dispositions, receipts, True
-    while submitted:
-        finished = []
-        for code, row in submitted.items():
-            detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
-            if detail.get("state") in ("queued", "running"):
-                continue
-            if detail.get("state") == "skipped":
-                dispositions[row["key"]] = {"code": code, "job_id": detail.get("id"),
-                    "state": "skipped", "category": "pregate_skipped",
-                    "classification": row["classification"], "timeframe": row["timeframe"],
-                    "version": row["version"], "family_id": row["family_id"],
-                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
-                    "message": detail.get("message")}
-                finished.append(code)
-                continue
-            outcome = json_request("/api/screen/" + urllib.parse.quote(code))
-            record = outcome.get("record") or {}
-            strategy = json_request("/api/strategies/" + urllib.parse.quote(code))
-            stopped = record.get("stopped_at")
-            if row["classification"] == "A" and stopped == "A3":
-                category = "A3_fail"
-            elif (strategy.get("verify") or {}).get("n_trades") == 0:
-                category = "zero_trades"
-            elif record.get("first_round_passed") is True:
-                category = "first_round_pass"
-            elif detail.get("state") == "error":
-                category = "screen_error"
-            else:
-                category = "screen_record_present"
-            dispositions[row["key"]] = {"code": code, "job_id": detail.get("id"),
-                "state": detail.get("state"), "category": category,
-                "classification": row["classification"], "timeframe": row["timeframe"],
-                "version": row["version"],
-                "family_id": row["family_id"], "stopped_at": stopped,
-                "first_round_passed": record.get("first_round_passed"),
-                "statistical_passed": record.get("statistical_passed"),
-                "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
-                "gates": record.get("gates"),
-                "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
-                "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
-                "message": detail.get("message")}
-            finished.append(code)
-        for code in finished:
-            submitted.pop(code, None)
-        if submitted and one_tick:
-            return dispositions, receipts, True
-        if submitted:
-            time.sleep(max(5, poll_seconds))
-    return (dispositions, receipts, False) if one_tick else (dispositions, receipts)
+    return _screening.screen_and_wait(
+        manifest, batch, items, poll_seconds, one_tick=one_tick, formal_root=FORMAL_ROOT,
+        json_request=json_request, quote=urllib.parse.quote, verified_freeze=verified_freeze,
+        strategy_verified_for_screen=strategy_verified_for_screen, dispatch_worker=dispatch_worker,
+        family_n_from_record=family_n_from_record, pause_file=PAUSE_FILE,
+        active_development_work=active_development_work, time_module=time)
 
 
-def _decision_for_candidate(rows, candidate):
-    for row in rows:
-        if (row.get("strategy") == candidate.get("code")
-                and row.get("version") == candidate.get("version")
-                and row.get("symbol") == candidate.get("symbol")):
-            return row
-    return None
+_decision_for_candidate = _shadow.decision_for_candidate
 
 
 def match_shadow_evidence(candidates, pipelines, auto_view, workers, *, observed_at=None):
-    """Match read-only native shadow state on the full strategy/version/symbol identity."""
-    auto_ids = set(auto_view.get("auto") or [])
-    pending = auto_view.get("pending") or []
-    skipped = auto_view.get("skipped") or []
-    assignments = workers.get("assignments") or {}
-    out = {}
-    for candidate in candidates:
-        key = candidate["key"]
-        matches = [row for row in pipelines
-                   if isinstance(row.get("config"), dict)
-                   and row["config"].get("strategy") == candidate.get("code")
-                   and row["config"].get("version") == candidate.get("version")
-                   and row["config"].get("symbol") == candidate.get("symbol")]
-        other_symbols = [row.get("config", {}) for row in pipelines
-                         if isinstance(row.get("config"), dict)
-                         and row["config"].get("strategy") == candidate.get("code")
-                         and row["config"].get("version") == candidate.get("version")
-                         and row["config"].get("symbol") != candidate.get("symbol")]
-        if len(matches) > 1:
-            out[key] = {**candidate, "state": "identity_ambiguous", "matching_pipeline_count": len(matches),
-                        "observed_at": observed_at}
-            continue
-        if matches:
-            row = matches[0]
-            config, status = row["config"], row.get("status") or {}
-            pipeline_id = config.get("id")
-            is_auto = pipeline_id in auto_ids or row.get("auto") is True
-            location = assignments.get(pipeline_id) or status.get("executor") or "local"
-            out[key] = {**candidate,
-                "state": "auto_enrolled" if is_auto else "existing_pipeline",
-                "pipeline_id": pipeline_id, "pipeline_auto": is_auto,
-                "configured_market_source": config.get("source"),
-                "observed_market_source": status.get("last_bar_source"),
-                "observed_source_counts": status.get("sources_admitted"),
-                "calculation_location": location, "executor": status.get("executor"),
-                "pipeline_state": status.get("state"), "pipeline_as_of": status.get("as_of"),
-                "assignment": assignments.get(pipeline_id),
-                "other_symbol_pipelines": [{"id": x.get("id"), "symbol": x.get("symbol")}
-                                           for x in other_symbols],
-                "observed_at": observed_at}
-            continue
-        decision = (_decision_for_candidate(pending, candidate)
-                    or _decision_for_candidate(skipped, candidate))
-        out[key] = {**candidate,
-            "state": decision.get("status") if decision else "awaiting_native_scan",
-            "reason": decision.get("reason") if decision else None,
-            "configured_source": (auto_view.get("sources") or {}).get(candidate.get("symbol")),
-            "last_native_scan": auto_view.get("last_scan"),
-            "auto_enrollment_enabled": auto_view.get("enabled"),
-            "other_symbol_pipelines": [{"id": x.get("id"), "symbol": x.get("symbol")}
-                                       for x in other_symbols],
-            "observed_at": observed_at}
-    return out
+    return _shadow.match_shadow_evidence(
+        candidates, pipelines, auto_view, workers, observed_at=observed_at,
+        decision_for_candidate_fn=_decision_for_candidate)
 
 
-def shadow_candidates_from_screen(screen):
-    return [{"key": key, "code": row.get("code"), "version": row.get("version"),
-             "symbol": row.get("symbol"), "classification": row.get("classification"),
-             "timeframe": row.get("timeframe"), "screened_at": row.get("screened_at")}
-            for key, row in screen.items()
-            if row.get("category") == "first_round_pass" and row.get("first_round_passed") is True
-            and row.get("code") and isinstance(row.get("version"), int) and row.get("symbol")]
+shadow_candidates_from_screen = _shadow.shadow_candidates_from_screen
 
 
 def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledger_baseline=None,
                              shadow_root=None):
-    """Observe the native 60-second auto-enroller; this only issues GET requests."""
-    candidates = shadow_candidates_from_screen(screen)
-    if not candidates:
-        return {}
-    shadow_root = pathlib.Path(shadow_root or configured_shadow_root())
-    deadline = time.monotonic() + timeout_seconds
-    evidence = {}
-    while True:
-        auto_view = json_request("/api/shadow/_auto")
-        pipelines = json_request("/api/shadow")
-        workers = json_request("/api/shadow/workers")
-        evidence = match_shadow_evidence(candidates, pipelines, auto_view, workers, observed_at=now())
-        if auto_view.get("enabled") is False:
-            for row in evidence.values():
-                if row.get("state") == "awaiting_native_scan":
-                    row["state"] = "native_auto_disabled"
-                    row["reason"] = auto_view.get("error") or "原生自動加入目前停用"
-            return evidence
-        baseline_hashes = (ledger_baseline or {}).get("sha256", {})
-        for row in evidence.values():
-            if row.get("state") in ("auto_enrolled", "existing_pipeline") \
-                    and not (row.get("new_pipeline_sha_observation") or {}).get("stable"):
-                observation = snapshot_shadow_pipeline_sha(row.get("pipeline_id"), shadow_root,
-                                                           observed_at=now())
-                if observation.get("stable"):
-                    row["new_pipeline_sha_observation"] = observation
-                    row.pop("new_pipeline_sha_error", None)
-                else:
-                    row["new_pipeline_sha_error"] = observation.get("reason")
-            if row.get("state") == "auto_enrolled" and "old_ledger_sha_at_observation" not in row:
-                observed = snapshot_old_ledgers()
-                observed_hashes = observed.get("sha256", {})
-                changes = sorted(path for path in set(baseline_hashes) | set(observed_hashes)
-                                 if baseline_hashes.get(path) != observed_hashes.get(path))
-                row["old_ledger_sha_at_observation"] = observed
-                row["old_ledger_unchanged_at_observation"] = not changes
-                foreign = []
-                if changes:
-                    integrity = check_old_ledger_integrity(ledger_baseline, observed)
-                    row["old_ledger_integrity_at_observation"] = integrity
-                    foreign = integrity["foreign_files"]
-                # Only writes not made by the shadow service count as changes (ruling 2026-11-23).
-                row["old_ledger_changed_files_at_observation"] = foreign
-        terminal = {"auto_enrolled", "existing_pipeline", "skipped", "identity_ambiguous"}
-        sha_stable = lambda row: row.get("state") not in ("auto_enrolled", "existing_pipeline") \
-            or (row.get("new_pipeline_sha_observation") or {}).get("stable") is True
-        if all(row.get("state") in terminal and sha_stable(row) for row in evidence.values()):
-            return evidence
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            for row in evidence.values():
-                if row.get("state") in ("pending", "awaiting_native_scan"):
-                    row["native_decision_status"] = row.get("state")
-                    row["state"] = "bounded_wait_elapsed"
-                elif not sha_stable(row):
-                    row["new_pipeline_sha_status"] = "bounded_wait_without_stable_hash"
-            return evidence
-        time.sleep(min(poll_seconds, remaining))
+    return _shadow.wait_for_shadow_evidence(
+        screen, timeout_seconds=timeout_seconds, poll_seconds=poll_seconds,
+        ledger_baseline=ledger_baseline, shadow_root=shadow_root,
+        shadow_candidates_from_screen=shadow_candidates_from_screen,
+        configured_shadow_root=configured_shadow_root, json_request=json_request, now=now,
+        match_shadow_evidence=match_shadow_evidence,
+        snapshot_shadow_pipeline_sha=snapshot_shadow_pipeline_sha,
+        snapshot_old_ledgers=snapshot_old_ledgers,
+        check_old_ledger_integrity=check_old_ledger_integrity, time_module=time)
 
 
 def verified_freeze(code):
@@ -1366,189 +1001,19 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
 
 
 def write_report(report):
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    path = REPORTS / f"batch-{report['batch']:02d}.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-    md = report_to_markdown(report)
-    md_path = REPORTS / f"batch-{report['batch']:02d}.md"
-    md_tmp = md_path.with_suffix(".tmp")
-    md_tmp.write_text(md, encoding="utf-8")
-    os.replace(md_tmp, md_path)
-    return path
+    return _reporting.write_report(report, REPORTS, report_to_markdown)
 
 
-def report_to_markdown(report):
-    freeze = report.get("freeze_rate") or {"numerator": 0, "denominator": len(report.get("items", []))}
-    lines = [f"# 第 {report['batch']:02d} 批報告", "",
-             f"- Manifest：`{report.get('manifest_sha256', '')}`",
-             f"- 計畫：`{report.get('plan_id', '')}`；生成狀態：`{report.get('generation_state', report.get('state', 'unknown'))}`",
-             f"- 已核實凍結：{freeze.get('numerator', 0)}/{freeze.get('denominator', 0)}",
-             f"- 停止點：`{report.get('stopped_at') or '無'}`",
-             f"- 配額使用（批前/批後）：`{(report.get('quota_before') or {}).get('used_percent', '未知')}%` / `"
-             f"{(report.get('quota_after') or {}).get('used_percent', '未知')}%`", "",
-             "## 生成項目狀態", "", "| 狀態 | 數量 |", "|---|---:|"]
-    for category, count in sorted((report.get("generation_counts") or {}).items()):
-        lines.append(f"| {category} | {count} |")
-    lines.extend(["", "## 四類生成原因", "", "| 分類 | 數量 |", "|---|---:|"])
-    for category, count in sorted((report.get("reason_category_counts") or {}).items()):
-        lines.append(f"| {category} | {count} |")
-    lines.extend(["", "## 尚待核實的生成項目", "", "| 分類 | 數量 |", "|---|---:|"])
-    for category, count in sorted((report.get("unresolved_generation_counts") or {}).items()):
-        lines.append(f"| {category} | {count} |")
-    lines.extend(["", "## 篩查門序分布", "", "| 篩查結果 | 數量 |", "|---|---:|"])
-    for category, count in sorted((report.get("screen_category_counts") or {}).items()):
-        lines.append(f"| {category} | {count} |")
-    case_notes = report.get("case_annotations") or {}
-    if case_notes:
-        lines.extend(["", "## 個案補註（保留原生成結論）", ""])
-        for key, note in sorted(case_notes.items()):
-            lines.extend([f"### {key}", "", f"{note.get('note', '')}", ""])
-            evidence = note.get("readback_evidence")
-            if evidence:
-                lines.append(f"- 可複核來源：`{evidence.get('path')}`")
-                for symbol in ("EURUSD", "XAUUSD"):
-                    row = evidence.get(symbol)
-                    if row:
-                        lines.append(f"- {symbol}：`{row['query']}`，{row['bar_open']}–{row['bar_close']}，"
-                                     f"source=`{row['source']}`，volume=`{row['volume']}`")
-                lines.append("")
-    tracking = report.get("second_round_tracking") or {}
-    if tracking:
-        lines.extend(["", "## 第二輪資格與原生結論追蹤", "",
-                      "此表由唯讀家族賬/稽核核對更新；只有在正式唯一入口執行後才記錄保留段結論。", "",
-                      "| Key | 代號 | 版本 | 品種 | 家族 | 追蹤狀態 | 保留段成交數 | 期望點數 | 原生事件 | 原因 |",
-                      "|---|---|---:|---|---|---|---:|---:|---|---|"])
-        for key, row in sorted(tracking.items()):
-            native = row.get("native_result") or {}
-            holdout = native.get("holdout") or {}
-            lines.append(f"| {key} | {row.get('code', '')} | {row.get('version', '')} | {row.get('symbol', '')} | "
-                         f"{row.get('family_id', '')} | {row.get('state', '')} | "
-                         f"{holdout.get('n_trades', '')} | {holdout.get('expectancy_pips', '')} | "
-                         f"{native.get('event', '')} | {native.get('reason', '')} |")
-    lines.extend(["", "## 影子管道核實（唯讀；按代號／版本／品種精確配對）", "",
-                  "| Key | Code | Version | Symbol | Native state | Pipeline | Configured source | Observed source(s) | Compute location | New pipeline SHA | Old SHA | Reason |",
-                  "|---|---|---:|---|---|---|---|---|---|---|---|---|"])
-    for key, ev in sorted((report.get("shadow_evidence") or {}).items()):
-        sources = ev.get("observed_source_counts") or ev.get("observed_market_source") or "尚無行情觀測"
-        if isinstance(sources, dict):
-            sources = json.dumps(sources, ensure_ascii=False, sort_keys=True)
-        sha_observation = ev.get("new_pipeline_sha_observation") or {}
-        pipeline_sha = {name: (value or {}).get("sha256", "—")[:12]
-                        for name, value in (sha_observation.get("files") or {}).items()}
-        if not pipeline_sha and ev.get("new_pipeline_sha_error"):
-            pipeline_sha = ev["new_pipeline_sha_error"]
-        else:
-            pipeline_sha = json.dumps(pipeline_sha, ensure_ascii=False, sort_keys=True) if pipeline_sha else "—"
-        lines.append(f"| {key} | {ev.get('code', '')} | {ev.get('version', '')} | {ev.get('symbol', '')} | "
-                     f"{ev.get('state', '')} | {ev.get('pipeline_id', '')} | "
-                     f"{ev.get('configured_market_source', ev.get('configured_source', ''))} | "
-                     f"{sources} | {ev.get('calculation_location', '尚未建立') } | {pipeline_sha} | "
-                     f"{'異常' if ev.get('old_ledger_changed_files_at_observation') else '影子服務寫入' if ev.get('old_ledger_unchanged_at_observation') is False else '一致' if ev.get('old_ledger_unchanged_at_observation') is True else '—'} | "
-                     f"{ev.get('reason', '')} |")
-    lines.extend(["", "## 逐項結果", "", "| Key | 品種 | 代號 | 指紋 | 凍結 | 生成原因 | A/B | 篩查結果 | 停門 | 家族 N | 派工位置 |",
-                  "|---|---|---|---|---:|---|---|---|---|---:|---|"])
-    locks, screen = report.get("source_locks") or {}, report.get("screen") or {}
-    items = {row.get("key"): row for row in report.get("items", [])}
-    for key in report.get("keys", []):
-        item, outcome, lock = items.get(key, {}), screen.get(key, {}), locks.get(key, {})
-        code = item.get("code") or outcome.get("code") or ""
-        category = outcome.get("category", outcome.get("state", "not_screened"))
-        lines.append(f"| {key} | {lock.get('index_symbol', '')} | {code} | {lock.get('fingerprint', '')} | "
-                     f"{'是' if item.get('freeze_evidence') else '否'} | "
-                     f"{item.get('generation_category', '未生成')} | {outcome.get('classification', '')} | "
-                     f"{category} | {outcome.get('stopped_at', '')} | "
-                     f"{outcome.get('family_n', '')} | "
-                     f"{outcome.get('dispatch_worker', '')} |")
-    lines.extend(["", "## 四本既有影子賬本 SHA256（含 WAL）", "",
-                  "本工具僅讀取實體檔案，沒有寫入這些賬本。自 2026-11-23 裁定起，賬本只允許由影子服務改動："
-                  "批前到批後的變化須能由影子服務寫入日誌逐筆接上。", ""])
-    before = (report.get("old_ledgers_before") or {}).get("sha256", {})
-    after = (report.get("old_ledgers_after") or {}).get("sha256", {})
-    lines.extend(["| File | Before SHA256 | After SHA256 |", "|---|---|---|"])
-    for path in sorted(set(before) | set(after)):
-        lines.append(f"| `{path}` | `{before.get(path)}` | `{after.get(path)}` |")
-    integrity = report.get("old_ledger_integrity")
-    if integrity is not None:
-        if "ok" in integrity:
-            foreign = integrity.get("foreign_files") or []
-            lines.extend(["", f"- 批前後位元組一致：{'是' if integrity.get('unchanged') else '否'}",
-                          f"- 變化全部由影子服務寫入日誌接上：{'是' if integrity.get('ok') else '否'}",
-                          f"- 非影子服務改動的檔案：{', '.join(foreign) or '無'}"])
-            if integrity.get("error"):
-                lines.append(f"- 檢查錯誤：{integrity['error']}")
-        else:
-            lines.extend(["", f"- 批前後一致：{'是' if integrity.get('unchanged') else '否'}",
-                          f"- 異常變動檔案：{', '.join(integrity.get('changed_files') or []) or '無'}"])
-    review = report.get("ledger_halt_review")
-    if review:
-        lines.extend(["", "## 停批覆核（保護賬本）", "",
-                      f"- 原停批原因：{review.get('original_reason')}",
-                      f"- 裁定日期：{review.get('ruling_date')}；規則：{review.get('rule')}",
-                      f"- 覆核時間：{review.get('reviewed_at')}；結論：{review.get('verdict')}",
-                      f"- 證據：{', '.join(review.get('evidence_paths') or [])}"])
-    lines.append("")
-    return "\n".join(lines)
+report_to_markdown = _reporting.report_to_markdown
 
 
 def build_report(manifest, batch, final, active, screen, receipts, source_check, old_after,
                  shadow_evidence=None):
-    items = final.get("items", [])
-    item_by_key = {row.get("key"): row for row in items}
-    for key, row in item_by_key.items():
-        code = row.get("code")
-        if code and row.get("status") != "done" and not row.get("generation_evidence"):
-            try:
-                detail = json_request("/api/gen/" + urllib.parse.quote(code))
-                row["generation_evidence"] = {k: detail.get(k) for k in
-                    ("state", "state_note", "last_step_label", "symbol", "origin")}
-            except Exception as exc:
-                row["generation_evidence"] = {"read_error": str(exc)[:300]}
-        row["freeze_evidence"] = verified_freeze(code) if code else None
-        row["generation_category"] = generation_failure_category(row)
-    frozen = sum(1 for row in item_by_key.values() if row.get("freeze_evidence"))
-    reason_names = ("平台缺陷", "提示詞缺口", "材料本身", "資源時限")
-    categories = collections.Counter({name: 0 for name in reason_names})
-    unresolved_generation = collections.Counter()
-    for row in item_by_key.values():
-        category = row.get("generation_category", "狀態未知")
-        if category in reason_names:
-            categories[category] += 1
-        elif category != "已生成":
-            unresolved_generation[category] += 1
-    screen_categories = collections.Counter(outcome.get("category", outcome.get("state", "未送篩"))
-                                            for outcome in screen.values())
-    generation_counts = collections.Counter(row.get("status", "unknown") for row in items)
-    return {"batch": batch["number"], "batch_sha256": batch["sha256"],
-            "manifest_sha256": manifest["manifest_sha256"],
-            "plan_id": final.get("id"), "started_at": active.get("started_at"), "finished_at": now(),
-            "generation_state": final.get("state"), "generation_counts": dict(generation_counts),
-            "freeze_rate": {"numerator": frozen, "denominator": len(batch["keys"]),
-                            "basis": "凍結.json.current 與當前規則單/strategy.py SHA256 一致"},
-            "items": items, "keys": batch["keys"], "source_locks": {
-                key: {**value, "family_id": batch["family_ids"][key]}
-                for key, value in batch["idea_snapshots"].items()},
-            "source_validation": source_check, "quota_before": active.get("quota_before"),
-            "quota_after": read_quota(), "old_ledgers_before": active.get("old_ledgers_before"),
-            "old_ledgers_after": old_after, "screen_receipts": receipts, "screen": screen,
-            "shadow_evidence": shadow_evidence or {},
-            "reason_category_counts": dict(categories),
-            "unresolved_generation_counts": dict(unresolved_generation),
-            "screen_category_counts": dict(screen_categories),
-            "case_annotations": {key: CASE_ANNOTATIONS[key] for key in batch["keys"]
-                                 if key in CASE_ANNOTATIONS},
-            "second_round_pending": {key: {"state": "waiting_for_shadow_qualification",
-                "required": "first-round pass, at least 3 calendar months and 20 closed shadow trades, all reconciliation checks, expectancy floor"}
-                for key, outcome in screen.items() if outcome.get("category") == "first_round_pass"},
-            "second_round_native_entry": {
-                "command": "python -m fx screen-holdout <family> --symbol <symbol>",
-                "authoritative_result": "CLI JSON from fx.screen.v2_second_round.run_family",
-                "result_fields_reserved": ["event", "family_id", "symbol", "classification", "holdout"],
-                "note": "Second-round results are not inferred from shadow qualification; append the native CLI JSON or failure text only after the guarded entry actually runs.",
-            },
-            "stopped_at": None,
-            "next_action": "second round remains under the native guarded entry; coordinator does not race it"}
+    return _reporting.build_report(
+        manifest, batch, final, active, screen, receipts, source_check, old_after,
+        json_request=json_request, quote=urllib.parse.quote, verified_freeze=verified_freeze,
+        failure_category=generation_failure_category, quota_reader=read_quota,
+        annotations=CASE_ANNOTATIONS, now_fn=now, shadow_evidence=shadow_evidence)
 
 
 def reconcile_uncertain_submission(manifest, batch, checkpoint):

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import math
 import os
@@ -1159,9 +1158,8 @@ class ScreenJobManager:
         path = directory / f"{job['id']}.json"
         if path.is_symlink():
             raise OSError("篩選快照不能是符號鏈結")
-        body = json.dumps(job["rules_submission"], ensure_ascii=False, sort_keys=True,
-                          separators=(",", ":"), allow_nan=False).encode("utf-8")
-        digest = hashlib.sha256(body).hexdigest()
+        from ..screen.entry import encode_rules_snapshot
+        body, digest = encode_rules_snapshot(job["rules_submission"])
         fd, temp = tempfile.mkstemp(prefix=f".{job['id']}.", dir=directory)
         try:
             with os.fdopen(fd, "wb") as stream:
