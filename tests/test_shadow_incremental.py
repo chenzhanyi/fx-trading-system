@@ -518,3 +518,157 @@ def test_incremental_duplicate_out_of_order_append_matches_full_rebuild(tmp_path
     assert reference.n_decisions == incremental.n_decisions
     assert reference.n_decisions == 2
 
+
+@pytest.mark.parametrize("revised_index", [4, 0], ids=["seventh_from_last", "earliest"])
+def test_incremental_old_prefix_revision_rebuilds_all_ledgers_and_snapshot(tmp_path, revised_index):
+    """A revised committed M1 row must rebuild its old aggregate bucket before trading."""
+    from fx.backtest import Open
+    from fx.shadow.execution import ForwardExecution, make_execution
+
+    config, _ = _fixture(tmp_path)
+    config.update(timeframe="M5", start=pd.Timestamp("2024-07-10T09:59:00Z"))
+
+    class OldestBucketVolume:
+        def on_bar(self, ctx):
+            bars = ctx.bars("M5", 3)
+            if len(bars) == 3 and bars.iloc[0]["volume"] > 20 and ctx.position is None:
+                return Open("long", stop=float(bars.iloc[-1]["bid_close"]) - 0.01)
+
+    market = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=16, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    market["volume"] = 1
+    first = market.iloc[:11].copy().reset_index(drop=True)
+    revised = first.copy()
+    revised.loc[revised_index, "volume"] = 50
+    revised = pd.concat([revised, market.iloc[11:]], ignore_index=True)
+    full = ForwardExecution(copy.deepcopy(config), OldestBucketVolume())
+    inc = make_execution({**config, "incremental_bars": True}, OldestBucketVolume())
+    full.advance(first)
+    inc.advance(first)
+    assert full.pos is None and inc.pos is None
+    full.advance(revised)
+    inc.advance(revised)
+
+    _same(full, inc)
+    assert full.pos is not None and inc.pos is not None
+    assert full.pos.entry_time == inc.pos.entry_time == pd.Timestamp("2024-07-10T10:15:00Z")
+
+
+def test_due_clean_tail_revision_fallback_keeps_1005_fill_time(tmp_path, caplog):
+    """The audited round-two fallback and ordinary rebuild fill on the same minute."""
+    from fx.shadow.execution import ForwardExecution, make_execution
+
+    config, strategy_class = _fixture(tmp_path)
+    config.update(timeframe="M5", start=pd.Timestamp("2024-07-10T09:59:00Z"),
+                  incremental_bars_audit_every=2)
+
+    market = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=7, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    first = market.iloc[:5].copy().reset_index(drop=True)
+    revised = first.copy()
+    revised.loc[4, "volume"] += 1
+    revised = pd.concat([revised, market.iloc[5:]], ignore_index=True)
+    full = ForwardExecution(copy.deepcopy(config), strategy_class())
+    inc = make_execution({**config, "incremental_bars": True}, strategy_class())
+    full.advance(first)
+    inc.advance(first)
+    assert full.snapshot()["pending"] is not None and inc.snapshot()["pending"] is not None
+    full.advance(revised)
+    inc.advance(revised)
+    assert "previous input tail changed" in caplog.text
+    _same(full, inc)
+    assert full.pos is not None and inc.pos is not None
+    assert full.pos.entry_time == inc.pos.entry_time == pd.Timestamp("2024-07-10T10:05:00Z")
+
+
+def test_first_round_fallback_audits_nonzero_warmup_cursor(tmp_path, caplog, monkeypatch):
+    """A first-round full fallback audits correctly when the market includes warmup bars."""
+    from fx.shadow.execution import make_execution
+    from fx.shadow.incremental import IncrementalExecution
+
+    config, strategy_class = _fixture(tmp_path)
+    config.update(incremental_bars=True, incremental_bars_audit_every=2,
+                  start=pd.Timestamp("2024-07-10T10:00:00Z"))
+    market = make_m1(pd.date_range("2024-07-10T09:58:00Z", periods=4, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    market.index = [0, 2, 1, 3]  # Monotonic timestamps, malformed input index triggers fallback.
+    audited_cursors = []
+    original_audit = IncrementalExecution._audit
+
+    def witness(self, *args, **kwargs):
+        audited_cursors.append(self.cursor)
+        return original_audit(self, *args, **kwargs)
+
+    monkeypatch.setattr(IncrementalExecution, "_audit", witness)
+    execution = make_execution(config, strategy_class())
+    execution.advance(market)
+    assert "input index ordering changed" in caplog.text
+    assert audited_cursors == [2]
+    assert execution.cursor > 0
+    assert execution.n_decisions > 0
+
+
+def test_due_audit_is_not_skipped_when_tail_revision_forces_rebuild(tmp_path, caplog, monkeypatch):
+    """A round-two fallback is audited, latches error, and never commits its candidate."""
+    import json
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.livestore import LiveStore
+    from fx.data import config as data_config
+    from fx.shadow.execution import IncrementalAuditError
+    from fx.shadow.journal import encode
+    from fx.shadow.runner import Pipeline, register
+
+    strategy_dir = frozen_strategy(tmp_path)
+    # The existing frozen Open action leaves an M5 pending order for the next round.
+    sheet = strategy_dir / "規則單.md"
+    sheet.write_text(sheet.read_text().replace("| 判定週期 | M1 |", "| 判定週期 | M5 |"))
+    from fx.stratgen.sheet import sheet_sha256
+    frozen_path = strategy_dir / "凍結.json"
+    frozen = json.loads(frozen_path.read_text())
+    frozen["current"]["sheet_sha256"] = sheet_sha256(sheet)
+    frozen_path.write_text(json.dumps(frozen))
+    journal = register(
+        tmp_path / "pipeline", "fallback_audit", strategy_dir, "sim",
+        symbols={"EURUSD": data_config.symbol("EURUSD")}, cost=CostModel(),
+        sizing=Sizing("fixed", lots=0.1), initial_balance=10_000,
+        warmup_days=0, simulated=True, now="2024-07-10T10:00:00Z",
+    )
+    live = LiveStore(tmp_path / "live")
+    data = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=7, freq="min"))
+    data["time"] = data["time"].dt.as_unit("ns")
+    stream = data.rename(columns={"volume": "ticks"}).assign(
+        backfill=False, recv_time=data["time"] + pd.Timedelta(minutes=1))
+    live.write("sim", "EURUSD", stream.iloc[:5])
+    pipeline = Pipeline(journal, live, incremental_bars=True, incremental_bars_audit_every=2)
+    pipeline.tick(now="2024-07-10T10:10:00Z")
+    before = journal.read_snapshot(limit=-1, replay=True)
+    assert before["status"]["incremental_bars_audit_rounds"] == 1, before["status"]
+    assert before["status"]["execution"]["pending"] is not None
+
+    live.write("sim", "EURUSD", stream.iloc[5:7])
+    original_candidate = Pipeline._candidate_advance
+
+    def revise_and_corrupt(self, execution, combined):
+        # Pipeline normally adopts only new bars. Inject the reported corrected committed row
+        # into the candidate to exercise this fallback through the real tick/journal path.
+        candidate = combined.copy()
+        candidate.loc[4, "volume"] += 1
+        execution.cursor += 1
+        return original_candidate(self, execution, candidate)
+
+    monkeypatch.setattr(Pipeline, "_candidate_advance", revise_and_corrupt)
+    with pytest.raises(IncrementalAuditError, match="incremental_bars_audit_mismatch"):
+        pipeline.tick(now="2024-07-10T10:12:00Z")
+    assert "previous input tail changed" in caplog.text
+    failed = journal.read_snapshot(limit=-1, replay=True)
+    assert failed["status"]["state"] == "error"
+    assert "incremental_bars_audit_mismatch" in failed["status"]["error"]
+    assert failed["status"]["as_of"] == before["status"]["as_of"]
+    assert failed["status"]["incremental_bars_audit_rounds"] == 1
+    assert encode(failed["market"].to_dict("records")) == encode(before["market"].to_dict("records"))
+    assert encode(failed["status"]["execution"]) == encode(before["status"]["execution"])
+    for ledger in ("trades", "orders", "rejects"):
+        assert encode(failed[ledger]) == encode(before[ledger])
+    with pytest.raises(IncrementalAuditError, match="incremental_bars_audit_mismatch"):
+        Pipeline(journal, live, incremental_bars=True, incremental_bars_audit_every=2)
+

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
@@ -11,6 +12,32 @@ from ..data.resample import OUT_COLS, TIMEFRAMES, resample
 from .execution import ForwardExecution, IncrementalAuditError
 
 PRICE_ATTRS = dict(zip(PX, ("bo", "bh", "bl", "bc", "ao", "ah", "al", "ac")))
+
+
+class _PrefixSnapshot(NamedTuple):
+    index: np.ndarray
+    columns: dict
+    names: tuple
+    used: int
+    capacity: int
+    index_dtype: object
+    dtypes: dict
+    source: object
+
+
+class _PrefixValues(NamedTuple):
+    index: np.ndarray
+    columns: dict
+    names: tuple
+    index_dtype: object
+    dtypes: dict
+    source: object
+
+
+def _input_values(series):
+    if isinstance(series.dtype, pd.api.extensions.ExtensionDtype):
+        return series.to_numpy(dtype=object, copy=False)
+    return series.to_numpy(copy=False)
 
 
 class _TypedFrameBuffer:
@@ -270,39 +297,157 @@ class IncrementalExecution(ForwardExecution):
         self._last_fallback_reason = None
 
     @staticmethod
-    def _same_tail(saved, market, prefix_len):
-        if saved is None:
-            return prefix_len == 0
-        start = max(0, prefix_len - len(saved))
-        if prefix_len - start != len(saved):
-            return False
-        current = market.iloc[start:prefix_len]
-        if saved.equals(current):
-            return True
-        # Journal metadata may round-trip with different extension dtypes.
-        # Compare only fields consumed by cost, Gate, and resample in that case.
-        relevant = {"time", *PX, "volume", "source"}
-        if (set(saved.columns) & relevant) != (set(current.columns) & relevant):
-            return False
-        columns = [c for c in ("time", *PX, "volume", "source") if c in market.columns]
-        return saved[columns].reset_index(drop=True).equals(current[columns].reset_index(drop=True))
+    def _prefix_values(market):
+        """Extract the current market columns once for validation and append."""
+        columns = [name for name in ("time", *PX, "volume") if name in market.columns]
+        arrays = {}
+        dtypes = {}
+        for name in columns:
+            series = market[name]
+            arrays[name] = (series.array.asi8 if name == "time" and
+                            isinstance(series.dtype, pd.DatetimeTZDtype) else _input_values(series))
+            dtypes[name] = series.dtype
+        source = market["source"].array if "source" in market else None
+        return _PrefixValues(market.index.to_numpy(copy=False), arrays, tuple(columns),
+                             market.index.dtype, dtypes, source)
 
     @staticmethod
-    def _tail_view(market):
-        return market.iloc[max(0, len(market) - 5):].copy()
+    def _prefix_view(values, used):
+        """Copy extracted arrays into a geometrically sized committed snapshot."""
+        capacity = max(16, 1 << max(0, (used - 1).bit_length()))
+        index = np.empty(capacity, dtype=values.index.dtype)
+        index[:used] = values.index[:used]
+        arrays = {}
+        for name, current in values.columns.items():
+            array = np.empty(capacity, dtype=current.dtype)
+            array[:used] = current[:used]
+            arrays[name] = array
+        source = values.source.copy() if values.source is not None else None
+        return _PrefixSnapshot(index, arrays, values.names, used, capacity,
+                               values.index_dtype, values.dtypes, source)
+
+    @classmethod
+    def _extend_prefix(cls, saved, values, prefix_len):
+        """Grow the raw-input snapshot geometrically and append just new rows."""
+        if saved is None or saved.used != prefix_len:
+            return cls._prefix_view(values, len(values.index))
+        index, columns, names, used, capacity, index_dtype, dtypes, source = saved
+        needed = len(values.index)
+        if needed > capacity:
+            new_capacity = capacity
+            while new_capacity < needed:
+                new_capacity *= 2
+            grown_index = np.empty(new_capacity, dtype=index.dtype)
+            grown_index[:used] = index[:used]
+            index = grown_index
+            grown_columns = {}
+            for name, old in columns.items():
+                grown = np.empty(new_capacity, dtype=old.dtype)
+                grown[:used] = old[:used]
+                grown_columns[name] = grown
+            columns, capacity = grown_columns, new_capacity
+        index[used:needed] = values.index[prefix_len:]
+        for name in names:
+            columns[name][used:needed] = values.columns[name][prefix_len:]
+        if values.source is not None:
+            source = values.source.copy()
+        return _PrefixSnapshot(index, columns, names, needed, capacity, index_dtype, dtypes, source)
+
+    @classmethod
+    def _same_prefix(cls, saved, values, prefix_len):
+        if saved is None:
+            return prefix_len == 0
+        index, columns, names, saved_len, capacity, index_dtype, dtypes, source = saved
+        if saved_len != prefix_len or len(values.index) < prefix_len:
+            return False
+        try:
+            if index_dtype != values.index_dtype or not cls._array_equal(
+                    index[:prefix_len], values.index[:prefix_len]):
+                return False
+            if names != values.names:
+                return False
+            for name, previous in columns.items():
+                if dtypes[name] != values.dtypes[name]:
+                    return False
+                if not cls._array_equal(previous[:prefix_len], values.columns[name][:prefix_len]):
+                    return False
+            if (source is None) != (values.source is None):
+                return False
+            if source is not None and not source[:prefix_len].equals(values.source[:prefix_len]):
+                return False
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _array_equal(left, right):
+        if left.dtype.kind == "O" or right.dtype.kind == "O":
+            if left.shape != right.shape:
+                return False
+            try:
+                left_missing = pd.isna(left)
+                right_missing = pd.isna(right)
+                return bool(np.array_equal(left_missing, right_missing) and np.array_equal(
+                    left[~left_missing], right[~right_missing]))
+            except (TypeError, ValueError):
+                return False
+        # The common no-NaN path avoids the slower equal_nan machinery while
+        # retaining NaN equality for price/volume inputs that contain gaps.
+        if left.dtype == right.dtype and np.array_equal(left, right):
+            return True
+        try:
+            return np.array_equal(left, right, equal_nan=True)
+        except (TypeError, ValueError):
+            return np.array_equal(left, right)
 
     def _full_rebuild(self, market, reason, *, replay=False):
         if reason != self._last_fallback_reason:
             logging.getLogger(__name__).warning("incremental_bars full rebuild: %s", reason)
         self._last_fallback_reason = reason
-        super().advance(market)
+        previous_end = self.end
+        end = market["time"].iloc[-1] + M1_STEP
+        reference = _Engine.__new__(_Engine)
+        reference.cost, reference.pip = self.cost, self.pip
+        reference._set_market(market, end)
+        live_cursor = 0 if previous_end == self.start else self._input_len
+        expected_cursor = (int(market["time"].searchsorted(self.start))
+                           if previous_end == self.start else self._input_len)
+        reference.cursor = expected_cursor
+        next_round = self._audit_advances + (0 if replay else 1)
+        audit_due = bool(not replay and self.audit_every and
+                         (self._audit_on_next_advance or next_round % self.audit_every == 0))
+        # Check the live cursor before replacing market state. This catches a
+        # corrupt incremental executor even when this round also needs fallback.
+        if audit_due and self.cursor != live_cursor:
+            self._audit_failed = True
+            raise IncrementalAuditError("input cursor differs before full rebuild")
+        decisions = self._decisions(reference.gate, self.tf, previous_end, end, self.start)
+        self.end, self.cursor, self.gate = reference.end, reference.cursor, reference.gate
+        self.t = reference.t
+        for col, attr in PRICE_ATTRS.items():
+            setattr(self, attr, getattr(reference, attr))
+        if audit_due:
+            try:
+                self._audit(market, end, previous_end, decisions, self._input_len)
+            except IncrementalAuditError:
+                self._audit_failed = True
+                raise
+        self._process(decisions)
+        self.n_decisions += len(decisions)
         self._input_len = len(market)
         if len(market):
-            self._last_input_rows = self._tail_view(market)
+            self._last_input_rows = self._prefix_view(self._prefix_values(market), len(market))
         self._needs_seed = True
         if not replay:
             self._audit_advances += 1
             self._audit_on_next_advance = False
+
+    @staticmethod
+    def _decisions(gate, timeframe, previous_end, end, start):
+        closes = gate._closes(timeframe)
+        mask = ((closes["open_time"] >= start) & (closes["close_time"] > previous_end)
+                & (closes["close_time"] <= end))
+        return closes.loc[mask, "close_time"].astype("int64").to_numpy()
 
     def _seed_incremental(self, market, normalized, prefix_len):
         # Rebuild the previous canonical prefix, discarding stale sort or
@@ -324,7 +469,6 @@ class IncrementalExecution(ForwardExecution):
         for col, attr in PRICE_ATTRS.items():
             setattr(self, attr, self._columns[col][:self._used])
         self._input_len = len(market)
-        self._last_input_rows = self._tail_view(market)
         self._needs_seed = False
 
     def _reserve(self, needed):
@@ -365,7 +509,10 @@ class IncrementalExecution(ForwardExecution):
                 raise ValueError("影子行情時間不能為 NaT")
             if end <= self.end:
                 raise ValueError("影子行情必須推進")
-            self._full_rebuild(market, "input length unchanged", replay=replay)
+            prefix_values = self._prefix_values(market)
+            prefix_ok = self._same_prefix(self._last_input_rows, prefix_values, self._input_len)
+            self._full_rebuild(market, "input length unchanged" if prefix_ok else
+                               "previous input tail changed", replay=replay)
             return
         raw = market.iloc[self._input_len:]
         if "time" not in raw or raw.empty:
@@ -376,11 +523,12 @@ class IncrementalExecution(ForwardExecution):
             raise ValueError("影子行情時間不能為 NaT")
         if new_end <= previous_end:
             raise ValueError("影子行情必須推進")
-        # Check the bounded prefix tail and full time/index order before append.
+        # Verify the complete committed prefix and full time/index order before append.
+        prefix_values = self._prefix_values(market)
         time_ns = market["time"].to_numpy(dtype="datetime64[ns]").view("int64")
         ordered = bool((len(time_ns) < 2 or np.all(time_ns[1:] > time_ns[:-1]))
                        and np.all(time_ns != np.iinfo(np.int64).min))
-        prefix_ok = self._same_tail(self._last_input_rows, market, self._input_len)
+        prefix_ok = self._same_prefix(self._last_input_rows, prefix_values, self._input_len)
         index_ok = market.index.is_monotonic_increasing and not market.index.has_duplicates
         if not ordered or not prefix_ok or not index_ok:
             reason = ("previous input tail changed" if not prefix_ok else
@@ -401,7 +549,7 @@ class IncrementalExecution(ForwardExecution):
             return
         self._append_arrays(normalized)
         self._input_len = len(market)
-        self._last_input_rows = self._tail_view(market)
+        self._last_input_rows = self._extend_prefix(self._last_input_rows, prefix_values, prior_size)
 
         self.gate._now = None
         self.end = new_end
@@ -441,13 +589,11 @@ class IncrementalExecution(ForwardExecution):
                                else prior_size)
             if expected_cursor != self.cursor:
                 raise IncrementalAuditError("input cursor differs")
-            closes = reference.gate._closes(self.tf)
-            mask = ((closes["open_time"] >= self.start) & (closes["close_time"] > previous_end)
-                    & (closes["close_time"] <= end))
-            expected_decisions = closes.loc[mask, "close_time"].astype("int64").to_numpy()
+            expected_decisions = self._decisions(reference.gate, self.tf, previous_end, end, self.start)
             if not np.array_equal(decisions, expected_decisions):
                 raise IncrementalAuditError("decision timestamps differ")
-            for tf in set(self.gate._buffers):
+            timeframes = set(getattr(self.gate, "_buffers", {})) | {"M1", self.tf}
+            for tf in timeframes:
                 actual_table, actual_close_ns = self.gate._table(tf)
                 expected_table, expected_close_ns = reference.gate._table(tf)
                 if not _frame_bit_equal(actual_table, expected_table):
@@ -455,7 +601,10 @@ class IncrementalExecution(ForwardExecution):
                 if not _bit_equal(actual_close_ns, expected_close_ns):
                     raise IncrementalAuditError(f"{tf} close timestamps differ")
                 expected_open_ns = expected_table["open_time"].to_numpy("datetime64[ns]").view("int64")
-                actual_open_ns = self.gate._open_ns[tf][:self.gate._close_used[tf]]
+                if hasattr(self.gate, "_open_ns"):
+                    actual_open_ns = self.gate._open_ns[tf][:self.gate._close_used[tf]]
+                else:
+                    actual_open_ns = actual_table["open_time"].to_numpy("datetime64[ns]").view("int64")
                 if not _bit_equal(actual_open_ns, expected_open_ns):
                     raise IncrementalAuditError(f"{tf} open timestamps differ")
         except IncrementalAuditError:
