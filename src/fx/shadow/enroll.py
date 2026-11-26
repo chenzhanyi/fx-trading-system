@@ -81,10 +81,17 @@ def register_default(root: Path, name: str, code_dir: Path, source: str, cfg: di
     from ..backtest import CostModel, Sizing
 
     bt = cfg["backtest"]
+    floor_cfg = bt.get("spread_floor_pips", {})
+    floor = None
+    if floor_cfg:
+        from ..stratgen.sheet import SHEET_NAME, parse
+        symbol = parse(code_dir / SHEET_NAME).info_value("品種")
+        floor = floor_cfg.get(symbol)
     return register(root, name, code_dir, source, symbols=symbols,
                     cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0),
                                    commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
-                                   trade_through_pips=bt.get("trade_through_pips", 0.0)),
+                                   trade_through_pips=bt.get("trade_through_pips", 0.0),
+                                   spread_floor_pips=floor),
                     sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
                     initial_balance=bt["initial_balance"], warmup_days=bt["warmup_days"],
                     source_digits=(cfg.get("shadow") or {}).get("source_digits", {}),

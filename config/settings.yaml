@@ -25,6 +25,9 @@ backtest:
   initial_balance: 10000.0   # 美元
   cost_model: data           # data = 用數據自帶買賣價；fixed = 中間價 ± 指定點差的一半
   spread_pips: null          # fixed 模式必填
+  # data 模式按品種設定最低點差（點）；參照 `fx data spread-report` 的 OANDA 歷史中位點差設值；{} 表示關閉。
+  # 啟用只擴大低於下限的 M1 OHLC 買賣價差，會改變成交；須重新 verify 並凍結。
+  spread_floor_pips: {}
   slippage_pips: 0.0
   # 兩項默認關閉。設為非零會改變回測與校驗成交，相關策略須重新凍結並重新 verify。
   commission_usd_per_lot: 0.0  # 美元/手往返佣金，按各次平倉手數扣除

@@ -53,6 +53,7 @@ def add_args(parser):
 
 def _add(args, root, settings):
     from ..strategies.loader import CODE_RE, STRATEGIES_DIR
+    from ..stratgen.sheet import SHEET_NAME, parse
 
     bt = settings["backtest"]
     if not CODE_RE.fullmatch(args.strategy):
@@ -64,12 +65,18 @@ def _add(args, root, settings):
     else:
         sizing = Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"])
     slippage = args.slippage if args.slippage is not None else bt.get("slippage_pips", 0)
+    floor_cfg = bt.get("spread_floor_pips", {})
+    floor = None
+    if floor_cfg:
+        symbol = parse(STRATEGIES_DIR / args.strategy / SHEET_NAME).info_value("品種")
+        floor = floor_cfg.get(symbol)
     balance = args.balance if args.balance is not None else bt["initial_balance"]
     warmup = args.warmup_days if args.warmup_days is not None else bt["warmup_days"]
     journal = register(root, args.name, STRATEGIES_DIR / args.strategy, args.source, symbols=config.symbols(),
                        cost=CostModel(bt["cost_model"], bt.get("spread_pips"), slippage,
                                       commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
-                                      trade_through_pips=bt.get("trade_through_pips", 0.0)), sizing=sizing,
+                                      trade_through_pips=bt.get("trade_through_pips", 0.0),
+                                      spread_floor_pips=floor), sizing=sizing,
                        initial_balance=balance, warmup_days=warmup, simulated=args.simulated,
                        source_digits=(settings.get("shadow") or {}).get("source_digits", {}))
     saved, _ = journal.info()

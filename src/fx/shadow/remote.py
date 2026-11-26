@@ -64,7 +64,14 @@ class RemoteWorker:
 
     def initialize(self, config, strategy, market):
         ping = self._request({"op": "ping"})
-        if ping.get("protocol") != 1 or ping.get("deps_sha256") != config.get("deps_sha256"):
+        digest = ping.get("deps_sha256")
+        compatible = digest == config.get("deps_sha256")
+        if not compatible and ping.get("protocol") == 1:
+            from ..stratgen.freeze import deps_sha256
+            from .execution import legacy_costs_digest_compatible
+            current = deps_sha256()
+            compatible = digest == current["combined"] and legacy_costs_digest_compatible(config, current)
+        if ping.get("protocol") != 1 or not compatible:
             raise RemoteError("worker_incompatible")
         response = self._request({"op": "init", "name": config["id"], "config": config,
                                   "strategy": strategy, "market": market}, timeout=self.init_timeout)

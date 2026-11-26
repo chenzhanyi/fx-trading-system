@@ -57,6 +57,35 @@ def cmd_quality_report(args):
     print(f"已寫 {md} 與 {js}")
 
 
+def cmd_spread_report(args):
+    """產生 M1 歷史與指定實時來源的點差一致性報告。"""
+    from .data import spread_report
+
+    try:
+        report = spread_report.build(config.data_dir(), args.symbol, years=args.years,
+                                     live_source=args.live_source)
+    except KeyError as exc:
+        sys.exit(f"無效品種或設定：{exc}")
+    except ValueError as exc:
+        sys.exit(f"參數或來源無效：{exc}")
+    out_dir = Path(args.out)
+    json_path, md_path = spread_report.write(report, out_dir)
+    for hint in report.get("hints", []):
+        print(f"提示：{hint}")
+    archive_n = sum(int(row.get("spread_n", 0) or 0) for row in report.get("archive", []))
+    live_rows = report.get("live", [])
+    live_n = sum(int(row.get("spread_n", 0) or 0) for row in live_rows)
+    flagged = sum(row.get("different") is True for row in report.get("comparison", []))
+    print(f"摘要：歷史有效 M1 {archive_n} 根；實時有效 M1 {live_n} 根；超過 2 倍差異 {flagged} 組。")
+    for row in live_rows:
+        source = row.get("source", "(未分來源)")
+        year = row.get("year", "全部年份")
+        median = row.get("spread_median")
+        median_text = "無" if median is None else f"{median:.3f} pip"
+        print(f"  {source} {year}：{int(row.get('spread_n', 0) or 0)} 根，收盤點差中位數 {median_text}")
+    print(f"已寫 {json_path} 與 {md_path}")
+
+
 def _param(kv: str):
     k, sep, v = kv.partition("=")
     if not sep:
@@ -118,13 +147,20 @@ def cmd_backtest(args):
     # Web requests capture their cost values before launch; omitted overrides mean
     # the corresponding data-cost/zero default, not a later settings-file value.
     cost_defaults = {} if os.environ.get("FX_WEB_BACKTEST") == "1" else bt
+    floor_config = bt.get("spread_floor_pips", {})
+    configured_floor = floor_config.get(args.symbol)
+    is_web_backtest = os.environ.get("FX_WEB_BACKTEST") == "1"
+    floor_override = getattr(args, "spread_floor", None)
+    floor = None if is_web_backtest or getattr(args, "use_spread_floor", True) is False else (
+        floor_override if floor_override is not None else configured_floor)
     cost = CostModel(args.cost or bt["cost_model"],
                      args.spread if args.spread is not None else cost_defaults.get("spread_pips"),
                      args.slippage if args.slippage is not None else bt.get("slippage_pips", 0.0),
                      commission_usd_per_lot=(commission if commission is not None
                                               else cost_defaults.get("commission_usd_per_lot", 0.0)),
                      trade_through_pips=(trade_through if trade_through is not None
-                                         else cost_defaults.get("trade_through_pips", 0.0)))
+                                         else cost_defaults.get("trade_through_pips", 0.0)),
+                     spread_floor_pips=floor)
     if args.lots is not None:
         sizing = Sizing("fixed", lots=args.lots)
     elif args.risk is not None:
@@ -157,10 +193,13 @@ def cmd_backtest(args):
     if args.tag:
         run_id += f"_{args.tag}"
     run_dir = config.path("runs_dir") / run_id
-    summary = write_run(run_dir, res, {
+    extra_params = {
         "run_id": run_id, "strategy_key": args.strategy, "tag": args.tag, "segment": args.segment, "holdout": holdout, "warmup_from": warm,
         "m1_rows": m1_rows, "load_seconds": (t1 - t0).total_seconds(), "strategy_freeze": freeze,
-        "run_seconds": (t2 - t1).total_seconds()})
+        "run_seconds": (t2 - t1).total_seconds()}
+    if floor is not None:
+        extra_params["spread_floor_pips"] = floor
+    summary = write_run(run_dir, res, extra_params)
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
     keys = ["n_trades", "win_rate", "payoff_ratio", "expectancy_pips", "expectancy_usd", "net_pnl_usd",
             "max_drawdown_usd", "max_drawdown_pct", "n_rejects"]
@@ -397,6 +436,14 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     from .regime.cli_all_versions import register as register_regime_cli
     register_regime_cli(sub)
+    dp = sub.add_parser("data", help="數據分析工具")
+    dsub = dp.add_subparsers(dest="data_cmd", required=True)
+    sr = dsub.add_parser("spread-report", help="比較 M1 歷史與實時點差")
+    sr.add_argument("--symbol", required=True)
+    sr.add_argument("--years", nargs="+", type=int, help="UTC 年份；預設為所有可用年份")
+    sr.add_argument("--live-source", help="限定實時數據來源")
+    sr.add_argument("--out", default="reports/spread", help="報告輸出目錄")
+    sr.set_defaults(func=cmd_spread_report)
     for name, fn in [("import-archive", cmd_import_archive), ("fetch-oanda", cmd_fetch_oanda),
                      ("build-derived", cmd_build_derived), ("quality-report", cmd_quality_report)]:
         sp = sub.add_parser(name)
@@ -417,6 +464,7 @@ def main(argv=None):
     bp.add_argument("--holdout", action="store_true", help="允許使用保留段（會記入 holdout_usage.log）")
     bp.add_argument("--cost", choices=["data", "fixed"])
     bp.add_argument("--spread", type=float, help="fixed 成本模型的點差（點）")
+    bp.add_argument("--spread-floor", type=float, help="data 成本模型的最低點差（點），覆蓋 backtest.spread_floor_pips")
     bp.add_argument("--slippage", type=float, help="滑點（點）")
     bp.add_argument("--commission", type=float, help="每手佣金（美元；往返合計）")
     bp.add_argument("--trade-through", type=float, help="限價單與止盈觸發所需的額外穿價幅度（點）")
