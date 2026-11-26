@@ -256,19 +256,9 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
             "多單 limit 入場 ask_open / ask_low <= 下界(limit_price)，"
             "空單 limit 入場 bid_open / bid_high >= 上界(limit_price)。"
         )
-        if spec_digits is None:
-            eps = float(rs.spec["pip_size"]) * 1e-6
-            precision = (
-                f"報價位數未設定（表格顯示默認 {digits} 位）：epsilon = "
-                f"pip_size × 1e-6 = {eps!r} 價格單位"
-            )
-            boundaries = "上界(level) = level + offset − epsilon；下界(level) = level − offset + epsilon。"
-        else:
-            precision = f"digits = {digits}"
-            boundaries = (
-                "上界(level) = round(level + offset, digits)；"
-                "下界(level) = round(level − offset, digits)。"
-            )
+        eps = float(rs.spec["pip_size"]) * 1e-6
+        precision = f"epsilon = pip_size × 1e-6 = {eps!r} 價格單位"
+        boundaries = "上界(level) = level + offset − epsilon；下界(level) = level − offset + epsilon。"
         L += ["穿價說明：報告提到的「觸發／觸及」須按此 offset 門檻重新核算。",
               f"{precision}；offset = pip_size × 穿價點數 = {offset!r} 價格單位；"
               f"{boundaries}{comparisons}", ""]

@@ -46,6 +46,8 @@ def test_screen_basis_requests_fixed_lots_and_records_client_ref(queue):
         req = case["request"]
         assert (req["sizing"], req["size"], req["cost"], req["spread"], req["slippage"]) == \
             ("fixed", lots, "data", None, 0.0)
+        assert req["commission_usd_per_lot"] == 0.0
+        assert req["trade_through_pips"] == 0.0
     assert [c["params"]["fast"] for c in batch["cases"]] == [10, 8, 12]   # 基準永遠在第一組
     listed = queue.describe("ma_cross_demo")["batches"]
     assert listed[0]["client_ref"] == BODY["client_ref"]
@@ -73,16 +75,22 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
     out = queue.submit("ma_cross_demo", dict(BODY))
     batch = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
     batch["worker"] = "windows-test"
+    # Persisted queued screen batches must not retain legacy global transaction costs.
+    for case in batch["cases"]:
+        case["request"]["commission_usd_per_lot"] = 9.0
+        case["request"]["trade_through_pips"] = 0.7
     monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": object()})
     monkeypatch.setattr(optimize_manager, "probe", lambda *_a, **_k: {"status": "worker_ready"})
     trades = [{"pnl_usd": 30.0, "pnl_pips": 3.0, "size_factor": 1.0, "partial_exits": []},
               {"pnl_usd": -5.0, "pnl_pips": -1.0, "size_factor": 0.5, "partial_exits": [{"x": 1}]}]
 
     def fake_remote(host, request, root, app, tag, *, cancel_event=None):
+        assert request["commission_usd_per_lot"] == 0.0
+        assert request["trade_through_pips"] == 0.0
         run_id = f"20260101-000000_x_{tag}"
         d = app.runs_dir / run_id
         d.mkdir()
-        (d / "params.json").write_text("{}", encoding="utf-8")
+        (d / "params.json").write_text(json.dumps({"cost_model": "data"}), encoding="utf-8")
         (d / "summary.json").write_text(json.dumps({"n_trades": 2, "net_pnl_usd": 25.0, "n_rejects": 1}),
                                         encoding="utf-8")
         (d / "trades.json").write_text(json.dumps(trades), encoding="utf-8")
@@ -95,7 +103,12 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
     want = screen_metrics({"trades": [{"pnl_usd": 30.0, "pnl_pips": 3.0, "size_factor": 1.0, "n_partials": 0},
                                       {"pnl_usd": -5.0, "pnl_pips": -1.0, "size_factor": 0.5, "n_partials": 1}],
                            "n_rejects": 1}, config.symbols()["EURUSD"], config.settings()["screen"]["lots"])
+    saved = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
     for case in done["cases"]:
         assert case["pips"] == pytest.approx(want)
         assert case["summary"]["net_pnl_usd"] == 25.0          # 美元成績照舊
+        assert case["costs"] == {"commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    for case in saved["cases"]:
+        assert case["request"]["commission_usd_per_lot"] == 0.0
+        assert case["request"]["trade_through_pips"] == 0.0
     assert want["expectancy_pips"] == pytest.approx(1.25)        # 1 手 EURUSD：每點 10 美元；(30−5)÷2÷10

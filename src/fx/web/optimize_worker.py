@@ -270,6 +270,18 @@ def _execute_compute(manifest_path: Path) -> dict:
     if len(candidates) != 1 or not (candidates[0] / "params.json").is_file():
         raise RuntimeError("backtest did not create exactly one run artifact")
     run_dir = candidates[0]
+    params_path = run_dir / "params.json"
+    summary_path = run_dir / "summary.json"
+    if not summary_path.is_file():
+        raise RuntimeError("backtest result is missing summary.json")
+    try:
+        result_params = json.loads(params_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"backtest result params.json is invalid: {exc}") from exc
+    from fx.backtest.costs import cost_mismatch
+    mismatch = cost_mismatch(result_params, req)
+    if mismatch is not None:
+        raise RuntimeError(f"backtest result cost mismatch: {mismatch}")
     archive = root / "result.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(run_dir.rglob("*")):

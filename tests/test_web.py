@@ -272,14 +272,83 @@ def test_build_argv_exact(env):
     argv = jobs.build_argv(req, "web-abc", python="/py")
     assert argv == ["/py", "-m", "fx", "backtest", "--strategy", "ma_cross", "--symbol", "EURUSD",
                     "--tf", "M15", "--start", "2015-01-01", "--end", "2021-01-01", "--cost", "fixed",
-                    "--spread", "1.2", "--slippage", "0.5", "--risk", "0.5", "--balance", "20000",
+                    "--spread", "1.2", "--slippage", "0.5", "--commission", "0", "--trade-through", "0",
+                    "--risk", "0.5", "--balance", "20000",
                     "--param", "fast=12", "--param", "rr=1.5", "--param", "slow=40",
                     "--tag", "web-abc"]
     req2 = jobs.validate(env["app"], _form(cost="data", spread=None, sizing="fixed", lots=0.3,
                                            risk=None, params={}))
     argv2 = jobs.build_argv(req2, "t", python="/py")
-    assert "--spread" not in argv2 and argv2[argv2.index("--lots") + 1] == "0.3"
+    assert argv2[argv2.index("--spread") + 1] == "0" and argv2[argv2.index("--lots") + 1] == "0.3"
     assert "--risk" not in argv2 and "--holdout" not in argv2
+
+
+@pytest.mark.parametrize("field,value", [
+    ("commission_usd_per_lot", True), ("commission_usd_per_lot", "0.5"),
+    ("trade_through_pips", True), ("trade_through_pips", "1.5"),
+    ("spread", True), ("spread", "0.5"), ("spread", "1.5"), ("spread", ""),
+    ("slippage", True), ("slippage", "0.5"), ("slippage", ""),
+])
+def test_cost_fields_reject_bool_and_non_numeric_json_values(env, field, value):
+    with pytest.raises(ApiError) as exc:
+        jobs.validate(env["app"], _form(**{field: value}))
+    assert exc.value.status == 400
+    assert field in exc.value.message
+
+
+def test_numeric_costs_are_retained_in_request_and_argv(env):
+    req = jobs.validate(env["app"], _form(spread=1.5, slippage=0.25,
+                                           commission_usd_per_lot=0.5, trade_through_pips=1.5))
+    assert req["spread"] == 1.5 and req["slippage"] == 0.25
+    assert req["commission_usd_per_lot"] == 0.5 and req["trade_through_pips"] == 1.5
+    argv = jobs.build_argv(req, "t", python="/py")
+    assert argv[argv.index("--spread") + 1] == "1.5"
+    assert argv[argv.index("--slippage") + 1] == "0.25"
+    assert argv[argv.index("--commission") + 1] == "0.5"
+    assert argv[argv.index("--trade-through") + 1] == "1.5"
+
+
+@pytest.mark.parametrize("source_values,expected", [
+    ({"commission_usd_per_lot": 7.25, "trade_through_pips": 1.5}, ("7.25", "1.5")),
+    ({}, ("0", "0")),
+])
+def test_rerun_inherits_source_costs_unless_explicitly_overridden(env, source_values, expected):
+    params_path = env["runs"] / RUN_A / "params.json"
+    original_text = params_path.read_text(encoding="utf-8")
+    original = json.loads(original_text)
+    try:
+        original.pop("commission_usd_per_lot", None)
+        original.pop("trade_through_pips", None)
+        original.update(source_values)
+        params_path.write_text(json.dumps(original), encoding="utf-8")
+        env["app"]._json_cache.clear()
+        req = jobs.validate(env["app"], _form())
+        argv = jobs.build_argv(req, "t", python="/py")
+        assert argv[argv.index("--commission") + 1] == expected[0]
+        assert argv[argv.index("--trade-through") + 1] == expected[1]
+
+        explicit = jobs.validate(env["app"], _form(commission_usd_per_lot=2.0, trade_through_pips=0.25))
+        explicit_argv = jobs.build_argv(explicit, "t", python="/py")
+        assert explicit_argv[explicit_argv.index("--commission") + 1] == "2"
+        assert explicit_argv[explicit_argv.index("--trade-through") + 1] == "0.25"
+    finally:
+        params_path.write_text(original_text, encoding="utf-8")
+        env["app"]._json_cache.clear()
+
+
+def test_non_rerun_submission_freezes_default_costs(env, monkeypatch):
+    from fx.data import config as data_config
+    monkeypatch.setattr(data_config, "settings", lambda: {"backtest": {
+        "commission_usd_per_lot": 3.5, "trade_through_pips": 0.75,
+    }})
+    mgr = jobs.JobManager(env["app"], workers=0, runner=lambda *_args: (0, "", ""), python="/py")
+    result = mgr.submit(_form(base_run=None))
+    assert result["request"]["commission_usd_per_lot"] == 3.5
+    assert result["request"]["trade_through_pips"] == 0.75
+    argv = mgr.jobs[result["id"]]["argv"]
+    assert argv[argv.index("--commission") + 1] == "3.5"
+    assert argv[argv.index("--trade-through") + 1] == "0.75"
+    mgr.shutdown()
 
 
 @pytest.mark.parametrize("kw", [{"end": "2024-01-02"}, {"start": "2024-01-01", "end": "2024-06-01"},
@@ -331,7 +400,15 @@ class FakeRunner:
         tag = argv[argv.index("--tag") + 1]
         rid = f"20200101-000000_ma_cross_EURUSD_M15_{tag}"
         (self.runs_dir / rid).mkdir()
-        (self.runs_dir / rid / "params.json").write_text("{}")
+        def option(name, default=None):
+            return argv[argv.index(name) + 1] if name in argv else default
+        params = {"cost_model": option("--cost", "data"),
+                  "spread_pips": float(option("--spread", "0")),
+                  "slippage_pips": float(option("--slippage", "0")),
+                  "commission_usd_per_lot": float(option("--commission", "0")),
+                  "trade_through_pips": float(option("--trade-through", "0"))}
+        (self.runs_dir / rid / "params.json").write_text(json.dumps(params))
+        (self.runs_dir / rid / "summary.json").write_text("{}")
         return 0, f"已寫 {self.runs_dir / rid}（讀數據 0.1s，回測 0.1s）\n", ""
 
 
@@ -378,6 +455,40 @@ def test_jobs_failure_and_holdout_never_reaches_runner(env, tmp_path):
         mgr.submit(_form(base_run=None, end="2024-03-01"))
     assert len(fake.calls) == 1 and mgr.list()[0]["id"] == j["id"]
     mgr.shutdown()
+
+
+@pytest.mark.parametrize("field,expected_mismatch", [("spread", "spread_pips"),
+                                                      ("slippage", "slippage_pips")])
+def test_jobs_reject_successful_run_with_mismatched_recorded_cost(env, tmp_path, field, expected_mismatch):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(),
+              registry=REGISTRY)
+
+    def runner(argv, _env, _cwd, on_start=None):
+        tag = argv[argv.index("--tag") + 1]
+        rid = f"20200101-000000_ma_cross_EURUSD_M15_{tag}"
+        run_dir = runs / rid
+        run_dir.mkdir()
+        params = {
+            "cost_model": "fixed",
+            "spread_pips": 2.0 if field == "spread" else 1.2,
+            "slippage_pips": 2.0 if field == "slippage" else 0.5,
+            # Legacy outputs omit these fields; the verifier treats them as zero.
+        }
+        (run_dir / "params.json").write_text(json.dumps(params), encoding="utf-8")
+        (run_dir / "summary.json").write_text("{}", encoding="utf-8")
+        return 0, f"已寫 {run_dir}（完成）\n", ""
+
+    mgr = jobs.JobManager(app, runner=runner, python="/py", workers=1)
+    try:
+        form = _form(base_run=None, commission_usd_per_lot=0.0, trade_through_pips=0.0)
+        job = _wait(mgr, mgr.submit(form)["id"])
+        assert job["status"] == "failed"
+        assert job["run_id"] is None
+        assert expected_mismatch in job["message"]
+    finally:
+        mgr.shutdown()
 
 
 def test_shutdown_does_not_report_interrupted_backtest_as_success(env, tmp_path):

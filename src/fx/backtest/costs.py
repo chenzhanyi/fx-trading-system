@@ -28,6 +28,36 @@ def validate_cost_settings(settings: dict) -> dict:
     return settings
 
 
+def cost_mismatch(params: dict, request: dict) -> str | None:
+    """Describe a full recorded/requested cost mismatch; absent legacy numbers mean zero."""
+    if not isinstance(params, dict) or not isinstance(request, dict):
+        return "invalid params or request"
+    fields = (("cost_model", "cost"), ("spread_pips", "spread"),
+              ("slippage_pips", "slippage"),
+              ("commission_usd_per_lot", "commission_usd_per_lot"),
+              ("trade_through_pips", "trade_through_pips"))
+    for recorded_key, request_key in fields:
+        expected = request.get(request_key, "data" if request_key == "cost" else 0.0)
+        recorded = params.get(recorded_key, None if recorded_key == "cost_model" else 0.0)
+        if recorded_key == "cost_model":
+            if expected not in ("data", "fixed") or recorded not in ("data", "fixed"):
+                return f"{recorded_key}: invalid or missing cost mode"
+            if recorded != expected:
+                return f"{recorded_key}: expected {expected!r}, got {recorded!r}"
+            continue
+        if recorded_key == "spread_pips":
+            expected = 0.0 if expected is None else expected
+            recorded = 0.0 if recorded is None else recorded
+        try:
+            validate_cost_value(expected, recorded_key)
+            validate_cost_value(recorded, recorded_key)
+        except (TypeError, ValueError, OverflowError):
+            return f"{recorded_key}: invalid expected or recorded value"
+        if recorded != expected:
+            return f"{recorded_key}: expected {expected!r}, got {recorded!r}"
+    return None
+
+
 @dataclass(frozen=True)
 class CostModel:
     """回測成本設定。風險手數計算不計入直接佣金。"""

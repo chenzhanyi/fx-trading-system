@@ -160,17 +160,11 @@ def build_platform_sizing_context(
     through = getattr(cost, "trade_through_pips", 0.0)
     if through:
         pip = float(spec["pip_size"])
-        digits = spec.get("digits")
-        if digits is None:
-            epsilon = pip * 1e-6
-            boundary = ("upper(level) = level + offset − epsilon; "
-                        "lower(level) = level − offset + epsilon")
-            precision = f"報價位數未設定，epsilon = pip_size × 1e-6 = {epsilon!r} 價格單位"
-        else:
-            offset = pip * float(through)
-            boundary = ("upper(level) = round(level + offset, digits); "
-                        "lower(level) = round(level − offset, digits)")
-            precision = f"digits = {digits}；offset = pip_size × trade_through_pips = {offset!r} 價格單位"
+        epsilon = pip * 1e-6
+        offset = pip * float(through)
+        boundary = ("upper(level) = level + offset − epsilon; "
+                    "lower(level) = level − offset + epsilon")
+        precision = f"epsilon = pip_size × 1e-6 = {epsilon!r} 價格單位；offset = {offset!r} 價格單位"
         context["trade_through_contract"] = {
             "offset": "offset = pip_size × trade_through_pips; trade_through_pips is pips and offset is in quote-price units",
             "threshold": boundary,
@@ -179,7 +173,7 @@ def build_platform_sizing_context(
             "short_take_profit": "ask_low <= lower(target)",
             "long_limit_entry": "ask_open <= lower(limit_price) at open; ask_low <= lower(limit_price) intrabar",
             "short_limit_entry": "bid_open >= upper(limit_price) at open; bid_high >= upper(limit_price) intrabar",
-            "no_digits_fallback": "When digits is absent, upper comparisons subtract epsilon and lower comparisons add epsilon; epsilon = pip_size × 1e-6. Zero trade-through bypasses the tolerance.",
+            "comparison_tolerance": "For nonzero trade-through, upper comparisons subtract epsilon and lower comparisons add epsilon; epsilon = pip_size × 1e-6. Zero trade-through keeps the original touch comparison.",
         }
     return context
 

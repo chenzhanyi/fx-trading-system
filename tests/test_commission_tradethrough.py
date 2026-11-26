@@ -326,6 +326,102 @@ def test_xauusd_two_digit_tp_threshold_literal_pair(reached, expected):
     assert one(result)["exit_reason"] == expected
 
 
+@pytest.mark.parametrize("opening", [False, True])
+@pytest.mark.parametrize("reached", [True, False])
+def test_long_limit_half_pip_boundary_uses_computed_ask_with_one_point_spread(opening, reached):
+    # limit 1.09908 - 0.5 pip = ask 1.09903, computed from bid + 0.00001.
+    exact_bid = 1.09902
+    bid = exact_bid if reached else exact_bid + 0.00001
+    bars = ({5: (bid, 1.10000, bid, bid)} if opening else
+            {5: (1.10000,) * 4, 6: (1.10000, 1.10000, bid, 1.10000)})
+    d = m1(bars, n=10, spread=0.00001)
+    ins = PlaceOrder("limit", "long", 1.09908, 1.09000)
+    res = run_with_spec(d, {U("10:05"): ins}, config.symbol("EURUSD"),
+                        cost=CostModel(trade_through_pips=0.5))
+    if reached:
+        t = one(res)
+        assert t["entry_order"]["filled_at_open"] is opening
+        assert t["entry_price"] == pytest.approx(1.09908)
+    else:
+        assert not res.trades
+        assert res.orders[0]["status"] == "end_of_data"
+
+
+@pytest.mark.parametrize("opening", [False, True])
+@pytest.mark.parametrize("reached", [True, False])
+def test_short_limit_half_pip_boundary_uses_bid_with_nonzero_spread(opening, reached):
+    # short limit 1.10000 + 0.5 pip = bid 1.10005; ask is derived by spread.
+    exact_bid = 1.10005
+    bid = exact_bid if reached else exact_bid - 0.00001
+    bars = ({5: (bid, bid, 1.10000, bid)} if opening else
+            {5: (1.10000,) * 4, 6: (1.10000, bid, 1.10000, 1.10000)})
+    d = m1(bars, n=10, spread=0.00001)
+    ins = PlaceOrder("limit", "short", 1.10000, 1.11000)
+    res = run_with_spec(d, {U("10:05"): ins}, config.symbol("EURUSD"),
+                        cost=CostModel(trade_through_pips=0.5))
+    if reached:
+        t = one(res)
+        assert t["entry_price"] == pytest.approx(1.10000)
+        assert t["entry_order"]["filled_at_open"] is opening
+    else:
+        assert not res.trades
+        assert res.orders[0]["status"] == "end_of_data"
+
+
+@pytest.mark.parametrize("direction,reached", [("long", True), ("long", False),
+                                                  ("short", True), ("short", False)])
+def test_half_pip_take_profit_boundary_with_nonzero_spread(direction, reached):
+    if direction == "long":
+        # Bid high must reach target + 0.5 pip; ask high is bid + one point.
+        target = 1.10008
+        quote = 1.10013 if reached else 1.10012
+        bars = {6: (1.10000, quote, 1.10000, 1.10000)}
+        ins = Open("long", stop=1.09000, target=target)
+    else:
+        # Ask low must reach target - 0.5 pip; bid low is ask - one point.
+        target = 1.09908
+        bid_low = 1.09902 if reached else 1.09903
+        bars = {6: (1.10000, 1.10000, bid_low, 1.10000)}
+        ins = Open("short", stop=1.11000, target=target)
+    d = m1(bars, base=1.10000, spread=0.00001)
+    res = run_with_spec(d, {U("10:05"): ins}, config.symbol("EURUSD"),
+                        cost=CostModel(trade_through_pips=0.5))
+    assert one(res)["exit_reason"] == ("target" if reached else "end_of_data")
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_xauusd_limit_uses_literal_fractional_pip_threshold_with_spread(reached):
+    # Raw threshold is 2000.0756; the former digits rounding to 3 places
+    # widened it to 2000.076 and incorrectly admitted the off-tick quote.
+    spec = config.symbol("XAUUSD")
+    ask_low = 2000.075 if reached else 2000.076
+    bid_low = ask_low - 0.01
+    d = m1({5: (2001.0,) * 4, 6: (2001.0, 2001.0, bid_low, 2001.0)},
+           base=2001.0, spread=0.01)
+    ins = PlaceOrder("limit", "long", 2000.0806, 1990.0)
+    res = run_backtest(d, Script({U("10:05"): ins}), symbol="XAUUSD", spec=spec,
+                       timeframe="M5", segments=SYNTH_SEGMENTS,
+                       cost=CostModel(trade_through_pips=0.5),
+                       sizing=Sizing("fixed", lots=0.1))
+    assert bool(res.trades) is reached
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_xauusd_limit_exact_half_pip_threshold_and_one_tick_off(reached):
+    # 2000.080 - 0.5 pip (0.005) = ask 2000.075; the next XAU tick is 0.001.
+    spec = config.symbol("XAUUSD")
+    ask_low = 2000.075 if reached else 2000.076
+    bid_low = ask_low - 0.01
+    d = m1({5: (2001.0,) * 4, 6: (2001.0, 2001.0, bid_low, 2001.0)},
+           base=2001.0, spread=0.01)
+    ins = PlaceOrder("limit", "long", 2000.080, 1990.0)
+    res = run_backtest(d, Script({U("10:05"): ins}), symbol="XAUUSD", spec=spec,
+                       timeframe="M5", segments=SYNTH_SEGMENTS,
+                       cost=CostModel(trade_through_pips=0.5),
+                       sizing=Sizing("fixed", lots=0.1))
+    assert bool(res.trades) is reached
+
+
 def test_shadow_config_legacy_cost_shape_and_forward_execution_restores_new_options(tmp_path):
     from test_shadow import frozen_strategy
     strategy = frozen_strategy(tmp_path)

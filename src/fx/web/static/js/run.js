@@ -716,7 +716,8 @@
         const params = {};
         for (const [k, el] of Object.entries(pInputs)) params[k] = typeof sp[k] === "boolean" ? el.value === "true" : el.value;
         const body = { base_run: runId, strategy: d.strategy.key, symbol: p.symbol, tf: tf.value, start: start.value, end: end.value,
-          cost: cost.value, spread: cost.value === "fixed" ? spread.value : null, slippage: slip.value || 0, sizing: sizing.value,
+          cost: cost.value, spread: cost.value === "fixed" ? spread.valueAsNumber : null, slippage: slip.valueAsNumber || 0, sizing: sizing.value,
+          commission_usd_per_lot: p.commission_usd_per_lot ?? 0, trade_through_pips: p.trade_through_pips ?? 0,
           risk: sizing.value === "risk" ? risk.value : null, lots: sizing.value === "fixed" ? lots.value : null, balance: balance.value, params };
         runBtn.disabled = true;
         try { await FX.post("/api/jobs", body); msg.appendChild(h("div.ok", null, "已提交。同時最多運行 2 個，其餘排隊。")); jobs.refresh(); }

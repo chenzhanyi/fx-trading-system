@@ -4,12 +4,12 @@
 1. 先處理 time < T 的全部 M1（成交、止損止盈），再把閘口時間設為 T、調用策略一次。
 2. 指令在 time ≥ T 的第一根 M1 開盤成交/生效；開倉多按 ask_open、空按 bid_open，平倉相反。
 3. 持倉期間逐根 M1 查止損止盈（成交那根起）；同根雙觸按止損；開盤已越過止損按開盤價，止盈按止盈價。
-   多單止盈須 bid_high ≥ target + pip × trade_through_pips，空單須 ask_low ≤ target - pip × trade_through_pips。設為 0 即觸價，止損規則不變。
+   多單止盈須 bid_high ≥ target + pip × trade_through_pips，空單須 ask_low ≤ target - pip × trade_through_pips。非零穿價門檻比較加 pip × 1e-6 的浮點容差；設為 0 即觸價，止損規則不變。
 4. 數據結束仍持倉 ⟹ 以最後一根 M1 收盤強平（end_of_data）。
 5. 分批平倉（Close.fraction < 1）：平掉的部分按市價平倉的規則成交，剩下的手數沿用原止損止盈；
    成交記錄仍是一筆一行，各次部分平倉記在 partial_exits 裡，盈虧、成本按全部分批合計。
 6. 掛單（PlaceOrder）：在 time ≥ T 的第一根 M1 開盤生效，之後逐根 M1 判觸發：
-   做多 limit 看 ask，須 ask_low ≤ price - pip × trade_through_pips，做空 limit 看 bid，須 bid_high ≥ price + pip × trade_through_pips，開盤判定使用同一門檻。
+   做多 limit 看 ask，須 ask_low ≤ price - pip × trade_through_pips，做空 limit 看 bid，須 bid_high ≥ price + pip × trade_through_pips，開盤判定使用同一門檻；非零穿價比較加 pip × 1e-6 的浮點容差。
    stop 單做多看賣價、做空看買價，觸及即按掛單價成交（開盤已越過按開盤價，另加滑點），
    limit 單按掛單價成交（開盤滿足觸發門檻也按掛單價：保守），不加滑點；
    limit 單若開盤滿足穿價觸發門檻且同時越過止損，按開盤價入場，並隨即按開盤價止損。
@@ -145,14 +145,6 @@ class _Engine:
         self.orders: list[dict] = []
         self.n_orders = 0
         self.closed_views: tuple = ()
-
-    def _through_level(self, level: float, above: bool) -> float:
-        """Normalize a positive-through boundary: round to known digits, else apply 1e-6 pip epsilon."""
-        digits = self.spec.get("digits")
-        if digits is not None:
-            return round(float(level), int(digits))
-        eps = self.pip * 1e-6
-        return float(level) - eps if above else float(level) + eps
 
     def _set_market(self, m1: pd.DataFrame, end: pd.Timestamp):
         m1 = self.cost.apply(m1, self.pip)
@@ -335,7 +327,7 @@ class _Engine:
             if p.target is None:
                 tp = None
             elif self.thr:
-                tp = self.bh[i:j] >= self._through_level(p.target + self.thr, True)
+                tp = self.bh[i:j] >= p.target + self.thr - self.pip * 1e-6
             else:
                 tp = self.bh[i:j] >= p.target
         else:
@@ -343,7 +335,7 @@ class _Engine:
             if p.target is None:
                 tp = None
             elif self.thr:
-                tp = self.al[i:j] <= self._through_level(p.target - self.thr, False)
+                tp = self.al[i:j] <= p.target - self.thr + self.pip * 1e-6
             else:
                 tp = self.al[i:j] <= p.target
         hit = sl if tp is None else (sl | tp)
@@ -423,8 +415,9 @@ class _Engine:
             if oi.kind == "stop":
                 hit = self.ah[i:jj] >= px if long else self.bl[i:jj] <= px
             elif self.thr:
-                hit = (self.al[i:jj] <= self._through_level(px - self.thr, False) if long
-                       else self.bh[i:jj] >= self._through_level(px + self.thr, True))
+                eps = self.pip * 1e-6
+                hit = (self.al[i:jj] <= px - self.thr + eps if long
+                       else self.bh[i:jj] >= px + self.thr - eps)
             else:
                 hit = self.al[i:jj] <= px if long else self.bh[i:jj] >= px
             if hit.any():
@@ -451,8 +444,8 @@ class _Engine:
         else:
             op = float(self.ao[k] if d > 0 else self.bo[k])
             if self.thr:
-                trigger = px - self.thr * d
-                trigger = self._through_level(trigger, d < 0)
+                eps = self.pip * 1e-6
+                trigger = px - self.thr * d + eps * d
                 at_open = (trigger - op) * d >= 0      # 開盤已優於穿價後掛單價：仍按掛單價（保守）
             else:
                 at_open = (px - op) * d >= 0            # 開盤已優於掛單價：仍按掛單價（保守）

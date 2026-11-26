@@ -289,11 +289,11 @@ def test_sample_exports_applied_costs_in_manifest_and_markdown(tmp_path, monkeyp
     assert context["cost_model"]["commission_usd_per_lot"] == 4.25
     assert context["cost_model"]["trade_through_pips"] == 1.5
     assert context["trade_through_contract"]["threshold"] == \
-        "upper(level) = round(level + offset, digits); lower(level) = round(level − offset, digits)"
+        "upper(level) = level + offset − epsilon; lower(level) = level − offset + epsilon"
     assert "往返佣金 | 4.25 USD / 手" in markdown
     assert "穿價點數 | 1.5 點（pip）" in markdown
     assert "offset = pip_size × 穿價點數" in markdown
-    assert "round(level + offset, digits)" in markdown
+    assert "上界(level) = level + offset − epsilon" in markdown
     assert "止盈多單 bid_high >= 上界(target)" in markdown
     assert "ask_open / ask_low <= 下界(limit_price)" in markdown
 
@@ -327,7 +327,7 @@ def test_zero_cost_platform_context_keeps_legacy_cost_shape():
     assert "trade_through_contract" not in context
 
 
-def test_trade_through_contract_documents_precision_fallback():
+def test_trade_through_contract_documents_tolerance_for_configured_precision():
     context = build_platform_sizing_context(
         [], [], spec={"quote_currency": "USD", "pip_size": 0.0001, "contract_size": 100_000,
                       "min_lot": 0.01, "lot_step": 0.01},
@@ -337,4 +337,4 @@ def test_trade_through_contract_documents_precision_fallback():
     contract = context["trade_through_contract"]
     assert contract["threshold"] == \
         "upper(level) = level + offset − epsilon; lower(level) = level − offset + epsilon"
-    assert "epsilon = pip_size × 1e-6" in contract["no_digits_fallback"]
+    assert "epsilon = pip_size × 1e-6" in contract["comparison_tolerance"]

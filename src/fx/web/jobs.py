@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import json
 import os
 import queue
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from .api import ApiError, App
-from ..backtest.costs import validate_cost_value
+from ..backtest.costs import cost_mismatch, validate_cost_value
 
 RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
 OPTIMIZE_TFS = ["M1", *RERUN_TFS]
@@ -27,17 +28,18 @@ PARAM_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}")
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def _num(form: dict, name: str, label: str, lo: float, hi: float, *, lo_open=False, required=True):
+def _num(form: dict, name: str, label: str, lo: float, hi: float, *, lo_open=False, required=True,
+         numeric_only=False):
     v = form.get(name)
-    if v is None or v == "":
+    if v is None or (v == "" and not numeric_only):
         if required:
             raise ApiError(400, f"請填寫{label}")
         return None
-    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) and (numeric_only or not isinstance(v, str)):
         raise ApiError(400, f"{label}應為數字")
     try:
         x = float(v)
-    except ValueError:
+    except (OverflowError, TypeError, ValueError):
         raise ApiError(400, f"{label}應為數字") from None
     if not math.isfinite(x) or x > hi or x < lo or (lo_open and x <= lo):
         rng = f"大於 {lo:g}" if lo_open else f"不小於 {lo:g}"
@@ -86,8 +88,27 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
     cost = form.get("cost")
     if cost not in ("data", "fixed"):
         raise ApiError(400, "成本模式只能是「用數據自帶點差」或「統一指定點差」")
-    spread = _num(form, "spread", "點差", 0, 100, lo_open=True, required=cost == "fixed")
-    slippage = _num(form, "slippage", "滑點", 0, 100, required=False) or 0.0
+    base = form.get("base_run")
+    source_params = {}
+    if base is not None:
+        source_dir = app.run_dir(base)
+        try:
+            source_params = app.load_json(source_dir / "params.json")
+        except (OSError, ValueError):
+            raise ApiError(400, f"無法讀取來源回測 {base} 的參數") from None
+        if not isinstance(source_params, dict):
+            raise ApiError(400, f"來源回測 {base} 的參數格式不對")
+    spread = _num(form, "spread", "點差（spread）", 0, 100, lo_open=True, required=cost == "fixed", numeric_only=True)
+    slippage = _num(form, "slippage", "滑點（slippage）", 0, 100, required=False, numeric_only=True) or 0.0
+    costs = {}
+    for field, label in (("commission_usd_per_lot", "每手佣金（美元）"),
+                         ("trade_through_pips", "穿價點數")):
+        if field in form or base is not None:
+            value = form[field] if field in form else source_params.get(field, 0.0)
+            try:
+                costs[field] = validate_cost_value(value, field)
+            except (OverflowError, TypeError, ValueError):
+                raise ApiError(400, f"{label}（{field}）應為有限非負數字") from None
     sizing = form.get("sizing")
     if sizing == "risk":
         size = _num(form, "risk", "每筆風險百分比", 0, 100, lo_open=True)
@@ -130,20 +151,20 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
     except (ValueError, TypeError) as e:
         raise ApiError(400, f"策略參數不被接受：{e}") from None
 
-    base = form.get("base_run")
-    if base is not None:
-        app.run_dir(base)
     return {"strategy": key, "symbol": symbol, "tf": tf, "start": form["start"], "end": form["end"],
             "cost": cost, "spread": spread, "slippage": slippage, "sizing": sizing, "size": size,
-            "balance": balance, "params": clean_params, "base_run": base}
+            "balance": balance, "params": clean_params, "base_run": base, **costs}
 
 
 def build_argv(req: dict, tag: str, python: str = sys.executable) -> list[str]:
     """把規整後的請求組裝成命令行。永遠不含 --holdout。"""
     argv = [python, "-m", "fx", "backtest", "--strategy", req["strategy"], "--symbol", req["symbol"],
             "--tf", req["tf"], "--start", req["start"], "--end", req["end"], "--cost", req["cost"]]
-    if req["cost"] == "fixed":
+    if req.get("spread") is not None:
         argv += ["--spread", _fmt(req["spread"])]
+    elif req["cost"] == "data":
+        # Avoid inheriting a mutable global fixed-spread default for data-cost jobs.
+        argv += ["--spread", "0"]
     argv += ["--slippage", _fmt(req["slippage"])]
     for field, flag in (("commission_usd_per_lot", "--commission"),
                         ("trade_through_pips", "--trade-through")):
@@ -196,7 +217,13 @@ class JobManager:
             t.start()
 
     def submit(self, form: dict) -> dict:
-        return self.submit_validated(validate(self.app, form))
+        req = validate(self.app, form)
+        if req.get("base_run") is None:
+            from ..data.config import settings
+            bt = settings()["backtest"]
+            req.setdefault("commission_usd_per_lot", bt.get("commission_usd_per_lot", 0.0))
+            req.setdefault("trade_through_pips", bt.get("trade_through_pips", 0.0))
+        return self.submit_validated(req)
 
     def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None) -> dict:
         jid = uuid.uuid4().hex[:8]
@@ -252,15 +279,28 @@ class JobManager:
                 with self._lock:
                     self._procs.pop(jid, None)
             run_id = self._find_run(out or "", job["tag"]) if rc == 0 else None
+            acceptance_error = None
+            if rc == 0 and run_id:
+                try:
+                    run_dir = self.app.run_dir(run_id)
+                    params = json.loads((run_dir / "params.json").read_text(encoding="utf-8"))
+                    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+                    mismatch = cost_mismatch(params, job["request"])
+                    if mismatch:
+                        acceptance_error = f"回測結果成本與請求不符（{mismatch}），未接受結果"
+                    elif not isinstance(summary, dict):
+                        acceptance_error = "回測結果 summary 格式不正確，未接受結果"
+                except (OSError, ValueError, TypeError, ApiError) as exc:
+                    acceptance_error = f"回測結果檔案無法驗證（{type(exc).__name__}），未接受結果"
             with self._lock:
                 if self._stopping:
                     job.update(status="failed", message="平台已停止，回測已中斷；請重新提交")
-                elif rc == 0 and run_id:
+                elif rc == 0 and run_id and acceptance_error is None:
                     job.update(status="done", run_id=run_id, message=(out or "").strip()[-2000:])
                 else:
                     tail = "\n".join(((err or "") + "\n" + (out or "")).strip().splitlines()[-15:])
                     if rc == 0:
-                        tail = "運行結束但找不到結果目錄。\n" + tail
+                        tail = acceptance_error or ("運行結束但找不到結果目錄。\n" + tail)
                     job.update(status="failed", message=tail or f"運行失敗（返回碼 {rc}）")
                 job["finished"] = _now()
 

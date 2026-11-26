@@ -19,6 +19,7 @@ import uuid
 import zipfile
 
 from ..data import config
+from ..backtest.costs import cost_mismatch
 from .. import remote_timeout as timeout_policy
 from ..shadow.hosts import Host, load_hosts, run_multiplexed
 
@@ -72,29 +73,11 @@ def _remote_settings(request: dict, segments, warm_days: int) -> dict:
         "lots": request.get("size") if request.get("sizing") == "fixed" else 0.1,
         "warmup_days": warm_days}
     for key in ("commission_usd_per_lot", "trade_through_pips"):
-        value = request.get(key, 0.0)
-        if value != 0:
-            backtest[key] = value
+        # Keep explicitly requested zeroes in the remote settings snapshot.
+        if key in request:
+            backtest[key] = request[key]
     return {"segments": segments, "backtest": backtest,
             "data_dir": "data", "runs_dir": "runs"}
-
-
-def _artifact_costs_match(params: dict, request: dict) -> bool:
-    """Compare recorded optional costs; absent legacy fields mean zero."""
-    from ..backtest.costs import validate_cost_value
-    if not isinstance(params, dict) or not isinstance(request, dict):
-        return False
-    for key in ("commission_usd_per_lot", "trade_through_pips"):
-        try:
-            value = request.get(key, 0.0)
-            validate_cost_value(value, key)
-            recorded = params.get(key, 0.0)
-            validate_cost_value(recorded, key)
-        except (TypeError, ValueError):
-            return False
-        if recorded != value:
-            return False
-    return True
 
 
 def _hash_file(path: Path) -> str:
@@ -962,6 +945,11 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                 raise ValueError("遠端回測產物缺少必要檔案")
             params = json.loads((artifact / "params.json").read_text(encoding="utf-8"))
             summary = json.loads((artifact / "summary.json").read_text(encoding="utf-8"))
+            mismatch = cost_mismatch(params, request)
+            if mismatch:
+                raise ValueError(f"遠端回測產物成本不符：{mismatch}")
+            if not isinstance(summary, dict):
+                raise ValueError("遠端回測產物 summary 格式不正確")
             actual_start = pd.Timestamp(params.get("start"))
             actual_end = pd.Timestamp(params.get("end"))
             freeze = json.loads((code_dir / "凍結.json").read_text(encoding="utf-8"))
@@ -970,14 +958,11 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
                                "code_sha256": frozen_cur.get("code_sha256")}
             recorded_freeze = params.get("strategy_freeze") or {}
             want_sizing = request.get("sizing")
-            overrides_match = (params.get("cost_model") == request.get("cost")
-                and params.get("spread_pips") == request.get("spread")
-                and params.get("slippage_pips") == request.get("slippage")
-                and params.get("initial_balance") == request.get("balance")
+            overrides_match = (
+                params.get("initial_balance") == request.get("balance")
                 and params.get("sizing") == want_sizing
                 and params.get("risk_pct") == (request.get("size") if want_sizing == "risk" else None)
-                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None)
-                and _artifact_costs_match(params, request))
+                and params.get("lots") == (request.get("size") if want_sizing == "fixed" else None))
             if (params.get("run_id") != run_id or params.get("strategy_key") != strategy
                     or params.get("symbol") != symbol or params.get("timeframe") != request.get("tf")
                     or actual_start != start or actual_end != end

@@ -60,11 +60,12 @@ def test_optimizer_cost_capture_argv_and_remote_settings_parity(tmp_path, monkey
         batch = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
         request = batch["cases"][0]["request"]
         argv = build_argv(request, "opt-test", python="python")
-        assert argv[argv.index("--commission") + 1] == "7.25"
-        assert argv[argv.index("--trade-through") + 1] == "0.4"
+        expected_commission, expected_through = ((7.25, 0.4) if basis == "usd" else (0.0, 0.0))
+        assert float(argv[argv.index("--commission") + 1]) == expected_commission
+        assert float(argv[argv.index("--trade-through") + 1]) == expected_through
         backtest = _remote_settings(request, [], 30)["backtest"]
-        assert backtest["commission_usd_per_lot"] == request["commission_usd_per_lot"]
-        assert backtest["trade_through_pips"] == request["trade_through_pips"]
+        assert backtest["commission_usd_per_lot"] == expected_commission
+        assert backtest["trade_through_pips"] == expected_through
     finally:
         queue.close()
         jobs.shutdown()
@@ -73,18 +74,112 @@ def test_optimizer_cost_capture_argv_and_remote_settings_parity(tmp_path, monkey
 
 
 def test_remote_artifact_cost_verification_accepts_legacy_zero_and_rejects_mismatch():
-    from fx.web.optimize_remote import _artifact_costs_match
+    from fx.backtest.costs import cost_mismatch
 
-    assert _artifact_costs_match({}, {})  # old artifacts and requests mean zero
-    request = {"commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
-    assert _artifact_costs_match({**request}, request)
-    assert not _artifact_costs_match({"commission_usd_per_lot": 8.0,
-                                      "trade_through_pips": 0.4}, request)
-    assert not _artifact_costs_match({"commission_usd_per_lot": True,
-                                      "trade_through_pips": 0.4}, request)
+    assert cost_mismatch({"cost_model": "data"}, {"cost": "data"}) is None
+    request = {"cost": "data", "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
+    assert cost_mismatch({**request, "cost_model": "data"}, request) is None
+    assert cost_mismatch({"cost_model": "data", "commission_usd_per_lot": 8.0,
+                          "trade_through_pips": 0.4}, request) == \
+        "commission_usd_per_lot: expected 7.25, got 8.0"
+    assert cost_mismatch({"cost_model": "data", "commission_usd_per_lot": True,
+                          "trade_through_pips": 0.4}, request) == \
+        "commission_usd_per_lot: invalid expected or recorded value"
+    full = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3,
+            "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    requested = {"cost": "fixed", "spread": 1.2, "slippage": 0.3}
+    assert cost_mismatch(full, requested) is None
+    for key, bad in (("spread_pips", 1.3), ("slippage_pips", 0.4), ("cost_model", "data")):
+        mismatch = cost_mismatch({**full, key: bad}, requested)
+        assert mismatch is not None and key in mismatch
+    assert cost_mismatch({"cost_model": "fixed", "spread_pips": 1.2,
+                          "slippage_pips": 0.3, "commission_usd_per_lot": 2.0}, requested) == \
+        "commission_usd_per_lot: expected 0.0, got 2.0"
 
 
-def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("source", "mismatch_field"), [
+    ("cached", "spread_pips"), ("cached", "slippage_pips"),
+    ("local", "spread_pips"), ("local", "slippage_pips"),
+])
+def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
+        tmp_path, monkeypatch, source, mismatch_field):
+    from fx.backtest.costs import cost_mismatch
+    from fx.web import optimize_manager, optimize_remote
+    from screen_util import make_strategy
+
+    batch_id = "123456abcdef"
+    tag = f"opt-{batch_id}-01"
+    strategy_root = tmp_path / "queue" / batch_id / "strategies"
+    make_strategy(strategy_root, "cost_probe")
+    app = App(tmp_path / "runs", tmp_path / "data", SYNTH_TUNE, config.symbols(), {},
+              strategies_dir=strategy_root)
+    jobs = JobManager(app)
+    queue = Optimizer(jobs)
+    queue._ensure_thread = lambda: None
+    request = {"strategy": "cost_probe", "symbol": "EURUSD", "tf": "H1",
+               "start": "2024-01-07", "end": "2024-01-09", "params": {},
+               "cost": "fixed", "spread": 1.2, "slippage": 0.3,
+               "sizing": "fixed", "size": 0.1, "balance": 10000.0,
+               "warmup_days": 0, "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    request_params = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3,
+                      "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    batch = {"id": batch_id, "strategy": "cost_probe", "worker": None, "status": "queued",
+             "basis": "usd", "cases": [{"id": "01", "status": "queued", "message": "",
+                                           "request": request, "baseline": False}]}
+    (queue.root / batch_id).mkdir(parents=True)
+    queue._write(batch)
+    monkeypatch.setattr(optimize_manager, "freeze_status", lambda _: {"status": "frozen"})
+
+    def write_result(run_id, params):
+        run_dir = app.runs_dir / run_id
+        run_dir.mkdir(parents=True)
+        (run_dir / "params.json").write_text(json.dumps(params), encoding="utf-8")
+        (run_dir / "summary.json").write_text(json.dumps({"n_trades": 0}), encoding="utf-8")
+
+    try:
+        if source == "cached":
+            # Legacy artifact has a recorded spread/slippage mismatch and no newer cost fields.
+            legacy = {"cost_model": "fixed", "spread_pips": 1.2, "slippage_pips": 0.3}
+            legacy[mismatch_field] = 0.0
+            cached_id = f"20261126-cost_probe-EURUSD-H1_{tag}"
+            write_result(cached_id, legacy)
+            reruns = []
+            fresh_id = f"20261126-cost_probe-EURUSD-H1_{tag}-fresh"
+
+            def remote(_host, req, _root, run_app, remote_tag, *, cancel_event=None):
+                reruns.append(remote_tag)
+                assert remote_tag == tag
+                assert cost_mismatch(request_params, req) is None
+                write_result(fresh_id, request_params)
+                return fresh_id
+
+            monkeypatch.setattr(optimize_remote, "run_remote", remote)
+            batch["worker"] = "test-worker"
+            monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"test-worker": object()})
+            monkeypatch.setattr(optimize_manager, "probe", lambda *_a, **_k: {"status": "worker_ready"})
+            queue._run_batch(batch)
+            result = queue.get("cost_probe", batch_id)["cases"][0]
+            assert reruns == [tag]
+            assert result["status"] == "done" and result["run_id"] == fresh_id
+            assert mismatch_field in result["message"]
+        else:
+            bad_params = dict(request_params)
+            bad_params[mismatch_field] = 0.0
+            local_id = f"20261126-cost_probe-EURUSD-H1_{tag}-local"
+            write_result(local_id, bad_params)
+            monkeypatch.setattr(jobs, "submit_validated", lambda *_a, **_k: {"id": "deadbeef"})
+            monkeypatch.setattr(jobs, "get", lambda _: {"status": "done", "run_id": local_id})
+            queue._run_batch(batch)
+            result = queue.get("cost_probe", batch_id)["cases"][0]
+            assert result["status"] == "failed" and result.get("run_id") is None
+            assert mismatch_field in result["message"]
+    finally:
+        queue.close()
+        jobs.shutdown()
+
+
+@pytest.mark.parametrize("reported_trade_through", [0.4, 0.5])
+def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypatch, reported_trade_through):
     import json
     import os
     import sys
@@ -118,15 +213,26 @@ def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypa
         seen.update(commission=args.commission, trade_through=args.trade_through)
         run_dir = Path(os.environ["FX_RUNS_DIR"]) / "worker-run"
         run_dir.mkdir(parents=True)
-        (run_dir / "params.json").write_text("{}", encoding="utf-8")
+        params = {"cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+                  "commission_usd_per_lot": args.commission,
+                  "trade_through_pips": reported_trade_through}
+        (run_dir / "params.json").write_text(json.dumps(params), encoding="utf-8")
+        (run_dir / "summary.json").write_text('{"n_trades": 0}', encoding="utf-8")
 
     from pathlib import Path
     monkeypatch.setattr(cli, "cmd_backtest", fake_backtest)
-    result = _execute_compute(manifest_path)
-    assert seen == {"commission": 7.25, "trade_through": 0.4}
-    assert result == {"run_id": "worker-run"}
-    with zipfile.ZipFile(root / "result.zip") as archive:
-        assert "worker-run/params.json" in archive.namelist()
+    if reported_trade_through == 0.4:
+        result = _execute_compute(manifest_path)
+        assert seen == {"commission": 7.25, "trade_through": 0.4}
+        assert result == {"run_id": "worker-run"}
+        with zipfile.ZipFile(root / "result.zip") as archive:
+            assert "worker-run/params.json" in archive.namelist()
+            assert "worker-run/summary.json" in archive.namelist()
+    else:
+        with pytest.raises(RuntimeError, match="trade_through_pips: expected 0.4, got 0.5"):
+            _execute_compute(manifest_path)
+        assert seen == {"commission": 7.25, "trade_through": 0.4}
+        assert not (root / "result.zip").exists()
 
 
 def test_switch_survives_strategy_lint_verify_and_optimizer(tmp_path):
@@ -233,7 +339,7 @@ def test_queue_resumes_on_assigned_worker_without_local_fallback(tmp_path, monke
             raise OSError("connection lost")
         out = app.runs_dir / tag
         out.mkdir()
-        (out / "params.json").write_text("{}")
+        (out / "params.json").write_text(json.dumps({"cost_model": "data"}))
         (out / "summary.json").write_text('{"n_trades":0}')
         return tag
 
@@ -393,7 +499,8 @@ def test_remote_deadline_runs_identity_checked_cancel_and_is_classified(tmp_path
     (False, "none", True, False, False), (True, "none", True, False, False),
     (False, "timeout", True, False, False), (True, "timeout", True, False, False),
     (False, "only", True, False, False), (True, "only", True, False, False),
-    (False, "none", False, True, False), (False, "none", False, False, True),
+    (False, "none", False, True, False), (False, "none", False, False, "commission"),
+    (False, "none", False, False, "spread"), (False, "none", False, False, "slippage"),
 ])
 def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context(
         tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow, cost_mismatch):
@@ -421,7 +528,7 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                "start": "2024-02-01T00:00:00+00:00", "end": "2024-02-02T00:00:00+00:00",
                "params": {}, "cost": "fixed", "spread": 1.0, "slippage": 0.0,
                "sizing": "risk", "size": 1.0, "balance": 10000.0, "warmup_days": 0}
-    if cost_mismatch:
+    if cost_mismatch == "commission":
         request.update(commission_usd_per_lot=7.25, trade_through_pips=0.4)
     app = SimpleNamespace(symbols={"EURUSD": config.symbol("EURUSD")}, segments=SYNTH_TUNE,
                           data_dir=tmp_path / "data", runs_dir=tmp_path / "runs")
@@ -473,8 +580,13 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
                   "strategy_freeze": freeze_record,
                   "load_seconds": (None if bad_telemetry else 1.0), "run_seconds": 2.0}
         if cost_mismatch:
-            params["commission_usd_per_lot"] = 8.0
-            params["trade_through_pips"] = 0.4
+            if cost_mismatch == "commission":
+                params["commission_usd_per_lot"] = 8.0
+                params["trade_through_pips"] = 0.4
+            elif cost_mismatch == "spread":
+                params["spread_pips"] = 0.5
+            elif cost_mismatch == "slippage":
+                params["slippage_pips"] = 0.5
         with zipfile.ZipFile(artifact, "w") as archive:
             archive.writestr(f"{active['run_id']}/params.json", json.dumps(params))
             archive.writestr(f"{active['run_id']}/summary.json", json.dumps({"n_decisions": ("unknown" if bad_telemetry else 100)}))
@@ -561,10 +673,11 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         assert row["cleanup_failed"] is False
         return
     if cost_mismatch:
-        with pytest.raises(ValueError, match="回測產物與派發工作不符"):
+        with pytest.raises(ValueError, match="回測產物成本不符"):
             optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
-        assert uploaded_settings[0]["backtest"]["commission_usd_per_lot"] == 7.25
-        assert uploaded_settings[0]["backtest"]["trade_through_pips"] == 0.4
+        if cost_mismatch == "commission":
+            assert uploaded_settings[0]["backtest"]["commission_usd_per_lot"] == 7.25
+            assert uploaded_settings[0]["backtest"]["trade_through_pips"] == 0.4
         return
     result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
     assert result == run_id
