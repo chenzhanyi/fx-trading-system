@@ -1,9 +1,10 @@
 """Raw M1 failover routing: deterministic whole-bar selection and route validation."""
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
 
-from fx.bridge.livestore import LiveStore
+from fx.bridge.livestore import PRICE_COLS, LiveStore
 from fx.shadow.feed import ContinuousLiveStore, load_routes
 
 
@@ -158,8 +159,12 @@ def test_nonfinite_quote_bars_are_excluded(tmp_path, m1_factory):
     feed = ContinuousLiveStore(live, {SYMBOL: {"session": {}}}, route())
 
     got = feed.read(PRIMARY, SYMBOL, start=START, end=START + pd.Timedelta(minutes=2), now=None)
-    assert list(got.time) == [START]
-    assert list(got.source) == [BACKUP]
+    finite = np.isfinite(got.loc[:, list(PRICE_COLS)].to_numpy(dtype=float)).all(axis=1)
+    # Only the finite bar is selectable; the non-finite minute is returned solely as
+    # blocking evidence (the runner filters it into missing_quote_bars, never trades it).
+    assert list(got.loc[finite, "time"]) == [START]
+    assert list(got.loc[finite, "source"]) == [BACKUP]
+    assert list(got.loc[~finite, "time"]) == [START + pd.Timedelta(minutes=1)]
 
 
 def test_repo_routes_have_the_approved_primary_backup_pair():
@@ -528,3 +533,41 @@ def test_failover_route_validates_source_identity_and_local_policy(tmp_path, cha
     with pytest.raises(ValueError, match=error):
         load_routes(config)
 
+
+def test_pipeline_invalid_backup_only_minute_is_not_skipped_on_broker_empty_proof(tmp_path, m1_factory):
+    """Primary misses minute 2, backup sends an invalid bar there, both sources claim source_empty:
+    the pipeline must stop at minute 2 (gap) and never skip it."""
+    import json
+
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.receiver import STATE_VERSION
+    from fx.data import config
+    from fx.shadow.runner import BrokerEmpty, Pipeline, register
+    from test_shadow import frozen_strategy
+
+    strategy = frozen_strategy(tmp_path)
+    journal = register(tmp_path / "shadow", "invalid-backup-proof", strategy, PRIMARY,
+                       symbols={SYMBOL: config.symbol(SYMBOL)}, cost=CostModel(),
+                       sizing=Sizing("fixed", lots=0.1), initial_balance=10000,
+                       warmup_days=0, now=START, simulated=True)
+    live_store = LiveStore(tmp_path / "live")
+    feed = ContinuousLiveStore(live_store, {SYMBOL: {"session": config.symbol(SYMBOL)["session"]}}, route())
+    live_store.write(PRIMARY, SYMBOL, bars(m1_factory, [0, 1, 3, 4, 5], 1.1, PRIMARY))
+    invalid = bars(m1_factory, [2], 1.2, BACKUP)
+    invalid.loc[:, "ask_close"] = float("inf")
+    live_store.write(BACKUP, SYMBOL, invalid)
+    state = tmp_path / "bridge.json"
+    missing = int((START + pd.Timedelta(minutes=2)).timestamp())
+    state.write_text(json.dumps({"version": STATE_VERSION, "sources": {
+        PRIMARY: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+        BACKUP: {"symbols": {SYMBOL: {"source_empty": [[missing, missing + 60]]}}},
+    }}), encoding="utf-8")
+    pipeline = Pipeline(journal, feed, delay_s=0, broker_empty=BrokerEmpty(state))
+    try:
+        pipeline.tick(now=START + pd.Timedelta(minutes=6))
+        snapshot = journal.read_snapshot(limit=-1, replay=True)
+        assert snapshot["status"]["gap"] == (START + pd.Timedelta(minutes=2)).isoformat()
+        assert snapshot["skips"] == []
+        assert list(snapshot["market"]["time"]) == [START, START + pd.Timedelta(minutes=1)]
+    finally:
+        pipeline.close()

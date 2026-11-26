@@ -362,15 +362,25 @@ class ContinuousLiveStore:
         backup = self.live.read(backup_id, symbol, start=start, end=end).copy()
         # LiveStore.read guarantees UTC normalized, unique M1 timestamps. Keep
         # only complete finite bid/ask bars; selection doesn't alter the inputs.
+        invalid_backup = backup.iloc[0:0].copy()
         if not backup.empty:
-            backup_valid = _finite_quotes(backup) & backup["time"].dt.floor("min").eq(backup["time"])
+            backup_aligned = backup["time"].dt.floor("min").eq(backup["time"])
+            backup_valid = _finite_quotes(backup) & backup_aligned
+            invalid_backup = backup.loc[backup_aligned & ~backup_valid].copy()
             backup = backup.loc[backup_valid].copy()
         primary["source"] = primary_id
         backup["source"] = backup_id
         unmatched_backup = backup.loc[~backup["time"].isin(primary["time"])]
+        # Invalid backup rows for minutes with no valid bar from either source are
+        # blocking evidence too (same rule as invalid primary rows), once released.
+        invalid_backup["source"] = backup_id
+        invalid_backup = invalid_backup.loc[~invalid_backup["time"].isin(primary["time"])
+                                            & ~invalid_backup["time"].isin(backup["time"])
+                                            & ~invalid_backup["time"].isin(invalid_primary["time"])]
         if now is None:
             # Explicitly omitted time means a replay/test view with no wait.
             eligible_backup = unmatched_backup
+            blocked_backup = invalid_backup
             waiting = None
         else:
             # Later-valid evidence is independent of the requested output end:
@@ -387,7 +397,13 @@ class ContinuousLiveStore:
                 qualifies |= unmatched_backup["time"].lt(evidence_times.max())
             eligible_backup = unmatched_backup.loc[qualifies].copy()
             pending = unmatched_backup.loc[~qualifies]
-            waiting = pending["time"].min() if not pending.empty else None
+            invalid_elapsed = (now - invalid_backup["time"] - pd.Timedelta(minutes=1)).dt.total_seconds()
+            invalid_released = invalid_elapsed.ge(route["grace_seconds"])
+            if not evidence_times.empty:
+                invalid_released |= invalid_backup["time"].lt(evidence_times.max())
+            blocked_backup = invalid_backup.loc[invalid_released].copy()
+            pending_times = pd.concat([pending["time"], invalid_backup.loc[~invalid_released, "time"]])
+            waiting = pending_times.min() if not pending_times.empty else None
         # Preserve invalid aligned primary rows as blocked evidence only when
         # there is no backup candidate for that minute. If a candidate exists
         # but is still inside grace, keep the established waiting behavior.
@@ -395,7 +411,7 @@ class ContinuousLiveStore:
             ~invalid_primary["time"].isin(backup["time"])
         ].copy()
         blocked["source"] = primary_id
-        combined = pd.concat([eligible_backup, primary, blocked], ignore_index=True, sort=False)
+        combined = pd.concat([eligible_backup, primary, blocked, blocked_backup], ignore_index=True, sort=False)
         if not combined.empty:
             combined = (combined.sort_values("time", kind="stable")
                         .drop_duplicates("time", keep="last")
