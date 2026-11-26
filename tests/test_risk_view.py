@@ -196,5 +196,61 @@ def test_corrupt_wal_reports_busy_without_writing(tmp_path):
     from fx.web import risk_view
     import pytest as _pytest
     # header checksum invalid -> WAL ignored like SQLite recovery; main file still readable
-    risk_view._read_snapshot(path, 1, 25)
+    with _pytest.raises(risk_view.RiskLedgerBusy):
+        risk_view._read_snapshot(path, 1, 25)
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before
+
+
+def test_corrupt_wal_header_api_reports_busy(tmp_path):
+    path = account_db(tmp_path / "account.sqlite3")
+    path.with_name(path.name + "-wal").write_bytes(b"\x37\x7f\x06\x82" + b"\x00" * 60)
+    _, result = risk_account(settings(path), now=NOW)
+    assert result["account"]["state"] == "unknown"
+    assert result["account"]["reason_code"] == "RISK_LEDGER_BUSY"
+
+
+def test_zero_byte_main_file_is_no_data(tmp_path):
+    path = tmp_path / "account.sqlite3"
+    path.write_bytes(b"")
+    _, result = risk_account(settings(path), now=NOW)
+    assert result["account"]["label"] == "尚無模擬資料"
+    assert path.read_bytes() == b""
+
+
+def test_deep_paging_uses_memory_temp_store(tmp_path, monkeypatch):
+    from fx.web import risk_view
+    path = account_db(tmp_path / "account.sqlite3")
+    seen = []
+    original = risk_view.sqlite3.connect
+
+    class Probe:
+        def __init__(self, db): self.db = db
+        def execute(self, sql, *a):
+            seen.append(sql)
+            return self.db.execute(sql, *a)
+        def deserialize(self, data): return self.db.deserialize(data)
+        def close(self): self.db.close()
+
+    monkeypatch.setattr(risk_view.sqlite3, "connect", lambda *a, **k: Probe(original(*a, **k)))
+    risk_view._read_snapshot(path, 41, 100)
+    pragmas = [s for s in seen if s.startswith("PRAGMA")]
+    assert "PRAGMA temp_store=MEMORY" in pragmas
+    assert seen.index("PRAGMA temp_store=MEMORY") < next(i for i, s in enumerate(seen) if s.startswith("SELECT"))
+
+
+def test_python_without_deserialize_falls_back_to_immutable_read(tmp_path, monkeypatch):
+    from fx.web import risk_view
+    path = account_db(tmp_path / "account.sqlite3")
+    monkeypatch.setattr(risk_view, "_HAS_DESERIALIZE", False)
+    # Committed WAL frames cannot be merged without deserialize: busy, never the old checkpoint.
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()}
+    _, busy = risk_account(settings(path), now=NOW)
+    assert busy["account"]["reason_code"] == "RISK_LEDGER_BUSY"
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before
+    writer = sqlite3.connect(path)
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    writer.close()
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()}
+    _, result = risk_account(settings(path), now=NOW)
+    assert result["account"]["reason_code"] in ("RISK_ACCOUNT_CURRENT", "RISK_ACCOUNT_STALE")
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before

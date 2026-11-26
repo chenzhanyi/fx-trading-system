@@ -39,14 +39,16 @@ def _apply_wal(main: bytes, wal: bytes) -> bytes:
     invalid frame, keep only frames up to the last commit frame). Nothing is written to disk.
     """
     import struct
+    # Called only for a non-empty WAL; an unreadable header means we cannot know which
+    # commits are pending, so raise (caller reports RISK_LEDGER_BUSY, never the old checkpoint).
     if len(wal) < 32:
-        return main
+        raise ValueError("truncated WAL header")
     magic, _version, page_size, _seq, salt1, salt2, c1, c2 = struct.unpack(">8I", wal[:32])
     if magic not in (0x377F0682, 0x377F0683):
-        return main
+        raise ValueError("bad WAL magic")
     endian = ">" if magic & 1 else "<"
     if (c1, c2) != _wal_checksum(wal[:24], endian):
-        return main
+        raise ValueError("bad WAL header checksum")
     if page_size == 1:
         page_size = 65536
     s0, s1 = c1, c2
@@ -75,6 +77,9 @@ def _apply_wal(main: bytes, wal: bytes) -> bytes:
     return bytes(image)
 
 
+_HAS_DESERIALIZE = hasattr(sqlite3.Connection, "deserialize")  # Python >= 3.11
+
+
 class RiskLedgerBusy(Exception):
     """A non-empty WAL holds commits not yet in the main file; refuse to show an older checkpoint."""
 
@@ -98,16 +103,27 @@ def _read_snapshot(path, page, page_size, decision_id=None):
             continue
         if before != (_sig(path), _sig(wal)):
             continue
+        if not data:
+            return None  # zero-byte main file: no account data yet
+        merged = data
         if wal_data:
             try:
-                data = _apply_wal(data, wal_data)
+                merged = _apply_wal(data, wal_data)
             except Exception as exc:  # malformed WAL: never show an older checkpoint as current
                 raise RiskLedgerBusy(str(path)) from exc
-        if len(data) >= 20 and data[18:20] == b"\x02\x02":
-            # WAL-mode header; the in-memory image is a rollback-journal database.
-            data = data[:18] + b"\x01\x01" + data[20:]
-        db = sqlite3.connect(":memory:")
-        db.deserialize(data)
+        if _HAS_DESERIALIZE:
+            if len(merged) >= 20 and merged[18:20] == b"\x02\x02":
+                # WAL-mode header; the in-memory image is a rollback-journal database.
+                merged = merged[:18] + b"\x01\x01" + merged[20:]
+            db = sqlite3.connect(":memory:")
+            db.deserialize(merged)
+        elif merged == data:
+            # Python < 3.11 has no deserialize. With no committed WAL frames the main file is
+            # current: immutable=1 opens it without locks, -shm/-wal or any other file creation.
+            db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        else:
+            raise RiskLedgerBusy(str(path))
+        db.execute("PRAGMA temp_store=MEMORY")  # sorting/paging must never spill to temp files
         db.execute("PRAGMA query_only=ON")
         try:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
