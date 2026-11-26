@@ -1,11 +1,13 @@
 """Queue lifecycle operations for generation tasks."""
 from __future__ import annotations
 
-import time
-from pathlib import Path
+import pathlib
 
-from . import state as stt
-from .flow_support import FlowError as _FlowError
+from .flow_support import facade_global
+
+
+def _flow_error():
+    return facade_global("FlowError")
 
 
 class FlowQueueMixin:
@@ -14,13 +16,13 @@ class FlowQueueMixin:
         with self._lock:
             return code in self._active
 
-    def _enqueue(self, d: Path, step: str):
+    def _enqueue(self, d: pathlib.Path, step: str):
         code = d.name
         with self._cv:
             if code in self._active:
-                raise _FlowError(409, f"{code} 已經在排隊或運行中")
-            st = stt.read(d) or {}
-            stt.update(d, state="queued", queued_step=step, resume_state=st.get("state"),
+                raise _flow_error()(409, f"{code} 已經在排隊或運行中")
+            st = facade_global('stt').read(d) or {}
+            facade_global('stt').update(d, state="queued", queued_step=step, resume_state=st.get("state"),
                        resume_note=st.get("state_note") or "", state_note="")
             self._active.add(code)
             self._queue.append((code, step))
@@ -28,31 +30,31 @@ class FlowQueueMixin:
 
     def start(self, codes) -> dict:
         if not isinstance(codes, list) or not codes:
-            raise _FlowError(400, "沒有選擇任務")
+            raise _flow_error()(400, "沒有選擇任務")
         out = {}
         for c in codes:
             try:
                 d = self.code_dir(c)
-                st = stt.read(d) or {}
+                st = facade_global('stt').read(d) or {}
                 if self._cot_now_available(st):          # 不論目前停在哪一步，都先補來源再從寫規則單重來
                     self._resource_cot_task(d, st)
                     step = "sheet"
                 else:
                     step = self.next_step(st)
                 if step is None:
-                    out[c] = {"ok": False, "error": f"「{stt.label(st)}」狀態不能直接繼續"}
+                    out[c] = {"ok": False, "error": f"「{facade_global('stt').label(st)}」狀態不能直接繼續"}
                     continue
                 self._enqueue(d, step)
                 out[c] = {"ok": True, "step": step}
-            except _FlowError as e:
+            except _flow_error() as e:
                 out[c] = {"ok": False, "error": e.message}
         return {"results": out}
 
     def rerun(self, code: str, step: str) -> dict:
         d = self.code_dir(code)
-        st = stt.read(d) or {}
+        st = facade_global('stt').read(d) or {}
         if step not in self.rerun_steps(st):
-            raise _FlowError(400, "現在不能重跑這一步")
+            raise _flow_error()(400, "現在不能重跑這一步")
         if step == "sheet" and self._cot_now_available(st):
             self._resource_cot_task(d, st)
         self._enqueue(d, step)
@@ -60,12 +62,12 @@ class FlowQueueMixin:
 
     def cancel(self, codes) -> dict:
         if not isinstance(codes, list) or not codes:
-            raise _FlowError(400, "沒有選擇任務")
+            raise _flow_error()(400, "沒有選擇任務")
         out = {}
         for c in codes:
             try:
                 d = self.code_dir(c)
-            except _FlowError as e:
+            except _flow_error() as e:
                 out[c] = {"ok": False, "error": e.message}
                 continue
             with self._cv:
@@ -74,8 +76,8 @@ class FlowQueueMixin:
                     for x in queued:
                         self._queue.remove(x)
                     self._active.discard(c)
-                    st = stt.read(d) or {}
-                    stt.update(d, state=st.get("resume_state") or "imported", queued_step=None,
+                    st = facade_global('stt').read(d) or {}
+                    facade_global('stt').update(d, state=st.get("resume_state") or "imported", queued_step=None,
                                state_note=(st.get("resume_note") or "") + ("；" if st.get("resume_note") else "") + "已取消排隊")
                     out[c] = {"ok": True, "was": "queued"}
                 elif c in self._running:
@@ -121,7 +123,7 @@ class FlowQueueMixin:
                 return
             self.pause_count += 1
             self.paused, self.pause_reason = True, reason
-            self.pause_since = since or stt.now_iso()
+            self.pause_since = since or facade_global('stt').now_iso()
             self.pause_provider, self.pause_agent = provider or self.provider, agent
             try:
                 from ..inbox.plan import MARGIN, parse_reset
@@ -141,7 +143,7 @@ class FlowQueueMixin:
                     return
                 code, step = self._queue.popleft()
                 self._running[code] = {"step": step, "cancel": False, "proc": None, "log_dir": None,
-                                       "since": stt.now_iso(), "provider": self.provider,
+                                       "since": facade_global('stt').now_iso(), "provider": self.provider,
                                        "agent_roles": dict(self.agent_roles)}
             retry = False
             try:
@@ -149,7 +151,7 @@ class FlowQueueMixin:
                 retry = self._auto_retry_due(code)
             except Exception as e:                                  # noqa: BLE001 - 一條任務出錯不影響隊列
                 try:
-                    stt.update(self.root / code, state="error", running_step=None,
+                    facade_global('stt').update(self.root / code, state="error", running_step=None,
                                state_note=f"內部錯誤：{type(e).__name__}: {e}")
                 except OSError:
                     pass
@@ -160,12 +162,13 @@ class FlowQueueMixin:
                     if retry and not cancelled and not self._stopping:
                         # 自動重試排到隊尾：失敗的任務不擋住後面的
                         d = self.root / code
-                        st = stt.read(d) or {}
+                        st = facade_global('stt').read(d) or {}
                         nxt = self.next_step(st)
                         if nxt:
-                            stt.update(d, state="queued", queued_step=nxt, resume_state=st.get("state"),
-                                       resume_note=st.get("state_note") or "", auto_retries=int(st.get("auto_retries") or 0) + 1,
-                                       state_note=f"自動重試一次（上次：{st.get('state_note') or stt.label(st)}）")
+                            facade_global('stt').update(d, state="queued", queued_step=nxt, resume_state=st.get("state"),
+                                                        resume_note=st.get("state_note") or "",
+                                                        auto_retries=int(st.get("auto_retries") or 0) + 1,
+                                                        state_note=f"自動重試一次（上次：{st.get('state_note') or facade_global('stt').label(st)}）")
                             self._queue.append((code, nxt))
                         else:
                             self._active.discard(code)
@@ -174,23 +177,22 @@ class FlowQueueMixin:
                     self._cv.notify_all()
 
     def _auto_retry_due(self, code: str) -> bool:
-        from .flow import AUTO_RETRY_STATES
-        st = stt.read(self.root / code) or {}
+        st = facade_global('stt').read(self.root / code) or {}
         if st.get("repair_pending_verify"):
             return False
         if st.get("state") == "sheet_failed" and (st.get("lint") or {}).get("ok"):
             return False                    # 格式沒錯、只是補完後仍有未決問題：重寫一遍也多半一樣，留給用戶
-        return bool(st.get("auto_retry")) and st.get("state") in AUTO_RETRY_STATES and int(st.get("auto_retries") or 0) < 1 \
+        return bool(st.get("auto_retry")) and st.get("state") in facade_global("AUTO_RETRY_STATES") and int(st.get("auto_retries") or 0) < 1 \
             and not self.paused
 
     def wait_idle(self, timeout: float = 60) -> bool:
         """測試用：等隊列與運行都清空。"""
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < timeout:
+        t0 = facade_global("time").monotonic()
+        while facade_global("time").monotonic() - t0 < timeout:
             with self._lock:
                 if not self._queue and not self._running:
                     return True
-            time.sleep(0.05)
+            facade_global("time").sleep(0.05)
         return False
 
     def shutdown(self, *, timeout: float = 0):
@@ -198,9 +200,9 @@ class FlowQueueMixin:
             self._stopping = True
             self._cv.notify_all()
         if timeout > 0:
-            deadline = time.monotonic() + timeout
+            deadline = facade_global("time").monotonic() + timeout
             for worker in self._threads:
-                worker.join(max(0, deadline - time.monotonic()))
+                worker.join(max(0, deadline - facade_global("time").monotonic()))
 
     def _run_chain(self, code: str, step: str):
         d = self.root / code
@@ -224,7 +226,7 @@ class FlowQueueMixin:
                 else:
                     state = None
                 if state:
-                    stt.update(d, state=state, last_step=step, running_step=None, queued_step=None, state_note=note)
+                    facade_global('stt').update(d, state=state, last_step=step, running_step=None, queued_step=None, state_note=note)
                     return
-            stt.update(d, state="running", running_step=step, queued_step=None, last_step=step, state_note="")
+            facade_global('stt').update(d, state="running", running_step=step, queued_step=None, last_step=step, state_note="")
             step = getattr(self, "_step_" + step)(d)

@@ -1,14 +1,13 @@
 """Read, display, and manual repair operations for generation tasks."""
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import tempfile
-from pathlib import Path
+import pathlib
 
-from . import questions as qs, state as stt
-from .flow_support import FlowError as _FlowError
+from .flow_support import facade_global
+
+
+def _flow_error():
+    return facade_global("FlowError")
 
 
 class FlowReadMixin:
@@ -28,14 +27,14 @@ class FlowReadMixin:
             return False
         return entry.get("status") == "verified"
 
-    def _row(self, d: Path) -> dict:
-        st = stt.read(d) or {}
+    def _row(self, d: pathlib.Path) -> dict:
+        st = facade_global("stt").read(d) or {}
         qn = qr = 0
         if st.get("state") in ("awaiting_ruling", "engine_gap") or self.actions(st)["rule"]:
-            q = qs.open_questions(d)
+            q = facade_global("qs").open_questions(d)
             qn, qr = len(q), sum(1 for x in q if x["required"])
         last = (st.get("steps") or [None])[-1] or {}
-        lbl = stt.label(st)
+        lbl = facade_global("stt").label(st)
         note = st.get("state_note") or ""
         effective_state = st.get("state")
         if effective_state == "freezable" and not self._review_freeze_eligible(st):
@@ -44,8 +43,7 @@ class FlowReadMixin:
             effective_state = "review_failed"
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
-        from .flow import superseded
-        replaced = superseded().get(d.name)
+        replaced = facade_global("superseded")().get(d.name)
         if replaced:
             lbl = f"已被取代（→ {replaced.get('by')}）"
             note = replaced.get("basis") or note
@@ -64,18 +62,17 @@ class FlowReadMixin:
         row = {"code": d.name, "name": name, "symbol": st.get("symbol"), "state": effective_state,
                 "state_label": lbl, "state_note": note, "updated": st.get("updated"),
                 "created": st.get("created"), "last_step_seconds": last.get("seconds"),
-                "last_step_label": stt.STEPS.get(last.get("step"), ""), "zero_trades": self._verified_zero_trades(st),
+                "last_step_label": facade_global("stt").STEPS.get(last.get("step"), ""), "zero_trades": self._verified_zero_trades(st),
                 "auto_freeze": bool(st.get("auto_freeze")), "questions": qn, "required": qr,
                 "ruling_mode": st.get("ruling_mode") or "manual",
-                "ruling_mode_label": stt.RULING_MODES.get(st.get("ruling_mode") or "manual"),
+                "ruling_mode_label": facade_global("stt").RULING_MODES.get(st.get("ruling_mode") or "manual"),
                 "origin": st.get("origin"), "actions": self.actions(st)}
         if effective_state != st.get("state"):
             row["stored_state"] = st.get("state")
         return row
 
     def list(self) -> dict:
-        from .flow import PROVIDERS
-        rows = [self._row(d) for d in stt.list_dirs(self.root)]
+        rows = [self._row(d) for d in facade_global("stt").list_dirs(self.root)]
         with self._lock:
             q = [c for c, _ in self._queue]
             running = {c: r["step"] for c, r in self._running.items()}
@@ -94,7 +91,7 @@ class FlowReadMixin:
         return {"tasks": rows, "queue": {"paused": paused, "reason": reason, "since": since,
                                          "queued": q,
                                          "running": running, "max_parallel": self.cfg.max_parallel},
-                "settings": {"provider": provider, "providers": PROVIDERS,
+                "settings": {"provider": provider, "providers": facade_global("PROVIDERS"),
                              "agents": profiles, "agent_roles": agent_roles,
                              "model": self.cfg.codex_model if provider == "codex" else self.cfg.model,
                              "effort": self.cfg.codex_effort if provider == "codex" else self.cfg.effort,
@@ -105,15 +102,14 @@ class FlowReadMixin:
                 "symbols": sorted(self.symbols)}
 
     def actions(self, st: dict) -> dict:
-        from .flow import Flow
         s = st.get("state")
         nxt = self.next_step(st)
-        return {"start": nxt, "start_label": stt.STEPS.get(nxt) if nxt else None,
-                "cancel": s in stt.ACTIVE,
+        return {"start": nxt, "start_label": facade_global("stt").STEPS.get(nxt) if nxt else None,
+                "cancel": s in facade_global("stt").ACTIVE,
                 "rule": s in ("awaiting_ruling", "engine_gap") or (s == "sheet_failed" and bool((st.get("lint") or {}).get("ok"))
                                                                    and bool((st.get("lint") or {}).get("open_questions"))),
                 "supplement": s in ("impl_blocked", "review_mismatch", "engine_gap", "impl_failed", "zero_trades"),
-                "freeze": s == "freezable" and Flow._review_freeze_eligible(st),
+                "freeze": s == "freezable" and facade_global("Flow")._review_freeze_eligible(st),
                 "rerun": self.rerun_steps(st),
                 "screen_hint": f"python -m fx screen {st.get('code')}" if s == "frozen" else None}
 
@@ -125,11 +121,10 @@ class FlowReadMixin:
 
     @staticmethod
     def _review_freeze_eligible(st: dict) -> bool:
-        return stt.review_freeze_issue(st) is None
+        return facade_global("stt").review_freeze_issue(st) is None
 
     @staticmethod
     def next_step(st: dict) -> str | None:
-        from .flow import Flow
         if st.get("repair_pending_verify"):
             return "verify"
         if st.get("repair_pending_impl"):
@@ -140,7 +135,7 @@ class FlowReadMixin:
         if s == "impl_failed":
             return "impl"
         if s == "zero_trades":
-            return "review" if Flow._verified_zero_trades(st) else "impl"
+            return "review" if facade_global("Flow")._verified_zero_trades(st) else "impl"
         if s == "review_failed":
             return "review"
         if s in ("interrupted", "cancelled", "quota", "error"):
@@ -150,7 +145,7 @@ class FlowReadMixin:
     @staticmethod
     def rerun_steps(st: dict) -> list[str]:
         s = st.get("state")
-        if s in stt.ACTIVE or s == "frozen" or s == "imported":
+        if s in facade_global("stt").ACTIVE or s == "frozen" or s == "imported":
             return []
         if s == "skipped":
             return ["sheet"]
@@ -164,9 +159,8 @@ class FlowReadMixin:
         return out
 
     def detail(self, code: str) -> dict:
-        from .flow import _tail, _tail_many
         d = self.code_dir(code)
-        st = stt.read(d) or {}
+        st = facade_global("stt").read(d) or {}
         row = self._row(d)
         sheet = (d / "規則單.md").read_text(encoding="utf-8") if (d / "規則單.md").is_file() else None
         steps = []
@@ -174,17 +168,17 @@ class FlowReadMixin:
             x = dict(s)
             ld = self.log_root / code / s.get("log", "") if s.get("log") else None
             progress_logs = [ld / "progress.txt", *sorted(ld.glob("*/progress.txt"))] if ld else []
-            x["progress_tail"] = _tail_many(progress_logs, 60) if progress_logs else ""
-            x["stderr_tail"] = _tail(ld / "stderr.txt", 20) if ld else ""
+            x["progress_tail"] = facade_global("_tail_many")(progress_logs, 60) if progress_logs else ""
+            x["stderr_tail"] = facade_global("_tail")(ld / "stderr.txt", 20) if ld else ""
             x.pop("log", None)
             steps.append(x)
         with self._lock:
             run = self._running.get(code)
             live = None
             if run and run.get("log_dir"):
-                progress_dirs = [Path(p) for p in (run.get("log_dirs") or [run["log_dir"]])]
+                progress_dirs = [facade_global("Path")(p) for p in (run.get("log_dirs") or [run["log_dir"]])]
                 live = {"step": run["step"], **run["execution_info"],
-                        "progress_tail": _tail_many([p / "progress.txt" for p in progress_dirs], 80),
+                        "progress_tail": facade_global("_tail_many")([p / "progress.txt" for p in progress_dirs], 80),
                         "since": run.get("since")}
                 row["current_phase"] = run.get("phase")
                 row["current_phase_started"] = run.get("phase_started")
@@ -194,48 +188,47 @@ class FlowReadMixin:
             p = d / "抽查" / review["report"]
             if p.is_file():
                 report = p.read_text(encoding="utf-8")[:200_000]
-        return {**row, "sheet": sheet, "questions": qs.open_questions(d) if row["actions"]["rule"] else [],
+        return {**row, "sheet": sheet, "questions": facade_global("qs").open_questions(d) if row["actions"]["rule"] else [],
                 "lint": st.get("lint"), "verify": st.get("verify"), "blocked_issues": st.get("blocked_issues") or [],
                 "review": review, "report": report, "steps": steps, "live": live, "tf_hint": st.get("tf_hint"),
                 "source_file": st.get("source_file"), "gap_questions": st.get("gap_questions") or []}
     def _repair_dir(self, code: str) -> Path:
         """Resolve a task for repair without accepting a symlinked task directory."""
-        if not isinstance(code, str) or not stt.CODE_RE.fullmatch(code):
-            raise _FlowError(400, "策略代號格式不對")
+        if not isinstance(code, str) or not facade_global("stt").CODE_RE.fullmatch(code):
+            raise _flow_error()(400, "策略代號格式不對")
         raw = self.root / code
         if raw.is_symlink():
-            raise _FlowError(400, "策略目錄是符號鏈接，不能手動修改")
+            raise _flow_error()(400, "策略目錄是符號鏈接，不能手動修改")
         d = raw.resolve()
-        state_file = d / stt.STATE_NAME
+        state_file = d / facade_global("stt").STATE_NAME
         if d.parent != self.root or state_file.is_symlink() or not state_file.is_file():
-            raise _FlowError(404, "找不到這條生成任務")
+            raise _flow_error()(404, "找不到這條生成任務")
         return d
 
     @staticmethod
-    def _repair_frozen_version(d: Path, st: dict) -> dict:
+    def _repair_frozen_version(d: pathlib.Path, st: dict) -> dict:
         from ..stratgen.freeze import read_freeze
         fz = read_freeze(d)
         if isinstance(fz, dict) and fz.get("corrupt"):
-            raise _FlowError(409, "凍結記錄無法讀取，不能安全地手動修改")
+            raise _flow_error()(409, "凍結記錄無法讀取，不能安全地手動修改")
         cur = (fz or {}).get("current") or {}
         if st.get("state") == "frozen" and not cur:
-            raise _FlowError(409, "任務標記為已凍結，但缺少凍結記錄")
+            raise _flow_error()(409, "任務標記為已凍結，但缺少凍結記錄")
         return cur
 
     @staticmethod
-    def _repair_revision(d: Path) -> str:
-        from .flow import COPY_MAX
-        h = hashlib.sha256()
+    def _repair_revision(d: pathlib.Path) -> str:
+        h = facade_global("hashlib").sha256()
         for name in ("規則單.md", "strategy.py"):
             p = d / name
             if p.is_symlink():
-                raise _FlowError(400, f"{name} 是符號鏈接，不能手動修改")
+                raise _flow_error()(400, f"{name} 是符號鏈接，不能手動修改")
             h.update(name.encode("utf-8") + b"\0")
             if p.exists():
                 if not p.is_file():
-                    raise _FlowError(400, f"{name} 不是普通文件")
-                if p.stat().st_size > COPY_MAX:
-                    raise _FlowError(400, f"{name} 超過可手動修改的大小上限")
+                    raise _flow_error()(400, f"{name} 不是普通文件")
+                if p.stat().st_size  > facade_global('COPY_MAX'):
+                    raise _flow_error()(400, f"{name} 超過可手動修改的大小上限")
                 h.update(b"1\0" + p.read_bytes())
             else:
                 h.update(b"0\0")
@@ -243,22 +236,21 @@ class FlowReadMixin:
         return h.hexdigest()
 
     def repair_source(self, code: str) -> dict:
-        from .flow import COPY_MAX
         d = self._repair_dir(code)
         with self._cv:
-            st = stt.read(d) or {}
+            st = facade_global("stt").read(d) or {}
             frozen = self._repair_frozen_version(d, st)
             files = {}
             for key, name in (("sheet", "規則單.md"), ("impl", "strategy.py")):
                 p = d / name
                 if p.is_symlink():
-                    raise _FlowError(400, f"{name} 是符號鏈接，不能手動修改")
-                if p.is_file() and p.stat().st_size > COPY_MAX:
-                    raise _FlowError(400, f"{name} 超過可手動修改的大小上限")
+                    raise _flow_error()(400, f"{name} 是符號鏈接，不能手動修改")
+                if p.is_file() and p.stat().st_size  > facade_global('COPY_MAX'):
+                    raise _flow_error()(400, f"{name} 超過可手動修改的大小上限")
                 try:
                     files[key] = p.read_text(encoding="utf-8") if p.is_file() else None
                 except UnicodeDecodeError:
-                    raise _FlowError(400, f"{name} 不是 UTF-8 文本") from None
+                    raise _flow_error()(400, f"{name} 不是 UTF-8 文本") from None
             frozen = self._repair_frozen_version(d, st)
             frozen_version = frozen.get("version")
             if frozen_version is not None and (d / "規則單.md").is_file():
@@ -273,42 +265,41 @@ class FlowReadMixin:
             return {"files": files, "revision": self._repair_revision(d), "frozen_version": frozen_version}
 
     def save_repair(self, code: str, body) -> dict:
-        from .flow import COPY_MAX
         if not isinstance(body, dict) or body.get("file") not in ("sheet", "impl"):
-            raise _FlowError(400, "請提供要修改的規則單或 strategy.py")
+            raise _flow_error()(400, "請提供要修改的規則單或 strategy.py")
         text = body.get("text")
         if not isinstance(text, str):
-            raise _FlowError(400, "內容不是文本")
+            raise _flow_error()(400, "內容不是文本")
         try:
             nbytes = len(text.encode("utf-8"))
         except UnicodeEncodeError:
-            raise _FlowError(400, "內容不是有效的 UTF-8 文本") from None
-        if nbytes > COPY_MAX:
-            raise _FlowError(400, f"內容超過 {COPY_MAX // 1024} KB 上限")
+            raise _flow_error()(400, "內容不是有效的 UTF-8 文本") from None
+        if nbytes  > facade_global('COPY_MAX'):
+            raise _flow_error()(400, f"內容超過 {facade_global('COPY_MAX') // 1024} KB 上限")
         if not text.strip():
-            raise _FlowError(400, "內容不能為空")
+            raise _flow_error()(400, "內容不能為空")
         if "\x00" in text or any(ord(ch) < 32 and ch not in "\n\r\t" for ch in text):
-            raise _FlowError(400, "內容不是純文本（含控制字符）")
+            raise _flow_error()(400, "內容不是純文本（含控制字符）")
         d = self._repair_dir(code)
         name = "規則單.md" if body["file"] == "sheet" else "strategy.py"
         with self._cv:
             if code in self._active:
-                raise _FlowError(409, "任務正在排隊或運行，請完成後再手動修改")
-            st = stt.read(d) or {}
+                raise _flow_error()(409, "任務正在排隊或運行，請完成後再手動修改")
+            st = facade_global("stt").read(d) or {}
             from ..stratgen.freeze import read_freeze
             frozen = (read_freeze(d) or {}).get("current") or {}
             revision = self._repair_revision(d)
             if not isinstance(body.get("revision"), str) or body["revision"] != revision:
-                raise _FlowError(409, "文件已被其他操作修改，請重新載入後再保存")
+                raise _flow_error()(409, "文件已被其他操作修改，請重新載入後再保存")
             if frozen and body.get("draft"):
                 from .repair_archive import draft_sheet
                 if body["file"] != "sheet":
-                    raise _FlowError(409, "凍結策略的第一筆草稿修改必須先修改規則單")
+                    raise _flow_error()(409, "凍結策略的第一筆草稿修改必須先修改規則單")
                 try:
                     text = draft_sheet(d, (d / "規則單.md").read_text(encoding="utf-8"), text,
                                        int(frozen.get("version") or 0) + 1)
                 except (ValueError, OSError) as e:
-                    raise _FlowError(409, str(e)) from None
+                    raise _flow_error()(409, str(e)) from None
             elif frozen:
                 try:
                     from ..stratgen.sheet import parse
@@ -318,21 +309,21 @@ class FlowReadMixin:
                 except (ValueError, OSError):
                     draft_status = False
                 if not draft_status:
-                    raise _FlowError(409, "已凍結策略的第一筆修改必須以 draft:true 另存草稿")
+                    raise _flow_error()(409, "已凍結策略的第一筆修改必須以 draft:true 另存草稿")
             elif body.get("draft"):
-                raise _FlowError(409, "draft:true 只適用於已凍結策略")
+                raise _flow_error()(409, "draft:true 只適用於已凍結策略")
             target = d / name
             if target.is_symlink():
-                raise _FlowError(400, f"{name} 是符號鏈接，不能手動修改")
-            fd, tmp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=d)
+                raise _flow_error()(400, f"{name} 是符號鏈接，不能手動修改")
+            fd, tmp_name = facade_global("tempfile").mkstemp(prefix=f".{name}.", suffix=".tmp", dir=d)
             try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                with facade_global("os").fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
                     f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_name, target)
+                    facade_global("os").fsync(f.fileno())
+                facade_global("os").replace(tmp_name, target)
             finally:
-                Path(tmp_name).unlink(missing_ok=True)
+                facade_global("Path")(tmp_name).unlink(missing_ok=True)
             lint = self.tools.lint(d)
             # A manual correction always requires the user to decide whether to freeze.
             st["auto_freeze"] = False
@@ -350,7 +341,7 @@ class FlowReadMixin:
                 st["state"] = "awaiting_ruling"
                 st["last_step"] = "sheet"
                 st["state_note"] = f"手動修改後仍有 {len(lint['open_questions'])} 個未決問題，請先裁定"
-                stt.write(d, st)
+                facade_global("stt").write(d, st)
             elif lint.get("ok"):
                 has_code = (d / "strategy.py").is_file() and not (d / "strategy.py").is_symlink()
                 if has_code:
@@ -360,8 +351,8 @@ class FlowReadMixin:
                 if next_step:
                     st["repair_pending_verify"] = has_code
                     st["repair_pending_impl"] = not has_code
-                    stt.write(d, st)
-                    stt.update(d, state="queued", queued_step=next_step, resume_state=st.get("state"),
+                    facade_global("stt").write(d, st)
+                    facade_global("stt").update(d, state="queued", queued_step=next_step, resume_state=st.get("state"),
                                resume_note=st.get("state_note") or "", state_note="")
                     self._active.add(code)
                     self._queue.append((code, next_step))
@@ -373,7 +364,7 @@ class FlowReadMixin:
                 st["state"] = "sheet_failed" if body["file"] == "sheet" else "impl_failed"
                 st["last_step"] = body["file"]
                 st["state_note"] = f"手動修改後 lint 有 {len(lint.get('errors') or [])} 個錯誤"
-                stt.write(d, st)
+                facade_global("stt").write(d, st)
             return {"lint": lint, "queued": queued, "next_step": next_step,
                     "revision": self._repair_revision(d)}
 

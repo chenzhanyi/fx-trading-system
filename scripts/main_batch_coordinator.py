@@ -26,6 +26,12 @@ import main_batch_reporting as _reporting
 import main_batch_screening as _screening
 import main_batch_shadow as _shadow
 
+
+def _g(name):
+    """Resolve the original coordinator global at each moved-function use."""
+    return globals()[name]
+
+
 BASE = "http://127.0.0.1:8801"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -645,13 +651,13 @@ def expected_plan_settings(manifest, batch):
 
 
 def quota_has_capacity(quota):
-    return _policy.quota_has_capacity(quota, QUOTA_USED_STOP_PERCENT)
+    return _policy.quota_has_capacity(quota, _g)
 
 
 def coordinator_pause_reason(*, manual_pause, development_busy, model_ok, quota):
     return _policy.coordinator_pause_reason(
         manual_pause=manual_pause, development_busy=development_busy, model_ok=model_ok,
-        quota=quota, capacity_check=quota_has_capacity)
+        quota=quota, global_getter=_g)
 
 
 dispatch_worker = _policy.dispatch_worker
@@ -666,17 +672,17 @@ checkpoint_owns_plan = _policy.checkpoint_owns_plan
 def may_resume_owned_plan(active, plan, quota, *, model_ok, development_busy):
     return _policy.may_resume_owned_plan(
         active, plan, quota, model_ok=model_ok, development_busy=development_busy,
-        owns_plan=checkpoint_owns_plan, capacity_check=quota_has_capacity)
+        global_getter=_g)
 
 
 def may_auto_resume_coordinator_plan(active, plan, quota, *, model_ok, development_busy):
     return _policy.may_auto_resume_coordinator_plan(
         active, plan, quota, model_ok=model_ok, development_busy=development_busy,
-        owns_plan=checkpoint_owns_plan, capacity_check=quota_has_capacity)
+        global_getter=_g)
 
 
 def terminal_hold_reason(final, batch, screen):
-    return _policy.terminal_hold_reason(final, batch, screen, generation_failure_category)
+    return _policy.terminal_hold_reason(final, batch, screen, _g)
 
 
 # 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
@@ -688,7 +694,7 @@ APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", "gpt-6.1-sol"),
 
 
 def _approved_agent(gen):
-    return _policy.approved_agent(gen, APPROVED_GENERATION_AGENTS)
+    return _policy.approved_agent(gen, _g)
 
 
 def model_policy_ok(gen):
@@ -787,11 +793,8 @@ def active_development_work(own_codes=()):
 
 def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
     return _screening.screen_and_wait(
-        manifest, batch, items, poll_seconds, one_tick=one_tick, formal_root=FORMAL_ROOT,
-        json_request=json_request, quote=urllib.parse.quote, verified_freeze=verified_freeze,
-        strategy_verified_for_screen=strategy_verified_for_screen, dispatch_worker=dispatch_worker,
-        family_n_from_record=family_n_from_record, pause_file=PAUSE_FILE,
-        active_development_work=active_development_work, time_module=time)
+        manifest, batch, items, poll_seconds, one_tick=one_tick,
+        global_getter=_g)
 
 
 _decision_for_candidate = _shadow.decision_for_candidate
@@ -800,7 +803,7 @@ _decision_for_candidate = _shadow.decision_for_candidate
 def match_shadow_evidence(candidates, pipelines, auto_view, workers, *, observed_at=None):
     return _shadow.match_shadow_evidence(
         candidates, pipelines, auto_view, workers, observed_at=observed_at,
-        decision_for_candidate_fn=_decision_for_candidate)
+        global_getter=_g)
 
 
 shadow_candidates_from_screen = _shadow.shadow_candidates_from_screen
@@ -811,12 +814,7 @@ def wait_for_shadow_evidence(screen, *, timeout_seconds=65, poll_seconds=5, ledg
     return _shadow.wait_for_shadow_evidence(
         screen, timeout_seconds=timeout_seconds, poll_seconds=poll_seconds,
         ledger_baseline=ledger_baseline, shadow_root=shadow_root,
-        shadow_candidates_from_screen=shadow_candidates_from_screen,
-        configured_shadow_root=configured_shadow_root, json_request=json_request, now=now,
-        match_shadow_evidence=match_shadow_evidence,
-        snapshot_shadow_pipeline_sha=snapshot_shadow_pipeline_sha,
-        snapshot_old_ledgers=snapshot_old_ledgers,
-        check_old_ledger_integrity=check_old_ledger_integrity, time_module=time)
+        global_getter=_g)
 
 
 def verified_freeze(code):
@@ -1001,19 +999,18 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
 
 
 def write_report(report):
-    return _reporting.write_report(report, REPORTS, report_to_markdown)
+    return _reporting.write_report(report, _g)
 
 
-report_to_markdown = _reporting.report_to_markdown
+def report_to_markdown(report):
+    return _reporting.report_to_markdown(report, _g)
 
 
 def build_report(manifest, batch, final, active, screen, receipts, source_check, old_after,
                  shadow_evidence=None):
     return _reporting.build_report(
         manifest, batch, final, active, screen, receipts, source_check, old_after,
-        json_request=json_request, quote=urllib.parse.quote, verified_freeze=verified_freeze,
-        failure_category=generation_failure_category, quota_reader=read_quota,
-        annotations=CASE_ANNOTATIONS, now_fn=now, shadow_evidence=shadow_evidence)
+        global_getter=_g, shadow_evidence=shadow_evidence)
 
 
 def reconcile_uncertain_submission(manifest, batch, checkpoint):

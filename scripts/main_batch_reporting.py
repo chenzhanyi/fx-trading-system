@@ -5,25 +5,24 @@ continue honoring its public monkeypatch points.
 """
 from __future__ import annotations
 
-import collections
-import json
-import os
 
-def write_report(report, reports, markdown_renderer):
-    reports.mkdir(parents=True, exist_ok=True)
-    path = reports / f"batch-{report['batch']:02d}.json"
+def write_report(report, global_getter):
+    global_getter("REPORTS").mkdir(parents=True, exist_ok=True)
+    path = global_getter("REPORTS") / f"batch-{report['batch']:02d}.json"
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-    md = markdown_renderer(report)
-    md_path = reports / f"batch-{report['batch']:02d}.md"
+    tmp.write_text(
+        global_getter("json").dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    global_getter("os").replace(tmp, path)
+    md = global_getter("report_to_markdown")(report)
+    md_path = global_getter("REPORTS") / f"batch-{report['batch']:02d}.md"
     md_tmp = md_path.with_suffix(".tmp")
     md_tmp.write_text(md, encoding="utf-8")
-    os.replace(md_tmp, md_path)
+    global_getter("os").replace(md_tmp, md_path)
     return path
 
 
-def report_to_markdown(report):
+def report_to_markdown(report, global_getter):
     freeze = report.get("freeze_rate") or {"numerator": 0, "denominator": len(report.get("items", []))}
     lines = [f"# 第 {report['batch']:02d} 批報告", "",
              f"- Manifest：`{report.get('manifest_sha256', '')}`",
@@ -77,14 +76,15 @@ def report_to_markdown(report):
     for key, ev in sorted((report.get("shadow_evidence") or {}).items()):
         sources = ev.get("observed_source_counts") or ev.get("observed_market_source") or "尚無行情觀測"
         if isinstance(sources, dict):
-            sources = json.dumps(sources, ensure_ascii=False, sort_keys=True)
+            sources = global_getter("json").dumps(sources, ensure_ascii=False, sort_keys=True)
         sha_observation = ev.get("new_pipeline_sha_observation") or {}
         pipeline_sha = {name: (value or {}).get("sha256", "—")[:12]
                         for name, value in (sha_observation.get("files") or {}).items()}
         if not pipeline_sha and ev.get("new_pipeline_sha_error"):
             pipeline_sha = ev["new_pipeline_sha_error"]
         else:
-            pipeline_sha = json.dumps(pipeline_sha, ensure_ascii=False, sort_keys=True) if pipeline_sha else "—"
+            pipeline_sha = (global_getter("json").dumps(pipeline_sha, ensure_ascii=False, sort_keys=True)
+                            if pipeline_sha else "—")
         lines.append(f"| {key} | {ev.get('code', '')} | {ev.get('version', '')} | {ev.get('symbol', '')} | "
                      f"{ev.get('state', '')} | {ev.get('pipeline_id', '')} | "
                      f"{ev.get('configured_market_source', ev.get('configured_source', ''))} | "
@@ -137,37 +137,38 @@ def report_to_markdown(report):
 
 
 def build_report(manifest, batch, final, active, screen, receipts, source_check, old_after,
-                 *, json_request, quote, verified_freeze, failure_category, quota_reader, annotations, now_fn,
-                 shadow_evidence=None):
+                 *, global_getter, shadow_evidence=None):
     items = final.get("items", [])
     item_by_key = {row.get("key"): row for row in items}
     for key, row in item_by_key.items():
         code = row.get("code")
         if code and row.get("status") != "done" and not row.get("generation_evidence"):
             try:
-                detail = json_request("/api/gen/" + quote(code))
+                detail = global_getter("json_request")(
+                    "/api/gen/" + global_getter("urllib").parse.quote(code))
                 row["generation_evidence"] = {k: detail.get(k) for k in
                     ("state", "state_note", "last_step_label", "symbol", "origin")}
             except Exception as exc:
                 row["generation_evidence"] = {"read_error": str(exc)[:300]}
-        row["freeze_evidence"] = verified_freeze(code) if code else None
-        row["generation_category"] = failure_category(row)
+        row["freeze_evidence"] = global_getter("verified_freeze")(code) if code else None
+        row["generation_category"] = global_getter("generation_failure_category")(row)
     frozen = sum(1 for row in item_by_key.values() if row.get("freeze_evidence"))
     reason_names = ("平台缺陷", "提示詞缺口", "材料本身", "資源時限")
-    categories = collections.Counter({name: 0 for name in reason_names})
-    unresolved_generation = collections.Counter()
+    categories = global_getter("collections").Counter({name: 0 for name in reason_names})
+    unresolved_generation = global_getter("collections").Counter()
     for row in item_by_key.values():
         category = row.get("generation_category", "狀態未知")
         if category in reason_names:
             categories[category] += 1
         elif category != "已生成":
             unresolved_generation[category] += 1
-    screen_categories = collections.Counter(outcome.get("category", outcome.get("state", "未送篩"))
-                                            for outcome in screen.values())
-    generation_counts = collections.Counter(row.get("status", "unknown") for row in items)
+    screen_categories = global_getter("collections").Counter(
+        outcome.get("category", outcome.get("state", "未送篩")) for outcome in screen.values())
+    generation_counts = global_getter("collections").Counter(row.get("status", "unknown") for row in items)
     return {"batch": batch["number"], "batch_sha256": batch["sha256"],
             "manifest_sha256": manifest["manifest_sha256"],
-            "plan_id": final.get("id"), "started_at": active.get("started_at"), "finished_at": now_fn(),
+            "plan_id": final.get("id"), "started_at": active.get("started_at"),
+            "finished_at": global_getter("now")(),
             "generation_state": final.get("state"), "generation_counts": dict(generation_counts),
             "freeze_rate": {"numerator": frozen, "denominator": len(batch["keys"]),
                             "basis": "凍結.json.current 與當前規則單/strategy.py SHA256 一致"},
@@ -175,14 +176,15 @@ def build_report(manifest, batch, final, active, screen, receipts, source_check,
                 key: {**value, "family_id": batch["family_ids"][key]}
                 for key, value in batch["idea_snapshots"].items()},
             "source_validation": source_check, "quota_before": active.get("quota_before"),
-            "quota_after": quota_reader(), "old_ledgers_before": active.get("old_ledgers_before"),
+            "quota_after": global_getter("read_quota")(),
+            "old_ledgers_before": active.get("old_ledgers_before"),
             "old_ledgers_after": old_after, "screen_receipts": receipts, "screen": screen,
             "shadow_evidence": shadow_evidence or {},
             "reason_category_counts": dict(categories),
             "unresolved_generation_counts": dict(unresolved_generation),
             "screen_category_counts": dict(screen_categories),
-            "case_annotations": {key: annotations[key] for key in batch["keys"]
-                                 if key in annotations},
+            "case_annotations": {key: global_getter("CASE_ANNOTATIONS")[key] for key in batch["keys"]
+                                 if key in global_getter("CASE_ANNOTATIONS")},
             "second_round_pending": {key: {"state": "waiting_for_shadow_qualification",
                 "required": "first-round pass, at least 3 calendar months and 20 closed shadow trades, all reconciliation checks, expectancy floor"}
                 for key, outcome in screen.items() if outcome.get("category") == "first_round_pass"},

@@ -4,24 +4,21 @@ All coordinator-owned state and patch points are explicit arguments.
 """
 from __future__ import annotations
 
-import collections
-import json
 
 
 def screen_and_wait(
-    manifest, batch, items, poll_seconds, *, one_tick=False, formal_root, json_request,
-    quote, verified_freeze, strategy_verified_for_screen, dispatch_worker,
-    family_n_from_record, pause_file, active_development_work, time_module,
+    manifest, batch, items, poll_seconds, *, one_tick=False, global_getter,
 ):
     dispositions, receipts = {}, []
-    groups = collections.defaultdict(list)
+    groups = global_getter("collections").defaultdict(list)
     family_ids = batch.get("family_ids", {})
     for item in items:
         key, code = item.get("key"), item.get("code")
         if not code or item.get("status") != "done":
             if code:
                 try:
-                    detail = json_request("/api/gen/" + quote(code))
+                    detail = global_getter("json_request")(
+                        "/api/gen/" + global_getter("urllib").parse.quote(code))
                     item["generation_evidence"] = {k: detail.get(k) for k in
                         ("state", "state_note", "last_step_label", "symbol", "origin")}
                 except Exception as exc:
@@ -29,22 +26,24 @@ def screen_and_wait(
             dispositions[key or "?"] = {"code": code, "state": item.get("status"),
                                            "reason": item.get("note") or "generation incomplete"}
             continue
-        directory = formal_root / "strategies" / code
+        directory = global_getter("FORMAL_ROOT") / "strategies" / code
         try:
             if directory.is_symlink():
                 raise RuntimeError("strategy directory is a symlink")
             state_path, freeze_path = directory / "流程狀態.json", directory / "凍結.json"
             if state_path.is_symlink() or freeze_path.is_symlink():
                 raise RuntimeError("strategy metadata is a symlink")
-            flow = json.loads(state_path.read_text(encoding="utf-8"))
-            frozen = json.loads(freeze_path.read_text(encoding="utf-8"))
+            flow = global_getter("json").loads(state_path.read_text(encoding="utf-8"))
+            frozen = global_getter("json").loads(freeze_path.read_text(encoding="utf-8"))
             origin = flow.get("origin") or {}
             current = frozen.get("current") or {}
             v2 = current.get("screen_v2") or {}
-            strategy = json_request("/api/strategies/" + quote(code))
-            detail = json_request("/api/screen/" + quote(code) + "/job")
-            freeze_evidence = verified_freeze(code)
-            if not strategy_verified_for_screen(strategy, freeze_evidence):
+            strategy = global_getter("json_request")(
+                "/api/strategies/" + global_getter("urllib").parse.quote(code))
+            detail = global_getter("json_request")(
+                "/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
+            freeze_evidence = global_getter("verified_freeze")(code)
+            if not global_getter("strategy_verified_for_screen")(strategy, freeze_evidence):
                 dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
                                      "reason": "current freeze hash/verification evidence does not match"}
                 continue
@@ -71,9 +70,11 @@ def screen_and_wait(
                     "existing_worker": detail.get("worker")})
                 continue
             if detail.get("record_state") == "current":
-                outcome = json_request("/api/screen/" + quote(code))
+                outcome = global_getter("json_request")(
+                    "/api/screen/" + global_getter("urllib").parse.quote(code))
                 record = outcome.get("record") or {}
-                verify = (json_request("/api/strategies/" + quote(code)).get("verify") or {})
+                verify = (global_getter("json_request")(
+                    "/api/strategies/" + global_getter("urllib").parse.quote(code)).get("verify") or {})
                 stopped = record.get("stopped_at")
                 category = ("A3_fail" if classification == "A" and stopped == "A3" else
                             "zero_trades" if verify.get("n_trades") == 0 else
@@ -85,7 +86,7 @@ def screen_and_wait(
                     "family_id": family_ids[key], "stopped_at": stopped,
                     "first_round_passed": record.get("first_round_passed"),
                     "statistical_passed": record.get("statistical_passed"),
-                    "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
+                    "family_n": global_getter("family_n_from_record")(record), "lineage": record.get("lineage"),
                     "gates": record.get("gates"),
                     "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
                     "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
@@ -113,7 +114,7 @@ def screen_and_wait(
                                      "reason": reasons, "classification": classification,
                                      "timeframe": timeframe, "family_id": family_ids[key]}
                 continue
-            worker = dispatch_worker(timeframe)
+            worker = global_getter("dispatch_worker")(timeframe)
             groups[worker].append({"key": key, "code": code, "version": strategy.get("version"),
                                    "symbol": strategy.get("symbol"),
                                    "classification": classification, "timeframe": timeframe,
@@ -128,13 +129,13 @@ def screen_and_wait(
             continue
         for offset in range(0, len(rows), 50):
             subset = rows[offset:offset + 50]
-            if one_tick and (pause_file.exists() or active_development_work()):
+            if one_tick and (global_getter("PAUSE_FILE").exists() or global_getter("active_development_work")()):
                 return dispositions, receipts, True
-            while pause_file.exists() or active_development_work():
+            while global_getter("PAUSE_FILE").exists() or global_getter("active_development_work")():
                 if one_tick:
                     return dispositions, receipts, True
-                time_module.sleep(max(5, poll_seconds))
-            receipt = json_request("/api/screen/jobs", {
+                global_getter("time").sleep(max(5, poll_seconds))
+            receipt = global_getter("json_request")("/api/screen/jobs", {
                 "worker": worker,
                 "items": [{"code": row["code"], "version": row["version"]} for row in subset],
             })
@@ -154,13 +155,13 @@ def screen_and_wait(
                                                  "timeframe": row["timeframe"], "family_id": row["family_id"]}
     if one_tick and submitted:
         for code in list(submitted):
-            detail = json_request("/api/screen/" + quote(code) + "/job")
+            detail = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
             if detail.get("state") in ("queued", "running"):
                 return dispositions, receipts, True
     while submitted:
         finished = []
         for code, row in submitted.items():
-            detail = json_request("/api/screen/" + quote(code) + "/job")
+            detail = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
             if detail.get("state") in ("queued", "running"):
                 continue
             if detail.get("state") == "skipped":
@@ -172,9 +173,9 @@ def screen_and_wait(
                     "message": detail.get("message")}
                 finished.append(code)
                 continue
-            outcome = json_request("/api/screen/" + quote(code))
+            outcome = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code))
             record = outcome.get("record") or {}
-            strategy = json_request("/api/strategies/" + quote(code))
+            strategy = global_getter("json_request")("/api/strategies/" + global_getter("urllib").parse.quote(code))
             stopped = record.get("stopped_at")
             if row["classification"] == "A" and stopped == "A3":
                 category = "A3_fail"
@@ -193,7 +194,7 @@ def screen_and_wait(
                 "family_id": row["family_id"], "stopped_at": stopped,
                 "first_round_passed": record.get("first_round_passed"),
                 "statistical_passed": record.get("statistical_passed"),
-                "family_n": family_n_from_record(record), "lineage": record.get("lineage"),
+                "family_n": global_getter("family_n_from_record")(record), "lineage": record.get("lineage"),
                 "gates": record.get("gates"),
                 "symbol": outcome.get("symbol"), "screened_at": record.get("screened_at"),
                 "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
@@ -204,5 +205,5 @@ def screen_and_wait(
         if submitted and one_tick:
             return dispositions, receipts, True
         if submitted:
-            time_module.sleep(max(5, poll_seconds))
+            global_getter("time").sleep(max(5, poll_seconds))
     return (dispositions, receipts, False) if one_tick else (dispositions, receipts)

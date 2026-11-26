@@ -1,5 +1,7 @@
+import collections as real_collections
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,18 +37,110 @@ COORDINATOR_PUBLIC = set("""
 """.split())
 
 
+def _load_coordinator_facade():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "main_batch_coordinator.py"
+    spec = spec_from_file_location("main_batch_coordinator_patch_test", script)
+    facade = module_from_spec(spec)
+    spec.loader.exec_module(facade)
+    return facade
+
+
 @pytest.mark.parametrize("facade_name, expected", [
     ("flow", FLOW_PUBLIC), ("main_batch_coordinator", COORDINATOR_PUBLIC),
 ])
 def test_split_facades_preserve_public_names(facade_name, expected):
-    if facade_name == "flow":
-        facade = flow
-    else:
-        script = Path(__file__).resolve().parents[1] / "scripts" / "main_batch_coordinator.py"
-        spec = spec_from_file_location(facade_name, script)
-        facade = module_from_spec(spec)
-        spec.loader.exec_module(facade)
+    facade = flow if facade_name == "flow" else _load_coordinator_facade()
     namespace = vars(facade)
     assert expected <= namespace.keys()
     if "__all__" in namespace:
         assert expected <= set(namespace["__all__"])
+
+
+def test_flow_queue_uses_facade_flow_error(monkeypatch):
+    class PatchedFlowError(flow.FlowError):
+        pass
+
+    monkeypatch.setattr(flow, "FlowError", PatchedFlowError)
+    instance = flow.Flow.__new__(flow.Flow)
+
+    with pytest.raises(PatchedFlowError, match="沒有選擇任務"):
+        instance.start([])
+
+
+def test_flow_queue_uses_facade_retry_states(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setattr(flow, "AUTO_RETRY_STATES", {"custom_retry_state"})
+    task_dir = tmp_path / "task-a"
+    task_dir.mkdir()
+    (task_dir / "流程狀態.json").write_text(json.dumps({
+        "state": "custom_retry_state", "auto_retry": True, "auto_retries": 0,
+    }), encoding="utf-8")
+    instance = flow.Flow.__new__(flow.Flow)
+    instance.root = tmp_path
+    instance.paused = False
+
+    assert instance._auto_retry_due("task-a") is True
+
+
+def test_flow_read_uses_facade_function(monkeypatch, tmp_path):
+    class StateProbe:
+        STEPS = {}
+        RULING_MODES = {}
+        ACTIVE = set()
+
+        @staticmethod
+        def read(path):
+            return {"code": path.name, "state": "imported"}
+
+        @staticmethod
+        def label(state):
+            return "imported"
+
+    monkeypatch.setattr(flow, "stt", StateProbe)
+    monkeypatch.setattr(flow, "superseded", lambda: {"task-a": {"by": "task-b"}})
+    instance = flow.Flow.__new__(flow.Flow)
+    instance.actions = lambda state: {"rule": False}
+
+    row = instance._row(tmp_path / "task-a")
+    assert row["state"] == "superseded"
+    assert row["state_label"] == "已被取代（→ task-b）"
+
+
+def test_coordinator_policy_uses_facade_collections(monkeypatch):
+    facade = _load_coordinator_facade()
+    calls = []
+
+    def counter_probe(values):
+        values = list(values)
+        calls.append(values)
+        return real_collections.Counter(values)
+
+    monkeypatch.setattr(facade, "collections", SimpleNamespace(Counter=counter_probe))
+    monkeypatch.setattr(facade, "generation_failure_category", lambda row: "完成")
+    assert facade.terminal_hold_reason(
+        {"state": "done", "items": [{"key": "a", "status": "done"}]}, {"keys": ["a"]}, {}
+    ) == (None, {})
+    assert calls == [["a"]]
+
+
+def test_coordinator_policy_resolves_facade_classifier_during_call(monkeypatch):
+    facade = _load_coordinator_facade()
+    calls = []
+
+    def replacement(row):
+        calls.append(("replacement", row))
+        return "完成"
+
+    def initial(row):
+        calls.append(("initial", row))
+        monkeypatch.setattr(facade, "generation_failure_category", replacement)
+        return "完成"
+
+    monkeypatch.setattr(facade, "generation_failure_category", initial)
+    rows = [{"key": "a", "status": "done"}, {"key": "b", "status": "done"}]
+    result = facade.terminal_hold_reason(
+        {"state": "done", "items": rows}, {"keys": ["a", "b"]}, {}
+    )
+    assert result == (None, {})
+    assert calls == [("initial", rows[0]), ("replacement", rows[1])]
