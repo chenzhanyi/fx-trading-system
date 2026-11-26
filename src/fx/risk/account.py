@@ -421,9 +421,29 @@ class Account:
         rows_by_time = {}
         for row in rows:
             rows_by_time.setdefault(int(row[0]), []).append(row)
+        recovery_observation_hash = digest(observations)
+        membership = self._state_snapshot().get("included", {})
+        active_ids = [c for c, yes in membership.items() if yes]
         for event_ns in times:
+            # The coordinator is an ordered event processor. Do not let a later
+            # close (or its exits) change account state while an earlier close
+            # still lacks confirmation from any included source. On recovery the
+            # retained groups are replayed in this same order from valuation_ns.
+            timestamp_covered = (account_lagged is not True or not active_ids) and all(
+                self._channel_ready(by_channel.get(c), event_ns) for c in active_ids)
+            if not timestamp_covered:
+                pending = self._state_snapshot().get("blocked_signals", {})
+                for row in rows:
+                    if (int(row[0]) >= event_ns and (row[1], row[2]) not in decided_signals
+                            and row[3].get("kind") in ("entry", "order_place")):
+                        pending.setdefault(f"{row[1]}:{row[2]}", {
+                            "channel": row[1], "event_ns": int(row[0]),
+                            "reason": "recovery_pending", "observation_hash": recovery_observation_hash})
+                with self.store.transaction() as db:
+                    self._set(db, "blocked_signals", pending)
+                break
             self._process_timestamp(event_ns, rows_by_time.get(event_ns, []), by_channel, at,
-                                    account_recovery_ns, account_lagged, prio, decided_signals)
+                                    account_recovery_ns, prio, decided_signals, active_ids)
         with self.store.transaction() as db:
             current_state = self._state(db)
             included_ids = [c for c, yes in current_state.get("included", {}).items() if yes]
@@ -442,15 +462,11 @@ class Account:
         return self.status()
 
     def _process_timestamp(self, event_ns, batch, by_channel, at, account_recovery_ns,
-                           account_lagged, prio, decided_signals):
+                           prio, decided_signals, active_ids):
         membership = self._state_snapshot().get("included", {})
-        active_ids = [c for c, is_in in membership.items() if is_in]
-        # Every included channel must have observed this closed instant without error.
-        ready = bool(active_ids) and all(
-            self._channel_ready(by_channel.get(c), event_ns) for c in active_ids)
-        # Keep market confirmation separate from account-wide entry readiness:
-        # confirmed closes and reductions still advance while another source lags.
-        entry_ready = ready and account_lagged is not True
+        # Coverage is guaranteed by the ordered advance loop; valuation still
+        # needs an active source, though reductions need no valuation.
+        ready = bool(active_ids)
         confirming_recv = []
         with sqlite3.connect(self.database) as db:
             for channel in active_ids:
@@ -497,7 +513,8 @@ class Account:
             if (channel, sid) in decided_signals:
                 return
             obs = by_channel.get(channel, {})
-            obs["account_ready"] = entry_ready and valuation_ready
+            obs["account_ready"] = ready
+            obs["valuation_ready"] = valuation_ready
             obs["synchronized_decision_ns"] = synchronized_clock
             active = membership.get(channel, False)
             joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self.cfg.effective_ns))
@@ -895,18 +912,12 @@ class Account:
         blocked = state.get("blocked_signals", {})
         blocked_key = f"{channel}:{sid}"
         was_blocked = blocked_key in blocked
-        if kind in ("entry", "order_place") and not obs.get("account_ready", False):
-            blocked[blocked_key] = {"channel": channel, "event_ns": event_ns, "reason": "recovery_pending",
-                                    "observation_hash": digest(obs)}
-            with self.store.transaction() as db:
-                self._set(db, "blocked_signals", blocked)
-            return
         row = signal.get("source_row") or {}
         linked_order = (row.get("entry_order") or {}).get("order_id") if kind == "entry" else None
         risk_orders = dict(orders)
         if linked_order is not None:
             risk_orders.pop(f"{channel}:{linked_order}", None)
-        if kind in ("partial", "exit") and f"{channel}:{signal.get('trade_id')}" not in positions:
+        if kind in ("partial", "exit", "modify") and f"{channel}:{signal.get('trade_id')}" not in positions:
             with sqlite3.connect(self.database) as db:
                 pending = db.execute("SELECT payload FROM signals WHERE channel=?", (channel,)).fetchall()
                 prior_entries = [json.loads(x[0]) for x in pending
@@ -920,14 +931,6 @@ class Account:
         if kind == "entry" and linked_order is not None and f"{channel}:{linked_order}" not in orders:
             self._record_excluded(channel, sid, signal, event_ns, at, reason="source_order_unreserved")
             return
-        if kind == "order_place" and was_blocked:
-            with sqlite3.connect(self.database) as db:
-                terminal_rows = db.execute("SELECT event_ns,payload FROM signals WHERE channel=?", (channel,)).fetchall()
-            if any(json.loads(p).get("kind") == "order_release"
-                   and str(json.loads(p).get("order_id")) == str(signal.get("order_id"))
-                   and int(t) <= at for t, p in terminal_rows):
-                self._record_excluded(channel, sid, signal, event_ns, at, reason="order_already_terminal")
-                return
         holdings = self._holdings(positions, risk_orders)
         intent_kind = {"entry":"open", "order_place":"open", "partial":"reduce", "exit":"reduce",
                        "order_release":"release", "modify":"protective"}.get(kind, "open")
@@ -967,11 +970,14 @@ class Account:
                               recovery_ns, int(recv_ns or 0))
         if was_blocked:
             blocked.pop(blocked_key, None)
-        day = dt.datetime.fromtimestamp(decision_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
+        # Risk limits are evaluated on the signal's place in the event timeline.
+        # Recovery time is evidence only for freshness/expiry of a deferred entry.
+        day = dt.datetime.fromtimestamp(event_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
         if prior_day != day:
             day_start = equity
         market = Market(decision_ns, recv_ns, bool(mark.get("reliable", False)),
-                        bool(exact is not None and obs.get("account_ready", False) and not obs.get("paused", False)))
+                        bool(exact is not None and obs.get("account_ready", False)
+                             and obs.get("valuation_ready", False) and not obs.get("paused", False)))
         recovery_ready = bool(obs.get("account_ready", False)) or intent_kind != "open"
         daily_locked = bool(state.get("daily_locked", False)) if prior_day == day else False
         risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
