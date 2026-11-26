@@ -239,6 +239,7 @@
   const WORKER_HELP = "自動將不同策略分派到空閒工作站並行執行。工作站全忙或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
   const JOB_STATE = {
     queued: ["排隊中", "idle"], running: ["進行中", "run"], done: ["已完成", "ok"],
+    skipped: ["已略過", "warn"],
     error: ["失敗", "fault"], interrupted: ["已中斷", "warn"], cancelled: ["已取消", "idle"],
   };
   const TIMING_LABEL = {
@@ -745,7 +746,7 @@
           h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
         jobIndicator(job, workers, cancelQueued),
         h("time.small.muted.screen-task-time", null, FX.fmtTime(job.finished || job.started || job.created)));
-      const counts = Object.entries(JOB_STATE).filter(([state]) => !["interrupted", "cancelled"].includes(state) || summary[state])
+      const counts = Object.entries(JOB_STATE).filter(([state]) => !["interrupted", "cancelled", "skipped"].includes(state) || summary[state])
         .map(([state, [label, tone]]) => h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, summary[state] || 0)));
       const list = h("div.screen-task-list", null,
         active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
@@ -1237,7 +1238,7 @@
       const current = Boolean(d.record && d.record_state === "current");
       const active = activeJob(job);
       const canRun = Boolean(job?.eligible) && !current && !active;
-      if (active || job?.state === "done" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
+      if (active || job?.state === "done" || job?.state === "skipped" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
       panel.appendChild(h("p.small.muted", null,
         "會依提交時固定的規則版本篩選。需要使用驗證段的流程會先檢查資格與既有使用記錄。"));
       if (jobError) {
@@ -1251,6 +1252,8 @@
         panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
       } else if (job.state === "done" && job.record_state === "stale") {
         panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
+      } else if (job.state === "skipped") {
+        panel.appendChild(jobMessage({ ...job, message: job.message || "已跳過（觸發頻率不足）；沒有執行篩選。命令列可使用 --no-pregate 停用預檢。" }, { role: "status" }));
       } else if (job.state === "error") {
         panel.appendChild(jobMessage({ ...job, message: job.message || "上次篩選失敗；修正原因後可重試。" }, { role: "alert" }));
       } else if (job.state === "interrupted") {

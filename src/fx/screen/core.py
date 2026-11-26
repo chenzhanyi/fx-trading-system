@@ -326,10 +326,16 @@ def read_record(code_dir: Path) -> dict | None:
 
 # ── 主流程 ──────────────────────────────────────────────
 def screen_config(cfg: dict | None = None) -> dict:
-    if cfg is not None:
-        return cfg
-    from ..data import config
-    return config.settings()["screen"]
+    if cfg is None:
+        from ..data import config as data_config
+        cfg = data_config.settings()["screen"]
+    from .pregate import config as pregate_config
+    # Validate even when disabled, then keep the policy outside serialized scoring
+    # config so RunSpec and submission fingerprints remain stable.
+    pregate_config(cfg)
+    result = dict(cfg)
+    result.pop("pregate", None)
+    return result
 
 
 def segment_ranges(segments: dict) -> dict:
@@ -360,6 +366,7 @@ class Ctx:
     system: dict
     progress: object
     screen_authorization: dict | None = None
+    pregate: dict | None = None
 
 
 def _spec(ctx: Ctx, t: Target, seg: str, params: dict, mode: str, spread, slip, label: str,
@@ -582,10 +589,14 @@ def write_record(code_dir: Path, rec: dict) -> Path:
 
 
 def make_ctx(*, cfg=None, segments=None, symbols=None, data_dir=None, cache_dir=None, workers=None,
-             progress=print) -> Ctx:
+             progress=print, pregate_cfg=None) -> Ctx:
     from ..data import config
     st = config.settings()
-    cfg = screen_config(cfg)
+    raw_cfg = st["screen"] if cfg is None else cfg
+    from .pregate import config as pregate_config
+    policy = pregate_config(raw_cfg if pregate_cfg is None else pregate_cfg)
+    cfg = dict(raw_cfg)
+    cfg.pop("pregate", None)
     segments = st["segments"] if segments is None else segments
     if cache_dir is None:
         cache_dir = Path(cfg.get("cache_dir") or ".cache/screen")
@@ -596,7 +607,7 @@ def make_ctx(*, cfg=None, segments=None, symbols=None, data_dir=None, cache_dir=
                cache_dir=Path(cache_dir), workers=int(workers if workers is not None else cfg.get("workers", 6)),
                warmup_days=int(st["backtest"]["warmup_days"]),
                initial_balance=float(st["backtest"]["initial_balance"]), system=system_sha256(),
-               progress=progress)
+               progress=progress, pregate=policy)
 
 
 def submission_snapshot(*, cfg=None, segments=None, path=None) -> dict:
@@ -666,7 +677,7 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
     返回 {"records": {代號: 記錄}, "refused": {代號: 原因}, "summary": 總表或 None}。
     """
     from .corr import correlation_summary
-    targets, refused = [], {}
+    targets, refused, skipped = [], {}, {}
     for d in code_dirs:
         try:
             if expected_fingerprint is not None and (d.is_symlink() or any(
@@ -681,6 +692,16 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
                         and current.get("code_sha256") == target.code_sha256)
                 if same:
                     return {"records": {target.code: current}, "refused": {}, "summary": None}
+            if getattr(ctx, "pregate", None) and ctx.pregate.get("mode") != "off":
+                from .pregate import check_target
+                verdict = check_target(target, option=ctx.pregate, tune_range=ctx.ranges["tune"],
+                                       data_dir=ctx.data_dir, progress=ctx.progress)
+                if (ctx.pregate.get("mode") == "enforce" and verdict is not None
+                        and verdict.get("status") == "low"):
+                    skipped[target.code] = {**verdict, "version": target.version,
+                                            "sheet_sha256": target.sheet_sha256,
+                                            "code_sha256": target.code_sha256}
+                    continue
             targets.append(target)
         except ScreenRefused as e:
             refused[Path(d).name] = str(e)
@@ -706,7 +727,7 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
                 log = validation_log_path(validation_log)
                 validation_pending_path(log, t.code, t.sheet_sha256, t.code_sha256).unlink(missing_ok=True)
     summary = None
-    if summary_path is not None and not tune_only:
+    if summary_path is not None and not tune_only and (targets or not skipped):
         summary = correlation_summary(targets, out, refused, ctx)
         from ..backtest.ledger import _jsonable
         Path(summary_path).write_text(json.dumps(_jsonable(summary), ensure_ascii=False, indent=1) + "\n",
@@ -714,7 +735,10 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
         for code, rec in records.items():                 # 相關性結論也寫回各自的記錄
             rec["correlation"] = summary["strategies"][code].get("correlation")
             write_record(next(t.dir for t in targets if t.code == code), rec)
-    return {"records": records, "refused": refused, "summary": summary}
+    result = {"records": records, "refused": refused, "summary": summary}
+    if skipped:
+        result["skipped"] = skipped
+    return result
 
 
 def _v2_statistical_passed(record: dict, classification: str) -> bool:
@@ -925,7 +949,9 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     ledger_path = Path(ledger_path)
     if not ledger_path.is_absolute():
         ledger_path = config.ROOT / ledger_path
-    ledger = LineageLedger(ledger_path)
+    pregate_policy = getattr(ctx, "pregate", None) or {"mode": "off"}
+    lazy_ledger = pregate_policy.get("mode") == "enforce"
+    ledger = None if lazy_ledger else LineageLedger(ledger_path)
     rules = rules_submission["rules"]
     intervals = rules["config"]["intervals"]
     development = intervals["development"]
@@ -984,6 +1010,7 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         class_ctx["A"] = v2_context(development, development, classification="A",
                                     authorization=a9_authorization)
     targets, refused, reservations, classifications, family_ids, existing, existing_targets = [], {}, {}, {}, {}, {}, {}
+    skipped = {}
     log = validation_log_path(validation_log)
     for d in code_dirs:
         try:
@@ -1016,6 +1043,18 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
                 raise ScreenRefused(f"{target.code}：此凍結版本已用過驗證段（或上次使用中斷待核對），"
                                     "每個版本只能用一次；未預約家族、未計算")
             worker = os.environ.get("FX_SCREEN_WORKER", "local")
+            policy = getattr(ctx, "pregate", None)
+            if policy and policy.get("mode") != "off":
+                from .pregate import check_target
+                verdict = check_target(target, option=policy,
+                                       tune_range=class_ctx[classification].ranges["tune"],
+                                       data_dir=ctx.data_dir, progress=ctx.progress)
+                if (policy.get("mode") == "enforce" and verdict is not None
+                        and verdict.get("status") == "low"):
+                    skipped[target.code] = {**verdict, "version": target.version,
+                                            "sheet_sha256": target.sheet_sha256,
+                                            "code_sha256": target.code_sha256}
+                    continue
             if classification == "A" and worker != "local":
                 if target.timeframe == "M1":
                     raise ScreenRefused("本批 A 類 M1 策略須由送篩者指定本機派工")
@@ -1028,6 +1067,10 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
                     raise ScreenRefused(str(exc)) from None
                 if not remote_host.market_cache_only:
                     raise ScreenRefused("A9 只允許市場快取唯讀工作站；未建立家族預約")
+            # Do not create/open the family ledger for a batch whose targets all
+            # stop at pregate. Existing-row recovery still uses the ledger below.
+            if ledger is None:
+                ledger = LineageLedger(ledger_path)
             fingerprints = {"sheet_sha256": target.sheet_sha256, "code_sha256": target.code_sha256}
             version_id = f"{target.code}:v{target.version}"
             ledger.register_family(target.symbol, family_id, classification,
@@ -1071,13 +1114,19 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
 
     if not targets:
         if not existing:
-            return {"records": {}, "refused": refused, "summary": None}
+            result = {"records": {}, "refused": refused, "summary": None}
+            if skipped:
+                result["skipped"] = skipped
+            return result
         for code, record in existing.items():
             sync_validation_use(record, existing_targets[code])
         recovery_inputs = {code: (Path(code_dirs[0]).parent / code, record) for code, record in existing.items()}
         recovered, summary = _finalize_v2_cohorts(recovery_inputs, rules=rules,
                                                    strategies_dir=strategies_dir, summary_path=summary_path)
-        return {"records": {**existing, **recovered}, "refused": refused, "summary": summary}
+        result = {"records": {**existing, **recovered}, "refused": refused, "summary": summary}
+        if skipped:
+            result["skipped"] = skipped
+        return result
     # Mixed submissions can include an already-scored B record whose validation
     # result was persisted just before a crash but whose ledger row was not.
     for code, record in existing.items():
@@ -1131,7 +1180,10 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     cohort_records, summary = _finalize_v2_cohorts(write_inputs, rules=rules,
                                                    strategies_dir=strategies_dir, summary_path=summary_path)
     records.update(cohort_records)
-    return {"records": records, "refused": refused, "summary": summary}
+    result = {"records": records, "refused": refused, "summary": summary}
+    if skipped:
+        result["skipped"] = skipped
+    return result
 
 
 def screen(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None, summary_path=None,

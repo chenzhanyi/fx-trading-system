@@ -931,6 +931,13 @@ def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
                     "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
                     "message": detail.get("message")}
                 continue
+            if detail.get("state") == "skipped":
+                dispositions[key] = {"code": code, "state": "skipped", "category": "pregate_skipped",
+                    "job_id": detail.get("id"), "reason": detail.get("message"),
+                    "classification": classification, "timeframe": timeframe,
+                    "version": strategy.get("version"), "family_id": family_ids[key],
+                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested")}
+                continue
             if detail.get("state") in ("error", "cancelled", "interrupted"):
                 dispositions[key] = {"code": code, "state": detail.get("state"),
                     "category": "screen_error", "job_id": detail.get("id"),
@@ -995,6 +1002,15 @@ def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
         for code, row in submitted.items():
             detail = json_request("/api/screen/" + urllib.parse.quote(code) + "/job")
             if detail.get("state") in ("queued", "running"):
+                continue
+            if detail.get("state") == "skipped":
+                dispositions[row["key"]] = {"code": code, "job_id": detail.get("id"),
+                    "state": "skipped", "category": "pregate_skipped",
+                    "classification": row["classification"], "timeframe": row["timeframe"],
+                    "version": row["version"], "family_id": row["family_id"],
+                    "dispatch_worker": detail.get("worker"), "worker_requested": detail.get("worker_requested"),
+                    "message": detail.get("message")}
+                finished.append(code)
                 continue
             outcome = json_request("/api/screen/" + urllib.parse.quote(code))
             record = outcome.get("record") or {}
