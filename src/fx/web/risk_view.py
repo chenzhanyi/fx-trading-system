@@ -32,7 +32,7 @@ def _wal_checksum(data, endian, s0=0, s1=0):
     return s0, s1
 
 
-def _apply_wal(main: bytes, wal: bytes) -> bytes:
+def _apply_wal(main: bytes, wal: bytes, info: dict | None = None) -> bytes:
     """Return the database image including every committed WAL transaction, entirely in memory.
 
     Follows SQLite's WAL recovery rules (salt match + cumulative checksum, stop at the first
@@ -43,14 +43,18 @@ def _apply_wal(main: bytes, wal: bytes) -> bytes:
     # commits are pending, so raise (caller reports RISK_LEDGER_BUSY, never the old checkpoint).
     if len(wal) < 32:
         raise ValueError("truncated WAL header")
-    magic, _version, page_size, _seq, salt1, salt2, c1, c2 = struct.unpack(">8I", wal[:32])
+    magic, version, page_size, _seq, salt1, salt2, c1, c2 = struct.unpack(">8I", wal[:32])
     if magic not in (0x377F0682, 0x377F0683):
         raise ValueError("bad WAL magic")
     endian = ">" if magic & 1 else "<"
     if (c1, c2) != _wal_checksum(wal[:24], endian):
         raise ValueError("bad WAL header checksum")
+    if version != 3007000:
+        raise ValueError("unsupported WAL format version")
     if page_size == 1:
         page_size = 65536
+    if page_size < 512 or page_size > 65536 or page_size & (page_size - 1):
+        raise ValueError("invalid WAL page size")
     s0, s1 = c1, c2
     pending, committed, size = {}, {}, None
     offset = 32
@@ -68,6 +72,8 @@ def _apply_wal(main: bytes, wal: bytes) -> bytes:
             committed.update(pending)
             pending, size = {}, commit_size
         offset += 24 + page_size
+    if info is not None:
+        info["committed_frames"] = bool(committed)
     if size is None:
         return main
     image = bytearray(main[:size * page_size].ljust(size * page_size, b"\0"))
@@ -105,10 +111,10 @@ def _read_snapshot(path, page, page_size, decision_id=None):
             continue
         if not data:
             return None  # zero-byte main file: no account data yet
-        merged = data
+        merged, wal_info = data, {"committed_frames": False}
         if wal_data:
             try:
-                merged = _apply_wal(data, wal_data)
+                merged = _apply_wal(data, wal_data, wal_info)
             except Exception as exc:  # malformed WAL: never show an older checkpoint as current
                 raise RiskLedgerBusy(str(path)) from exc
         if _HAS_DESERIALIZE:
@@ -117,7 +123,7 @@ def _read_snapshot(path, page, page_size, decision_id=None):
                 merged = merged[:18] + b"\x01\x01" + merged[20:]
             db = sqlite3.connect(":memory:")
             db.deserialize(merged)
-        elif merged == data:
+        elif not wal_info["committed_frames"]:
             # Python < 3.11 has no deserialize. With no committed WAL frames the main file is
             # current: immutable=1 opens it without locks, -shm/-wal or any other file creation.
             db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)

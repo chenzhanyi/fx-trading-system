@@ -195,7 +195,7 @@ def test_corrupt_wal_reports_busy_without_writing(tmp_path):
     before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()}
     from fx.web import risk_view
     import pytest as _pytest
-    # header checksum invalid -> WAL ignored like SQLite recovery; main file still readable
+    # non-empty WAL with an invalid header -> busy (never the older checkpoint)
     with _pytest.raises(risk_view.RiskLedgerBusy):
         risk_view._read_snapshot(path, 1, 25)
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before
@@ -254,3 +254,42 @@ def test_python_without_deserialize_falls_back_to_immutable_read(tmp_path, monke
     _, result = risk_account(settings(path), now=NOW)
     assert result["account"]["reason_code"] in ("RISK_ACCOUNT_CURRENT", "RISK_ACCOUNT_STALE")
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before
+
+
+def _wal_header(version=3007000, page_size=4096):
+    import struct
+    from fx.web.risk_view import _wal_checksum
+    head = struct.pack(">6I", 0x377F0682, version, page_size, 0, 11, 22)
+    c1, c2 = _wal_checksum(head, "<")
+    return head + struct.pack(">2I", c1, c2)
+
+
+@pytest.mark.parametrize("version,page_size", [(1, 4096), (3007000, 128), (3007000, 3000)])
+def test_wal_header_with_valid_checksum_but_invalid_fields_is_busy(tmp_path, version, page_size):
+    path = account_db(tmp_path / "account.sqlite3")
+    path.with_name(path.name + "-wal").write_bytes(_wal_header(version, page_size))
+    _, result = risk_account(settings(path), now=NOW)
+    assert result["account"]["reason_code"] == "RISK_LEDGER_BUSY"
+
+
+def test_fallback_busy_when_committed_frame_equals_main_page(tmp_path, monkeypatch):
+    import struct
+    from fx.web import risk_view
+    path = account_db(tmp_path / "account.sqlite3")
+    writer = sqlite3.connect(path)
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    writer.close()
+    main = path.read_bytes()
+    page = main[:4096]
+    head = _wal_header()
+    s0, s1 = struct.unpack(">2I", head[24:32])
+    frame_head = struct.pack(">2I", 1, len(main) // 4096)
+    s0, s1 = risk_view._wal_checksum(frame_head, "<", s0, s1)
+    s0, s1 = risk_view._wal_checksum(page, "<", s0, s1)
+    frame = frame_head + struct.pack(">4I", 11, 22, s0, s1) + page
+    path.with_name(path.name + "-wal").write_bytes(head + frame)
+    info = {}
+    assert risk_view._apply_wal(main, head + frame, info) == main and info["committed_frames"]
+    monkeypatch.setattr(risk_view, "_HAS_DESERIALIZE", False)
+    _, result = risk_account(settings(path), now=NOW)
+    assert result["account"]["reason_code"] == "RISK_LEDGER_BUSY"
