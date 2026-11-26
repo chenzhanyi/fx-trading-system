@@ -125,6 +125,96 @@ def test_audit_frequency_skips_replay_and_runs_on_every_nth_live_advance(tmp_pat
     assert execution._audit_advances == 2
 
 
+def test_shadow_run_once_persists_audit_phase_and_stops_on_corruption(tmp_path, monkeypatch):
+    """Exercise three CLI one-shot runs, including a forced audit after restart."""
+    import argparse
+    from fx.backtest import CostModel, Sizing
+    from fx.bridge.livestore import LiveStore
+    from fx.data import config as data_config
+    from fx.shadow.incremental import IncrementalExecution
+    from fx.shadow import feed
+    from fx.shadow.runner import Pipeline, register
+    from fx.shadow import cli
+    from fx.shadow.journal import encode
+
+    strategy_dir = frozen_strategy(tmp_path)
+    root = tmp_path / "pipeline"
+    live_dir = tmp_path / "live"
+    settings = {
+        "shadow": {"directory": str(root), "incremental_bars": True,
+                   "incremental_bars_audit_every": 2},
+        "bridge": {"live_max_delay_s": 0},
+        "runs_dir": str(tmp_path / "runs"),
+    }
+    monkeypatch.setenv("FX_SHADOW_DIR", str(root))
+    monkeypatch.setattr(data_config, "settings", lambda: settings)
+    monkeypatch.setattr(cli, "config", data_config)
+    monkeypatch.setattr(cli, "paths_from_settings", lambda *_: (live_dir, tmp_path / "bridge-status.json"))
+    monkeypatch.setattr(feed, "load_routes", lambda: {})
+    monkeypatch.setattr(feed.GapSpreadReleaseGate, "protected_symbols", ())
+    monkeypatch.setattr(cli, "load_hosts", lambda *_: {})
+    journal = register(
+        root, "once_audit", strategy_dir, "sim",
+        symbols={"EURUSD": data_config.symbol("EURUSD")}, cost=CostModel(),
+        sizing=Sizing("fixed", lots=0.1), initial_balance=10_000,
+        warmup_days=0, simulated=True, now="2024-07-10T09:59:00Z",
+    )
+    live = LiveStore(live_dir)
+    data = make_m1(pd.date_range("2024-07-10T09:59:00Z", periods=5, freq="min"))
+    data["time"] = data["time"].dt.as_unit("ns")
+    stream = data.rename(columns={"volume": "ticks"}).assign(
+        backfill=False, recv_time=data["time"] + pd.Timedelta(minutes=1))
+    live.write("sim", "EURUSD", stream.iloc[:2])
+
+    audits = []
+    original_audit = IncrementalExecution._audit
+
+    def counted_audit(self, *args, **kwargs):
+        audits.append(self._audit_advances)
+        return original_audit(self, *args, **kwargs)
+
+    monkeypatch.setattr(IncrementalExecution, "_audit", counted_audit)
+    original_tick = Pipeline.tick
+    runs = 0
+
+    def tick_once(self, now=None, **kwargs):
+        nonlocal runs
+        runs += 1
+        if runs == 3:
+            self.execution.cursor += 1
+        tick_time = {1: "2024-07-10T10:05:00Z", 2: "2024-07-10T10:06:00Z",
+                     3: "2024-07-10T10:07:00Z"}[runs]
+        return original_tick(self, now=tick_time, **kwargs)
+
+    monkeypatch.setattr(Pipeline, "tick", tick_once)
+    parser = argparse.ArgumentParser()
+    cli.add_args(parser)
+    args = parser.parse_args(["run", "--once"])
+    args.func(args)
+    status = journal.read_snapshot(limit=-1, replay=True)["status"]
+    assert status["incremental_bars_audit_rounds"] == 1
+
+    live.write("sim", "EURUSD", stream.iloc[[2]])
+    args.func(args)
+    before_third = journal.read_snapshot(limit=-1, replay=True)
+    assert before_third["status"]["incremental_bars_audit_rounds"] == 2
+
+    live.write("sim", "EURUSD", stream.iloc[[3]])
+    with pytest.raises(SystemExit) as exit_info:
+        args.func(args)
+    assert exit_info.value.code == 1
+    failed = journal.read_snapshot(limit=-1, replay=True)["status"]
+    after_failure = journal.read_snapshot(limit=-1, replay=True)
+    assert failed["incremental_bars_audit_rounds"] == 2
+    assert failed["state"] == "error"
+    assert "incremental_bars_audit_mismatch" in failed["error"]
+    assert failed.get("as_of") == before_third["status"].get("as_of")
+    assert len(after_failure["market"]) == len(before_third["market"])
+    for ledger in ("trades", "orders", "rejects"):
+        assert encode(after_failure[ledger]) == encode(before_third[ledger])
+    assert audits == [1, 2, 3]
+
+
 @pytest.mark.parametrize("strategy_name,timeframe", [("cz1", "M5"), ("ma_cross_demo", "M15")])
 def test_incremental_actual_frozen_strategy_exercises_real_bar_decisions(
     tmp_path, strategy_name, timeframe
@@ -333,4 +423,98 @@ def test_incremental_benchmark_20_days_plus_200_appends(tmp_path):
           f"ratio={incremental_ms / baseline_ms:.3f}")
     assert incremental_ms / baseline_ms < 0.5
     _same(reference, incremental)
+
+
+def test_incremental_int8_volume_aggregate_keeps_actual_entry_parity(tmp_path):
+    """A widened sum in the final M5 bucket must not be narrowed back to int8."""
+    from fx.backtest import Open
+    from fx.shadow.journal import encode
+    from fx.shadow.execution import ForwardExecution, make_execution
+
+    config, _ = _fixture(tmp_path)
+    config["timeframe"] = "M5"
+    config["start"] = pd.Timestamp("2024-07-10T09:59:00Z")
+
+    class VolumeThreshold:
+        def on_bar(self, ctx):
+            bucket = ctx.bars("M5", 1).iloc[-1]
+            if bucket["volume"] > 250 and ctx.position is None:
+                return Open("long", stop=float(bucket["bid_close"]) - 0.01)
+
+    market = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=6, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    market["volume"] = np.full(6, 60, dtype=np.int8)
+    reference = ForwardExecution(copy.deepcopy(config), VolumeThreshold())
+    incremental = make_execution({**config, "incremental_bars": True}, VolumeThreshold())
+    for end in (1, 5, 6):
+        prefix = market.iloc[:end].reset_index(drop=True)
+        reference.advance(prefix)
+        incremental.advance(prefix)
+    _same(reference, incremental)
+    assert reference.n_decisions == incremental.n_decisions == 1
+    assert reference.pos is not None and incremental.pos is not None
+    assert reference.pos.dir == incremental.pos.dir == 1
+    assert reference.pos.entry_time == incremental.pos.entry_time == pd.Timestamp("2024-07-10T10:05:00Z")
+    assert encode(reference.ledgers()) == encode(incremental.ledgers())
+    table, _ = reference.gate._table("M5")
+    first_bucket = pd.Timestamp("2024-07-10T10:00:00Z")
+    assert table.loc[table["open_time"] == first_bucket, "volume"].iloc[0] == 300
+
+
+def test_incremental_old_bar_revision_then_append_matches_full_rebuild(tmp_path, caplog):
+    from fx.shadow.journal import encode
+
+    config, strategy_class = _fixture(tmp_path)
+    config["timeframe"] = "M5"
+    config["start"] = pd.Timestamp("2024-07-10T09:59:00Z")
+    market = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=12, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    reference, incremental = _engines(config, strategy_class)
+    initial = market.iloc[:6].reset_index(drop=True)
+    reference.advance(initial)
+    incremental.advance(initial)
+    revised = initial.copy()
+    revised.loc[4, "bid_close"] = 1.10099
+    revised = pd.concat([revised, market.iloc[6:11]], ignore_index=True)
+    reference.advance(revised)
+    incremental.advance(revised)
+    assert "previous input tail changed" in caplog.text
+    _same(reference, incremental)
+    assert encode(reference.ledgers()) == encode(incremental.ledgers())
+    ref_table, _ = reference.gate._table("M5")
+    inc_table, _ = incremental.gate._table("M5")
+    revised_bucket = pd.Timestamp("2024-07-10T10:00:00Z")
+    ref_close = ref_table.loc[ref_table["open_time"] == revised_bucket, "bid_close"].iloc[0]
+    inc_close = inc_table.loc[inc_table["open_time"] == revised_bucket, "bid_close"].iloc[0]
+    assert ref_close == inc_close == 1.10099
+
+    further_append = pd.concat([revised, market.iloc[11:12]], ignore_index=True)
+    reference.advance(further_append)
+    incremental.advance(further_append)
+    _same(reference, incremental)
+    assert encode(reference.ledgers()) == encode(incremental.ledgers())
+
+
+def test_incremental_duplicate_out_of_order_append_matches_full_rebuild(tmp_path, caplog):
+    from fx.shadow.journal import encode
+
+    config, strategy_class = _fixture(tmp_path)
+    config["timeframe"] = "M5"
+    config["start"] = pd.Timestamp("2024-07-10T09:59:00Z")
+    market = make_m1(pd.date_range("2024-07-10T10:00:00Z", periods=11, freq="min"))
+    market["time"] = market["time"].dt.as_unit("ns")
+    duplicate = market.iloc[[3]].copy()
+    duplicate["bid_close"] = 1.10099
+    reference, incremental = _engines(config, strategy_class)
+    first = market.iloc[:6].reset_index(drop=True)
+    reference.advance(first)
+    incremental.advance(first)
+    appended = pd.concat([first, duplicate, market.iloc[[10]]], ignore_index=True)
+    reference.advance(appended)
+    incremental.advance(appended)
+    assert "input time ordering changed" in caplog.text
+    _same(reference, incremental)
+    assert encode(reference.ledgers()) == encode(incremental.ledgers())
+    assert reference.n_decisions == incremental.n_decisions
+    assert reference.n_decisions == 2
 

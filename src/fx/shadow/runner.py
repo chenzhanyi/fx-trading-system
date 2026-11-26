@@ -455,6 +455,9 @@ class Pipeline:
              "incremental_bars_audit_every": incremental_bars_audit_every})
         self.incremental_config = {"incremental_bars": incremental_bars,
                                   "incremental_bars_audit_every": incremental_bars_audit_every}
+        if incremental_bars:
+            self.incremental_config["incremental_bars_audit_rounds"] = self.status.get(
+                "incremental_bars_audit_rounds", 0)
         self.ledgers = {kind: saved[kind] for kind in ("trades", "orders", "rejects")}
         self.start = pd.Timestamp(self.config["start"])
         self.closures = (closures or {}).get((self.config["source"], self.config["symbol"]), ())
@@ -877,6 +880,9 @@ class Pipeline:
                       sources_admitted={str(key): int(value) for key, value in
                                         eligible["source"].value_counts().items()},
                       executor=executor)
+        if self.incremental_config["incremental_bars"]:
+            status["incremental_bars_audit_rounds"] = (
+                self.incremental_config["incremental_bars_audit_rounds"] + 1)
         feed_switches = []
         if active_failover:
             prior_source = str(self.market["source"].iloc[-1]) if not self.market.empty else None
@@ -928,6 +934,11 @@ class Pipeline:
         self.ledgers = ledgers
         self.skips = [*self.skips, *new_skips]
         self.market, self.status = combined, status
+        if self.incremental_config["incremental_bars"]:
+            # The durable journal status is the source of truth for the next executor seed.
+            self.incremental_config["incremental_bars_audit_rounds"] = self.status[
+                "incremental_bars_audit_rounds"]
+            self.run_settings = _with_runtime_options(self.run_settings, self.incremental_config)
         if feed_switches:
             self._append_switches(feed_switches)
             self.switch_stage.unlink()

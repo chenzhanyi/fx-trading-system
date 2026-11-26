@@ -39,7 +39,11 @@ def make_execution(config, strategy):
     enabled, audit_every = incremental_options(config)
     if enabled:
         from .incremental import IncrementalExecution
-        return IncrementalExecution(config, strategy, audit_every=audit_every)
+        rounds = config.get("incremental_bars_audit_rounds", 0)
+        if isinstance(rounds, bool) or not isinstance(rounds, numbers.Integral) or rounds < 0:
+            raise ValueError("incremental_bars_audit_rounds 必須為非負整數")
+        return IncrementalExecution(config, strategy, audit_every=audit_every,
+                                    audit_rounds=int(rounds))
     return ForwardExecution(config, strategy)
 
 
