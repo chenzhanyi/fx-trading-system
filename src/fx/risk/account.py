@@ -845,7 +845,9 @@ class Account:
                 raise ValueError("invalid receive timestamp")
             bid, ask = self._quote_pair(bar)
             recv_ns = bar.get("recv_ns")
-            if bar.get("reliable", True) is False:
+            # Preserve the source contract: an omitted flag is trusted for
+            # legacy rows, while any present value is interpreted by truthiness.
+            if not bool(bar.get("reliable", True)):
                 return None, None, "unreliable"
             if int(recv_ns) > int(decision_ns):
                 return None, None, "unreliable"
@@ -1179,7 +1181,7 @@ class Account:
         mark = {}
         if exact:
             mark = {"recv_ns": exact.get("recv_ns"), "source": exact.get("source", exact.get("source_kind")),
-                    "quality": exact.get("quality"), "bar": exact, "reliable": exact.get("reliable", True)}
+                    "quality": exact.get("quality"), "bar": exact}
         recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
         decision_ns = quote_clock
         if exact:

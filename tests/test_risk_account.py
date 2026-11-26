@@ -2399,3 +2399,76 @@ def test_persisted_carry_mark_survives_consecutive_unusable_closes_then_recovers
     assert recovered["state"]["drawdown_reference"] == pytest.approx(held_drawdown)
     assert account.compare(tmp_path / "carry-mark-replay.sqlite3")["equal"] is True
 
+
+# Fixed expectations from running the same inputs against 1a33722.
+@pytest.mark.parametrize(("reliable", "expected_reason", "expected_fills"), [
+    (False, "market_unavailable", 0),
+    (0, "market_unavailable", 0),
+    (0.0, "market_unavailable", 0),
+    (None, "market_unavailable", 0),
+    ("", "market_unavailable", 0),
+    ("omitted", "accepted", 1),
+    (True, "accepted", 1),
+    (1, "accepted", 1),
+], ids=["false", "zero-int", "zero-float", "null", "empty-string",
+       "omitted-default", "true", "one"])
+def test_new_entry_reliable_flag_preserves_truthiness_contract(
+        tmp_path, reliable, expected_reason, expected_fills):
+    journal = _open_journal(tmp_path / "paper", "paper", "EURUSD", "long",
+                            1.1, 1.09, 0.05, 100000, 0.0001)
+    _set_trade_entry(journal, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=1.1, stop=1.09)
+    if reliable == "omitted":
+        stamp = pd.Timestamp("2026-11-26T00:02:00Z").value
+        with journal.connect(write=True) as db:
+            row = json.loads(db.execute("SELECT row FROM bars WHERE time=?", (stamp,)).fetchone()[0])
+            row.pop("reliable", None)
+            db.execute("UPDATE bars SET row=? WHERE time=?", (encode(row), stamp))
+    else:
+        _set_quote_quality(journal, 2, reliable=reliable)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [journal])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    decision = next(row for row in result["decisions"] if row[2] == "trade:7:entry")
+    with sqlite3.connect(db_path) as db:
+        payload_raw, = db.execute(
+            "SELECT payload FROM decisions WHERE channel='paper' AND signal_id='trade:7:entry'").fetchone()
+    assert decision[5] == expected_reason
+    assert json.loads(payload_raw)["market"]["reliable"] is (expected_reason == "accepted")
+    fills = [row for row in result["fills"] if row[2] == "7" and row[4] == "entry"]
+    assert len(fills) == expected_fills
+    assert account.compare(tmp_path / "reliable-flag-replay.sqlite3")["equal"] is True
+
+
+@pytest.mark.parametrize("reliable", [0, None], ids=["zero", "null"])
+def test_zero_or_null_existing_mark_blocks_other_channel_entry(tmp_path, reliable):
+    eur = _open_journal(tmp_path / "eur", "a", "EURUSD", "short", 1.1000, 1.1100,
+                        .20, 100000, .0001)
+    gold = _open_journal(tmp_path / "gold", "b", "XAUUSD", "short", 2017.5, 2027.5,
+                         .04, 100, .1)
+    _set_trade_entry(eur, entry_time="2026-11-26T00:01:00Z",
+                     signal_time="2026-11-26T00:00:00Z", price=1.1000, stop=1.1040)
+    _set_trade_entry(gold, entry_time="2026-11-26T00:02:00Z",
+                     signal_time="2026-11-26T00:01:00Z", price=2017.5, stop=2027.5)
+    _set_quote_quality(eur, 2, reliable=reliable, bid=1.0989, ask=1.0990)
+    cfg = Config.from_dict({"enabled": True, "initial_balance": 10000,
+                            "effective_from": "2026-11-26T00:00:00Z"})
+    db_path = tmp_path / "account.sqlite3"
+    account = Account(cfg, db_path, [eur, gold])
+    result = account.advance(now="2026-11-26T00:07:00Z")
+    entry = next(row for row in result["decisions"] if row[1] == "b" and row[2] == "trade:7:entry")
+    with sqlite3.connect(db_path) as db:
+        pre_raw, payload_raw = db.execute(
+            "SELECT pre_risk,payload FROM decisions WHERE channel='b' "
+            "AND signal_id='trade:7:entry'").fetchone()
+    pre, payload = json.loads(pre_raw), json.loads(payload_raw)
+    assert entry[5] == "market_unavailable"
+    assert pre["equity"] == pytest.approx(9998.0)
+    assert not [row for row in result["fills"] if row[1] == "b" and row[2] == "7"]
+    assert [(q["owner"], q["symbol"], q["reason"]) for q in payload["affected_quotes"]] == [
+        ("a", "EURUSD", "unreliable")
+    ]
+    assert account.compare(tmp_path / "zero-null-mark-replay.sqlite3")["equal"] is True
+
