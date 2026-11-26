@@ -136,33 +136,70 @@ class Account:
                 "cursors": {k: json.loads(v) for k, v in snap["cursors"].items()},
                 "decisions": snap["decisions"], "fills": snap["fills"], "reservations": snap["reservations"]}
 
+    @staticmethod
+    def _decode_observation_event(payload):
+        """Read current account-event envelopes and legacy list payloads."""
+        if isinstance(payload, list):
+            return payload, None
+        if isinstance(payload, dict) and isinstance(payload.get("observations"), list):
+            recovery = payload.get("account_recovery_decision_ns")
+            if recovery is not None and (isinstance(recovery, bool) or not isinstance(recovery, int)):
+                raise ValueError("invalid account recovery timestamp in source observation")
+            return payload["observations"], recovery
+        raise ValueError("invalid source observation event payload")
+
+    def _drain_pending_observation(self):
+        """Finish the last durable observation before accepting a later input.
+
+        The source sample is read from account_events, never from the live journals,
+        so controls and advance share the exact same recovery and replay ordering.
+        Caller holds the account file lock.
+        """
+        pending_id = self._state_snapshot().get("pending_source_event_id")
+        if pending_id is not None:
+            with sqlite3.connect(self.database) as db:
+                pending = db.execute(
+                    "SELECT at_ns,payload,input_hash FROM account_events WHERE id=? AND kind='source_observation'",
+                    (int(pending_id),)).fetchone()
+            if pending is None:
+                raise ValueError(f"pending source event {pending_id} is missing or invalid")
+            try:
+                payload = json.loads(pending[1])
+                if digest(payload) != pending[2]:
+                    raise ValueError("pending source observation hash mismatch")
+                observations, recovery_ns = self._decode_observation_event(payload)
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"pending source observation {pending_id} is invalid") from exc
+            self._advance_observations(observations, int(pending[0]), retrying=True,
+                                       event_id=int(pending_id), account_recovery_ns=recovery_ns)
+
     def _control(self, kind, payload, now=None):
         if self.read_only:
             raise PermissionError("read-only account")
         at = _now_ns(now)
-        if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
-            channel = str(payload["channel"])
-            channels = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", "")))
-                        for j in self._channels()}
-            if channel not in channels:
-                raise ValueError(f"unknown account channel: {channel}")
-            if kind == "include":
-                matching = next((j for j in self._channels() if
-                    str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))) == channel), None)
-                if matching is not None:
-                    from .source import read_pipeline
-                    observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
-                    if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
-                        raise ValueError("paused channel cannot be included")
         lock = self._lock()
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state_now = self._state_snapshot()
             if at < int(state_now.get("last_input_ns", state_now.get("last_observation_now", 0)) or 0):
                 raise ValueError("account controls must use a monotonic UTC timestamp")
+            self._drain_pending_observation()
+            if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
+                channel = str(payload["channel"])
+                channel_objects = {str(getattr(j, "pipeline_id", getattr(getattr(j, "directory", None), "name", ""))): j
+                                   for j in self._channels()}
+                matching = channel_objects.get(channel)
+                if matching is None:
+                    raise ValueError(f"unknown account channel: {channel}")
+                if kind == "include":
+                    from .source import read_pipeline
+                    observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
+                    if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
+                        raise ValueError("paused channel cannot be included")
             if kind == "resume":
+                # Resume retains its pre-existing outbox recovery fallback even when
+                # there was no pending source observation to drain.
                 self._recover(at)
-                state_now = self._state_snapshot()
                 with sqlite3.connect(self.database) as check_db:
                     pending = check_db.execute("SELECT COUNT(*) FROM decisions WHERE phase!='acknowledged'").fetchone()[0]
                     unknown = check_db.execute("SELECT COUNT(*) FROM reservations WHERE state='unknown'").fetchone()[0]
@@ -234,31 +271,28 @@ class Account:
             prior_set_row = db.execute(
                 "SELECT at_ns,payload FROM account_events WHERE kind='source_observation' AND at_ns<=? "
                 "ORDER BY id DESC LIMIT 1", (now,)).fetchone()
-        prior_set = {str(x["id"]): x for x in json.loads(prior_set_row[1])} if prior_set_row else {}
-        prior_samples = ({channel: (int(prior_set_row[0]), sample)
-                          for channel, sample in prior_set.items()} if prior_set_row else {})
+        if prior_set_row:
+            prior_payload = json.loads(prior_set_row[1])
+            prior_observations, _ = self._decode_observation_event(prior_payload)
+            prior_account_lagged = (bool(prior_payload.get("account_lagged", False))
+                                    if isinstance(prior_payload, dict) else
+                                    self._has_lagging_source(
+                                        prior_observations, self._state_snapshot().get("included", {}),
+                                        (int(prior_set_row[0]) // 60_000_000_000) * 60_000_000_000))
+        else:
+            prior_account_lagged = False
         included = self._state_snapshot().get("included", {})
-        for obs in results:
-            channel = str(obs["id"])
-            if prior_set_row and included.get(channel) and channel not in prior_set:
-                obs["recovered_decision_ns"] = now
-                continue
-            sample = prior_samples.get(str(obs["id"]))
-            if not sample:
-                continue
-            prior_at, prior = sample
-            prior_asof, prior_status = prior.get("as_of_ns"), prior.get("status", {})
-            prior_closed_minute = (prior_at // 60_000_000_000) * 60_000_000_000
-            unavailable = (prior_asof is None or int(prior_asof) < prior_closed_minute
-                           or prior_status.get("error") or prior_status.get("state") in
-                           {"gap", "stale", "error", "waiting", "paused"})
-            if unavailable and self._confirmed_closed(prior, prior_closed_minute):
-                unavailable = False
-            status, asof = obs.get("status", {}), obs.get("as_of_ns")
-            available = (not status.get("error") and status.get("state") not in
-                         {"gap", "stale", "error", "waiting", "paused"} and asof is not None)
-            if unavailable and available:
-                obs["recovered_decision_ns"] = now
+        included_now = {str(o["id"]): bool(included.get(str(o["id"]), not o.get("paused"))
+                                             and not o.get("paused"))
+                        for o in results}
+        for channel, yes in included.items():
+            if yes:
+                included_now.setdefault(str(channel), True)
+        horizon_ns = (int(now) // 60_000_000_000) * 60_000_000_000
+        account_lagged = self._has_lagging_source(results, included_now, horizon_ns)
+        account_recovery_ns = int(now) if prior_account_lagged else None
+        event_payload = {"observations": results, "account_lagged": account_lagged,
+                         "account_recovery_decision_ns": account_recovery_ns}
         # Persist the complete sampled set and all cursor advances before making any decision.
         with self.store.transaction() as db:
             for obs in results:
@@ -267,7 +301,6 @@ class Account:
                 db.execute("INSERT OR IGNORE INTO observations(at_ns,channel,kind,payload,input_hash) VALUES(?,?,?,?,?)",
                            (now, channel, "source", encode(obs), body_hash))
                 self._set(db, "last_observation_now", now)
-                self._set(db, "last_input_ns", now)
                 self._set(db, "observation_hash", body_hash)
                 db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (channel, encode(obs.get("cursor", {}))))
                 for signal in obs.get("signals", []):
@@ -278,9 +311,12 @@ class Account:
                     db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
                                (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
             event = db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
-                               (now, "source_observation", encode(results), digest(results)))
+                               (now, "source_observation", encode(event_payload), digest(event_payload)))
             self._set(db, "pending_source_event_id", int(event.lastrowid))
-        return results
+            # Persist the sample time even for an empty observation set. Keep the
+            # historical last_observation_now behavior tied to actual observations.
+            self._set(db, "last_input_ns", now)
+        return event_payload
 
     def advance(self, now=None):
         """Observe all current channels and process closed events in canonical order."""
@@ -293,24 +329,18 @@ class Account:
             previous = int(self._state_snapshot().get("last_input_ns", 0) or 0)
             if at < previous:
                 raise ValueError("advance timestamps must be monotonic UTC")
-            pending_id = self._state_snapshot().get("pending_source_event_id")
-            if pending_id is not None:
-                with sqlite3.connect(self.database) as db:
-                    pending = db.execute(
-                        "SELECT at_ns,payload FROM account_events WHERE id=? AND kind='source_observation'",
-                        (int(pending_id),)).fetchone()
-                if pending:
-                    self._advance_observations(json.loads(pending[1]), int(pending[0]),
-                                               retrying=True, event_id=int(pending_id))
-            observations = self._observe(at)
-            self._last_observations = observations
+            self._drain_pending_observation()
+            observation_event = self._observe(at)
+            observations, recovery_ns = self._decode_observation_event(observation_event)
             current_pending_id = self._state_snapshot().get("pending_source_event_id")
-            return self._advance_observations(observations, at, event_id=current_pending_id)
+            return self._advance_observations(observations, at, event_id=current_pending_id,
+                                              account_recovery_ns=recovery_ns)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
 
-    def _advance_observations(self, observations, at, *, retrying=False, event_id=None):
+    def _advance_observations(self, observations, at, *, retrying=False, event_id=None,
+                              account_recovery_ns=None):
         # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
         with self.store.transaction() as db:
             s = self._state(db)
@@ -337,9 +367,10 @@ class Account:
             self._set(db, "included", members)
             self._set(db, "membership_since", membership_since)
             self._set(db, "last_input_ns", at)
-            self._set(db, "ready", all(c in known and not known[c].get("paused")
-                                        and not known[c].get("status", {}).get("error")
-                                        for c, yes in members.items() if yes))
+            ready = all(c in known and not known[c].get("paused")
+                        and not known[c].get("status", {}).get("error")
+                        for c, yes in members.items() if yes)
+            self._set(db, "ready", ready)
             for channel, obs in known.items():
                 self._set(db, "last_observation_now", at)
                 self._set(db, "observation_hash", digest(obs))
@@ -372,21 +403,8 @@ class Account:
             membership = self._state_snapshot().get("included", {})
             active_ids = [c for c, is_in in membership.items() if is_in]
             # Every included channel must have observed this closed instant without error.
-            def channel_ready(c):
-                obs = by_channel.get(c)
-                if not obs or obs.get("paused"):
-                    return False
-                status = obs.get("status", {})
-                if status.get("error") or status.get("state") in {"gap", "stale", "error", "waiting", "paused"}:
-                    return False
-                asof = obs.get("as_of_ns")
-                if asof is not None and int(asof) >= event_ns:
-                    return True
-                if self._confirmed_closed(obs, event_ns):
-                    return True
-                return any(int(sk.get("start_ns", 0)) <= event_ns <= int(sk.get("end_ns", -1))
-                           for sk in obs.get("skips", []))
-            ready = bool(active_ids) and all(channel_ready(c) for c in active_ids)
+            ready = bool(active_ids) and all(
+                self._channel_ready(by_channel.get(c), event_ns) for c in active_ids)
             confirming_recv = []
             with sqlite3.connect(self.database) as db:
                 for channel in active_ids:
@@ -444,7 +462,8 @@ class Account:
                 if signal.get("kind") == "order_release" and signal.get("reason") == "filled":
                     # Entry event performs the one-time reservation-to-position conversion.
                     return
-                self._process(channel, sid, signal, obs, event_ns, at)
+                self._process(channel, sid, signal, obs, event_ns, at,
+                              account_recovery_ns=account_recovery_ns)
 
             reductions = [r for r in batch if (r[1], r[2]) not in parent
                           and r[3].get("kind") in ("partial", "exit", "modify", "order_release")]
@@ -594,6 +613,39 @@ class Account:
             return _first_expected(start, end, session, closures) is None
         except (TypeError, ValueError, KeyError):
             return False
+
+    def _channel_ready(self, obs, event_ns):
+        """Whether one source confirms an event instant using its watermark/skip data."""
+        if not obs or obs.get("paused"):
+            return False
+        status = obs.get("status", {})
+        if status.get("error") or status.get("state") in {
+                "gap", "stale", "error", "waiting", "paused"}:
+            return False
+        asof = obs.get("as_of_ns")
+        if asof is not None and int(asof) >= int(event_ns):
+            return True
+        if self._confirmed_closed(obs, int(event_ns)):
+            return True
+        return any(int(sk.get("start_ns", 0)) <= int(event_ns) <= int(sk.get("end_ns", -1))
+                   for sk in obs.get("skips", []))
+
+    def _has_lagging_source(self, observations, included, horizon_ns):
+        """Apply the same per-channel watermark test used before processing a batch."""
+        by_channel = {str(o.get("id")): o for o in observations}
+        active_ids = [str(c) for c, yes in included.items() if yes]
+        if not included:
+            active_ids = [str(o["id"]) for o in observations if not o.get("paused")]
+        if any(channel not in by_channel for channel in active_ids):
+            return True
+        for channel in active_ids:
+            obs = by_channel[channel]
+            if obs.get("paused"):
+                continue
+            if self._channel_ready(obs, horizon_ns):
+                continue
+            return True
+        return False
 
     def _record_excluded(self, channel, sid, signal, event_ns, at, *, reason="channel_excluded"):
         did = hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
@@ -799,7 +851,7 @@ class Account:
         if self.fault:
             self.fault(label, decision_id)
 
-    def _process(self, channel, sid, signal, obs, event_ns, at):
+    def _process(self, channel, sid, signal, obs, event_ns, at, *, account_recovery_ns=None):
         from .rules import Holding, Intent, Market, RiskState, decide
 
         state = self._state_snapshot()
@@ -854,7 +906,7 @@ class Account:
         intent_kind = {"entry":"open", "order_place":"open", "partial":"reduce", "exit":"reduce",
                        "order_release":"release", "modify":"protective"}.get(kind, "open")
         price = signal.get("entry")
-        source_cfg = next((x.get("config", {}) for x in self._last_observations if str(x.get("id")) == channel), {}) if hasattr(self, "_last_observations") else {}
+        source_cfg = obs.get("config", {})
         spec = source_cfg.get("spec", {})
         contract_size = signal.get("contract_size", spec.get("contract_size", spec.get("contract_size_units")))
         pip_size = signal.get("pip_size", spec.get("pip_size"))
@@ -878,9 +930,15 @@ class Account:
             except (TypeError, ValueError):
                 mark["reliable"] = False
         recv_ns = int(mark["recv_ns"]) if mark.get("recv_ns") is not None else None
-        recovery_ns = int(obs.get("recovered_decision_ns", 0) or 0) if intent_kind == "open" else 0
-        decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)),
-                          recovery_ns, int(recv_ns or 0))
+        if intent_kind == "open" and account_recovery_ns is not None:
+            # Recovery is account-wide and was persisted with this source event.
+            decision_ns = int(account_recovery_ns)
+        else:
+            # Legacy observations retain their original per-channel timestamp behavior.
+            recovery_ns = (int(obs.get("recovered_decision_ns", 0) or 0)
+                           if intent_kind == "open" else 0)
+            decision_ns = max(int(event_ns), int(at if was_blocked else obs.get("synchronized_decision_ns", event_ns)),
+                              recovery_ns, int(recv_ns or 0))
         if was_blocked:
             blocked.pop(blocked_key, None)
         day = dt.datetime.fromtimestamp(decision_ns / 1e9, tz=dt.timezone.utc).date().isoformat()
@@ -952,7 +1010,9 @@ class Account:
             if actual_hash != expected_hash:
                 raise ValueError(f"persisted account input corruption at event {kind}@{at}")
             if kind == "source_observation":
-                other._advance_observations(data, int(at))
+                observations, recovery_ns = other._decode_observation_event(data)
+                other._advance_observations(observations, int(at),
+                                            account_recovery_ns=recovery_ns)
             else:
                 other._control(kind, data, int(at))
         return other.status()
