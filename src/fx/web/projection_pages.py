@@ -363,11 +363,9 @@ def _batches(server, now):
         return {"cards": [status_card("batches", state="unknown", reason_code="BATCH_MANAGER_UNAVAILABLE",
                     next_action="確認批次管理是否已啟用。", now=now)], "current": [], "recent": []}
     rows = manager.listing().get("batches") or []
-    current = [row for row in rows if row.get("state") in {"running", "active"}]
     pending = [row for row in rows if row.get("state") in {"queued", "paused", "cancelling", "second_round_tracking"}]
     recent = sorted(rows, key=lambda row: row.get("updated_at") or "", reverse=True)[:20]
-    cards = []
-    for row in recent:
+    def project(row):
         batch_state = row.get("state")
         active = batch_state in {"running", "active"}
         pending_state = row.get("state") in {"queued", "paused", "cancelling", "second_round_tracking"}
@@ -375,22 +373,34 @@ def _batches(server, now):
         batch_projection_state = ("fault" if batch_state == "halted" else "waiting" if pending_state
                                   else "normal" if active or batch_state in {"completed", "cancelled"}
                                   else "unknown")
-        cards.append(status_card(f"batch:{row.get('id')}",
+        return status_card(f"batch:{row.get('id')}",
             state=batch_projection_state,
             reason_code="BATCH_ACTIVE" if active else f"BATCH_{str(batch_state).upper()}",
             next_action="檢視批次進度" if active else "檢視批次結果",
             at=row.get("updated_at"), now=now, stale_after=GEN_STALE_SECONDS,
             batch_id=row.get("id"), kind=row.get("kind"), state_label=row.get("state"), phase=row.get("phase"),
             round=row.get("round"), completed=row.get("completed"), total=row.get("total"),
-            second_round={k: r2.get(k) for k in ("eligible", "tracked", "terminal", "state_counts", "state")}))
+            second_round={k: r2.get(k) for k in ("eligible", "tracked", "terminal", "state_counts", "state")})
+    cards = [project(row) for row in recent]
     def view(row):
         r2 = row.get("second_round") if isinstance(row.get("second_round"), dict) else {}
         return {**{k: row.get(k) for k in ("id", "kind", "batch_number", "batch_count", "state", "phase", "round",
                                            "completed", "total", "namespace_completed", "namespace_total", "updated_at",
                                            "dispatch_terminal", "error_summary")},
                 "second_round": {k: r2.get(k) for k in ("eligible", "tracked", "terminal", "state_counts", "state")}}
-    return {"cards": cards, "current": [view(row) for row in current],
-            "pending": [view(row) for row in pending], "recent": [view(row) for row in recent]}
+    cards_by_id = {card.get("batch_id"): card for card in cards}
+    current, stale_work, fault_work = [], [], []
+    for row in rows:
+        item = view(row)
+        card = cards_by_id.get(row.get("id")) or project(row)
+        if row.get("state") in {"running", "active"} and card["state"] == "normal":
+            current.append(item)
+        elif row.get("state") in {"running", "active"} and card["state"] == "stale":
+            stale_work.append({**item, "status": "stale", "reason_code": card["reason_code"]})
+        elif card["state"] == "fault":
+            fault_work.append({**item, "status": "fault", "reason_code": card["reason_code"]})
+    return {"cards": cards, "current": current, "pending": [view(row) for row in pending],
+            "stale_work": stale_work, "fault_work": fault_work, "recent": [view(row) for row in recent]}
 
 
 def loaders(app, page, now, server=None) -> dict[str, Callable[[], dict]]:

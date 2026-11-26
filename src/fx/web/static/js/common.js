@@ -109,12 +109,13 @@
         ["待你處理", panel.awaiting_human || [], (r) => r.updated_at, "updated_at"],
         ["歷史作業（狀態過舊）", panel.stale_work || [], (r) => r.started_at || r.updated_at, "stale"],
       ];
+      if (panel.fault_work?.length) columns.push(["故障作業", panel.fault_work, (r) => r.updated_at, "fault"]);
       const roundLabel = (kind) => ({ first: "第一輪", first_round: "第一輪", second: "第二輪", second_round: "第二輪", native: "收件計畫", inbox: "收件計畫" })[kind] || kind || "作業";
       const groups = columns.map(([label, rows, timeOf, timeKind]) => FX.h("section.projection-work-group", null,
         FX.h("h4", null, label + " · " + rows.length),
         rows.length ? rows.slice(0, 6).map((r) => FX.h("div.projection-work-row", null,
           FX.h("b", null, r.title || r.code || r.id || "作業"),
-          FX.h("span", null, [roundLabel(r.kind), r.status === "stale" ? "歷史記錄" : r.terminal === true ? "已完成" : r.terminal === false ? "追蹤中" : r.state, r.running_step || r.current_phase || r.queued_step, r.questions ? `${r.required || 0}/${r.questions} 題必答` : ""].filter(Boolean).join(" · ")),
+          FX.h("span", null, [roundLabel(r.kind), r.status === "fault" ? "故障" : r.status === "stale" ? "歷史記錄" : r.terminal === true ? "已完成" : r.terminal === false ? "追蹤中" : r.state, r.running_step || r.current_phase || r.queued_step, r.questions ? `${r.required || 0}/${r.questions} 題必答` : ""].filter(Boolean).join(" · ")),
           FX.h("time", null, timeOf(r) ? (timeKind === "started_at" ? "開始於 " : timeKind === "finished_at" ? "完成於 " : "更新於 ") + FX.fmtTime(timeOf(r), "sec") : "時間未知"))) : FX.h("p.small.muted", null, "目前沒有項目")));
       const sourceErrors = panel.source_errors && Object.entries(panel.source_errors);
       box.appendChild(FX.h("div.projection-work", null, groups,
@@ -146,7 +147,8 @@
             FX.h("span", null, p.cursor ? "賬本游標 " + FX.fmtTime(p.cursor, "sec") : "賬本游標未知"),
             FX.h("span", null, `目前來源：${p.current_source || (state === "stale" ? "資料過舊，沒有目前來源" : "未知")}`),
             p.last_source && p.last_source !== p.current_source ? FX.h("span", null, "最近記錄來源：" + p.last_source) : null,
-            card.reason_code ? FX.h("span.projection-detail", null, card.reason_code) : null,
+            state === "waiting" && card.reason_code === "SHADOW_ADMISSION_CLOSED" && p.last_qualified_m1_at ? FX.h("span", null, "停機期間最後行情 " + FX.fmtTime(p.last_qualified_m1_at, "sec") + `（${FX.ago(p.last_qualified_m1_at)}）`) : null,
+            card.display_message || card.reason_code ? FX.h("span.projection-detail", null, [card.display_message, card.reason_code].filter(Boolean).join(" · ")) : null,
             card.next_action ? FX.h("span.projection-next", null, card.next_action) : null));
         if (p.failover) {
           const route = p.failover;
@@ -158,10 +160,9 @@
             FX.h("time", null, FX.fmtTime(event.recorded_at || event.time, "sec"))));
           shell.appendChild(FX.h("details.projection-route", { "data-projection-key": "route:" + p.id },
             FX.h("summary", null, `故障切換：${routeState} · 主 ${route.primary || "—"} · 備 ${route.backup || "—"} · ${route.enabled ? "已啟用" : "未啟用"} · 目前 ${route.current_source || "無"}`),
-            route.error ? FX.h("p.projection-fault", null, "路由設定錯誤：" + route.error) : null,
             route.last_switch ? FX.h("p.projection-time", null, "最近切換 " + FX.fmtTime(route.last_switch.recorded_at || route.last_switch.time || route.last_switch, "sec")) : null,
-            route.history_error ? FX.h("p.projection-fault", null, "切換記錄讀取失敗：" + route.history_error) : null,
-            switchRows.length ? switchRows : FX.h("p.small.muted", null, "沒有來源切換記錄")));
+            route.history_error ? FX.h("p.projection-fault", null, `${route.history_reason_code || "PROJECTION_SOURCE_ERROR"} · ${route.history_source || "feed_switches.jsonl"}`) : null,
+            switchRows.length ? switchRows : route.history_error ? null : FX.h("p.small.muted", null, "沒有來源切換記錄")));
         }
         const cost = p.cost || {};
         const costRows = [
@@ -180,6 +181,11 @@
         return shell;
       });
       box.appendChild(FX.h("div.projection-pipelines", null, rows));
+    }
+    const globalSourceErrors = Array.isArray(panel.source_errors) ? panel.source_errors.filter((e) => !e.pipeline_id) : [];
+    if (globalSourceErrors.length) {
+      box.appendChild(FX.h("div.projection-source-errors", null, globalSourceErrors.map((e) =>
+        FX.h("p.projection-fault", null, `${e.reason_code} · ${e.source}`))));
     }
     const rounds = panel.rounds || panel.screen_rounds;
     if (Array.isArray(rounds) && rounds.length) {

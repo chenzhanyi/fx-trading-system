@@ -250,6 +250,35 @@ def test_screen_jobs_current_excludes_stale_and_missing_timestamps():
     assert {row["status"] for row in panel["stale_work"]} == {"stale", "unknown"}
 
 
+def test_batches_exclude_stale_running_from_current_and_group_faults(tmp_path):
+    class BatchManager:
+        def listing(self):
+            return {"batches": [
+                {"id": "fresh", "state": "running", "updated_at": "2026-11-27T00:00:00+00:00"},
+                {"id": "old", "state": "running", "updated_at": "2026-11-25T00:00:00+00:00"},
+                {"id": "broken", "state": "halted", "updated_at": "2026-11-27T00:00:00+00:00"},
+            ]}
+
+    from fx.web.projection_pages import _batches
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    server = SimpleNamespace(batch_manager=BatchManager())
+    panel = _batches(server, now)
+    assert [row["id"] for row in panel["current"]] == ["fresh"]
+    stale_card = next(card for card in panel["cards"] if card["batch_id"] == "old")
+    assert stale_card["state"] == "stale"
+    assert [(row["id"], row["status"], row["reason_code"]) for row in panel["stale_work"]] == [
+        ("old", "stale", "BATCH_ACTIVE_STALE")]
+    assert [(row["id"], row["status"], row["reason_code"]) for row in panel["fault_work"]] == [
+        ("broken", "fault", "BATCH_HALTED")]
+    app = _app(tmp_path)
+    screen_panel = loaders(app, "screen", now, server=server)["batches"]()
+    system_panel = loaders(app, "system", now, server=server)["batches"]()
+    for page_panel in (screen_panel, system_panel):
+        assert [row["id"] for row in page_panel["current"]] == ["fresh"]
+        assert [row["id"] for row in page_panel["stale_work"]] == ["old"]
+        assert [row["id"] for row in page_panel["fault_work"]] == ["broken"]
+
+
 def test_handler_dispatch_projection_is_read_only_and_post_rejected(tmp_path, monkeypatch):
     from fx.web.server import Handler
     from fx.shadow import feed

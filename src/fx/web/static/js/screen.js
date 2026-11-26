@@ -384,6 +384,10 @@
         FX.fill(container, items.length ? items.map(({ id, label, description }) => {
           const input = h("input", { type: "checkbox", value: id, onchange: () => {
             if (input.checked) selected.add(id); else selected.delete(id);
+            // Keep background status/queue refreshes from replacing choices while
+            // the user is assembling an unsent sync request.
+            if (selectedStations.size || selectedSymbols.size) section.setAttribute("data-user-editing", "true");
+            else section.removeAttribute("data-user-editing");
             updateForm();
           } });
           return h("label", null, input, h("span", null, label, description ? h("small.muted", null, description) : null));
@@ -404,8 +408,12 @@
     function updateForm() {
       const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
       const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id));
-      for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
-      for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+      // Refreshes may update the available choices, but an unsent request (or
+      // a request being submitted) owns its selections until it completes.
+      if (!sending && !FX.isEditing()) {
+        for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
+        for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+      }
       fillChoices(stationChoices, stations.map(({ id, label }) => ({ id, label })), selectedStations, 8, "尚無啟用的 Windows 工作站。");
       const symbols = manifest.filter((item) => item.files > 0);
       fillChoices(symbolChoices, symbols.map((item) => ({ id: item.symbol, label: item.symbol,
@@ -446,10 +454,17 @@
     async function load() {
       if (disposed || reading) return;
       clearTimeout(timer);
+      if (FX.isEditing()) {
+        timer = setTimeout(load, 3000);
+        return;
+      }
       reading = true;
       try {
         const data = await FX.get(CACHE_PATH);
         if (disposed || sending) return;
+        // A request may have started just before a checkbox was changed. Ignore
+        // its snapshot so it cannot prune or otherwise disturb the live form.
+        if (FX.isEditing()) return;
         ready = true;
         section.hidden = false;
         configError = data.config_error || "";
@@ -459,7 +474,7 @@
         updateForm();
         renderJobs();
       } catch (error) {
-        if (disposed) return;
+        if (disposed || FX.isEditing()) return;
         ready = false;
         section.hidden = error.status === 404;
         if (!section.hidden) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
@@ -481,10 +496,14 @@
         if (disposed) return;
         syncJobs = [...result.jobs, ...syncJobs.filter((job) => !result.jobs.some((added) => added.id === job.id))];
         selectedStations.clear();
+        section.removeAttribute("data-user-editing");
         renderJobs();
         FX.fill(feedback, h("p.small", { role: "status" }, `已加入 ${result.jobs.length} 台工作站的同步任務。`));
       } catch (error) {
-        if (!disposed) FX.fill(feedback, h("p.small.neg", { role: "alert" }, error.message));
+        if (!disposed) {
+          if (selectedStations.size || selectedSymbols.size) section.setAttribute("data-user-editing", "true");
+          FX.fill(feedback, h("p.small.neg", { role: "alert" }, error.message));
+        }
       } finally {
         sending = false;
         if (!disposed) {
@@ -496,6 +515,7 @@
 
     load();
     return { section, setWorkers(rows) {
+      if (sending || FX.isEditing()) return;
       workers = rows;
       updateForm();
       renderJobs();
@@ -797,7 +817,7 @@
         if (terminalKey !== null && terminalKey !== finished) loadStrategies();
         terminalKey = finished;
       } catch (e) {
-        if (destroyed || submitting) return;
+        if (destroyed || submitting || FX.isEditing()) return;
         queueReady = false;
         updateSelection();
         if (e.status === 404) {

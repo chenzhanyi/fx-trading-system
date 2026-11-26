@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 SHADOW_STALE_SECONDS = 300
 
@@ -126,7 +127,7 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
     if state == "current" and (last_time is None or cursor is None):
         canonical = "unknown"
         reason_code = "SHADOW_EVIDENCE_MISSING"
-    if admission_closed and canonical in ("normal", "waiting"):
+    if admission_closed:
         canonical = "waiting"
         reason_code = "SHADOW_ADMISSION_CLOSED"
     from .projection_status import status_card
@@ -139,16 +140,21 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
                                     "查看最後一根已處理 M1" if canonical == "stale" else
                                     "檢查影子管道狀態" if canonical == "unknown" else
                                     "影子管道持續處理中"),
-                       at=evidence_at, now=now, stale_after=SHADOW_STALE_SECONDS,
+                       at=evidence_at, now=now,
+                       stale_after=None if admission_closed else SHADOW_STALE_SECONDS,
                        pipeline_state=state,
-                       as_of=cursor)
+                       as_of=cursor,
+                       **({"display_message": "系統停機中（admission 關閉）"} if admission_closed else {}))
     if card["state"] != "normal" or admission_closed:
         current_source = None
     if route is None:
         failover = ({"state": "unknown", "primary": None, "backup": None,
                      "current_source": None, "last_switch": status.get("last_feed_switch"),
                      "source_transitions": history, "history_error": history_error,
-                     "error": "SHADOW_ROUTE_CONFIG_ERROR"} if route_error else None)
+                     "history_source": "feed_switches.jsonl" if history_error else None,
+                     "history_reason_code": "PROJECTION_SOURCE_ERROR" if history_error else None,
+                     "error": "SHADOW_ROUTE_CONFIG_ERROR" if route_error else None}
+                    if route_error or history_error else None)
     else:
         if not route["enabled"]:
             failover_state = "disabled"
@@ -164,7 +170,9 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
             failover_state = "unknown"
         failover = {**route, "state": failover_state, "current_source": current_source,
                     "last_switch": status.get("last_feed_switch"),
-                    "source_transitions": history, "history_error": history_error}
+                    "source_transitions": history, "history_error": history_error,
+                    "history_source": "feed_switches.jsonl" if history_error else None,
+                    "history_reason_code": "PROJECTION_SOURCE_ERROR" if history_error else None}
     cost = config.get("cost") if isinstance(config.get("cost"), dict) else {}
     measured_quote = None
     estimated_quote = None
@@ -211,7 +219,7 @@ def shadow(app, now=None) -> dict:
     route_error = None
     try:
         routes = load_routes()
-    except (OSError, ValueError):
+    except (OSError, ValueError, yaml.YAMLError):
         routes = {}
         route_error = "SHADOW_ROUTE_CONFIG_ERROR"
     try:
@@ -262,4 +270,10 @@ def shadow(app, now=None) -> dict:
             from .projection_status import status_card
             cards.append(status_card("shadow_routes", state="fault", reason_code=route_error,
                                      next_action="檢查 failover 路由配置。", now=now))
-    return {"cards": cards, "pipelines": pipelines, "counts": counts, "errors": errors}
+    source_errors = ([{"source": "shadow_feed_merge.yaml", "reason_code": "PROJECTION_SOURCE_ERROR"}]
+                     if route_error else [])
+    source_errors.extend({"source": "feed_switches.jsonl", "pipeline_id": p["id"],
+                          "reason_code": "PROJECTION_SOURCE_ERROR"}
+                         for p in pipelines if (p.get("failover") or {}).get("history_error"))
+    return {"cards": cards, "pipelines": pipelines, "counts": counts, "errors": errors,
+            "source_errors": source_errors}

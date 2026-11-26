@@ -74,6 +74,55 @@ def test_shadow_projection_reads_journals_and_persisted_failover_history(tmp_pat
     assert journal.path.read_bytes() == before
 
 
+def test_closed_admission_keeps_one_hour_old_market_evidence_in_waiting_count(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-old")
+    journal.create({"id": "pipe-old", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    journal.set_status({"state": "current", "as_of": "2026-11-27T00:00:00Z",
+                        "last_bar_time": "2026-11-26T23:00:00Z",
+                        "last_bar_source": "fxcm-usdreal03"})
+    _checkpoint(journal)
+    monkeypatch.setattr("fx.shadow.feed.load_routes", lambda: {})
+
+    result = projection_shadow.shadow(_app(tmp_path, closed=True), now="2026-11-27T00:00:00Z")
+
+    assert result["counts"] == {"waiting": {"count": 1, "ids": ["pipe-old"]}}
+    row = result["pipelines"][0]
+    assert row["card"]["state"] == "waiting"
+    assert row["card"]["reason_code"] == "SHADOW_ADMISSION_CLOSED"
+    assert row["last_qualified_m1_at"] == "2026-11-26T23:00:00+00:00"
+
+
+def test_bad_route_yaml_isolated_to_source_and_keeps_admission_and_pipelines(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-route")
+    journal.create({"id": "pipe-route", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(journal)
+    bad_config = tmp_path / "shadow_feed_merge.yaml"
+    bad_config.write_text("symbols: [unterminated\n")
+    monkeypatch.setattr("fx.shadow.feed.FEED_CONFIG", bad_config)
+
+    result = projection_shadow.shadow(_app(tmp_path, closed=False), now="2026-11-27T00:12:00Z")
+
+    assert result["cards"][0]["entity_id"] == "admission"
+    assert len(result["pipelines"]) == 1
+    assert result["source_errors"] == [{"source": "shadow_feed_merge.yaml",
+                                        "reason_code": "PROJECTION_SOURCE_ERROR"}]
+
+
+def test_bad_switch_log_has_local_projection_source_error(tmp_path, monkeypatch):
+    journal = Journal(tmp_path / "shadow" / "pipe-switch")
+    journal.create({"id": "pipe-switch", "source": "fxcm-usdreal03", "symbol": "XAUUSD"}, b"strategy")
+    _checkpoint(journal)
+    (journal.directory / "feed_switches.jsonl").write_text('{bad json}\n')
+    monkeypatch.setattr("fx.shadow.feed.load_routes", lambda: {})
+
+    result = projection_shadow.shadow(_app(tmp_path, closed=False), now="2026-11-27T00:12:00Z")
+
+    assert len(result["pipelines"]) == 1
+    assert result["pipelines"][0]["failover"]["history_error"] == "SHADOW_HISTORY_READ_ERROR"
+    assert result["source_errors"] == [{"source": "feed_switches.jsonl", "pipeline_id": "pipe-switch",
+                                        "reason_code": "PROJECTION_SOURCE_ERROR"}]
+
+
 def test_shadow_projection_reports_malformed_switch_history_and_bad_pipeline_separately(tmp_path, monkeypatch):
     root = tmp_path / "shadow"
     journal = Journal(root / "pipe-2")
