@@ -179,6 +179,23 @@ def precheck_rule(rule: dict) -> dict:
                 mapping.pop(bad_path, None)
                 add(f"exit.{side}", code="RULE_INVALID", message="止損/止盈必須在入場價正確一側")
 
+    # A market entry has no known price at precheck time. When both exits are
+    # concrete prices, their relative ordering is still knowable and must be
+    # valid regardless of the eventual fill price.
+    if (etype == "market" and "reference_price" not in entry
+            and isinstance(direction, str) and direction in ("long", "short")
+            and parsed_prices.get("stop") is not None
+            and parsed_prices.get("target") is not None):
+        stop, target = parsed_prices["stop"], parsed_prices["target"]
+        wrong_order = stop >= target if direction == "long" else stop <= target
+        if wrong_order:
+            for side in ("stop", "target"):
+                path = f"exit.{side}.value"
+                items[:] = [i for i in items if not (i["field"] == path and i["classification"] == "等價")]
+                mapping.pop(path, None)
+            expected = "止損必須低於止盈" if direction == "long" else "止損必須高於止盈"
+            add("exit", code="RULE_INVALID", message=f"市價入場未提供參考價時，{expected}")
+
     if "strategy" in rule:
         strategy = rule["strategy"]
         if not isinstance(strategy, (str, dict)):

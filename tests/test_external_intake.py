@@ -201,6 +201,76 @@ def test_blocked_declarations_are_rejected_without_interpreting_or_storing(tmp_p
     assert content not in (record_dir / "record.json").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("filename,content,row_number", [
+    ("trades.csv", "strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,status\n"
+                    "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,draft\n"
+                    "s2,EURUSD,long,2026-01-02T00:00:00Z,2026-01-02T01:00:00Z,1,holdout\n", 3),
+    ("trades.csv", "strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,segment\n"
+                    "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,stage2\n", 2),
+    ("trades.json", json.dumps({"schema": "fx-research-trades_v1", "trades": [None, {
+        "strategy_id": "s1", "symbol": "EURUSD", "direction": "long",
+        "entry_time_utc": "2026-01-01T00:00:00Z", "exit_time_utc": "2026-01-01T01:00:00Z",
+        "r": 1, "purpose": "draft",
+    }, {
+        "strategy_id": "s2", "symbol": "EURUSD", "direction": "long",
+        "entry_time_utc": "2026-01-02T00:00:00Z", "exit_time_utc": "2026-01-02T01:00:00Z",
+        "r": 1, "label": "shadow", "meta": {"status": "holdout"},
+    }]}), 3),
+])
+def test_research_sensitive_row_content_rejects_whole_package_before_storage(tmp_path, filename, content, row_number):
+    intake = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000)
+    record = intake.ingest(package([(filename, "fx-research-trades v1", content)]))
+    assert record["status"] == "rejected"
+    assert any(item.get("code") == "blocked_row_content" and item.get("line") == row_number
+               for item in record["rejections"])
+    assert not record["research"]
+    assert record["files"][0]["stored"] is False
+    record_dir = tmp_path / "data/external_intake/records" / record["id"]
+    assert not (record_dir / "original").exists()
+
+
+def test_sensitive_reupload_does_not_reuse_legacy_unrejected_receipt(tmp_path):
+    from fx.external.intake import _parse_manifest
+
+    content = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,status\n"
+               "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,holdout\n")
+    payload = package([("trades.csv", "fx-research-trades v1", content)])
+    intake = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000)
+    files = {item["name"]: item["text"].encode() for item in payload["files"]}
+    manifest_name = "manifest.json"
+    manifest = _parse_manifest(manifest_name, files[manifest_name])
+    declared = {item["name"]: dict(item) for item in manifest["files"]}
+    intake._record(manifest, files, declared, disposition="received", rejections=[], ignored_flags=[], rules=[], research=[])
+
+    record = intake.ingest(payload)
+    assert record["status"] == "conflict" and record["disposition"] == "rejected"
+    assert any(item.get("code") == "blocked_row_content" for item in record["rejections"])
+    assert record["files"][0]["stored"] is False
+    assert len(intake.list_records()) == 2
+    assert intake.ingest(payload) == record
+
+
+def test_benign_research_approval_flags_are_ignored_and_recorded(tmp_path):
+    csv_text = ("strategy_id,symbol,direction,entry_time_utc,exit_time_utc,r,status\n"
+                "s1,EURUSD,long,2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,1,approved\n")
+    intake = ExternalIntake(tmp_path, max_files=4, max_file_bytes=10000)
+    record = intake.ingest(package([("trades.csv", "fx-research-trades v1", csv_text)]))
+    assert record["status"] == "received"
+    assert any(flag["field"] == "trades.csv.status" and flag["effect"] == "ignored"
+               for flag in record["ignored_flags"])
+
+    json_text = json.dumps({"schema": "fx-research-trades_v1", "trades": [{
+        "strategy_id": "s1", "symbol": "EURUSD", "direction": "long",
+        "entry_time_utc": "2026-01-01T00:00:00Z", "exit_time_utc": "2026-01-01T01:00:00Z",
+        "r": 1, "state": "approved",
+    }]})
+    json_record = ExternalIntake(tmp_path / "json", max_files=4, max_file_bytes=10000).ingest(
+        package([("trades.json", "fx-research-trades v1", json_text)]))
+    assert json_record["status"] == "received"
+    assert any(flag["field"] == "trades.json[1].state" and flag["effect"] == "ignored"
+               for flag in json_record["ignored_flags"])
+
+
 def test_rule_draft_is_stored_in_scoped_folder_without_approval_metadata(tmp_path):
     rule = """schema: engine_rule_v1
 approved: true

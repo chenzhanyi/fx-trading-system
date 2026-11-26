@@ -1,6 +1,7 @@
 import inspect
 
 import pandas as pd
+import pytest
 
 import fx.indicators as indicators
 from fx.backtest import strategy
@@ -56,6 +57,35 @@ def test_required_stop_direction_and_price_sides_are_checked():
     missing = precheck_rule({"schema": "engine_rule_v1", "market": {"symbol": "EURUSD", "timeframe": "M15"},
                              "entry": {"type": "market", "direction": "long"}, "exit": {}})
     assert any(x["field"] == "exit.stop" for x in missing["rule_invalid"])
+
+
+@pytest.mark.parametrize("direction,cases", [
+    ("long", ((1.2, 1.2, True), (1.3, 1.2, True), (1.1, 1.2, False))),
+    ("short", ((1.2, 1.2, True), (1.1, 1.2, True), (1.2, 1.1, False))),
+])
+def test_market_without_reference_price_checks_fixed_stop_target_order(direction, cases):
+    base = {"schema": "engine_rule_v1", "market": {"symbol": "EURUSD", "timeframe": "M15"},
+            "entry": {"type": "market", "direction": direction},
+            "exit": {"stop": {"type": "price", "value": 1.1},
+                     "target": {"type": "price", "value": 1.2}}}
+    # Equality and reversed ordering fail; correctly ordered prices remain valid.
+    for stop, target, invalid in cases:
+        base["exit"]["stop"]["value"], base["exit"]["target"]["value"] = stop, target
+        report = precheck_rule(base)
+        if invalid:
+            assert any(item["field"] == "exit" and item["code"] == "RULE_INVALID"
+                       for item in report["rule_invalid"])
+        else:
+            assert report["rule_invalid"] == []
+
+
+def test_market_reference_price_preserves_entry_side_validation():
+    rule = {"schema": "engine_rule_v1", "market": {"symbol": "EURUSD", "timeframe": "M15"},
+            "entry": {"type": "market", "direction": "long", "reference_price": 1.1},
+            "exit": {"stop": {"type": "price", "value": 1.0},
+                     "target": {"type": "price", "value": 1.2}}}
+    report = precheck_rule(rule)
+    assert report["rule_invalid"] == []
 
 
 def test_external_markdown_is_escaped_and_signal_requires_review():

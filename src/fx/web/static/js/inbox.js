@@ -487,7 +487,8 @@
     function label(v) {
       return ({ received: "已收件", draft: "草稿待本地流程", conflict: "有衝突", rejected: "已拒收",
         valid: "有效", invalid: "無效", warning: "需注意", RULE_INVALID: "規則無效", RULE_ENGINE_GAP: "引擎能力缺口",
-        matched: "已對應", unmapped: "尚未對應", unsupported: "尚不支援", "fx-research-trades": "外匯研究交易" })[v] || v || "—";
+        matched: "已對應", unmapped: "尚未對應", unsupported: "尚不支援", "fx-research-trades": "外匯研究交易",
+        "fx-research-trades v1": "外匯研究交易" })[v] || v || "—";
     }
     function badge(value, cls) { return h("span.badge" + (cls ? "." + cls : ""), null, label(value)); }
     function showError(target, error, retry) { FX.fill(target, FX.errorBox(error.message || String(error), retry)); }
@@ -576,7 +577,10 @@
           ...[["RULE_INVALID", invalids.length], ["RULE_ENGINE_GAP", gaps.length]].map(([title, count]) =>
             h("div.inbox-stat", null, h("span.small.muted", null, title), h("b.mono", null, count)))),
         h("div.external-categories", null, ["rule", "notes", "fx-research-trades"].map((type) =>
-          h("div.inbox-stat", null, h("span.small.muted", null, label(type)), h("b.mono", null, files.filter((f) => f.type === type).length)))),
+          h("div.inbox-stat", null, h("span.small.muted", null, label(type)), h("b.mono", null,
+            files.filter((f) => type === "fx-research-trades"
+              ? ["fx-research-trades", "fx-research-trades v1"].includes(f.type)
+              : f.type === type).length)))),
         h("details", null, h("summary", null, `Manifest 與檔案（${files.length}）`),
           h("pre.external-manifest", null, JSON.stringify(manifest, null, 2)),
           files.length ? h("ul", null, files.map((f) => h("li", null, badge(f.type || "未分類"), " ", h("span.mono", null, f.name || f.path || "—"), ` · ${f.stored ? "已保存" : "未保存"}`, f.sha256 ? ` · SHA-256 ${f.sha256}` : ""))) : null),

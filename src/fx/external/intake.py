@@ -39,6 +39,7 @@ class IntakeError(ValueError):
 
 
 _TYPES = {"rule", "notes", "fx-research-trades", "fx-research-trades v1"}
+_RESEARCH_TYPES = {"fx-research-trades", "fx-research-trades v1"}
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RECORD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _BLOCK_WORDS = ("stage2", "holdout", "shadow", "account", "留出", "保留段", "影子", "帳戶", "账户",
@@ -46,6 +47,7 @@ _BLOCK_WORDS = ("stage2", "holdout", "shadow", "account", "留出", "保留段",
 _DECLARATION_FIELDS = {"stage", "segment", "dataset", "partition", "mode", "artifact", "artifacttype",
                        "type", "kind", "status", "state", "scope", "cohort"}
 _SCOPE_COLUMNS = {"stage", "segment", "dataset", "partition", "artifacttype", "scope", "cohort"}
+_ROW_SCOPE_FIELDS = _DECLARATION_FIELDS | {"purpose", "variant", "source"}
 _APPROVAL_FLAGS = {"approved", "isapproved", "frozen", "isfrozen", "verified", "isverified", "status",
                    "state", "已凍結", "已核准", "已批准", "狀態"}
 _SUMMARY_FIELDS = ("id", "external_id", "source_system", "received_at", "status", "disposition",
@@ -210,6 +212,56 @@ def _csv_flags(text: str) -> set[str]:
     return flags
 
 
+def _research_scope_rows(name: str, text: str) -> list[int]:
+    """Find research rows explicitly labeled as restricted data, before flag stripping."""
+    def row_blocked(pairs) -> bool:
+        pending = list(pairs)
+        while pending:
+            key, value = pending.pop()
+            sensitive_key = _label(str(key)) in _ROW_SCOPE_FIELDS or _approval_flag(str(key))
+            if isinstance(value, str) and (
+                sensitive_key and _blocked_word(value) or _label(value) in _BLOCK_WORDS
+            ):
+                return True
+            if _label(str(key)) == "stage" and (value == "2" or type(value) is int and value == 2):
+                return True
+            if isinstance(value, tuple):
+                pending.extend(value)
+            elif isinstance(value, list):
+                pending.extend((key, item) for item in value)
+        return False
+
+    try:
+        if name.lower().endswith(".json"):
+            data = json.loads(text, object_pairs_hook=tuple)
+            trade_arrays = []
+            if isinstance(data, list):
+                trade_arrays.append(data)
+            elif isinstance(data, tuple):
+                trade_arrays.extend(value for key, value in data if key == "trades" and isinstance(value, list))
+            return sorted({i for trades in trade_arrays for i, row in enumerate(trades, 1)
+                           if isinstance(row, tuple) and row_blocked(row)})
+        reader = csv.reader(io.StringIO(text), strict=True)
+        header = [cell.strip() for cell in next(reader, [])]
+        previous_line = reader.line_num
+        blocked = []
+        while True:
+            start_line = previous_line + 1
+            try:
+                values = next(reader)
+            except StopIteration:
+                break
+            except csv.Error:
+                previous_line = reader.line_num
+                continue
+            previous_line = reader.line_num
+            if row_blocked(zip(header, values)):
+                blocked.append(start_line)
+        return blocked
+    except (ValueError, csv.Error, RecursionError):
+        return []
+
+
 def _parse_manifest(name: str, data: bytes) -> dict:
     try:
         text = data.decode("utf-8-sig")
@@ -351,6 +403,14 @@ class ExternalIntake:
             blocked.append({"name": manifest_name, "reasons": ["blocked_manifest_metadata"]})
         if not blocked:
             for name, spec in declared.items():
+                if spec["type"] not in _RESEARCH_TYPES or Path(name).suffix.casefold() not in {".csv", ".json"}:
+                    continue
+                text = files[name].decode("utf-8-sig")
+                for row_number in _research_scope_rows(name, text):
+                    blocked.append({"name": name, "code": "blocked_row_content", "line": row_number,
+                                    "reason": "research row declares a restricted segment or purpose"})
+        if not blocked:
+            for name, spec in declared.items():
                 text = files[name].decode("utf-8-sig")
                 suffix = Path(name).suffix.casefold()
                 if spec["type"] == "rule" and suffix in {".yaml", ".yml"}:
@@ -425,9 +485,19 @@ class ExternalIntake:
         with self._locked():
             records_dir.mkdir(parents=True, exist_ok=True)
             prior = [r for r in self.list_records() if r["external_id"] == manifest["external_id"]]
+            sensitive_rows = disposition == "rejected" and any(
+                item.get("code") == "blocked_row_content" for item in rejections
+            )
             for record in prior:
                 if record["package_sha256"] == package_hash:
-                    return self.get_record(record["id"])
+                    receipt = self.get_record(record["id"])
+                    already_rejected_for_row_content = receipt is not None and receipt.get("disposition") == "rejected" and any(
+                        item.get("code") == "blocked_row_content" for item in receipt.get("rejections", [])
+                    )
+                    if not sensitive_rows:
+                        return receipt
+                    if already_rejected_for_row_content:
+                        return receipt
             rec_id = str(uuid.uuid4())
             stored = disposition != "rejected"
             detail = {"id": rec_id, "external_id": manifest["external_id"], "source_system": manifest["source_system"],
