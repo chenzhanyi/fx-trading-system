@@ -411,6 +411,78 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
         assert "/api/" not in page
 
 
+def test_shadow_page_projection_failure_and_raw_diagnostic(tmp_path):
+    import shutil
+    import subprocess
+
+    from test_console import DOM_SHIM, STATIC_DIR
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("沒有 node")
+    script = DOM_SHIM + r"""
+Object.defineProperties(El_.prototype, {
+  firstElementChild: { get() { return this.childNodes.find((node) => node.nodeType === 1); } },
+});
+El_.prototype.querySelectorAll = () => [];
+El_.prototype.querySelector = () => null;
+""" + (STATIC_DIR / "js" / "common.js").read_text(encoding="utf-8") + (STATIC_DIR / "js" / "shadow.js").read_text(encoding="utf-8") + r'''
+FX.setTitle = () => {};
+FX.fmtTime = (value) => value || "—";
+FX.get = async (path) => {
+  if (path === "/api/shadow") return [{ config: { id: "p1", strategy: "demo", version: 1,
+    symbol: "EURUSD", timeframe: "M5", source: "primary" }, status: { state: "error", error: "fixture 無法讀取行情賬本" } }];
+  if (path === "/api/shadow/p1") return { config: { id: "p1", strategy: "demo", version: 1,
+    symbol: "EURUSD", timeframe: "M5", source: "primary", spec: { digits: 5 } }, status: { state: "current" }, trades: [] };
+  if (path === "/api/shadow/workers" || path === "/api/shadow/_auto") return null;
+  if (path === "/api/projection/shadow") throw new Error("projection fixture unavailable");
+  throw new Error("unexpected request " + path);
+};
+globalThis.setTimeout = () => 1;
+globalThis.clearTimeout = () => {};
+const walk = (node) => [node, ...(node.childNodes || []).flatMap(walk)];
+const text = (node) => walk(node).filter((child) => child.nodeType === 3).map((child) => child.data).join("");
+(async () => {
+  const main = document.createElement("main");
+  const view = FX.views.shadow(main);
+  await new Promise(setImmediate);
+  const failure = text(main);
+  view.destroy();
+  const detailMain = document.createElement("main");
+  const detailView = FX.views.shadow(detailMain, "p1");
+  await new Promise(setImmediate);
+  const detailFailure = text(detailMain);
+  detailView.destroy();
+  FX.get = async (path) => {
+    if (path === "/api/shadow") return [{ config: { id: "empty", strategy: "demo", version: 1,
+      symbol: "EURUSD", timeframe: "M5", source: "primary" }, status: { state: "current" } }];
+    if (path === "/api/shadow/workers" || path === "/api/shadow/_auto") return null;
+    if (path === "/api/projection/shadow") return { panels: { shadow: { pipelines: [{ id: "empty", state: "normal",
+      last_source: null, last_qualified_m1_at: null }] } } };
+    throw new Error("unexpected request " + path);
+  };
+  const emptyMain = document.createElement("main");
+  const emptyView = FX.views.shadow(emptyMain);
+  await new Promise(setImmediate);
+  console.log(JSON.stringify({ failure, detailFailure, empty: text(emptyMain), known: FX.reasonLabel("SHADOW_LEDGER_BUSY", "SHADOW_LEDGER_BUSY") }));
+  emptyView.destroy();
+})();
+'''
+    p = tmp_path / "shadow_projection.js"
+    p.write_text(script, encoding="utf-8")
+    r = subprocess.run([node, str(p)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert "來源狀態讀取失敗" in out["failure"]
+    assert "來源狀態未知" not in out["failure"]
+    assert "尚無合格來源記錄" not in out["failure"]
+    assert "fixture 無法讀取行情賬本" in out["failure"]
+    assert "來源狀態讀取失敗" in out["detailFailure"]
+    assert "projection fixture unavailable" not in out["detailFailure"]
+    assert "尚無合格來源記錄" in out["empty"]
+    assert out["known"] == "管道賬本忙碌"
+
+
 # ── live free memory (headroom for new work) ───────────────────────────────────
 MT4_FREE = int(3.4 * GIB)          # what windows-mt4 actually reported: 3481 MiB free physical
 

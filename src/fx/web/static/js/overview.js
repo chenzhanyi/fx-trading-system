@@ -159,7 +159,7 @@
           screenGates(r))));
       const genRows = feed(recent.gen, "還沒有生成任務。", (r) => h("li", null,
         h("a.t", { href: "#/gen/" + encodeURIComponent(r.code), title: r.name || r.code }, r.name || r.code), h("span.w", null, FX.ago(r.updated)),
-        h("div.d", null, h("span.mono", null, r.code), FX.stateBadge(r.state, { label: r.state_label || FX.stateLabel(r.state) }))));
+        h("div.d", null, h("span.mono", null, r.code), FX.stateBadge(r.state))));
       return [
         h("section.panel", null, plate("最近的回測", ["#/runs", "全部"]), runRows),
         h("section.panel", null, plate("最近的篩選", ["#/screen", "全部"]), screenRows),

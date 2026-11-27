@@ -39,13 +39,19 @@ const overview = {
     runs: [{ run_id: "r", strategy_title: "完整回測策略名稱", ran_at: stamp }],
     screens: [
       { code: "s", name: "完整篩選策略名稱", state: "stale", version: 7, ruleset_id: "future_rule_set", stopped_at: "A2",
-        gates: { A1: { name: "樣本門", status: "pass" }, A2: { name: "成本門", status: "fail" } } },
+        gates: { A1: { name: "樣本門", status: "pass" }, A2: { name: "成本門", status: "fail" }, correlation: { status: "candidate" } } },
       { code: "v2", name: "兩輪策略", state: "current", version: 8, ruleset_id: "two_round_v2", rules_revision: 2,
-        gates: { A1: { name: "第一輪", status: "pass" }, A2: { name: "成本", status: "pass" } } },
+        passed: false,
+        gates: { A1: { name: "第一輪", status: "pass" }, A2: { name: "成本", status: "pass" }, A4: { status: "redundant" } } },
       { code: "legacy", name: "舊規則策略", state: "current", ruleset_id: "legacy_five_gate_v1", stopped_at: "5" },
-      { code: "unversioned", name: "版本未記錄", state: "current", passed: true },
+      { code: "unversioned", name: "版本未記錄", state: "current", passed: true,
+        gates: { "1": { status: "pass" }, "2": { status: "not_reached" }, A4: { status: "not_applicable" }, correlation: { status: "statistical_fail" } } },
     ],
-    gen: [],
+    gen: [
+      { code: "g1", name: "可凍結策略", state: "freezable", state_label: "錯誤覆蓋", updated: stamp },
+      { code: "g2", name: "未來狀態策略", state: "future_state", state_label: "future_state", updated: stamp },
+      { code: "g3", name: "等裁定策略", state: "awaiting_ruling", updated: stamp },
+    ],
   },
 };
 const staleRisk = {
@@ -93,6 +99,11 @@ const hasControl = (node, type) => walk(node).some((child) => child.tagName === 
 const badges = (node) => Object.fromEntries(walk(node)
   .filter((child) => child.attrs?.class?.split(" ").includes("badge"))
   .map((child) => [text(child), child.attrs.class.split(" ")]));
+const badgeByCode = (node, code) => {
+  const row = walk(node).find((child) => child.tagName === "li" && text(child).includes(code));
+  const badge = row && walk(row).find((child) => child.attrs?.class?.split(" ").includes("badge"));
+  return badge ? text(badge) : null;
+};
 async function render(page) {
   const main = document.createElement("main");
   FX.views[page](main);
@@ -105,7 +116,11 @@ async function render(page) {
   fixtures["/api/risk/account?page=1&page_size=25"] = freshRisk;
   const riskFresh = await render("risk");
   const shadow = await render("shadow");
-  console.log(JSON.stringify({ overview: text(overview), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
+  const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
+  const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
+  const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
+  console.log(JSON.stringify({ overview: text(overview), genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
+    agentOptions, chosenUnavailableOption,
     riskBadges: badges(riskFresh),
     controls: [hasLink(overview, "#/run/r"), hasControl(risk, "button"), hasControl(risk, "summary"), hasLink(shadow, "#/shadow/p1")] }));
 })().catch((error) => { console.error(error); process.exitCode = 1; });
@@ -120,8 +135,17 @@ async function render(page) {
     assert "停止於：成本門" in rendered["overview"]
     assert "規則版本未知" in rendered["overview"] and "future_rule_set" not in rendered["overview"]
     assert "兩輪制 v2" in rendered["overview"] and "修訂 2" in rendered["overview"]
+    assert "門 A4（已去重淘汰）" in rendered["overview"]
+    assert "門 correlation（已入選）" in rendered["overview"]
+    assert "門 correlation（統計檢查未通過）" in rendered["overview"]
     assert "舊版規則 v1" in rendered["overview"] and "停止於：門 5" in rendered["overview"]
     assert "門結果未知" in rendered["overview"] and "五道門全過" not in rendered["overview"]
+    assert "未到此門" in rendered["overview"] and "A4（不適用）" in rendered["overview"]
+    assert rendered["genBadges"] == ["可凍結", "未知", "等待裁定"]
+    assert "future_state" not in rendered["overview"]
+    assert "Agent（codex · o3 · 不可用）" in rendered["agentOptions"]
+    assert "Only name" in rendered["agentOptions"]
+    assert "Only status（不可用）" in rendered["chosenUnavailableOption"]
     assert "完整回測策略名稱" in rendered["overview"] and "完整篩選策略名稱" in rendered["overview"]
     assert "觸及峰值回撤全停線" in rendered["risk"]
     assert "上次記錄的作業狀態" in rendered["risk"]

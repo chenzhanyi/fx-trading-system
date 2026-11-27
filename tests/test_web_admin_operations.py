@@ -772,3 +772,48 @@ const main=document.createElement("main"),dispose=FX.views.system(main);
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_batch_controls_disable_after_poll_refresh_failure(tmp_path):
+    from test_console import DOM_SHIM
+
+    sources = [DOM_SHIM]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+Object.defineProperty(globalThis, "crypto", {value:{randomUUID:()=>"poll-request"}});
+const timers=[];
+globalThis.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length;};
+globalThis.clearTimeout=()=>{};
+const snapshot={batches:{batches:[{id:"main:001",state:"running",round:"first",version:"v1",available_actions:["pause"]}]}};
+let reads=0; const posts=[];
+FX.setTitle=FX.load=()=>{}; FX.mountProjection=()=>()=>{};
+FX.get=async()=>{if(++reads===2)throw new Error("poll unavailable");return snapshot;};
+FX.post=async(path,body)=>{posts.push([path,body]);return {ok:true};};
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)];}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("");}
+const main=document.createElement("main"),dispose=FX.views.system(main);
+(async()=>{try{
+ await new Promise(setImmediate);
+ const oldPause=walk(main).find(n=>n.tagName==="button"&&text(n)==="暫停"); assert.ok(oldPause);
+ const poll=timers.findLast(t=>t.ms===20000); assert.ok(poll); poll.fn();
+ await new Promise(setImmediate); await new Promise(setImmediate);
+ assert.equal(reads,2);
+ const batch=walk(main).find(n=>n.tagName==="article"&&text(n).includes("main:001")); assert.ok(batch);
+ assert.equal(walk(batch).some(n=>n.tagName==="button"&&["暫停","續跑","取消"].includes(text(n))),false);
+ assert.ok(walk(main).some(n=>n.attrs?.role==="status"&&text(n).includes("保留的是上次成功讀取的狀態")));
+ await oldPause.click(); assert.deepEqual(posts,[]);
+ const recovery=timers.findLast(t=>t.ms===20000); assert.ok(recovery); recovery.fn();
+ await new Promise(setImmediate); await new Promise(setImmediate);
+ assert.equal(reads,3);
+ const recoveredBatch=walk(main).find(n=>n.tagName==="article"&&text(n).includes("main:001")); assert.ok(recoveredBatch);
+ assert.ok(walk(recoveredBatch).some(n=>n.tagName==="button"&&text(n)==="暫停"));
+}finally{dispose();}})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / "batch_poll_refresh_failure.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr

@@ -10,11 +10,17 @@
   const pendingBatchReceipts = new Map();
   const dismissedBatchReceipts = new Set();
   const batchRefreshRequired = new Set();
+  let batchRefreshFailed = false;
+  let batchSourceFault = false;
+  const batchControlFaults = new Set();
+  const batchControlLocked = (key) => batchActionsInFlight.has(String(key)) || batchRefreshRequired.has(String(key)) ||
+    batchRefreshFailed || batchSourceFault || batchControlFaults.has(String(key));
+  const batchDataStale = (batch) => batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
   const batchActionAllowlist = new Set(["pause", "resume", "cancel"]);
   let batchControlGeneration = 0;
   async function submitBatchControl({ batchId, action, version, requestId, reload, confirmCancel = false, buttons = [] }) {
     const key = String(batchId);
-    if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
+    if (batchControlLocked(key)) return;
     if (confirmCancel && !confirm(`取消 ${batchId}？目前正在執行的項目會先安全完成。`)) return;
     batchActionsInFlight.add(key);
     batchControlGeneration += 1;
@@ -160,12 +166,11 @@
 
   function batchReceiptCard(requestId, item, reload, unavailableReason = "") {
     const receipt = item.receipt || {};
-    const locked = !!unavailableReason || batchActionsInFlight.has(String(item.batchId)) || batchRefreshRequired.has(String(item.batchId));
+    const locked = !!unavailableReason || batchControlLocked(item.batchId);
     const retryButton = h("button.btn.ghost", { type: "button", onclick: async () => {
       const current = pendingBatchReceipts.get(requestId);
       if (current !== item || current.receipt?.retry_eligible !== true ||
-          !current.receipt.pending_steps?.length || batchActionsInFlight.has(String(current.batchId)) ||
-          batchRefreshRequired.has(String(current.batchId))) return;
+          !current.receipt.pending_steps?.length || batchControlLocked(current.batchId)) return;
       await submitBatchControl({ batchId: item.batchId, action: item.action, version: item.version,
         requestId, reload, buttons: [retryButton] });
     } }, "續做未完成步驟");
@@ -194,6 +199,16 @@
 
   function renderOperations(box, operations, reload, authoritativeRefresh) {
     FX.clear(box);
+    const batchSource = operations.batches || {};
+    batchSourceFault = !!batchSource.error_summary;
+    batchControlFaults.clear();
+    for (const row of batchRows(operations)) {
+      if (batchDataStale(row) || row.control?.available === false || !row.version) {
+        batchControlFaults.add(String(row.id));
+      }
+    }
+    if (batchRefreshFailed) box.append(h("p.small.badge.fault", { role: "status" }, "批次狀態刷新失敗；以下保留的是上次成功讀取的狀態，控制暫時停用。"));
+    if (batchSourceFault) box.append(h("p.small.badge.fault", { role: "status" }, operationText(batchSource.error_summary)));
     const services = serviceRows(operations);
     const pull = operations.pull || {};
     const cot = operations.cot_report || operations.cot || {};
@@ -261,8 +276,8 @@
       const key = String(batch.id);
       const available = Array.isArray(batch.available_actions) ? batch.available_actions : [];
       const refreshRequired = batchRefreshRequired.has(key);
-      const dataStale = batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
-      const controlsAvailable = !!batch.version && batch.control?.available !== false && !dataStale && !refreshRequired;
+      const dataStale = batchDataStale(batch);
+      const controlsAvailable = !!batch.version && batch.control?.available !== false && !dataStale && !refreshRequired && !batchRefreshFailed && !batchSourceFault;
       const latestReceipt = batch.control_receipt || null;
       const actionNotice = batchControlNotices.get(key);
       if (dataStale || authoritativeRefresh) {
@@ -312,7 +327,7 @@
             ? { message: latestReceipt.error || (["pending", "partial"].includes(latestReceipt.state) ? "批次控制仍有步驟待完成。" : "最近一次批次控制收條"), receipt: latestReceipt }
             : null);
       function act(action) {
-        if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
+        if (batchControlLocked(key)) return;
         batchControlNotices.delete(key);
         return submitBatchControl({ batchId: batch.id, action, version: batch.version,
           requestId: crypto.randomUUID(), reload, confirmCancel: action === "cancel", buttons: actions });
@@ -369,11 +384,13 @@
         const operations = await FX.get("/api/operations");
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
         lastOperations = operations;
+        batchRefreshFailed = false;
         batchRefreshRequired.clear();
         renderOperations(operationsBox, operations, loadOperations, true);
         return true;
       } catch (e) {
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
+        batchRefreshFailed = true;
         if (lastOperations) renderOperations(operationsBox, lastOperations, loadOperations, false);
         else if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations));
         return false;

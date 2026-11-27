@@ -8,6 +8,15 @@
     gap: "等待補發", error: "處理失敗" };
   const SOURCE_LABELS = { primary: "主要來源", backup: "備援來源" };
 
+  function sourceEvidence(projection, readFailed) {
+    if (readFailed) return "來源狀態讀取失敗";
+    if (!projection) return "來源狀態未知";
+    if (!Object.hasOwn(projection, "last_source") || !Object.hasOwn(projection, "last_qualified_m1_at")) return "來源狀態未知";
+    const hasSource = Boolean(projection.last_source), hasTime = Boolean(projection.last_qualified_m1_at);
+    if (hasSource && hasTime) return FX.joinText([projection.last_source, FX.fmtTime(projection.last_qualified_m1_at)]);
+    return !hasSource && !hasTime ? "尚無合格來源記錄" : "來源狀態未知";
+  }
+
   function table(headers, rows) {
     return h("div.table-wrap", null, h("table.grid", null,
       h("thead", null, h("tr", null, headers.map((label) => h("th", null, label)))),
@@ -29,7 +38,7 @@
         `券商無報價，已略過 ${skipped.minutes} 分鐘`) : null,
       skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
       sourceOffline ? h("div.small.warn", null, "來源長期離線，持倉狀態凍結；停在 ", FX.fmtTime(status.as_of, "sec"), "（", FX.tzLabel(), "）") : null,
-      status.error ? h("div.small.neg", null, FX.reasonLabel ? FX.reasonLabel(status.error) : status.error) : null);
+      status.error ? h("div.small.neg", null, FX.reasonLabel ? FX.reasonLabel(status.error, status.error) : status.error) : null);
   }
 
   function summary(rows) {
@@ -37,14 +46,14 @@
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "配置來源", "目前有效路由", "最後合格來源", "上次賬本記錄狀態", "賬本時間", "已平倉", "模擬權益"],
-      rows.map(({ config, status, projection, auto, newer_version, offnetwork, pause }) => [
+      rows.map(({ config, status, projection, projectionReadError, auto, newer_version, offnetwork, pause }) => [
         h("span", null, h("a.shadow-pipeline-link", { href: "#/shadow/" + encodeURIComponent(config.id), title: config.id }, config.id),
           auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
         h("span", { title: projection?.strategy_title || config.strategy_title || config.name || config.strategy },
           (projection?.strategy_title || config.strategy_title || config.name || config.strategy) + " v" + config.version,
         newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), FX.joinText([config.symbol, config.timeframe]),
         config.source + (config.simulated ? "（模擬）" : ""), routeView(projection),
-        projection?.last_source && projection.last_qualified_m1_at ? FX.joinText([projection.last_source, FX.fmtTime(projection.last_qualified_m1_at)]) : "尚無合格來源記錄",
+        sourceEvidence(projection, projectionReadError),
         h("span", null, h("span.small.muted", null, "上次賬本記錄 · "), statusView(status, offnetwork, pause)), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
@@ -272,10 +281,9 @@
     return h("div", null, h("p", null,
       `${data.projection?.strategy_title || config.strategy_title || config.name || config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
       config.simulated ? "（模擬行情）" : ""),
-    data.projection ? h("section.panel", null, h("h3", null, "行情來源狀態"),
-      h("p", { class: "shadow-active-route" }, "有效路由：", routeView(data.projection)),
-      h("p.shadow-last-source.small.muted", null, "最後合格來源：",
-        data.projection.last_source && data.projection.last_qualified_m1_at ? FX.joinText([data.projection.last_source, FX.fmtTime(data.projection.last_qualified_m1_at)]) : "尚無合格來源記錄")) : null,
+    h("section.panel", null, h("h3", null, "行情來源狀態"),
+      data.projection ? h("p", { class: "shadow-active-route" }, "有效路由：", routeView(data.projection)) : null,
+      h("p.shadow-last-source.small.muted", null, "最後合格來源：", sourceEvidence(data.projection, data.projectionReadError))),
     statusView(status, Boolean(data.source_offline), data.pause),
     table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
       [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
@@ -301,8 +309,9 @@
     const projectionHost = h("div.projection-slot.shadow-projection");
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head.shadow-page-head", null, h("div", null, h("h2", null, name || (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行")),
-      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back), box);
-    if (!name) main.insertBefore(projectionHost, box);
+      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back));
+    if (!name) main.append(projectionHost);
+    main.append(box);
     let timer, active = true, busy = false, again = false;
     async function refresh() {
       if (busy) { again = true; return; }
@@ -312,9 +321,11 @@
         if (active) {
           if (!name) {
             const canRender = () => active && inFlight === 0;
-            const [workers, auto, projection] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
-              FX.get("/api/shadow/_auto").catch(() => null), FX.get("/api/projection/shadow").catch(() => null)]);
+            const [workers, auto, projectionResult] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
+              FX.get("/api/shadow/_auto").catch(() => null), FX.get("/api/projection/shadow").then((value) => ({ value })).catch((error) => ({ error }))]);
             if (canRender()) {
+              const projection = projectionResult.value;
+              const projectionReadError = projectionResult.error || projection?.panels?.shadow?.error;
               const shadowProjection = projection?.panels?.shadow;
               const openedProjectionKeys = new Set(Array.from(projectionHost.querySelectorAll("details[open][data-projection-key]") || [])
                 .map((node) => node.getAttribute("data-projection-key")));
@@ -324,7 +335,14 @@
                 if (openedProjectionKeys.has(node.getAttribute("data-projection-key"))) node.open = true;
               });
               const routes = Object.fromEntries((shadowProjection?.pipelines || []).map((row) => [row.id, row]));
-              const rows = data.map((row) => ({ ...row, projection: routes[row.config?.id] }));
+              const projectionErrors = new Map((shadowProjection?.errors || []).filter((item) => item.id).map((item) => [item.id, item.reason_code]));
+              const discoveryError = (shadowProjection?.errors || []).some((item) =>
+                item.reason_code === "SHADOW_JOURNAL_DISCOVERY_ERROR");
+              const rows = data.map((row) => {
+                const id = row.config?.id, projected = routes[id];
+                const rowError = Boolean(projectionReadError || projectionErrors.has(id) || (!projected && discoveryError));
+                return { ...row, projection: projected, projectionReadError: rowError };
+              });
               const homeOffline = rows.some((row) => row.offnetwork);
               const focused = box.querySelector("[data-focus-key]:focus")?.getAttribute("data-focus-key");
               const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
@@ -334,6 +352,7 @@
                 homeOffline ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
                   h("b", null, "Mac 目前不在家裡網路"),
                   h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情或家裡工作站暫不可達；下方逐管道列出有效路由與最近合格來源。")) : null,
+                projectionReadError ? h("p.small.neg", { role: "status" }, "來源狀態讀取失敗；管道摘要仍可查看。") : null,
                 autoPanel(auto), workers ? workerPanel(workers, rows) : null,
                 h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
                   h("p.small.muted", null, "以下列出已建立影子管道的處理狀態、有效路由、最後合格來源與模擬賬本摘要。"), summary(rows)), workers ? null
@@ -345,10 +364,15 @@
               if (focused) box.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
             }
           } else {
-            const projected = await FX.get("/api/projection/shadow").catch(() => null);
+            const projectionResult = await FX.get("/api/projection/shadow").then((value) => ({ value })).catch((error) => ({ error }));
             if (active) {
-              const projection = (projected?.panels?.shadow?.pipelines || []).find((row) => row.id === data.config?.id);
-              FX.fill(box, detail({ ...data, projection }));
+              const projection = (projectionResult.value?.panels?.shadow?.pipelines || []).find((row) => row.id === data.config?.id);
+              const shadowProjection = projectionResult.value?.panels?.shadow;
+              const projectionErrors = shadowProjection?.errors || [];
+              const projectionReadError = Boolean(projectionResult.error || shadowProjection?.error ||
+                projectionErrors.some((item) => item.id === data.config?.id) ||
+                (!projection && projectionErrors.some((item) => item.reason_code === "SHADOW_JOURNAL_DISCOVERY_ERROR")));
+              FX.fill(box, detail({ ...data, projection, projectionReadError }));
             }
           }
         }

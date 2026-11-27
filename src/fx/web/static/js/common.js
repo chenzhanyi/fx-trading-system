@@ -27,6 +27,11 @@
     tracking: "追蹤中", second_round_tracking: "第二輪追蹤中", generation: "策略生成",
     screen: "策略篩選", batch: "批次作業", native_inbox: "收件計畫",
     frozen: "已凍結", mismatch: "版本不符", unfrozen: "未凍結", builtin: "內建",
+    imported: "已導入", sheet_failed: "規則單未通過", engine_gap: "引擎做不到", redundant: "已去重淘汰",
+    candidate: "已入選", statistical_fail: "統計檢查未通過",
+    impl_blocked: "實現受阻", impl_failed: "實現未通過", zero_trades: "待優化",
+    review_mismatch: "抽查不符", review_failed: "抽查沒有結論", freezable: "可凍結",
+    quota: "額度用盡，可稍後重試", skipped: "跳過（引擎做不到）", superseded: "已被新版取代",
     sheet: "寫規則單", impl: "寫實現", review: "抽查", freeze: "凍結",
     current_results: "當前結果", historical: "歷史結果", estimate: "估算", estimated: "估算",
     off: "關閉", report: "僅報告", enforce: "強制檢查", fixed: "統一點差", data: "數據點差",
@@ -86,11 +91,15 @@
     FX.h("span.badge." + (tone || FX.stateTone(value)), { title: title || value }, label || FX.stateLabel(value));
   FX.pageLabel = (value) => lookup(projectionTitles, value);
   FX.rulesetLabel = (value, fallback = "未知") => Object.hasOwn(rulesetLabels, value) ? rulesetLabels[value] : fallback;
-  FX.reasonLabel = (value) => {
+  FX.reasonLabel = (value, fallback = "未知") => {
     if (!value) return "";
     if (Object.hasOwn(reasonLabels, value)) return reasonLabels[value];
     const stateSuffix = /^(?:SHADOW_|SCREEN_JOB_|BATCH_)([A-Z_]+)$/.exec(value)?.[1];
-    return stateSuffix ? FX.stateLabel(stateSuffix.toLowerCase()) : "未知";
+    if (stateSuffix) {
+      const label = FX.stateLabel(stateSuffix.toLowerCase());
+      return label === "未知" ? fallback : label;
+    }
+    return fallback;
   };
 
   // ── 取數 ────────────────────────────────────────────
@@ -402,8 +411,9 @@
       const choices = [FX.h("option", { value: "" }, emptyLabel || "使用全域工具")];
       Object.entries(list).forEach(([id, a]) => {
         if (a.available !== false || id === chosen) {
+          const detail = FX.joinText([a.provider, a.model, a.available === false ? "不可用" : ""], " · ");
           choices.push(FX.h("option", { value: id, disabled: a.available === false },
-            FX.joinText([a.name || id, a.provider && (FX.genTool.PROVIDER[a.provider] || "未知"), a.model, a.available === false ? "不可用" : ""])));
+            (a.name || id) + (detail ? `（${detail}）` : "")));
         }
       });
       if (chosen && !list[chosen]) choices.push(FX.h("option", { value: chosen, disabled: true }, `${chosen}（不可用）`));
