@@ -9,6 +9,60 @@
   const PRICE = { bid: "買價", ask: "賣價", mid: "中間價" };
   const C = { long: "#4ea1ff", short: "#f5a524", win: "#22c55e", loss: "#ef4444", stop: "#ef4444", target: "#22c55e", path: "#e5e7eb", order: "#c084fc" };
 
+  function rerunConditionValue(v, row, original) {
+    if (v === null || v === undefined || v === "") {
+      if (original && row.known === false) return "未知／未記錄";
+      if (row.field === "spread_pips" || row.field === "spread_floor_pips") return "不適用（成本政策未使用此欄）";
+      return "未知／未記錄";
+    }
+    if (typeof v === "boolean") return v ? "開" : "關";
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  }
+  FX.rerunAuditView = function (audit) {
+    const rows = Array.isArray(audit.rows) ? audit.rows : [];
+    return h("details.panel.rerun-audit", null,
+      h("summary", null, "採用條件 · " + rows.length + " 項"),
+      audit.base_run ? h("a.small", { href: "#/run/" + encodeURIComponent(audit.base_run) }, "查看來源回測") : null,
+      audit.source ? h("p.small.muted", null, "來源：既有回測記錄") : null,
+      rows.length ? h("div.rerun-diff-list", null, rows.map((r) => {
+        const status = r.status || "unknown", changed = status === "changed" || status === "different";
+        return h("div.rerun-diff-row" + (changed ? ".changed" : status === "unknown" ? ".unknown" : ""), null,
+          h("b", null, r.label || r.field || "條件"), h("span.badge." + (changed ? "warn" : status === "same" ? "ok" : "idle"), null, changed ? "有差異" : status === "same" ? "相同" : "未知"),
+          h("span", null, "原回測：" + rerunConditionValue(r.original, r, true)), h("span", null, "新要求：" + rerunConditionValue(r.proposed ?? r.new, r, false)),
+          r.policy ? h("span.rerun-policy", null, r.policy) : null);
+      })) : h("p.muted", null, "此工作沒有可讀取的條件列。"));
+  };
+
+  // Shared, testable preview gate used by the rerun form. Submission callback is
+  // unreachable until every changed/unknown condition has been acknowledged.
+  FX.renderRerunPreview = function (msg, result, request, onConfirm) {
+    const rows = Array.isArray(result.rows) ? result.rows : [];
+    const changed = !rows.length || rows.some((r) => ["different", "changed", "unknown"].includes(r.status || r.state) || r.known === false);
+    const list = h("div.rerun-diff-list", null, rows.map((r) => {
+      const state = r.status || r.state || "unknown", different = state === "different" || state === "changed";
+      return h("div.rerun-diff-row" + (different ? ".changed" : state === "unknown" ? ".unknown" : ""), null,
+        h("b", null, r.label || r.title || r.field || "條件"),
+        h("span.badge." + (different ? "warn" : state === "same" ? "ok" : "idle"), null, different ? "有差異" : state === "same" ? "相同" : "未知"),
+        h("span", null, "原回測：" + rerunConditionValue(r.original, r, true)), h("span", null, "新要求：" + rerunConditionValue(r.proposed ?? r.new, r, false)),
+        r.policy ? h("span.rerun-policy", null, r.policy) : null);
+    }));
+    const confirm = h("label.confirm-differences", null, h("input", { type: "checkbox", disabled: !changed }),
+      changed ? "我已逐項檢視並確認以上差異（含未知欄位），允許提交。" : "條件相同，可直接提交。");
+    const submit = h("button.btn.primary", { type: "button", disabled: changed }, "確認並提交重跑");
+    FX.clear(msg).append(h("section.panel.rerun-preview", null, h("h3", null, "原回測與新要求"),
+      result.source ? h("p.small.muted", null, "原始條件來源：既有回測記錄") : null,
+      rows.length ? list : h("p.muted", null, "預覽未提供條件列；請勿略過差異確認。"), confirm, submit));
+    const checkbox = confirm.querySelector("input");
+    if (changed) checkbox.addEventListener("change", (event) => { submit.disabled = !event.target.checked; });
+    submit.addEventListener("click", () => {
+      if (changed && !checkbox.checked) return;
+      submit.disabled = true;
+      onConfirm({ ...request, preview_fingerprint: result.fingerprint });
+    });
+    return { invalidate() { submit.disabled = true; FX.clear(msg); }, changed };
+  };
+
   function upperBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; }
 
   function sma(v, n) {
@@ -79,7 +133,9 @@
         tabs.appendChild(h("button.tab", { "data-tab": k, onclick: () => showTab(k) }, label));
         panes[k] = h("div.pane", { "data-pane": k });
       }
+      const audit = d.params.rerun_audit;
       body.append(tabs, panes.review, panes.stats, panes.rerun);
+      if (audit) body.insertBefore(FX.rerunAuditView(audit), panes.review);
       review = buildReview(panes.review);
       showTab(q.get("tab") || "review");
       const want = +q.get("trade");
@@ -87,6 +143,7 @@
       if (first) select(first, true);
       else review.showEmpty();
     }
+
     function showTab(k) {
       if (!panes[k]) k = "review";
       st.tab = k;
@@ -682,12 +739,16 @@
       if (!d.rerun_allowed) { pane.appendChild(FX.errorBox("找不到這次回測所用的策略，無法重跑。")); return; }
       const dateOf = (x) => (x ? String(x).slice(0, 10) : "");
       const inp = (attrs) => h("input", { type: "number", step: "any", ...attrs });
-      const sp = d.strategy.params || {}, pl = d.strategy.param_labels || {};
+      const currentStrategy = (meta.strategies || []).find((s) => s.key === d.strategy.key) || {};
+      const historicalParams = d.strategy.params || {}, sp = currentStrategy.params || historicalParams;
+      const pl = currentStrategy.param_labels || d.strategy.param_labels || {};
       const pInputs = {};
       const pFields = Object.entries(sp).map(([k, v]) => {
+        const historical = historicalParams[k];
+        const initial = historical !== undefined && typeof historical === typeof v ? historical : v;
         pInputs[k] = typeof v === "boolean"
-          ? h("select", null, [true, false].map((choice) => h("option", { value: String(choice), selected: choice === v }, String(choice))))
-          : inp({ value: v });
+          ? h("select", null, [true, false].map((choice) => h("option", { value: String(choice), selected: choice === initial }, String(choice))))
+          : inp({ value: initial });
         return h("label.field", null, h("span", null, pl[k] || k), pInputs[k]);
       });
       const cost = h("select", null, Object.entries(FX.COST).map(([k, v]) => h("option", { value: k, selected: p.cost_model === k }, v)));
@@ -706,7 +767,20 @@
       const riskField = h("label.field", null, h("span", null, "每筆風險（% 權益）"), risk);
       const lotsField = h("label.field", null, h("span", null, "固定手數"), lots);
       const msg = h("div");
-      const runBtn = h("button.btn.primary", { type: "submit" }, "運行");
+      const runBtn = h("button.btn.primary", { type: "submit" }, "檢視重跑差異");
+      let preview = null, formRevision = 0;
+      async function submitReviewed(reviewedBody) {
+        try {
+          const created = await FX.post("/api/jobs", reviewedBody);
+          const id = created.id || created.job_id;
+          FX.clear(msg).append(h("p.ok", null,
+            created.deduplicated ? "這項要求已存在，已開啟既有任務。" : "已提交重跑。",
+            " ", id ? h("a", { href: "#/runs?job=" + encodeURIComponent(id) }, "查看任務狀態") : null,
+            created.run_id ? h("span", null, " ", h("a", { href: "#/run/" + encodeURIComponent(created.run_id) }, "查看已記錄的回測條件與結果")) : null));
+          jobs.refresh();
+          if (created.deduplicated && id) FX.go("#/runs?job=" + encodeURIComponent(id));
+        } catch (err) { FX.clear(msg).appendChild(FX.errorBox(err.message)); }
+      }
       const toggle = () => { spreadField.style.display = cost.value === "fixed" ? "" : "none"; riskField.style.display = sizing.value === "risk" ? "" : "none"; lotsField.style.display = sizing.value === "fixed" ? "" : "none"; };
       cost.addEventListener("change", toggle); sizing.addEventListener("change", toggle);
       const form = h("form.rerun", { onsubmit: async (e) => {
@@ -720,7 +794,13 @@
           commission_usd_per_lot: p.commission_usd_per_lot ?? 0, trade_through_pips: p.trade_through_pips ?? 0,
           risk: sizing.value === "risk" ? risk.value : null, lots: sizing.value === "fixed" ? lots.value : null, balance: balance.value, params };
         runBtn.disabled = true;
-        try { await FX.post("/api/jobs", body); msg.appendChild(h("div.ok", null, "已提交。同時最多運行 2 個，其餘排隊。")); jobs.refresh(); }
+        preview?.invalidate(); preview = null;
+        const revision = formRevision;
+        try {
+          const result = await FX.post("/api/jobs/preview", body);
+          if (revision !== formRevision) return;
+          preview = FX.renderRerunPreview(msg, result, body, submitReviewed);
+        }
         catch (err) { msg.appendChild(FX.errorBox(err.message)); }
         finally { runBtn.disabled = false; }
       } },
@@ -732,6 +812,15 @@
           h("label.field", null, h("span", null, "判定週期"), tf),
           h("p.muted", null, `平台只跑調參段與驗證段：結束日期最晚 ${cutDate}。保留段只能在命令行顯式運行。`)),
         h("div.form-actions", null, runBtn, msg));
+      const invalidatePreview = (event) => {
+        if (event.target.closest?.(".confirm-differences")) return;
+        formRevision++;
+        if (!preview) return;
+        preview.invalidate(); preview = null;
+        runBtn.textContent = "檢視重跑差異";
+      };
+      form.addEventListener("input", invalidatePreview);
+      form.addEventListener("change", invalidatePreview);
       toggle();
       if (d.holdout) {
         pane.appendChild(h("div.warn", null, "這是一次保留段回測，平台不提供保留段重跑。下面的表單已把日期收回到保留段之前，可以用同樣的參數在調參段或驗證段上跑。"));

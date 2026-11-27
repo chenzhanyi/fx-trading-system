@@ -9,12 +9,15 @@ import json
 import os
 import queue
 import re
+import hashlib
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 import pandas as pd
 
@@ -145,6 +148,8 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
             if not float(v).is_integer():
                 raise ApiError(400, f"策略參數 {k} 應為整數")
             v = int(v)
+        elif isinstance(defaults[k], float):
+            v = float(v)
         clean_params[k] = v
     try:
         factory(**clean_params)
@@ -179,8 +184,180 @@ def build_argv(req: dict, tag: str, python: str = sys.executable) -> list[str]:
     return argv
 
 
+def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
+    """Normalize a rerun and describe its effective conditions against its source run.
+
+    The returned fingerprint binds confirmation to both normalized input and the
+    evidence available in the source params.json. Absent legacy evidence is kept
+    explicitly unknown instead of being guessed.
+    """
+    source_dir = app.run_dir(base_run)
+    try:
+        source = app.load_json(source_dir / "params.json")
+    except (OSError, ValueError):
+        raise ApiError(400, f"無法讀取來源回測 {base_run} 的參數") from None
+    if not isinstance(source, dict):
+        raise ApiError(400, f"來源回測 {base_run} 的參數格式不對")
+    # Keep the recorded identity separate from the key used to execute today.
+    # Registry/run-id inference is useful for selecting an executable strategy,
+    # but it is not evidence of what the historical run recorded.
+    key = app.strategy_key(source, base_run)
+    historical_strategy = source.get("strategy_key")
+    if not historical_strategy:
+        historical_strategy = source.get("strategy")
+    if not historical_strategy:
+        historical_strategy = None
+    source_freeze = source.get("strategy_freeze")
+    # Seed safe, reusable values from the recorded run; caller values take precedence.
+    seeded = {
+        "base_run": base_run, "strategy": key, "symbol": source.get("symbol"),
+        "tf": source.get("timeframe"), "start": str(source.get("start", ""))[:10],
+        "end": str(source.get("end", ""))[:10], "cost": source.get("cost_model"),
+        "spread": source.get("spread_pips"), "slippage": source.get("slippage_pips"),
+        "sizing": source.get("sizing"), "risk": source.get("risk_pct"),
+        "lots": source.get("lots"), "balance": source.get("initial_balance"),
+        "commission_usd_per_lot": source.get("commission_usd_per_lot", 0.0),
+        "trade_through_pips": source.get("trade_through_pips", 0.0),
+        "params": source.get("strategy_params") or {},
+    }
+    seeded.update(form if isinstance(form, dict) else {})
+    if seeded.get("strategy") != key and not (isinstance(form, dict) and form.get("params")):
+        seeded["params"] = {}
+    recorded_days = source.get("warmup_days")
+    warmup_days = recorded_days if type(recorded_days) is int and recorded_days >= 0 else None
+    warmup_inherited = warmup_days is not None
+    try:
+        # CLI records actual warmup_from even on versions predating warmup_days.
+        days = (pd.Timestamp(source["start"]) - pd.Timestamp(source["warmup_from"])).total_seconds() / 86400
+        if warmup_days is None and days >= 0 and float(days).is_integer():
+            warmup_days = int(days)
+            warmup_inherited = True
+    except (KeyError, TypeError, ValueError):
+        pass
+    warmup_summary = "沿用來源實際預熱 {} 天".format(warmup_days) if warmup_inherited else \
+        "來源未記錄預熱起點；依目前 CLI 預設值"
+    if warmup_days is None:
+        # CLI's configured fallback is captured now so queued work cannot inherit
+        # a later default silently. settings() reads settings.yaml, not local secrets.
+        from ..data.config import settings
+        warmup_days = int(settings()["backtest"]["warmup_days"])
+        warmup_summary = f"來源未記錄預熱起點；固定目前 CLI 預設 {warmup_days} 天"
+    req = validate(app, seeded)
+    effective_params = dict(getattr(app.registry[req["strategy"]](**req["params"]), "params", {}) or {})
+    req["_effective_strategy_params"] = effective_params
+    req["warmup_days"] = warmup_days
+    from ..cli import _freeze_status
+    from ..strategies import BUILTIN
+    try:
+        current_freeze = _freeze_status(req["strategy"], BUILTIN)
+    except (OSError, ValueError, TypeError, RuntimeError):
+        current_freeze = None
+    new_conditions = {
+        "strategy": req["strategy"], "symbol": req["symbol"], "timeframe": req["tf"],
+        "start": req["start"], "end": req["end"], "cost_model": req["cost"],
+        # Preserve the supplied CLI argument in the preview even in data mode;
+        # the CLI records --spread while execution costs remain data-derived.
+        "spread_pips": req["spread"],
+        "spread_floor_enabled": False, "spread_floor_pips": None,
+        "slippage_pips": req["slippage"], "commission_usd_per_lot": req.get("commission_usd_per_lot", 0.0),
+        "trade_through_pips": req.get("trade_through_pips", 0.0), "sizing": req["sizing"],
+        "size": req["size"], "initial_balance": req["balance"], "strategy_params": effective_params,
+        "strategy_freeze": current_freeze,
+        "warmup_days": warmup_days,
+    }
+    source_map = {
+        "strategy": historical_strategy, "symbol": source.get("symbol"), "timeframe": source.get("timeframe"),
+        "start": source.get("start"), "end": source.get("end"),
+        "cost_model": source.get("cost_model"), "spread_pips": source.get("spread_pips"),
+        "spread_floor_enabled": source.get("spread_floor_enabled"), "spread_floor_pips": source.get("spread_floor_pips"),
+        "slippage_pips": source.get("slippage_pips"), "commission_usd_per_lot": source.get("commission_usd_per_lot"),
+        "trade_through_pips": source.get("trade_through_pips"), "sizing": source.get("sizing"),
+        "size": source.get("risk_pct") if source.get("sizing") == "risk" else source.get("lots"),
+        "initial_balance": source.get("initial_balance"), "strategy_params": source.get("strategy_params"),
+        "strategy_freeze": source_freeze,
+    }
+    labels = {"strategy": "策略／registry 身份", "symbol": "品種", "timeframe": "週期", "start": "起始日期", "end": "結束日期",
+              "cost_model": "成本模式", "spread_pips": "固定點差", "spread_floor_enabled": "點差下限",
+              "spread_floor_pips": "點差下限數值", "slippage_pips": "滑點", "commission_usd_per_lot": "每手佣金",
+              "trade_through_pips": "穿價點數", "sizing": "倉位方式", "size": "倉位大小",
+              "initial_balance": "初始資金", "strategy_params": "策略參數", "strategy_freeze": "策略實作版本"}
+    rows = []
+    for field, label in labels.items():
+        old = source_map.get(field)
+        new = new_conditions.get(field)
+        policy = "平台政策：重跑時停用點差下限" if field == "spread_floor_enabled" else ""
+        if field == "spread_pips" and req["cost"] == "data" and req.get("spread") is not None:
+            label = "點差參數（點）"
+            policy = "新點差值依 CLI 記錄，data 成本模式仍採用數據自帶點差"
+        if field == "strategy_freeze":
+            policy = "重跑使用目前 registry 實作；歷史與目前 freeze 分別列出"
+        presence = {"spread_pips": "spread_pips", "spread_floor_enabled": "spread_floor_enabled",
+                    "spread_floor_pips": "spread_floor_pips", "slippage_pips": "slippage_pips",
+                    "commission_usd_per_lot": "commission_usd_per_lot", "trade_through_pips": "trade_through_pips",
+                    "initial_balance": "initial_balance", "strategy_params": "strategy_params"}
+        known = field in source_map and (old is not None or
+                (field in presence and presence[field] in source))
+        if field == "strategy":
+            known = historical_strategy is not None
+        if field == "strategy_freeze":
+            known = isinstance(source_freeze, dict) and any(
+                source_freeze.get(name) not in (None, "")
+                for name in ("status", "version", "code_sha256", "sheet_sha256")
+            )
+        same = old == new
+        if field in ("start", "end") and old is not None:
+            try:
+                old_ts = pd.Timestamp(old)
+                new_ts = pd.Timestamp(new)
+                old_ts = old_ts.tz_localize("UTC") if old_ts.tzinfo is None else old_ts.tz_convert("UTC")
+                new_ts = new_ts.tz_localize("UTC") if new_ts.tzinfo is None else new_ts.tz_convert("UTC")
+                same = old_ts == new_ts
+            except (TypeError, ValueError):
+                pass
+        rows.append({"field": field, "label": label, "original": old if known else None,
+                     "new": new, "proposed": new,
+                     "status": "unknown" if not known else "same" if same else "changed",
+                     "known": known, "policy": policy})
+    old_warmup = source.get("warmup_days")
+    if type(old_warmup) is not int or old_warmup < 0:
+        old_warmup = warmup_days if warmup_inherited else None
+    warmup_known = warmup_inherited
+    rows.append({"field": "warmup", "label": "預熱天數", "original": old_warmup,
+                 "new": warmup_days, "proposed": warmup_days, "inherited": warmup_inherited,
+                 "status": "unknown" if not warmup_known else "same" if old_warmup == warmup_days else "changed",
+                 "known": warmup_known, "policy": "沿用已記錄天數；否則固定目前 CLI 預設"})
+    binding = {"base_run": base_run, "request": req, "source": source_map, "rows": rows}
+    fingerprint = hashlib.sha256(json.dumps(binding, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode()).hexdigest()
+    return {"request": req, "source": source_map, "rows": rows, "fingerprint": fingerprint,
+            "summary": warmup_summary, "strategy_freeze": source_freeze,
+            "current_strategy_freeze": current_freeze}
+
+
+def rerun_audit_from_preview(base_run: str, preview: dict) -> dict:
+    """Build the single execution/audit envelope from a confirmed preview."""
+    req = preview["request"]
+    return {"base_run": base_run, "fingerprint": preview["fingerprint"],
+            "source": preview["source"], "rows": preview["rows"],
+            "strategy_freeze": preview["current_strategy_freeze"],
+            "effective_strategy_params": req.get("_effective_strategy_params", {}),
+            "warmup_summary": preview["summary"]}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _normalized_caller_form(form: dict, req: dict) -> dict:
+    """Project caller-owned fields onto their validated normalized values."""
+    fields = ("strategy", "symbol", "tf", "start", "end", "cost", "spread", "slippage",
+              "sizing", "balance", "base_run", "commission_usd_per_lot", "trade_through_pips")
+    normalized = {name: req[name] for name in fields if name in form and name in req}
+    size_field = {"risk": "risk", "fixed": "lots"}.get(req.get("sizing"))
+    if size_field in form and "size" in req:
+        normalized[size_field] = req["size"]
+    if "params" in form:
+        normalized["params"] = req["params"]
+    return normalized
 
 
 def popen_runner(argv, env, cwd, on_start=None):
@@ -194,7 +371,8 @@ def popen_runner(argv, env, cwd, on_start=None):
 
 class JobManager:
     def __init__(self, app: App, *, workers: int = 2, runner=popen_runner, env: dict | None = None,
-                 python: str = sys.executable, cwd: Path = ROOT):
+                 python: str = sys.executable, cwd: Path = ROOT, queue_capacity: int | None = None,
+                 completed_idempotency_ttl: float = 900):
         self.app = app
         self.runner = runner
         self.python = python
@@ -205,6 +383,14 @@ class JobManager:
         self._order: list[str] = []
         self._q: queue.Queue = queue.Queue()
         self._lock = threading.Lock()
+        if queue_capacity is None:
+            from ..data.config import settings
+            queue_capacity = settings().get("backtest", {}).get("max_queued_jobs", 8)
+        if isinstance(queue_capacity, bool) or not isinstance(queue_capacity, int) or queue_capacity <= 0:
+            raise ValueError("queue_capacity must be a positive integer")
+        self.queue_capacity = queue_capacity
+        self.completed_idempotency_ttl = max(0.0, float(completed_idempotency_ttl))
+        self._idempotency: dict[str, tuple[str, str, float | None]] = {}
         self._procs: dict[str, subprocess.Popen] = {}
         self._stopping = False
         self._shutdown_lock = threading.Lock()
@@ -213,31 +399,111 @@ class JobManager:
         for t in self._threads:
             t.start()
 
-    def submit(self, form: dict) -> dict:
-        req = validate(self.app, form)
+    def submit(self, form: dict, idempotency_key: str | None = None, *, require_preview: bool = False) -> dict:
+        if not isinstance(form, dict):
+            raise ApiError(400, "請求格式不對")
+        arguments_fingerprint = form.get("preview_fingerprint")
+        idempotency_key = idempotency_key or form.get("idempotency_key")
+        form = {k: v for k, v in form.items() if k not in {"preview_fingerprint", "idempotency_key"}}
+        if require_preview and form.get("base_run") is not None:
+            # A confirmed rerun is identified by exactly what the caller confirmed,
+            # including the preview fingerprint. This stays stable if source files,
+            # strategy defaults, or CLI defaults change between retry and lookup.
+            identity = {**form, "preview_fingerprint": arguments_fingerprint}
+
+            def build_confirmed_request():
+                if not isinstance(form.get("base_run"), str):
+                    raise ApiError(400, "請先選擇來源回測並確認重跑條件")
+                preview = build_rerun_preview(self.app, form["base_run"], form)
+                if arguments_fingerprint != preview["fingerprint"]:
+                    raise ApiError(409, "重跑條件已變更，請重新檢視並確認")
+                req = preview["request"]
+                req["rerun_audit"] = rerun_audit_from_preview(form["base_run"], preview)
+                return req
+
+            return self.submit_validated(
+                None, idempotency_key=idempotency_key, _idempotency_payload=identity,
+                _request_builder=build_confirmed_request,
+            )
+        if form.get("base_run") is not None:
+            if not isinstance(form.get("base_run"), str):
+                raise ApiError(400, "請先選擇來源回測並確認重跑條件")
+            preview = build_rerun_preview(self.app, form["base_run"], form)
+            req = preview["request"]
+            caller_payload = _normalized_caller_form(form, req)
+        else:
+            req = validate(self.app, form)
+            caller_payload = req.copy()
         if req.get("base_run") is None:
             from ..data.config import settings
             bt = settings()["backtest"]
             req.setdefault("commission_usd_per_lot", bt.get("commission_usd_per_lot", 0.0))
             req.setdefault("trade_through_pips", bt.get("trade_through_pips", 0.0))
-        return self.submit_validated(req)
+        return self.submit_validated(req, idempotency_key=idempotency_key,
+                                     _idempotency_payload=caller_payload)
 
-    def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None,
-                         entrypoint: str = "web") -> dict:
-        jid = uuid.uuid4().hex[:8]
-        tag = tag or f"web-{jid}"
-        job = {"id": jid, "status": "queued", "created": _now(), "started": None, "finished": None,
-               "request": req, "argv": build_argv(req, tag, self.python), "tag": tag,
-               "entrypoint": entrypoint,
-               "base_run": req["base_run"], "run_id": None, "message": ""}
-        if strategy_root is not None:
-            job["strategy_root"] = str(strategy_root)
+    def submit_validated(self, req: dict | None, *, strategy_root: Path | None = None, tag: str | None = None,
+                         entrypoint: str = "web", idempotency_key: str | None = None,
+                         _idempotency_payload: dict | None = None,
+                         _request_builder: Callable[[], dict] | None = None) -> dict:
+        # Internal optimize jobs have their own case identity and must never alias
+        # a user submitted web backtest.
+        dedupe = entrypoint == "web"
+        if idempotency_key is not None:
+            if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
+                raise ApiError(400, "冪等鍵格式不正確")
+            dedupe = True
         with self._lock:
             if self._stopping:
                 raise ApiError(503, "平台正在停止，暫時不能提交任務")
+            hash_content = req if _idempotency_payload is None else _idempotency_payload
+            try:
+                request_hash = hashlib.sha256(json.dumps(
+                    hash_content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ).encode("utf-8")).hexdigest()
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                raise ApiError(400, "請求格式不對") from None
+            now = time.monotonic()
+            if dedupe:
+                # Explicit client keys identify a submission across changed form content;
+                # without one, identical active/recent web requests collapse by content.
+                idem = f"key:{idempotency_key}" if idempotency_key is not None else f"content:{request_hash}"
+                previous = self._idempotency.get(idem)
+                if previous:
+                    old_hash, old_jid, expires = previous
+                    old_job = self.jobs.get(old_jid)
+                    if expires is not None and expires < now:
+                        self._idempotency.pop(idem, None)
+                    elif old_hash != request_hash:
+                        raise ApiError(409, "冪等鍵已用於不同回測內容")
+                    elif old_job is not None:
+                        result = self.public(old_job)
+                        result["deduplicated"] = True
+                        return result
+                # Trim expired completed entries while holding the same lock used
+                # for admission and job insertion.
+                for key, (digest, old_jid, expires) in list(self._idempotency.items()):
+                    if expires is not None and expires < now:
+                        self._idempotency.pop(key, None)
+            if _request_builder is not None:
+                req = _request_builder()
+            if req is None:
+                raise ApiError(400, "請求格式不對")
+            if self._q.qsize() >= self.queue_capacity:
+                raise ApiError(429, f"回測佇列已滿（最多等待 {self.queue_capacity} 項），請稍後再試")
+            jid = uuid.uuid4().hex[:8]
+            job_tag = tag or f"web-{jid}"
+            job = {"id": jid, "status": "queued", "created": _now(), "started": None, "finished": None,
+                   "request": req, "argv": build_argv(req, job_tag, self.python), "tag": job_tag,
+                   "entrypoint": entrypoint, "base_run": req["base_run"], "run_id": None, "message": ""}
+            if strategy_root is not None:
+                job["strategy_root"] = str(strategy_root)
             self.jobs[jid] = job
             self._order.append(jid)
-        self._q.put(jid)
+            if dedupe:
+                idem = f"key:{idempotency_key}" if idempotency_key is not None else f"content:{request_hash}"
+                self._idempotency[idem] = (request_hash, jid, None)
+            self._q.put(jid)
         return self.public(job)
 
     @staticmethod
@@ -272,6 +538,9 @@ class JobManager:
                     env = {**env, "FX_ENTRYPOINT": job["entrypoint"]}
                 if "strategy_root" in job:
                     env = {**env, "FX_STRATEGIES_DIR": job["strategy_root"]}
+                audit = job["request"].get("rerun_audit")
+                if audit:
+                    env = {**env, "FX_RERUN_AUDIT": json.dumps(audit, ensure_ascii=False, sort_keys=True)}
                 rc, out, err = self.runner(job["argv"], env, str(self.cwd),
                                            on_start=lambda p, j=jid: self._register_proc(j, p))
             except Exception as e:                      # 子進程起不來
@@ -304,6 +573,12 @@ class JobManager:
                         tail = acceptance_error or ("運行結束但找不到結果目錄。\n" + tail)
                     job.update(status="failed", message=tail or f"運行失敗（返回碼 {rc}）")
                 job["finished"] = _now()
+                if job.get("entrypoint") == "web":
+                    ttl = self.completed_idempotency_ttl if job.get("status") == "done" else 0
+                    expiry = time.monotonic() + ttl
+                    for key, (digest, old_jid, expires) in list(self._idempotency.items()):
+                        if old_jid == jid:
+                            self._idempotency[key] = (digest, old_jid, expiry)
 
     def _find_run(self, stdout: str, tag: str) -> str | None:
         m = re.search(r"已寫 (\S+?)（", stdout)

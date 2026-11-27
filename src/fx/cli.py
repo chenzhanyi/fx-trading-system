@@ -112,6 +112,15 @@ def cmd_backtest(args):
     from .data.resample import NY, DAY_START_HOUR
     from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY
 
+    rerun_audit = None
+    if os.environ.get("FX_WEB_BACKTEST") == "1" and os.environ.get("FX_RERUN_AUDIT"):
+        try:
+            rerun_audit = json.loads(os.environ["FX_RERUN_AUDIT"])
+        except (TypeError, ValueError):
+            sys.exit("重跑稽核資料格式不正確，拒絕執行")
+        if not isinstance(rerun_audit, dict):
+            sys.exit("重跑稽核資料格式不正確，拒絕執行")
+
     st = config.settings()
     bt, segs = st["backtest"], st["segments"]
     if args.segment:
@@ -144,7 +153,15 @@ def cmd_backtest(args):
         sys.exit(f"區間 {start} ~ {end} 與保留段重疊；確需使用請加 --holdout")
 
     strategy = REGISTRY[args.strategy](**dict(args.param or []))
+    if rerun_audit is not None:
+        expected_params = rerun_audit.get("effective_strategy_params")
+        if not isinstance(expected_params, dict) or dict(getattr(strategy, "params", {}) or {}) != expected_params:
+            sys.exit("策略 registry 參數預設已在確認後變更，請重新檢視重跑條件")
     freeze = _freeze_status(args.strategy, BUILTIN)
+    if rerun_audit is not None:
+        expected_freeze = rerun_audit.get("strategy_freeze")
+        if freeze != expected_freeze:
+            sys.exit("策略 registry 實作已在確認後變更，請重新檢視重跑條件")
     commission = getattr(args, "commission", None)
     trade_through = getattr(args, "trade_through", None)
     # Web requests capture their cost values before launch; omitted overrides mean
@@ -237,6 +254,8 @@ def cmd_backtest(args):
         "entrypoint": entrypoint,
         "day_boundary": f"{NY} {DAY_START_HOUR:02d}:00",
     }
+    if rerun_audit is not None:
+        extra_params["rerun_audit"] = rerun_audit
     if floor is not None:
         extra_params["spread_floor_pips"] = floor
     if data_fingerprint is not None:

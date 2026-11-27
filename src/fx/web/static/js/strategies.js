@@ -123,9 +123,12 @@
           if (end.value > tune[1] || start.value < tune[0]) { msg.appendChild(FX.errorBox(`只能在調參段內：${tune[0]} 至 ${tune[1]}`)); return; }
           go.disabled = true;
           try {
-            await FX.post("/api/jobs", { strategy: d.code, symbol: d.symbol, tf: tf.value, start: start.value, end: end.value,
+            const created = await FX.post("/api/jobs", { strategy: d.code, symbol: d.symbol, tf: tf.value, start: start.value, end: end.value,
               cost: "data", slippage: 0, sizing: "risk", risk: 1, balance: 10000, params: {} });
-            msg.appendChild(h("p.ok", null, "已提交，同時最多運行 2 個、其餘排隊。 ", h("a", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "到回測列表看結果")));
+            msg.appendChild(h("p.ok", null, created.deduplicated ? "此要求已受理，已沿用既有任務。 " : "已提交回測。 ",
+              h("a", { href: created.run_id ? "#/run/" + encodeURIComponent(created.run_id) : "#/runs?job=" + encodeURIComponent(created.id || created.job_id) },
+                created.run_id ? "查看已記錄的條件與結果" : "查看任務狀態")));
+            if (created.deduplicated && (created.id || created.job_id)) FX.go("#/runs?job=" + encodeURIComponent(created.id || created.job_id));
           } catch (err) { msg.appendChild(FX.errorBox(err.message)); }
           finally { go.disabled = false; }
         } },

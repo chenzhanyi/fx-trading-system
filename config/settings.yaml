@@ -22,6 +22,7 @@ holdout_log: holdout_usage.log
 runs_dir: runs
 
 backtest:
+  max_queued_jobs: 8          # Web 回測等待隊列上限（不含正在運行的工作）
   initial_balance: 10000.0   # 美元
   cost_model: data           # data = 用數據自帶買賣價；fixed = 中間價 ± 指定點差的一半
   spread_pips: null          # fixed 模式必填
