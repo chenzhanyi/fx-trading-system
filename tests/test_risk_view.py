@@ -42,6 +42,11 @@ def account_db(path, *, event_ns=NOW.timestamp() * 1e9, decisions=True):
                         encode(["total_open_risk", "max_positions"]), "acknowledged", encode(payload)))
             db.execute("INSERT INTO reservations VALUES(?,?,?,?,?,?)",
                        ("d-1", "alpha", "s-1", "released", encode({"lots": 0.1}), int(event_ns)))
+            db.execute("INSERT INTO reservations VALUES(?,?,?,?,?,?)",
+                       ("d-open", "alpha", "s-2", "open", encode({"lots": 0.2, "symbol": "EURUSD"}),
+                        int(event_ns - 3_600 * 1e9)))
+            db.execute("INSERT INTO reservations VALUES(?,?,?,?,?,?)",
+                       ("d-unknown", "alpha", "s-3", "unknown", encode({"lots": 0.3}), int(event_ns)))
     return path
 
 
@@ -72,10 +77,14 @@ def test_stale_normal_paging_and_historical_detail(tmp_path):
     row = data["decisions"]["items"][0]
     assert row["actual"] == "未留證" and row["limit"] == "未留證"
     assert row["first_reason"] == "total_open_risk"
+    assert row["first_reason_label"] == "未平倉止損風險合計超限"
     assert row["reasons"] == ["total_open_risk", "max_positions"]
+    assert row["reason_labels"] == ["未平倉止損風險合計超限", "超過最大持倉數"]
     assert row["input_hash"] == "input-1"
     assert row["config_version"] == 7
     assert data["snapshot"]["equity"] == 10000
+    assert set(data["snapshot"]["current_reservations"]) == {"d-open"}
+    assert set(data["snapshot"]["historical_reservations"]) == {"d-1", "d-unknown"}
     code, detail = risk_account(settings(path), now=NOW, decision_id="d-1")
     assert code == 200
     assert detail["decision"]["market_quote"] == {"bid": 1.1, "ask": 1.2, "reliable": True}
@@ -86,6 +95,8 @@ def test_stale_normal_paging_and_historical_detail(tmp_path):
     earlier = datetime(2026, 11, 27, 12, 5, tzinfo=timezone.utc)
     _, stale = risk_account(settings(path), now=earlier)
     assert stale["account"]["label"] == "資料過舊"
+    assert stale["snapshot"]["current_reservations"] == {}
+    assert stale["snapshot"]["historical_reservations"]["d-open"]["state"] == "open"
     future = datetime(2026, 11, 27, 11, 55, tzinfo=timezone.utc)
     _, skewed = risk_account(settings(path), now=future)
     assert skewed["account"]["state"] == "unknown"

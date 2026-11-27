@@ -258,9 +258,15 @@ def risk_account(settings=None, *, root=None, page=1, page_size=25, now=None, de
     card = _card("normal", "RISK_ACCOUNT_CURRENT", observed.isoformat() if observed else None,
                  now=now, stale_after=stale_after)
     reservations = snap["reservations"]
+    # A fresh observation confirms an open reservation regardless of its creation time.
+    current_reservations = ({key: value for key, value in reservations.items() if value.get("state") == "open"}
+                            if card["state"] == "normal" else {})
+    historical_reservations = {key: value for key, value in reservations.items() if key not in current_reservations}
     items = [_decision_row(row, reservations, state) for row in snap["rows"]]
     state_card = card
     snapshot = _account_snapshot(state, reservations, snap["quotes"])
+    snapshot["current_reservations"] = current_reservations
+    snapshot["historical_reservations"] = historical_reservations
     result = {"page": "risk", "as_of": now.isoformat(), "account": state_card, "snapshot": snapshot,
               "decisions": {"items": items, "page": page, "page_size": page_size, "total": total,
                             "pages": (total + page_size - 1) // page_size}}
@@ -271,14 +277,24 @@ def risk_account(settings=None, *, root=None, page=1, page_size=25, now=None, de
 
 
 def _decision_row(row, reservations, state):
+    from ..risk.labels import reason_label
+
+    def display_reason(code):
+        if isinstance(code, str) and code:
+            label = reason_label(code)
+            return label if label != code else None
+        return None
+
     did, channel, signal, event_ns, config_hash, input_hash, pre, post, first, reasons, phase, raw = row
     payload = _json(raw) or {}
     evidence = _evidence(payload)
     reservation = reservations.get(did)
     stored_cfg = state.get("config") or {}
     version = stored_cfg.get("version") if state.get("config_hash") == config_hash else payload.get("config_version")
+    reason_codes = _json(reasons) or []
     return {"decision_id": did, "channel": channel, "signal_id": signal, "event_ns": event_ns,
-            "phase": phase, "first_reason": first, "reasons": _json(reasons) or [],
+            "phase": phase, "first_reason": first, "first_reason_label": display_reason(first),
+            "reasons": reason_codes, "reason_labels": [display_reason(code) for code in reason_codes] if isinstance(reason_codes, list) else [],
             "config_version": version, "config_hash": config_hash, "input_hash": input_hash,
             **evidence, "pre_risk": _json(pre), "post_risk": _json(post),
             "market_quote": payload.get("market"), "reservation": reservation}
@@ -298,5 +314,6 @@ def _account_snapshot(state, reservations, quotes):
 def _empty_snapshot(cfg):
     return {"equity": None, "realized_equity": None, "peak_equity": None, "day_start_equity": None,
             "open_risk_usd": None, "positions": {}, "orders": {}, "quotes": {}, "reservations": {},
+            "current_reservations": {}, "historical_reservations": {},
             "halted": None, "daily_locked": None, "ready": None,
             "config_version": cfg.get("version"), "config_hash": None}

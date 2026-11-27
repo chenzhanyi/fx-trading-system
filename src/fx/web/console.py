@@ -489,10 +489,24 @@ class Console:
         rec = _read_json(d / "篩選記錄.json")
         rec = rec if isinstance(rec, dict) else None
         rstate = _record_state(rec, fz)
+        rules_snapshot = (rec.get("rules_snapshot") or rec.get("rules") or {}) if rec else {}
+        if not isinstance(rules_snapshot, dict):
+            rules_snapshot = {}
+        rules_config = rules_snapshot.get("config") or {}
+        rules_revision = rules_snapshot.get("rules_revision")
+        if rules_revision is None and isinstance(rules_config, dict):
+            rules_revision = rules_config.get("rules_revision")
+        if rules_revision is None and isinstance(rec, dict):
+            rules_revision = rec.get("rules_revision")
         screen = {"state": rstate, "passed": bool(rec and rec.get("passed")),
                   "stopped_at": rec.get("stopped_at") if rec else None,
                   "screened_at": rec.get("screened_at") if rec else None,
-                  "version": rec.get("version") if rec else None}
+                  "version": rec.get("version") if rec else None,
+                  "ruleset_id": rec.get("ruleset_id") if rec else None,
+                  "rules_revision": rules_revision,
+                  "gates": ({str(k): {"name": (v or {}).get("name"), "status": (v or {}).get("status"), "passed": (v or {}).get("passed")}
+                             for k, v in (rec.get("gates") or {}).items() if isinstance(v, dict)}
+                            if rec and isinstance(rec.get("gates"), dict) else None)}
         gen = None
         gs = gst.read(d)
         if gs:
@@ -882,7 +896,10 @@ class Console:
         screens = sorted((r for r in rows if r["screen"]["screened_at"]), key=lambda r: r["screen"]["screened_at"], reverse=True)[:5]
         recent_screens = [{"code": r["code"], "name": r["name"], "screened_at": r["screen"]["screened_at"],
                            "passed": r["screen"]["passed"], "stopped_at": r["screen"]["stopped_at"],
-                           "state": r["screen"]["state"]} for r in screens]
+                           "state": r["screen"]["state"], "version": r["screen"].get("version"),
+                           "ruleset_id": r["screen"].get("ruleset_id"), "rules_revision": r["screen"].get("rules_revision"),
+                           "gates": r["screen"].get("gates")}
+                          for r in screens]
         recent_gen = [{"code": t["code"], "name": t["name"], "state": t["state"], "state_label": t["state_label"],
                        "updated": t["updated"]} for t in sorted(tasks, key=lambda t: t.get("updated") or "", reverse=True)[:5]]
         hl = read_usage_log(self.holdout_log, HOLDOUT_COLS)

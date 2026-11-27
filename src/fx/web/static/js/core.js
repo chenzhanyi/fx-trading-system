@@ -231,8 +231,9 @@
       } catch (_) { audioResume = null; return Promise.resolve(false); }
       return audioResume;
     };
-    const paintSound = () => { soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound); };
-    const soundBtn = h("button.core-link", { type: "button", onclick: (event) => {
+    const paintSound = () => { soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound);
+      soundBtn.setAttribute("aria-pressed", sound ? "true" : "false"); };
+    const soundBtn = h("button.core-link", { type: "button", "aria-label": "系統音效", "aria-pressed": sound ? "true" : "false", onclick: (event) => {
       if (dead || !event || event.isTrusted !== true) return;
       sound = !sound;
       try { localStorage.setItem("fx.core.sound", sound ? "1" : "0"); } catch (_) { /* 忽略 */ }

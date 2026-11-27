@@ -291,6 +291,8 @@ def test_overview(site):
     assert o["usage"]["holdout"]["count"] == 1 and o["usage"]["validation"]["count"] == 0
     assert o["recent"]["gen"][0]["code"] == "genning"
     assert o["recent"]["screens"] and all(x["screened_at"] for x in o["recent"]["screens"])
+    assert all({"version", "ruleset_id", "gates"} <= set(row) for row in o["recent"]["screens"])
+    assert all(row["gates"] is None or isinstance(row["gates"], dict) for row in o["recent"]["screens"])
     json.dumps(o, allow_nan=False)
 
 

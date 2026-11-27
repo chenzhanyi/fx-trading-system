@@ -175,7 +175,9 @@
     const rowEls = new Map();        // code → {tr, cells: {key: {td, sig}}, cb}
     const cols = [
       { key: "sel", label: "", sortable: false },
-      { key: "code", label: "代號", get: (r) => r.code, sig: (r) => r.code, fmt: (r) => r.code },
+      { key: "code", label: "代號", get: (r) => r.code, sig: (r) => [r.code, r.name].join("|"),
+        fmt: (r) => h("a.strategy-table-link", { href: "#/gen/" + encodeURIComponent(r.code), title: r.name || r.code,
+          "aria-label": r.name || r.code, onclick: (e) => e.stopPropagation() }, r.code) },
       { key: "name", label: "名稱", get: (r) => r.name || "", sig: (r) => r.name || "", fmt: (r) => h("span", { title: r.name || "" }, r.name || "—") },
       { key: "symbol", label: "品種", optional: true, get: (r) => r.symbol || "", sig: (r) => r.symbol || "", fmt: (r) => r.symbol || "—" },
       { key: "state_label", label: "狀態", get: (r) => r.state_label, sig: (r) => [r.state, r.state_label, r.state_note, r.zero_trades, r.current_phase, r.current_phase_started, Math.floor(phaseElapsed(r) || 0)].join("|"), fmt: (r) => stateCell(r) },
@@ -185,8 +187,11 @@
     ];
     function buildTable() {
       const ths = cols.map((c) => {
-        const th = h("th", { class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") });
-        th.textContent = c.label;
+        const th = h("th", { scope: "col", class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") });
+        if (c.sortable !== false) th.appendChild(h("button.grid-sort", { type: "button",
+          onclick: () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; } order(); },
+        }, c.label));
+        else th.textContent = c.label;
         if (c.key === "sel") {
           // 全選只作用於當前分頁＋搜尋下看得見的行
           allCb = h("input", { type: "checkbox", title: "全選目前列出的策略", "aria-label": "全選目前列出的策略",
@@ -200,7 +205,6 @@
             } });
           th.appendChild(allCb);
         }
-        if (c.sortable !== false) th.addEventListener("click", () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; } order(); });
         c.th = th;
         return th;
       });
@@ -270,7 +274,13 @@
     }
     function order() {
       const c = cols.find((x) => x.key === sortKey);
-      for (const x of cols) if (x.th) x.th.className = (x.num ? "num " : "") + (x.optional ? "hide-narrow " : "") + (x.sortable === false ? "" : "sortable") + (x.key === sortKey ? (asc ? " asc" : " desc") : "");
+      for (const x of cols) if (x.th) {
+        x.th.className = (x.num ? "num " : "") + (x.optional ? "hide-narrow " : "") + (x.sortable === false ? "" : "sortable") + (x.key === sortKey ? (asc ? " asc" : " desc") : "");
+        if (x.sortable !== false) {
+          if (x.key === sortKey) x.th.setAttribute("aria-sort", asc ? "ascending" : "descending");
+          else x.th.removeAttribute("aria-sort");
+        }
+      }
       const ents = [...rowEls.values()];
       if (c) ents.sort((a, b) => {
         const x = c.get(a.row), y = c.get(b.row);

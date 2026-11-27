@@ -713,8 +713,9 @@
           checks.set(r.code, { input, label, version });
           return label;
         } },
-        { key: "code", label: "代號", fmt: (v) => h("a", { href: strategyLink(v), onclick: (e) => e.stopPropagation() }, v) },
-        { key: "name", label: "名稱", fmt: (v) => v || "—", cls: () => "clip", optional: true },
+        { key: "code", label: "代號", fmt: (v, r) => h("a.strategy-table-link", { href: strategyLink(v), title: r.name || v,
+          "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, v) },
+        { key: "name", label: "名稱", fmt: (v, r) => h("span", { title: v || r.code }, v || "—"), cls: () => "clip", optional: true },
         { key: "symbol", label: "品種", fmt: (v) => v || "—" },
         { key: "timeframe", label: "週期", fmt: (v) => v || "—", optional: true },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },

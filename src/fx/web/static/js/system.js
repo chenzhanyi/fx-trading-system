@@ -10,6 +10,7 @@
   const pendingBatchReceipts = new Map();
   const dismissedBatchReceipts = new Set();
   const batchRefreshRequired = new Set();
+  const batchActionAllowlist = new Set(["pause", "resume", "cancel"]);
   let batchControlGeneration = 0;
   async function submitBatchControl({ batchId, action, version, requestId, reload, confirmCancel = false, buttons = [] }) {
     const key = String(batchId);
@@ -76,7 +77,7 @@
     if (r.error) return h("p.small.neg", null, "篩選規則讀取失敗：" + r.error);
     return h("div", null,
       h("p.small", null, h("span.badge" + (r.active ? ".ok" : ".warn"), null, r.active ? "兩輪制生效中" : "兩輪制未啟用（走舊版）"),
-        " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + r.ruleset_id),
+        " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + FX.rulesetLabel(r.ruleset_id)),
         r.activated_at_utc ? h("span.muted", null, "，" + FX.fmtTime(r.activated_at_utc) + " 起") : null),
       kv(r.items.map(([k, v]) => [k, h("span", null, v)])));
   };
@@ -119,31 +120,18 @@
     if (typeof v === "object") return JSON.stringify(v);
     return String(v);
   }
-
-  function stateLabel(value) {
-    const labels = {
-      ok: "正常", ready: "正常", healthy: "正常", fresh: "正常", current: "正常", idle: "閒置", disabled: "未啟用",
-      not_overdue: "未逾期", not_due: "尚未到期", running: "執行中",
-      active: "執行中", queued: "排隊中", waiting: "等待中", paused: "已暫停",
-      completed: "已完成", done: "已完成", success: "成功", succeeded: "成功",
-      partial: "部分完成", overdue: "已逾期", closed: "已關閉", failed: "失敗",
-      error: "錯誤", cancelled: "已取消", cancelling: "取消中",
-      halted: "已停止待處理", unknown: "未知", recovered: "已恢復",
-      armed: "上次作業未正常停止", clean: "正常停止", not_started: "未執行",
-      checked: "已檢查", owned_elsewhere: "由其他工作持有",
-      second_round_tracking: "第二輪追蹤中", not_applicable: "不適用",
-      complete: "已完成", tracking: "追蹤中", waiting_for_admission: "等待作業恢復",
-      source_empty: "來源暫無報價", empty: "來源暫無報價", unmanaged_process: "未受管程序"
-    };
-    return labels[String(value || "unknown")] || textOr(value, "未知");
+  function operationText(value) {
+    if (typeof value !== "string") return textOr(value);
+    return /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(value) ? FX.reasonLabel(value) : value;
+  }
+  function phaseLabel(value) {
+    return ({ first_round: "第一輪", second_round: "第二輪", native: "原生計劃" })[String(value)] || "批次";
   }
 
   function operationCard(title, state, detail, stamp) {
-    const tone = /error|fault|failed|unmanaged|blocked|overdue|stale|錯|失敗|逾期/i.test(String(state || "")) ? "fault" :
-      /partial|running|active|busy|warning|paused|waiting|quiesced|等待|執行|暫停|部分/i.test(String(state || "")) ? "warn" : "ok";
     return h("div.operation-card", null,
-      h("div.operation-card-head", null, h("b", null, title), h(`span.badge.${tone}`, null, stateLabel(state))),
-      detail ? h("div.small.muted", null, detail) : null,
+      h("div.operation-card-head", null, h("b", null, title), FX.stateBadge(state)),
+      detail ? h("div.small.muted", null, operationText(detail)) : null,
       stamp ? h("div.small.mono.muted", null, stamp) : null);
   }
 
@@ -159,27 +147,49 @@
 
   function batchStepLabel(step) {
     return ({ control_marker: "批次旗標", native_pause: "暫停原生計劃",
-      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" })[String(step)] || String(step);
+      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" })[String(step)] || "其他步驟";
+  }
+  function validPendingReceipt(requestId, item, batchId) {
+    const receipt = item?.receipt || {};
+    return receipt.request_id === requestId && receipt.retry_eligible === true && !!receipt.pending_steps?.length &&
+      batchActionAllowlist.has(item.action) && !!item.version && (!batchId || String(item.batchId) === String(batchId)) &&
+      (!receipt.batch_id || String(receipt.batch_id) === String(item.batchId)) &&
+      (!receipt.action || receipt.action === item.action) &&
+      (!receipt.requested_version || receipt.requested_version === item.version);
   }
 
-  function batchReceiptArea(reload) {
-    const pending = [...pendingBatchReceipts.entries()];
+  function batchReceiptCard(requestId, item, reload, unavailableReason = "") {
+    const receipt = item.receipt || {};
+    const locked = !!unavailableReason || batchActionsInFlight.has(String(item.batchId)) || batchRefreshRequired.has(String(item.batchId));
+    const retryButton = h("button.btn.ghost", { type: "button", onclick: async () => {
+      const current = pendingBatchReceipts.get(requestId);
+      if (current !== item || current.receipt?.retry_eligible !== true ||
+          !current.receipt.pending_steps?.length || batchActionsInFlight.has(String(current.batchId)) ||
+          batchRefreshRequired.has(String(current.batchId))) return;
+      await submitBatchControl({ batchId: item.batchId, action: item.action, version: item.version,
+        requestId, reload, buttons: [retryButton] });
+    } }, "續做未完成步驟");
+    retryButton.disabled = locked;
+    return h("div.operation-card", { "data-request-id": requestId, role: "alert" },
+      h("div.operation-card-head", null, h("b", null, item.batchId || "批次控制"),
+        h("button.btn.ghost", { type: "button", onclick: () => { pendingBatchReceipts.delete(requestId); dismissedBatchReceipts.add(requestId); reload(); } }, "關閉")),
+      h("div.small.warn", null, `${operationText(item.message)}；已完成：${(receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${receipt.failed_step ? batchStepLabel(receipt.failed_step) : "—"}；待處理：${(receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}`),
+      unavailableReason ? h("div.small.badge.fault", { role: "status" }, unavailableReason) :
+        batchRefreshRequired.has(String(item.batchId)) ? h("div.small.badge.fault", { role: "status" }, "操作後尚未取得新狀態；刷新完成前無法續做。") : null,
+      h("div.operation-actions", null, retryButton));
+  }
+
+  function batchReceiptArea(reload, displayedBatches = new Set()) {
+    const latestByBatch = new Map();
+    for (const [requestId, item] of pendingBatchReceipts) {
+      if (displayedBatches.has(String(item.batchId)) || !validPendingReceipt(requestId, item)) continue;
+      const prior = latestByBatch.get(String(item.batchId));
+      if (prior) { pendingBatchReceipts.delete(prior[0]); dismissedBatchReceipts.add(prior[0]); }
+      latestByBatch.set(String(item.batchId), [requestId, item]);
+    }
+    const pending = [...latestByBatch.values()];
     if (!pending.length) return null;
-    return section("批次控制回報", ...pending.map(([requestId, item]) => {
-      const receipt = item.receipt || {};
-      const retryButton = h("button.btn.ghost", { type: "button", onclick: async () => {
-        const current = pendingBatchReceipts.get(requestId);
-        if (current !== item || current.receipt?.retry_eligible !== true ||
-            !current.receipt.pending_steps?.length || batchRefreshRequired.has(String(current.batchId))) return;
-        await submitBatchControl({ batchId: item.batchId, action: item.action, version: item.version,
-          requestId, reload, buttons: [retryButton] });
-      } }, "續做未完成步驟");
-      return h("div.operation-card", { "data-request-id": requestId, role: "alert" },
-        h("div.operation-card-head", null, h("b", null, item.batchId || "批次控制"),
-          h("button.btn.ghost", { type: "button", onclick: () => { pendingBatchReceipts.delete(requestId); dismissedBatchReceipts.add(requestId); reload(); } }, "關閉")),
-        h("div.small.warn", null, `${item.message}；已完成：${(receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${receipt.failed_step ? batchStepLabel(receipt.failed_step) : "—"}；待處理：${(receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}`),
-        retryButton);
-    }));
+    return section("批次控制回報", ...pending.map(([requestId, item]) => batchReceiptCard(requestId, item, reload)));
   }
 
   function renderOperations(box, operations, reload, authoritativeRefresh) {
@@ -201,7 +211,7 @@
       }
     }
     if (scheduleAlert.state && !["ok", "current", "idle", "disabled", "not_overdue", "not_due"].includes(scheduleAlert.state)) {
-      warnings.push(`48 小時排程${scheduleAlert.state === "overdue" ? "已逾期" : "需確認"}：${stateLabel(scheduleAlert.state)}${scheduleAlert.action ? ` — ${scheduleAlert.action}` : scheduleAlert.message ? ` — ${scheduleAlert.message}` : ""}`);
+      warnings.push(`48 小時排程${scheduleAlert.state === "overdue" ? "已逾期" : "需確認"}：${FX.stateLabel(scheduleAlert.state)}${scheduleAlert.action ? ` — ${operationText(scheduleAlert.action)}` : scheduleAlert.message ? ` — ${operationText(scheduleAlert.message)}` : ""}`);
     }
     const batchList = batchRows(operations);
     const pullButton = h("button.btn", { type: "button", onclick: async (event) => {
@@ -224,15 +234,15 @@
 
     const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
       operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" : (row.state || row.health),
-        [row.error_summary || row.detail || row.last_error,
-         row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null].filter(Boolean).join("；"),
+        FX.joinText([row.error_summary || row.detail || row.last_error,
+          row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null], "；"),
           row.last_success_utc ? when(row.last_success_utc, "最近成功 ") : (row.pid ? `PID ${row.pid}` : when(row.updated_at))))) :
       h("p.muted", null, "服務狀態尚未提供。"));
 
     const warningNode = warnings.length
       ? h("div", null, h("b", null, "需要留意"),
           h("ul.small", null, warnings.map((w) => h("li", null,
-            typeof w === "string" ? w : textOr(w.message || w.detail || w)))))
+            typeof w === "string" ? operationText(w) : operationText(w.message || w.detail || w)))))
       : h("p.muted", null, "沒有已回報的 COT 警示。");
     const releasePrecision = String(release.release_time_status || "");
     const releaseTiming = /date.only|date_only|estimated|unknown|unverified/i.test(releasePrecision)
@@ -241,7 +251,7 @@
     const cotPanel = section("COT 持倉資料", h("div.grid-2", null,
       kv([["持倉日", textOr(release.report_date)], ["官方發布日期／時刻（紐約時間）", textOr(release.updated_local_date)],
           ["發布時間精度", releaseTiming], ["實際收件時間", when(release.receipt_time_utc) || "—"],
-          ["48 小時排程", stateLabel(scheduleAlert.state)], ["最近輪詢狀態", stateLabel(poll.state)],
+          ["48 小時排程", FX.stateLabel(scheduleAlert.state)], ["最近輪詢狀態", FX.stateLabel(poll.state)],
           ["最近輪詢嘗試", when(poll.last_attempt_utc || cot.updated_at_utc || cot.updated_at || cot.checked_at) || "—"],
           ["最近成功輪詢", when(poll.last_success_utc) || "—"]]),
       warningNode));
@@ -251,25 +261,26 @@
       const key = String(batch.id);
       const available = Array.isArray(batch.available_actions) ? batch.available_actions : [];
       const refreshRequired = batchRefreshRequired.has(key);
-      const controlsAvailable = !!batch.version && batch.control?.available !== false && batch.stale !== true && !refreshRequired;
+      const dataStale = batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
+      const controlsAvailable = !!batch.version && batch.control?.available !== false && !dataStale && !refreshRequired;
       const latestReceipt = batch.control_receipt || null;
       const actionNotice = batchControlNotices.get(key);
-      if (batch.stale === true || (authoritativeRefresh && latestReceipt?.request_id)) {
+      if (dataStale || authoritativeRefresh) {
         for (const [requestId, item] of pendingBatchReceipts) {
           if (String(item.batchId) === key &&
-              (batch.stale === true || requestId !== latestReceipt.request_id)) {
+              (dataStale || requestId !== latestReceipt?.request_id)) {
             pendingBatchReceipts.delete(requestId);
           }
         }
       }
-      if (batch.stale !== true && latestReceipt?.request_id && pendingBatchReceipts.has(latestReceipt.request_id) &&
+      if (!dataStale && latestReceipt?.request_id && pendingBatchReceipts.has(latestReceipt.request_id) &&
           (latestReceipt.state === "complete" || latestReceipt.retry_eligible !== true || !latestReceipt.pending_steps?.length)) {
         pendingBatchReceipts.delete(latestReceipt.request_id);
         if (latestReceipt.state === "complete") dismissedBatchReceipts.add(latestReceipt.request_id);
       }
       const receiptMatches = latestReceipt?.batch_id === batch.id && latestReceipt?.round === batch.round;
       const hasPendingSteps = latestReceipt?.retry_eligible === true && latestReceipt.pending_steps?.length > 0;
-      const canRestoreReceipt = batch.stale !== true && latestReceipt?.state !== "complete" && receiptMatches && hasPendingSteps && latestReceipt.request_id &&
+      const canRestoreReceipt = !dataStale && latestReceipt?.state !== "complete" && receiptMatches && hasPendingSteps && latestReceipt.request_id &&
         latestReceipt.requested_version && latestReceipt.action &&
         !pendingBatchReceipts.has(latestReceipt.request_id) &&
         !dismissedBatchReceipts.has(latestReceipt.request_id);
@@ -279,6 +290,16 @@
           message: latestReceipt.error || "批次控制仍有步驟待完成。", receipt: latestReceipt
         });
       }
+      const pendingCandidates = [...pendingBatchReceipts.entries()].filter(([requestId, item]) => validPendingReceipt(requestId, item, key));
+      const matchingLatest = latestReceipt?.request_id && pendingCandidates.find(([requestId]) => requestId === latestReceipt.request_id);
+      const pendingRetry = matchingLatest || pendingCandidates.at(-1);
+      const candidateReceipt = pendingRetry?.[1].receipt;
+      const latestReceiptMatchesRetry = pendingRetry && latestReceipt?.request_id === pendingRetry[0];
+      const inlineReceipt = !dataStale && pendingRetry && (!authoritativeRefresh || latestReceiptMatchesRetry) &&
+        (!candidateReceipt.batch_id || candidateReceipt.batch_id === batch.id) &&
+        (!candidateReceipt.round || candidateReceipt.round === batch.round) ? pendingRetry : null;
+      const retryUnavailableReason = !batch.version ? "目前批次缺少版本資訊，請重新整理後再試。" :
+        batch.control?.available === false ? (batch.control_reason || "目前批次控制不可用，無法續做。") : "";
       const independentReceipt = latestReceipt?.request_id &&
         (pendingBatchReceipts.has(latestReceipt.request_id) || dismissedBatchReceipts.has(latestReceipt.request_id));
       const notice = batch.stale
@@ -296,25 +317,25 @@
         return submitBatchControl({ batchId: batch.id, action, version: batch.version,
           requestId: crypto.randomUUID(), reload, confirmCancel: action === "cancel", buttons: actions });
       }
-      if (controlsAvailable) for (const action of available) {
-        const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action] || action;
+      if (controlsAvailable && !inlineReceipt) for (const action of [...new Set(available)].filter((action) => batchActionAllowlist.has(action))) {
+        const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action];
         actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
       }
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
       const secondRound = batch.second_round || {};
       const progressText = secondRound.eligible
         ? `首輪 ${progress} · 第二輪已追蹤 ${secondRound.tracked || 0}/${secondRound.eligible}`
-        : `${batch.phase_label || batch.phase || batch.round || "批次"} · ${progress}`;
+        : `${batch.phase_label || phaseLabel(batch.phase || batch.round)} · ${progress}`;
       return h("article.operation-batch", null,
-        h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id), h("span.badge", null, stateLabel(batch.state))),
+        h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id), FX.stateBadge(batch.state)),
         h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at ? FX.fmtTime(batch.updated_at) : "—"}`),
         batch.state === "paused" ? h("div.small.warn", null, "暫停原因：" + (batch.pause_reason_label || "原因未記錄")) : null,
-        batch.stale ? h("div.small.badge.fault", null, batch.control_reason || "批次資料已過期，請刷新後重新選擇操作。") : null,
+        dataStale ? h("div.small.badge.fault", null, operationText(batch.control_reason || "批次資料已過期，請刷新後重新選擇操作。")) : null,
         refreshRequired ? h("div.small.badge.fault", null, "操作後尚未取得新狀態；重新整理成功前已停用控制。") : null,
-        batch.control_reason && !available.length && !batch.stale && !refreshRequired ? h("div.small.muted", null, batch.control_reason) : null,
-        notice ? h("div.small.warn", { role: "status" }, `${notice.message}${notice.receipt ? `；已完成：${(notice.receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${notice.receipt.failed_step ? batchStepLabel(notice.receipt.failed_step) : "—"}；待處理：${(notice.receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}` : ""}`) : null,
-        batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
-        h("div.operation-actions", null, actions));
+        batch.control_reason && !available.length && !dataStale && !refreshRequired ? h("div.small.muted", null, operationText(batch.control_reason)) : null,
+        notice ? h("div.small.warn", { role: "status" }, `${operationText(notice.message)}${notice.receipt ? `；已完成：${(notice.receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${notice.receipt.failed_step ? batchStepLabel(notice.receipt.failed_step) : "—"}；待處理：${(notice.receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}` : ""}`) : null,
+        batch.error_summary ? h("div.small.badge.fault", null, operationText(batch.error_summary)) : null,
+        inlineReceipt ? batchReceiptCard(inlineReceipt[0], inlineReceipt[1], reload, retryUnavailableReason) : h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));
 
     const recoveryPanel = recovery.notice_needed
@@ -327,12 +348,13 @@
           } }, "我已確認")))
       : null;
     const connectivityPanel = connectivitySection();
-    box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel, batchReceiptArea(reload), batchPanel].filter(Boolean));
+    box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel,
+      batchReceiptArea(reload, new Set(batchList.map((batch) => String(batch.id)))), batchPanel].filter(Boolean));
   }
 
   FX.views.system = function (main) {
     FX.setTitle("系統");
-    const box = h("div"), operationsBox = h("div");
+    const box = h("div"), operationsBox = h("div.operations-page");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
       h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), operationsBox, box);
     const stopProjection = FX.mountProjection(main, "system", null, "#/system");

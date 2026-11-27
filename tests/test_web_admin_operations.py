@@ -449,7 +449,7 @@ Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => `request-
 const active = {id: "main:001", state: "running", round: "first", version: "v1",
   stale: false, available_actions: ["pause"]};
 const stale = {id: "main:002", state: "running", round: "first", version: "old",
-  stale: true, available_actions: [], control_reason: "批次資料已過期"};
+  stale: true, available_actions: ["pause", "resume", "cancel"], control_reason: "批次資料已過期"};
 const receipt = {request_id: "request-1", requested_version: "v1", action: "pause",
   batch_id: active.id, round: "first", state: "partial", retry_eligible: true,
   completed_steps: ["control_marker"], failed_step: "native_pause", pending_steps: ["native_pause", "save_generation"]};
@@ -563,11 +563,13 @@ function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)==
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
-@pytest.mark.parametrize("variant", ["complete", "stale", "ineligible"])
+@pytest.mark.parametrize("variant", ["complete", "stale", "ineligible", "missing", "unavailable", "no_version"])
 def test_refreshed_batch_receipt_disables_retry_and_stale_handler(tmp_path, variant):
     from test_console import DOM_SHIM
 
-    sources = [DOM_SHIM]
+    shim = DOM_SHIM.replace("add: (c) => {}, toggle: () => {}, contains: () => false",
+                            "add: (c) => { this.attrs.class = ((this.attrs.class || '') + ' ' + c).trim(); }, toggle: () => {}, contains: () => false")
+    sources = [shim]
     for name in ("common.js", "system.js"):
         sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
     sources.append(r"""
@@ -582,8 +584,10 @@ let snapshot = {id:"main:001", state:"running", round:"first", version:"v1", sta
 let posts=0;
 FX.setTitle=FX.load=()=>{}; FX.mountProjection=()=>()=>{};
 FX.get=async()=>({batches:{batches:[snapshot]}});
-FX.post=async()=>{ posts++; snapshot = {...snapshot, stale:variant==="stale", control_reason:variant==="stale"?"批次資料已過期，無法續做":"", control_receipt:{...receipt,
-  state:variant==="complete"?"complete":"partial", retry_eligible:variant==="stale", failed_step:null,
+FX.post=async()=>{ posts++; snapshot = {...snapshot, stale:variant==="stale", control_reason:variant==="stale"?"批次資料已過期，無法續做":"",
+  ...(variant==="no_version"?{version:null}:{}), ...(variant==="unavailable"?{control:{available:false}}:{}),
+  control_receipt:variant==="missing"?null:{...receipt,
+  state:variant==="complete"?"complete":"partial", retry_eligible:!["ineligible","complete"].includes(variant), failed_step:null,
   pending_steps:variant==="complete"?[]:["native_pause"]}};
  return {ok:true, message:"已處理", receipt}; };
 function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)]}
@@ -593,9 +597,22 @@ function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)==
 (async()=>{try{
  await new Promise(setImmediate);
  const oldRetry=button("續做未完成步驟"); assert.ok(oldRetry);
+ const batch=walk(main).find(n=>n.tagName==="article"&&text(n).includes("main:001")); assert.ok(batch);
+ assert.equal(walk(batch).filter(n=>String(n.attrs?.class||"").split(/\s+/).includes("operation-actions")).length,1);
+ assert.equal(button("暫停"),undefined);
+ assert.equal(button("取消"),undefined);
  await oldRetry.click(); await new Promise(setImmediate);
- assert.equal(button("續做未完成步驟"),undefined);
- assert.match(text(main), variant==="stale"?/批次資料已過期，無法續做/:variant==="complete"?/此收條已完成，無需續做/:/此收條目前不可續做/);
+ if(["unavailable","no_version"].includes(variant)) {
+   const currentRetry=button("續做未完成步驟"); assert.ok(currentRetry); assert.equal(currentRetry.disabled,true);
+   assert.match(text(main),variant==="unavailable"?/目前批次控制不可用/:/目前批次缺少版本資訊/);
+ } else if(variant==="missing") {
+   assert.equal(button("續做未完成步驟"),undefined);
+   assert.doesNotMatch(text(main),/續做未完成步驟/);
+ } else {
+   assert.equal(button("續做未完成步驟"),undefined);
+   assert.match(text(main), variant==="stale"?/批次資料已過期，無法續做/:variant==="complete"?/此收條已完成，無需續做/:/此收條目前不可續做/);
+ }
+ if(variant==="stale") { assert.equal(button("續跑"),undefined); assert.equal(button("取消"),undefined); }
  await oldRetry.click();
  assert.equal(posts,1);
 }finally{view()}})().catch(e=>{console.error(e);process.exitCode=1});
@@ -658,6 +675,100 @@ function retry(id){return walk(card(id)||document.createElement("none")).find(n=
 }finally{view()}})().catch(e=>{console.error(e);process.exitCode=1});
 """)
     script = tmp_path / "receipt_replaced_on_refresh.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_system_service_status_classes_are_semantically_distinct(tmp_path):
+    from test_console import DOM_SHIM
+
+    shim = DOM_SHIM.replace("add: (c) => {}, toggle: () => {}, contains: () => false",
+                            "add: (c) => { this.attrs.class = ((this.attrs.class || '') + ' ' + c).trim(); }, toggle: () => {}, contains: () => false")
+    sources = [shim]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+FX.setTitle = FX.load = () => {};
+FX.mountProjection = () => () => {};
+FX.get = async () => ({services:[
+  {id:"stopped-service", name:"已停止服務", state:"stopped"},
+  {id:"disabled-service", name:"未啟用服務", state:"disabled"},
+  {id:"failed-service", name:"失敗服務", state:"failed"},
+  {id:"stale-service", name:"過期服務", state:"stale"},
+  {id:"running-service", name:"執行中服務", state:"running"},
+  {id:"normal-service", name:"正常服務", state:"normal"},
+  {id:"unknown-service", name:"未知服務", state:"mystery_state"}
+]});
+FX.post = async () => ({});
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)];}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("");}
+const main=document.createElement("main"), dispose=FX.views.system(main);
+(async()=>{try{
+ await new Promise(setImmediate);
+ const rows=walk(main).filter(n=>n.attrs?.class==="operation-card");
+ const badgeFor=(name)=>{
+   const row=rows.find(n=>text(n).includes(name)); assert.ok(row, `missing ${name}`);
+   return walk(row).find(n=>String(n.attrs?.class||"").includes("badge"));
+ };
+ assert.match(badgeFor("已停止服務").attrs.class,/idle/);
+ assert.match(badgeFor("未啟用服務").attrs.class,/idle/);
+ assert.match(badgeFor("失敗服務").attrs.class,/fault/);
+ assert.match(badgeFor("過期服務").attrs.class,/fault/);
+ assert.match(badgeFor("執行中服務").attrs.class,/ok/);
+ assert.match(badgeFor("正常服務").attrs.class,/ok/);
+ assert.match(badgeFor("未知服務").attrs.class,/unknown/);
+ assert.doesNotMatch(text(main),/mystery_state/);
+ assert.match(text(main),/未知/);
+}finally{dispose();}})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / "system_service_status.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_pending_batch_retry_is_disabled_when_authoritative_refresh_fails(tmp_path):
+    from test_console import DOM_SHIM
+
+    shim = DOM_SHIM.replace("add: (c) => {}, toggle: () => {}, contains: () => false",
+                            "add: (c) => { this.attrs.class = ((this.attrs.class || '') + ' ' + c).trim(); }, toggle: () => {}, contains: () => false")
+    sources = [shim]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+globalThis.confirm = () => true;
+Object.defineProperty(globalThis, "crypto", {value:{randomUUID:()=>"retry-id"}});
+const snapshot={id:"main:orphan",state:"running",round:"first",version:"v1",stale:false,available_actions:["pause"]};
+let reads=0, posted=0;
+FX.setTitle=FX.load=()=>{}; FX.mountProjection=()=>()=>{};
+FX.get=async()=>{if(++reads===1)return {batches:{batches:[snapshot]}}; throw new Error("refresh unavailable");};
+FX.post=async()=>{posted++;return {message:"部分完成",receipt:{request_id:"retry-id",retry_eligible:true,
+  completed_steps:["control_marker"],failed_step:"native_pause",pending_steps:["native_pause"]}};};
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)];}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("");}
+const main=document.createElement("main"),dispose=FX.views.system(main);
+(async()=>{try{
+ await new Promise(setImmediate);
+ const pause=walk(main).find(n=>n.tagName==="button"&&text(n)==="暫停"); assert.ok(pause);
+ await pause.click();
+ const receipt=walk(main).find(n=>n.attrs?.["data-request-id"]==="retry-id"); assert.ok(receipt);
+ const retry=walk(receipt).find(n=>n.tagName==="button"&&text(n)==="續做未完成步驟"); assert.ok(retry);
+ assert.equal(retry.disabled,true);
+ assert.match(text(receipt),/刷新完成前無法續做/);
+ assert.equal(posted,1);
+ const batch=walk(main).find(n=>n.tagName==="article"&&text(n).includes("main:orphan")); assert.ok(batch);
+ assert.equal(walk(batch).filter(n=>String(n.attrs?.class||"").split(/\s+/).includes("operation-actions")).length,1);
+ assert.equal(walk(batch).some(n=>n.tagName==="button"&&text(n)==="暫停"),false);
+}finally{dispose();}})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / "pending_retry_refresh_failure.js"
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr

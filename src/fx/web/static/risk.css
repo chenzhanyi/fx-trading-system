@@ -1,6 +1,6 @@
 /* Account risk: evidence-first, read-only presentation. */
 .risk-page { display: grid; gap: var(--sp-4); min-width: 0; }
-.risk-banner { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); }
+.risk-banner { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); }
 .risk-banner .badge { flex: none; }
 .risk-overview { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, .65fr); gap: var(--sp-4); }
 .risk-state-panel { border-inline-start: 3px solid var(--line-strong); }
@@ -27,6 +27,9 @@
 .risk-decision { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
 .risk-decision > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; padding: 10px 12px; cursor: pointer; list-style-position: inside; }
 .risk-decision > summary:hover { background: var(--panel-2); }
+.risk-decision > summary:focus-visible { outline-offset: -3px; }
+.risk-page :is(summary, .btn) { min-width: 44px; min-height: 44px; }
+.risk-decision-content summary { padding-block: 11px; cursor: pointer; }
 .risk-decision-title { min-width: 0; overflow-wrap: anywhere; }
 .risk-first-reason { display: block; margin-top: 3px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 .risk-pair { display: grid; gap: 4px; }

@@ -6,13 +6,15 @@
     disabled: ["已合併但停用", "idle"], missing: ["尚無模擬資料", "idle"],
     stale: ["資料過舊", "warn"], normal: ["正常", "ok"],
   };
+  const RESERVATION_STATE = { open: "有效預約", unknown: "狀態待確認", consumed: "已轉為持倉", released: "已釋放" };
   const LABELS = {
     state: "狀態", label: "狀態標籤", reason_code: "原因代碼", next_action: "下一步",
     as_of: "資料時間", freshness_age_seconds: "資料年齡（秒）", stale: "過舊",
     equity: "淨值", realized_equity: "已實現淨值", peak_equity: "淨值峰值",
     day_start_equity: "日初淨值", open_risk_usd: "未平倉風險（USD）",
     positions: "持倉快照", orders: "委託快照", quotes: "報價快照", market_quote: "報價快照",
-    reservations: "已記錄的預約狀態", reservation: "已記錄的預約狀態",
+    reservations: "預約記錄", current_reservations: "目前有效預約",
+    historical_reservations: "歷史預約記錄", reservation: "預約狀態",
     config_version: "風控設定版本", config_hash: "風控設定雜湊",
     decision_id: "判定編號", id: "判定編號", channel: "通道", signal_id: "訊號編號", input_hash: "輸入雜湊",
     event_ns: "事件時間", phase: "階段", first_reason: "首要原因", reasons: "全部原因",
@@ -42,28 +44,50 @@
     }
     return h(typeof value === "number" ? "span.mono" : "span", { class: key === "config_hash" ? "risk-code" : undefined }, show(value));
   }
-  function kvPanel(title, pairs) {
+  function kvPanel(title, pairs, className = "") {
     const rows = pairs.filter(([, v]) => v !== undefined);
-    return h("section.panel.risk-evidence", null, h("h3", null, title), rows.length
+    return h("section.panel.risk-evidence" + (className ? "." + className : ""), null, h("h3", null, title), rows.length
       ? h("dl.risk-kv", null, ...rows.flatMap(([label, value]) => [h("dt", null, label), h("dd", null, valueNode(label, value, 0))]))
       : h("p.small.muted", null, "沒有已記錄項目"));
   }
   function statePanel(account) {
-    const s = account || {}, state = [s.label || (STATE[s.state] || ["未知"])[0], (STATE[s.state] || [null, "idle"])[1]];
-    const card = h("section.panel.risk-state-panel", { "data-state": s.state || "unknown" },
-      h("div.risk-state-line", null, h("strong", null, state[0]), h("span.badge." + state[1], null, s.reason_code || "帳戶風險狀態")),
+    const s = account || {};
+    const label = s.state === "normal" ? FX.stateLabel("fresh") : s.label || FX.stateLabel(s.state);
+    const card = h("section.panel.risk-state-panel.risk-freshness", { "data-state": s.state || "unknown" },
+      h("div.risk-state-line", null, h("strong", null, "資料新鮮度"), FX.stateBadge(s.state || "unknown", { label, title: s.reason_code || "資料新鮮度" })),
+      h("p.small.muted", null, FX.reasonLabel(s.reason_code) || "新鮮度未知"),
       s.next_action ? h("p.small.muted", null, s.next_action) : null,
       s.owner ? h("p.small.muted", null, "負責：" + s.owner) : null,
       s.as_of ? h("p.small.muted", null, "狀態時間 " + FX.fmtTime(s.as_of, "sec")) : null,
       s.freshness_age_seconds !== null && s.freshness_age_seconds !== undefined ? h("p.small.muted", null, "資料年齡約 " + FX.num(s.freshness_age_seconds, 0) + " 秒") : null);
     return card;
   }
-  function reasonsBlock(first, all) {
+  function reservationView(items, historical = false) {
+    const rows = Object.entries(items || {});
+    if (!rows.length) return h("span.muted", null, "無項目");
+    return h("details.risk-nested", null,
+      h("summary", null, `${rows.length} 筆${historical ? "歷史預約" : "目前預約"}`),
+      h("div.risk-nested-body", null, ...rows.map(([id, item]) => h("div.risk-nested-row", null,
+        h("b.mono", null, id), " · ", historical && item.state === "open" ? "上次觀測仍有效" : RESERVATION_STATE[item.state] || "狀態未知",
+        historical && item.state === "open" ? "（目前狀態待確認）" : null,
+        historical && item.state === "unknown" ? "（狀態不明；未確認已釋放）" : null,
+        item.symbol ? " · " + item.symbol : "",
+        item.created_ns ? " · " + eventTime(item.created_ns) : ""))));
+  }
+  function operationState(snapshot) {
+    const s = snapshot || {};
+    if (s.halted === true) return ["halted", "已停止入場"];
+    if (s.daily_locked === true) return ["daily_locked", "日內鎖定"];
+    if (s.ready === false) return ["waiting", "尚未就緒"];
+    if (s.ready === true) return ["ready", "可受理"];
+    return ["unknown", "狀態未知"];
+  }
+  function reasonsBlock(first, all, labels) {
     const rows = Array.isArray(all) ? all : [];
     return h("section.panel.risk-evidence", null, h("h3", null, "判定原因"),
       first ? h("div.risk-reason-first", null, h("b", null, "首要原因　"), first) : h("p.small.muted", null, "沒有首要原因記錄"),
       rows.length ? h("details", null, h("summary.small", { style: { cursor: "pointer", marginTop: "8px" } }, `查看全部 ${rows.length} 項原因`),
-        h("ul.risk-reasons", null, ...rows.map((reason) => h("li", null, typeof reason === "object" ? valueNode("reason", reason, 0) : String(reason))))) : null);
+        h("ul.risk-reasons", null, ...rows.map((reason, index) => h("li", null, typeof reason === "object" ? valueNode("reason", reason, 0) : labels?.[index] || FX.reasonLabel(reason))))) : null);
   }
   function actualLimit(actual, limit) {
     if (actual === "未留證" || limit === "未留證" || actual === null || actual === undefined || actual === "" || limit === null || limit === undefined || limit === "") return h("span.muted", null, "未留證");
@@ -94,7 +118,7 @@
         ["風控設定版本", d.config_version], ["風控設定雜湊", d.config_hash], ["輸入雜湊", d.input_hash],
       ];
       const items = [kvPanel("判定記錄", meta.map(([k, v]) => [k, v])),
-        reasonsBlock(d.first_reason, d.reasons),
+        reasonsBlock(d.first_reason_label || (d.first_reason ? FX.reasonLabel(d.first_reason) : null), d.reasons, d.reason_labels),
         kvPanel("判定前風險", Object.entries(d.pre_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("判定後風險", Object.entries(d.post_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("行情與預約記錄", [["報價快照", d.market_quote], ["已記錄的預約狀態", d.reservation]])];
@@ -130,9 +154,9 @@
         const key = String(id ?? "");
         const state = STATE[row.state] || [row.state_label || "已記錄", "idle"];
         const summary = h("summary", null,
-          h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", row.phase ? " · " + row.phase : "",
-            h("span.risk-first-reason", null, row.first_reason || "未記錄首要原因")),
-          h("span.badge." + state[1], null, state[0]),
+          h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", row.phase ? " · " + FX.stateLabel(row.phase) : "",
+            h("span.risk-first-reason", null, row.first_reason_label || (row.first_reason ? FX.reasonLabel(row.first_reason) : "未記錄首要原因"))),
+          FX.stateBadge(row.state || "unknown", { label: state[0] }),
           h("span.small.muted", null, eventTime(row.event_ns)));
         const content = h("div.risk-decision-content", null, h("p.small.muted", null, "讀取已保存的判定詳情…"));
         const details = h("details.risk-decision", null, summary, content);
@@ -158,7 +182,12 @@
         const body = await FX.get(`/api/risk/account?page=${page}&page_size=${PAGE_SIZE}`);
         if (dead || token !== generation) return;
         const account = body.account || {};
-        FX.fill(stateHost, statePanel(account), kvPanel("風控狀態旗標", [["已就緒", (body.snapshot || {}).ready], ["已停止", (body.snapshot || {}).halted], ["日內鎖定", (body.snapshot || {}).daily_locked]]));
+        const initialSnapshot = body.snapshot || {};
+        const op = operationState(initialSnapshot);
+        FX.fill(stateHost, statePanel(account),
+          kvPanel(account.state === "normal" ? "入場作業狀態" : "上次記錄的作業狀態（資料新鮮度不足）",
+            [[account.state === "normal" ? "目前狀態" : "上次觀測", FX.stateBadge(op[0], { label: op[1] })],
+              ["已就緒", initialSnapshot.ready], ["已停止", initialSnapshot.halted], ["日內鎖定", initialSnapshot.daily_locked]], "risk-operation-state"));
         const s = body.snapshot || {};
         const mainMetrics = h("div.risk-metrics", null,
           ...[["帳戶淨值", s.equity], ["已實現淨值", s.realized_equity], ["淨值峰值", s.peak_equity], ["日初淨值", s.day_start_equity], ["未平倉風險（USD）", s.open_risk_usd]].map(([label, value]) => h("div.risk-metric", null, h("span", null, label), h("b", null, show(value)))));
@@ -166,7 +195,9 @@
         if (topState) topState.appendChild(mainMetrics);
         FX.fill(snapHost,
           kvPanel("風控設定", [["風控設定版本", s.config_version], ["風控設定雜湊", s.config_hash]]),
-          kvPanel("市場與持倉快照", [["持倉快照", s.positions], ["委託快照", s.orders], ["報價快照", s.quotes], ["已記錄的預約狀態", s.reservations]]));
+          kvPanel("市場與持倉快照", [["持倉快照", s.positions], ["委託快照", s.orders], ["報價快照", s.quotes],
+            ["資料新鮮期間內的有效預約", reservationView(s.current_reservations)],
+            ["歷史預約記錄", reservationView(s.historical_reservations, true)]]));
         const decisionSet = body.decisions || {};
         currentTotal = Number(decisionSet.total) || 0;
         page = Number(decisionSet.page) || page;

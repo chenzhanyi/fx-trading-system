@@ -644,12 +644,20 @@
       box.append(h("div.table-tools", null, h("h3", null, "成交明細"), fDir, fReason, fPnl, count, h("span.muted", null, "點擊一行在圖上查看")),
         h("div.vt", null, h("div.vt-inner", null, headRow, scroller)));
 
-      function renderHead() {
+      function renderHead(focusKey) {
         FX.clear(headRow);
-        for (const c of cols) headRow.appendChild(h("div", { class: "sortable" + (c.num ? " num" : "") + (sortKey === c.key ? (asc ? " asc" : " desc") : ""),
-          onclick: () => { if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = true; } apply(); } }, c.label));
+        for (const c of cols) {
+          const active = sortKey === c.key;
+          const button = h("button", {
+            class: "grid-sort" + (c.num ? " num" : "") + (active ? (asc ? " asc" : " desc") : ""), type: "button",
+            "aria-label": active ? c.label + (asc ? "（升序）" : "（降序）") : c.label,
+            onclick: () => { if (active) asc = !asc; else { sortKey = c.key; asc = true; } apply(c.key); },
+          }, c.label);
+          headRow.appendChild(button);
+          if (c.key === focusKey) button.focus({ preventScroll: true });
+        }
       }
-      function apply() {
+      function apply(focusKey) {
         const dir = fDir.value, rs = fReason.value, pnl = fPnl.value;
         st.view = st.trades.filter((t) => (!dir || t.direction === dir) && (!rs || t.exit_reason === rs) &&
           (!pnl || (pnl === "win" ? t.pnl_usd > 0 : t.pnl_usd <= 0)));
@@ -657,7 +665,7 @@
         st.view.sort((a, b) => { const x = a[k], y = b[k]; return (x < y ? -1 : x > y ? 1 : a.trade_id - b.trade_id) * (asc ? 1 : -1); });
         count.textContent = `共 ${st.view.length} 筆` + (st.view.length !== st.trades.length ? `（全部 ${st.trades.length}）` : "");
         spacer.style.height = st.view.length * ROW + "px";
-        renderHead(); draw();
+        renderHead(focusKey); draw();
         if (st.sel) counterOnly();
       }
       function counterOnly() { /* 計數在 focusTrade 裡更新；篩選後只刷新文字 */

@@ -250,8 +250,12 @@ def shadow(app, now=None) -> dict:
 
     for journal in discover_journals():
         try:
-            pipelines.append(_pipeline(journal, routes, now, admission_closed=admission_closed,
-                                       route_error=route_error))
+            item = _pipeline(journal, routes, now, admission_closed=admission_closed,
+                             route_error=route_error)
+            registry = getattr(app, "registry", {}) or {}
+            strategy_class = registry.get(item.get("strategy")) if isinstance(registry, dict) else None
+            item["strategy_title"] = getattr(strategy_class, "title", None)
+            pipelines.append(item)
         except Exception as exc:
             code = str(exc) if str(exc) in ("SHADOW_LEDGER_BUSY", "SHADOW_LEDGER_READ_ERROR") else "SHADOW_LEDGER_READ_ERROR"
             errors.append({"id": journal.directory.name, "reason_code": code})

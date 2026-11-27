@@ -112,7 +112,11 @@
           onchange: (e) => { if (e.target.checked) selected.add(r.run_id); else selected.delete(r.run_id); updateBtn(); },
         })) },
         { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },
-        { key: "strategy_title", label: "策略", cls: () => "clip" },
+        { key: "strategy_title", label: "策略", cls: () => "clip", fmt: (v, r) => {
+          const name = v || r.strategy_key || "—";
+          return h("a.strategy-table-link", { href: "#/run/" + encodeURIComponent(r.run_id), title: name,
+            "aria-label": `打開回測：${name}`, onclick: (e) => e.stopPropagation() }, name);
+        } },
         { key: "source", label: "來源", get: (r) => SOURCE_LABEL[sourceKey(r)], optional: true },
         { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze), optional: true },
         { key: "symbol", label: "品種" },

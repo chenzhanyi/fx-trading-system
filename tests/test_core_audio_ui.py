@@ -144,6 +144,8 @@ async function flush() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
   // Repeated route mounts have no eager context or boot asset request.
   for (let i = 0; i < 3; i++) {
     const view = FX.views.core(main);
+    assert.equal(soundButton()["aria-label"], "系統音效");
+    assert.equal(soundButton()["aria-pressed"], "true");
     assert.equal(instances.length, i);
     assert.equal(apiRequests.length, (i + 1) * 2);
     assert.deepEqual(fetched, []);
@@ -154,6 +156,7 @@ async function flush() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
     assert.equal(context.resumeCount, 1);
     if (i === 0) {
       clickSound();
+      assert.equal(soundButton().attrs["aria-pressed"], "false");
       clickSound();
       assert.equal(context.resumeCount, 1); // Reuses the pending gesture resume.
     }

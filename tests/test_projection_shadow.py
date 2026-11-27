@@ -54,7 +54,9 @@ def test_shadow_projection_reads_journals_and_persisted_failover_history(tmp_pat
         "mode": "failover", "enabled": True, "primary": "fxcm-usdreal03",
         "backup": "fxcm-usddemo02", "grace_seconds": 120}})
 
-    result = projection_shadow.shadow(_app(tmp_path), now="2026-11-27T00:03:00Z")
+    app = _app(tmp_path)
+    app.registry = {"sample": SimpleNamespace(title="完整影子策略標題")}
+    result = projection_shadow.shadow(app, now="2026-11-27T00:03:00Z")
 
     assert result["cards"][0]["display_message"] == "系統停機中（admission 關閉）"
     assert result["counts"] == {"waiting": {"count": 1, "ids": ["pipe-1"]}}
@@ -65,6 +67,7 @@ def test_shadow_projection_reads_journals_and_persisted_failover_history(tmp_pat
     assert row["cursor"] == "2026-11-27T00:02:00+00:00"
     assert row["current_source"] is None
     assert row["last_source"] == "fxcm-usddemo02"
+    assert row["strategy_title"] == "完整影子策略標題"
     assert row["failover"]["primary"] == "fxcm-usdreal03"
     assert row["failover"]["backup"] == "fxcm-usddemo02"
     assert row["failover"]["state"] == "waiting"

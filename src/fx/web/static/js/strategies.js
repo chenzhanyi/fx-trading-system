@@ -62,7 +62,8 @@
       if (!data.strategies.length) { box.appendChild(FX.empty("還沒有策略", "在「策略生成」頁導入思路說明，或照 README 手動建 strategies/<代號>/。")); return; }
       if (!rows.length) { box.appendChild(FX.empty("這一類沒有策略", counts[filter] === 0 ? "換一個過濾條件。" : "")); return; }
       box.appendChild(FX.sortableTable([
-        { key: "code", label: "策略", fmt: (v, r) => h("div", { style: { maxWidth: "260px" } }, h("b.mono", null, v),
+        { key: "code", label: "策略", fmt: (v, r) => h("div", { style: { maxWidth: "260px" } }, h("a.mono.strategy-table-link", { href: "#/strategies/" + encodeURIComponent(v),
+          "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, h("b", null, v)),
           h("div.small.muted.clip", { title: r.name || "" }, r.name || "—")) },
         { key: "symbol", label: "品種／週期", get: (r) => (r.symbol || "") + (r.timeframe || ""), fmt: (_, r) => h("span.mono.nowrap", null, r.symbol ? `${r.symbol} ${r.timeframe || ""}` : "—") },
         { key: "lifecycle", label: "策略進度", get: (r) => FX.LIFECYCLE_ORDER.indexOf(r.lifecycle), fmt: (_, r) => lifeBadge(r) },
@@ -242,7 +243,8 @@
       box.appendChild(section(`抽查報告 · ${d.samples.length}`, sbox));
 
       box.appendChild(section(`回測 · ${d.runs.length}`, d.runs.length ? FX.sortableTable([
-        { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },
+        { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at),
+          fmt: (v, r) => h("a.mono.nowrap.strategy-table-link", { href: "#/run/" + encodeURIComponent(r.run_id), title: d.name || d.code }, FX.fmtTime(v)) },
         { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" },
         { key: "start", label: "區間", get: (r) => FX.toSec(r.start), fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)), optional: true },
         { key: "segment", label: "段", get: (r) => r.segment && r.segment.label, fmt: (_, r) => FX.segBadge(r.segment, r.holdout) },

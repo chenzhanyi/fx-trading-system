@@ -6,6 +6,7 @@
   let rerender = null;
   const LABELS = { waiting: "等候行情", current: "已處理", closed: "休市", stale: "行情停更",
     gap: "等待補發", error: "處理失敗" };
+  const SOURCE_LABELS = { primary: "主要來源", backup: "備援來源" };
 
   function table(headers, rows) {
     return h("div.table-wrap", null, h("table.grid", null,
@@ -20,31 +21,44 @@
         pause.estimate_utc ? h("div.small.muted", null, "預計 " + FX.fmtTime(pause.estimate_utc) + " 前後湊齊（行情照常到達時）") : null,
         pause.reason ? h("div.small.muted", null, pause.reason) : null);
     }
-    const badge = ["error", "gap", "stale"].includes(status.state) ? "span.badge.warn" : "span.badge";
     const missing = status.gap || status.stale_since;
     const skipped = status.broker_empty;
-    return h("span", null, h(badge, null, LABELS[status.state] || status.state),
+    return h("span", null, FX.stateBadge(status.state || "unknown", { label: LABELS[status.state] || FX.stateLabel(status.state) }),
       missing ? h("div.small.muted", null, "首根缺棒 " + FX.fmtTime(missing)) : null,
       skipped?.minutes ? h("div.small.muted", { title: skipped.last ? "最近一段 " + FX.fmtTime(skipped.last.start) + " 起 " + skipped.last.minutes + " 分鐘" : null },
         `券商無報價，已略過 ${skipped.minutes} 分鐘`) : null,
       skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
       sourceOffline ? h("div.small.warn", null, "來源長期離線，持倉狀態凍結；停在 ", FX.fmtTime(status.as_of, "sec"), "（", FX.tzLabel(), "）") : null,
-      status.error ? h("div.small.neg", null, status.error) : null);
+      status.error ? h("div.small.neg", null, FX.reasonLabel ? FX.reasonLabel(status.error) : status.error) : null);
   }
 
   function summary(rows) {
     if (!rows.length) return h("div.empty", null, h("b", null, "尚未建立影子管道"),
       h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
-    return table(["管道", "策略", "品種／週期", "配置來源", "上次賬本記錄狀態", "賬本時間", "已平倉", "模擬權益"],
-      rows.map(({ config, status, auto, newer_version, offnetwork, pause }) => [
-        h("span", null, h("a", { href: "#/shadow/" + encodeURIComponent(config.id) }, config.id),
+    return table(["管道", "策略", "品種／週期", "配置來源", "目前有效路由", "最後合格來源", "上次賬本記錄狀態", "賬本時間", "已平倉", "模擬權益"],
+      rows.map(({ config, status, projection, auto, newer_version, offnetwork, pause }) => [
+        h("span", null, h("a.shadow-pipeline-link", { href: "#/shadow/" + encodeURIComponent(config.id), title: config.id }, config.id),
           auto ? h("span.badge", { title: "通過篩選後由系統自動加入" }, "自動") : null),
-        h("span", null, config.strategy + " v" + config.version,
-          newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), config.symbol + " · " + config.timeframe,
-        config.source + (config.simulated ? "（模擬）" : ""), h("span", null, h("span.small.muted", null, "上次賬本記錄 · "), statusView(status, offnetwork, pause)), FX.fmtTime(status.as_of),
+        h("span", { title: projection?.strategy_title || config.strategy_title || config.name || config.strategy },
+          (projection?.strategy_title || config.strategy_title || config.name || config.strategy) + " v" + config.version,
+        newer_version ? h("div.small.muted", null, `舊版本（目前凍結 v${newer_version}）`) : null), FX.joinText([config.symbol, config.timeframe]),
+        config.source + (config.simulated ? "（模擬）" : ""), routeView(projection),
+        projection?.last_source && projection.last_qualified_m1_at ? FX.joinText([projection.last_source, FX.fmtTime(projection.last_qualified_m1_at)]) : "尚無合格來源記錄",
+        h("span", null, h("span.small.muted", null, "上次賬本記錄 · "), statusView(status, offnetwork, pause)), FX.fmtTime(status.as_of),
         status.execution?.n_closed ?? 0, FX.num(status.execution?.equity ?? config.initial_balance, 2),
       ]));
+  }
+
+  function routeView(projection) {
+    if (!projection) return h("span.small.muted.shadow-active-route", null, "路由狀態未知");
+    const route = projection.failover;
+    if (!route) return h("span.small.muted.shadow-active-route", null, FX.joinText(["單一來源", "目前來源", projection.current_source || "未知"]));
+    const state = route.state || "unknown";
+    const label = SOURCE_LABELS[state] || FX.stateLabel(state);
+    return h("span.shadow-active-route", { title: `主 ${route.primary || "未知"}；備 ${route.backup || "未知"}` },
+      FX.stateBadge(state, { label }),
+      h("span.small.muted", null, FX.joinText(["目前來源", projection.current_source || route.current_source || "未知"])));
   }
 
   const WORKER_NAMES = { local: "Mac" };
@@ -58,8 +72,8 @@
     return h("section.panel.shadow-auto-section", null, h("h3", null, "自動加入"),
       h("p", null, h(auto.enabled ? "span.badge" : "span.badge.warn", null, auto.enabled ? "已開啟" : "已關閉"),
         ` 管道 ${auto.total.count} 條（自動加入上限 ${auto.total.cap}）`,
-        caps.length ? " · " + caps.join(" · ") : "",
-        auto.last_scan ? h("span.small.muted", null, " · 最近掃描 " + FX.fmtTime(auto.last_scan)) : null),
+        caps.length ? " · " + FX.joinText(caps) : "",
+        auto.last_scan ? h("span.small.muted", null, FX.joinText(["最近掃描", FX.fmtTime(auto.last_scan)])) : null),
       auto.error ? h("p.small.neg", null, "設定有誤：" + auto.error) : null,
       auto.scan_error ? h("p.small.neg", null, "最近一次掃描失敗：" + auto.scan_error) : null,
       pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
@@ -84,9 +98,9 @@
     const parts = [`已用 ${gib(st.used_mib)} / ${gib(st.budget_mib)} GiB`];
     if (st.live_free_mib != null) parts.push(`可用 ${gib(st.live_free_mib)} GiB`);
     parts.push(`影子 ${st.shadow}`);
-    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || st.burst} 1`);
+    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || FX.stateLabel(st.burst)} 1`);
     if (st.light) parts.push("單一運算位置");
-    return parts.join(" · ");
+    return FX.joinText(parts);
   }
 
   function rebalanceView(workers) {
@@ -178,19 +192,19 @@
       h("section.panel.worker-panel", null, h("h3", null, "工作站"),
       workers.length ? h("div.worker-grid", null, workers.map((w) => {
         const assigned = rows.filter(({ config }) => counts[config.id] === w.id);
-        const stateLabel = labels[w.state] || w.state;
+        const stateLabel = labels[w.state] || FX.stateLabel(w.state);
         const deploy = install(w);
         return h("article.worker-card", { class: "worker-card " + statusClass(w.state) },
           h("div.worker-card-head", null,
             h("span.worker-monitor", { "aria-hidden": "true" }, h("span", null)),
             h("div.worker-identity", null, h("strong", null, w.hostname || w.host || w.id),
-              h("div.small.muted", null, w.id + (w.host && w.host !== w.hostname ? " · " + w.host : "")),
+              h("div.small.muted", null, FX.joinText([w.id, w.host && w.host !== w.hostname ? w.host : null])),
               w.client?.accepting === false ? h("div.small.muted", null, "暫停接收研究任務") : null,
               w.resource_profile === "light" || w.resource_profile === "limited" ? h("div.small.muted", null, (w.resource_limits
                 ? `CPU ≤${w.resource_limits.cpu_percent}% · 單項記憶體 ≤${w.resource_limits.memory_mib} MiB · `
                 : "有資源上限 · ") + (w.resource_profile === "light" ? "單任務" : "影子與研究可並行")) : null),
             h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
-              h("span", null, stateLabel))),
+              FX.stateBadge(w.state, { label: stateLabel }))),
           h("div.worker-meta", null, h("span", null, "最近檢查"), h("time", null, FX.fmtTime(w.last_checked))),
           pool[w.id] ? h("div.small.muted.worker-usage", null, usageText(pool[w.id])) : null,
           h("div.worker-assignments", null, h("div.small.muted", null, "指派管道 · " + assigned.length),
@@ -213,7 +227,7 @@
         const assigned = payload.assignments?.[config.id] || "";
         const select = h("select", { "aria-label": config.id + " 工作站", "data-focus-key": "assign:" + config.id, "data-original": assigned },
           h("option", { value: "" }, "Mac（預設）"), workers.map((w) => h("option", { value: w.id, disabled: !w.enabled },
-            `${w.hostname || w.host || w.id} · ${labels[w.state] || w.state}`)));
+            FX.joinText([w.hostname || w.host || w.id, labels[w.state] || FX.stateLabel(w.state)]))));
         select.value = assigned;
         const msg = h("span.small.muted");
         // 只有選了與目前指派不同的工作站才能按「套用」，免得誤按
@@ -238,8 +252,10 @@
           } }, "套用");
         select.addEventListener("change", () => { button.disabled = select.value === (select.dataset.original || ""); msg.textContent = button.disabled ? "" : "未儲存"; });
         const w = workers.find((x) => x.id === assigned);
-        return [config.id, select, status.executor === "mac" ? "Mac" : status.executor || "—",
-          w ? labels[w.state] || w.state : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];
+        const executor = status.executor === "mac" ? "Mac" : status.executor
+          ? (workers.find((worker) => worker.id === status.executor)?.hostname || "Windows 工作站") : "—";
+        return [config.id, select, executor,
+          w ? labels[w.state] || FX.stateLabel(w.state) : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];
       })) : h("p.muted", null, "建立影子管道後可設定工作站。")));
   }
 
@@ -254,8 +270,12 @@
         FX.price(trade.entry_price, config.spec.digits), FX.price(trade.exit_price, config.spec.digits),
         FX.num(trade.pnl_usd, 2), FX.reasonText(trade.exit_reason)]);
     return h("div", null, h("p", null,
-      `${config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
+      `${data.projection?.strategy_title || config.strategy_title || config.name || config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
       config.simulated ? "（模擬行情）" : ""),
+    data.projection ? h("section.panel", null, h("h3", null, "行情來源狀態"),
+      h("p", { class: "shadow-active-route" }, "有效路由：", routeView(data.projection)),
+      h("p.shadow-last-source.small.muted", null, "最後合格來源：",
+        data.projection.last_source && data.projection.last_qualified_m1_at ? FX.joinText([data.projection.last_source, FX.fmtTime(data.projection.last_qualified_m1_at)]) : "尚無合格來源記錄")) : null,
     statusView(status, Boolean(data.source_offline), data.pause),
     table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
       [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
@@ -275,12 +295,14 @@
   }
 
   FX.views.shadow = function (main, name) {
-    FX.setTitle(name || "影子運行", name ? "影子運行" : null);
-    const box = h("div", null, FX.loading());
+    const pageTitle = name || (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行");
+    FX.setTitle(pageTitle, name ? (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行") : null);
+    const box = h("div.shadow-page", null, FX.loading());
+    const projectionHost = h("div.projection-slot.shadow-projection");
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
-    main.append(h("div.page-head", null, h("div", null, h("h2", null, name || "影子運行"),
+    main.append(h("div.page-head.shadow-page-head", null, h("div", null, h("h2", null, name || (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行")),
       name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back), box);
-    const stopProjection = name ? () => {} : FX.mountProjection(main, "shadow", null, "#/shadow");
+    if (!name) main.insertBefore(projectionHost, box);
     let timer, active = true, busy = false, again = false;
     async function refresh() {
       if (busy) { again = true; return; }
@@ -290,10 +312,20 @@
         if (active) {
           if (!name) {
             const canRender = () => active && inFlight === 0;
-            const [workers, auto] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
-              FX.get("/api/shadow/_auto").catch(() => null)]);
+            const [workers, auto, projection] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
+              FX.get("/api/shadow/_auto").catch(() => null), FX.get("/api/projection/shadow").catch(() => null)]);
             if (canRender()) {
-              const homeOffline = data.some((row) => row.offnetwork);
+              const shadowProjection = projection?.panels?.shadow;
+              const openedProjectionKeys = new Set(Array.from(projectionHost.querySelectorAll("details[open][data-projection-key]") || [])
+                .map((node) => node.getAttribute("data-projection-key")));
+              FX.clear(projectionHost);
+              if (shadowProjection) projectionHost.appendChild(FX.projectionPanel(FX.pageLabel ? FX.pageLabel("shadow") : "影子作業狀態", shadowProjection, "#/shadow"));
+              Array.from(projectionHost.querySelectorAll("details[data-projection-key]") || []).forEach((node) => {
+                if (openedProjectionKeys.has(node.getAttribute("data-projection-key"))) node.open = true;
+              });
+              const routes = Object.fromEntries((shadowProjection?.pipelines || []).map((row) => [row.id, row]));
+              const rows = data.map((row) => ({ ...row, projection: routes[row.config?.id] }));
+              const homeOffline = rows.some((row) => row.offnetwork);
               const focused = box.querySelector("[data-focus-key]:focus")?.getAttribute("data-focus-key");
               const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
                 .filter((select) => select.value !== select.getAttribute("data-original"))
@@ -301,10 +333,10 @@
               FX.fill(box, h("div", null,
                 homeOffline ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
                   h("b", null, "Mac 目前不在家裡網路"),
-                  h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情與家裡工作站暫不可達；相關影子管道的持倉狀態凍結，系統沒有切換來源。")) : null,
-                autoPanel(auto), workers ? workerPanel(workers, data) : null,
+                  h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情或家裡工作站暫不可達；下方逐管道列出有效路由與最近合格來源。")) : null,
+                autoPanel(auto), workers ? workerPanel(workers, rows) : null,
                 h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
-                  h("p.small.muted", null, "以下列出已建立影子管道的處理狀態與模擬賬本摘要。"), summary(data)), workers ? null
+                  h("p.small.muted", null, "以下列出已建立影子管道的處理狀態、有效路由、最後合格來源與模擬賬本摘要。"), summary(rows)), workers ? null
               : h("p.small.neg", null, "工作站狀態暫時無法取得；管道狀態仍會更新。")));
               for (const [key, value] of dirtySelections) {
                 const select = [...box.querySelectorAll("select[data-focus-key]")].find((item) => item.getAttribute("data-focus-key") === key);
@@ -312,7 +344,13 @@
               }
               if (focused) box.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
             }
-          } else FX.fill(box, detail(data));
+          } else {
+            const projected = await FX.get("/api/projection/shadow").catch(() => null);
+            if (active) {
+              const projection = (projected?.panels?.shadow?.pipelines || []).find((row) => row.id === data.config?.id);
+              FX.fill(box, detail({ ...data, projection }));
+            }
+          }
         }
       } catch (e) {
         if (active) FX.fill(box, FX.errorBox(e.message));
@@ -324,6 +362,6 @@
     }
     rerender = () => { if (active) { clearTimeout(timer); refresh(); } };
     refresh();
-    return { destroy() { active = false; clearTimeout(timer); rerender = null; rebalance = null; stopProjection(); } };
+    return { destroy() { active = false; clearTimeout(timer); rerender = null; rebalance = null; } };
   };
 })();

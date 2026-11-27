@@ -109,7 +109,7 @@
           : h("span.small.muted", null, r.run_missing_reason || "回測記錄不可用") },
       ];
       const wrap = h("div.table-wrap.optimize-results-table");
-      function draw() {
+      function draw(focusKey) {
         const c = columns.find((x) => x.key === sortKey);
         const data = rows.slice().sort((a, b) => {
           if (c.num && c.key !== "n_trades") {
@@ -123,10 +123,19 @@
           const cmp = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
           return cmp * (sortAsc ? 1 : -1);
         });
-        const thead = h("thead", null, h("tr", null, columns.map((col) => h("th", {
-          class: (col.num ? "num " : "") + (col.sortable === false ? "" : "sortable") + (sortKey === col.key ? (sortAsc ? " asc" : " desc") : ""),
-          onclick: col.sortable === false ? null : () => { if (sortKey === col.key) sortAsc = !sortAsc; else { sortKey = col.key; sortAsc = !col.num; } draw(); },
-        }, col.label))));
+        let focusButton;
+        const thead = h("thead", null, h("tr", null, columns.map((col) => {
+          const active = sortKey === col.key;
+          const button = col.sortable === false ? null : h("button.grid-sort", { type: "button", onclick: () => {
+            if (active) sortAsc = !sortAsc; else { sortKey = col.key; sortAsc = !col.num; }
+            draw(col.key);
+          } }, col.label);
+          if (col.key === focusKey) focusButton = button;
+          return h("th", { scope: "col",
+            class: (col.num ? "num " : "") + (col.sortable === false ? "" : "sortable") + (active ? (sortAsc ? " asc" : " desc") : ""),
+            "aria-sort": active ? (sortAsc ? "ascending" : "descending") : null,
+          }, button || col.label);
+        })));
         const tbody = h("tbody", null, data.map((r) => h("tr", { class: r._baseline ? "opt-baseline-row" : "" }, columns.map((col) => {
           const v = col.get ? col.get(r) : r[col.key];
           return h("td", { class: col.num ? "num" : "" }, col.fmt ? col.fmt(v, r) : escText(v));
@@ -135,6 +144,7 @@
         if (cases.some((item) => metric(item, "n_trades") === 0)) {
           wrap.appendChild(h("p.small.muted", null, "零成交方案仍保留在批次中，按績效排序時置於表尾。"));
         }
+        focusButton?.focus({ preventScroll: true });
       }
       draw();
       return wrap;
