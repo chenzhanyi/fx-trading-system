@@ -7,8 +7,8 @@ mkdir -p "$EVIDENCE"
 rm -f "$EVIDENCE/manager-minimum.png" "$EVIDENCE/manager-1440.png" "$EVIDENCE/native-menu.png"
 trap 'rm -rf "$TMP"' EXIT
 swiftc -module-cache-path "$TMP/module-cache" -DUI_LAYOUT_TEST "$ROOT/apps/SystemManager/Main.swift" "$ROOT/apps/SystemManager/SystemManagerCLI.swift" "$ROOT/apps/SystemManager/ServiceHost.swift" "$ROOT/apps/SystemManager/LayoutHarness.swift" -o "$TMP/layout-harness" -framework AppKit -framework Foundation
-if [[ -f "$EVIDENCE/current-check.json" && -z ${FX_MANAGER_FIXTURE+x} ]]; then
-  export FX_MANAGER_FIXTURE="$EVIDENCE/current-check.json"
+if [[ -f "$EVIDENCE/current-check.json" && -z ${FX_MANAGER_FIXTURE+x} && -z ${FX_MANAGER_PRODUCTION_FIXTURE+x} ]]; then
+  export FX_MANAGER_PRODUCTION_FIXTURE="$EVIDENCE/current-check.json"
 fi
 FX_LAYOUT_SCREENSHOT="$EVIDENCE/manager-minimum.png" FX_MENU_SCREENSHOT="$EVIDENCE/native-menu.png" "$TMP/layout-harness" 740
 FX_LAYOUT_SCREENSHOT="$EVIDENCE/manager-1440.png" "$TMP/layout-harness" 1440

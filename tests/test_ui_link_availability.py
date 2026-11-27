@@ -1,8 +1,11 @@
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
-from fx.web.api import App, run_availability
+import pytest
+
+from fx.web.api import App, run_availability, run_detail
 from fx.web.server import Handler
 from fx.genflow.flow import Flow
 
@@ -22,12 +25,51 @@ def test_run_availability_checks_primary_detail_metadata_and_missing_reason(tmp_
     (run / "params.json").write_text(json.dumps({"strategy": "Demo", "symbol": "EURUSD", "timeframe": "H1"}))
     (run / "summary.json").write_text(json.dumps({"n_trades": 7, "net_pnl_usd": 12.5}))
     (run / "trades.json").write_text("[]")
+    assert run_detail(app, "run-ok")[0] == 200
     assert run_availability(app, "run-ok") == (True, None)
     available, reason = run_availability(app, "run-absent")
     assert available is False and "已刪除或不可用" in reason
 
     (run / "summary.json").write_text("{")
     available, reason = run_availability(app, "run-ok")
+    assert available is False and "格式" in reason
+
+
+def test_run_availability_matches_detail_for_legacy_bad_dates_and_unreadable_trades(tmp_path):
+    app = _app(tmp_path)
+    run = app.runs_dir / "legacy"
+    run.mkdir()
+    (run / "params.json").write_text(json.dumps({
+        "strategy": "Demo", "symbol": "EURUSD", "timeframe": "H1",
+        "start": "not-a-date", "end": "2020-03-01",
+    }))
+    (run / "summary.json").write_text(json.dumps({"n_trades": 1}))
+    (run / "trades.json").write_text("[]")
+    with pytest.raises(ValueError):
+        run_detail(app, "legacy")
+    available, reason = run_availability(app, "legacy")
+    assert available is False and "格式" in reason
+
+    # With valid dates and no optional summary/trades files, detail succeeds.
+    (run / "params.json").write_text(json.dumps({
+        "strategy": "Demo", "symbol": "EURUSD", "timeframe": "H1",
+        "start": "2020-02-01", "end": "2020-03-01",
+    }))
+    (run / "summary.json").unlink()
+    (run / "trades.json").unlink()
+    assert run_detail(app, "legacy")[0] == 200
+    assert run_availability(app, "legacy") == (True, None)
+
+    trades = run / "trades.json"
+    trades.write_text("[]")
+    assert run_detail(app, "legacy")[0] == 200
+    assert run_availability(app, "legacy") == (True, None)  # warm availability cache
+    old_mtime = trades.stat().st_mtime_ns
+    trades.write_bytes(b"\xff ")  # same size, with the prior mtime restored
+    os.utime(trades, ns=(old_mtime, old_mtime))
+    with pytest.raises(UnicodeDecodeError):
+        run_detail(app, "legacy")
+    available, reason = run_availability(app, "legacy")
     assert available is False and "格式" in reason
 
 

@@ -1194,6 +1194,20 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"] != nil {
             scenarios.append((fixtureLabel, finalSnapshot))
         }
+        let productionFixturePath = ProcessInfo.processInfo.environment["FX_MANAGER_PRODUCTION_FIXTURE"]
+        var productionSnapshot: Snapshot?
+        if let path = productionFixturePath {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  let liveSnapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+                fatalError("FX_MANAGER_PRODUCTION_FIXTURE could not be read as an overview snapshot: \(path)")
+            }
+            let actualIDs = liveSnapshot.services.map(\.id)
+            guard ids.allSatisfy(actualIDs.contains) else {
+                fatalError("production fixture does not include all seven service rows")
+            }
+            productionSnapshot = liveSnapshot
+            scenarios.append(("production snapshot: \(path)", liveSnapshot))
+        }
         func allMenus(_ menu: NSMenu) -> [NSMenu] { [menu] + menu.items.compactMap(\.submenu).flatMap(allMenus) }
         func allMenuItems(_ items: [NSMenuItem]) -> [NSMenuItem] { items + items.compactMap(\.submenu).flatMap { allMenuItems($0.items) } }
         guard let window = managerWindow, let scroll = managerScroll, let stack = managerStack else { fatalError("manager window is missing") }
@@ -1267,7 +1281,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             assertLayout(name, expanded: false)
         }
-        snapshot = finalSnapshot
+        snapshot = productionSnapshot ?? finalSnapshot
         expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
         updateManagerWindow()
         window.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
