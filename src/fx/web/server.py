@@ -464,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
     def _prime_management_body(self):
         """Buffer bounded management request bodies before dispatch can reject them."""
         lengths = self.headers.get_all("Content-Length") or []
-        if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
+        if "Transfer-Encoding" in self.headers or len(lengths) > 1:
             raise ApiError(400, "請求長度格式不對")  # Ambiguous framing: leave bytes untouched.
         try:
             length = int(lengths[0]) if lengths else 0

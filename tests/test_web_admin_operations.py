@@ -136,6 +136,29 @@ def test_management_posts_consume_65537_byte_body_before_413(operations, path):
 
 
 @pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+def test_management_posts_reject_transfer_encoding_presence_without_consuming_body(
+        operations, path):
+    server, calls = operations
+    body = b"x" * 65537
+    headers = (f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\n"
+               "Transfer-Encoding:   \r\nTransfer-Encoding: chunked\r\n\r\n").encode()
+    request = headers + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    response = handler.wfile.getvalue()
+    assert response.startswith(b"HTTP/1.1 400 ")
+    assert json.loads(response.split(b"\r\n\r\n", 1)[1]) == {"error": "請求長度格式不對"}
+    assert handler.rfile.tell() == len(headers)
+    assert handler.rfile.tell() < len(request)
+    assert handler.close_connection
+    assert calls == []
+
+
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
 @pytest.mark.parametrize("clock_step, expected_drain", [(0.0, 1024 * 1024), (0.5, 0)])
 def test_management_posts_bound_huge_body_drain_and_restore_timeout(
         operations, path, monkeypatch, clock_step, expected_drain):
