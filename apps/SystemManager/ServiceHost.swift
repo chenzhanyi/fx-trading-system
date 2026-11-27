@@ -15,6 +15,8 @@ private struct OfficeRelayConfiguration: Decodable {
         guard (1...65535).contains(ssh_port), (1...65535).contains(bridge_port),
               (1...60).contains(connect_timeout_s), identity_file.hasPrefix("/"),
               known_hosts_file.hasPrefix("/"), endpoint.filter({ $0 == "@" }).count == 1,
+              !identity_file.utf8.contains(0), !identity_file.utf8.contains(10), !identity_file.utf8.contains(13),
+              !known_hosts_file.utf8.contains(0), !known_hosts_file.utf8.contains(10), !known_hosts_file.utf8.contains(13),
               !endpoint.contains(where: { $0.isWhitespace || $0.isNewline }),
               host_key_alias.map({ !$0.isEmpty && !$0.contains(where: { $0.isWhitespace || $0.isNewline }) }) ?? true
         else { return nil }

@@ -6,6 +6,11 @@ import ipaddress
 from pathlib import Path
 
 SSH_EXECUTABLE = "/usr/bin/ssh"
+_PATH_CONTROL_CHARS = ("\x00", "\n", "\r")
+
+
+def _safe_absolute_path(path: object) -> bool:
+    return isinstance(path, str) and path.startswith("/") and not any(ch in path for ch in _PATH_CONTROL_CHARS)
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,12 @@ class OfficeRelayConfig:
 
     def _argv(self, *, include_config_sandbox: bool) -> list[str]:
         args = [SSH_EXECUTABLE]
+        for label, path in (("identity_file", self.identity_file), ("known_hosts_file", self.known_hosts_file)):
+            # Paths are individual argv values, so spaces are safe and were
+            # accepted by the original plist generator. Keep option-like,
+            # relative, and line-breaking values out of the trusted command.
+            if not _safe_absolute_path(path):
+                raise ValueError(f"Office SSH {label} 必須是安全的絕對路徑")
         if include_config_sandbox:
             args += ["-F", "/dev/null"]
         args += [
@@ -75,6 +86,11 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
     host = load_hosts(settings).get("windows-office")
     if host is None or not host.enabled:
         raise ValueError("Office SSH relay 未啟用")
+    raw_host = (((settings or {}).get("shadow") or {}).get("workers") or {}).get("windows-office") or {}
+    for key in ("identity_file", "known_hosts_file"):
+        raw_path = raw_host.get(key)
+        if isinstance(raw_path, str) and (raw_path.startswith("-") or any(ch in raw_path for ch in _PATH_CONTROL_CHARS)):
+            raise ValueError(f"Office SSH {key} 含不安全的開頭或控制字元")
     raw_bind = str(bridge.get("bind", "127.0.0.1"))
     try:
         from fx.bridge.bindaddr import resolve_bind
@@ -93,8 +109,8 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
     # Settings parsing validates endpoint, pinned files, port, alias and timeout.
     identity = str(Path(host.identity_file).expanduser().resolve())
     known_hosts = str(Path(host.known_hosts_file).expanduser().resolve())
-    if any(any(ch.isspace() or ord(ch) < 32 for ch in path) for path in (identity, known_hosts)):
-        raise ValueError("Office SSH identity_file / known_hosts_file 不可含空白或控制字元")
+    if any(not _safe_absolute_path(path) for path in (identity, known_hosts)):
+        raise ValueError("Office SSH identity_file / known_hosts_file 不可含 NUL 或換行")
     return OfficeRelayConfig(
         endpoint=host.destination,
         ssh_port=host.port,

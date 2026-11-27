@@ -107,21 +107,27 @@ def _launch_domain():
 
 
 def _pid(service, root=ROOT):
-    try:
-        r = _launchctl("print", _launch_domain() + "/" + label_for(service, root))
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode:
-        return None
-    match = re.search(r"\bpid\s*=\s*(\d+)", r.stdout)
-    return int(match.group(1)) if match else None
+    return _launchctl_state(service, root)[1]
 
 
 def _loaded(service, root=ROOT):
+    return _launchctl_state(service, root)[0]
+
+
+def _launchctl_state(service, root):
+    """Return (loaded, pid), using None for an inconclusive launchctl probe."""
     try:
-        return _launchctl("print", _launch_domain() + "/" + label_for(service, root)).returncode == 0
+        result = _launchctl("print", _launch_domain() + "/" + label_for(service, root))
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return None, None
+    if result.returncode:
+        detail = (result.stderr or result.stdout).lower()
+        if any(line.strip().startswith(("could not find service", "service not found"))
+               for line in detail.splitlines()):
+            return False, None
+        return None, None
+    match = re.search(r"\bpid\s*=\s*(\d+)", result.stdout)
+    return True, int(match.group(1)) if match else None
 
 
 # 控制台忙時（例如同時有幾個狀態請求在算）/api/status 實測可到 1.6 秒；0.7 秒會把健康的控制台誤判成「啟動中」
@@ -453,10 +459,9 @@ def _start_one(service, specs, root=ROOT):
     return False, "啟動逾時；請查看服務日誌"
 
 
-def _stop_one(service, specs, root=ROOT):
-    pid = _pid(service, root)
-    loaded = _loaded(service, root)
-    if not loaded and not pid:
+def _stop_one(service, specs, root=ROOT, *, force_bootout=False):
+    pid, loaded = _pid(service, root), _loaded(service, root)
+    if loaded is False and not pid and not force_bootout:
         if _describe(service, specs, root)["state"] == "unmanaged":
             return False, "存在未受管理的同服務程序，未停止"
         label = _launch_domain() + "/" + label_for(service, root)
@@ -476,16 +481,18 @@ def _stop_one(service, specs, root=ROOT):
     if disabled.returncode:
         return False, (disabled.stderr or disabled.stdout).strip() or "launchd 無法記住停止狀態"
     try:
+        # An inconclusive print must still be actively booted out. bootout is
+        # safe to retry for an already absent label; verification below decides.
         r = _launchctl("bootout", label, timeout=45)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"無法停止服務：{_launchctl_error(exc, command='bootout')}"
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
-        current = _pid(service, root)
-        if not _loaded(service, root) and (not pid or current != pid):
+        current, verified_loaded = _pid(service, root), _loaded(service, root)
+        if verified_loaded is False and (not pid or current != pid):
             if not pid or not _pid_alive(pid): return True, "已停止"
         time.sleep(.2)
-    return False, (r.stderr or "停止逾時；服務仍在運行").strip()
+    return False, (r.stderr or "停止逾時；無法確認服務已停止").strip()
 
 
 def _launchctl_error(exc, *, command="disable"):
@@ -714,15 +721,25 @@ def manage(action, target="all", root=ROOT):
         lock.close()
         raise
     try:
+        unknown_loads = set()
         # Settings may have disabled a relay after its launchd plist was
-        # installed. Include only omitted services with concrete installed or
-        # loaded state; never synthesize a command for rollback/start.
+        # installed. Include omitted jobs when the plist exists, the job is
+        # loaded, or its load state is unknown; never synthesize rollback/start.
         if action == "stop" and target == "all":
             for service in IDS:
                 if service in specs:
                     continue
                 installed = (_launch_agents_dir(root) / f"{label_for(service, root)}.plist").is_file()
-                active = False if installed else bool(_pid(service, root) or _loaded(service, root))
+                # Unknown probe state is included; an inconclusive launchctl
+                # print cannot establish that the managed job is inactive.
+                if installed:
+                    active = False
+                else:
+                    probe_loaded = _loaded(service, root)
+                    pid = None if probe_loaded is True else _pid(service, root)
+                    if probe_loaded is None and not pid:
+                        unknown_loads.add(service)
+                    active = probe_loaded is not False or bool(pid)
                 if installed or active:
                     name = {"relay-office": "Office SSH 轉接", "relay-demo": "Demo SSH 行情轉接"}.get(service, service)
                     specs[service] = (name, [], None)
@@ -853,7 +870,10 @@ def manage(action, target="all", root=ROOT):
             for svc in STOP_ORDER:
                 if svc in selected:
                     was_active = bool(_pid(svc, root) or _loaded(svc, root))
-                    good, msg = _stop_one(svc, specs, root)
+                    if svc in unknown_loads:
+                        good, msg = _stop_one(svc, specs, root, force_bootout=True)
+                    else:
+                        good, msg = _stop_one(svc, specs, root)
                     if not good:
                         failures.append({"service": svc, "message": msg})
                         ok = False; message = f"{svc} 停止失敗：{msg}"; break

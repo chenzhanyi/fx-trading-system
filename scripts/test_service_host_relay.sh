@@ -50,6 +50,25 @@ import Foundation
         var badBaselineOrder = baseline
         badBaselineOrder.swapAt(7, 8)
         precondition(!ServiceHost.validateOfficeRelay(badBaselineOrder, configData: data))
+        var spacedConfig = config
+        spacedConfig["identity_file"] = "/nonexistent/Office Keys/fixture"
+        spacedConfig["known_hosts_file"] = "/nonexistent/Office Keys/known hosts"
+        let spacedData = try! JSONSerialization.data(withJSONObject: spacedConfig)
+        var spacedArgv = expected
+        spacedArgv[spacedArgv.firstIndex(of: "/private/tmp/id_ed25519")!] = "/nonexistent/Office Keys/fixture"
+        spacedArgv[spacedArgv.firstIndex(of: "UserKnownHostsFile=/private/tmp/known_hosts")!] = "UserKnownHostsFile=/nonexistent/Office Keys/known hosts"
+        precondition(ServiceHost.validateOfficeRelay(spacedArgv, configData: spacedData))
+        let spacedBaseline = Array(spacedArgv.prefix(1)) + Array(spacedArgv.dropFirst(3))
+        precondition(ServiceHost.validateOfficeRelay(spacedBaseline, configData: spacedData))
+        precondition(spacedArgv[spacedArgv.firstIndex(of: "-i")! + 1] == "/nonexistent/Office Keys/fixture")
+        for unsafePath in ["relative/key", "-option", "/tmp/key\r\nextra", "/tmp/key\0extra"] {
+            var unsafeConfig = config
+            unsafeConfig["identity_file"] = unsafePath
+            var candidate = expected
+            candidate[candidate.firstIndex(of: "/private/tmp/id_ed25519")!] = unsafePath
+            let unsafeData = try! JSONSerialization.data(withJSONObject: unsafeConfig)
+            precondition(!ServiceHost.validateOfficeRelay(candidate, configData: unsafeData))
+        }
         let root = "/tmp/fx-relay-fixture"
         let prefix = [root + "/.venv/bin/python", root + "/scripts/service_runner.py",
                       "--managed", "--service", "relay-office", "--lock-file",
@@ -59,6 +78,7 @@ import Foundation
         let wrappedBaseline = prefix + baseline
         precondition(ServiceHost.validateOfficeManagedRelay(wrappedBaseline, root: root, configData: data))
         precondition(ServiceHost.validateOfficeManagedRelay(prefix + expected, root: root, configData: data))
+        precondition(ServiceHost.validateOfficeManagedRelay(prefix + spacedBaseline, root: root, configData: spacedData))
         var tamperedWrapper = wrappedBaseline
         tamperedWrapper[10] = "0.0.0.0"
         precondition(!ServiceHost.validateOfficeManagedRelay(tamperedWrapper, root: root, configData: data))

@@ -368,6 +368,63 @@ def test_stop_all_omitted_office_failure_prevents_clean_receipt(monkeypatch, tmp
     assert not clean
 
 
+@pytest.mark.parametrize("verification, expected", [("timeout", False), ("absent", True)])
+def test_stop_all_unknown_office_probe_requires_confirmed_stopped_state(
+        monkeypatch, tmp_path, verification, expected):
+    from fx.operations import lifecycle
+
+    specs = {service: (service, ["configured"], None) for service in sm.IDS if service != "relay-office"}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs.copy())
+    office_plist = sm._launch_agents_dir(tmp_path) / f"{sm.label_for('relay-office', tmp_path)}.plist"
+    assert not office_plist.exists()
+    office_target = f"{sm._launch_domain()}/{sm.label_for('relay-office', tmp_path)}"
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    original_stop = sm._stop_one
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *args, **kwargs: original_stop(service, *args, **kwargs)
+                        if service == "relay-office" else (True, "已停止"))
+    now = [0.0]
+    monkeypatch.setattr(sm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(sm.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+    commands = []
+    clean = []
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: clean.append(args))
+
+    class Result:
+        returncode = 0
+        stdout = stderr = ""
+
+    def launchctl(*args, **kwargs):
+        commands.append(args)
+        if args[0] == "print" and args[1] == office_target:
+            if not any(call[0] == "bootout" for call in commands):
+                raise subprocess.TimeoutExpired("launchctl print", 0.8)
+            if verification == "timeout":
+                raise subprocess.TimeoutExpired("launchctl print", 0.8)
+            absent = Result()
+            absent.returncode = 113
+            absent.stderr = "Bad request.\nCould not find service \"label\" in domain for service"
+            return absent
+        if args[0] == "print":
+            absent = Result()
+            absent.returncode = 113
+            absent.stderr = "Could not find service \"label\""
+            return absent
+        return Result()
+
+    monkeypatch.setattr(sm, "_launchctl", launchctl)
+    result = sm.manage("stop", "all", tmp_path)
+    assert result["ok"] is expected
+    assert [call[:2] for call in commands if len(call) > 1 and call[1] == office_target
+            and call[0] != "print"] == [("disable", office_target), ("bootout", office_target)]
+    if expected:
+        assert result["failures"] == []
+        assert clean == [(tmp_path,)]
+    else:
+        assert any(item["service"] == "relay-office" for item in result["failures"])
+        assert clean == []
+
+
 def test_restart_refuses_unconfirmed_remote_cancellation(tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
     path = tmp_path / ".cache/service-manager/remote-cancel-uncertain.json"

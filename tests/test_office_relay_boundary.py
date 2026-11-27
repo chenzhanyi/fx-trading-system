@@ -62,6 +62,27 @@ def test_runner_requires_exact_full_argv_and_wait_settings():
     assert not runner._office_command_matches(reordered, "127.0.0.1", 8791, cfg)
 
 
+def test_relay_paths_with_spaces_remain_single_argv_elements_and_unsafe_paths_fail():
+    cfg = OfficeRelayConfig(
+        endpoint="office-user@100.64.1.2", ssh_port=2222,
+        identity_file="/nonexistent/Office Keys/fixture",
+        known_hosts_file="/nonexistent/Office Keys/known hosts",
+        connect_timeout_s=9, bridge_port=8791, wait_host="127.0.0.1",
+    )
+    for command in (cfg.argv(), cfg.baseline_argv()):
+        assert command[command.index("-i") + 1] == "/nonexistent/Office Keys/fixture"
+        assert "UserKnownHostsFile=/nonexistent/Office Keys/known hosts" in command
+        assert runner._office_command_matches(command, "127.0.0.1", 8791, cfg)
+    for invalid in ("relative/key", "-option", "/tmp/key\nextra", "/tmp/key\x00extra"):
+        bad = OfficeRelayConfig(
+            endpoint=cfg.endpoint, ssh_port=cfg.ssh_port, identity_file=invalid,
+            known_hosts_file=cfg.known_hosts_file, connect_timeout_s=cfg.connect_timeout_s,
+            bridge_port=cfg.bridge_port, wait_host=cfg.wait_host,
+        )
+        with pytest.raises(ValueError, match="絕對路徑"):
+            bad.argv()
+
+
 def test_managed_runner_rejects_bad_argv_and_executes_only_canonical(monkeypatch, tmp_path):
     cfg = config()
     monkeypatch.setattr("fx.operations.office_relay.office_relay_config", lambda: cfg)
@@ -123,6 +144,37 @@ def test_disabled_or_missing_office_host_is_rejected(monkeypatch):
     )
     with pytest.raises(ValueError, match="未啟用"):
         office_relay_config({})
+
+
+def test_trusted_config_rejects_raw_option_like_file_paths():
+    host = {
+        "host": "100.64.1.2", "user": "office-user", "identity_file": "-relative/key",
+        "known_hosts_file": "/tmp/known hosts", "enabled": True,
+    }
+    with pytest.raises(ValueError, match="identity_file"):
+        office_relay_config({"shadow": {"workers": {"windows-office": host}}})
+    host["identity_file"] = "/tmp/key"
+    host["known_hosts_file"] = "-oProxyCommand=bad"
+    with pytest.raises(ValueError, match="known_hosts_file"):
+        office_relay_config({"shadow": {"workers": {"windows-office": host}}})
+
+
+def test_trusted_config_preserves_spaced_path_settings_as_single_arguments():
+    identity = "/nonexistent/Office Keys/fixture"
+    known = "/nonexistent/Office Keys/known hosts"
+    settings = {
+        "bridge": {"port": 8812, "bind": "127.0.0.1"},
+        "shadow": {"workers": {"windows-office": {
+            "host": "100.64.1.2", "user": "office-user", "port": 2201,
+            "identity_file": identity, "known_hosts_file": known,
+            "connect_timeout_s": 11, "host_key_alias": "office-node", "enabled": True,
+        }}},
+    }
+    cfg = office_relay_config(settings)
+    argv = cfg.argv()
+    assert argv[argv.index("-i") + 1] == identity
+    assert argv.count(identity) == 1
+    assert "UserKnownHostsFile=" + known in argv
 
 
 def test_isolated_runner_config_handoff_is_offline():
