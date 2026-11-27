@@ -101,8 +101,8 @@
     let form = "octa", formWhy = "";   // 由狀態自動決定（autoForm），不再手動切換
     // 音效預設開啟；用戶關掉後記住（僅本瀏覽器）
     let sound = (() => { try { return localStorage.getItem("fx.core.sound") !== "0"; } catch (_) { return true; } })();
-    let audio = null, lastMode = null, dead = false;
-    let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0;
+    let audio = null, audioResume = null, audioClose = null, lastMode = null, dead = false;
+    let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0, bootT = 0, fsT = 0;
 
     // ── 結構（沿用參考面板：玻璃面板＋角括號、雷達環、均衡條、字幕框、掃描線） ──
     const corners = () => [h("i.core-cn.tl"), h("i.core-cn.tr")];
@@ -136,9 +136,10 @@
       measureMsg();
     };
     const subRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      if (dead) return;
       const before = subCycleMs;
       measureMsg();
-      if (subCycleMs !== before && !dead && msgT) { clearTimeout(msgT); msgT = setTimeout(nextMsg, subCycleMs); }  // 首次掛上或寬度變了，按新長度重排停留
+      if (subCycleMs !== before && msgT) { clearTimeout(msgT); msgT = setTimeout(nextMsg, subCycleMs); }  // 首次掛上或寬度變了，按新長度重排停留
     }) : null;
     if (subRO) subRO.observe(sub);
     const eq = h("div.core-eq", null, ...Array.from({ length: 16 }, () => h("i")));
@@ -208,30 +209,45 @@
       return ["octa", "一切正常"];
     }
     const ensureAudio = () => {
-      try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (_) { audio = null; }
+      if (dead) return null;
+      try {
+        if (audio && audio.state === "closed") return null;
+        if (!audio) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          audio = new Ctx();
+        }
+      } catch (_) { audio = null; }
       return audio;
     };
+    const resumeAudioFromGesture = () => {
+      const ctx = ensureAudio();
+      if (!ctx || dead || ctx.state === "closed") return Promise.resolve(false);
+      if (ctx.state === "running") return Promise.resolve(true);
+      if (audioResume) return audioResume;
+      try {
+        audioResume = Promise.resolve(ctx.resume()).then(() => !dead && audio === ctx && ctx.state !== "closed")
+          .catch(() => false).finally(() => { audioResume = null; });
+      } catch (_) { audioResume = null; return Promise.resolve(false); }
+      return audioResume;
+    };
     const paintSound = () => { soundBtn.textContent = sound ? "開" : "關"; soundBtn.classList.toggle("off", !sound); };
-    const soundBtn = h("button.core-link", { type: "button", onclick: () => {
+    const soundBtn = h("button.core-link", { type: "button", onclick: (event) => {
+      if (dead || !event || event.isTrusted !== true) return;
       sound = !sound;
       try { localStorage.setItem("fx.core.sound", sound ? "1" : "0"); } catch (_) { /* 忽略 */ }
-      if (sound && ensureAudio()) beep(1200, 0.08);
+      if (!dead && sound) resumeAudioFromGesture().then((ok) => { if (ok && !dead) beep(1200, 0.08); }).catch(() => {});
       paintSound();
     } }, "");
     paintSound();
-    // 開機音效：若有 /static/sounds/core-boot.mp3（自行放入）就播它，否則用合成的開機聲
-    let bootBuf = null, bootPlayed = false;
+    // 開機音效使用合成音；AudioContext 只在下方的使用者手勢中建立。
+    let bootPlayed = false;
     const bootT0Audio = performance.now();
-    const bootReady = fetch("/static/sounds/core-boot.mp3").then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((b) => (b && ensureAudio() ? new Promise((ok) => audio.decodeAudioData(b, (buf) => { bootBuf = buf; ok(); }, () => ok())) : null))
-      .catch(() => {});
-    const whenBootReady = (fn) => Promise.race([bootReady, new Promise((r) => setTimeout(r, 500))]).then(fn);
     function playBoot() {
-      if (bootPlayed || !sound || !ensureAudio() || audio.state !== "running") return;
+      if (dead || bootPlayed || !sound || !audio || audio.state !== "running") return;
       bootPlayed = true;
       const t = audio.currentTime + 0.02, out = audio.createGain();
       out.gain.value = 0.9; out.connect(audio.destination);
-      if (bootBuf) { const src = audio.createBufferSource(); src.buffer = bootBuf; src.connect(out); src.start(t); return; }
       const tone = (type, f0, f1, at, dur, vol) => {
         const o = audio.createOscillator(), g = audio.createGain();
         o.type = type; o.frequency.setValueAtTime(f0, t + at); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + at + dur * 0.8);
@@ -247,15 +263,17 @@
       tone("sine", 2640, 2640, 0.92, 0.25, 0.012);
     }
     // 直接重新整理時瀏覽器會擋住自動播放：開場 3 秒內第一次點擊或按鍵時補播
-    const unlock = () => {
-      document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true);
-      if (!ensureAudio()) return;
-      audio.resume().then(() => { if (performance.now() - bootT0Audio < 3000) whenBootReady(playBoot); }).catch(() => {});
+    const unlock = (event) => {
+      if (!event || event.isTrusted !== true) return;
+      document.removeEventListener("click", unlock, true); document.removeEventListener("keydown", unlock, true);
+      if (dead || !sound) return;
+      resumeAudioFromGesture().then((ok) => {
+        if (ok && !dead && performance.now() - bootT0Audio < 3000) playBoot();
+      }).catch(() => {});
     };
-    document.addEventListener("pointerdown", unlock, true); document.addEventListener("keydown", unlock, true);
-    if (sound) { ensureAudio(); if (audio && audio.state === "running") whenBootReady(playBoot); }
+    document.addEventListener("click", unlock, true); document.addEventListener("keydown", unlock, true);
     function beep(freq, dur) {
-      if (!sound || !audio || audio.state !== "running") return;
+      if (dead || !sound || !audio || audio.state !== "running") return;
       try {
         const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
         o.type = "sine"; o.frequency.value = freq; g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -267,24 +285,29 @@
     const shadowVal = h("b", null, "—");
     // 全屏：只讓這個面板全屏。優先用瀏覽器全屏；被拒（例如內嵌視窗）時改為鋪滿整個視窗。Esc 或再按一次退出
     const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const exitFs = () => {
+      try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch (_) { /* 忽略 */ }
+    };
     let pseudoFs = false;
     const paintFs = () => { const on = fsEl() === root || pseudoFs; fsBtn.textContent = on ? "✕ 退出全屏" : "⛶ 全屏"; root.classList.toggle("is-fs", on); root.classList.toggle("pseudo-fs", pseudoFs); };
     const setPseudo = (on) => { pseudoFs = on; paintFs(); };
     const fsBtn = h("button.core-fs", { type: "button", title: "只讓系統核心面板全屏；按 Esc 退出", onclick: () => {
+      if (dead) return;
       if (pseudoFs) return setPseudo(false);
-      if (fsEl()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      if (fsEl()) return exitFs();
       const r = root.requestFullscreen || root.webkitRequestFullscreen;
       if (!r || !(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return setPseudo(true);
-      try { Promise.resolve(r.call(root)).catch(() => setPseudo(true)); } catch (_) { setPseudo(true); }
-      setTimeout(() => { if (!dead && fsEl() !== root && !pseudoFs) setPseudo(true); }, 700);   // 有些內嵌視窗既不允許也不回覆
+      try { Promise.resolve(r.call(root)).catch(() => { if (!dead) setPseudo(true); }); } catch (_) { setPseudo(true); }
+      clearTimeout(fsT);
+      fsT = setTimeout(() => { if (!dead && fsEl() !== root && !pseudoFs) setPseudo(true); }, 700);   // 有些內嵌視窗既不允許也不回覆
     } }, "⛶ 全屏");
-    const onFs = () => paintFs();
-    const onKey = (e) => { if (e.key === "Escape" && pseudoFs) setPseudo(false); };
+    const onFs = () => { if (!dead) paintFs(); };
+    const onKey = (e) => { if (!dead && e.key === "Escape" && pseudoFs) setPseudo(false); };
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     const ringInner = h("div.core-ring-inner.booting", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2"),
       ...[0, 90, 180, 270].map((a) => h("b.core-tri", { style: { transform: `rotate(${a}deg)` } })));
-    setTimeout(() => ringInner.classList.remove("booting"), 750);
+    bootT = setTimeout(() => { if (!dead) ringInner.classList.remove("booting"); }, 750);
     const stage = h("div.core-stage", null,
       h("div.core-ring-outer"), ringInner,
       canvas, eq,
@@ -361,15 +384,15 @@
       });
       if (!svcs.length) svcBox.appendChild(h("p.core-legend", null, S.unreachable ? "連不上平台" : "讀取中…"));
     }
-    const onStatus = (e) => { S.st = e.detail; apply(); };
+    const onStatus = (e) => { if (!dead) { S.st = e.detail; apply(); } };
     document.addEventListener("fx-status", onStatus);
     const poll = () => {
-      FX.get("/api/operations").then((o) => { S.ops = o; S.unreachable = false; }).catch(() => { S.unreachable = true; })
+      FX.get("/api/operations").then((o) => { if (!dead) { S.ops = o; S.unreachable = false; } }).catch(() => { if (!dead) S.unreachable = true; })
         .finally(() => { if (!dead) { apply(true); pollT = setTimeout(poll, 10000); } });
     };
     poll();
     const pollWk = () => {
-      FX.get("/api/shadow/workers").then((w) => { S.wk = w; renderWorkers(w); apply(); }).catch(() => { FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
+      FX.get("/api/shadow/workers").then((w) => { if (!dead) { S.wk = w; renderWorkers(w); apply(); } }).catch(() => { if (!dead) FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
         .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
     };
     pollWk();
@@ -382,7 +405,7 @@
         msgT = setTimeout(nextMsg, subCycleMs);              // 按這條訊息量出的長度決定停留多久
       }, 260);
     };
-    const tick = () => { clockEl.textContent = FX.fmtTime(Date.now() / 1000, "sec") + " " + FX.tzLabel(); };
+    const tick = () => { if (!dead) clockEl.textContent = FX.fmtTime(Date.now() / 1000, "sec") + " " + FX.tzLabel(); };
     tick(); clockT = setInterval(tick, 1000);
     document.addEventListener("fx-tz", tick);
     apply(); setMsg(S.msgs[0]);
@@ -399,6 +422,7 @@
     const ctx = canvas.getContext("2d");
     let W = 0, H = 0;
     const resize = () => {
+      if (dead) return;
       const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
       W = r.width; H = r.height;
       canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
@@ -516,14 +540,18 @@
     raf = requestAnimationFrame(frame);
 
     return { destroy() {
+      if (dead) return audioClose;
       dead = true; cancelAnimationFrame(raf); clearTimeout(pollT); clearTimeout(wkT); clearTimeout(msgT); if (subRO) subRO.disconnect(); clearInterval(clockT); clearInterval(eqT);
       document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true);
-      if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }
-      if (fsEl() === root) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) { /* 忽略 */ } }
+      document.removeEventListener("click", unlock, true); document.removeEventListener("keydown", unlock, true);
+      if (audio && audio.state !== "closed" && !audioClose) {
+        try { audioClose = Promise.resolve(audio.close()).catch(() => {}); } catch (_) { audioClose = Promise.resolve(); }
+      }
+      clearTimeout(bootT); clearTimeout(fsT);
+      if (fsEl() === root) exitFs();
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
-      if (audio) { try { audio.close(); } catch (_) { /* 忽略 */ } }
+      return audioClose;
     } };
   };
 })();

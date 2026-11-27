@@ -351,7 +351,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let dependencies = s?.dependencies, !dependencies.isEmpty {
             let depMenu = NSMenu(); let depParent = NSMenuItem(title: "依賴狀態", action: nil, keyEquivalent: "")
             for dep in dependencies {
-                let detailMenu = NSMenu(); let detail = NSMenuItem(title: menuText(dep.detail ?? "無補充資訊", limit: 55), action: nil, keyEquivalent: ""); detail.isEnabled = false; detailMenu.addItem(detail)
+                let fullDetail = dep.detail ?? "無補充資訊"
+                let detailMenu = NSMenu(); let detail = NSMenuItem(title: menuText(fullDetail, limit: 55), action: nil, keyEquivalent: ""); detail.isEnabled = false; detail.toolTip = fullDetail; detailMenu.addItem(detail)
                 let item = NSMenuItem(title: "\(menuText(dep.name, limit: 15)) · \(menuState(dep.state))", action: nil, keyEquivalent: ""); item.submenu = detailMenu; depMenu.addItem(item)
             }
             depParent.submenu = depMenu; menu.addItem(depParent)
@@ -482,9 +483,24 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func menuText(_ value: String, limit: Int) -> String {
         let compact = value.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveLimit = min(max(1, limit), 30)
-        guard compact.count > effectiveLimit else { return compact }
-        return String(compact.prefix(max(1, effectiveLimit - 1))) + "…"
+        let effectiveLimit = max(1, limit)
+        let characterLimited = compact.count > effectiveLimit
+            ? String(compact.prefix(max(0, effectiveLimit - 1))) + "…" : compact
+        let font = NSFont.menuFont(ofSize: 0)
+        func width(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let widthLimit: CGFloat = 440
+        guard width(characterLimited) > widthLimit else { return characterLimited }
+        var result = characterLimited
+        while !result.isEmpty && width(result) > widthLimit {
+            result = String(result.dropLast())
+        }
+        if result != characterLimited, !result.hasSuffix("…") {
+            while !result.isEmpty && width(result + "…") > widthLimit { result = String(result.dropLast()) }
+            result += "…"
+        }
+        return result
     }
     private func displayOperation(_ raw: String) -> String {
         if raw.hasPrefix("批次") { return "批次工作處理中" }
@@ -675,7 +691,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // This window is retained by Manager and reopened from the status menu.
         // Keep AppKit from releasing it when the user closes it.
         window.isReleasedWhenClosed = false
-        window.title = "外匯系統管理"; window.minSize = NSSize(width: 560, height: 500); window.center()
+        window.title = "外匯系統管理"; window.minSize = NSSize(width: 740, height: 500); window.center()
         let scroll = NSScrollView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.autoresizingMask = [.width, .height]
         let host = NSView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 650, height: 500))
@@ -690,10 +706,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -20),
             stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 18), stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -18),
-            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-            document.widthAnchor.constraint(greaterThanOrEqualToConstant: 720)
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
         ])
-        window.minSize = NSSize(width: 740, height: 500)
         managerWindow = window; managerStack = stack; managerScroll = scroll
         updateManagerWindow()
     }
@@ -820,9 +834,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let deps = snapshot?.dependencies, !deps.isEmpty {
             let depHeader = NSTextField(labelWithString: "依賴狀態"); depHeader.font = .systemFont(ofSize: 14, weight: .semibold); stack.addArrangedSubview(depHeader)
             for dep in deps {
-                let line = NSTextField(labelWithString: "\(dep.name)：\(label(dep.state)) · \(dep.detail ?? "")")
-                line.font = .systemFont(ofSize: 12); line.textColor = tint(dep.state); line.lineBreakMode = .byTruncatingTail; line.alignment = .left
-                stack.addArrangedSubview(line); line.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                let heading = NSTextField(labelWithString: "\(dep.name)：\(label(dep.state))")
+                heading.font = .systemFont(ofSize: 12, weight: .medium); heading.textColor = tint(dep.state); heading.alignment = .left
+                stack.addArrangedSubview(heading); heading.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                let detail = NSTextField(wrappingLabelWithString: dep.detail ?? "")
+                detail.font = .systemFont(ofSize: 12); detail.textColor = .secondaryLabelColor
+                detail.lineBreakMode = .byCharWrapping; detail.maximumNumberOfLines = 0
+                detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                stack.addArrangedSubview(detail); detail.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             }
         }
         let divider = NSBox(); divider.boxType = .separator; stack.addArrangedSubview(divider)
@@ -1014,6 +1033,16 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
               r2Text.contains("第二輪追蹤 3/5") && r2Text.contains("尚未取得資格 2") else {
             fatalError("second-round batch summary was not rendered")
         }
+        for limit in [42, 48, 55, 58] {
+            let narrow = menuText(String(repeating: "x", count: limit + 3), limit: limit)
+            let wide = menuText(String(repeating: "字", count: limit + 3), limit: limit)
+            let menuFont = NSFont.menuFont(ofSize: 0)
+            guard narrow.count == limit, wide.count <= limit,
+                  (narrow as NSString).size(withAttributes: [.font: menuFont]).width <= 440,
+                  (wide as NSString).size(withAttributes: [.font: menuFont]).width <= 440 else {
+                fatalError("menu text limit \(limit) was not honored")
+            }
+        }
         NSApp.setActivationPolicy(.accessory)
         createManagerWindow()
         let requestedWidth = CommandLine.arguments.dropFirst().compactMap { Double($0) }.first ?? 740
@@ -1036,7 +1065,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 status_detail: service.detail, detail: service.detail, recent_at_local: nil)
         }
         let displaySnapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
-            dependencies: [Dependency(id: "remote-cancel-uncertain", name: "遠端取消確認", state: "uncertain", detail: "測試說明")],
+            dependencies: [Dependency(id: "remote-cancel-uncertain", name: "Office Tailscale SSH", state: "unavailable", detail: "Office SSH endpoint 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090.")],
             cot_report: cotFixture, pull: pullFixture,
             batches: BatchListing(batches: [Batch(id: "main:001", state: "running", completed: 12, total: 20, updated_at: "2026-11-20T11:00:00Z", error_summary: nil, control: ["available": .bool(true)], active: nil, version: "display-version", stale: false, available_actions: ["pause", "cancel"], control_reason: "可暫停", control_receipt: nil, second_round: nil)]),
             overall_level: "warning", overall_label: "注意", overall_color: "orange",
@@ -1148,57 +1177,165 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         print("management window close/reopen: 2 runs passed")
-        snapshot = displaySnapshot
-        if let fixture = ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"],
-           let data = try? Data(contentsOf: URL(fileURLWithPath: fixture)),
-           let liveSnapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        let longDependencyText = String(repeating: "超長診斷", count: 30) + " Office SSH endpoint 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。 /srv/foreign-exchange/runtime/diagnostics" + String(repeating: "/very-long-path-component", count: 30)
+        let longDependency = Dependency(id: "long-path", name: "Office Tailscale SSH", state: "unavailable", detail: longDependencyText)
+        var longDependencySnapshot = displaySnapshot
+        longDependencySnapshot.dependencies = [longDependency]
+        var finalSnapshot = displaySnapshot
+        var fixtureLabel = "built-in overview"
+        if let fixture = ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"] {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: fixture)),
+                  let liveSnapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+                fatalError("FX_MANAGER_FIXTURE could not be read as an overview snapshot: \(fixture)")
+            }
+            finalSnapshot = liveSnapshot
+            fixtureLabel = fixture
+        }
+        var scenarios: [(name: String, snapshot: Snapshot, isBuiltInLongFixture: Bool)] = [
+            ("built-in overview", displaySnapshot, false),
+            ("long dependency/path", longDependencySnapshot, true),
+        ]
+        if ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"] != nil {
+            scenarios.append((fixtureLabel, finalSnapshot, false))
+        }
+        let productionFixturePath = ProcessInfo.processInfo.environment["FX_MANAGER_PRODUCTION_FIXTURE"]
+        var productionSnapshot: Snapshot?
+        if let path = productionFixturePath {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  let liveSnapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+                fatalError("FX_MANAGER_PRODUCTION_FIXTURE could not be read as an overview snapshot: \(path)")
+            }
             let actualIDs = liveSnapshot.services.map(\.id)
-            guard ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync"].allSatisfy(actualIDs.contains) else {
+            guard ids.allSatisfy(actualIDs.contains) else {
                 fatalError("production fixture does not include all seven service rows")
             }
-            snapshot = liveSnapshot
+            productionSnapshot = liveSnapshot
+            scenarios.append(("production snapshot: \(path)", liveSnapshot, false))
         }
-        expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
-        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
-        if let path = ProcessInfo.processInfo.environment["FX_LAYOUT_SCREENSHOT"], let window = managerWindow,
-           let content = window.contentView {
+        func allMenus(_ menu: NSMenu) -> [NSMenu] { [menu] + menu.items.compactMap(\.submenu).flatMap(allMenus) }
+        func allMenuItems(_ items: [NSMenuItem]) -> [NSMenuItem] { items + items.compactMap(\.submenu).flatMap { allMenuItems($0.items) } }
+        guard let window = managerWindow, let scroll = managerScroll, let stack = managerStack else { fatalError("manager window is missing") }
+        func assertLayout(_ name: String, expanded: Bool) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+            guard abs(window.frame.width - CGFloat(requestedWidth)) <= 1,
+                  abs((scroll.documentView?.frame.width ?? 0) - scroll.contentView.bounds.width) <= 1 else {
+                fatalError("\(name): frame/document width mismatch after makeKeyAndOrderFront: \(window.frame)")
+            }
+            for style in [NSScroller.Style.legacy, .overlay] {
+                scroll.scrollerStyle = style
+                window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                guard abs(window.frame.width - CGFloat(requestedWidth)) <= 1,
+                      abs((scroll.documentView?.frame.width ?? 0) - scroll.contentView.bounds.width) <= 1 else {
+                    fatalError("\(name), \(style), expanded=\(expanded): frame \(window.frame), viewport \(scroll.contentView.bounds)")
+                }
+                print("layout scenario: \(name), \(Int(requestedWidth))pt, \(style) scrollers, expanded=\(expanded), frame \(window.frame)")
+            }
+        }
+        for (name, scenarioSnapshot, isBuiltInLongFixture) in scenarios {
+            snapshot = scenarioSnapshot
+            expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
+            updateManagerWindow()
+            rebuildMenu(force: true)
+            let scenarioMenus = allMenus(menu)
+            guard scenarioMenus.allSatisfy({ $0.size.width <= 480 }) else {
+                fatalError("\(name): native menu/submenu exceeded 480 pt: \(scenarioMenus.map { $0.size.width })")
+            }
+            if isBuiltInLongFixture {
+                guard let menuDetail = allMenuItems(menu.items).first(where: { $0.toolTip == longDependency.detail }),
+                      menuDetail.title.hasPrefix("超長診斷") else {
+                    fatalError("\(name): full dependency detail tooltip missing from nested menu")
+                }
+            }
             window.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
             window.makeKeyAndOrderFront(nil)
-            content.displayIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-            print("capture management frame: \(window.frame), content: \(content.bounds), server window: \(window.windowNumber)")
-            guard abs(window.frame.width - CGFloat(requestedWidth)) <= 1 else { fatalError("management window grew to \(window.frame.width) during display") }
+            window.contentView?.layoutSubtreeIfNeeded()
+            if isBuiltInLongFixture {
+                guard let detail = findTextField(in: stack, containing: "Office SSH endpoint"),
+                      let heading = stack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Office Tailscale SSH：\(label(longDependency.state))" }) else {
+                    fatalError("\(name): dependency heading/detail missing")
+                }
+                guard detail.stringValue == longDependency.detail, detail.lineBreakMode == .byCharWrapping,
+                      detail.maximumNumberOfLines == 0, detail.frame.height > heading.frame.height,
+                      detail.frame.width <= scroll.contentView.bounds.width + 1 else {
+                    fatalError("\(name): dependency detail did not wrap fully within the viewport")
+                }
+            }
+            if let first = scenarioSnapshot.services.first, let button = findButton(in: stack, id: first.id) {
+                button.performClick(nil)
+                guard expandedServiceDetails.contains(first.id) else { fatalError("\(name): service details did not expand") }
+            }
+            for section in ["cot", "pull"] {
+                if let button = findButton(in: stack, id: "section-\(section)") {
+                    button.performClick(nil)
+                    guard expandedSectionDetails.contains(section) else { fatalError("\(name): \(section) details did not expand") }
+                }
+            }
+            assertLayout(name, expanded: true)
+            if let first = scenarioSnapshot.services.first, let button = findButton(in: stack, id: first.id) {
+                button.performClick(nil)
+                guard !expandedServiceDetails.contains(first.id) else { fatalError("\(name): service details did not collapse") }
+            }
+            for section in ["cot", "pull"] {
+                if expandedSectionDetails.contains(section), let button = findButton(in: stack, id: "section-\(section)") {
+                    button.performClick(nil)
+                    guard !expandedSectionDetails.contains(section) else { fatalError("\(name): \(section) details did not collapse") }
+                }
+            }
+            assertLayout(name, expanded: false)
+        }
+        snapshot = productionSnapshot ?? finalSnapshot
+        expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
+        updateManagerWindow()
+        window.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
+        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+        var windowScreenshotSucceeded = false
+        if let path = ProcessInfo.processInfo.environment["FX_LAYOUT_SCREENSHOT"] {
+            window.displayIfNeeded()
             let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             process.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
-            do { try process.run(); process.waitUntilExit() } catch { fputs("window screenshot unavailable: \(error)\n", stderr) }
+            do {
+                try process.run(); process.waitUntilExit()
+                windowScreenshotSucceeded = process.terminationStatus == 0 && FileManager.default.fileExists(atPath: path)
+            } catch { fputs("window screenshot unavailable: \(error)\n", stderr) }
+            print(windowScreenshotSucceeded ? "management screenshot capture succeeded" : "management screenshot capture unavailable; layout assertions passed")
         }
+        rebuildMenu(force: true)
+        let measuredMenus = allMenus(menu)
+        guard measuredMenus.allSatisfy({ $0.size.width <= 480 }) else {
+            fatalError("native menu or submenu exceeds 480 pt: \(measuredMenus.map { $0.size.width })")
+        }
+        print("native menu width cap: max \(measuredMenus.map(\.size.width).max() ?? 0)pt / 480pt")
         if let path = ProcessInfo.processInfo.environment["FX_MENU_SCREENSHOT"] {
-            statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            statusItem.button?.title = "FX · 管理"
-            rebuildMenu(force: true)
-            func allMenus(_ menu: NSMenu) -> [NSMenu] { [menu] + menu.items.compactMap(\.submenu).flatMap(allMenus) }
-            let menus = allMenus(menu)
-            guard menus.allSatisfy({ $0.size.width <= 480 }) else {
-                fatalError("native menu or submenu exceeds 480 pt: \(menus.map { $0.size.width })")
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                guard let self else { return }
-                let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-                let menuWindow = infos.first { info in
-                    guard let layer = info[kCGWindowLayer as String] as? Int, layer > 0,
-                          let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                          let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { return false }
-                    return width <= 480 && height >= 200
+            if ProcessInfo.processInfo.environment["FX_LAYOUT_SCREENSHOT"] != nil && !windowScreenshotSucceeded {
+                print("native menu popup skipped because the window capture failed; menu width assertions passed")
+            } else {
+                statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                statusItem.button?.title = "FX · 管理"
+                rebuildMenu(force: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    guard let self else { return }
+                    let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+                    let menuWindow = infos.first { info in
+                        guard let layer = info[kCGWindowLayer as String] as? Int, layer > 0,
+                              let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { return false }
+                        return width <= 480 && height >= 200
+                    }
+                    guard let windowNumber = menuWindow?[kCGWindowNumber as String] as? Int else {
+                        fputs("native menu screenshot unavailable (no on-screen menu window): \(infos.filter { (($0[kCGWindowLayer as String] as? Int) ?? 0) > 0 }.prefix(6))\n", stderr)
+                        self.menu.cancelTracking(); return
+                    }
+                    let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    process.arguments = ["-x", "-l", String(windowNumber), path]
+                    do { try process.run(); process.waitUntilExit() } catch { fputs("native menu screenshot unavailable: \(error)\n", stderr) }
+                    self.menu.cancelTracking()
                 }
-                guard let windowNumber = menuWindow?[kCGWindowNumber as String] as? Int else {
-                    fputs("native menu screenshot unavailable (no on-screen menu window): \(infos.filter { (($0[kCGWindowLayer as String] as? Int) ?? 0) > 0 }.prefix(6))\n", stderr)
-                    self.menu.cancelTracking(); return
-                }
-                let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                process.arguments = ["-x", "-l", String(windowNumber), path]
-                do { try process.run(); process.waitUntilExit() } catch { fputs("native menu screenshot unavailable: \(error)\n", stderr) }
-                self.menu.cancelTracking()
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: statusItem.button?.bounds.maxY ?? 0), in: statusItem.button)
             }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: statusItem.button?.bounds.maxY ?? 0), in: statusItem.button)
         }
         print("management layout \(Int(requestedWidth)) pt: bounds and details workflow passed")
     }

@@ -56,6 +56,11 @@ def _sec(x) -> int | None:
     return None if t is None else int(t.value // 10**9)
 
 
+def _file_stat_signature(st) -> tuple[int, int, int, int, int]:
+    """Detect rewrites and atomic replacements, including same-size files."""
+    return (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
+
+
 @dataclass
 class App:
     runs_dir: Path
@@ -66,6 +71,7 @@ class App:
     load_errors: dict = field(default_factory=dict)      # 加載失敗的策略 → 原因
     strategies_dir: Path | None = None                    # 篩選記錄所在；默認倉庫根 strategies/
     _json_cache: dict = field(default_factory=dict)
+    _availability_cache: dict = field(default_factory=dict, init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self):
@@ -102,18 +108,19 @@ class App:
         return tf
 
     def load_json(self, path: Path):
-        """帶 mtime 緩存的 JSON 讀取（成交明細可達數 MB）。"""
+        """依文件 stat 簽名緩存 JSON 讀取（成交明細可達數 MB）。"""
         st = path.stat()
+        signature = _file_stat_signature(st)
         key = str(path)
         with self._lock:
             hit = self._json_cache.get(key)
-            if hit and hit[0] == (st.st_mtime_ns, st.st_size):
+            if hit and hit[0] == signature:
                 return hit[1]
         obj = clean(json.loads(path.read_text(encoding="utf-8")))
         with self._lock:
             if len(self._json_cache) > 64:
                 self._json_cache.clear()
-            self._json_cache[key] = ((st.st_mtime_ns, st.st_size), obj)
+            self._json_cache[key] = (signature, obj)
         return obj
 
     # ── 策略信息 ─────────────────────────────────────────
@@ -234,6 +241,58 @@ def _run_row(app: App, d: Path) -> dict | None:
         "ran_at": ran_at, "elapsed_seconds": secs, "tag": params.get("tag"),
         "freeze": _freeze_row(params.get("strategy_freeze")),
     }
+
+
+def run_availability(app: App, run_id: str) -> tuple[bool, str | None]:
+    """判斷主回測詳情是否能載入；依文件簽名快取成功或穩定格式錯誤。"""
+    try:
+        d = app.run_dir(run_id)
+        files = [d / name for name in ("params.json", "summary.json", "trades.json")]
+        signatures = []
+        cacheable = True
+        for path in files:
+            try:
+                st = path.stat()
+                signatures.append(_file_stat_signature(st))
+            except FileNotFoundError:
+                signatures.append(None)
+            except OSError:
+                # Let run_detail's is_file/read behavior determine whether an
+                # optional artifact actually prevents the page from opening.
+                cacheable = False
+                signatures.append(None)
+        signature = tuple(signatures)
+        key = str(d)
+    except ApiError as exc:
+        reason = f"回測已刪除或不可用：{exc.message}" if exc.status == 404 else exc.message
+        return False, reason
+    except Exception:
+        return False, "這次回測的記錄格式錯誤或無法讀取"
+
+    if cacheable:
+        with app._lock:
+            cached = app._availability_cache.get(key)
+            if cached and cached[0] == signature:
+                return cached[1]
+
+    try:
+        run_detail(app, run_id)
+        result = (True, None)
+    except ApiError as exc:
+        reason = f"回測已刪除或不可用：{exc.message}" if exc.status == 404 else exc.message
+        return False, reason
+    except ValueError:
+        result = (False, "這次回測的記錄格式錯誤或無法讀取")
+    except Exception:
+        # I/O and unexpected failures may be transient; leave them uncached.
+        return False, "這次回測的記錄格式錯誤或無法讀取"
+
+    if cacheable:
+        with app._lock:
+            if len(app._availability_cache) > 64:
+                app._availability_cache.clear()
+            app._availability_cache[key] = (signature, result)
+    return result
 
 
 def list_runs(app: App) -> tuple[int, dict]:

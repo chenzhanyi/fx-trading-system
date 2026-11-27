@@ -51,6 +51,10 @@
   function strategyLink(code, section = "gen") {
     return h("a", { href: `#/${section}/${encodeURIComponent(code)}` }, code);
   }
+  function flowLink(code, available, reason) {
+    return available === true ? strategyLink(code)
+      : code ? h("span.small.muted", null, `${code} · ${reason || "生成流程不可用"}`) : "—";
+  }
 
   FX.views.inbox = function (main) {
     if (/^#\/inbox\/external(?:\?|$)/.test(location.hash)) return externalArtifacts(main);
@@ -241,7 +245,7 @@
         h("td", null, TYPES[idea.type] || TYPES.unknown, h("div.small.muted", null, idea.instrument === "other" ? "非外匯素材" : idea.symbol)),
         h("td", null, score(idea.score)),
         h("td", null, idea.mark ? h("span.badge", null, data.marks[idea.mark]) : "—",
-          idea.code && !(idea.conversion && idea.conversion.outcome === "missing") ? h("div.small", null, strategyLink(idea.code)) : null,
+          idea.code ? h("div.small", null, flowLink(idea.code, idea.flow_available, idea.flow_missing_reason)) : null,
           conversionBadge(idea) ? h("div.small", null, conversionBadge(idea)) : null,
           idea.changed ? h("div.small.neg", null, "來源有更新") : null));
     }
@@ -402,7 +406,7 @@
           ? ` · 預計 ${FX.fmtTime(current.quota.resume_at)} 恢復` : null) : null;
       const rows = current.items.map((item) => h("tr", null, h("td", null, byKey.get(item.key) || item.key),
         h("td", null, item.step_label || item.status_label),
-        h("td", null, item.code ? strategyLink(item.code) : "—"),
+        h("td", null, flowLink(item.code, item.flow_available, item.flow_missing_reason)),
         h("td", null, item.strategy_label || "—"), h("td.small.muted", null, item.note)));
       const shortlist = current.items.filter((item) => item.code && data?.screen_list.includes(item.code));
       const items = h("details", { open: planBox.querySelector("details")?.open },
