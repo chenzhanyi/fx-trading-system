@@ -68,8 +68,12 @@ const freshRisk = {
 const pipeline = {
   id: "p1", strategy: "demo", strategy_title: "完整影子策略名稱", state: "normal", current_source: "backup-feed",
   last_source: "backup-feed", last_qualified_m1_at: stamp,
+  cost: { estimated_quote: { spread_pips: 1.4, provenance: "frozen_gap_profile_estimated_cost", ask_rule: "frozen_gap_profile", backfill: true } },
   failover: { primary: "primary-feed", backup: "backup-feed", state: "backup", current_source: "backup-feed" },
 };
+const measuredPipeline = { ...pipeline, id: "p2", cost: { measured_quote: {
+  spread_pips: 1.2, provenance: "canonical_source_view", ask_rule: "live_avg", backfill: false,
+} } };
 const fixtures = {
   "/api/overview": overview,
   "/api/projection/overview": { panels: {} },
@@ -78,7 +82,7 @@ const fixtures = {
     status: { state: "current", as_of: stamp }, offnetwork: true }],
   "/api/shadow/workers": null,
   "/api/shadow/_auto": null,
-  "/api/projection/shadow": { panels: { shadow: { cards: [{ id: "shadow", state: "normal" }], pipelines: [pipeline],
+  "/api/projection/shadow": { panels: { shadow: { cards: [{ id: "shadow", state: "normal" }], pipelines: [pipeline, measuredPipeline],
     counts: { normal: { count: 1, ids: ["p1"] } } } } },
 };
 FX.setTitle = () => {};
@@ -116,11 +120,13 @@ async function render(page) {
   fixtures["/api/risk/account?page=1&page_size=25"] = freshRisk;
   const riskFresh = await render("risk");
   const shadow = await render("shadow");
+  const batchProjection = FX.projectionPanel("批次投影", { cards: [{ batch_id: "main:001", state: "fault",
+    state_label: "halted", reason_code: "BATCH_HALTED", round: "first" }] });
   const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
   const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
   console.log(JSON.stringify({ overview: text(overview), genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
-    agentOptions, chosenUnavailableOption,
+    agentOptions, chosenUnavailableOption, batchProjection: text(batchProjection),
     riskBadges: badges(riskFresh),
     controls: [hasLink(overview, "#/run/r"), hasControl(risk, "button"), hasControl(risk, "summary"), hasLink(shadow, "#/shadow/p1")] }));
 })().catch((error) => { console.error(error); process.exitCode = 1; });
@@ -156,4 +162,14 @@ async function render(page) {
     assert "完整影子策略名稱" in rendered["shadow"]
     assert "目前來源 · backup-feed" in rendered["shadow"]
     assert "backup-feed · 2026-11-27T00:00:00Z" in rendered["shadow"]
+    assert "來源 凍結缺口設定估算成本" in rendered["shadow"]
+    assert "報價規則 凍結缺口報價規則" in rendered["shadow"]
+    assert "M1 報價估算" in rendered["shadow"] and "點差 pip 1.40" in rendered["shadow"]
+    assert "回補資料 開" in rendered["shadow"]
+    assert "M1 點差實測" in rendered["shadow"] and "點差 pip 1.20" in rendered["shadow"]
+    assert "來源 canonical_source_view" in rendered["shadow"]
+    assert "報價規則 實時均值" in rendered["shadow"]
+    assert "回補資料 關" in rendered["shadow"]
+    assert "已停止待處理" in rendered["batchProjection"]
+    assert "已停入場" not in rendered["batchProjection"]
     assert all(rendered["controls"])

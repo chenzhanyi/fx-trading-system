@@ -702,7 +702,7 @@ FX.get = async () => ({services:[
   {id:"running-service", name:"執行中服務", state:"running"},
   {id:"normal-service", name:"正常服務", state:"normal"},
   {id:"unknown-service", name:"未知服務", state:"mystery_state"}
-]});
+], batches:[{id:"main:001",short_name:"研究批次",state:"halted",completed:1,total:2,available_actions:[]}]});
 FX.post = async () => ({});
 function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)];}
 function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("");}
@@ -723,6 +723,9 @@ const main=document.createElement("main"), dispose=FX.views.system(main);
  assert.match(badgeFor("未知服務").attrs.class,/unknown/);
  assert.doesNotMatch(text(main),/mystery_state/);
  assert.match(text(main),/未知/);
+ const batch=walk(main).find(n=>n.attrs?.class==="operation-batch" && text(n).includes("研究批次")); assert.ok(batch, "missing halted batch");
+ assert.match(text(batch),/已停止待處理/);
+ assert.doesNotMatch(text(batch),/已停入場/);
 }finally{dispose();}})().catch(e=>{console.error(e);process.exitCode=1});
 """)
     script = tmp_path / "system_service_status.js"

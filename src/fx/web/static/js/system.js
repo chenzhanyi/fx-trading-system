@@ -342,7 +342,8 @@
         ? `首輪 ${progress} · 第二輪已追蹤 ${secondRound.tracked || 0}/${secondRound.eligible}`
         : `${batch.phase_label || phaseLabel(batch.phase || batch.round)} · ${progress}`;
       return h("article.operation-batch", null,
-        h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id), FX.stateBadge(batch.state)),
+        h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id),
+          FX.stateBadge(batch.state, batch.state === "halted" ? { label: FX.reasonLabel("BATCH_HALTED") } : {})),
         h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at ? FX.fmtTime(batch.updated_at) : "—"}`),
         batch.state === "paused" ? h("div.small.warn", null, "暫停原因：" + (batch.pause_reason_label || "原因未記錄")) : null,
         dataStale ? h("div.small.badge.fault", null, operationText(batch.control_reason || "批次資料已過期，請刷新後重新選擇操作。")) : null,

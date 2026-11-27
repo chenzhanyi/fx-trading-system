@@ -57,6 +57,7 @@
     ADMISSION_OPEN: "作業受理中", ADMISSION_OPEN_TIME_MISSING: "受理時間未知", ADMISSION_READ_ERROR: "無法讀取受理狀態",
     BATCH_ACTIVE: "批次執行中", BATCH_MANAGER_UNAVAILABLE: "批次管理不可用", BATCH_SOURCE_ERROR: "無法讀取批次資料",
     BATCH_QUEUED_STALE: "批次排隊資料過舊",
+    BATCH_HALTED: "已停止待處理",
     GEN_AWAITING_HUMAN: "生成等待裁定", GEN_QUEUED: "生成排隊中", GEN_RUNNING: "生成執行中",
     GEN_STATE_MISSING: "缺少生成狀態", GEN_STATE_UNKNOWN: "生成狀態未知",
     PREGATE_FREQUENCY_BELOW_THRESHOLD: "預估頻率低於門檻", PREGATE_FREQUENCY_ESTIMATED: "已估算頻率",
@@ -279,8 +280,18 @@
         ].filter(Boolean);
         if (costRows.length) {
           const costNames = { spread_pips: "點差 pip", spread_floor_enabled: "點差下限", spread_floor_pips: "下限 pip", slippage_pips: "滑點 pip", commission_usd_per_lot: "手續費 USD／手", trade_through_pips: "穿價 pip", provenance: "來源", ask_rule: "報價規則", backfill: "回補資料", mode: "成本模式" };
+          const quoteValueLabels = {
+            provenance: { frozen_gap_profile_estimated_cost: "凍結缺口設定估算成本" },
+            ask_rule: { frozen_gap_profile: "凍結缺口報價規則", live_avg: "實時均值" },
+          };
           const fields = (obj) => FX.joinText(Object.entries(obj).filter(([k, v]) => Object.hasOwn(costNames, k) && v != null && v !== "" && typeof v !== "object")
-            .map(([k, v]) => `${costNames[k]} ${typeof v === "number" ? FX.num(v, 2) : v === true ? "開" : v === false ? "關" : FX.stateLabel(v)}`));
+            .map(([k, v]) => {
+              const labels = quoteValueLabels[k];
+              const value = labels
+                ? (Object.hasOwn(labels, v) ? labels[v] : String(v))
+                : FX.stateLabel(v);
+              return `${costNames[k]} ${typeof v === "number" ? FX.num(v, 2) : v === true ? "開" : v === false ? "關" : value}`;
+            }));
           shell.appendChild(FX.h("div.projection-cost", null,
             ...costRows.map(([label, obj]) => FX.h("div", null, FX.h("b", null, label), FX.h("span", null, fields(obj) || "暫無成本數值"))),
             FX.h("span.projection-cost-hint", null, "成本越低越好；實測與估算分開顯示。")));
