@@ -88,6 +88,100 @@ def test_management_posts_validate_body_before_acting(operations, path, body, to
     assert len(calls) == (1 if status == 200 else 0)
 
 
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+def test_management_posts_consume_rejected_content_type_body(operations, path):
+    server, calls = operations
+    body = b"{}"
+    request = (f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: text/plain\r\n"
+               f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 415 ")
+    assert handler.rfile.tell() == len(request)
+    assert calls == []
+
+
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+def test_management_posts_consume_reasonably_sized_oversize_body(operations, path):
+    server, calls = operations
+    body = b"x" * 5000
+    request = (f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 413 ")
+    assert handler.rfile.tell() == len(request)
+    assert calls == []
+
+
+def test_management_post_consumes_body_before_host_rejection(operations):
+    server, calls = operations
+    body = b"{}"
+    request = ("POST /api/operations/recovery/ack HTTP/1.1\r\nHost: example.com\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 403 ")
+    assert handler.rfile.tell() == len(request)
+    assert calls == []
+
+
+def test_management_post_with_ambiguous_framing_is_not_consumed(operations):
+    server, calls = operations
+    body = b"{}"
+    request = ("POST /api/operations/connectivity HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\nTransfer-Encoding: chunked\r\n\r\n").encode() + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 400 ")
+    assert handler.rfile.tell() < len(request)
+    assert handler.close_connection
+    assert calls == []
+
+
+def test_management_post_rejects_duplicate_content_length_even_when_first_is_zero(operations):
+    server, calls = operations
+    request = ("POST /api/operations/recovery/ack HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               "Content-Length: 0\r\nContent-Length: 2\r\n\r\n{}").encode()
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 400 ")
+    assert handler.rfile.tell() < len(request)
+    assert handler.close_connection
+    assert calls == []
+
+
+def test_management_prebuffer_does_not_leak_into_next_keepalive_post(operations):
+    server, _ = operations
+    first = _post("/api/operations/recovery/ack", b"{}")
+    second = _post("/api/test", b'{"ordinary":true}')
+    handler = _handler(server, first + second)
+    handler._is_projection = lambda path: path == "/api/test"
+    handler._api = lambda method, path, _q: (
+        200, handler._read_json(4096, allow_empty=(path == "/api/operations/recovery/ack")))
+
+    handler.handle_one_request()
+    handler.handle_one_request()
+
+    assert handler.rfile.tell() == len(first + second)
+    assert handler.wfile.getvalue().count(b"HTTP/1.1 200 OK") == 2
+
+
 def test_batch_partial_failure_preserves_receipt_in_conflict_response(operations):
     server, _ = operations
     receipt = {"request_id": "pause-1", "completed_steps": ["write_flag"],
@@ -321,4 +415,48 @@ function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)==
     script = tmp_path / "batch_receipt_survives.js"
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+@pytest.mark.parametrize("variant", ["complete", "stale", "ineligible"])
+def test_refreshed_batch_receipt_disables_retry_and_stale_handler(tmp_path, variant):
+    from test_console import DOM_SHIM
+
+    sources = [DOM_SHIM]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+globalThis.confirm = () => true;
+Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => "request-1"}});
+const variant = process.argv[2];
+const receipt = {request_id:"request-1", requested_version:"v1", action:"pause", batch_id:"main:001", round:"first",
+  state:"partial", retry_eligible:true, completed_steps:["control_marker"], failed_step:"native_pause", pending_steps:["native_pause"]};
+let snapshot = {id:"main:001", state:"running", round:"first", version:"v1", stale:false, available_actions:["pause"], control_receipt:receipt};
+let posts=0;
+FX.setTitle=FX.load=()=>{}; FX.mountProjection=()=>()=>{};
+FX.get=async()=>({batches:{batches:[snapshot]}});
+FX.post=async()=>{ posts++; snapshot = {...snapshot, stale:variant==="stale", control_reason:variant==="stale"?"批次資料已過期，無法續做":"", control_receipt:{...receipt,
+  state:variant==="complete"?"complete":"partial", retry_eligible:variant==="stale", failed_step:null,
+  pending_steps:variant==="complete"?[]:["native_pause"]}};
+ return {ok:true, message:"已處理", receipt}; };
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)]}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("")}
+const main=document.createElement("main"), view=FX.views.system(main);
+function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)===label)}
+(async()=>{try{
+ await new Promise(setImmediate);
+ const oldRetry=button("續做未完成步驟"); assert.ok(oldRetry);
+ await oldRetry.click(); await new Promise(setImmediate);
+ assert.equal(button("續做未完成步驟"),undefined);
+ assert.match(text(main), variant==="stale"?/批次資料已過期，無法續做/:variant==="complete"?/此收條已完成，無需續做/:/此收條目前不可續做/);
+ await oldRetry.click();
+ assert.equal(posts,1);
+}finally{view()}})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / f"receipt_refresh_{variant}.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script), variant], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr

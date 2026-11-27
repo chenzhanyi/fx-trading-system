@@ -168,6 +168,9 @@
     return section("批次控制回報", ...pending.map(([requestId, item]) => {
       const receipt = item.receipt || {};
       const retryButton = h("button.btn.ghost", { type: "button", onclick: async () => {
+        const current = pendingBatchReceipts.get(requestId);
+        if (current !== item || current.receipt?.retry_eligible !== true ||
+            !current.receipt.pending_steps?.length || batchRefreshRequired.has(String(current.batchId))) return;
         await submitBatchControl({ batchId: item.batchId, action: item.action, version: item.version,
           requestId, reload, buttons: [retryButton] });
       } }, "續做未完成步驟");
@@ -250,9 +253,21 @@
       const refreshRequired = batchRefreshRequired.has(key);
       const controlsAvailable = !!batch.version && batch.control?.available !== false && batch.stale !== true && !refreshRequired;
       const latestReceipt = batch.control_receipt || null;
+      const actionNotice = batchControlNotices.get(key);
+      if (batch.stale === true) {
+        for (const [requestId, item] of pendingBatchReceipts) {
+          if (String(item.batchId) === key) {
+            pendingBatchReceipts.delete(requestId);
+          }
+        }
+      } else if (latestReceipt?.request_id && pendingBatchReceipts.has(latestReceipt.request_id) &&
+          (latestReceipt.state === "complete" || latestReceipt.retry_eligible !== true || !latestReceipt.pending_steps?.length)) {
+        pendingBatchReceipts.delete(latestReceipt.request_id);
+        if (latestReceipt.state === "complete") dismissedBatchReceipts.add(latestReceipt.request_id);
+      }
       const receiptMatches = latestReceipt?.batch_id === batch.id && latestReceipt?.round === batch.round;
       const hasPendingSteps = latestReceipt?.retry_eligible === true && latestReceipt.pending_steps?.length > 0;
-      const canRestoreReceipt = receiptMatches && hasPendingSteps && latestReceipt.request_id &&
+      const canRestoreReceipt = batch.stale !== true && latestReceipt?.state !== "complete" && receiptMatches && hasPendingSteps && latestReceipt.request_id &&
         latestReceipt.requested_version && latestReceipt.action &&
         !pendingBatchReceipts.has(latestReceipt.request_id) &&
         !dismissedBatchReceipts.has(latestReceipt.request_id);
@@ -264,9 +279,15 @@
       }
       const independentReceipt = latestReceipt?.request_id &&
         (pendingBatchReceipts.has(latestReceipt.request_id) || dismissedBatchReceipts.has(latestReceipt.request_id));
-      const notice = batchControlNotices.get(key) || (!independentReceipt && latestReceipt
-        ? { message: latestReceipt.error || (["pending", "partial"].includes(latestReceipt.state) ? "批次控制仍有步驟待完成。" : "最近一次批次控制收條"), receipt: latestReceipt }
-        : null);
+      const notice = batch.stale
+        ? (actionNotice ? { message: actionNotice.message, receipt: null } : null)
+        : latestReceipt?.state === "complete"
+          ? { message: `此收條已完成，無需續做。${actionNotice?.message ? `；${actionNotice.message}` : ""}`, receipt: latestReceipt }
+          : latestReceipt?.retry_eligible === false
+            ? { message: `此收條目前不可續做，請刷新狀態後重新選擇操作。${actionNotice?.message ? `；${actionNotice.message}` : ""}`, receipt: latestReceipt }
+          : actionNotice || (!independentReceipt && latestReceipt
+            ? { message: latestReceipt.error || (["pending", "partial"].includes(latestReceipt.state) ? "批次控制仍有步驟待完成。" : "最近一次批次控制收條"), receipt: latestReceipt }
+            : null);
       function act(action) {
         if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
         batchControlNotices.delete(key);

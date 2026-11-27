@@ -9,6 +9,7 @@ import re
 import secrets
 import signal
 import sys
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -363,10 +364,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str):
         try:
-            if not self._host_ok():
-                raise ApiError(403, "只接受本機訪問")
             u = urlsplit(self.path)
             path = unquote(u.path)
+            if method == "POST" and path in INDEPENDENT_OPERATIONS_POSTS:
+                self._management_body_stream = self._prime_management_body()
+            if not self._host_ok():
+                raise ApiError(403, "只接受本機訪問")
             q = {k: v[-1] for k, v in parse_qs(u.query).items()}
             if not path.startswith("/api/"):
                 if method != "GET":
@@ -409,6 +412,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": "服務內部錯誤，請看啟動平台的終端輸出"})
             except OSError:
                 pass
+        finally:
+            # The prebuffer belongs to one dispatch only, including non-JSON exits.
+            self.__dict__.pop("_management_body_stream", None)
 
     @staticmethod
     def _is_external_intake(path: str) -> bool:
@@ -443,13 +449,50 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(415, "請求格式不對")
         if n <= 0 or n > limit:
             raise ApiError(413 if n > limit else 400, "請求內容為空或過大")
-        raw = self.rfile.read(n)
+        stream = getattr(self, "_management_body_stream", self.rfile)
+        raw = stream.read(n)
         if len(raw) != n:
             raise ApiError(400, "請求內容長度不足")
         try:
             return json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             raise ApiError(400, "請求內容不是有效的 JSON") from None
+
+    def _prime_management_body(self):
+        """Buffer bounded management request bodies before dispatch can reject them."""
+        lengths = self.headers.get_all("Content-Length") or []
+        if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
+            raise ApiError(400, "請求長度格式不對")  # Ambiguous framing: leave bytes untouched.
+        try:
+            length = int(lengths[0]) if lengths else 0
+        except (ValueError, TypeError):
+            raise ApiError(400, "請求長度格式不對") from None
+        if length == 0:
+            return BytesIO()
+        if not 0 < length <= 64 * 1024:
+            raise ApiError(413 if length > 0 else 400, "請求內容為空或過大")
+        connection = getattr(self, "connection", None)
+        try:
+            # Real sockets can stall mid-body. Keep this scoped to these two short
+            # management requests; in-memory handler tests have no connection API.
+            old_timeout = connection.gettimeout()
+            connection.settimeout(2.0)
+        except (AttributeError, OSError):
+            connection = None
+        try:
+            raw = self.rfile.read(length)
+        except OSError:
+            self.close_connection = True
+            raw = b""
+        finally:
+            if connection is not None:
+                try:
+                    connection.settimeout(old_timeout)
+                except OSError:
+                    pass
+        if len(raw) != length:
+            raise ApiError(400, "請求內容長度不足")
+        return BytesIO(raw)
 
     def _check_token(self):
         tok = self.headers.get(TOKEN_HEADER) or ""

@@ -46,6 +46,13 @@ def _body(row):
             "request_id": str(uuid.uuid4())}
 
 
+def _archive_native_cancel(tmp_path, plan):
+    import json
+    path = tmp_path / "state/inbox/轉換計劃.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"history": [dict(plan)]}, ensure_ascii=False), encoding="utf-8")
+
+
 def test_batch_controls_are_durable_stale_checked_and_terminal_cancel(tmp_path):
     ops = _ops(tmp_path, quota={"remaining_percent": 80})
     row = ops.listing()["batches"][0]
@@ -232,6 +239,7 @@ def test_native_cancel_partial_receipt_remains_retryable_after_plan_leaves_listi
     partial = ops.control(row["id"], "cancel", body)
     assert partial["receipt"]["pending_steps"] == ["save_generation"]
     assert all(item["id"] != row["id"] for item in ops.listing()["batches"])
+    _archive_native_cancel(tmp_path, plan)
     before = (ops._native_control_dir(plan["id"]) / "control.json").read_bytes()
     with pytest.raises(ValueError, match="不可用|身份|identity"):
         ops.control(row["id"], "cancel", {**body, "plan_id": "other-plan"})
@@ -240,6 +248,104 @@ def test_native_cancel_partial_receipt_remains_retryable_after_plan_leaves_listi
     assert complete["ok"] is True
     assert complete["receipt"]["completed_steps"] == ["control_marker", "native_cancel", "save_generation"]
     assert calls == [("cancel", "native-cancel-retry")]
+
+
+def test_native_cancel_scheduler_completion_only_persists_generation(tmp_path):
+    import datetime
+    plan = {"id": "native-scheduler-cancel", "state": "paused",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "counts": {"pending": 1}, "total": 1}
+    calls = []
+    fail = [True]
+    def native_action(action, plan_id):
+        calls.append((action, plan_id))
+        if fail[0]:
+            fail[0] = False
+            raise OSError("native cancel failure")
+        plan["state"] = "cancelled"
+    ops = _ops(tmp_path, native=plan)
+    ops.native_plan = lambda: None if plan["state"] == "cancelled" else plan
+    ops.native_action = native_action
+    row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
+    body = {"version": row["version"], "request_id": "scheduler-cancel-recovery",
+            "plan_id": plan["id"], "row_id": row["row_id"],
+            "session_generation": row["session_generation"], "round": "native"}
+    partial = ops.control(row["id"], "cancel", body)
+    assert partial["receipt"]["pending_steps"] == ["native_cancel", "save_generation"]
+    # Scheduler changes the native status; the plan is now absent from the control listing.
+    plan["state"] = "paused"
+    plan["counts"]["running"] = 0
+    reconciled = ops.reconcile_native_cancel()
+    assert reconciled == {"state": "cancelled", "plan_id": plan["id"]}
+    calls_after_reconcile = list(calls)
+    plan["state"] = "cancelled"
+    assert all(item["id"] != row["id"] for item in ops.listing()["batches"])
+    writes = []
+    write = ops._atomic_control_write
+    def capture(path, data):
+        writes.append((path, data.get("session_generation")))
+        write(path, data)
+    ops._atomic_control_write = capture
+    control_path = ops._native_control_dir(plan["id"]) / "control.json"
+    before_unproven = control_path.read_bytes()
+    with pytest.raises(ValueError, match="不可用|unknown"):
+        ops.control(row["id"], "cancel", body)
+    assert control_path.read_bytes() == before_unproven
+    _archive_native_cancel(tmp_path, plan)
+    complete = ops.control(row["id"], "cancel", body)
+    assert complete["ok"] is True
+    assert complete["receipt"]["completed_steps"] == ["control_marker", "native_cancel", "save_generation"]
+    assert calls == calls_after_reconcile
+    assert calls_after_reconcile == [("cancel", plan["id"]), ("cancel", plan["id"])]
+    assert len(writes) >= 2
+    assert all(path == ops._native_control_dir(plan["id"]) / "control.json" for path, _ in writes)
+    assert writes[-1][1] == 1
+    assert complete["receipt"]["externally_completed_steps"] == ["native_cancel"]
+
+
+def test_stale_cancel_save_generation_receipt_still_listed_rejects_without_writes(tmp_path):
+    import datetime
+    plan = {"id": "native-stale-cancel", "state": "running",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "counts": {"running": 1}, "total": 1}
+    ops = _ops(tmp_path, native=plan)
+    ops.native_plan = lambda: plan
+    ops.native_action = lambda action, _plan_id: plan.update(state="paused") if action == "pause" else None
+    row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
+    body = {"version": row["version"], "request_id": "stale-native-cancel-save",
+            "plan_id": plan["id"], "row_id": row["row_id"],
+            "session_generation": row["session_generation"], "round": "native"}
+    write = ops._atomic_control_write
+    fail = [True]
+    def injected(path, data):
+        if fail[0] and data.get("session_generation") == 1:
+            fail[0] = False
+            raise OSError("generation save failure")
+        write(path, data)
+    ops._atomic_control_write = injected
+    partial = ops.control(row["id"], "cancel", body)
+    assert partial["receipt"]["pending_steps"] == ["save_generation"]
+    assert next(r for r in ops.listing()["batches"] if r["id"] == row["id"])
+    ops.clock = lambda: __import__("time").time() + 2 * 86400
+    stale = ops.detail(row["id"])
+    assert stale["stale"] is True
+    assert stale["control_receipt"]["retry_eligible"] is False
+    path = ops._native_control_dir(plan["id"]) / "control.json"
+    before = path.read_bytes()
+    writes = []
+    ops._atomic_control_write = lambda *_args: writes.append(True)
+    import json
+    from threading import RLock
+    from types import SimpleNamespace
+    from test_web_admin_operations import _handler, _post
+    server = SimpleNamespace(batch_manager=ops, token="test-token", console=object(), app=object(), jobs=None,
+                             _admission_lock=RLock(), _admission_closed=True)
+    request = _post(f"/api/batches/{row['id']}/cancel", json.dumps(body).encode())
+    handler = _handler(server, request)
+    handler.handle_one_request()
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 409 ")
+    assert writes == []
+    assert path.read_bytes() == before
 
 
 def test_running_native_cancel_receipt_resumes_generation_after_scheduler_reconcile(tmp_path):
@@ -282,6 +388,7 @@ def test_running_native_cancel_receipt_resumes_generation_after_scheduler_reconc
     plan["counts"]["running"] = 0
     reconciled = ops.reconcile_native_cancel()
     assert reconciled == {"state": "cancelled", "plan_id": plan["id"]}
+    _archive_native_cancel(tmp_path, plan)
     assert all(item["id"] != row["id"] for item in ops.listing()["batches"])
     assert calls == [("pause", plan["id"]), ("cancel", plan["id"])]
     control_path = ops._native_control_dir(plan["id"]) / "control.json"

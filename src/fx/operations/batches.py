@@ -149,6 +149,15 @@ class BatchOperations:
                 "quota": plan.get("quota"), "settings": plan.get("settings"),
                 "note": plan.get("note") or ""}
 
+    def _native_terminal_snapshot(self, plan_id):
+        path = self.state_root / "inbox" / "轉換計劃.json"
+        data, fault = self._read_checked(path, {})
+        if fault or not isinstance(data, dict) or not isinstance(data.get("history"), list):
+            return None
+        return next((item for item in data["history"]
+                     if isinstance(item, dict) and item.get("id") == plan_id
+                     and item.get("state") == "cancelled"), None)
+
     def listing(self):
         batches = []
         registered_plan_ids = set()
@@ -549,6 +558,8 @@ class BatchOperations:
         request_id = str(body["request_id"])
         if len(request_id) > 160:
             raise ValueError("invalid request_id")
+        snapshot = self.listing()
+        initial = next((row for row in snapshot["batches"] if row.get("id") == batch_id), None)
         native_saved = None
         native_read_fault = False
         if batch_id.startswith("native:"):
@@ -568,27 +579,47 @@ class BatchOperations:
                 for field in ("session_generation", "row_id", "manifest_sha256", "batch_number", "round", "plan_id"):
                     if body.get(field) is not None and body[field] != prior_native.get(field):
                         raise ValueError("request identity mismatch")
-                target = prior_native.get("generation_target")
-                generation = native_saved.get("session_generation", 0)
                 if prior_native.get("state") == "complete":
                     return {"ok": True, "message": "request already completed", "receipt": self._receipt_response(prior_native), "batch": None}
-                prior_generation = prior_native.get("session_generation")
-                completed = prior_native.get("completed_steps")
-                pending = prior_native.get("pending_steps")
-                # Reconciliation can remove a cancelled plan from the listing; when only generation
-                # persistence remains, the validated durable receipt is the authority for continuation.
-                if (action == "cancel" and prior_native.get("state") in ("pending", "partial")
-                        and pending == ["save_generation"]
-                        and isinstance(completed, list)
-                        and "control_marker" in completed
-                        and isinstance(generation, int) and not isinstance(generation, bool)
-                        and isinstance(prior_generation, int) and not isinstance(prior_generation, bool)
-                        and isinstance(target, int) and not isinstance(target, bool)
-                        and generation == prior_generation and target == generation + 1):
+        # A durable archived status can authorize bookkeeping only when the plan
+        # is no longer in the active listing.
+        if initial is None and batch_id.startswith("native:") and prior_native is not None:
+            pending = prior_native.get("pending_steps")
+            completed = prior_native.get("completed_steps")
+            generation = native_saved.get("session_generation", 0)
+            prior_generation = prior_native.get("session_generation")
+            target = prior_native.get("generation_target")
+            if (action == "cancel" and prior_native.get("state") in ("pending", "partial")
+                    and pending in (["save_generation"], ["native_pause", "save_generation"],
+                                    ["native_cancel", "save_generation"])
+                    and isinstance(completed, list) and "control_marker" in completed
+                    and isinstance(generation, int) and not isinstance(generation, bool)
+                    and isinstance(prior_generation, int) and not isinstance(prior_generation, bool)
+                    and isinstance(target, int) and not isinstance(target, bool)
+                    and generation == prior_generation and target == generation + 1):
+                latest_plan = self._native_terminal_snapshot(batch_id.removeprefix("native:"))
+                if (isinstance(latest_plan, dict)
+                        and latest_plan.get("id") == batch_id.removeprefix("native:")
+                        and latest_plan.get("state") == "cancelled"):
+                    external_cancel = dict(prior_native)
+                    external_steps = [step for step in pending if step.startswith("native_")]
+                    external_cancel["completed_steps"] = list(completed)
+                    for step in external_steps:
+                        if step not in external_cancel["completed_steps"]:
+                            external_cancel["completed_steps"].append(step)
+                    external_cancel["pending_steps"] = [step for step in pending if step not in external_steps]
+                    external_cancel["failed_step"] = None
+                    external_cancel["state"] = "partial"
+                    external_cancel["externally_completed_steps"] = [
+                        *external_cancel.get("externally_completed_steps", []),
+                        *external_steps]
+                    native_saved["receipts"][request_id] = external_cancel
+                    native_saved["receipt"] = external_cancel
                     with (admission_context_factory() if admission_context_factory else contextlib.nullcontext()):
                         return self._apply_control_steps(batch_id, action, native_dir / "control.json",
-                                                         native_saved, prior_native, row=None)
-        initial = self.detail(batch_id)
+                                                         native_saved, external_cancel, row=None)
+        if initial is None:
+            raise ValueError("批次目前不可用，請刷新後重新選擇 (unknown batch id)")
         if not batch_id.startswith("native:") and initial.get("freshness") == "fault":
             raise ValueError("批次控制資料故障，請修復後重新整理")
         if batch_id.startswith("native:"):
@@ -631,15 +662,23 @@ class BatchOperations:
             and r.get("session_generation") == initial["session_generation"]), None)
         if pending_other:
             raise ValueError("有未完成的控制收條，請使用原 request_id/version 續做")
-        if retry_candidate and (saved_receipt.get("batch_id") != batch_id
-                or saved_receipt.get("round") != initial["round"]
-                or saved_receipt.get("plan_id") != initial["native_plan"].get("id")
-                or saved_receipt.get("session_generation") != initial["session_generation"]):
-            raise ValueError("部分控制已過期或批次輪次／原生計畫／版本世代已改變，請重新整理")
         if not initial["control"]["available"]:
             raise RuntimeError("批次目前唯讀或原生計畫無法核實；請在控制台啟動後操作")
         if initial["stale"]:
             raise ValueError("批次資料已過期，請重新整理後再選擇動作 (stale batch action)")
+        if retry_candidate:
+            latest = initial.get("control_receipt") or {}
+            if latest.get("request_id") != request_id or latest.get("retry_eligible") is not True:
+                raise ValueError("此控制收條目前不可續做；請刷新後重新選擇 (retry ineligible)")
+            current_plan_id = (initial.get("native_plan") or {}).get("id")
+            for field, current in (("batch_id", batch_id),
+                                   ("manifest_sha256", initial.get("manifest_sha256")),
+                                   ("batch_number", initial.get("batch_number")),
+                                   ("round", initial.get("round")),
+                                   ("plan_id", current_plan_id),
+                                   ("session_generation", initial.get("session_generation"))):
+                if saved_receipt.get(field) != current:
+                    raise ValueError("部分控制已過期或批次輪次／原生計畫／版本世代已改變，請重新整理")
         if action == "resume" and (initial["control"].get("terminal") or initial["control"].get("cancel_requested")):
             raise ValueError("批次已進入終態或正在取消，無法續跑 (terminal/cancelled)")
         if initial["control"].get("terminal"):
@@ -668,6 +707,17 @@ class BatchOperations:
         for field in ("session_generation", "row_id", "manifest_sha256", "batch_number", "round", "plan_id"):
             if body.get(field) is not None and body[field] != identity.get(field):
                 raise ValueError(version_error)
+        if retry_candidate:
+            actual_state = (initial.get("native_plan") or {}).get("state")
+            already_done = {"native_pause": actual_state == "paused",
+                            "native_resume": actual_state == "running"}
+            pending_steps = list(saved_receipt.get("pending_steps") or [])
+            externally_done = [step for step in pending_steps if already_done.get(step)]
+            if externally_done:
+                saved_receipt["pending_steps"] = [step for step in pending_steps if step not in externally_done]
+                saved_receipt["completed_steps"] = [*saved_receipt.get("completed_steps", []), *externally_done]
+                saved_receipt["externally_completed_steps"] = [
+                    *saved_receipt.get("externally_completed_steps", []), *externally_done]
         needs_native_resume = (batch_id.startswith("native:") and not retry_candidate) or (
             retry_candidate and "native_resume" in (saved_receipt.get("pending_steps") or []))
         if action == "resume" and self.native_control_available and needs_native_resume:
@@ -773,8 +823,10 @@ class BatchOperations:
 
     @staticmethod
     def _receipt_response(receipt):
-        fields = ("request_id", "completed_steps", "failed_step", "pending_steps", "state", "error", "retry_eligible")
+        fields = ("request_id", "completed_steps", "externally_completed_steps",
+                  "failed_step", "pending_steps", "state", "error", "retry_eligible")
         result = {key: receipt.get(key) for key in fields}
+        result["externally_completed_steps"] = result["externally_completed_steps"] or []
         if result["retry_eligible"] is None:
             result["retry_eligible"] = False
         return result
