@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "overall": "ready",
+  "services": [
+    {
+      "id": "fixture-service",
+      "name": "Fixture Service",
+      "state": "running",
+      "detail": "External overview fixture service row"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "long-path",
+      "name": "資料目錄",
+      "state": "ready",
+      "detail": "路徑正常"
+    }
+  ]
+}

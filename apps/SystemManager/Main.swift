@@ -1178,8 +1178,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         print("management window close/reopen: 2 runs passed")
         let longDependencyText = String(repeating: "超長診斷", count: 30) + " Office SSH endpoint 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。 /srv/foreign-exchange/runtime/diagnostics" + String(repeating: "/very-long-path-component", count: 30)
+        let longDependency = Dependency(id: "long-path", name: "Office Tailscale SSH", state: "unavailable", detail: longDependencyText)
         var longDependencySnapshot = displaySnapshot
-        longDependencySnapshot.dependencies = [Dependency(id: "long-path", name: "Office Tailscale SSH", state: "unavailable", detail: longDependencyText)]
+        longDependencySnapshot.dependencies = [longDependency]
         var finalSnapshot = displaySnapshot
         var fixtureLabel = "built-in overview"
         if let fixture = ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"] {
@@ -1190,9 +1191,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             finalSnapshot = liveSnapshot
             fixtureLabel = fixture
         }
-        var scenarios: [(String, Snapshot)] = [("built-in overview", displaySnapshot), ("long dependency/path", longDependencySnapshot)]
+        var scenarios: [(name: String, snapshot: Snapshot, isBuiltInLongFixture: Bool)] = [
+            ("built-in overview", displaySnapshot, false),
+            ("long dependency/path", longDependencySnapshot, true),
+        ]
         if ProcessInfo.processInfo.environment["FX_MANAGER_FIXTURE"] != nil {
-            scenarios.append((fixtureLabel, finalSnapshot))
+            scenarios.append((fixtureLabel, finalSnapshot, false))
         }
         let productionFixturePath = ProcessInfo.processInfo.environment["FX_MANAGER_PRODUCTION_FIXTURE"]
         var productionSnapshot: Snapshot?
@@ -1206,7 +1210,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 fatalError("production fixture does not include all seven service rows")
             }
             productionSnapshot = liveSnapshot
-            scenarios.append(("production snapshot: \(path)", liveSnapshot))
+            scenarios.append(("production snapshot: \(path)", liveSnapshot, false))
         }
         func allMenus(_ menu: NSMenu) -> [NSMenu] { [menu] + menu.items.compactMap(\.submenu).flatMap(allMenus) }
         func allMenuItems(_ items: [NSMenuItem]) -> [NSMenuItem] { items + items.compactMap(\.submenu).flatMap { allMenuItems($0.items) } }
@@ -1229,7 +1233,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 print("layout scenario: \(name), \(Int(requestedWidth))pt, \(style) scrollers, expanded=\(expanded), frame \(window.frame)")
             }
         }
-        for (name, scenarioSnapshot) in scenarios {
+        for (name, scenarioSnapshot, isBuiltInLongFixture) in scenarios {
             snapshot = scenarioSnapshot
             expandedServiceDetails.removeAll(); expandedSectionDetails.removeAll()
             updateManagerWindow()
@@ -1238,8 +1242,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard scenarioMenus.allSatisfy({ $0.size.width <= 480 }) else {
                 fatalError("\(name): native menu/submenu exceeded 480 pt: \(scenarioMenus.map { $0.size.width })")
             }
-            if let dependency = scenarioSnapshot.dependencies.first(where: { $0.id == "long-path" }) {
-                guard let menuDetail = allMenuItems(menu.items).first(where: { $0.toolTip == dependency.detail }),
+            if isBuiltInLongFixture {
+                guard let menuDetail = allMenuItems(menu.items).first(where: { $0.toolTip == longDependency.detail }),
                       menuDetail.title.hasPrefix("超長診斷") else {
                     fatalError("\(name): full dependency detail tooltip missing from nested menu")
                 }
@@ -1247,12 +1251,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
             window.makeKeyAndOrderFront(nil)
             window.contentView?.layoutSubtreeIfNeeded()
-            if let dependency = scenarioSnapshot.dependencies.first(where: { $0.id == "long-path" }) {
+            if isBuiltInLongFixture {
                 guard let detail = findTextField(in: stack, containing: "Office SSH endpoint"),
-                      let heading = stack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Office Tailscale SSH：\(label(dependency.state))" }) else {
+                      let heading = stack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Office Tailscale SSH：\(label(longDependency.state))" }) else {
                     fatalError("\(name): dependency heading/detail missing")
                 }
-                guard detail.stringValue == dependency.detail, detail.lineBreakMode == .byCharWrapping,
+                guard detail.stringValue == longDependency.detail, detail.lineBreakMode == .byCharWrapping,
                       detail.maximumNumberOfLines == 0, detail.frame.height > heading.frame.height,
                       detail.frame.width <= scroll.contentView.bounds.width + 1 else {
                     fatalError("\(name): dependency detail did not wrap fully within the viewport")

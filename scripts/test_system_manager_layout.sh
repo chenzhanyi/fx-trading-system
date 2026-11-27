@@ -11,6 +11,7 @@ if [[ -f "$EVIDENCE/current-check.json" && -z ${FX_MANAGER_FIXTURE+x} && -z ${FX
   export FX_MANAGER_PRODUCTION_FIXTURE="$EVIDENCE/current-check.json"
 fi
 FX_LAYOUT_SCREENSHOT="$EVIDENCE/manager-minimum.png" FX_MENU_SCREENSHOT="$EVIDENCE/native-menu.png" "$TMP/layout-harness" 740
+FX_MANAGER_FIXTURE="$ROOT/apps/SystemManager/fixtures/external-overview.json" "$TMP/layout-harness" 740
 FX_LAYOUT_SCREENSHOT="$EVIDENCE/manager-1440.png" "$TMP/layout-harness" 1440
 if [[ -s "$EVIDENCE/manager-minimum.png" && -s "$EVIDENCE/manager-1440.png" && -s "$EVIDENCE/native-menu.png" ]]; then
   MIN_W="$(sips -g pixelWidth "$EVIDENCE/manager-minimum.png" | awk 'NR == 2 {print $2}')"
