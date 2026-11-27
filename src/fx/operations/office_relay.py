@@ -1,12 +1,17 @@
 """Trusted configuration and canonical SSH argv for the Office relay."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import ipaddress
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
 from copy import deepcopy
+from datetime import datetime, timezone
+import stat
+import tempfile
 
 SSH_EXECUTABLE = "/usr/bin/ssh"
 _PATH_CONTROL_CHARS = ("\x00", "\n", "\r")
@@ -40,6 +45,7 @@ class OfficeRelayConfig:
     wait_host: str
     host_key_alias: str | None = None
     unresolved_paths: tuple[str, ...] = ()
+    path_templates: tuple[str, str] = ("", "")
 
     def argv(self) -> list[str]:
         """Build the one supported direct Tailscale reverse-forward command."""
@@ -87,49 +93,129 @@ class OfficeRelayConfig:
 
     def as_json_dict(self) -> dict[str, object]:
         value = asdict(self)
+        value.pop("path_templates", None)
         if not self.unresolved_paths:
             value.pop("unresolved_paths")
         return value
 
 
 def canonical_office_argv(command: list[str], config: OfficeRelayConfig) -> list[str] | None:
-    """Return the canonical command if exact or valid in unresolved path slots."""
+    """Return the canonical command only for an exact canonical sequence."""
+    if config.unresolved_paths:
+        return None
     if command in (config.argv(), config.baseline_argv()):
         return config.argv()
-    if not config.unresolved_paths or not isinstance(command, list):
-        return None
-    from dataclasses import replace
-    for template_builder in (config.argv, config.baseline_argv):
-        template = template_builder()
-        if len(command) != len(template):
-            continue
-        recovered: dict[str, str] = {}
-        for field in config.unresolved_paths:
-            if field == "identity_file":
-                index = template.index("-i") + 1
-                if index >= len(command):
-                    break
-                supplied = command[index]
-            elif field == "known_hosts_file":
-                prefix = "UserKnownHostsFile="
-                index = template.index(prefix + config.known_hosts_file)
-                if index >= len(command):
-                    break
-                candidate = command[index]
-                if not isinstance(candidate, str) or not candidate.startswith(prefix):
-                    break
-                supplied = candidate[len(prefix):]
-            else:
-                break
-            if not _safe_absolute_path(supplied):
-                break
-            recovered[field] = supplied
-        if len(recovered) != len(config.unresolved_paths):
-            continue
-        rebuilt = replace(config, **recovered)
-        if command in (rebuilt.argv(), rebuilt.baseline_argv()):
-            return rebuilt.argv()
     return None
+
+
+def _project_root() -> Path:
+    """The checkout root is derived from this trusted source file, never argv/env."""
+    return Path(__file__).resolve().parents[3]
+
+
+def office_relay_record_path(root: str | Path | None = None) -> Path:
+    return Path(root if root is not None else _project_root()) / ".cache/service-manager/office-relay-paths.json"
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def _settings_identity(cfg: OfficeRelayConfig) -> str:
+    templates = cfg.path_templates
+    value = {"endpoint": cfg.endpoint, "ssh_port": cfg.ssh_port,
+             "host_key_alias": cfg.host_key_alias, "connect_timeout_s": cfg.connect_timeout_s,
+             "bridge_port": cfg.bridge_port, "wait_host": cfg.wait_host,
+             "path_templates": {"identity_file": templates[0], "known_hosts_file": templates[1]}}
+    return hashlib.sha256(_canonical_json(value)).hexdigest()
+
+
+def _record_payload(cfg: OfficeRelayConfig, created_at_utc: str) -> dict[str, object]:
+    return {"format_version": 1, "created_at_utc": created_at_utc,
+            "settings_identity": _settings_identity(cfg),
+            "identity_file": cfg.identity_file, "known_hosts_file": cfg.known_hosts_file}
+
+
+def _record_checksum(payload: dict[str, object]) -> str:
+    return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+
+def write_office_relay_record(path: str | Path, cfg: OfficeRelayConfig) -> None:
+    """Persist paths derived from validated settings for later missing-env recovery."""
+    if cfg.unresolved_paths:
+        raise ValueError("Office relay 路徑仍有未展開變數，不能建立路徑紀錄")
+    if not all(_safe_absolute_path(p) for p in (cfg.identity_file, cfg.known_hosts_file)):
+        raise ValueError("Office relay 路徑紀錄含不安全路徑")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    payload = _record_payload(cfg, stamp)
+    record = {**payload, "paths_checksum": _record_checksum(payload)}
+    fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(record, stream, ensure_ascii=False, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+
+
+def _read_office_relay_record(path: Path, cfg: OfficeRelayConfig) -> tuple[str, str]:
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                raise ValueError("unsafe record file")
+            with os.fdopen(fd, "r", encoding="utf-8") as stream:
+                fd = -1
+                record = json.load(stream)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        payload = {k: record[k] for k in ("format_version", "created_at_utc", "settings_identity", "identity_file", "known_hosts_file")}
+    except FileNotFoundError as exc:
+        raise ValueError("Office relay 路徑變數未設定且沒有可信路徑紀錄，請使用系統管理工具重新安裝") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError("Office relay 路徑紀錄格式無效，請使用系統管理工具重新安裝") from exc
+    try:
+        if not isinstance(payload["created_at_utc"], str):
+            raise ValueError("invalid timestamp")
+        stamp = datetime.fromisoformat(payload["created_at_utc"].replace("Z", "+00:00"))
+        valid_stamp = stamp.tzinfo is not None and stamp.utcoffset() == timezone.utc.utcoffset(stamp)
+    except (TypeError, ValueError):
+        valid_stamp = False
+    if (not isinstance(record, dict)
+            or set(record) != {"format_version", "created_at_utc", "settings_identity", "identity_file", "known_hosts_file", "paths_checksum"}
+            or type(payload["format_version"]) is not int or payload["format_version"] != 1 or not valid_stamp
+            or payload["settings_identity"] != _settings_identity(cfg)
+            or record.get("paths_checksum") != _record_checksum(payload)):
+        raise ValueError("Office relay 路徑紀錄與目前設定不一致或 checksum 無效，請使用系統管理工具重新安裝")
+    identity, known = payload["identity_file"], payload["known_hosts_file"]
+    if not all(_safe_absolute_path(p) for p in (identity, known)):
+        raise ValueError("Office relay 路徑紀錄包含不安全路徑，請使用系統管理工具重新安裝")
+    return identity, known
+
+
+def resolve_office_relay_config(cfg: OfficeRelayConfig, record_path: str | Path | None = None) -> OfficeRelayConfig:
+    """Resolve missing template variables from the fixed trusted settings record."""
+    if not cfg.unresolved_paths:
+        return cfg
+    path = Path(record_path) if record_path is not None else office_relay_record_path()
+    identity, known = _read_office_relay_record(path, cfg)
+    paths = {"identity_file": identity, "known_hosts_file": known}
+    for field, actual in (("identity_file", cfg.identity_file), ("known_hosts_file", cfg.known_hosts_file)):
+        if field not in cfg.unresolved_paths and actual != paths[field]:
+            raise ValueError(f"Office relay {field} 與可信路徑紀錄不一致，請使用系統管理工具重新安裝")
+    resolved = replace(cfg, identity_file=identity, known_hosts_file=known, unresolved_paths=())
+    return resolved
 
 
 def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
@@ -203,6 +289,10 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
         if isinstance(raw_host.get(key), str)
         and _has_missing_env_reference(raw_host[key])
     )
+    path_templates = (
+        str(raw_host.get("identity_file", "")),
+        str(raw_host.get("known_hosts_file", "")),
+    )
     return OfficeRelayConfig(
         endpoint=host.destination,
         ssh_port=host.port,
@@ -213,4 +303,5 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
         wait_host=wait_host,
         host_key_alias=host.host_key_alias,
         unresolved_paths=unresolved_paths,
+        path_templates=path_templates,
     )

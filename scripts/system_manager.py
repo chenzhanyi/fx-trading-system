@@ -333,6 +333,20 @@ def _process_cwd(pid):
 
 def _write_plist(service, spec, root=ROOT):
     name, command, _ = spec
+    root = Path(root).resolve()
+    office_cfg = None
+    office_record = None
+    previous_office_record = None
+    if service == "relay-office":
+        # Keep the command, readiness probe, and durable path receipt tied to
+        # one trusted settings snapshot. The supplied spec is never authority.
+        from fx.operations.office_relay import (
+            office_relay_config, office_relay_record_path, write_office_relay_record,
+        )
+        settings = config.settings()
+        office_cfg = office_relay_config(settings)
+        command = office_cfg.argv()
+        office_record = office_relay_record_path(root)
     directory = manager_dir(root); directory.mkdir(parents=True, exist_ok=True)
     (directory / "logs").mkdir(exist_ok=True)
     launch_agents = _launch_agents_dir(root)
@@ -345,7 +359,7 @@ def _write_plist(service, spec, root=ROOT):
     path_value = ":".join((str(home / ".npm-global/bin"),
                             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
                             "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"))
-    wrapped = _managed_command(service, command, root)
+    wrapped = _managed_command(service, command, root, office_cfg=office_cfg)
     payload = {"Label": label_for(service, root), "ProgramArguments": [str(launcher), "--run-service", service, *wrapped], "WorkingDirectory": str(Path(root).resolve()),
                "AssociatedBundleIdentifiers": ["local.fxmanager"],
                "EnvironmentVariables": {"PATH": path_value, "HOME": str(home), "USER": __import__("pwd").getpwuid(os.getuid()).pw_name},
@@ -358,7 +372,42 @@ def _write_plist(service, spec, root=ROOT):
     raw = plistlib.dumps(payload)
     tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
     tmp.write_bytes(raw)
-    os.replace(tmp, path)
+    # For Office, publish the receipt immediately before the plist. The plist
+    # itself is fully staged first, and a failed swap restores the prior entry.
+    receipt_written = False
+    preserve_backup = False
+    try:
+        if office_cfg is not None:
+            backup_candidate = office_record.with_name(
+                office_record.name + f".{uuid.uuid4().hex}.backup")
+            try:
+                # Preserve the entry without reading or following a symlink.
+                os.link(office_record, backup_candidate, follow_symlinks=False)
+                previous_office_record = backup_candidate
+            except FileNotFoundError:
+                pass
+            write_office_relay_record(office_record, office_cfg)
+            receipt_written = True
+        os.replace(tmp, path)
+    except Exception:
+        if office_cfg is not None and receipt_written:
+            try:
+                if previous_office_record is not None:
+                    os.replace(previous_office_record, office_record)
+                else:
+                    office_record.unlink(missing_ok=True)
+            except OSError as rollback_error:
+                # Keep the opaque backup for manual recovery and chain the
+                # rollback failure to the publication error.
+                preserve_backup = True
+                raise RuntimeError(
+                    f"Office relay receipt rollback failed; backup retained at {previous_office_record}"
+                ) from rollback_error
+        raise
+    finally:
+        tmp.unlink(missing_ok=True)
+        if previous_office_record is not None and not preserve_backup:
+            previous_office_record.unlink(missing_ok=True)
     return path
 
 
@@ -402,17 +451,21 @@ def _launch_agents_dir(root=ROOT):
     return Path.home() / "Library" / "LaunchAgents"
 
 
-def _managed_command(service, command, root=ROOT):
+def _managed_command(service, command, root=ROOT, office_cfg=None):
     root = Path(root).resolve()
     python = root / ".venv" / "bin" / "python"
     runner = root / "scripts" / "service_runner.py"
     state = manager_dir(root) / "services"
-    wait_settings = config.settings()
-    wait_port = int(wait_settings.get("bridge", {}).get("port", 8790)) if service in ("shadow", "relay-demo", "relay-office") else 0
-    if service == "relay-office":
+    if service == "relay-office" and office_cfg is None:
         from fx.operations.office_relay import office_relay_config
-        wait_host = office_relay_config(wait_settings).wait_host
+        office_cfg = office_relay_config(config.settings())
+    if office_cfg is not None:
+        wait_host = office_cfg.wait_host
+        wait_port = office_cfg.bridge_port
     else:
+        wait_settings = config.settings()
+        wait_port = (int(wait_settings.get("bridge", {}).get("port", 8790))
+                     if service in ("shadow", "relay-demo") else 0)
         wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
     return [str(python), str(runner), "--managed", "--service", service,
             "--lock-file", str(state / f"{service}.lock"),

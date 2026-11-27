@@ -36,16 +36,17 @@ def _atomic_json(path, value):
         except FileNotFoundError: pass
 
 
-def _office_command_matches(command, wait_host, wait_port, relay_config=None):
+def _office_command_matches(command, wait_host, wait_port, relay_config=None, record_path=None):
     """Independently compare all SSH argv and bridge wait settings to config."""
-    return _office_canonical_command(command, wait_host, wait_port, relay_config) is not None
+    return _office_canonical_command(command, wait_host, wait_port, relay_config, record_path) is not None
 
 
-def _office_canonical_command(command, wait_host, wait_port, relay_config=None):
+def _office_canonical_command(command, wait_host, wait_port, relay_config=None, record_path=None):
     if relay_config is None:
         from fx.operations.office_relay import office_relay_config
         relay_config = office_relay_config()
-    from fx.operations.office_relay import canonical_office_argv
+    from fx.operations.office_relay import canonical_office_argv, resolve_office_relay_config
+    relay_config = resolve_office_relay_config(relay_config, record_path)
     if wait_port != relay_config.bridge_port or wait_host != relay_config.wait_host:
         return None
     return canonical_office_argv(command, relay_config)
@@ -54,11 +55,12 @@ def _office_canonical_command(command, wait_host, wait_port, relay_config=None):
 def managed_main(argv):
     if argv == ["--managed", "--print-office-relay-config"]:
         try:
-            from fx.operations.office_relay import office_relay_config
-            print(json.dumps(office_relay_config().as_json_dict(), sort_keys=True))
+            from fx.operations.office_relay import office_relay_config, resolve_office_relay_config
+            config = resolve_office_relay_config(office_relay_config())
+            print(json.dumps(config.as_json_dict(), sort_keys=True))
             return 0
         except Exception as exc:
-            print(f"Office relay 設定錯誤：{exc}", file=sys.stderr)
+            print(f"Office relay 設定無法核實：{exc}；請使用系統管理工具重新安裝 Office relay", file=sys.stderr)
             return 78
     parser = argparse.ArgumentParser()
     parser.add_argument("--managed", action="store_true")
@@ -75,14 +77,12 @@ def managed_main(argv):
         return 64
     if args.service == "relay-office":
         try:
-            from fx.operations.office_relay import office_relay_config
-            relay_config = office_relay_config()
+            canonical_command = _office_canonical_command(command, args.wait_host, args.wait_port)
         except Exception as exc:
-            print(f"service_runner: Office relay 設定錯誤：{exc}", file=sys.stderr)
+            print(f"service_runner: Office relay 設定無法核實：{exc}；請使用系統管理工具重新安裝 Office relay", file=sys.stderr)
             return 78
-        canonical_command = _office_canonical_command(command, args.wait_host, args.wait_port, relay_config)
         if canonical_command is None:
-            print("service_runner: relay-office argv 或 bridge wait 設定不符合可信設定", file=sys.stderr)
+            print("service_runner: relay-office argv 或 bridge wait 設定不符合可信設定；請使用系統管理工具重新安裝 Office relay", file=sys.stderr)
             return 78
         command = canonical_command
     lock_path, state_path = Path(args.lock_file), Path(args.state_file)

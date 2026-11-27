@@ -56,22 +56,67 @@ argv = clean[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}",
                      "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2", host.destination]
 print(json.dumps(argv))
 PY
+H4_FIXTURE_DIR="/nonexistent/Office Keys" PATH=/usr/bin:/bin "$PYTHON" -B -I - "$FIXTURE" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1] + "/src")
+from fx.data.config import settings
+from fx.operations.office_relay import office_relay_config, write_office_relay_record
+cfg = office_relay_config(settings())
+assert cfg.unresolved_paths == ()
+path = Path(sys.argv[1]) / ".cache/service-manager/office-relay-paths.json"
+write_office_relay_record(path, cfg)
+PY
 cat > "$TMP/relay_test.swift" <<'SWIFT'
 import Foundation
 
 @main struct RelayBoundaryTest {
     static func main() {
-        guard ProcessInfo.processInfo.environment["H4_FIXTURE_DIR"] == nil,
-              let fixtureRoot = ProcessInfo.processInfo.environment["H4_FIXTURE_ROOT"],
+        guard let fixtureRoot = ProcessInfo.processInfo.environment["H4_FIXTURE_ROOT"],
               let baselinePath = ProcessInfo.processInfo.environment["H4_BASELINE_ARGV"],
               let configData = ServiceHost.officeRelayConfigData(root: fixtureRoot),
               let baselineData = try? Data(contentsOf: URL(fileURLWithPath: baselinePath)),
               let fixtureBaseline = try? JSONDecoder().decode([String].self, from: baselineData) else {
-            fatalError("isolated Office relay settings query / baseline fixture required; H4_FIXTURE_DIR must be absent")
+            fatalError("isolated Office relay settings query / baseline fixture required")
+        }
+        if let expandedDir = ProcessInfo.processInfo.environment["H4_FIXTURE_DIR"] {
+            var expandedArgv = fixtureBaseline
+            expandedArgv[expandedArgv.firstIndex(of: "/nonexistent/Office Keys/identity")!] = expandedDir + "/identity"
+            expandedArgv[expandedArgv.firstIndex(of: "UserKnownHostsFile=/nonexistent/Office Keys/known_hosts")!] = "UserKnownHostsFile=" + expandedDir + "/known_hosts"
+            precondition(ServiceHost.validateOfficeRelay(expandedArgv, configData: configData))
+            precondition(!ServiceHost.validateOfficeRelay(fixtureBaseline, configData: configData))
+            print("Office relay current environment overrides stale path receipt: passed")
+            return
         }
         precondition(fixtureBaseline[0] == "/usr/bin/ssh")
         precondition(fixtureBaseline[fixtureBaseline.firstIndex(of: "-i")! + 1] == "/nonexistent/Office Keys/identity")
         precondition(fixtureBaseline.first(where: { $0.hasPrefix("UserKnownHostsFile=") }) == "UserKnownHostsFile=/nonexistent/Office Keys/known_hosts")
+        let receiptURL = URL(fileURLWithPath: fixtureRoot + "/.cache/service-manager/office-relay-paths.json")
+        let receiptData = try! Data(contentsOf: receiptURL)
+        let settingsURL = URL(fileURLWithPath: fixtureRoot + "/config/settings.yaml")
+        let settingsData = try! Data(contentsOf: settingsURL)
+        func restoreReceipt(_ data: Data) {
+            try! data.write(to: receiptURL)
+            try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receiptURL.path)
+        }
+        try! FileManager.default.removeItem(at: receiptURL)
+        precondition(ServiceHost.officeRelayConfigData(root: fixtureRoot) == nil)
+        restoreReceipt(receiptData)
+        try! Data("not-json".utf8).write(to: receiptURL)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receiptURL.path)
+        precondition(ServiceHost.officeRelayConfigData(root: fixtureRoot) == nil)
+        restoreReceipt(receiptData)
+        var tamperedReceipt = try! JSONSerialization.jsonObject(with: receiptData) as! [String: Any]
+        tamperedReceipt["identity_file"] = "/tmp/attacker-identity"
+        try! JSONSerialization.data(withJSONObject: tamperedReceipt).write(to: receiptURL)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receiptURL.path)
+        precondition(ServiceHost.officeRelayConfigData(root: fixtureRoot) == nil)
+        restoreReceipt(receiptData)
+        let changedSettings = String(data: settingsData, encoding: .utf8)!.replacingOccurrences(of: "office-node", with: "changed-node")
+        try! Data(changedSettings.utf8).write(to: settingsURL)
+        precondition(ServiceHost.officeRelayConfigData(root: fixtureRoot) == nil)
+        try! settingsData.write(to: settingsURL)
+        precondition(ServiceHost.officeRelayConfigData(root: fixtureRoot) != nil)
         let wrappedPrefix = [fixtureRoot + "/.venv/bin/python", fixtureRoot + "/scripts/service_runner.py",
                              "--managed", "--service", "relay-office", "--lock-file",
                              fixtureRoot + "/.cache/service-manager/services/relay-office.lock", "--state-file",
@@ -152,6 +197,9 @@ import Foundation
             let unsafeData = try! JSONSerialization.data(withJSONObject: unsafeConfig)
             precondition(!ServiceHost.validateOfficeRelay(candidate, configData: unsafeData))
         }
+        var unresolved = config
+        unresolved["unresolved_paths"] = ["identity_file"]
+        precondition(!ServiceHost.validateOfficeRelay(expected, configData: try! JSONSerialization.data(withJSONObject: unresolved)))
         let root = "/tmp/fx-relay-fixture"
         let prefix = [root + "/.venv/bin/python", root + "/scripts/service_runner.py",
                       "--managed", "--service", "relay-office", "--lock-file",
@@ -162,6 +210,12 @@ import Foundation
         precondition(ServiceHost.validateOfficeManagedRelay(wrappedBaseline, root: root, configData: data))
         precondition(ServiceHost.validateOfficeManagedRelay(prefix + expected, root: root, configData: data))
         precondition(ServiceHost.validateOfficeManagedRelay(prefix + spacedBaseline, root: root, configData: spacedData))
+        var substituted = wrappedFixtureBaseline
+        substituted[substituted.firstIndex(of: "/nonexistent/Office Keys/identity")!] = "/tmp/attacker-identity"
+        precondition(!ServiceHost.validateOfficeManagedRelay(substituted, root: fixtureRoot, configData: configData))
+        substituted = wrappedFixtureBaseline
+        substituted[substituted.firstIndex(of: "UserKnownHostsFile=/nonexistent/Office Keys/known_hosts")!] = "UserKnownHostsFile=/tmp/attacker-known-hosts"
+        precondition(!ServiceHost.validateOfficeManagedRelay(substituted, root: fixtureRoot, configData: configData))
         var tamperedWrapper = wrappedBaseline
         tamperedWrapper[10] = "0.0.0.0"
         precondition(!ServiceHost.validateOfficeManagedRelay(tamperedWrapper, root: root, configData: data))
@@ -174,3 +228,14 @@ import Foundation
 SWIFT
 swiftc -module-cache-path "$TMP/module-cache" "$ROOT/apps/SystemManager/ServiceHost.swift" "$TMP/relay_test.swift" -o "$TMP/relay_test"
 H4_FIXTURE_ROOT="$FIXTURE" H4_BASELINE_ARGV="$TMP/baseline-argv.json" env -u H4_FIXTURE_DIR "$TMP/relay_test"
+H4_FIXTURE_ROOT="$FIXTURE" H4_BASELINE_ARGV="$TMP/baseline-argv.json" H4_FIXTURE_DIR="/different/Office Keys" "$TMP/relay_test"
+RECEIPT="$FIXTURE/.cache/service-manager/office-relay-paths.json"
+mv "$RECEIPT" "$RECEIPT.saved"
+set +e
+env -u H4_FIXTURE_DIR "$FIXTURE/.venv/bin/python" -I "$FIXTURE/scripts/service_runner.py" --managed --print-office-relay-config > "$TMP/helper.out" 2> "$TMP/helper.err"
+HELPER_STATUS=$?
+set -e
+[[ "$HELPER_STATUS" -eq 78 ]]
+rg -q '請使用系統管理工具重新安裝 Office relay' "$TMP/helper.err"
+mv "$RECEIPT.saved" "$RECEIPT"
+echo "Office relay unresolved receipt fails closed with status 78: passed"

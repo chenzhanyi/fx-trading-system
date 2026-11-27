@@ -10,7 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from fx.operations.office_relay import OfficeRelayConfig, office_relay_config
+from fx.operations.office_relay import (
+    OfficeRelayConfig, office_relay_config, office_relay_record_path,
+    resolve_office_relay_config, write_office_relay_record,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,7 +215,7 @@ def test_isolated_runner_config_handoff_is_offline():
         assert payload["identity_file"] == str((fixture_root / "identity").resolve())
 
 
-def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_path):
+def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_path, capsys):
     import os
     from fx.operations.office_relay import canonical_office_argv
     import yaml
@@ -231,6 +234,9 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
     # Recreate the 7388ae5 generator environment and argv from Host's original
     # batch command shape without contacting ssh or a network.
     monkeypatch.setenv("H4_FIXTURE_DIR", "/nonexistent/Office Keys")
+    generated_cfg = office_relay_config(settings)
+    record_path = office_relay_record_path(tmp_path)
+    write_office_relay_record(record_path, generated_cfg)
     legacy_host = load_hosts(settings)["windows-office"]
     legacy = legacy_host._base_command(batch=True)
     clear_index = legacy.index("ClearAllForwardings=yes") - 1
@@ -243,6 +249,8 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
     cfg = office_relay_config(settings)
     assert cfg.unresolved_paths == ("identity_file",)
     assert "unresolved_paths" in cfg.as_json_dict()
+    trusted_cfg = resolve_office_relay_config(cfg, record_path)
+    assert trusted_cfg.identity_file == "/nonexistent/Office Keys/identity"
 
     # This is the absolute identity path emitted by the 7388ae5 plist
     # generator when H4_FIXTURE_DIR was set to this spaced directory.
@@ -251,15 +259,9 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
     expected_legacy = cfg.baseline_argv()
     expected_legacy[expected_legacy.index("-i") + 1] = supplied_identity
     assert legacy == expected_legacy
-    for shaped in (cfg.argv(), legacy):
-        shaped[shaped.index("-i") + 1] = supplied_identity
-        assert canonical_office_argv(shaped, cfg) == OfficeRelayConfig(
-            endpoint=cfg.endpoint, ssh_port=cfg.ssh_port,
-            identity_file=supplied_identity, known_hosts_file=cfg.known_hosts_file,
-            connect_timeout_s=cfg.connect_timeout_s, bridge_port=cfg.bridge_port,
-            wait_host=cfg.wait_host, host_key_alias=cfg.host_key_alias,
-        ).argv()
-        assert runner._office_command_matches(shaped, cfg.wait_host, cfg.bridge_port, cfg)
+    for shaped in (trusted_cfg.argv(), legacy):
+        assert canonical_office_argv(shaped, trusted_cfg) == trusted_cfg.argv()
+        assert runner._office_command_matches(shaped, cfg.wait_host, cfg.bridge_port, trusted_cfg)
 
     calls = []
     class FinishedProcess:
@@ -267,6 +269,7 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
         def poll(self): return 0
         def wait(self): return 0
     monkeypatch.setattr("fx.data.config.settings", lambda: settings)
+    monkeypatch.setattr("fx.operations.office_relay.office_relay_record_path", lambda: record_path)
     monkeypatch.setattr(runner.subprocess, "Popen", lambda command, **kwargs: (calls.append(command) or FinishedProcess()))
     monkeypatch.setattr(runner.fcntl, "flock", lambda *_args: None)
     monkeypatch.setattr(runner, "_atomic_json", lambda *_args, **_kwargs: None)
@@ -278,18 +281,20 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
                 str(tmp_path / "relay.lock"), "--state-file", str(tmp_path / "state.json"),
                 "--wait-host", cfg.wait_host, "--wait-port", str(cfg.bridge_port), "--", *submitted]
 
-    for submitted in (legacy.copy(), cfg.argv()):
-        submitted[submitted.index("-i") + 1] = supplied_identity
+    for submitted in (legacy.copy(), trusted_cfg.argv()):
         assert runner.managed_main(managed_args(submitted)) == 0
-    assert calls == [
-        OfficeRelayConfig(endpoint=cfg.endpoint, ssh_port=cfg.ssh_port,
-                          identity_file=supplied_identity, known_hosts_file=cfg.known_hosts_file,
-                          connect_timeout_s=cfg.connect_timeout_s, bridge_port=cfg.bridge_port,
-                          wait_host=cfg.wait_host, host_key_alias=cfg.host_key_alias).argv(),
-    ] * 2
+    assert calls == [trusted_cfg.argv()] * 2
 
-    canonical = cfg.baseline_argv()
-    canonical[canonical.index("-i") + 1] = supplied_identity
+    record_path.unlink()
+    assert runner.managed_main(managed_args(trusted_cfg.argv())) == 78
+    assert "重新安裝" in capsys.readouterr().err
+    write_office_relay_record(record_path, generated_cfg)
+    record_path.write_text("damaged receipt", encoding="utf-8")
+    assert runner.managed_main(managed_args(trusted_cfg.argv())) == 78
+    assert "重新安裝" in capsys.readouterr().err
+    write_office_relay_record(record_path, generated_cfg)
+
+    canonical = trusted_cfg.baseline_argv()
     for rejected in (
         [*canonical, "-v"],
         ["/tmp/replaced-ssh", *canonical[1:]],
@@ -299,24 +304,48 @@ def test_unresolved_environment_path_recovers_only_typed_slot(monkeypatch, tmp_p
         assert runner.managed_main(managed_args(rejected)) == 78
     assert len(calls) == 2
 
-    # Fixed-slot recovery also accepts a legacy known-hosts path value, while
-    # preserving the exact UserKnownHostsFile option and all other argv.
+    replaced_identity = canonical.copy()
+    replaced_identity[replaced_identity.index("-i") + 1] = "/another/valid/identity"
+    replaced_known = canonical.copy()
+    known_index = next(i for i, value in enumerate(replaced_known) if value.startswith("UserKnownHostsFile="))
+    replaced_known[known_index] = "UserKnownHostsFile=/another/valid/known_hosts"
+    for rejected in (replaced_identity, replaced_known):
+        assert runner.managed_main(managed_args(rejected)) == 78
+    assert len(calls) == 2
+
+    # A second unresolved slot is resolved only from the receipt generated
+    # while both variables were present in the settings snapshot.
     monkeypatch.setitem(settings["shadow"]["workers"]["windows-office"],
                         "known_hosts_file", "${H4_KNOWN_HOSTS}/known_hosts")
+    monkeypatch.setenv("H4_FIXTURE_DIR", "/nonexistent/Office Keys")
+    monkeypatch.setenv("H4_KNOWN_HOSTS", "/nonexistent/Office Keys")
+    generated_both = office_relay_config(settings)
+    write_office_relay_record(record_path, generated_both)
+    monkeypatch.delenv("H4_FIXTURE_DIR")
     monkeypatch.delenv("H4_KNOWN_HOSTS", raising=False)
     cfg_hosts = office_relay_config(settings)
     assert cfg_hosts.unresolved_paths == ("identity_file", "known_hosts_file")
     legacy = cfg_hosts.baseline_argv()
-    legacy[legacy.index("-i") + 1] = supplied_identity
+    legacy[legacy.index("-i") + 1] = generated_both.identity_file
     known_arg = next(i for i, value in enumerate(legacy)
                      if value.startswith("UserKnownHostsFile="))
-    legacy[known_arg] = "UserKnownHostsFile=/nonexistent/Office Keys/known_hosts"
-    assert runner._office_command_matches(legacy, cfg_hosts.wait_host, cfg_hosts.bridge_port, cfg_hosts)
-    legacy[known_arg] = "UserKnownHostsFile=-oProxyCommand=bad"
-    assert not runner._office_command_matches(legacy, cfg_hosts.wait_host, cfg_hosts.bridge_port, cfg_hosts)
+    legacy[known_arg] = "UserKnownHostsFile=" + generated_both.known_hosts_file
+    assert runner._office_command_matches(legacy, cfg_hosts.wait_host,
+                                          cfg_hosts.bridge_port, cfg_hosts, record_path)
+    mutated_identity = legacy.copy()
+    mutated_identity[mutated_identity.index("-i") + 1] = "/another/valid/identity"
+    assert not runner._office_command_matches(mutated_identity, cfg_hosts.wait_host,
+                                              cfg_hosts.bridge_port, cfg_hosts, record_path)
+    mutated_known = legacy.copy()
+    mutated_known[known_arg] = "UserKnownHostsFile=/another/valid/known_hosts"
+    assert not runner._office_command_matches(mutated_known, cfg_hosts.wait_host,
+                                              cfg_hosts.bridge_port, cfg_hosts, record_path)
+    mutated_known[known_arg] = "UserKnownHostsFile=-oProxyCommand=bad"
+    assert not runner._office_command_matches(mutated_known, cfg_hosts.wait_host,
+                                              cfg_hosts.bridge_port, cfg_hosts, record_path)
 
 
-def test_missing_env_inside_tilde_user_path_uses_typed_fallback(monkeypatch):
+def test_missing_env_inside_tilde_user_path_uses_typed_fallback(monkeypatch, tmp_path):
     import getpass
     from fx.operations.office_relay import canonical_office_argv
 
@@ -334,6 +363,8 @@ def test_missing_env_inside_tilde_user_path_uses_typed_fallback(monkeypatch):
     expected_path = str(Path.home() / "identity")
     assert generated.identity_file == expected_path
     command = generated.baseline_argv()
+    record = tmp_path / "office-relay-paths.json"
+    write_office_relay_record(record, generated)
 
     monkeypatch.delenv("H4_FIXTURE_DIR")
     with pytest.raises(RuntimeError):
@@ -341,4 +372,58 @@ def test_missing_env_inside_tilde_user_path_uses_typed_fallback(monkeypatch):
     monkeypatch.setattr("fx.data.config.settings", lambda: settings)
     runtime = office_relay_config()
     assert runtime.unresolved_paths == ("identity_file",)
-    assert canonical_office_argv(command, runtime) == generated.argv()
+    resolved = resolve_office_relay_config(runtime, record)
+    assert canonical_office_argv(command, resolved) == generated.argv()
+
+
+def test_office_path_receipt_is_required_and_checked_for_unresolved_settings(monkeypatch, tmp_path):
+    import yaml
+
+    settings = yaml.safe_load(
+        "bridge:\n  port: 8791\n  bind: 127.0.0.1\n"
+        "shadow:\n  workers:\n    windows-office:\n"
+        "      host: 100.64.1.2\n      user: office-user\n"
+        "      identity_file: ${H4_FIXTURE_DIR}/identity\n"
+        f"      known_hosts_file: {json.dumps(str(tmp_path / 'known_hosts'))}\n"
+        "      enabled: true\n      port: 2222\n")
+    monkeypatch.setattr("fx.shadow.hosts.shutil.which", lambda _name: "/usr/bin/ssh")
+    monkeypatch.setenv("H4_FIXTURE_DIR", "/nonexistent/Office Keys")
+    generated = office_relay_config(settings)
+    record_path = tmp_path / "office-relay-paths.json"
+    write_office_relay_record(record_path, generated)
+    command = generated.baseline_argv()
+
+    monkeypatch.delenv("H4_FIXTURE_DIR")
+    unresolved = office_relay_config(settings)
+    assert resolve_office_relay_config(unresolved, record_path).argv() == generated.argv()
+    with pytest.raises(ValueError, match="沒有可信路徑紀錄"):
+        resolve_office_relay_config(unresolved, tmp_path / "missing.json")
+
+    saved = record_path.read_text(encoding="utf-8")
+    record_path.write_text("not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="路徑紀錄"):
+        resolve_office_relay_config(unresolved, record_path)
+    record_path.write_text(saved, encoding="utf-8")
+    tampered = json.loads(saved)
+    tampered["identity_file"] = "/another/valid/identity"
+    record_path.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(ValueError, match="checksum"):
+        resolve_office_relay_config(unresolved, record_path)
+    write_office_relay_record(record_path, generated)
+
+    different_settings = dict(settings)
+    different_settings["bridge"] = {**settings["bridge"], "port": 8792}
+    different = office_relay_config(different_settings)
+    with pytest.raises(ValueError, match="設定不一致"):
+        resolve_office_relay_config(different, record_path)
+
+    # With all variables present, the current typed config is authoritative;
+    # a stale/corrupt receipt must not prevent exact current argv validation.
+    monkeypatch.setenv("H4_FIXTURE_DIR", "/different/Office Keys")
+    expanded = office_relay_config(settings)
+    record_path.write_text("corrupt stale receipt", encoding="utf-8")
+    assert resolve_office_relay_config(expanded, record_path).argv() == expanded.argv()
+    assert runner._office_command_matches(expanded.argv(), expanded.wait_host,
+                                          expanded.bridge_port, expanded)
+    assert not runner._office_command_matches(command, expanded.wait_host,
+                                              expanded.bridge_port, expanded, record_path)

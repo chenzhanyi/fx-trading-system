@@ -805,6 +805,75 @@ def test_cot_daemons_keep_low_cpu_priority(tmp_path, monkeypatch):
     assert plistlib.loads(sync.read_bytes())["Nice"] == 16
 
 
+def test_office_plist_uses_one_trusted_settings_snapshot_and_writes_path_receipt(tmp_path, monkeypatch):
+    import plistlib
+    from fx.operations.office_relay import office_relay_config, office_relay_record_path
+
+    settings = {"bridge": {"port": 8791, "bind": "127.0.0.1"},
+                "shadow": {"workers": {"windows-office": {
+                    "host": "100.64.1.2", "user": "office-user", "enabled": True,
+                    "port": 2222, "identity_file": str(tmp_path / "identity file"),
+                    "known_hosts_file": str(tmp_path / "known hosts"),
+                    "connect_timeout_s": 9, "host_key_alias": "office-node"}}}}
+    reads = []
+    monkeypatch.setattr(sm.config, "settings", lambda: (reads.append(1) or settings))
+    monkeypatch.setattr("fx.shadow.hosts.shutil.which", lambda _name: "/usr/bin/ssh")
+    launcher = tmp_path / "SystemManager"
+    launcher.touch()
+    monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
+    monkeypatch.setattr(sm, "_launch_agents_dir", lambda _root: sm.manager_dir(tmp_path) / "LaunchAgents")
+    supplied = ["/tmp/untrusted-ssh", "-v"]
+
+    path = sm._write_plist("relay-office", ("Office", supplied, None), tmp_path)
+    payload = plistlib.loads(path.read_bytes())
+    cfg = office_relay_config(settings)
+    args = payload["ProgramArguments"]
+    assert reads == [1]
+    assert args[-len(cfg.argv()):] == cfg.argv()
+    assert args[args.index("--wait-host") + 1] == cfg.wait_host
+    assert args[args.index("--wait-port") + 1] == str(cfg.bridge_port)
+    assert supplied[0] not in args
+    receipt = office_relay_record_path(tmp_path)
+    assert receipt.is_file() and receipt.stat().st_mode & 0o777 == 0o600
+
+
+def test_office_plist_publish_failure_restores_previous_path_receipt(tmp_path, monkeypatch):
+    import plistlib
+    from fx.operations.office_relay import office_relay_config, office_relay_record_path, write_office_relay_record
+
+    settings = {"bridge": {"port": 8791, "bind": "127.0.0.1"},
+                "shadow": {"workers": {"windows-office": {
+                    "host": "100.64.1.2", "user": "office-user", "enabled": True,
+                    "port": 2222, "identity_file": str(tmp_path / "identity"),
+                    "known_hosts_file": str(tmp_path / "known_hosts")}}}}
+    monkeypatch.setattr(sm.config, "settings", lambda: settings)
+    monkeypatch.setattr("fx.shadow.hosts.shutil.which", lambda _name: "/usr/bin/ssh")
+    launcher = tmp_path / "SystemManager"
+    launcher.touch()
+    monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
+    agents = sm.manager_dir(tmp_path) / "LaunchAgents"
+    monkeypatch.setattr(sm, "_launch_agents_dir", lambda _root: agents)
+    agents.mkdir(parents=True)
+    plist = agents / f"{sm.label_for('relay-office', tmp_path)}.plist"
+    plist.write_bytes(b"old plist")
+    receipt = office_relay_record_path(tmp_path)
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    old_cfg = office_relay_config({**settings, "bridge": {"port": 8792, "bind": "127.0.0.1"}})
+    write_office_relay_record(receipt, old_cfg)
+    old_record = receipt.read_bytes()
+    real_replace = sm.os.replace
+    def fail_plist_replace(source, destination):
+        if Path(destination) == plist:
+            raise OSError("simulated plist publication failure")
+        return real_replace(source, destination)
+    monkeypatch.setattr(sm.os, "replace", fail_plist_replace)
+    with pytest.raises(OSError, match="simulated plist"):
+        sm._write_plist("relay-office", ("Office", ["/tmp/untrusted"], None), tmp_path)
+    assert plist.read_bytes() == b"old plist"
+    assert receipt.read_bytes() == old_record
+    assert not list(receipt.parent.glob("*.backup"))
+
+
 def test_status_reports_legacy_cot_process_alongside_managed_service(monkeypatch):
     class Result:
         returncode = 0

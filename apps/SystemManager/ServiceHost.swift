@@ -4,8 +4,8 @@ import Foundation
 private struct OfficeRelayConfiguration: Decodable {
     let endpoint: String
     let ssh_port: Int
-    var identity_file: String
-    var known_hosts_file: String
+    let identity_file: String
+    let known_hosts_file: String
     let connect_timeout_s: Int
     let bridge_port: Int
     let wait_host: String
@@ -43,39 +43,10 @@ private struct OfficeRelayConfiguration: Decodable {
     }
 
     func canonicalArgv(matching candidate: [String]) -> [String]? {
-        guard let unresolved_paths, !unresolved_paths.isEmpty else {
-            guard let canonical = argv(), let baseline = baselineArgv() else { return nil }
-            return candidate.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
-                || candidate.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) ? canonical : nil
-        }
-        guard Set(unresolved_paths).count == unresolved_paths.count,
-              unresolved_paths.allSatisfy({ $0 == "identity_file" || $0 == "known_hosts_file" }),
-              let canonicalTemplate = argv(), let baselineTemplate = baselineArgv() else { return nil }
-        for template in [canonicalTemplate, baselineTemplate] {
-            guard template.count == candidate.count else { continue }
-            var recovered = self
-            if unresolved_paths.contains("identity_file") {
-                guard let flag = template.firstIndex(of: "-i"), flag + 1 < candidate.count else { continue }
-                guard Self.isSafeAbsolutePath(candidate[flag + 1]) else { continue }
-                recovered.identity_file = candidate[flag + 1]
-            }
-            if unresolved_paths.contains("known_hosts_file") {
-                guard let index = template.firstIndex(where: { $0.hasPrefix("UserKnownHostsFile=") }) else { continue }
-                let prefix = "UserKnownHostsFile="
-                guard candidate[index].hasPrefix(prefix) else { continue }
-                let path = String(candidate[index].dropFirst(prefix.count))
-                guard Self.isSafeAbsolutePath(path) else { continue }
-                recovered.known_hosts_file = path
-            }
-            guard let canonical = recovered.argv(), let baseline = recovered.baselineArgv() else { continue }
-            if candidate.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
-                || candidate.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) { return canonical }
-        }
-        return nil
-    }
-
-    private static func isSafeAbsolutePath(_ path: String) -> Bool {
-        path.hasPrefix("/") && !path.utf8.contains(0) && !path.utf8.contains(10) && !path.utf8.contains(13)
+        guard unresolved_paths == nil || unresolved_paths?.isEmpty == true,
+              let canonical = argv(), let baseline = baselineArgv() else { return nil }
+        return candidate.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
+            || candidate.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) ? canonical : nil
     }
 }
 
@@ -100,6 +71,9 @@ enum ServiceHost {
         let service = args[1]
         let command = Array(args.dropFirst(2))
         guard !projectRoot.isEmpty, let trustedCommand = validatedCommand(service: service, command: command) else {
+            if service == "relay-office" {
+                fail("Office relay 設定或命令無法核實；請用系統管理工具重新安裝 Office relay")
+            }
             fail("不允許的服務命令；請使用已安裝的管理 App 與固定專案目錄")
         }
 
@@ -112,11 +86,8 @@ enum ServiceHost {
         process.executableURL = URL(fileURLWithPath: trustedCommand[0])
         process.arguments = Array(trustedCommand.dropFirst())
         process.currentDirectoryURL = URL(fileURLWithPath: projectRoot, isDirectory: true)
-        var environment = ProcessInfo.processInfo.environment
+        var environment = serviceEnvironment(filterLoaderControls: service == "relay-office")
         let instanceID = UUID().uuidString
-        environment["PATH"] = NSHomeDirectory() + "/.npm-global/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        environment["HOME"] = NSHomeDirectory()
-        environment["USER"] = NSUserName()
         environment["FX_SERVICEHOST_PID"] = String(getpid())
         environment["FX_SERVICEHOST_INSTANCE_ID"] = instanceID
         process.environment = environment
@@ -139,6 +110,19 @@ enum ServiceHost {
     private static func fail(_ message: String) -> Never {
         fputs("SystemManager: \(message)\n", stderr)
         exit(78)
+    }
+
+    /// One normalized environment is shared by the managed runner and its
+    /// isolated configuration helper so environment based settings resolve identically.
+    private static func serviceEnvironment(filterLoaderControls: Bool = false) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        if filterLoaderControls {
+            environment = environment.filter { !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("LD_") }
+        }
+        environment["PATH"] = NSHomeDirectory() + "/.npm-global/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["HOME"] = NSHomeDirectory()
+        environment["USER"] = NSUserName()
+        return environment
     }
 
     private static func installSignalHandler(_ number: Int32) {
@@ -222,9 +206,7 @@ enum ServiceHost {
         process.executableURL = URL(fileURLWithPath: python)
         process.arguments = ["-I", script, "--managed", "--print-office-relay-config"]
         process.currentDirectoryURL = URL(fileURLWithPath: root, isDirectory: true)
-        var env = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
-        env["USER"] = NSUserName()
-        process.environment = env
+        process.environment = serviceEnvironment(filterLoaderControls: true)
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
