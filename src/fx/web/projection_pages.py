@@ -60,7 +60,7 @@ def _task_rows(app, server=None):
         finished_at = max((_iso(step.get("finished")) or "" for step in finished_steps), default="") or None
         rows.append({"code": directory.name, "title": state.get("title") or directory.name,
                      "state": state.get("state") or "unknown",
-                     "state_label": STATE_LABEL.get(state.get("state"), state.get("state") or "未知"),
+                     "state_label": STATE_LABEL.get(state.get("state"), "未知"),
                      "updated": _iso(state.get("updated")),
                      "started_at": _iso(runtime.get("since")) or (_iso(active_step.get("started")) if active_step else None),
                      "finished_at": finished_at,

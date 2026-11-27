@@ -219,8 +219,11 @@
         const detail = projectionDetail(c);
         const label = c.title || c.code || (Object.hasOwn(projectionTitles, id) ? FX.pageLabel(id) : id) || "狀態";
         const value = c.pipeline_count !== undefined ? `${c.pipeline_count} 條管道 · 只作數量` : c.count ?? c.value;
+        const stateLabel = typeof c.state_label === "string" && c.state_label.trim() && c.state_label !== FX.stateLabel(state)
+          ? c.state_label : null;
         const content = [FX.h("div.projection-card-top", null, FX.h("span.projection-label", null, label), FX.stateBadge(state)),
           value != null ? FX.h("b.projection-value", null, String(value)) : null,
+          stateLabel ? FX.h("span.projection-value", null, stateLabel) : null,
           detail ? FX.h("span.projection-detail", { title: c.reason_code }, detail) : null,
           c.next_action || c.direction_prompt ? FX.h("span.projection-next", null, c.direction_prompt || c.next_action) : null,
           c.as_of || c.freshness_age_seconds !== undefined ? FX.h("span.projection-time", null, FX.joinText([
@@ -382,7 +385,7 @@
     if (Array.isArray(rounds) && rounds.length) {
       box.appendChild(FX.h("div.projection-rounds", null, rounds.slice(0, 6).map((r) => FX.h("div.projection-round", null,
         FX.h("span", { title: r.round_id }, r.label || r.name || (r.round_id ? namedValue("round", r.round_id) : "篩選輪次")),
-        FX.stateBadge(r.state),
+        FX.stateBadge(r.state, { label: r.state_label }),
         FX.h("time", null, FX.fmtTime(r.as_of || r.ended_at || r.started_at || r.time, "sec"))))));
     }
     if (panel.as_of) box.appendChild(FX.h("p.projection-asof", null, "面板資料時間 " + FX.fmtTime(panel.as_of, "sec")));

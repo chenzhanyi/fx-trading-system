@@ -51,9 +51,13 @@ const overviewData = {
           correlation: { status: "statistical_fail" }, A5: { status: "future_gate_status" } } },
     ],
     gen: [
-      { code: "g1", name: "可凍結策略", state: "freezable", state_label: "錯誤覆蓋", updated: stamp },
-      { code: "g2", name: "未來狀態策略", state: "future_state", state_label: "future_state", updated: stamp },
-      { code: "g3", name: "等裁定策略", state: "awaiting_ruling", updated: stamp },
+      { code: "g1", name: "可重新生成策略", state: "skipped", state_label: "可重新生成（COT 已接入）", updated: stamp },
+      { code: "g2", name: "等裁定策略", state: "awaiting_ruling", state_label: "等裁定（2 題，其中必答 1）", updated: stamp },
+      { code: "g3", name: "已知狀態策略", state: "awaiting_ruling", updated: stamp },
+      { code: "g4", name: "未來狀態策略", state: "future_state", updated: stamp },
+      { code: "g5", name: "空標籤策略", state: "future_empty", state_label: "", updated: stamp },
+      { code: "g6", name: "原始狀態標籤策略", state: "future_state", state_label: "future_state", updated: stamp },
+      { code: "g7", name: "可凍結策略", state: "freezable", updated: stamp },
     ],
   },
 };
@@ -113,10 +117,10 @@ const hasControl = (node, type) => walk(node).some((child) => child.tagName === 
 const badges = (node) => Object.fromEntries(walk(node)
   .filter((child) => child.attrs?.class?.split(" ").includes("badge"))
   .map((child) => [text(child), child.attrs.class.split(" ")]));
-const badgeByCode = (node, code) => {
-  const row = walk(node).find((child) => child.tagName === "li" && text(child).includes(code));
-  const badge = row && walk(row).find((child) => child.attrs?.class?.split(" ").includes("badge"));
-  return badge ? text(badge) : null;
+const genBadgeByCode = (node, code) => {
+  const row = walk(node).find((child) => child.tagName === "li" && walk(child).some((link) =>
+    link.tagName === "a" && link.attrs.href === "#/gen/" + encodeURIComponent(code)));
+  return row && walk(row).find((child) => child.attrs?.class?.split(" ").includes("badge"));
 };
 async function render(page) {
   const main = document.createElement("main");
@@ -143,7 +147,10 @@ async function render(page) {
   const shadow = await render("shadow");
   const batchProjection = FX.projectionPanel("批次投影", { cards: [{ batch_id: "main:001", state: "fault",
     state_label: "halted", reason_code: "BATCH_HALTED", round: "first" }] });
-  const workProjection = FX.projectionPanel("受控作業", { cards: [{ id: "gen", state: "normal" }], current: [
+  const workProjection = FX.projectionPanel("受控作業", { cards: [
+      { id: "gen", state: "normal", state_label: "生成作業的人類可讀說明" },
+      { id: "stale-card", title: "過舊投影", state: "stale", state_label: "來源標籤" },
+    ], rounds: [{ round_id: "r1", state: "awaiting_ruling", state_label: "篩選輪次的人工標籤", as_of: stamp }], current: [
     ...["sheet", "ruling", "impl", "verify", "review", "freeze"].map((step) => ({ code: step, kind: "generation", status: "running", running_step: step })),
   ], awaiting_human: [{ code: "awaiting-test", kind: "generation", questions: 2, required: 1 }], source_errors: {
       generation: { message: "來源讀取失敗" }, gen: { message: "別名來源讀取失敗" }, screen: { message: "篩選來源讀取失敗" },
@@ -168,9 +175,17 @@ async function render(page) {
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
   console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail,
     futureDecisionSummary: futureDecision ? text(futureDecision.firstChild) : "", futureDecisionDetail,
-    genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
+    genBadges: ["g1", "g2", "g3", "g4", "g5", "g6", "g7"].map((code) => {
+      const badge = genBadgeByCode(overview, code);
+      return badge ? text(badge) : null;
+    }),
+    genBadgeClasses: ["g1", "g2", "g3", "g4", "g5", "g6", "g7"].map((code) => {
+      const badge = genBadgeByCode(overview, code);
+      return badge ? badge.attrs.class.split(" ") : null;
+    }),
+    risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
     agentOptions, chosenUnavailableOption, batchProjection: text(batchProjection),
-    workProjection: text(workProjection), secondRoundProjection: text(secondRoundProjection), phaseLabels,
+    workProjection: text(workProjection), workProjectionBadges: badges(workProjection), secondRoundProjection: text(secondRoundProjection), phaseLabels,
     riskBadges: badges(riskFresh),
     controls: [hasLink(overview, "#/run/r"), hasControl(risk, "button"), hasControl(risk, "summary"), hasLink(shadow, "#/shadow/p1")] }));
 })().catch((error) => { console.error(error); process.exitCode = 1; });
@@ -202,8 +217,9 @@ async function render(page) {
     assert "門結果未知" in rendered["overview"] and "五道門全過" not in rendered["overview"]
     assert "未到此門" in rendered["overview"] and "A4（不適用）" in rendered["overview"]
     assert "A5（future_gate_status）" in rendered["overview"]
-    assert rendered["genBadges"] == ["可凍結", "未知", "等待裁定"]
-    assert "future_state" not in rendered["overview"]
+    assert rendered["genBadges"] == ["可重新生成（COT 已接入）", "等裁定（2 題，其中必答 1）", "等待裁定", "未知", "未知", "未知", "可凍結"]
+    assert "unknown" in rendered["genBadgeClasses"][0] and "warn" in rendered["genBadgeClasses"][1]
+    assert "awaiting_ruling" not in rendered["overview"] and "future_state" not in rendered["overview"]
     assert "Agent（codex · o3 · 不可用）" in rendered["agentOptions"]
     assert "Only name" in rendered["agentOptions"]
     assert "Only status（不可用）" in rendered["chosenUnavailableOption"]
@@ -230,6 +246,9 @@ async function render(page) {
     assert all(step in rendered["workProjection"] for step in ("寫規則單", "併入裁定", "寫實現", "重新校驗", "抽查", "凍結"))
     assert all(phase in " ".join(rendered["phaseLabels"]) for phase in ("檢查規則單", "準備校驗", "檢查參數", "首次完整回測", "準備截斷點", "第二次完整回測", "截斷驗證", "寫入校驗記錄", "平台抽樣", "準備核算腳本", "平台核算", "生成抽查結論"))
     assert "策略生成" in rendered["workProjection"]
+    assert "生成作業的人類可讀說明" in rendered["workProjection"]
+    assert "來源標籤" in rendered["workProjection"] and "篩選輪次的人工標籤" in rendered["workProjection"]
+    assert "fault" in rendered["workProjectionBadges"]["資料過舊"]
     assert "等待裁定" in rendered["workProjection"] and "1/2 題必答" in rendered["workProjection"]
     assert "生成作業狀態：來源讀取失敗" in rendered["workProjection"]
     assert "生成作業狀態：別名來源讀取失敗" in rendered["workProjection"]

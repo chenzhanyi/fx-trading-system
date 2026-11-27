@@ -26,6 +26,20 @@ def test_loaders_only_return_named_panels_for_page(tmp_path):
     assert set(loaders(app, "system", now)) == {"scheduler", "work", "batches"}
 
 
+def test_generation_task_unknown_state_label_is_not_raw_enum(tmp_path):
+    from fx.genflow.state import STATE_NAME
+    from fx.web.projection_pages import _task_rows
+
+    app = _app(tmp_path)
+    task = Path(app.strategies_dir) / "future_task"
+    task.mkdir()
+    (task / STATE_NAME).write_text(json.dumps({"state": "future_state"}), encoding="utf-8")
+
+    row = _task_rows(app)[0]
+    assert row["state"] == "future_state"
+    assert row["state_label"] == "未知"
+
+
 def test_pregate_missing_or_incomplete_estimate_is_explicitly_unknown(tmp_path):
     app = _app(tmp_path)
     now = datetime(2026, 11, 27, tzinfo=timezone.utc)
