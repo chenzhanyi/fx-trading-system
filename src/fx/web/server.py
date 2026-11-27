@@ -9,6 +9,7 @@ import re
 import secrets
 import signal
 import sys
+import time
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +43,8 @@ EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 PROJECTION_PATH = "/api/projection"
 RISK_PATH = "/api/risk/account"
 INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations/connectivity"}
+MANAGEMENT_DRAIN_CAP = 1024 * 1024
+MANAGEMENT_DRAIN_DEADLINE_S = 2.0
 BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
@@ -461,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
     def _prime_management_body(self):
         """Buffer bounded management request bodies before dispatch can reject them."""
         lengths = self.headers.get_all("Content-Length") or []
-        if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
+        if "Transfer-Encoding" in self.headers or len(lengths) > 1:
             raise ApiError(400, "請求長度格式不對")  # Ambiguous framing: leave bytes untouched.
         try:
             length = int(lengths[0]) if lengths else 0
@@ -469,20 +472,43 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "請求長度格式不對") from None
         if length == 0:
             return BytesIO()
-        if not 0 < length <= 64 * 1024:
-            raise ApiError(413 if length > 0 else 400, "請求內容為空或過大")
+        if length < 0:
+            raise ApiError(400, "請求內容為空或過大")
         connection = getattr(self, "connection", None)
         try:
             # Real sockets can stall mid-body. Keep this scoped to these two short
             # management requests; in-memory handler tests have no connection API.
             old_timeout = connection.gettimeout()
-            connection.settimeout(2.0)
+            connection.settimeout(MANAGEMENT_DRAIN_DEADLINE_S)
         except (AttributeError, OSError):
             connection = None
+        oversized = length > 64 * 1024
         try:
+            if oversized:
+                # Drain a bounded portion before returning 413. Bound both bytes
+                # and wall time; reducing socket timeout before every read prevents
+                # a peer from extending the deadline by dripping one byte at a time.
+                stream = self.rfile
+                deadline = time.monotonic() + MANAGEMENT_DRAIN_DEADLINE_S
+                remaining = min(length, MANAGEMENT_DRAIN_CAP)
+                reader = getattr(stream, "read1", None) or stream.read
+                while remaining:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        break
+                    if connection is not None:
+                        connection.settimeout(left)
+                    chunk = reader(min(8192, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                self.close_connection = True
+                raise ApiError(413, "請求內容為空或過大")
             raw = self.rfile.read(length)
         except OSError:
             self.close_connection = True
+            if oversized:
+                raise ApiError(413, "請求內容為空或過大") from None
             raw = b""
         finally:
             if connection is not None:

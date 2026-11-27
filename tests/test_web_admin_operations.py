@@ -120,6 +120,103 @@ def test_management_posts_consume_reasonably_sized_oversize_body(operations, pat
     assert calls == []
 
 
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+def test_management_posts_consume_65537_byte_body_before_413(operations, path):
+    server, calls = operations
+    body = b"x" * 65537
+    request = _post(path, body)
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 413 ")
+    assert handler.rfile.tell() == len(request)
+    assert handler.close_connection
+    assert calls == []
+
+
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+def test_management_posts_reject_transfer_encoding_presence_without_consuming_body(
+        operations, path):
+    server, calls = operations
+    body = b"x" * 65537
+    headers = (f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+               "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\n"
+               "Transfer-Encoding:   \r\nTransfer-Encoding: chunked\r\n\r\n").encode()
+    request = headers + body
+    handler = _handler(server, request)
+
+    handler.handle_one_request()
+
+    response = handler.wfile.getvalue()
+    assert response.startswith(b"HTTP/1.1 400 ")
+    assert json.loads(response.split(b"\r\n\r\n", 1)[1]) == {"error": "請求長度格式不對"}
+    assert handler.rfile.tell() == len(headers)
+    assert handler.rfile.tell() < len(request)
+    assert handler.close_connection
+    assert calls == []
+
+
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+@pytest.mark.parametrize("clock_step, expected_drain", [(0.0, 1024 * 1024), (0.5, 0)])
+def test_management_posts_bound_huge_body_drain_and_restore_timeout(
+        operations, path, monkeypatch, clock_step, expected_drain):
+    from fx.web import server as web_server
+
+    server, calls = operations
+    header = (f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+              "X-FX-Token: test-token\r\nContent-Type: application/json\r\n"
+              "Content-Length: 536870912\r\n\r\n").encode()
+
+    class Stream:
+        def __init__(self, prefix):
+            self.prefix = BytesIO(prefix)
+            self.drained = 0
+        def readline(self, size=-1):
+            return self.prefix.readline(size)
+        def read1(self, size):
+            assert size <= 8192
+            assert self.drained + size <= web_server.MANAGEMENT_DRAIN_CAP
+            self.drained += size
+            return b"x" * size
+
+    class Connection:
+        def __init__(self):
+            self.timeout = 17
+            self.timeouts = []
+        def gettimeout(self):
+            return self.timeout
+        def settimeout(self, value):
+            self.timeout = value
+            self.timeouts.append(value)
+
+    handler = _handler(server, header)
+    handler.rfile = Stream(header)
+    handler.connection = Connection()
+    # A deterministic clock verifies the loop has a deadline check on every read.
+    now = [0.0]
+    def clock():
+        now[0] += clock_step
+        return now[0]
+    monkeypatch.setattr(web_server, "time", SimpleNamespace(monotonic=clock))
+
+    handler.handle_one_request()
+
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 413 ")
+    if expected_drain:
+        assert handler.rfile.drained == expected_drain
+    else:
+        assert 0 < handler.rfile.drained <= 32768
+    assert handler.connection.timeout == 17
+    assert handler.connection.timeouts[-1] == 17
+    assert all(timeout <= web_server.MANAGEMENT_DRAIN_DEADLINE_S for timeout in handler.connection.timeouts[:-1])
+    if not expected_drain:
+        assert handler.connection.timeouts[-4:-1] == [1.5, 1.0, 0.5]
+    assert handler.close_connection
+    assert calls == []
+
+
 def test_management_post_consumes_body_before_host_rejection(operations):
     server, calls = operations
     body = b"{}"
@@ -275,6 +372,53 @@ def test_valid_http_batch_resume_uses_real_admission_lease(tmp_path):
     assert len(writes) == 2
     assert writes[0]["active"]
     assert writes[1]["active"] == {}
+
+
+@pytest.mark.parametrize("mismatch", ["version", "action"])
+def test_native_receipt_identity_conflict_returns_http_409_without_writes(tmp_path, mismatch):
+    from test_operations_batches import _body, _ops
+    from fx.operations.admission import AdmissionGate
+
+    native_calls = []
+    manager = _ops(tmp_path, native={"id": "native-http-conflict", "state": "running",
+                                    "updated_at": time.time(), "counts": {"running": 1, "pending": 29}})
+    row = next(r for r in manager.listing()["batches"] if r["kind"] == "native")
+    body = _body(row)
+    created = manager.control(row["id"], "pause", body)
+    assert created["receipt"]["state"] == "complete"
+    manager.native_action = lambda action, plan_id: native_calls.append((action, plan_id))
+    state_root = tmp_path / "state"
+    before = {path: path.read_bytes() for path in state_root.rglob("*") if path.is_file()}
+    atomic_writes = []
+    original_write = manager._atomic_control_write
+
+    def capture_write(path, data):
+        atomic_writes.append(path)
+        return original_write(path, data)
+
+    manager._atomic_control_write = capture_write
+    gate = AdmissionGate(tmp_path / "operations")
+    gate_writes = _spy_gate_writes(gate)
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+        batch_manager=manager, _admission_closed=False, _admission_lock=RLock(), admission_gate=gate)
+    if mismatch == "version":
+        body["version"] = "0" * 64
+        action = "pause"
+    else:
+        action = "resume"
+    handler = _handler(server, _post(f"/api/batches/{row['id']}/{action}", json.dumps(body).encode()))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+
+    expected = "request_id 已用於不同批次身分、版本或動作，request_id conflict"
+    assert handler.response == (409, {"error": expected})
+    assert "identity/version/action conflict" not in handler.response[1]["error"]
+    assert {path: path.read_bytes() for path in state_root.rglob("*") if path.is_file()} == before
+    assert atomic_writes == []
+    assert gate_writes == []
+    assert not gate.lock_path.exists()
+    assert not gate.state_path.exists()
+    assert native_calls == []
 
 
 def _spy_gate_writes(gate):
@@ -459,4 +603,61 @@ function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)==
     script = tmp_path / f"receipt_refresh_{variant}.js"
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script), variant], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_new_successful_refresh_replaces_different_batch_receipt(tmp_path):
+    from test_console import DOM_SHIM
+
+    sources = [DOM_SHIM]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+globalThis.confirm = () => true;
+Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => "generated"}});
+const timers = [];
+globalThis.setTimeout = (fn, ms) => { timers.push({fn, ms}); return timers.length; };
+globalThis.clearTimeout = () => {};
+const oldReceipt = {request_id:"old-id", requested_version:"old-v", action:"pause", batch_id:"main:001", round:"first",
+  state:"partial", retry_eligible:true, completed_steps:["control_marker"], pending_steps:["native_pause"]};
+const unrelatedReceipt = {...oldReceipt, request_id:"other-id", batch_id:"main:002", requested_version:"other-v", action:"cancel"};
+const newReceipt = {...oldReceipt, request_id:"new-id", requested_version:"new-v", action:"resume", pending_steps:["native_resume"]};
+const rows = (receipt) => [
+  {id:"main:001", short_name:"Target", state:"running", round:"first", version:"current-v", available_actions:[], control_receipt:receipt},
+  {id:"main:002", short_name:"Other", state:"running", round:"first", version:"other-current", available_actions:[], control_receipt:unrelatedReceipt}
+];
+let snapshot = {batches:{batches:rows(oldReceipt)}}, reads=0;
+const posts=[];
+FX.setTitle=FX.load=()=>{}; FX.mountProjection=()=>()=>{};
+FX.get=async()=>{ reads++; return snapshot; };
+FX.post=async(path,body)=>{posts.push([path,body]); return {ok:true,receipt:{request_id:"new-id",retry_eligible:false,pending_steps:[]}};};
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)]}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("")}
+const main=document.createElement("main"), view=FX.views.system(main);
+function card(id){return walk(main).find(n=>n.attrs?.["data-request-id"]===id)}
+function retry(id){return walk(card(id)||document.createElement("none")).find(n=>n.tagName==="button"&&text(n)==="續做未完成步驟")}
+(async()=>{try{
+  await new Promise(setImmediate);
+  const oldButton=retry("old-id"); assert.ok(oldButton);
+  assert.ok(card("other-id"));
+  const refreshTimer=timers.findLast(t=>t.ms===20000); assert.ok(refreshTimer);
+  snapshot={batches:{batches:rows(newReceipt)}};
+  refreshTimer.fn();
+  await new Promise(setImmediate); await new Promise(setImmediate);
+  assert.equal(reads,2);
+  assert.equal(card("old-id"),undefined);
+  assert.ok(card("new-id"));
+  assert.ok(card("other-id"));
+  await oldButton.click();
+  assert.deepEqual(posts,[]);
+  await retry("new-id").click();
+  assert.deepEqual(posts,[["/api/batches/main%3A001/resume",{version:"new-v",request_id:"new-id"}]]);
+}finally{view()}})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / "receipt_replaced_on_refresh.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
