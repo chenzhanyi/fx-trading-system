@@ -97,7 +97,7 @@
     return h("div", null,
       line("次動用保留段", u.holdout, (r) => FX.joinText([FX.fmtTime(r.time), FX.joinText([r.strategy, r.symbol, r.timeframe], " ")])),
       line("次動用驗證段", u.validation, (r) => FX.joinText([FX.fmtTime(r.time), FX.joinText([r.strategy, r.version], " "),
-        r.result && FX.stateLabel(String(r.result).toLowerCase())])),
+        r.result])),
       h("p.small.muted", { style: { margin: 0 } }, "保留段到最後才用一次；驗證段每多看一次，參考價值就少一分。完整記錄在", h("a", { href: "#/system" }, "系統頁"), "。"));
   }
 

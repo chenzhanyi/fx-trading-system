@@ -25,16 +25,18 @@ Object.defineProperties(El_.prototype, {
 });
 El_.prototype.querySelectorAll = () => [];
 El_.prototype.querySelector = () => null;
+El_.prototype.addEventListener = function (type, callback) { this.listeners ||= {}; this.listeners[type] = callback; };
+Object.defineProperty(El_.prototype, "isConnected", { get() { return true; } });
 El_.prototype.insertBefore = function (node, next) {
   this.childNodes.splice(this.childNodes.indexOf(next), 0, node);
   node.parentNode = this;
 };
 
 const stamp = "2026-11-27T00:00:00Z";
-const overview = {
+const overviewData = {
   now: stamp, attention: [], roadmap: { stages: [] }, data: {}, segments: {}, gen: { enabled: false },
   strategies: { total: 0, lifecycle: ["passed", "eliminated", "frozen"].map((key) => ({ key, n: 0 })) },
-  usage: { holdout: { count: 0 }, validation: { count: 0 } },
+  usage: { holdout: { count: 0 }, validation: { count: 1, last: { time: stamp, strategy: "驗證策略", version: "v3", result: "通過" } } },
   recent: {
     runs: [{ run_id: "r", strategy_title: "完整回測策略名稱", ran_at: stamp }],
     screens: [
@@ -57,8 +59,11 @@ const overview = {
 const staleRisk = {
   account: { state: "stale", label: "資料過舊", reason_code: "RISK_ACCOUNT_STALE", as_of: stamp, freshness_age_seconds: 500 },
   snapshot: { ready: true, halted: false, current_reservations: {}, historical_reservations: { old: { state: "open" } } },
-  decisions: { items: [{ decision_id: "d", channel: "alpha", phase: "reserved", first_reason: "max_drawdown",
-    first_reason_label: "觸及峰值回撤全停線" }], page: 1, pages: 2, total: 26 },
+  decisions: { items: [
+    { decision_id: "d", channel: "alpha", phase: "reserved", first_reason: "max_drawdown",
+      first_reason_label: "觸及峰值回撤全停線" },
+    { decision_id: "d2", channel: "alpha", phase: "filled" },
+  ], page: 1, pages: 2, total: 26 },
 };
 const freshRisk = {
   account: { state: "normal", label: "正常", reason_code: "RISK_ACCOUNT_CURRENT", as_of: stamp, freshness_age_seconds: 1 },
@@ -75,9 +80,10 @@ const measuredPipeline = { ...pipeline, id: "p2", cost: { measured_quote: {
   spread_pips: 1.2, provenance: "canonical_source_view", ask_rule: "live_avg", backfill: false,
 } } };
 const fixtures = {
-  "/api/overview": overview,
+  "/api/overview": overviewData,
   "/api/projection/overview": { panels: {} },
   "/api/risk/account?page=1&page_size=25": staleRisk,
+  "/api/risk/account/decision/d2": { decision: { decision_id: "d2", channel: "alpha", phase: "filled" } },
   "/api/shadow": [{ config: { id: "p1", strategy: "demo", version: 2, symbol: "EURUSD", timeframe: "M5", source: "primary-feed" },
     status: { state: "current", as_of: stamp }, offnetwork: true }],
   "/api/shadow/workers": null,
@@ -98,6 +104,7 @@ globalThis.clearTimeout = () => {};
 
 const walk = (node) => [node, ...(node.childNodes || []).flatMap(walk)];
 const text = (node) => walk(node).filter((child) => child.nodeType === 3).map((child) => child.data).join("");
+const validationRowText = (main) => text(walk(main).find((child) => child.tagName === "div" && child.attrs?.class === "small muted" && text(child).includes("驗證策略")) || main);
 const hasLink = (node, href) => walk(node).some((child) => child.tagName === "a" && child.attrs.href === href);
 const hasControl = (node, type) => walk(node).some((child) => child.tagName === type);
 const badges = (node) => Object.fromEntries(walk(node)
@@ -116,7 +123,15 @@ async function render(page) {
 }
 (async () => {
   const overview = await render("overview");
+  const validationRowPass = validationRowText(overview);
+  overviewData.usage.validation.last.result = "不通過";
+  const overviewFail = await render("overview");
+  const validationRowFail = validationRowText(overviewFail);
   const risk = await render("risk");
+  const decision = walk(risk).find((child) => child.tagName === "details" && child.attrs?.class?.includes("risk-decision") && text(child).includes("d2"));
+  const decisionSummary = decision ? text(decision.firstChild) : "";
+  if (decision) { decision.open = true; decision.listeners.toggle(); await new Promise(setImmediate); }
+  const decisionDetail = decision ? text(decision.childNodes[1]) : "";
   fixtures["/api/risk/account?page=1&page_size=25"] = freshRisk;
   const riskFresh = await render("risk");
   const shadow = await render("shadow");
@@ -125,7 +140,7 @@ async function render(page) {
   const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
   const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
-  console.log(JSON.stringify({ overview: text(overview), genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
+  console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail, genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
     agentOptions, chosenUnavailableOption, batchProjection: text(batchProjection),
     riskBadges: badges(riskFresh),
     controls: [hasLink(overview, "#/run/r"), hasControl(risk, "button"), hasControl(risk, "summary"), hasLink(shadow, "#/shadow/p1")] }));
@@ -136,6 +151,12 @@ async function render(page) {
     result = subprocess.run([NODE, str(script)], text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr
     rendered = json.loads(result.stdout)
+    assert rendered["validationRowPass"] == "最近一次 2026-11-27T00:00:00Z · 驗證策略 v3 · 通過"
+    assert rendered["validationRowFail"] == "最近一次 2026-11-27T00:00:00Z · 驗證策略 v3 · 不通過"
+    assert "已處理成交，待確認" in rendered["decisionSummary"]
+    assert "filled" not in rendered["decisionSummary"] and "未知" not in rendered["decisionSummary"]
+    assert "已處理成交，待確認" in rendered["decisionDetail"]
+    assert "filled" not in rendered["decisionDetail"] and "未知" not in rendered["decisionDetail"]
     assert "通過：樣本門" in rendered["overview"]
     assert "未通過：成本門" in rendered["overview"]
     assert "停止於：成本門" in rendered["overview"]

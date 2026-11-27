@@ -107,6 +107,7 @@
       h("div.risk-list")), listHost = listPanel.lastChild, pager = h("div.risk-pagination");
     root.append(heading, banner, stateHost, snapHost, listPanel, pager); main.appendChild(root);
     const PAGE_SIZE = 25;
+  const FILLED_PHASE_LABEL = "已處理成交，待確認";
     let dead = false, generation = 0, page = 1, totalPages = 0;
     const pendingDetails = new Set(), loadedDetails = new Set();
 
@@ -114,7 +115,7 @@
       const d = details && details.decision;
       if (!d) return h("p.small.muted", null, "沒有收到判定詳情。");
       const meta = [
-        ["判定時間", eventTime(d.event_ns)], ["通道", d.channel], ["階段", d.phase], ["訊號編號", d.signal_id],
+        ["判定時間", eventTime(d.event_ns)], ["通道", d.channel], ["階段", d.phase === "filled" ? FILLED_PHASE_LABEL : d.phase], ["訊號編號", d.signal_id],
         ["風控設定版本", d.config_version], ["風控設定雜湊", d.config_hash], ["輸入雜湊", d.input_hash],
       ];
       const items = [kvPanel("判定記錄", meta.map(([k, v]) => [k, v])),
@@ -153,8 +154,9 @@
         const id = row.decision_id || row.id;
         const key = String(id ?? "");
         const state = STATE[row.state] || [row.state_label || "已記錄", "idle"];
+        const phase = row.phase ? " · " + (row.phase === "filled" ? FILLED_PHASE_LABEL : FX.stateLabel(row.phase)) : "";
         const summary = h("summary", null,
-          h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", row.phase ? " · " + FX.stateLabel(row.phase) : "",
+          h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", phase,
             h("span.risk-first-reason", null, row.first_reason_label || (row.first_reason ? FX.reasonLabel(row.first_reason) : "未記錄首要原因"))),
           FX.stateBadge(row.state || "unknown", { label: state[0] }),
           h("span.small.muted", null, eventTime(row.event_ns)));
