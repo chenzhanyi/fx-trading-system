@@ -13,6 +13,10 @@ import sys
 import tempfile
 import time
 
+# Isolated interpreter mode intentionally ignores PYTHONPATH; add only this
+# checkout's trusted source tree for the managed relay configuration helper.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
 child = None
 stopping = False
 heartbeat_stdin = False
@@ -32,7 +36,25 @@ def _atomic_json(path, value):
         except FileNotFoundError: pass
 
 
+def _office_command_matches(command, wait_host, wait_port, relay_config=None):
+    """Independently compare all SSH argv and bridge wait settings to config."""
+    if relay_config is None:
+        from fx.operations.office_relay import office_relay_config
+        relay_config = office_relay_config()
+    return (command == relay_config.argv()
+            and wait_port == relay_config.bridge_port
+            and wait_host == relay_config.wait_host)
+
+
 def managed_main(argv):
+    if argv == ["--managed", "--print-office-relay-config"]:
+        try:
+            from fx.operations.office_relay import office_relay_config
+            print(json.dumps(office_relay_config().as_json_dict(), sort_keys=True))
+            return 0
+        except Exception as exc:
+            print(f"Office relay 設定錯誤：{exc}", file=sys.stderr)
+            return 78
     parser = argparse.ArgumentParser()
     parser.add_argument("--managed", action="store_true")
     parser.add_argument("--service", required=True)
@@ -44,7 +66,19 @@ def managed_main(argv):
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
-        return 2
+        print("service_runner: 缺少服務命令", file=sys.stderr)
+        return 64
+    if args.service == "relay-office":
+        try:
+            from fx.operations.office_relay import office_relay_config
+            relay_config = office_relay_config()
+        except Exception as exc:
+            print(f"service_runner: Office relay 設定錯誤：{exc}", file=sys.stderr)
+            return 78
+        if not _office_command_matches(command, args.wait_host, args.wait_port, relay_config):
+            print("service_runner: relay-office argv 或 bridge wait 設定不符合可信設定", file=sys.stderr)
+            return 78
+        command = relay_config.argv()
     lock_path, state_path = Path(args.lock_file), Path(args.state_file)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock = lock_path.open("a+")

@@ -31,6 +31,8 @@ def isolate_manager_host(monkeypatch):
     monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Result())
     monkeypatch.setattr(sm, "_tailscale_state", lambda: None)
     monkeypatch.setattr(lifecycle, "session_identity", lambda: {"boot_uuid": "fixture-boot", "asid": "fixture-session"})
+    monkeypatch.setattr("fx.bridge.bindaddr.resolve_bind", lambda configured: (configured, None))
+    monkeypatch.setattr(sm.urllib.request, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("network probe disabled in tests")))
 
     class SocketProbe:
         def __getattr__(self, name):
@@ -120,6 +122,137 @@ def test_action_lock_does_not_block_status(monkeypatch, tmp_path):
         monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
         monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge", "state": "stopped", "detail": "", "pid": None})
         assert sm.manage("status", "bridge", tmp_path)["busy"]["state"] == "idle"
+
+
+def test_status_reports_announced_manager_lock_owner(tmp_path, monkeypatch):
+    directory = sm.manager_dir(tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "manager.lock"
+    with path.open("w+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sm._write_manager_operation(held, "stop", ["all"])
+        monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
+        monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge", "state": "stopped", "detail": "", "pid": None})
+        busy = sm.manage("status", "bridge", tmp_path)["busy"]
+        assert busy["state"] == "running"
+        assert busy["action"] == "stop" and busy["services"] == ["all"]
+        assert "停止整套服務" in busy["description"]
+        contender = sm.manage("start", "bridge", tmp_path)
+        assert not contender["ok"] and contender["busy"]["state"] == "running"
+        assert contender["busy"]["action"] == "stop"
+
+
+def test_status_ignores_unlocked_stale_manager_receipt(tmp_path, monkeypatch):
+    directory = sm.manager_dir(tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "manager.lock"
+    path.write_text('{"action":"stop","services":["all"]}')
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
+    monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge", "state": "stopped", "detail": "", "pid": None})
+    assert sm.manage("status", "bridge", tmp_path)["busy"]["state"] == "idle"
+
+
+def test_stop_reports_failed_persistent_disable_when_service_is_unloaded(monkeypatch):
+    class Failed:
+        returncode = 5
+        stdout = ""
+        stderr = "launchd denied"
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda *args: {"state": "stopped", "detail": "未運行"})
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Failed())
+    ok, detail = sm._stop_one("console", {"console": ("console", [], 8801)})
+    assert not ok
+    assert "目前無程序" in detail and "持久停用失敗" in detail and "launchd denied" in detail
+
+
+@pytest.mark.parametrize("error", [OSError("launchctl unavailable"), subprocess.TimeoutExpired("launchctl", 1)])
+def test_stop_converts_disable_exceptions_to_failure(monkeypatch, error):
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda *args: {"state": "stopped", "detail": "未運行"})
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: (_ for _ in ()).throw(error))
+    ok, detail = sm._stop_one("console", {"console": ("console", [], 8801)})
+    assert not ok and "持久停用失敗" in detail
+
+
+def test_stop_converts_bootout_exception_to_service_failure(monkeypatch):
+    class Disabled:
+        returncode = 0
+        stdout = stderr = ""
+    def launchctl(command, *_args, **_kwargs):
+        if command == "disable": return Disabled()
+        raise OSError("launchctl unavailable")
+    monkeypatch.setattr(sm, "_pid", lambda *args: 4321)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: True)
+    monkeypatch.setattr(sm, "_launchctl", launchctl)
+    ok, detail = sm._stop_one("console", {"console": ("console", [], 8801)})
+    assert not ok and "無法停止服務" in detail and "launchctl bootout 無法執行" in detail
+
+
+def test_all_stop_failure_does_not_write_clean_receipt(monkeypatch, tmp_path):
+    from fx.operations import lifecycle
+
+    specs = {service: (service, [], None) for service in sm.IDS}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "offline", "pid": None})
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    class FailedDisable:
+        returncode = 5
+        stdout = ""
+        stderr = "disable denied"
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: FailedDisable())
+    clean = []
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: clean.append(args))
+    result = sm.manage("stop", "all", tmp_path)
+    assert not result["ok"] and "停止失敗" in result["message"]
+    assert result["failures"] == [{"service": sm.STOP_ORDER[0],
+                                    "message": "目前無程序，但持久停用失敗：disable denied"}]
+    assert clean == []
+
+
+def test_single_stop_surfaces_persistent_disable_result(monkeypatch, tmp_path):
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda *args: {"id": "bridge", "name": "bridge",
+        "state": "stopped", "detail": "未運行", "pid": None})
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    class Disabled:
+        returncode = 0
+        stdout = stderr = ""
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Disabled())
+    result = sm.manage("stop", "bridge", tmp_path)
+    assert result["ok"] and result["message"] == "目前無程序；已持久停用"
+    assert result["failures"] == []
+
+
+def test_all_stop_persists_disable_for_each_unloaded_service_before_clean_receipt(monkeypatch, tmp_path):
+    from fx.operations import lifecycle
+
+    specs = {service: (service, [], None) for service in sm.IDS}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "未運行", "pid": None})
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    disables = []
+    class Disabled:
+        returncode = 0
+        stdout = stderr = ""
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: disables.append(args) or Disabled())
+    clean = []
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: clean.append(args))
+    result = sm.manage("stop", "all", tmp_path)
+    assert result["ok"] and len(disables) == len(sm.IDS)
+    assert all(args[0] == "disable" for args in disables)
+    assert clean
 
 
 def test_restart_refuses_unconfirmed_remote_cancellation(tmp_path, monkeypatch):
@@ -759,7 +892,7 @@ def test_duplicate_managed_activation_retries_after_owner_releases_lock(tmp_path
     retry.send_signal(signal.SIGTERM); retry.wait(timeout=5)
 
 
-def test_http_relay_releases_loopback_port_after_market_lease_timeout():
+def test_http_relay_releases_loopback_port_after_market_lease_timeout(monkeypatch):
     script = Path(__file__).parents[1] / "mt4/http80_relay.py"
     spec = importlib.util.spec_from_file_location("market_http80_relay", script)
     module = importlib.util.module_from_spec(spec)
@@ -769,12 +902,41 @@ def test_http_relay_releases_loopback_port_after_market_lease_timeout():
         closed = threading.Event()
         last_lease = time.monotonic() - 1
 
+    class FakeHTTPServer:
+        """Offline listener stand-in; exercises serve_loopback shutdown without binding."""
+        instances = []
+        def __init__(self, channel, address):
+            self.channel = channel
+            self.server_address = address
+            self.stopped = threading.Event()
+            self.closed = threading.Event()
+            self.instances.append(self)
+        def serve_forever(self, poll_interval=0.2):
+            self.stopped.wait()
+        def shutdown(self):
+            self.stopped.set()
+        def server_close(self):
+            self.stopped.set()
+            self.closed.set()
+
+    monkeypatch.setattr(module, "LoopbackHTTPServer", FakeHTTPServer)
+
     address = []
     server_thread = threading.Thread(target=lambda: address.append(
         module.serve_loopback(Channel(), address=("127.0.0.1", 0), lease_timeout_s=0.2)), daemon=True)
     server_thread.start()
     server_thread.join(timeout=3)
     assert not server_thread.is_alive() and address
+
+    class OfflineSocket:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def settimeout(self, _timeout): pass
+        def connect_ex(self, endpoint):
+            assert endpoint[0] == "127.0.0.1"
+            return 61 if FakeHTTPServer.instances[0].closed.is_set() else 0
+
+    monkeypatch.setattr(socket, "socket", OfflineSocket)
     with socket.socket() as client:
         client.settimeout(1)
         assert client.connect_ex(address[0]) != 0

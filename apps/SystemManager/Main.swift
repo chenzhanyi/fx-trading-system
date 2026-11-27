@@ -7,7 +7,7 @@ struct Service: Decodable, Equatable {
     var success_meaning: String? = nil; var unmanaged_process: String? = nil
 }
 struct Dependency: Decodable, Equatable { var id: String; var name: String; var state: String; var detail: String? }
-struct Busy: Decodable, Equatable { var state: String?; var action: String? }
+struct Busy: Decodable, Equatable { var state: String?; var action: String?; var services: [String]?; var description: String?; var message: String? }
 indirect enum JSONValue: Decodable, Equatable {
     case object([String: JSONValue]), array([JSONValue]), string(String), number(Double), bool(Bool), null
     init(from decoder: Decoder) throws {
@@ -51,6 +51,8 @@ struct Snapshot: Decodable, Equatable {
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
 final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    enum ConfirmAction: String { case start, restart, stop, pull, pause, resume, cancel }
+    enum ConfirmTarget: Equatable { case service(String), allServices, batch(String), pull }
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
     private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync"]
     private var statusItem: NSStatusItem!
@@ -59,8 +61,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pollInFlight = false
     private var forceRefreshQueued = false
     private var overviewGeneration = 0
+    private var acceptedGeneration = 0
+    private var snapshotObservedAt: Date?
     private var batchRefreshAfter: [String: Int] = [:]
-    private var consoleProbeInFlight = false
     private var lastMenuSnapshot: Snapshot?
     private var lastMenuError: String?
     private var lastMenuOperation: String?
@@ -101,51 +104,27 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pollInFlight = true
         overviewGeneration += 1
         let requestGeneration = overviewGeneration
-        if !force, allServicesStopped {
-            pollInFlight = false
-            probeForConsoleRestart()
-            return
-        }
-        runCLI(["overview"], timeout: 12) { [weak self] result in
+        runCLI(["overview"], timeout: 20) { [weak self] result in
             guard let self else { return }; self.pollInFlight = false
             switch result {
             case .success(let output):
-                if !output.timedOut, let decoded = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) {
-                    self.snapshot = decoded; self.statusError = decoded.ok ? nil : (decoded.message ?? "管理器回報異常")
+                if !output.timedOut, let decoded = try? JSONDecoder().decode(Snapshot.self, from: output.stdout),
+                   self.acceptOverview(decoded, generation: requestGeneration) {
                     let pendingCount = self.batchRefreshAfter.count
                     if decoded.ok, decoded.batches?.error_summary == nil, decoded.batches != nil {
                         self.batchRefreshAfter = self.batchRefreshAfter.filter { _, generation in generation > requestGeneration }
                     }
                     self.rebuildMenu(force: pendingCount != self.batchRefreshAfter.count || !self.batchRefreshAfter.isEmpty)
-                } else { self.statusError = "狀態回應逾時或無法辨識"; self.rebuildMenu(force: false) }
-            case .failure(let error): self.statusError = error.localizedDescription; self.rebuildMenu(force: false)
+                } else if self.shouldAcceptOverview(generation: requestGeneration) {
+                    self.statusError = "狀態回應逾時或無法辨識"; self.rebuildMenu(force: false)
+                }
+            case .failure(let error):
+                if self.shouldAcceptOverview(generation: requestGeneration) { self.statusError = error.localizedDescription; self.rebuildMenu(force: false) }
             }
-            if self.forceRefreshQueued {
-                self.forceRefreshQueued = false
+            if self.consumeQueuedForceRefresh() {
                 self.refresh(force: true)
             }
         }
-    }
-    private var allServicesStopped: Bool {
-        guard let snapshot else { return false }
-        let states = Dictionary(snapshot.services.map { ($0.id, $0.state) }, uniquingKeysWith: { _, latest in latest })
-        return ids.allSatisfy { states[$0] == "stopped" }
-    }
-    private func probeForConsoleRestart() {
-        guard !consoleProbeInFlight,
-              let url = URL(string: "http://127.0.0.1:8801/api/status") else { return }
-        consoleProbeInFlight = true
-        var request = URLRequest(url: url); request.httpMethod = "GET"; request.timeoutInterval = 1.5
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.consoleProbeInFlight = false
-                guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-                      let data, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                      object["gen"] is [String: Any], object["bridge"] is [String: Any] else { return }
-                self.refresh(force: true)
-            }
-        }.resume()
     }
     private func runCLI(_ args: [String], timeout: TimeInterval, completion: @escaping (Result<CLIOutput, Error>) -> Void) {
         SystemManagerCLI.run(root: root, args: args, timeout: timeout) { result in
@@ -157,13 +136,13 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private func act(_ action: String, service: String? = nil) {
-        guard operation == nil else { return }
+        guard mutationsAvailable else { return }
         if action == "pull", pullIsRunning { return }
         operation = service.map { "\(localizedAction(action))：\($0)" } ?? localizedAction(action); rebuildMenu(force: true)
         var args = [action]; if let service { args.append(service) } else if ["start", "stop", "restart"].contains(action) { args.append("all") }
         let timeout: TimeInterval = action == "pull" ? 20 : (service == nil && (action == "restart" || action == "stop") ? 500 : (service != nil && (action == "restart" || action == "stop") ? 120 : 150))
         runCLI(args, timeout: timeout) { [weak self] result in
-            guard let self else { return }; self.operation = nil
+            guard let self else { return }; self.operation = nil; self.invalidateInFlightOverview(); self.refresh(force: true)
             switch result {
             case .success(let output):
                 if action == "pull" {
@@ -171,7 +150,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                           let object = decoded.object else {
                         let stderr = String(data: output.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
                         self.alert("資料拉取未開始", stderr?.nonEmpty ?? "管理器回傳無法辨識的結果。")
-                        self.refresh(force: true); return
+                        return
                     }
                     let parsed = parsePullResponse(decoded)
                     if parsed.accepted, let pull = parsed.status {
@@ -183,36 +162,56 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         else { self.snapshot = Snapshot(ok: true, message: nil, overall: "unknown",
                             services: [], busy: nil, dependencies: [], pull: pull) }
                         self.statusError = nil
+                        self.snapshotObservedAt = Date()
                         self.rebuildMenu(force: true)
-                        self.refresh(force: true)
                         return
                     }
                     let message = parsed.message ?? object["message"]?.text ?? object["error"]?.text ?? "管理器未接受資料拉取。"
                     self.alert("資料拉取未開始", message)
-                    self.refresh(force: true); return
+                    return
                 }
-                if let res = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.statusError = res.ok ? nil : (res.message ?? "管理器回報失敗"); if !res.ok { self.alert("操作未完成", res.message ?? "管理器回報失敗") } else if let message = res.message { self.alert("操作完成", message) } }
+                if let res = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) {
+                    if res.ok || !res.services.isEmpty {
+                        if action == "pull" { self.snapshot = res }
+                        else if var current = self.snapshot {
+                            current.services = res.services
+                            current.overall = res.overall; current.overall_level = res.overall_level
+                            current.overall_label = res.overall_label; current.overall_color = res.overall_color
+                            current.busy = res.busy; current.dependencies = res.dependencies
+                            if var digest = current.manager_digest { digest.services = nil; digest.level = res.manager_digest?.level; digest.label = res.manager_digest?.label; digest.color = res.manager_digest?.color; digest.detail = res.manager_digest?.detail; current.manager_digest = digest }
+                            self.snapshot = current
+                        } else { self.snapshot = res }
+                        self.snapshotObservedAt = Date()
+                    }
+                    self.statusError = res.ok ? nil : (res.message ?? "管理器回報失敗")
+                    self.rebuildMenu(force: true)
+                    if !res.ok { self.alert("操作未完成", res.message ?? "管理器回報失敗") } else if let message = res.message { self.alert("操作完成", message) }
+                }
                 else { let stderr = String(data: output.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines); self.alert("操作未完成", stderr?.nonEmpty ?? "管理器回傳無法辨識的結果。") }
             case .failure(let error): self.alert("操作失敗", error.localizedDescription)
             }
-            self.rebuildMenu(force: true); self.refresh(force: true)
+            self.rebuildMenu(force: true)
         }
     }
     private func batchAction(_ action: String, id: String, version: String, requestID: String? = nil, identity: String? = nil, offlineConfirmed: Bool = false) {
-        guard operation == nil else { return }
+        guard mutationsAvailable else { return }
+        guard let typed = ConfirmAction(rawValue: action) else { return }
         guard batchRefreshAfter[id] == nil else { return }
-        if action == "cancel" && !confirm("取消批次？") { return }
-        if action == "pause" && !offlineConfirmed && !confirm("確認以畫面版本暫停此批次？若控制台連線已確認不可用，工具會先比對本機版本和可用動作再暫停。") { return }
+        guard confirm(action: typed, target: .batch(id), state: snapshot?.batches?.batches.first(where: { $0.id == id }).map { label($0.state) }, offlineConfirmed: offlineConfirmed) else { return }
+        guard mutationsAvailable, batchRefreshAfter[id] == nil else { return }
         operation = "批次\(localizedAction(action))：\(id)"; rebuildMenu(force: true)
         var args = ["batch", action, id, "--version", version]
         if let requestID { args += ["--request-id", requestID] }
         if let identity, !identity.isEmpty { args += ["--identity", identity] }
         if action == "pause" { args.append("--offline-confirm") }
         runCLI(args, timeout: 20) { [weak self] result in
-            guard let self else { return }; self.operation = nil
+            guard let self else { return }; self.operation = nil; self.invalidateInFlightOverview()
             self.batchRefreshAfter[id] = self.overviewGeneration + 1
+            self.refresh(force: true)
             switch result {
             case .success(let output):
+                self.applyBatchResponse(output.stdout, id: id)
+                self.rebuildMenu(force: true)
                 if let value = try? JSONDecoder().decode(JSONValue.self, from: output.stdout),
                    let message = value.object?["message"]?.text, value.object?["ok"]?.text == "false" {
                     let receipt = value.object?["receipt"]?.object ?? [:]
@@ -223,10 +222,44 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             case .failure(let error): self.alert("批次操作失敗", error.localizedDescription)
             }
-            self.rebuildMenu(force: true); self.refresh(force: true)
+            self.rebuildMenu(force: true)
         }
     }
     private var pullIsRunning: Bool { snapshot?.pull?.object?["state"]?.text == "running" }
+    private var backendBusy: Bool { snapshot?.busy?.state == "running" }
+    private var mutationsAvailable: Bool { operation == nil && !backendBusy }
+    private func shouldAcceptOverview(generation: Int) -> Bool { generation >= acceptedGeneration }
+    private func invalidateInFlightOverview() { acceptedGeneration = max(acceptedGeneration, overviewGeneration + 1) }
+    @discardableResult private func acceptOverview(_ value: Snapshot, generation: Int) -> Bool {
+        guard shouldAcceptOverview(generation: generation) else { return false }
+        acceptedGeneration = generation; snapshot = value; snapshotObservedAt = Date()
+        statusError = value.ok ? nil : (value.message ?? "管理器回報異常")
+        return true
+    }
+    private func consumeQueuedForceRefresh() -> Bool {
+        guard forceRefreshQueued else { return false }
+        forceRefreshQueued = false
+        return true
+    }
+    private func applyBatchResponse(_ data: Data, id: String) {
+        guard var current = snapshot,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        var listing = current.batches ?? BatchListing()
+        let rowObject = (object["batch"] as? [String: Any]) ?? (object["result"] as? [String: Any]) ?? ((object["id"] as? String) == id ? object : nil)
+        if let rowObject, let rowData = try? JSONSerialization.data(withJSONObject: rowObject),
+           let row = try? JSONDecoder().decode(Batch.self, from: rowData), row.id == id,
+           let index = listing.batches.firstIndex(where: { $0.id == id }) { listing.batches[index] = row }
+        if let receiptObject = object["receipt"], let receiptData = try? JSONSerialization.data(withJSONObject: receiptObject),
+           let receipt = try? JSONDecoder().decode(JSONValue.self, from: receiptData),
+           let index = listing.batches.firstIndex(where: { $0.id == id }) {
+            let oldCount = listing.batches[index].control_receipt?.object?.count ?? 0
+            if oldCount < (receipt.object?.count ?? 0) { listing.batches[index].control_receipt = receipt }
+        }
+        if let digest = current.manager_digest, let rows = digest.batches {
+            var updated = digest; updated.batches = rows.filter { $0.id != id }; current.manager_digest = updated
+        }
+        current.batches = listing; snapshot = current; snapshotObservedAt = Date()
+    }
     private func parsePullResponse(_ value: JSONValue) -> (accepted: Bool, status: JSONValue?, message: String?) {
         let object = value.object ?? [:]
         if object["accepted"]?.text == "true" {
@@ -234,16 +267,71 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         return (false, nil, object["message"]?.text ?? object["error"]?.text)
     }
-    @objc private func requestPull() { act("pull") }
+    @objc private func requestPull() { guard mutationsAvailable, confirm(action: .pull, target: .pull), mutationsAvailable else { return }; act("pull") }
     private func alert(_ title: String, _ text: String) {
         let a = NSAlert(); a.messageText = title; a.informativeText = text; a.alertStyle = .warning; a.addButton(withTitle: "好"); a.runModal()
     }
-    private func confirm(_ title: String) -> Bool {
-        let a = NSAlert(); a.messageText = title
-        a.informativeText = "系統會先停止新的工作，等待目前安全寫入完成後才執行。"
+    private func confirmationCopy(action: ConfirmAction, target: ConfirmTarget, state: String? = nil, observedAt: Date? = nil, offlineConfirmed: Bool = false) -> (title: String, detail: String) {
+        let targetName: String
+        switch target { case .service(let id): targetName = snapshot?.services.first(where: { $0.id == id }).map(shortServiceName) ?? id
+        case .allServices: targetName = "全部七項服務"; case .batch(let id): targetName = "批次 \(id)"; case .pull: targetName = "行情與 COT" }
+        let current = state ?? (targetServiceState(target) ?? "未知")
+        let time = (observedAt ?? snapshotObservedAt).map { "\n畫面狀態時間：\(DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short))" } ?? "\n畫面尚無可用狀態時間。"
+        let verb: String
+        switch action { case .start: verb = "啟動"; case .restart: verb = "重啟"; case .stop: verb = "停止"; case .pull: verb = "開始拉取"; case .pause: verb = "暫停"; case .resume: verb = "續跑"; case .cancel: verb = "取消" }
+        var impacts = ""
+        func effect(_ serviceName: String) -> String {
+            switch action {
+            case .start: return "啟動\(serviceName)。"
+            case .restart: return "停止並重新啟動\(serviceName)。"
+            case .stop: return "停止\(serviceName)。"
+            default: return "操作\(serviceName)。"
+            }
+        }
+        switch target {
+        case .allServices:
+            if action == .start { impacts = "依服務順序啟動全部七項常駐服務。" }
+            else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後依服務順序\(action == .stop ? "停止" : "重啟")全部七項常駐服務。" }
+        case .service("console"):
+            if action == .start { impacts = "啟動分析控制台並恢復其工作入口。" }
+            else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後\(action == .stop ? "停止" : "重啟")分析控制台。" }
+        case .service("bridge"):
+            impacts = action == .start ? "啟動 MT4 接收端，開始接收行情；不會排空控制台工作。" : action == .stop ? "停止 MT4 接收端，暫停行情接收；不會排空控制台工作。" : "重啟 MT4 接收端，行情接收會短暫中斷；不會排空控制台工作。"
+        case .service("shadow"):
+            impacts = action == .start ? "啟動影子賬本並依目前閘門狀態恢復服務。" : action == .stop ? "停止影子賬本並關閉其專屬入場閘門。" : "重啟影子賬本並操作其專屬入場閘門。"
+        case .service("relay-demo"):
+            impacts = action == .start ? "啟動 Demo02 行情轉接。" : action == .stop ? "停止 Demo02 行情轉接，Demo 行情會中斷。" : "重啟 Demo02 行情轉接，Demo 行情會短暫中斷。"
+        case .service("relay-office"):
+            impacts = action == .start ? "啟動 Real03 行情轉接。" : action == .stop ? "停止 Real03 行情轉接，Real 行情會中斷。" : "重啟 Real03 行情轉接，Real 行情會短暫中斷。"
+        case .service("cot-poll"):
+            impacts = action == .start ? "啟動 CFTC 持倉報告自動輪詢。" : action == .stop ? "停止 CFTC 持倉報告自動輪詢。" : "重啟 CFTC 持倉報告自動輪詢。"
+        case .service("cot-sync"):
+            impacts = action == .start ? "啟動家裡 COT 自動同步。" : action == .stop ? "停止家裡 COT 自動同步。" : "重啟家裡 COT 自動同步。"
+        case .service(let id): impacts = effect(id)
+        case .batch: impacts = ""
+        case .pull: impacts = "啟動行情與 COT 同步；若已有拉取 cycle，管理器會回報已在執行。"
+        }
+        if action == .cancel { impacts = "取消不可復原；已完成的步驟不會回退。" }
+        if action == .pause && offlineConfirmed { impacts += "\n控制台已確認離線；會先比對本機版本、計劃身分與可用動作再暫停。" }
+        if action == .pause && !offlineConfirmed { impacts += "\n控制台可用時先在線核對批次版本；若確認離線，會先比對本機版本、計劃身分與可用動作再暫停。" }
+        if action == .resume { impacts += "續跑會依批次目前狀態繼續未完成步驟。" }
+        return ("確認\(verb)：\(targetName)", "目前狀態：\(current)\n\(impacts)\(time)")
+    }
+    private func targetServiceState(_ target: ConfirmTarget) -> String? {
+        if case .service(let id) = target { return snapshot?.services.first(where: { $0.id == id }).map { label($0.state) } }
+        if case .batch(let id) = target { return snapshot?.batches?.batches.first(where: { $0.id == id }).map { label($0.state) } }
+        if case .pull = target { return snapshot?.manager_digest?.pull?.label ?? snapshot?.pull?.object?["state"]?.text.map(label) ?? "未知" }
+        if case .allServices = target { return snapshot?.overall_label ?? snapshot?.overall.map(label) }
+        return nil
+    }
+    private func confirm(action: ConfirmAction, target: ConfirmTarget, state: String? = nil, offlineConfirmed: Bool = false) -> Bool {
+        let copy = confirmationCopy(action: action, target: target, state: state, offlineConfirmed: offlineConfirmed)
+        let a = NSAlert(); a.messageText = copy.title
+        a.informativeText = copy.detail
         a.alertStyle = .warning; a.addButton(withTitle: "繼續"); a.addButton(withTitle: "取消"); return a.runModal() == .alertFirstButtonReturn
     }
     private func rebuildMenu(force: Bool) {
+        menu.autoenablesItems = false
         let s = snapshot
         if !force && s == lastMenuSnapshot && statusError == lastMenuError && operation == lastMenuOperation { return }
         lastMenuSnapshot = s; lastMenuError = statusError; lastMenuOperation = operation
@@ -261,7 +349,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusDetails = NSMenu()
         if let operation { addDisabled("目前操作：\(displayOperation(operation))", to: statusDetails) }
         if let statusError { addDisabled("狀態檢查失敗：\(statusError)", to: statusDetails) }
-            if let busy = s?.busy, busy.state == "running" { addDisabled("共用作業：\(localizedAction(busy.action ?? "共用工作"))進行中", to: statusDetails) }
+            if let busy = s?.busy, busy.state == "running" { addDisabled(busy.description ?? busy.message ?? "共用作業：\(localizedAction(busy.action ?? "共用工作"))進行中", to: statusDetails) }
             if !batchRefreshAfter.isEmpty { addDisabled("批次操作後狀態尚未確認，請刷新", to: statusDetails) }
         if !statusDetails.items.isEmpty { summary.submenu = statusDetails }
         menu.addItem(summary)
@@ -269,7 +357,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let digestService = digest?.services?.first { $0.id == service.id }
             let serviceStateLabel = digestService?.status_label ?? menuState(service.state)
             let serviceTitle = "\(menuText(shortServiceName(service), limit: 16)) · \(menuText(serviceStateLabel, limit: 9))"
-            let sub = NSMenu(); let parent = NSMenuItem(title: serviceTitle, action: nil, keyEquivalent: "")
+            let sub = NSMenu(); sub.autoenablesItems = false; let parent = NSMenuItem(title: serviceTitle, action: nil, keyEquivalent: "")
             parent.attributedTitle = NSAttributedString(string: serviceTitle, attributes: [.foregroundColor: digestService?.status_color.map(digestTint) ?? tint(digestService?.status_level ?? service.state)])
             let infoText = [digestService?.status_detail ?? digestService?.detail ?? service.detail, service.success_meaning,
                             service.last_success_utc.map { "最近成功：\(localDisplayDate($0))" },
@@ -280,12 +368,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 info.isEnabled = false; sub.addItem(info)
             }
             if !infoText.isEmpty { sub.addItem(.separator()) }
-            for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = operation == nil; sub.addItem(item) }
+            for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = mutationsAvailable; sub.addItem(item) }
             parent.submenu = sub; menu.addItem(parent)
         }
         menu.addItem(.separator())
         let pullItem = NSMenuItem(title: pullIsRunning ? "資料拉取進行中" : "更新行情與 COT…", action: #selector(requestPull), keyEquivalent: "")
-        pullItem.target = self; pullItem.isEnabled = operation == nil && !pullIsRunning; menu.addItem(pullItem)
+        pullItem.target = self; pullItem.isEnabled = mutationsAvailable && !pullIsRunning; menu.addItem(pullItem)
         if let cot = s?.cot_report { addCOTMenu(cot) }
         if let recovery = s?.recovery, (recovery.object?["notice_needed"]?.text == "true") {
             let recoveryItem = NSMenuItem(title: "恢復提醒", action: nil, keyEquivalent: "")
@@ -333,7 +421,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let retry = NSMenuItem(title: "續做未完成步驟", action: #selector(batchMenuAction(_:)), keyEquivalent: "")
                     retry.target = self; retry.representedObject = ["action": action, "id": batch.id,
                         "version": version, "request_id": requestID]
-                    retry.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil; sub.addItem(retry)
+                    retry.isEnabled = mutationsAvailable && batchRefreshAfter[batch.id] == nil; sub.addItem(retry)
                 }
             }
             if let r2 = batchSecondRoundSummary(batch.second_round) { addDisabled(r2, to: sub) }
@@ -341,7 +429,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for (title, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] where (batch.available_actions ?? []).contains(action) && batch.stale != true && batch.control?["available"]?.text != "false" {
                 let item = NSMenuItem(title: title, action: #selector(batchMenuAction(_:)), keyEquivalent: "")
                 item.target = self; item.representedObject = ["action": action, "id": batch.id, "version": batch.version ?? "", "identity": batchIdentity(batch)]
-                item.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil; sub.addItem(item)
+                item.isEnabled = mutationsAvailable && batchRefreshAfter[batch.id] == nil; sub.addItem(item)
             }
             parent.submenu = sub; batchMenu.addItem(parent)
             }
@@ -362,7 +450,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator()); add("管理視窗…", #selector(showManagerWindow)); add("打開管理面板", #selector(openPanel)); add("開啟日誌資料夾", #selector(openLogs)); add("打開 UU 遠程", #selector(openUU)); add("刷新狀態", #selector(refreshNow)); menu.addItem(.separator())
         add("退出管理工具（不停止後台服務）", #selector(quit))
     }
-    private func add(_ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; item.isEnabled = operation == nil; menu.addItem(item) }
+    private func add(_ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; item.isEnabled = mutationsAvailable || action == #selector(refreshNow) || action == #selector(showManagerWindow) || action == #selector(openPanel) || action == #selector(openLogs) || action == #selector(openUU) || action == #selector(quit); menu.addItem(item) }
     @objc private func batchMenuAction(_ sender: NSMenuItem) {
         guard let data = sender.representedObject as? [String: String], let action = data["action"], let id = data["id"], let version = data["version"], !version.isEmpty else { return }
         batchAction(action, id: id, version: version, requestID: data["request_id"], identity: data["identity"])
@@ -664,16 +752,16 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return [object["message"]?.text, object["recovered_at_utc"]?.text,
                 object["log_path"]?.text].compactMap { $0 }.joined(separator: " · ")
     }
-    @objc private func serviceAction(_ sender: NSMenuItem) { guard let o = sender.representedObject as? [String:String], let action = o["action"], let id = o["id"] else { return }; if action == "stop" || action == "restart" { guard confirm(action == "stop" ? "停止服務？" : "重啟服務？") else { return } }; act(action, service: id) }
+    @objc private func serviceAction(_ sender: NSMenuItem) { guard mutationsAvailable, let o = sender.representedObject as? [String:String], let action = o["action"], let id = o["id"], let typed = ConfirmAction(rawValue: action), confirm(action: typed, target: .service(id)), mutationsAvailable else { return }; act(action, service: id) }
     @objc private func windowServiceAction(_ sender: NSButton) {
         let parts = (sender.identifier?.rawValue ?? "").split(separator: "|", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { return }; let action = parts[0], id = parts[1]
-        if action == "stop" || action == "restart" { guard confirm(action == "stop" ? "停止服務？" : "重啟服務？") else { return } }
+        guard mutationsAvailable, parts.count == 2 else { return }; let action = parts[0], id = parts[1]
+        guard let typed = ConfirmAction(rawValue: action), confirm(action: typed, target: .service(id)), mutationsAvailable else { return }
         act(action, service: id)
     }
-    @objc private func startAll() { act("start") }
-    @objc private func stopAll() { if confirm("停止整套服務？") { act("stop") } }
-    @objc private func restartAll() { if confirm("重啟整套服務？") { act("restart") } }
+    @objc private func startAll() { if mutationsAvailable, confirm(action: .start, target: .allServices), mutationsAvailable { act("start") } }
+    @objc private func stopAll() { if mutationsAvailable, confirm(action: .stop, target: .allServices), mutationsAvailable { act("stop") } }
+    @objc private func restartAll() { if mutationsAvailable, confirm(action: .restart, target: .allServices), mutationsAvailable { act("restart") } }
     @objc private func refreshNow() { refresh(force: true) }
     @objc private func openPanel() { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8801")!) }
     @objc private func showManagerWindow() {
@@ -733,7 +821,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stack.addArrangedSubview(notice); notice.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         if let busy = snapshot?.busy, busy.state == "running" {
-            let busyLabel = NSTextField(labelWithString: "忙碌提示：\(busy.action.map(localizedAction) ?? "操作中")")
+            let busyLabel = NSTextField(wrappingLabelWithString: busy.description ?? busy.message ?? "忙碌提示：\(busy.action.map(localizedAction) ?? "操作中")")
             busyLabel.textColor = .secondaryLabelColor; stack.addArrangedSubview(busyLabel)
         }
         let services = snapshot?.services ?? []
@@ -819,14 +907,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                let action = receipt["action"]?.text,
                let version = receipt["requested_version"]?.text {
                 let retry = NSButton(title: "續做未完成步驟", target: self, action: #selector(batchWindowAction(_:)))
-                retry.bezelStyle = .rounded; retry.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil
+                retry.bezelStyle = .rounded; retry.isEnabled = mutationsAvailable && batchRefreshAfter[batch.id] == nil
                 retry.identifier = NSUserInterfaceItemIdentifier("\(action)|\(batch.id)|\(version)|\(requestID)")
                 stack.addArrangedSubview(retry)
             }
             let actions = NSStackView(); actions.orientation = .horizontal; actions.alignment = .centerY; actions.spacing = 8
             for (caption, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] where (batch.available_actions ?? []).contains(action) && batch.stale != true && batch.control?["available"]?.text != "false" {
                 let button = NSButton(title: caption, target: self, action: #selector(batchWindowAction(_:)))
-                button.bezelStyle = .rounded; button.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil
+                button.bezelStyle = .rounded; button.isEnabled = mutationsAvailable && batchRefreshAfter[batch.id] == nil
                 button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(batch.id)|\(batch.version ?? "")"); actions.addArrangedSubview(button)
             }
             stack.addArrangedSubview(actions)
@@ -847,13 +935,13 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let divider = NSBox(); divider.boxType = .separator; stack.addArrangedSubview(divider)
         let all = NSStackView(); all.orientation = .horizontal; all.alignment = .centerY; all.spacing = 8
         for (caption, selector) in [("啟動整套", #selector(startAll)), ("重啟整套…", #selector(restartAll)), ("停止整套…", #selector(stopAll))] {
-            let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded; b.isEnabled = operation == nil; all.addArrangedSubview(b)
+            let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded; b.isEnabled = mutationsAvailable || selector == #selector(refreshNow); all.addArrangedSubview(b)
         }
         stack.addArrangedSubview(all)
         let links = NSStackView(); links.orientation = .horizontal; links.alignment = .centerY; links.spacing = 8
         for (caption, selector) in [(pullIsRunning ? "資料拉取進行中" : "開始資料拉取", #selector(requestPull)), ("打開管理面板", #selector(openPanel)), ("開啟日誌資料夾", #selector(openLogs)), ("刷新狀態", #selector(refreshNow))] {
             let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded
-            b.isEnabled = operation == nil && (selector != #selector(requestPull) || !pullIsRunning)
+            b.isEnabled = selector == #selector(refreshNow) || (mutationsAvailable && (selector != #selector(requestPull) || !pullIsRunning))
             links.addArrangedSubview(b)
         }
         stack.addArrangedSubview(links)
@@ -885,7 +973,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let spacer = NSView(); top.addArrangedSubview(spacer); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         for (caption, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] {
             let button = NSButton(title: caption, target: self, action: #selector(windowServiceAction(_:)))
-            button.bezelStyle = .rounded; button.isEnabled = operation == nil; button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(service.id)"); top.addArrangedSubview(button)
+            button.bezelStyle = .rounded; button.isEnabled = mutationsAvailable; button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(service.id)"); top.addArrangedSubview(button)
         }
         content.addArrangedSubview(top); top.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         let summaryBase = digestService?.status_detail ?? service.error_summary ?? service.detail ?? service.success_meaning ?? service.unmanaged_process ?? "目前沒有補充狀態"
@@ -972,6 +1060,46 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func documentHeight(_ scroll: NSScrollView) -> CGFloat { scroll.documentView?.frame.height ?? 0 }
 #if UI_LAYOUT_TEST
     func runLayoutHarness() {
+        let fixedTime = Date(timeIntervalSince1970: 1_795_000_000)
+        snapshotObservedAt = fixedTime
+        snapshot = Snapshot(ok: true, message: nil, overall: "ready", services: [
+            Service(id: "console", name: "分析控制台", state: "running"),
+            Service(id: "bridge", name: "MT4 橋接", state: "stopped")], busy: nil, dependencies: [])
+        let serviceCopy = confirmationCopy(action: .stop, target: .service("console"), state: "運行中")
+        let startAllCopy = confirmationCopy(action: .start, target: .allServices, state: "已停止")
+        let restartAllCopy = confirmationCopy(action: .restart, target: .allServices, state: "正常")
+        let bridgeCopy = confirmationCopy(action: .restart, target: .service("bridge"), state: "已停止")
+        let bridgeStopCopy = confirmationCopy(action: .stop, target: .service("bridge"), state: "運行中")
+        let relayCopy = confirmationCopy(action: .stop, target: .service("relay-office"), state: "運行中")
+        let cancelCopy = confirmationCopy(action: .cancel, target: .batch("main:001"), state: "執行中")
+        let offlinePauseCopy = confirmationCopy(action: .pause, target: .batch("main:001"), state: "執行中", offlineConfirmed: true)
+        let pullUnknownCopy = confirmationCopy(action: .pull, target: .pull)
+        guard serviceCopy.title.contains("控制台"), serviceCopy.detail.contains("運行中"),
+              serviceCopy.detail.contains("先關閉新工作入場") && serviceCopy.detail.contains("安全排空") && serviceCopy.detail.contains("畫面狀態時間"),
+              startAllCopy.detail.contains("啟動全部七項"), restartAllCopy.detail.contains("重啟全部七項"),
+              bridgeCopy.title.contains("MT4 接收端") && bridgeCopy.detail.contains("重啟 MT4 接收端") && bridgeCopy.detail.contains("短暫中斷"),
+              bridgeStopCopy.detail.contains("停止 MT4 接收端") && bridgeStopCopy.detail.contains("暫停行情接收"),
+              relayCopy.detail.contains("停止 Real03 行情轉接"), cancelCopy.detail.contains("不可復原"),
+              offlinePauseCopy.detail.contains("控制台已確認離線"), pullUnknownCopy.detail.contains("目前狀態：未知") else {
+            fatalError("typed confirmation copy omitted target, current state, time, or action-specific impact")
+        }
+        snapshot?.batches = BatchListing(batches: [Batch(id: "main:001", state: "running")])
+        let batchResponse = Data("{\"ok\":true,\"receipt\":{\"state\":\"done\",\"request_id\":\"fake\"}}".utf8)
+        applyBatchResponse(batchResponse, id: "main:001")
+        guard snapshot?.batches?.batches.first?.control_receipt?.object?["state"]?.text == "done" else {
+            fatalError("batch response receipt was not applied to the displayed snapshot")
+        }
+        acceptedGeneration = 4
+        let guardSnapshot = Snapshot(ok: true, message: nil, overall: "ready", services: [], busy: nil, dependencies: [])
+        guard !acceptOverview(guardSnapshot, generation: 3), acceptedGeneration == 4,
+              acceptOverview(guardSnapshot, generation: 5), acceptedGeneration == 5 else {
+            fatalError("a stale overview was accepted over a newer snapshot generation")
+        }
+        forceRefreshQueued = true
+        guard consumeQueuedForceRefresh(), !consumeQueuedForceRefresh() else {
+            fatalError("queued force refresh was not consumed exactly once")
+        }
+        print("native confirmation, refresh generation, and batch receipt: passed")
         let colors: [(String, NSColor)] = [("green", statusColor("normal")), ("grayblue", statusColor("waiting")),
             ("yellow", statusColor("attention")), ("red", statusColor("failure"))]
         guard colors[0].1.isEqual(NSColor.systemGreen), colors[1].1.isEqual(NSColor(srgbRed: 0.46, green: 0.57, blue: 0.69, alpha: 1)),

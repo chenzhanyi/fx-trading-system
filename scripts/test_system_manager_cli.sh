@@ -52,5 +52,7 @@ struct Snapshot: Decodable { var ok: Bool; var message: String?; var busy: Busy?
     }
 }
 SWIFT
-swiftc "$ROOT/apps/SystemManager/SystemManagerCLI.swift" "$TMP/runner_test.swift" -o "$TMP/runner_test"
+mkdir -p "$TMP/swift-module-cache"
+swiftc -module-cache-path "$TMP/swift-module-cache" "$ROOT/apps/SystemManager/SystemManagerCLI.swift" "$TMP/runner_test.swift" -o "$TMP/runner_test"
 "$TMP/runner_test" "$TMP/root"
+"$ROOT/scripts/test_service_host_relay.sh"

@@ -67,34 +67,15 @@ def _bridge_bind(settings=None):
 def _relay_commands(settings):
     from fx.shadow.hosts import load_hosts
     hosts = load_hosts(settings)
-    bridge = settings.get("bridge", {})
-    port = int(bridge.get("port", 8790))
     result = {}
     demo = hosts.get("windows-mt4")
     if demo and demo.enabled:
         result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "bridge_ssh_relay.py"), "windows-mt4"]
     office = hosts.get("windows-office")
     if office and office.enabled:
-        # Office remains on its existing authorized SSH reverse-forward path.
-        base = _ssh_without_clear_all_forwardings(office._base_command(batch=True))
-        argv = base[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}",
-                            "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2",
-                            office.destination]
-        result["relay-office"] = argv
+        from fx.operations.office_relay import office_relay_config
+        result["relay-office"] = office_relay_config(settings).argv()
     return result
-
-
-def _ssh_without_clear_all_forwardings(argv):
-    """Drop only the option pair that otherwise disables the managed -R tunnel."""
-    clean = []
-    i = 0
-    while i < len(argv):
-        if argv[i] == "-o" and i + 1 < len(argv) and argv[i + 1] == "ClearAllForwardings=yes":
-            i += 2
-            continue
-        clean.append(argv[i])
-        i += 1
-    return clean
 
 
 def service_specs(root=ROOT):
@@ -421,7 +402,11 @@ def _managed_command(service, command, root=ROOT):
     state = manager_dir(root) / "services"
     wait_settings = config.settings()
     wait_port = int(wait_settings.get("bridge", {}).get("port", 8790)) if service in ("shadow", "relay-demo", "relay-office") else 0
-    wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
+    if service == "relay-office":
+        from fx.operations.office_relay import office_relay_config
+        wait_host = office_relay_config(wait_settings).wait_host
+    else:
+        wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
     return [str(python), str(runner), "--managed", "--service", service,
             "--lock-file", str(state / f"{service}.lock"),
             "--state-file", str(state / f"{service}.json"),
@@ -474,13 +459,25 @@ def _stop_one(service, specs, root=ROOT):
         if _describe(service, specs, root)["state"] == "unmanaged":
             return False, "存在未受管理的同服務程序，未停止"
         label = _launch_domain() + "/" + label_for(service, root)
-        _launchctl("disable", label)
-        return True, "已停止"
+        try:
+            disabled = _launchctl("disable", label)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"目前無程序，但持久停用失敗：{_launchctl_error(exc)}"
+        if disabled.returncode:
+            detail = (disabled.stderr or disabled.stdout).strip() or "launchd 無法記住停止狀態"
+            return False, f"目前無程序，但持久停用失敗：{detail}"
+        return True, "目前無程序；已持久停用"
     label = _launch_domain() + "/" + label_for(service, root)
-    disabled = _launchctl("disable", label)
+    try:
+        disabled = _launchctl("disable", label)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"無法持久停用服務：{_launchctl_error(exc)}"
     if disabled.returncode:
         return False, (disabled.stderr or disabled.stdout).strip() or "launchd 無法記住停止狀態"
-    r = _launchctl("bootout", label, timeout=45)
+    try:
+        r = _launchctl("bootout", label, timeout=45)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"無法停止服務：{_launchctl_error(exc, command='bootout')}"
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         current = _pid(service, root)
@@ -488,6 +485,12 @@ def _stop_one(service, specs, root=ROOT):
             if not pid or not _pid_alive(pid): return True, "已停止"
         time.sleep(.2)
     return False, (r.stderr or "停止逾時；服務仍在運行").strip()
+
+
+def _launchctl_error(exc, *, command="disable"):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return f"launchctl {command} 逾時"
+    return f"launchctl {command} 無法執行（{exc}）"
 
 
 def _pid_alive(pid):
@@ -681,32 +684,41 @@ def manage(action, target="all", root=ROOT):
         raise ValueError(f"未知服務：{target}")
     lockdir = manager_dir(root)
     if action != "status": lockdir.mkdir(parents=True, exist_ok=True)
-    lockpath = lockdir / "manager.lock"
-    lock = lockpath.open("rb" if action == "status" else "a") if lockpath.exists() or action != "status" else None
     if action == "status":
-        if lock: lock.close()
-        result = _status_result(selected, specs, root)
         if target == "all":
             try:
                 from fx.operations.manager_snapshot import operations_snapshot
-                result.update(operations_snapshot(root))
+                result = operations_snapshot(root)
             except Exception:
-                pass
+                result = _status_result(selected, specs, root)
+        else:
+            result = _status_result(selected, specs, root)
         return result
+    lockpath = lockdir / "manager.lock"
+    lock = lockpath.open("a+")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if action != "status" else 0))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        active = _read_manager_operation(lock)
         lock.close()
         services = _action_services(specs, root)
         return {"ok": False, "message": "管理器正執行另一項操作", "overall": _overall(services), "services": services,
-                "busy": {"action": action, "services": selected, "state": "running"}, "dependencies": _deps()}
+                "busy": _busy_payload(active, state="running", fallback_action=action, fallback_services=selected),
+                "failures": [], "dependencies": _deps()}
     try:
-        ok, message = True, "狀態已更新" if action == "status" else "操作完成"
+        _write_manager_operation(lock, action, selected, target)
+    except Exception:
+        lock.close()
+        raise
+    try:
+        ok, message = True, "操作完成"
         quiesce_token = None
         shadow_token = None
         local_token = None
         stopped_services = []
-        busy = {"action": action, "services": selected, "state": "idle" if action == "status" else "running"}
+        stop_messages = {}
+        failures = []
+        busy = {"action": action, "services": selected, "state": "running"}
         current_gate_token = None
         owned_gate_token = None
         if action in ("start", "restart") and (target == "all" or "console" in selected or "shadow" in selected):
@@ -729,7 +741,7 @@ def manage(action, target="all", root=ROOT):
             services = _action_services(specs, root)
             return {"ok": False, "message": "遠端取消未確認，先確認工作站", "overall": "degraded",
                     "services": services, "busy": {"action": action, "services": selected, "state": "blocked"},
-                    "dependencies": _deps() + [{"id": "remote-cancel", "name": "遠端工作取消確認",
+                    "failures": [], "dependencies": _deps() + [{"id": "remote-cancel", "name": "遠端工作取消確認",
                                                   "state": "uncertain", "detail": f"尚有 {len(pending)} 項遠端取消未確認"}]}
         if action in ("start", "restart"):
             pending = _remote_pending(root)
@@ -760,10 +772,13 @@ def manage(action, target="all", root=ROOT):
                         return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
                 for svc in STOP_ORDER:
                     if svc in selected:
+                        was_active = bool(_pid(svc, root) or _loaded(svc, root))
                         good, msg = _stop_one(svc, specs, root)
-                        if good: stopped_services.append(svc)
-                        else:
+                        if not good:
+                            failures.append({"service": svc, "message": msg})
                             ok = False; message = f"{svc} 停止失敗：{msg}"; break
+                        stop_messages[svc] = msg
+                        if was_active: stopped_services.append(svc)
                 if _remote_pending(root):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
@@ -818,10 +833,13 @@ def manage(action, target="all", root=ROOT):
                     return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
             for svc in STOP_ORDER:
                 if svc in selected:
+                    was_active = bool(_pid(svc, root) or _loaded(svc, root))
                     good, msg = _stop_one(svc, specs, root)
-                    if good: stopped_services.append(svc)
-                    else:
+                    if not good:
+                        failures.append({"service": svc, "message": msg})
                         ok = False; message = f"{svc} 停止失敗：{msg}"; break
+                    stop_messages[svc] = msg
+                    if was_active: stopped_services.append(svc)
             if not ok and stopped_services:
                 for svc in START_ORDER:
                     if svc in stopped_services:
@@ -837,7 +855,6 @@ def manage(action, target="all", root=ROOT):
                 message = "本機服務已停止；遠端取消未確認，先確認工作站"
             elif message == "操作完成":
                 message = "服務停止操作部分失敗；遠端取消未確認，先確認工作站"
-        if action != "status": busy["state"] = "idle" if ok else "partial_failure"
         if local_token:
             try:
                 if _pid("console", root):
@@ -853,6 +870,8 @@ def manage(action, target="all", root=ROOT):
                 mark_clean(root)
             except Exception as exc:
                 ok = False; message = f"七項服務已停止但 clean-stop 收條失敗：{exc}"
+        if action == "stop" and ok and len(selected) == 1:
+            message = stop_messages.get(selected[0], message)
         if quiesce_token and not ok:
             try: _release_quiesce(quiesce_token, root)
             except Exception as exc: message += f"；admission 仍保持關閉，owner 收條位於 {_admission_owner_path(root)} ({_safe_api_error(exc)})"
@@ -865,8 +884,12 @@ def manage(action, target="all", root=ROOT):
             overall = "degraded"
             dependencies.append({"id": "remote-cancel", "name": "遠端工作取消確認", "state": "uncertain",
                                  "detail": f"尚有 {len(pending)} 項遠端取消未確認"})
-        return {"ok": bool(ok), "message": message, "overall": overall, "services": services,
-                "busy": busy, "dependencies": dependencies}
+        busy["state"] = "idle" if ok else "partial_failure"
+        result = {"ok": bool(ok), "message": message, "overall": overall, "services": services,
+                  "busy": busy, "dependencies": dependencies}
+        if action == "stop":
+            result["failures"] = failures
+        return result
     finally:
         lock.close()
 
@@ -883,7 +906,64 @@ def _status_result(selected, specs, root, assume_ready=()):
         dependencies.append({"id": "remote-cancel", "name": "遠端工作取消確認", "state": "uncertain",
                              "detail": f"尚有 {len(pending)} 項遠端取消未確認"})
     return {"ok": True, "message": "狀態已更新", "overall": overall, "services": services,
-            "busy": {"action": "status", "services": selected, "state": "idle"}, "dependencies": dependencies}
+            "busy": _manager_busy(root), "dependencies": dependencies}
+
+
+def _read_manager_operation(lock):
+    if lock is None:
+        return None
+    try:
+        lock.seek(0)
+        value = json.loads(lock.read())
+        if (not isinstance(value, dict) or not isinstance(value.get("action"), str)
+                or not isinstance(value.get("services"), list)
+                or not all(isinstance(service, str) for service in value["services"])
+                or value.get("target") is not None and not isinstance(value.get("target"), str)):
+            return None
+        return value
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def _busy_payload(operation, *, state, fallback_action="status", fallback_services=()):
+    action = str((operation or {}).get("action") or fallback_action)
+    services = (operation or {}).get("services") or list(fallback_services)
+    labels = {"start": "啟動", "stop": "停止", "restart": "重啟", "pull": "更新行情", "batch": "批次作業", "status": "查詢狀態"}
+    action_label = labels.get(action, action)
+    scope = "整套服務" if (operation or {}).get("target") == "all" or "all" in services else "、".join(services) or "管理作業"
+    description = f"正在{action_label}{scope}" if state == "running" else "沒有管理操作進行中"
+    return {"action": action, "services": services, "state": state, "description": description}
+
+
+def _write_manager_operation(lock, action, services, target=None):
+    payload = json.dumps({"action": action, "services": list(services), "target": target}, ensure_ascii=False)
+    lock.seek(0)
+    lock.truncate()
+    lock.write(payload)
+    lock.flush()
+
+
+def _manager_busy(root=ROOT):
+    """Read current lock ownership without waiting; an unlocked stale file is idle."""
+    path = manager_dir(root) / "manager.lock"
+    try:
+        lock = path.open("rb")
+    except (FileNotFoundError, OSError):
+        return _busy_payload(None, state="idle")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            operation = _read_manager_operation(lock)
+            # A lock without an operation receipt is not proof of an active
+            # manager action (for example, a maintenance probe may hold it).
+            return _busy_payload(operation, state="running" if operation else "idle")
+        finally:
+            try: fcntl.flock(lock, fcntl.LOCK_UN)
+            except OSError: pass
+        return _busy_payload(None, state="idle")
+    finally:
+        lock.close()
 
 
 def _action_services(specs, root):
@@ -901,7 +981,7 @@ def _status_with_failure(specs, root, message):
     services = _action_services(specs, root)
     return {"ok": False, "message": message, "overall": _overall(services), "services": services,
             "busy": {"action": "quiesce", "services": list(specs), "state": "blocked"},
-            "dependencies": _deps()}
+            "failures": [], "dependencies": _deps()}
 
 
 def _request_quiesce(selected, root=ROOT):
@@ -1090,6 +1170,9 @@ def main(argv=None):
                 if not offline:
                     filtered["error_summary"] = "控制台批次快照讀取失敗；請刷新後確認狀態"
                 result["batches"] = filtered
+            # The online operations digest and the offline status snapshot share
+            # the same local manager lock signal.
+            result["busy"] = _manager_busy(ROOT)
             from fx.operations.manager_snapshot import present_snapshot
             result = present_snapshot(result, root=ROOT)
         elif args.action == "login-recovery":
