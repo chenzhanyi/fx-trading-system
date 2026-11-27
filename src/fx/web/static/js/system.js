@@ -182,7 +182,7 @@
     }));
   }
 
-  function renderOperations(box, operations, reload) {
+  function renderOperations(box, operations, reload, authoritativeRefresh) {
     FX.clear(box);
     const services = serviceRows(operations);
     const pull = operations.pull || {};
@@ -254,13 +254,15 @@
       const controlsAvailable = !!batch.version && batch.control?.available !== false && batch.stale !== true && !refreshRequired;
       const latestReceipt = batch.control_receipt || null;
       const actionNotice = batchControlNotices.get(key);
-      if (batch.stale === true) {
+      if (batch.stale === true || (authoritativeRefresh && latestReceipt?.request_id)) {
         for (const [requestId, item] of pendingBatchReceipts) {
-          if (String(item.batchId) === key) {
+          if (String(item.batchId) === key &&
+              (batch.stale === true || requestId !== latestReceipt.request_id)) {
             pendingBatchReceipts.delete(requestId);
           }
         }
-      } else if (latestReceipt?.request_id && pendingBatchReceipts.has(latestReceipt.request_id) &&
+      }
+      if (batch.stale !== true && latestReceipt?.request_id && pendingBatchReceipts.has(latestReceipt.request_id) &&
           (latestReceipt.state === "complete" || latestReceipt.retry_eligible !== true || !latestReceipt.pending_steps?.length)) {
         pendingBatchReceipts.delete(latestReceipt.request_id);
         if (latestReceipt.state === "complete") dismissedBatchReceipts.add(latestReceipt.request_id);
@@ -346,11 +348,11 @@
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
         lastOperations = operations;
         batchRefreshRequired.clear();
-        renderOperations(operationsBox, operations, loadOperations);
+        renderOperations(operationsBox, operations, loadOperations, true);
         return true;
       } catch (e) {
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
-        if (lastOperations) renderOperations(operationsBox, lastOperations, loadOperations);
+        if (lastOperations) renderOperations(operationsBox, lastOperations, loadOperations, false);
         else if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations));
         return false;
       }

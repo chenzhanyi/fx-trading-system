@@ -411,15 +411,18 @@ def test_incremental_benchmark_20_days_plus_200_appends(tmp_path):
     reference.advance(warm)
     incremental.advance(warm)
     all_market = pd.concat([warm, tail], ignore_index=True)
-    t0 = time.perf_counter()
+    # This is synchronous, in-process work. Wall time includes scheduler and
+    # unrelated-machine load, which can swamp the relatively short benchmark.
+    # Process CPU time measures the work performed by these two engines.
+    t0 = time.process_time()
     for i in range(1, 201):
         reference.advance(all_market.iloc[:len(warm) + i])
-    baseline_ms = (time.perf_counter() - t0) * 1000
-    t0 = time.perf_counter()
+    baseline_ms = (time.process_time() - t0) * 1000
+    t0 = time.process_time()
     for i in range(1, 201):
         incremental.advance(all_market.iloc[:len(warm) + i])
-    incremental_ms = (time.perf_counter() - t0) * 1000
-    print(f"20d M1 + 200 rounds: default={baseline_ms:.1f}ms incremental={incremental_ms:.1f}ms "
+    incremental_ms = (time.process_time() - t0) * 1000
+    print(f"20d M1 + 200 rounds CPU: default={baseline_ms:.1f}ms incremental={incremental_ms:.1f}ms "
           f"ratio={incremental_ms / baseline_ms:.3f}")
     assert incremental_ms / baseline_ms < 0.5
     _same(reference, incremental)

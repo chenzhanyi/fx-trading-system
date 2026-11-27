@@ -575,7 +575,7 @@ class BatchOperations:
                         or prior_native.get("round") != "native"
                         or prior_native.get("action") != action
                         or prior_native.get("requested_version") != body["version"]):
-                    raise ValueError("request_id identity/version/action conflict")
+                    raise ValueError("request_id 已用於不同批次身分、版本或動作，request_id conflict")
                 for field in ("session_generation", "row_id", "manifest_sha256", "batch_number", "round", "plan_id"):
                     if body.get(field) is not None and body[field] != prior_native.get(field):
                         raise ValueError("request identity mismatch")
