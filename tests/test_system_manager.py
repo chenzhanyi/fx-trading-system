@@ -72,6 +72,7 @@ def test_dependency_reports_mapping_without_secrets(monkeypatch):
 
 def test_dependency_probes_configured_office_ssh_endpoint(monkeypatch):
     calls = []
+    visited = []
     class Connected:
         def __enter__(self): return self
         def __exit__(self, *_args): return False
@@ -121,7 +122,13 @@ def test_action_lock_does_not_block_status(monkeypatch, tmp_path):
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
         monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge", "state": "stopped", "detail": "", "pid": None})
-        assert sm.manage("status", "bridge", tmp_path)["busy"]["state"] == "idle"
+        status = sm.manage("status", "bridge", tmp_path)
+        assert status["busy"]["state"] == "running"
+        assert status["busy"]["description"] == "管理器正在執行操作"
+        assert status["ok"]
+        fcntl.flock(held, fcntl.LOCK_UN)
+        idle = sm.manage("status", "bridge", tmp_path)
+        assert idle["ok"] and idle["busy"]["state"] == "idle"
 
 
 def test_status_reports_announced_manager_lock_owner(tmp_path, monkeypatch):
@@ -129,8 +136,12 @@ def test_status_reports_announced_manager_lock_owner(tmp_path, monkeypatch):
     directory.mkdir(parents=True)
     path = directory / "manager.lock"
     with path.open("w+") as held:
+        inode = path.stat().st_ino
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         sm._write_manager_operation(held, "stop", ["all"])
+        assert path.stat().st_ino == inode
+        assert path.read_text() == ""
+        assert (directory / "manager-operation.json").exists()
         monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
         monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge", "state": "stopped", "detail": "", "pid": None})
         busy = sm.manage("status", "bridge", tmp_path)["busy"]
@@ -140,6 +151,24 @@ def test_status_reports_announced_manager_lock_owner(tmp_path, monkeypatch):
         contender = sm.manage("start", "bridge", tmp_path)
         assert not contender["ok"] and contender["busy"]["state"] == "running"
         assert contender["busy"]["action"] == "stop"
+
+
+def test_status_treats_dead_manager_sidecar_as_unannounced_busy(tmp_path, monkeypatch):
+    directory = sm.manager_dir(tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "manager.lock"
+    with path.open("w+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        (directory / "manager-operation.json").write_text(json.dumps({
+            "action": "stop", "services": ["all"], "target": "all", "pid": 2147483647,
+        }))
+        monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], 8790)})
+        monkeypatch.setattr(sm, "_describe", lambda *a: {"id": "bridge", "name": "bridge",
+            "state": "stopped", "detail": "", "pid": None})
+        busy = sm.manage("status", "bridge", tmp_path)["busy"]
+        assert busy["state"] == "running"
+        assert busy["action"] == "unknown"
+        assert busy["description"] == "管理器正在執行操作"
 
 
 def test_status_ignores_unlocked_stale_manager_receipt(tmp_path, monkeypatch):
@@ -253,6 +282,90 @@ def test_all_stop_persists_disable_for_each_unloaded_service_before_clean_receip
     assert result["ok"] and len(disables) == len(sm.IDS)
     assert all(args[0] == "disable" for args in disables)
     assert clean
+
+
+def test_stop_all_includes_config_disabled_installed_office_job(monkeypatch, tmp_path):
+    from fx.operations import lifecycle
+
+    specs = {service: (service, ["configured"], None) for service in sm.IDS if service != "relay-office"}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs.copy())
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "未運行", "pid": None})
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    calls = []
+    visited = []
+    office_state = {"pid": 4242, "loaded": True}
+    def pid(service, *_):
+        return office_state["pid"] if service == "relay-office" else None
+    def loaded(service, *_):
+        return office_state["loaded"] if service == "relay-office" else False
+    monkeypatch.setattr(sm, "_pid", pid)
+    monkeypatch.setattr(sm, "_loaded", loaded)
+    monkeypatch.setattr(sm, "_pid_alive", lambda _pid: False)
+    commands = []
+    class CommandResult:
+        returncode = 0
+        stdout = stderr = ""
+    def launchctl(*args, **kwargs):
+        commands.append(args)
+        if args[0] == "bootout":
+            office_state.update(pid=None, loaded=False)
+        return CommandResult()
+    monkeypatch.setattr(sm, "_launchctl", launchctl)
+    def stop(service, service_specs, root):
+        visited.append((service, service_specs[service]))
+        if service == "relay-office":
+            return original_stop(service, service_specs, root)
+        calls.append((service, specs[service]))
+        return True, "已停止"
+    original_stop = sm._stop_one
+    monkeypatch.setattr(sm, "_stop_one", stop)
+    clean = []
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: clean.append(args))
+    result = sm.manage("stop", "all", tmp_path)
+    assert result["ok"]
+    assert calls[-1][0] == "console"
+    assert any(service == "relay-office" and value[1] == [] for service, value in visited)
+    assert [args[0] for args in commands] == ["disable", "bootout"]
+    assert all(args[1] == f"{sm._launch_domain()}/{sm.label_for('relay-office', tmp_path)}" for args in commands)
+    assert office_state == {"pid": None, "loaded": False}
+    assert clean
+
+
+def test_stop_all_omitted_office_failure_prevents_clean_receipt(monkeypatch, tmp_path):
+    from fx.operations import lifecycle
+
+    specs = {service: (service, ["configured"], None) for service in sm.IDS if service != "relay-office"}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs.copy())
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda service, *_: service == "relay-office")
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "stopped", "detail": "未運行", "pid": None})
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    class Denied:
+        returncode = 5
+        stdout = ""
+        stderr = "disable denied"
+    commands = []
+    def launchctl(*args, **kwargs):
+        commands.append(args)
+        return Denied()
+    monkeypatch.setattr(sm, "_launchctl", launchctl)
+    original_stop = sm._stop_one
+    def stop(service, service_specs, root):
+        if service == "relay-office":
+            return original_stop(service, service_specs, root)
+        return True, "已停止"
+    monkeypatch.setattr(sm, "_stop_one", stop)
+    clean = []
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: clean.append(args))
+    result = sm.manage("stop", "all", tmp_path)
+    assert not result["ok"]
+    assert any(item["service"] == "relay-office" for item in result["failures"])
+    assert commands and commands[0][0] == "disable"
+    assert not clean
 
 
 def test_restart_refuses_unconfirmed_remote_cancellation(tmp_path, monkeypatch):
@@ -892,7 +1005,7 @@ def test_duplicate_managed_activation_retries_after_owner_releases_lock(tmp_path
     retry.send_signal(signal.SIGTERM); retry.wait(timeout=5)
 
 
-def test_http_relay_releases_loopback_port_after_market_lease_timeout(monkeypatch):
+def test_http_relay_releases_loopback_port_after_market_lease_timeout():
     script = Path(__file__).parents[1] / "mt4/http80_relay.py"
     spec = importlib.util.spec_from_file_location("market_http80_relay", script)
     module = importlib.util.module_from_spec(spec)
@@ -902,41 +1015,12 @@ def test_http_relay_releases_loopback_port_after_market_lease_timeout(monkeypatc
         closed = threading.Event()
         last_lease = time.monotonic() - 1
 
-    class FakeHTTPServer:
-        """Offline listener stand-in; exercises serve_loopback shutdown without binding."""
-        instances = []
-        def __init__(self, channel, address):
-            self.channel = channel
-            self.server_address = address
-            self.stopped = threading.Event()
-            self.closed = threading.Event()
-            self.instances.append(self)
-        def serve_forever(self, poll_interval=0.2):
-            self.stopped.wait()
-        def shutdown(self):
-            self.stopped.set()
-        def server_close(self):
-            self.stopped.set()
-            self.closed.set()
-
-    monkeypatch.setattr(module, "LoopbackHTTPServer", FakeHTTPServer)
-
     address = []
     server_thread = threading.Thread(target=lambda: address.append(
         module.serve_loopback(Channel(), address=("127.0.0.1", 0), lease_timeout_s=0.2)), daemon=True)
     server_thread.start()
     server_thread.join(timeout=3)
     assert not server_thread.is_alive() and address
-
-    class OfflineSocket:
-        def __enter__(self): return self
-        def __exit__(self, *_args): return False
-        def settimeout(self, _timeout): pass
-        def connect_ex(self, endpoint):
-            assert endpoint[0] == "127.0.0.1"
-            return 61 if FakeHTTPServer.instances[0].closed.is_set() else 0
-
-    monkeypatch.setattr(socket, "socket", OfflineSocket)
     with socket.socket() as client:
         client.settimeout(1)
         assert client.connect_ex(address[0]) != 0

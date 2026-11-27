@@ -21,8 +21,18 @@ class OfficeRelayConfig:
 
     def argv(self) -> list[str]:
         """Build the one supported direct Tailscale reverse-forward command."""
-        args = [
-            SSH_EXECUTABLE, "-F", "/dev/null", "-T", "-p", str(self.ssh_port),
+        return self._argv(include_config_sandbox=True)
+
+    def baseline_argv(self) -> list[str]:
+        """Build the exact command emitted by the pre-H4 plist generator."""
+        return self._argv(include_config_sandbox=False)
+
+    def _argv(self, *, include_config_sandbox: bool) -> list[str]:
+        args = [SSH_EXECUTABLE]
+        if include_config_sandbox:
+            args += ["-F", "/dev/null"]
+        args += [
+            "-T", "-p", str(self.ssh_port),
             "-o", "StrictHostKeyChecking=yes",
             "-o", f"UserKnownHostsFile={self.known_hosts_file}",
             "-o", "GlobalKnownHostsFile=none",

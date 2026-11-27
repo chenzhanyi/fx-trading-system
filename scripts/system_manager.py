@@ -16,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import urllib.error
@@ -678,7 +679,8 @@ def _release_local_quiescence(root, token):
 
 
 def manage(action, target="all", root=ROOT):
-    root = Path(root).resolve(); specs = service_specs(root)
+    root = Path(root).resolve(); specs = dict(service_specs(root))
+    configured_services = set(specs)
     selected = list(specs) if target == "all" else ([target] if target in specs else [])
     if not selected:
         raise ValueError(f"未知服務：{target}")
@@ -708,9 +710,23 @@ def manage(action, target="all", root=ROOT):
     try:
         _write_manager_operation(lock, action, selected, target)
     except Exception:
+        _clear_manager_operation(lock)
         lock.close()
         raise
     try:
+        # Settings may have disabled a relay after its launchd plist was
+        # installed. Include only omitted services with concrete installed or
+        # loaded state; never synthesize a command for rollback/start.
+        if action == "stop" and target == "all":
+            for service in IDS:
+                if service in specs:
+                    continue
+                installed = (_launch_agents_dir(root) / f"{label_for(service, root)}.plist").is_file()
+                active = False if installed else bool(_pid(service, root) or _loaded(service, root))
+                if installed or active:
+                    name = {"relay-office": "Office SSH 轉接", "relay-demo": "Demo SSH 行情轉接"}.get(service, service)
+                    specs[service] = (name, [], None)
+                    selected.append(service)
         ok, message = True, "操作完成"
         quiesce_token = None
         shadow_token = None
@@ -791,10 +807,13 @@ def manage(action, target="all", root=ROOT):
                 # Restore only services this operation stopped; console remains
                 # available to release the exact quiesce owner token.
                 for svc in START_ORDER:
-                    if svc in stopped_services:
-                        restored, detail = _start_one(svc, specs, root)
-                        if not restored:
-                            message += f"；回復 {svc} 失敗：{detail}"
+                    if svc in stopped_services and svc in configured_services:
+                        try:
+                            restored, detail = _start_one(svc, specs, root)
+                            if not restored:
+                                message += f"；回復 {svc} 失敗：{detail}"
+                        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+                            message += f"；回復 {svc} 失敗：{exc}"
             if action == "start" and (target == "all" or "console" in selected):
                 quiesce_token = quiesce_token or owned_gate_token
             if action == "start" and "shadow" in selected and target != "all" and not quiesce_token:
@@ -842,10 +861,13 @@ def manage(action, target="all", root=ROOT):
                     if was_active: stopped_services.append(svc)
             if not ok and stopped_services:
                 for svc in START_ORDER:
-                    if svc in stopped_services:
-                        restored, detail = _start_one(svc, specs, root)
-                        if not restored:
-                            message += f"；回復 {svc} 失敗：{detail}"
+                    if svc in stopped_services and svc in configured_services:
+                        try:
+                            restored, detail = _start_one(svc, specs, root)
+                            if not restored:
+                                message += f"；回復 {svc} 失敗：{detail}"
+                        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+                            message += f"；回復 {svc} 失敗：{exc}"
         services = _action_services(specs, root)
         pending = _remote_pending(root)
         if action == "stop" and (target == "all" or "console" in selected) and pending:
@@ -891,6 +913,7 @@ def manage(action, target="all", root=ROOT):
             result["failures"] = failures
         return result
     finally:
+        _clear_manager_operation(lock)
         lock.close()
 
 
@@ -913,15 +936,25 @@ def _read_manager_operation(lock):
     if lock is None:
         return None
     try:
-        lock.seek(0)
-        value = json.loads(lock.read())
+        path = Path(lock.name)
+        sidecar = path.with_name("manager-operation.json")
+        try:
+            value = json.loads(sidecar.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            # Older H4 lock inodes could contain stale receipts; a held lock
+            # without the new sidecar is safely reported as generic busy.
+            return None
         if (not isinstance(value, dict) or not isinstance(value.get("action"), str)
                 or not isinstance(value.get("services"), list)
                 or not all(isinstance(service, str) for service in value["services"])
-                or value.get("target") is not None and not isinstance(value.get("target"), str)):
+                or value.get("target") is not None and not isinstance(value.get("target"), str)
+                or not isinstance(value.get("pid"), int) or isinstance(value.get("pid"), bool)
+                or value["pid"] <= 0):
+            return None
+        if not _pid_alive_or_accessible(value["pid"]):
             return None
         return value
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, OverflowError):
         return None
 
 
@@ -936,11 +969,48 @@ def _busy_payload(operation, *, state, fallback_action="status", fallback_servic
 
 
 def _write_manager_operation(lock, action, services, target=None):
-    payload = json.dumps({"action": action, "services": list(services), "target": target}, ensure_ascii=False)
-    lock.seek(0)
-    lock.truncate()
-    lock.write(payload)
-    lock.flush()
+    path = Path(lock.name).with_name("manager-operation.json")
+    payload = json.dumps({"action": action, "services": list(services), "target": target,
+                          "pid": os.getpid()}, ensure_ascii=False).encode("utf-8")
+    fd, temporary = tempfile.mkstemp(prefix=".manager-operation-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def _clear_manager_operation(lock):
+    try:
+        path = Path(lock.name).with_name("manager-operation.json")
+        path.unlink()
+    except (FileNotFoundError, OSError, AttributeError):
+        pass
+
+
+def _pid_alive_or_accessible(pid):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OverflowError:
+        return False
+    except OSError:
+        return False
 
 
 def _manager_busy(root=ROOT):
@@ -955,9 +1025,11 @@ def _manager_busy(root=ROOT):
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             operation = _read_manager_operation(lock)
-            # A lock without an operation receipt is not proof of an active
-            # manager action (for example, a maintenance probe may hold it).
-            return _busy_payload(operation, state="running" if operation else "idle")
+            # Lock ownership is authoritative. During the brief interval before
+            # the owner publishes its operation receipt, report generic busy.
+            if operation is None:
+                return {"action": "unknown", "services": [], "state": "running", "description": "管理器正在執行操作"}
+            return _busy_payload(operation, state="running")
         finally:
             try: fcntl.flock(lock, fcntl.LOCK_UN)
             except OSError: pass

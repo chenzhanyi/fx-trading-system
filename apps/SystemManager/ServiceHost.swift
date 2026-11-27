@@ -31,6 +31,13 @@ private struct OfficeRelayConfiguration: Decodable {
                  "-o", "ServerAliveCountMax=2", endpoint]
         return args
     }
+
+    func baselineArgv() -> [String]? {
+        guard let canonical = argv() else { return nil }
+        // The original launchd plist used hosts.py's _base_command: identical
+        // policy and settings, with only the later-added -F /dev/null absent.
+        return Array(canonical.prefix(1)) + Array(canonical.dropFirst(3))
+    }
 }
 
 /// Launchd entry point for managed services. Keeping the executable inside the
@@ -157,12 +164,8 @@ enum ServiceHost {
         case "relay-office":
             guard let configData = officeRelayConfigData(root: projectRoot),
                   let officeConfig = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData),
-                  let canonicalInner = officeConfig.argv(),
-                  inner.elementsEqual(canonicalInner, by: { $0.utf8.elementsEqual($1.utf8) }),
-                  waitPort == officeConfig.bridge_port, command[10] == officeConfig.wait_host,
-                  let canonical = officeManagedCommand(root: projectRoot, config: officeConfig, inner: canonicalInner),
-                  command.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) }) else { return nil }
-            return canonical
+                  waitPort == officeConfig.bridge_port, command[10] == officeConfig.wait_host else { return nil }
+            return trustedOfficeManagedCommand(root: projectRoot, config: officeConfig, command: command)
         case "cot-poll":
             return inner == [python, "-u", "-m", "fx.operations.cot_service", "poll-daemon", "--interval-seconds", "900"] ? command : nil
         case "cot-sync":
@@ -196,8 +199,24 @@ enum ServiceHost {
 
     static func validateOfficeRelay(_ argv: [String], configData: Data) -> Bool {
         guard let config = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData),
-              let canonical = config.argv() else { return false }
+              let canonical = config.argv(), let baseline = config.baselineArgv() else { return false }
         return argv.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
+            || argv.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) })
+    }
+
+    static func validateOfficeManagedRelay(_ command: [String], root: String, configData: Data) -> Bool {
+        guard let config = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData) else { return false }
+        return trustedOfficeManagedCommand(root: root, config: config, command: command) != nil
+    }
+
+    private static func trustedOfficeManagedCommand(root: String, config: OfficeRelayConfiguration,
+                                                     command: [String]) -> [String]? {
+        guard let canonicalInner = config.argv(), let baselineInner = config.baselineArgv(),
+              let canonical = officeManagedCommand(root: root, config: config, inner: canonicalInner),
+              let baseline = officeManagedCommand(root: root, config: config, inner: baselineInner),
+              command.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
+                || command.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) else { return nil }
+        return canonical
     }
 
     private static func officeManagedCommand(root: String, config: OfficeRelayConfiguration, inner: [String]) -> [String]? {

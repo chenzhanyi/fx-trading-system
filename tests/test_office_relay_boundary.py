@@ -24,7 +24,7 @@ spec.loader.exec_module(runner)
 def config() -> OfficeRelayConfig:
     return OfficeRelayConfig(
         endpoint="office-user@100.64.1.2", ssh_port=2222,
-        identity_file="/tmp/id_ed25519", known_hosts_file="/tmp/known_hosts",
+        identity_file="/private/tmp/id_ed25519", known_hosts_file="/private/tmp/known_hosts",
         connect_timeout_s=9, bridge_port=8791, wait_host="127.0.0.1", host_key_alias="office-node",
     )
 
@@ -32,7 +32,19 @@ def config() -> OfficeRelayConfig:
 def test_runner_requires_exact_full_argv_and_wait_settings():
     cfg = config()
     argv = cfg.argv()
+    baseline = cfg.baseline_argv()
     assert runner._office_command_matches(argv, "127.0.0.1", 8791, cfg)
+    assert runner._office_command_matches(baseline, "127.0.0.1", 8791, cfg)
+    assert baseline == [
+        "/usr/bin/ssh", "-T", "-p", "2222", "-o", "StrictHostKeyChecking=yes",
+        "-o", "UserKnownHostsFile=/private/tmp/known_hosts", "-o", "GlobalKnownHostsFile=none",
+        "-o", "HostKeyAlias=office-node", "-o", "IdentitiesOnly=yes", "-o",
+        "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no", "-o",
+        "ForwardAgent=no", "-o", "RequestTTY=no", "-o", "ConnectTimeout=9", "-o",
+        "ServerAliveInterval=5", "-o", "ConnectionAttempts=1", "-i", "/private/tmp/id_ed25519",
+        "-o", "BatchMode=yes", "-N", "-R", "127.0.0.1:80:127.0.0.1:8791", "-o",
+        "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2", "office-user@100.64.1.2",
+    ]
 
     for changed in (
         ["/tmp/ssh", *argv[1:]],
@@ -67,7 +79,7 @@ def test_managed_runner_rejects_bad_argv_and_executes_only_canonical(monkeypatch
 
     base = ["--managed", "--service", "relay-office", "--lock-file", str(tmp_path / "relay.lock"),
             "--state-file", str(tmp_path / "relay.json"), "--wait-host", "127.0.0.1",
-            "--wait-port", "8791", "--", *cfg.argv()]
+            "--wait-port", "8791", "--", *cfg.baseline_argv()]
     invalid = base.copy()
     invalid[-1] = "-v"
     assert runner.managed_main(invalid) == 78

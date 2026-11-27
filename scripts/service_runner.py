@@ -41,7 +41,7 @@ def _office_command_matches(command, wait_host, wait_port, relay_config=None):
     if relay_config is None:
         from fx.operations.office_relay import office_relay_config
         relay_config = office_relay_config()
-    return (command == relay_config.argv()
+    return (command in (relay_config.argv(), relay_config.baseline_argv())
             and wait_port == relay_config.bridge_port
             and wait_host == relay_config.wait_host)
 
