@@ -874,6 +874,218 @@ def test_office_plist_publish_failure_restores_previous_path_receipt(tmp_path, m
     assert not list(receipt.parent.glob("*.backup"))
 
 
+def _office_recovery_manager_fixture(tmp_path, monkeypatch, *, record=True, tilde_template=False):
+    """Build a launchd-free Office manager fixture backed by the real path receipt."""
+    from fx.operations.office_relay import office_relay_config, office_relay_record_path, write_office_relay_record
+
+    monkeypatch.setenv("FX_TEST_OFFICE_IDENTITY", str(tmp_path / "identity file"))
+    monkeypatch.setenv("FX_TEST_OFFICE_KNOWN_HOSTS", str(tmp_path / "known hosts"))
+    identity_template = "$FX_TEST_OFFICE_IDENTITY"
+    if tilde_template:
+        import pwd
+        username = pwd.getpwuid(os.getuid()).pw_name
+        monkeypatch.setenv("FX_TEST_OFFICE_USERNAME", username)
+        identity_template = "~${FX_TEST_OFFICE_USERNAME}/.ssh/office_identity"
+    settings = {"bridge": {"port": 8791, "bind": "127.0.0.1"},
+                "shadow": {"workers": {"windows-office": {
+                    "host": "100.64.1.2", "user": "office-user", "enabled": True,
+                    "port": 2222, "identity_file": identity_template,
+                    "known_hosts_file": "${FX_TEST_OFFICE_KNOWN_HOSTS}",
+                    "connect_timeout_s": 9, "host_key_alias": "office-node"}}}}
+    monkeypatch.setattr(sm.config, "settings", lambda: settings)
+    monkeypatch.setattr("fx.shadow.hosts.shutil.which", lambda _name: "/usr/bin/ssh")
+    launcher = tmp_path / "SystemManager"
+    launcher.touch()
+    monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
+    agents = sm.manager_dir(tmp_path) / "LaunchAgents"
+    monkeypatch.setattr(sm, "_launch_agents_dir", lambda _root: agents)
+    cfg = office_relay_config(settings)
+    receipt = office_relay_record_path(tmp_path)
+    if record:
+        write_office_relay_record(receipt, cfg)
+    monkeypatch.delenv("FX_TEST_OFFICE_IDENTITY")
+    monkeypatch.delenv("FX_TEST_OFFICE_KNOWN_HOSTS")
+    if tilde_template:
+        monkeypatch.delenv("FX_TEST_OFFICE_USERNAME")
+    return settings, cfg, receipt, agents, launcher
+
+
+def test_start_office_recovers_unresolved_paths_from_valid_managed_record(tmp_path, monkeypatch):
+    import plistlib
+
+    _settings, cfg, receipt, _agents, launcher = _office_recovery_manager_fixture(tmp_path, monkeypatch)
+    receipt_stat = receipt.stat()
+    receipt_bytes = receipt.read_bytes()
+    office_states = iter([{"pid": None, "state": "stopped", "detail": ""},
+                          {"pid": 4567, "state": "ready", "detail": ""}])
+    def describe(service, *_args, **_kwargs):
+        if service == "relay-office":
+            return next(office_states, {"pid": 4567, "state": "ready", "detail": ""})
+        return {"pid": None, "state": "stopped", "detail": ""}
+    monkeypatch.setattr(sm, "_describe", describe)
+    monkeypatch.setattr(sm, "_loaded", lambda *_args, **_kwargs: False)
+    calls = []
+    class Result:
+        returncode = 0
+        stdout = stderr = ""
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: calls.append(args) or Result())
+
+    ok, _message = sm._start_one("relay-office", {"relay-office": ("Office", [], None)}, tmp_path)
+
+    assert ok
+    assert calls[0][0] == "enable"
+    assert any(call[0] == "bootstrap" for call in calls)
+    payload = plistlib.loads((sm.manager_dir(tmp_path) / "LaunchAgents" /
+                              f"{sm.label_for('relay-office', tmp_path)}.plist").read_bytes())
+    wrapped = sm._managed_command("relay-office", cfg.argv(), tmp_path, office_cfg=cfg)
+    assert payload["ProgramArguments"] == [str(launcher), "--run-service", "relay-office", *wrapped]
+    assert receipt.read_bytes() == receipt_bytes
+    assert receipt.stat().st_ino == receipt_stat.st_ino
+
+
+@pytest.mark.parametrize("invalid_record", ["missing", "tampered", "wrong_mode", "identity_mismatch", "malformed"])
+def test_start_office_rejects_invalid_recovery_record_without_launchctl_or_stop(
+        tmp_path, monkeypatch, invalid_record):
+    from fx.operations.office_relay import office_relay_record_path
+
+    settings, _cfg, receipt, _agents, _launcher = _office_recovery_manager_fixture(
+        tmp_path, monkeypatch, record=invalid_record != "missing")
+    if invalid_record == "tampered":
+        receipt.write_bytes(receipt.read_bytes().replace(b"identity file", b"other file"))
+    elif invalid_record == "wrong_mode":
+        receipt.chmod(0o644)
+    elif invalid_record == "identity_mismatch":
+        changed = dict(settings)
+        changed["bridge"] = {**settings["bridge"], "port": 8792}
+        monkeypatch.setattr(sm.config, "settings", lambda: changed)
+    elif invalid_record == "malformed":
+        receipt.write_text("{not-json", encoding="utf-8")
+    assert office_relay_record_path(tmp_path) == receipt
+    monkeypatch.setattr(sm, "_describe", lambda *_args, **_kwargs: {"pid": None, "state": "stopped", "detail": ""})
+    calls = []
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: calls.append(args))
+    stopped = []
+    monkeypatch.setattr(sm, "_stop_one", lambda *args, **kwargs: stopped.append(args) or (True, "stopped"))
+
+    try:
+        result = sm._start_one("relay-office", {"relay-office": ("Office", [], None)}, tmp_path)
+        message = " ".join(str(part) for part in result)
+    except (OSError, RuntimeError, ValueError) as exc:
+        message = str(exc)
+
+    assert "補齊環境變數" in message
+    assert "重新安裝" in message
+    assert calls == []
+    assert stopped == []
+
+    # The restart entry point must reject the same record before it stops the
+    # currently running Office relay. It reports a structured failure result.
+    restart_stops = []
+    monkeypatch.setattr(sm, "_pid", lambda *_args, **_kwargs: 4567)
+    monkeypatch.setattr(sm, "_loaded", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *args, **kwargs:
+                        restart_stops.append(service) or (True, "stopped"))
+    restart = sm.manage("restart", "relay-office", tmp_path)
+    assert restart["ok"] is False
+    assert "補齊環境變數" in restart["message"]
+    assert "重新安裝" in restart["message"]
+    assert restart_stops == []
+    assert calls == []
+
+
+def test_restart_all_preflights_office_record_before_stopping_services(tmp_path, monkeypatch):
+    _office_recovery_manager_fixture(tmp_path, monkeypatch, record=False)
+    stopped = []
+    monkeypatch.setattr(sm, "_pid", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *args, **kwargs:
+                        stopped.append(service) or (True, "stopped"))
+    monkeypatch.setattr(sm, "_describe", lambda *_args, **_kwargs: {"pid": None, "state": "stopped", "detail": ""})
+
+    try:
+        result = sm.manage("restart", "all", tmp_path)
+        message = json.dumps(result, ensure_ascii=False)
+    except (OSError, RuntimeError, ValueError) as exc:
+        message = str(exc)
+
+    assert stopped == []
+    assert "補齊環境變數" in message
+    assert "重新安裝" in message
+
+
+def test_start_office_with_expanded_environment_paths_writes_record_and_plist(tmp_path, monkeypatch):
+    import plistlib
+    from fx.operations.office_relay import office_relay_config, office_relay_record_path, resolve_office_relay_config
+
+    settings, cfg, receipt, _agents, launcher = _office_recovery_manager_fixture(tmp_path, monkeypatch, record=False)
+    monkeypatch.setenv("FX_TEST_OFFICE_IDENTITY", str(tmp_path / "identity file"))
+    monkeypatch.setenv("FX_TEST_OFFICE_KNOWN_HOSTS", str(tmp_path / "known hosts"))
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text("stale corrupt receipt", encoding="utf-8")
+    states = iter([{"pid": None, "state": "stopped", "detail": ""},
+                   {"pid": 4567, "state": "ready", "detail": ""}])
+    monkeypatch.setattr(sm, "_describe", lambda *_args, **_kwargs: next(states))
+    monkeypatch.setattr(sm, "_loaded", lambda *_args, **_kwargs: False)
+    class Result:
+        returncode = 0
+        stdout = stderr = ""
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Result())
+
+    ok, _message = sm._start_one("relay-office", {"relay-office": ("Office", [], None)}, tmp_path)
+
+    assert ok
+    assert office_relay_record_path(tmp_path).is_file()
+    receipt_stat = office_relay_record_path(tmp_path).stat()
+    assert receipt_stat.st_mode & 0o777 == 0o600
+    assert receipt.read_text(encoding="utf-8") != "stale corrupt receipt"
+    monkeypatch.delenv("FX_TEST_OFFICE_IDENTITY")
+    monkeypatch.delenv("FX_TEST_OFFICE_KNOWN_HOSTS")
+    fallback_cfg = office_relay_config(settings, allow_typed_fallback=True)
+    assert resolve_office_relay_config(fallback_cfg, office_relay_record_path(tmp_path)).argv() == cfg.argv()
+    payload = plistlib.loads((sm.manager_dir(tmp_path) / "LaunchAgents" /
+                              f"{sm.label_for('relay-office', tmp_path)}.plist").read_bytes())
+    assert payload["ProgramArguments"] == [str(launcher), "--run-service", "relay-office",
+                                           *sm._managed_command("relay-office", cfg.argv(), tmp_path, office_cfg=cfg)]
+
+
+def test_service_specs_and_start_office_accept_tilde_env_template_with_record(tmp_path, monkeypatch):
+    import plistlib
+    from fx.operations import manager_snapshot
+
+    _settings, cfg, receipt, _agents, launcher = _office_recovery_manager_fixture(
+        tmp_path, monkeypatch, tilde_template=True)
+    office_states = iter([{"pid": None, "state": "stopped", "detail": ""},
+                          {"pid": 4567, "state": "ready", "detail": ""}])
+    def describe(service, *_args, **_kwargs):
+        if service == "relay-office":
+            return next(office_states, {"pid": 4567, "state": "ready", "detail": ""})
+        return {"pid": None, "state": "stopped", "detail": ""}
+    monkeypatch.setattr(sm, "_describe", describe)
+    class Result:
+        returncode = 0
+        stdout = stderr = ""
+    launch_calls = []
+    monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: launch_calls.append(args) or Result())
+    monkeypatch.setattr(sm, "_pid", lambda *_args, **_kwargs: 4567)
+    monkeypatch.setattr(sm, "_loaded", lambda *_args, **_kwargs: True)
+    stop_calls = []
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *_args, **_kwargs:
+                        stop_calls.append(service) or (True, "stopped"))
+    monkeypatch.setattr(manager_snapshot, "operations_snapshot", lambda _root: {
+        "services": [{"id": "relay-office", "state": "ready"}]})
+
+    result = sm.manage("restart", "relay-office", tmp_path)
+
+    assert result["ok"], result["message"]
+    assert stop_calls == ["relay-office"]
+    assert any(call[0] == "bootstrap" for call in launch_calls)
+    assert receipt.is_file() and receipt.stat().st_mode & 0o777 == 0o600
+    payload = plistlib.loads((sm.manager_dir(tmp_path) / "LaunchAgents" /
+                              f"{sm.label_for('relay-office', tmp_path)}.plist").read_bytes())
+    assert payload["ProgramArguments"] == [str(launcher), "--run-service", "relay-office",
+                                           *sm._managed_command("relay-office", cfg.argv(), tmp_path, office_cfg=cfg)]
+
+
 def test_status_reports_legacy_cot_process_alongside_managed_service(monkeypatch):
     class Result:
         returncode = 0

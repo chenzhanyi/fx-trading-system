@@ -183,7 +183,7 @@ def _read_office_relay_record(path: Path, cfg: OfficeRelayConfig) -> tuple[str, 
         payload = {k: record[k] for k in ("format_version", "created_at_utc", "settings_identity", "identity_file", "known_hosts_file")}
     except FileNotFoundError as exc:
         raise ValueError("Office relay 路徑變數未設定且沒有可信路徑紀錄，請使用系統管理工具重新安裝") from exc
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("Office relay 路徑紀錄格式無效，請使用系統管理工具重新安裝") from exc
     try:
         if not isinstance(payload["created_at_utc"], str):
@@ -218,26 +218,14 @@ def resolve_office_relay_config(cfg: OfficeRelayConfig, record_path: str | Path 
     return resolved
 
 
-def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
-    """Load validated application settings and construct immutable relay config."""
-    runtime_query = settings is None
-    if settings is None:
-        from fx.data import config
-        settings = config.settings()
+def load_hosts_for_office_relay(settings: dict, *, allow_typed_fallback: bool = False):
+    """Load typed worker settings, optionally tolerating unresolved ~${VAR} paths."""
     from fx.shadow.hosts import load_hosts
 
-    bridge = settings.get("bridge") or {}
-    bridge_port = bridge.get("port", 8790)
-    if isinstance(bridge_port, bool) or not isinstance(bridge_port, int) or not 1 <= bridge_port <= 65535:
-        raise ValueError("bridge.port 須為 1–65535 的整數")
     try:
-        hosts = load_hosts(settings)
+        return load_hosts(settings)
     except RuntimeError:
-        # expanduser() treats an unresolved leading ~${VAR} as a username
-        # and raises RuntimeError. Validate the same settings with a harmless
-        # absolute placeholder only for those unresolved Office path fields;
-        # retain the originals below so runner recovery remains slot-specific.
-        if not runtime_query:
+        if not allow_typed_fallback:
             raise
         raw_workers = (((settings or {}).get("shadow") or {}).get("workers") or {})
         raw_office = raw_workers.get("windows-office") if isinstance(raw_workers, dict) else None
@@ -255,7 +243,24 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
         retry_office = retry["shadow"]["workers"]["windows-office"]
         for key in replacements:
             retry_office[key] = "/"
-        hosts = load_hosts(retry)
+        return load_hosts(retry)
+
+
+def office_relay_config(settings: dict | None = None, *, allow_typed_fallback: bool = False) -> OfficeRelayConfig:
+    """Load validated application settings and construct immutable relay config."""
+    runtime_query = settings is None
+    if settings is None:
+        from fx.data import config
+        settings = config.settings()
+    bridge = settings.get("bridge") or {}
+    bridge_port = bridge.get("port", 8790)
+    if isinstance(bridge_port, bool) or not isinstance(bridge_port, int) or not 1 <= bridge_port <= 65535:
+        raise ValueError("bridge.port 須為 1–65535 的整數")
+    # expanduser() treats an unresolved leading ~${VAR} as a username and
+    # raises RuntimeError. Runtime callers and the manager can opt into a
+    # harmless placeholder for validation; explicit shared settings stay strict.
+    hosts = load_hosts_for_office_relay(
+        settings, allow_typed_fallback=(runtime_query or allow_typed_fallback))
     host = hosts.get("windows-office")
     if host is None or not host.enabled:
         raise ValueError("Office SSH relay 未啟用")

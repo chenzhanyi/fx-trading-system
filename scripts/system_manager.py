@@ -66,16 +66,16 @@ def _bridge_bind(settings=None):
 
 
 def _relay_commands(settings):
-    from fx.shadow.hosts import load_hosts
-    hosts = load_hosts(settings)
+    from fx.operations.office_relay import load_hosts_for_office_relay, office_relay_config
+    hosts = load_hosts_for_office_relay(settings, allow_typed_fallback=True)
     result = {}
     demo = hosts.get("windows-mt4")
     if demo and demo.enabled:
         result["relay-demo"] = [sys.executable, str(ROOT / "scripts" / "bridge_ssh_relay.py"), "windows-mt4"]
     office = hosts.get("windows-office")
     if office and office.enabled:
-        from fx.operations.office_relay import office_relay_config
-        result["relay-office"] = office_relay_config(settings).argv()
+        cfg = office_relay_config(settings, allow_typed_fallback=True)
+        result["relay-office"] = cfg.argv()
     return result
 
 
@@ -331,20 +331,21 @@ def _process_cwd(pid):
     return None
 
 
-def _write_plist(service, spec, root=ROOT):
+def _write_plist(service, spec, root=ROOT, *, office_prepared=None):
     name, command, _ = spec
     root = Path(root).resolve()
     office_cfg = None
     office_record = None
+    office_record_from_fallback = False
     previous_office_record = None
     if service == "relay-office":
         # Keep the command, readiness probe, and durable path receipt tied to
         # one trusted settings snapshot. The supplied spec is never authority.
-        from fx.operations.office_relay import (
-            office_relay_config, office_relay_record_path, write_office_relay_record,
-        )
-        settings = config.settings()
-        office_cfg = office_relay_config(settings)
+        if office_prepared is not None:
+            office_cfg, office_record_from_fallback = office_prepared
+        else:
+            office_cfg, office_record_from_fallback = _prepare_office_start(root)
+        from fx.operations.office_relay import office_relay_record_path, write_office_relay_record
         command = office_cfg.argv()
         office_record = office_relay_record_path(root)
     directory = manager_dir(root); directory.mkdir(parents=True, exist_ok=True)
@@ -377,7 +378,7 @@ def _write_plist(service, spec, root=ROOT):
     receipt_written = False
     preserve_backup = False
     try:
-        if office_cfg is not None:
+        if office_cfg is not None and not office_record_from_fallback:
             backup_candidate = office_record.with_name(
                 office_record.name + f".{uuid.uuid4().hex}.backup")
             try:
@@ -477,7 +478,7 @@ def _service_launcher():
     return Path.home() / "Applications" / "外匯系統管理.app" / "Contents" / "MacOS" / "SystemManager"
 
 
-def _start_one(service, specs, root=ROOT):
+def _start_one(service, specs, root=ROOT, *, office_prepared=None):
     state = _describe(service, specs, root)
     if state["pid"] and state["state"] == "ready": return True, "已在運行並就緒"
     if state["pid"] and state["state"] == "running": return True, "轉接監控運行中；遠端尚未確認"
@@ -491,7 +492,9 @@ def _start_one(service, specs, root=ROOT):
         if state["pid"]: return False, "既有服務健康檢查逾時"
     if state["state"] == "unmanaged":
         return False, state["detail"]
-    path = _write_plist(service, specs[service], root)
+    path = (_write_plist(service, specs[service], root, office_prepared=office_prepared)
+            if service == "relay-office" and office_prepared is not None
+            else _write_plist(service, specs[service], root))
     label = _launch_domain() + "/" + label_for(service, root)
     enabled = _launchctl("enable", label)
     if enabled.returncode:
@@ -510,6 +513,21 @@ def _start_one(service, specs, root=ROOT):
             return False, state["detail"]
         time.sleep(.25)
     return False, "啟動逾時；請查看服務日誌"
+
+
+def _prepare_office_start(root):
+    """Resolve Office paths before any restart stops a managed service."""
+    from fx.operations.office_relay import (
+        office_relay_config, office_relay_record_path, resolve_office_relay_config,
+    )
+    settings = config.settings()
+    cfg = office_relay_config(settings, allow_typed_fallback=True)
+    from_receipt = bool(cfg.unresolved_paths)
+    try:
+        cfg = resolve_office_relay_config(cfg, office_relay_record_path(root))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"Office relay 路徑無法核實（{exc}），請補齊環境變數後重新安裝") from exc
+    return cfg, from_receipt
 
 
 def _stop_one(service, specs, root=ROOT, *, force_bootout=False):
@@ -807,6 +825,14 @@ def manage(action, target="all", root=ROOT):
         busy = {"action": action, "services": selected, "state": "running"}
         current_gate_token = None
         owned_gate_token = None
+        office_prepared = None
+        if action in ("start", "restart") and "relay-office" in selected:
+            try:
+                office_prepared = _prepare_office_start(root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                result = _status_with_failure(specs, root, str(exc))
+                result["busy"] = {"action": action, "services": list(selected), "state": "blocked"}
+                return result
         if action in ("start", "restart") and (target == "all" or "console" in selected or "shadow" in selected):
             try:
                 current_gate_token = _gate_owner_token(root)
@@ -871,7 +897,11 @@ def manage(action, target="all", root=ROOT):
             if action != "restart" or ok:
                 for svc in START_ORDER:
                     if svc in selected:
-                        good, msg = _start_one(svc, specs, root); ok &= good
+                        if svc == "relay-office" and office_prepared is not None:
+                            good, msg = _start_one(svc, specs, root, office_prepared=office_prepared)
+                        else:
+                            good, msg = _start_one(svc, specs, root)
+                        ok &= good
                         if not good: message = f"{svc} 啟動失敗：{msg}"
             elif stopped_services:
                 # Restore only services this operation stopped; console remains
@@ -879,7 +909,10 @@ def manage(action, target="all", root=ROOT):
                 for svc in START_ORDER:
                     if svc in stopped_services and svc in configured_services:
                         try:
-                            restored, detail = _start_one(svc, specs, root)
+                            if svc == "relay-office" and office_prepared is not None:
+                                restored, detail = _start_one(svc, specs, root, office_prepared=office_prepared)
+                            else:
+                                restored, detail = _start_one(svc, specs, root)
                             if not restored:
                                 message += f"；回復 {svc} 失敗：{detail}"
                         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
