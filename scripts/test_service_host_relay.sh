@@ -4,11 +4,94 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/module-cache"
+FIXTURE="$TMP/isolated-checkout"
+mkdir -p "$FIXTURE/src" "$FIXTURE/scripts" "$FIXTURE/config" "$FIXTURE/.venv/bin"
+cp -R "$ROOT/src/fx" "$FIXTURE/src/"
+cp "$ROOT/scripts/service_runner.py" "$FIXTURE/scripts/"
+PYTHON="${H4_TEST_PYTHON:-}"
+if [[ -z "$PYTHON" ]]; then
+    if [[ -x "$ROOT/.venv/bin/python" ]]; then
+        PYTHON="$ROOT/.venv/bin/python"
+    else
+        PYTHON="$(command -v python3)"
+    fi
+fi
+printf '#!/bin/bash\nexec %q "$@"\n' "$PYTHON" > "$FIXTURE/.venv/bin/python"
+chmod +x "$FIXTURE/.venv/bin/python"
+cat > "$FIXTURE/config/settings.yaml" <<'YAML'
+bridge:
+  bind: 127.0.0.1
+  port: 8791
+backtest: {}
+shadow:
+  workers:
+    windows-office:
+      host: 100.64.1.2
+      user: office-user
+      port: 2222
+      identity_file: ${H4_FIXTURE_DIR}/identity
+      known_hosts_file: ${H4_FIXTURE_DIR}/known_hosts
+      connect_timeout_s: 9
+      host_key_alias: office-node
+      enabled: true
+YAML
+H4_FIXTURE_DIR="/nonexistent/Office Keys" PATH=/usr/bin:/bin "$PYTHON" -B -I - "$FIXTURE" > "$TMP/baseline-argv.json" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1] + "/src")
+from fx.data.config import settings
+from fx.shadow.hosts import load_hosts
+settings = settings()
+host = load_hosts(settings)["windows-office"]
+base = host._base_command(batch=True)
+clean = []
+index = 0
+while index < len(base):
+    if base[index:index + 2] == ["-o", "ClearAllForwardings=yes"]:
+        index += 2
+        continue
+    clean.append(base[index])
+    index += 1
+port = int((settings.get("bridge") or {}).get("port", 8790))
+argv = clean[:-1] + ["-N", "-R", f"127.0.0.1:80:127.0.0.1:{port}",
+                     "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveCountMax=2", host.destination]
+print(json.dumps(argv))
+PY
 cat > "$TMP/relay_test.swift" <<'SWIFT'
 import Foundation
 
 @main struct RelayBoundaryTest {
     static func main() {
+        guard ProcessInfo.processInfo.environment["H4_FIXTURE_DIR"] == nil,
+              let fixtureRoot = ProcessInfo.processInfo.environment["H4_FIXTURE_ROOT"],
+              let baselinePath = ProcessInfo.processInfo.environment["H4_BASELINE_ARGV"],
+              let configData = ServiceHost.officeRelayConfigData(root: fixtureRoot),
+              let baselineData = try? Data(contentsOf: URL(fileURLWithPath: baselinePath)),
+              let fixtureBaseline = try? JSONDecoder().decode([String].self, from: baselineData) else {
+            fatalError("isolated Office relay settings query / baseline fixture required; H4_FIXTURE_DIR must be absent")
+        }
+        precondition(fixtureBaseline[0] == "/usr/bin/ssh")
+        precondition(fixtureBaseline[fixtureBaseline.firstIndex(of: "-i")! + 1] == "/nonexistent/Office Keys/identity")
+        precondition(fixtureBaseline.first(where: { $0.hasPrefix("UserKnownHostsFile=") }) == "UserKnownHostsFile=/nonexistent/Office Keys/known_hosts")
+        let wrappedPrefix = [fixtureRoot + "/.venv/bin/python", fixtureRoot + "/scripts/service_runner.py",
+                             "--managed", "--service", "relay-office", "--lock-file",
+                             fixtureRoot + "/.cache/service-manager/services/relay-office.lock", "--state-file",
+                             fixtureRoot + "/.cache/service-manager/services/relay-office.json", "--wait-host",
+                             "127.0.0.1", "--wait-port", "8791", "--"]
+        let wrappedFixtureBaseline = wrappedPrefix + fixtureBaseline
+        precondition(ServiceHost.validateOfficeRelay(fixtureBaseline, configData: configData))
+        precondition(ServiceHost.validateOfficeManagedRelay(wrappedFixtureBaseline, root: fixtureRoot, configData: configData))
+        var altered = wrappedFixtureBaseline
+        altered.insert("-v", at: altered.count - 1)
+        precondition(!ServiceHost.validateOfficeManagedRelay(altered, root: fixtureRoot, configData: configData))
+        altered = wrappedFixtureBaseline
+        altered.swapAt(16, 17)
+        precondition(!ServiceHost.validateOfficeManagedRelay(altered, root: fixtureRoot, configData: configData))
+        altered = wrappedFixtureBaseline
+        altered[14] = "/tmp/ssh"
+        precondition(!ServiceHost.validateOfficeManagedRelay(altered, root: fixtureRoot, configData: configData))
+        altered = wrappedFixtureBaseline
+        altered[altered.firstIndex(of: "-i")! + 1] = "-o"
+        precondition(!ServiceHost.validateOfficeManagedRelay(altered, root: fixtureRoot, configData: configData))
         let config: [String: Any] = [
             "endpoint": "office-user@100.64.1.2", "ssh_port": 2222,
             "identity_file": "/private/tmp/id_ed25519", "known_hosts_file": "/private/tmp/known_hosts",
@@ -90,4 +173,4 @@ import Foundation
 }
 SWIFT
 swiftc -module-cache-path "$TMP/module-cache" "$ROOT/apps/SystemManager/ServiceHost.swift" "$TMP/relay_test.swift" -o "$TMP/relay_test"
-"$TMP/relay_test"
+H4_FIXTURE_ROOT="$FIXTURE" H4_BASELINE_ARGV="$TMP/baseline-argv.json" env -u H4_FIXTURE_DIR "$TMP/relay_test"

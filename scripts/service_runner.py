@@ -38,12 +38,17 @@ def _atomic_json(path, value):
 
 def _office_command_matches(command, wait_host, wait_port, relay_config=None):
     """Independently compare all SSH argv and bridge wait settings to config."""
+    return _office_canonical_command(command, wait_host, wait_port, relay_config) is not None
+
+
+def _office_canonical_command(command, wait_host, wait_port, relay_config=None):
     if relay_config is None:
         from fx.operations.office_relay import office_relay_config
         relay_config = office_relay_config()
-    return (command in (relay_config.argv(), relay_config.baseline_argv())
-            and wait_port == relay_config.bridge_port
-            and wait_host == relay_config.wait_host)
+    from fx.operations.office_relay import canonical_office_argv
+    if wait_port != relay_config.bridge_port or wait_host != relay_config.wait_host:
+        return None
+    return canonical_office_argv(command, relay_config)
 
 
 def managed_main(argv):
@@ -75,10 +80,11 @@ def managed_main(argv):
         except Exception as exc:
             print(f"service_runner: Office relay 設定錯誤：{exc}", file=sys.stderr)
             return 78
-        if not _office_command_matches(command, args.wait_host, args.wait_port, relay_config):
+        canonical_command = _office_canonical_command(command, args.wait_host, args.wait_port, relay_config)
+        if canonical_command is None:
             print("service_runner: relay-office argv 或 bridge wait 設定不符合可信設定", file=sys.stderr)
             return 78
-        command = relay_config.argv()
+        command = canonical_command
     lock_path, state_path = Path(args.lock_file), Path(args.state_file)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock = lock_path.open("a+")

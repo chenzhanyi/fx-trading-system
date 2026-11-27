@@ -4,12 +4,13 @@ import Foundation
 private struct OfficeRelayConfiguration: Decodable {
     let endpoint: String
     let ssh_port: Int
-    let identity_file: String
-    let known_hosts_file: String
+    var identity_file: String
+    var known_hosts_file: String
     let connect_timeout_s: Int
     let bridge_port: Int
     let wait_host: String
     let host_key_alias: String?
+    let unresolved_paths: [String]?
 
     func argv() -> [String]? {
         guard (1...65535).contains(ssh_port), (1...65535).contains(bridge_port),
@@ -39,6 +40,42 @@ private struct OfficeRelayConfiguration: Decodable {
         // The original launchd plist used hosts.py's _base_command: identical
         // policy and settings, with only the later-added -F /dev/null absent.
         return Array(canonical.prefix(1)) + Array(canonical.dropFirst(3))
+    }
+
+    func canonicalArgv(matching candidate: [String]) -> [String]? {
+        guard let unresolved_paths, !unresolved_paths.isEmpty else {
+            guard let canonical = argv(), let baseline = baselineArgv() else { return nil }
+            return candidate.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
+                || candidate.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) ? canonical : nil
+        }
+        guard Set(unresolved_paths).count == unresolved_paths.count,
+              unresolved_paths.allSatisfy({ $0 == "identity_file" || $0 == "known_hosts_file" }),
+              let canonicalTemplate = argv(), let baselineTemplate = baselineArgv() else { return nil }
+        for template in [canonicalTemplate, baselineTemplate] {
+            guard template.count == candidate.count else { continue }
+            var recovered = self
+            if unresolved_paths.contains("identity_file") {
+                guard let flag = template.firstIndex(of: "-i"), flag + 1 < candidate.count else { continue }
+                guard Self.isSafeAbsolutePath(candidate[flag + 1]) else { continue }
+                recovered.identity_file = candidate[flag + 1]
+            }
+            if unresolved_paths.contains("known_hosts_file") {
+                guard let index = template.firstIndex(where: { $0.hasPrefix("UserKnownHostsFile=") }) else { continue }
+                let prefix = "UserKnownHostsFile="
+                guard candidate[index].hasPrefix(prefix) else { continue }
+                let path = String(candidate[index].dropFirst(prefix.count))
+                guard Self.isSafeAbsolutePath(path) else { continue }
+                recovered.known_hosts_file = path
+            }
+            guard let canonical = recovered.argv(), let baseline = recovered.baselineArgv() else { continue }
+            if candidate.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
+                || candidate.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) { return canonical }
+        }
+        return nil
+    }
+
+    private static func isSafeAbsolutePath(_ path: String) -> Bool {
+        path.hasPrefix("/") && !path.utf8.contains(0) && !path.utf8.contains(10) && !path.utf8.contains(13)
     }
 }
 
@@ -178,7 +215,7 @@ enum ServiceHost {
 
     /// Fetch typed, validated settings through a fixed isolated interpreter
     /// invocation. The caller's SSH argv is never used to form this request.
-    private static func officeRelayConfigData(root: String) -> Data? {
+    static func officeRelayConfigData(root: String) -> Data? {
         let python = root + "/.venv/bin/python"
         let script = root + "/scripts/service_runner.py"
         let process = Process()
@@ -200,10 +237,8 @@ enum ServiceHost {
     }
 
     static func validateOfficeRelay(_ argv: [String], configData: Data) -> Bool {
-        guard let config = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData),
-              let canonical = config.argv(), let baseline = config.baselineArgv() else { return false }
-        return argv.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
-            || argv.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) })
+        guard let config = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData) else { return false }
+        return config.canonicalArgv(matching: argv) != nil
     }
 
     static func validateOfficeManagedRelay(_ command: [String], root: String, configData: Data) -> Bool {
@@ -213,11 +248,11 @@ enum ServiceHost {
 
     private static func trustedOfficeManagedCommand(root: String, config: OfficeRelayConfiguration,
                                                      command: [String]) -> [String]? {
-        guard let canonicalInner = config.argv(), let baselineInner = config.baselineArgv(),
+        guard command.count >= 14,
+              let canonicalInner = config.canonicalArgv(matching: Array(command.dropFirst(14))),
               let canonical = officeManagedCommand(root: root, config: config, inner: canonicalInner),
-              let baseline = officeManagedCommand(root: root, config: config, inner: baselineInner),
-              command.elementsEqual(canonical, by: { $0.utf8.elementsEqual($1.utf8) })
-                || command.elementsEqual(baseline, by: { $0.utf8.elementsEqual($1.utf8) }) else { return nil }
+              (command.count == canonical.count || command.count == canonical.count - 2),
+              command.prefix(14).elementsEqual(canonical.prefix(14), by: { $0.utf8.elementsEqual($1.utf8) }) else { return nil }
         return canonical
     }
 

@@ -3,14 +3,30 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import ipaddress
+import os
 from pathlib import Path
+import re
+from copy import deepcopy
 
 SSH_EXECUTABLE = "/usr/bin/ssh"
 _PATH_CONTROL_CHARS = ("\x00", "\n", "\r")
+_ENV_REF_RE = re.compile(r"\$(\w+|\{[^}]*\}?)", re.ASCII)
 
 
 def _safe_absolute_path(path: object) -> bool:
     return isinstance(path, str) and path.startswith("/") and not any(ch in path for ch in _PATH_CONTROL_CHARS)
+
+
+def _has_missing_env_reference(value: str) -> bool:
+    for match in _ENV_REF_RE.finditer(value):
+        name = match.group(1)
+        if name.startswith("{"):
+            if not name.endswith("}"):
+                continue
+            name = name[1:-1]
+        if name and "=" not in name and name not in os.environ:
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -23,6 +39,7 @@ class OfficeRelayConfig:
     bridge_port: int
     wait_host: str
     host_key_alias: str | None = None
+    unresolved_paths: tuple[str, ...] = ()
 
     def argv(self) -> list[str]:
         """Build the one supported direct Tailscale reverse-forward command."""
@@ -69,11 +86,55 @@ class OfficeRelayConfig:
         return args
 
     def as_json_dict(self) -> dict[str, object]:
-        return asdict(self)
+        value = asdict(self)
+        if not self.unresolved_paths:
+            value.pop("unresolved_paths")
+        return value
+
+
+def canonical_office_argv(command: list[str], config: OfficeRelayConfig) -> list[str] | None:
+    """Return the canonical command if exact or valid in unresolved path slots."""
+    if command in (config.argv(), config.baseline_argv()):
+        return config.argv()
+    if not config.unresolved_paths or not isinstance(command, list):
+        return None
+    from dataclasses import replace
+    for template_builder in (config.argv, config.baseline_argv):
+        template = template_builder()
+        if len(command) != len(template):
+            continue
+        recovered: dict[str, str] = {}
+        for field in config.unresolved_paths:
+            if field == "identity_file":
+                index = template.index("-i") + 1
+                if index >= len(command):
+                    break
+                supplied = command[index]
+            elif field == "known_hosts_file":
+                prefix = "UserKnownHostsFile="
+                index = template.index(prefix + config.known_hosts_file)
+                if index >= len(command):
+                    break
+                candidate = command[index]
+                if not isinstance(candidate, str) or not candidate.startswith(prefix):
+                    break
+                supplied = candidate[len(prefix):]
+            else:
+                break
+            if not _safe_absolute_path(supplied):
+                break
+            recovered[field] = supplied
+        if len(recovered) != len(config.unresolved_paths):
+            continue
+        rebuilt = replace(config, **recovered)
+        if command in (rebuilt.argv(), rebuilt.baseline_argv()):
+            return rebuilt.argv()
+    return None
 
 
 def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
     """Load validated application settings and construct immutable relay config."""
+    runtime_query = settings is None
     if settings is None:
         from fx.data import config
         settings = config.settings()
@@ -83,7 +144,33 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
     bridge_port = bridge.get("port", 8790)
     if isinstance(bridge_port, bool) or not isinstance(bridge_port, int) or not 1 <= bridge_port <= 65535:
         raise ValueError("bridge.port 須為 1–65535 的整數")
-    host = load_hosts(settings).get("windows-office")
+    try:
+        hosts = load_hosts(settings)
+    except RuntimeError:
+        # expanduser() treats an unresolved leading ~${VAR} as a username
+        # and raises RuntimeError. Validate the same settings with a harmless
+        # absolute placeholder only for those unresolved Office path fields;
+        # retain the originals below so runner recovery remains slot-specific.
+        if not runtime_query:
+            raise
+        raw_workers = (((settings or {}).get("shadow") or {}).get("workers") or {})
+        raw_office = raw_workers.get("windows-office") if isinstance(raw_workers, dict) else None
+        if not isinstance(raw_office, dict):
+            raise
+        replacements = {
+            key for key in ("identity_file", "known_hosts_file")
+            if isinstance(raw_office.get(key), str)
+            and raw_office[key].startswith("~")
+            and _has_missing_env_reference(raw_office[key].partition("/")[0])
+        }
+        if not replacements:
+            raise
+        retry = deepcopy(settings)
+        retry_office = retry["shadow"]["workers"]["windows-office"]
+        for key in replacements:
+            retry_office[key] = "/"
+        hosts = load_hosts(retry)
+    host = hosts.get("windows-office")
     if host is None or not host.enabled:
         raise ValueError("Office SSH relay 未啟用")
     raw_host = (((settings or {}).get("shadow") or {}).get("workers") or {}).get("windows-office") or {}
@@ -111,6 +198,11 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
     known_hosts = str(Path(host.known_hosts_file).expanduser().resolve())
     if any(not _safe_absolute_path(path) for path in (identity, known_hosts)):
         raise ValueError("Office SSH identity_file / known_hosts_file 不可含 NUL 或換行")
+    unresolved_paths = tuple(
+        key for key in ("identity_file", "known_hosts_file")
+        if isinstance(raw_host.get(key), str)
+        and _has_missing_env_reference(raw_host[key])
+    )
     return OfficeRelayConfig(
         endpoint=host.destination,
         ssh_port=host.port,
@@ -120,4 +212,5 @@ def office_relay_config(settings: dict | None = None) -> OfficeRelayConfig:
         bridge_port=bridge_port,
         wait_host=wait_host,
         host_key_alias=host.host_key_alias,
+        unresolved_paths=unresolved_paths,
     )
