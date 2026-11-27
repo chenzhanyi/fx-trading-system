@@ -17,6 +17,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 import pandas as pd
 
@@ -404,17 +405,31 @@ class JobManager:
         arguments_fingerprint = form.get("preview_fingerprint")
         idempotency_key = idempotency_key or form.get("idempotency_key")
         form = {k: v for k, v in form.items() if k not in {"preview_fingerprint", "idempotency_key"}}
+        if require_preview and form.get("base_run") is not None:
+            # A confirmed rerun is identified by exactly what the caller confirmed,
+            # including the preview fingerprint. This stays stable if source files,
+            # strategy defaults, or CLI defaults change between retry and lookup.
+            identity = {**form, "preview_fingerprint": arguments_fingerprint}
+
+            def build_confirmed_request():
+                if not isinstance(form.get("base_run"), str):
+                    raise ApiError(400, "請先選擇來源回測並確認重跑條件")
+                preview = build_rerun_preview(self.app, form["base_run"], form)
+                if arguments_fingerprint != preview["fingerprint"]:
+                    raise ApiError(409, "重跑條件已變更，請重新檢視並確認")
+                req = preview["request"]
+                req["rerun_audit"] = rerun_audit_from_preview(form["base_run"], preview)
+                return req
+
+            return self.submit_validated(
+                None, idempotency_key=idempotency_key, _idempotency_payload=identity,
+                _request_builder=build_confirmed_request,
+            )
         if form.get("base_run") is not None:
             if not isinstance(form.get("base_run"), str):
                 raise ApiError(400, "請先選擇來源回測並確認重跑條件")
             preview = build_rerun_preview(self.app, form["base_run"], form)
-            # The caller's fingerprint was removed from form above; compare it from
-            # the original payload after canonicalizing the request.
-            if require_preview and arguments_fingerprint != preview["fingerprint"]:
-                raise ApiError(409, "重跑條件已變更，請重新檢視並確認")
             req = preview["request"]
-            if require_preview:
-                req["rerun_audit"] = rerun_audit_from_preview(form["base_run"], preview)
             caller_payload = _normalized_caller_form(form, req)
         else:
             req = validate(self.app, form)
@@ -427,9 +442,10 @@ class JobManager:
         return self.submit_validated(req, idempotency_key=idempotency_key,
                                      _idempotency_payload=caller_payload)
 
-    def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None,
+    def submit_validated(self, req: dict | None, *, strategy_root: Path | None = None, tag: str | None = None,
                          entrypoint: str = "web", idempotency_key: str | None = None,
-                         _idempotency_payload: dict | None = None) -> dict:
+                         _idempotency_payload: dict | None = None,
+                         _request_builder: Callable[[], dict] | None = None) -> dict:
         # Internal optimize jobs have their own case identity and must never alias
         # a user submitted web backtest.
         dedupe = entrypoint == "web"
@@ -441,9 +457,12 @@ class JobManager:
             if self._stopping:
                 raise ApiError(503, "平台正在停止，暫時不能提交任務")
             hash_content = req if _idempotency_payload is None else _idempotency_payload
-            request_hash = hashlib.sha256(json.dumps(
-                hash_content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-            ).encode("utf-8")).hexdigest()
+            try:
+                request_hash = hashlib.sha256(json.dumps(
+                    hash_content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ).encode("utf-8")).hexdigest()
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                raise ApiError(400, "請求格式不對") from None
             now = time.monotonic()
             if dedupe:
                 # Explicit client keys identify a submission across changed form content;
@@ -466,6 +485,10 @@ class JobManager:
                 for key, (digest, old_jid, expires) in list(self._idempotency.items()):
                     if expires is not None and expires < now:
                         self._idempotency.pop(key, None)
+            if _request_builder is not None:
+                req = _request_builder()
+            if req is None:
+                raise ApiError(400, "請求格式不對")
             if self._q.qsize() >= self.queue_capacity:
                 raise ApiError(429, f"回測佇列已滿（最多等待 {self.queue_capacity} 項），請稍後再試")
             jid = uuid.uuid4().hex[:8]

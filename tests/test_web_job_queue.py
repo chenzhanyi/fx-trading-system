@@ -121,6 +121,14 @@ def _form(slippage=0.0):
             "risk": 0.5, "balance": 10000.0, "params": {}}
 
 
+def _http_preview(manager, form):
+    handler = _handler(manager, form, token="secret")
+    handler.path = "/api/jobs/preview"
+    handler._dispatch("POST")
+    assert handler.response[0] == 200
+    return handler.response[1]
+
+
 def test_http_job_token_replay_conflict_and_full_do_not_mutate_on_rejection(tmp_path):
     manager = JobManager(_app(tmp_path), workers=0, queue_capacity=1)
     try:
@@ -189,6 +197,67 @@ def test_same_http_form_deduplicates_when_default_commission_changes(tmp_path, m
         assert replay.response[1]["deduplicated"] is True
         assert manager.jobs[first_job_id]["request"]["commission_usd_per_lot"] == 0.0
         assert len(manager.jobs) == 1 and manager._q.qsize() == 1
+    finally:
+        manager.shutdown()
+
+
+@pytest.mark.parametrize("idempotency_key", [None, "same-rerun-key"])
+def test_confirmed_http_rerun_replays_before_revalidating_changed_default(
+        tmp_path, monkeypatch, idempotency_key):
+    app = _app(tmp_path)
+    source_dir = app.runs_dir / "old-run"
+    source_dir.mkdir()
+    (source_dir / "params.json").write_text(json.dumps({
+        "strategy_key": "ma_cross", "symbol": "EURUSD", "timeframe": "H1",
+        "start": "2020-01-01T00:00:00+00:00", "end": "2020-02-01T00:00:00+00:00",
+        "cost_model": "data", "spread_pips": None, "slippage_pips": 0.2,
+        "sizing": "risk", "risk_pct": 0.5, "lots": None, "initial_balance": 10000,
+        "strategy_params": {}, "strategy_freeze": {"status": "builtin"},
+    }), encoding="utf-8")
+    manager = JobManager(app, workers=0, queue_capacity=3)
+    current = {"warmup_days": 30}
+    monkeypatch.setattr(config, "settings", lambda: {"backtest": current})
+    try:
+        form = {**_form(), "base_run": "old-run", "tf": "H1"}
+        confirmed_preview = _http_preview(manager, form)
+        confirmed = {**form, "preview_fingerprint": confirmed_preview["fingerprint"]}
+        first = _handler(manager, confirmed, token="secret", key=idempotency_key)
+        first._dispatch("POST")
+        assert first.response[0] == 202
+        first_id = first.response[1]["id"]
+        assert first.response[1]["status"] == "queued"
+        assert first.response[1]["request"]["warmup_days"] == 30
+        assert first.response[1]["request"]["rerun_audit"]["fingerprint"] == confirmed_preview["fingerprint"]
+
+        current["warmup_days"] = 7
+        replay = _handler(manager, confirmed, token="secret", key=idempotency_key)
+        replay._dispatch("POST")
+        assert replay.response[0] == 200
+        assert replay.response[1]["id"] == first_id and replay.response[1]["deduplicated"] is True
+        assert replay.response[1]["status"] == "queued"
+        assert replay.response[1]["request"]["warmup_days"] == 30
+        assert replay.response[1]["request"]["rerun_audit"]["fingerprint"] == confirmed_preview["fingerprint"]
+        assert len(manager.jobs) == 1 and manager._q.qsize() == 1
+
+        changed_preview = _http_preview(manager, form)
+        fresh_form = {**form, "preview_fingerprint": changed_preview["fingerprint"]}
+        if idempotency_key is None:
+            stale = _handler(manager, confirmed, token="secret", key="stale-fingerprint-key")
+            stale._dispatch("POST")
+            assert stale.response[0] == 409
+            assert "重跑條件已變更" in stale.response[1]["error"]
+            fresh_key = None
+        else:
+            conflict = _handler(manager, fresh_form, token="secret", key=idempotency_key)
+            conflict._dispatch("POST")
+            assert conflict.response[0] == 409
+            assert "冪等鍵已用於不同回測內容" in conflict.response[1]["error"]
+            fresh_key = "new-rerun-key"
+        fresh = _handler(manager, fresh_form, token="secret", key=fresh_key)
+        fresh._dispatch("POST")
+        assert fresh.response[0] == 202 and fresh.response[1]["id"] != first_id
+        assert fresh.response[1]["request"]["warmup_days"] == 7
+        assert fresh.response[1]["request"]["rerun_audit"]["fingerprint"] == changed_preview["fingerprint"]
     finally:
         manager.shutdown()
 
