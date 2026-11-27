@@ -1,5 +1,7 @@
+import json
 import shutil
 import subprocess
+import time
 from io import BytesIO
 from threading import RLock
 from types import SimpleNamespace
@@ -99,6 +101,69 @@ def test_batch_partial_failure_preserves_receipt_in_conflict_response(operations
     handler.handle_one_request()
 
     assert handler.response == (409, {**result, "error": result["message"]})
+
+
+def test_expired_http_batch_resume_writes_no_admission_lease(tmp_path):
+    from test_operations_batches import _body, _ops
+    from fx.operations.admission import AdmissionGate
+
+    manager = _ops(tmp_path, quota={"remaining_percent": 80})
+    initial = manager.detail("main:001")
+    paused = manager.control("main:001", "pause", _body(initial))["batch"]
+    body = _body(paused)
+    control_dir = tmp_path / "state/main-batch-coordinator/cohorts/batch-001/first-round"
+    before = {path: path.read_bytes() for path in control_dir.rglob("*") if path.is_file()}
+    manager.clock = lambda: time.time() + 2 * 86400
+    gate = AdmissionGate(tmp_path / "operations")
+    writes = _spy_gate_writes(gate)
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+        batch_manager=manager, _admission_closed=False, _admission_lock=RLock(), admission_gate=gate)
+    handler = _handler(server, _post("/api/batches/main:001/resume",
+                                     json.dumps(body).encode()))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+
+    assert handler.response[0] == 409
+    assert "過期" in handler.response[1]["error"]
+    assert writes == []
+    assert {path: path.read_bytes() for path in before} == before
+    assert (control_dir / "PAUSE").read_bytes() == before[control_dir / "PAUSE"]
+    assert not gate.lock_path.exists()
+    assert not gate.state_path.exists()
+
+
+def test_valid_http_batch_resume_uses_real_admission_lease(tmp_path):
+    from test_operations_batches import _body, _ops
+    from fx.operations.admission import AdmissionGate
+
+    manager = _ops(tmp_path, quota={"remaining_percent": 80})
+    original = manager.detail("main:001")
+    paused = manager.control("main:001", "pause", _body(original))["batch"]
+    body = _body(paused)
+    gate = AdmissionGate(tmp_path / "operations")
+    writes = _spy_gate_writes(gate)
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+        batch_manager=manager, _admission_closed=False, _admission_lock=RLock(), admission_gate=gate)
+    handler = _handler(server, _post("/api/batches/main:001/resume", json.dumps(body).encode()))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+
+    assert handler.response[0] == 202
+    assert len(writes) == 2
+    assert writes[0]["active"]
+    assert writes[1]["active"] == {}
+
+
+def _spy_gate_writes(gate):
+    writes = []
+    original_write = gate._write
+
+    def capture(state):
+        writes.append(dict(state))
+        return original_write(state)
+
+    gate._write = capture
+    return writes
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")

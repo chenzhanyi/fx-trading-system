@@ -231,7 +231,8 @@ class BatchOperations:
                 done = str(number) in completed
                 is_active = active.get("number") == number
                 control, round_control_fault = self._read_checked(round_dir / "control.json", {"session_generation": 0})
-                if not isinstance(control, dict): control = {"session_generation": 0}
+                if not isinstance(control, dict):
+                    control, round_control_fault = {"session_generation": 0}, True
                 if not isinstance(control.get("receipts", {}), dict) or not isinstance(control.get("session_generation", 0), int):
                     round_control_fault = True
                     control = {"session_generation": 0}
@@ -284,7 +285,8 @@ class BatchOperations:
                 latest_receipt = self._latest_receipt(control)
                 other_round_name = "first-round" if round_name == "second" else "second-round"
                 other_control, other_control_fault = self._read_checked(control_dir / other_round_name / "control.json", {})
-                if not isinstance(other_control, dict): other_control = {}
+                if not isinstance(other_control, dict):
+                    other_control, other_control_fault = {}, True
                 other_receipt = self._latest_receipt(other_control)
                 if latest_receipt is None and other_receipt and other_receipt.get("state") in ("pending", "partial"):
                     latest_receipt = other_receipt
@@ -507,9 +509,9 @@ class BatchOperations:
             raise ValueError("批次目前不可用，請刷新後重新選擇 (unknown batch id)")
         return row
 
-    def control(self, batch_id, action, body):
+    def control(self, batch_id, action, body, admission_context_factory=None):
         with self._directory_lock():
-            return self._control_locked(batch_id, action, body)
+            return self._control_locked(batch_id, action, body, admission_context_factory)
 
     def _atomic_control_write(self, path, data):
         tmp = path.with_suffix(".tmp")
@@ -537,7 +539,7 @@ class BatchOperations:
         finally:
             os.close(fd)
 
-    def _control_locked(self, batch_id, action, body):
+    def _control_locked(self, batch_id, action, body, admission_context_factory=None):
         if action not in ("pause", "resume", "cancel"):
             raise ValueError("unsupported batch action")
         if (not isinstance(body, dict) or not isinstance(body.get("version"), str)
@@ -546,16 +548,41 @@ class BatchOperations:
         request_id = str(body["request_id"])
         if len(request_id) > 160:
             raise ValueError("invalid request_id")
+        native_saved = None
+        native_read_fault = False
         if batch_id.startswith("native:"):
             native_dir = self._native_control_dir(batch_id.removeprefix("native:"))
-            saved_native = self._read(native_dir / "control.json", {"receipts": {}})
-            if isinstance(saved_native, dict):
-                prior_native = (saved_native.get("receipts") or {}).get(request_id)
-                if prior_native:
-                    if prior_native.get("requested_version") != body["version"] or prior_native.get("action") != action:
-                        raise ValueError("request_id 已用於不同版本或動作，request_id conflict")
-                    if prior_native.get("state") == "complete":
-                        return {"ok": True, "message": "request already completed", "receipt": self._receipt_response(prior_native), "batch": None}
+            native_saved, native_read_fault = self._read_checked(native_dir / "control.json", {"receipts": {}})
+            if native_read_fault or not isinstance(native_saved, dict) or not isinstance(native_saved.get("receipts", {}), dict):
+                raise ValueError("原生控制收條資料損壞")
+            prior_native = (native_saved.get("receipts") or {}).get(request_id)
+            if prior_native is not None:
+                if (not isinstance(prior_native, dict) or prior_native.get("request_id") != request_id
+                        or prior_native.get("batch_id") != batch_id
+                        or prior_native.get("plan_id") != batch_id.removeprefix("native:")
+                        or prior_native.get("round") != "native"
+                        or prior_native.get("action") != action
+                        or prior_native.get("requested_version") != body["version"]):
+                    raise ValueError("request_id identity/version/action conflict")
+                for field in ("session_generation", "row_id", "manifest_sha256", "batch_number", "round", "plan_id"):
+                    if body.get(field) is not None and body[field] != prior_native.get(field):
+                        raise ValueError("request identity mismatch")
+                target = prior_native.get("generation_target")
+                generation = native_saved.get("session_generation", 0)
+                if prior_native.get("state") == "complete":
+                    return {"ok": True, "message": "request already completed", "receipt": self._receipt_response(prior_native), "batch": None}
+                prior_generation = prior_native.get("session_generation")
+                if (action == "cancel" and prior_native.get("state") in ("pending", "partial")
+                        and prior_native.get("pending_steps") == ["save_generation"]
+                        and isinstance(prior_native.get("completed_steps"), list)
+                        and "native_cancel" in prior_native["completed_steps"]
+                        and isinstance(generation, int) and not isinstance(generation, bool)
+                        and isinstance(prior_generation, int) and not isinstance(prior_generation, bool)
+                        and isinstance(target, int) and not isinstance(target, bool)
+                        and generation == prior_generation and target == generation + 1):
+                    with (admission_context_factory() if admission_context_factory else contextlib.nullcontext()):
+                        return self._apply_control_steps(batch_id, action, native_dir / "control.json",
+                                                         native_saved, prior_native, row=None)
         initial = self.detail(batch_id)
         if batch_id.startswith("native:"):
             plan_id = batch_id.removeprefix("native:")
@@ -568,7 +595,8 @@ class BatchOperations:
             other_round_dir = cohort_dir / ("first-round" if initial["round"] == "second" else "second-round")
             other_control_path = other_round_dir / "control.json"
         control_path = control_dir / "control.json"
-        saved, read_fault = self._read_checked(control_path, {"receipts": {}})
+        saved, read_fault = ((native_saved, native_read_fault) if batch_id.startswith("native:")
+                             else self._read_checked(control_path, {"receipts": {}}))
         if read_fault or not isinstance(saved, dict) or not isinstance(saved.get("receipts", {}), dict):
             raise ValueError("控制收條資料損壞，批次已停用控制")
         saved_receipt = (saved.get("receipts") or {}).get(request_id)
@@ -633,34 +661,49 @@ class BatchOperations:
         for field in ("session_generation", "row_id", "manifest_sha256", "batch_number", "round", "plan_id"):
             if body.get(field) is not None and body[field] != identity.get(field):
                 raise ValueError(version_error)
-        # All decisions use this one snapshot under the process-shared directory flock.
-        row = initial
-        control = saved if isinstance(saved, dict) else {"session_generation": 0, "receipts": {}}
-        prior = saved_receipt
-        retry = retry_candidate
-        plan_id = row["native_plan"].get("id")
-        if not retry:
-            steps = ["control_marker"]
-            if plan_id and row["round"] in ("first", "native") and self.native_control_available:
-                if action == "pause" and row["native_plan"].get("state") == "running": steps.append("native_pause")
-                if action == "resume" and row["native_plan"].get("state") == "paused": steps = ["native_resume", "control_marker"]
-                if action == "cancel" and row["native_plan"].get("state") == "running": steps.append("native_pause")
-                if (action == "cancel" and row["round"] == "native" and row["native_plan"].get("state") == "paused"
-                        and int(((row["active"] or {}).get("completed") or {}).get("running", 0) or 0) == 0):
-                    steps.append("native_cancel")
-            steps.append("save_generation")
-            prior = {"request_id": request_id, "requested_version": body["version"],
-                     "action": action, "state": "pending", "completed_steps": [],
-                     "failed_step": None, "pending_steps": steps,
-                     "batch_id": batch_id, "round": row["round"], "plan_id": plan_id,
-                     "row_id": row["row_id"], "session_generation": row["session_generation"],
-                     "manifest_sha256": row.get("manifest_sha256"), "batch_number": row["batch_number"],
-                     "generation_target": int(control.get("session_generation", 0)) + 1,
-                     "retry_eligible": True, "requested_at": self.clock()}
-            control.setdefault("receipts", {})[request_id] = prior
-            control["receipt"] = prior
-            control_dir.mkdir(parents=True, exist_ok=True)
-            self._atomic_control_write(control_path, control)
+        needs_native_resume = (batch_id.startswith("native:") and not retry_candidate) or (
+            retry_candidate and "native_resume" in (saved_receipt.get("pending_steps") or []))
+        if action == "resume" and self.native_control_available and needs_native_resume:
+            quota, guards = self.quota_reader(), self.guard_reader()
+            if not quota or float(quota.get("remaining_percent", -1)) < 25:
+                raise RuntimeError("quota is unknown or below the reserved 25 percent")
+            if not guards.get("model_ok") or guards.get("development_busy"):
+                raise RuntimeError("quota/model/development guard blocks resume")
+        with (admission_context_factory() if admission_context_factory is not None else contextlib.nullcontext()):
+            # All decisions use this one snapshot under the process-shared directory flock.
+            row = initial
+            control = saved if isinstance(saved, dict) else {"session_generation": 0, "receipts": {}}
+            prior = saved_receipt
+            retry = retry_candidate
+            plan_id = row["native_plan"].get("id")
+            if not retry:
+                steps = ["control_marker"]
+                if plan_id and row["round"] in ("first", "native") and self.native_control_available:
+                    if action == "pause" and row["native_plan"].get("state") == "running": steps.append("native_pause")
+                    if action == "resume" and row["native_plan"].get("state") == "paused": steps = ["native_resume", "control_marker"]
+                    if action == "cancel" and row["native_plan"].get("state") == "running": steps.append("native_pause")
+                    if (action == "cancel" and row["round"] == "native" and row["native_plan"].get("state") == "paused"
+                            and int(((row["active"] or {}).get("completed") or {}).get("running", 0) or 0) == 0):
+                        steps.append("native_cancel")
+                steps.append("save_generation")
+                prior = {"request_id": request_id, "requested_version": body["version"],
+                         "action": action, "state": "pending", "completed_steps": [],
+                         "failed_step": None, "pending_steps": steps,
+                         "batch_id": batch_id, "round": row["round"], "plan_id": plan_id,
+                         "row_id": row["row_id"], "session_generation": row["session_generation"],
+                         "manifest_sha256": row.get("manifest_sha256"), "batch_number": row["batch_number"],
+                         "generation_target": int(control.get("session_generation", 0)) + 1,
+                         "retry_eligible": True, "requested_at": self.clock()}
+                control.setdefault("receipts", {})[request_id] = prior
+                control["receipt"] = prior
+                control_dir.mkdir(parents=True, exist_ok=True)
+                self._atomic_control_write(control_path, control)
+            return self._apply_control_steps(batch_id, action, control_path, control, prior, row=row)
+
+    def _apply_control_steps(self, batch_id, action, control_path, control, prior, *, row):
+        """Continue the persisted control receipt from its first pending step."""
+        request_id = prior["request_id"]
+        control_dir = control_path.parent
         marker = control_dir / ("CANCEL" if action == "cancel" else "PAUSE")
         try:
             for step in list(prior["pending_steps"]):
@@ -674,7 +717,7 @@ class BatchOperations:
                                 "retry_eligible": False, "completed_at": self.clock()}
                     committed = {**control, "session_generation": prior["generation_target"],
                                  "last_action": action, "requested_at": prior["requested_at"],
-                                 "batch_number": row["batch_number"], "manifest_sha256": row["manifest_sha256"],
+                                 "batch_number": prior["batch_number"], "manifest_sha256": prior.get("manifest_sha256"),
                                  "receipts": {**control["receipts"], request_id: finished}, "receipt": finished}
                     self._atomic_control_write(control_path, committed)
                     prior = finished
@@ -687,7 +730,7 @@ class BatchOperations:
                                 marker_file.flush()
                                 os.fsync(marker_file.fileno())
                     else:
-                        if not batch_id.startswith("native:"):
+                        if not batch_id.startswith("native:") and row is not None:
                             state_dir = self.state_root / ("main-batch-coordinator" if row["namespace"] == "main" else f"{row['namespace']}-coordinator")
                             if (state_dir / "PAUSE").exists():
                                 raise RuntimeError("legacy namespace pause is still active; clear it through its existing owner first")
@@ -695,12 +738,6 @@ class BatchOperations:
                 elif step == "native_pause":
                     self.native_action("pause", prior["plan_id"])
                 elif step == "native_resume":
-                    if self.native_control_available:
-                        quota, guards = self.quota_reader(), self.guard_reader()
-                        if (batch_id.startswith("native:") or row["round"] == "first") and (not quota or float(quota.get("remaining_percent", -1)) < 25):
-                            raise RuntimeError("quota is unknown or below the reserved 25 percent")
-                        if ((batch_id.startswith("native:") or row["round"] == "first") and not guards.get("model_ok")) or guards.get("development_busy"):
-                            raise RuntimeError("quota/model/development guard blocks resume")
                     self.native_action("resume", prior["plan_id"])
                 elif step == "native_cancel":
                     self.native_action("cancel", prior["plan_id"])
@@ -717,15 +754,14 @@ class BatchOperations:
         if prior["state"] == "complete":
             self.wake_callback()
         try:
-            updated = self.detail(batch_id)
+            updated = self.detail(batch_id) if row is not None else None
         except ValueError:
             updated = row
         receipt = self._receipt_response(prior)
         action_label = {"pause": "暫停", "resume": "續跑", "cancel": "取消"}[action]
         message = (f"{action_label}控制已完成" if prior["state"] == "complete" else
                    f"{action_label}控制部分完成；請使用相同 request_id/version 續做")
-        return {"ok": prior["state"] == "complete",
-                "message": message,
+        return {"ok": prior["state"] == "complete", "message": message,
                 "receipt": receipt, "batch": updated}
 
     @staticmethod

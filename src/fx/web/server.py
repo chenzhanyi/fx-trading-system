@@ -41,6 +41,7 @@ EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 PROJECTION_PATH = "/api/projection"
 RISK_PATH = "/api/risk/account"
 INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations/connectivity"}
+BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -378,8 +379,13 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
                         raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
+                    # Batch control validates its displayed version under its own lock
+                    # before acquiring a durable work lease. The generic lease here
+                    # would write admission state before stale requests are rejected.
+                    if BATCH_CONTROL_PATH.fullmatch(path):
+                        status, obj = self._api(method, path, q)
                     # 離線收件自行原子存檔，勿在 runs/_operations 登記工作租約。
-                    if self._safe_during_quiesce(path) or self._is_external_intake(path):
+                    elif self._safe_during_quiesce(path) or self._is_external_intake(path):
                         status, obj = self._api(method, path, q)
                     else:
                         from ..operations.admission import AdmissionClosed
@@ -504,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
             return 200, self.server.batch_manager.detail(match.group(1))
-        match = re.fullmatch(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)", path)
+        match = BATCH_CONTROL_PATH.fullmatch(path)
         if match and method == "POST":
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
@@ -513,7 +519,16 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ApiError(400, "請求格式不對")
             try:
-                result = self.server.batch_manager.control(match.group(1), match.group(2), body)
+                # Pause/cancel are safe during quiesce and have historically run
+                # without a work lease. Other controls lease only after preflight.
+                if self._safe_during_quiesce(path):
+                    result = self.server.batch_manager.control(match.group(1), match.group(2), body)
+                else:
+                    admission_context_factory = lambda: self.server.admission_gate.work_lease(
+                        f"http:{path}")
+                    result = self.server.batch_manager.control(
+                        match.group(1), match.group(2), body,
+                        admission_context_factory=admission_context_factory)
             except (ValueError, RuntimeError) as exc:
                 raise ApiError(409, str(exc)) from None
             if result.get("ok") is False:

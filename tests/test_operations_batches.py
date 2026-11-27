@@ -107,6 +107,7 @@ def test_control_availability_and_partial_native_pause_retry(tmp_path):
         plan["state"] = "paused"
 
     ops = _ops(tmp_path, native=plan)
+    ops.native_plan = lambda: None if plan["state"] == "cancelled" else plan
     ops.native_action = native_action
     row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
     assert row["available_actions"] == ["pause", "cancel"]
@@ -151,6 +152,67 @@ def test_malformed_checkpoint_is_readable_without_controls(tmp_path):
     row = ops.detail("main:001")
     assert row["freshness"] == "fault"
     assert row["available_actions"] == []
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", "1", '"wrong"'])
+def test_non_object_round_control_is_fault_and_disables_actions(tmp_path, payload):
+    ops = _ops(tmp_path)
+    round_dir = tmp_path / "state/main-batch-coordinator/cohorts/batch-001/first-round"
+    round_dir.mkdir(parents=True)
+    (round_dir / "control.json").write_text(payload, encoding="utf-8")
+    row = ops.detail("main:001")
+    assert row["freshness"] == "fault"
+    assert row["available_actions"] == []
+
+
+def test_native_cancel_partial_receipt_remains_retryable_after_plan_leaves_listing(tmp_path):
+    import datetime
+    plan = {"id": "native-cancel-retry", "state": "paused",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "counts": {"pending": 1}, "total": 1}
+    calls = []
+    ops = _ops(tmp_path, native=plan)
+    ops.native_plan = lambda: None if plan["state"] == "cancelled" else plan
+    ops.native_action = lambda action, plan_id: (calls.append((action, plan_id)), plan.update(state="cancelled"))
+    row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
+    body = {"version": row["version"], "request_id": "native-cancel-resume", "plan_id": row["native_plan"]["id"],
+            "row_id": row["row_id"], "session_generation": row["session_generation"], "round": "native"}
+    write = ops._atomic_control_write
+    fail = [True]
+    def injected(path, data):
+        if fail[0] and data.get("session_generation") == 1:
+            fail[0] = False
+            raise OSError("generation save failure")
+        write(path, data)
+    ops._atomic_control_write = injected
+    partial = ops.control(row["id"], "cancel", body)
+    assert partial["receipt"]["pending_steps"] == ["save_generation"]
+    assert all(item["id"] != row["id"] for item in ops.listing()["batches"])
+    before = (ops._native_control_dir(plan["id"]) / "control.json").read_bytes()
+    with pytest.raises(ValueError, match="不可用|身份|identity"):
+        ops.control(row["id"], "cancel", {**body, "plan_id": "other-plan"})
+    assert (ops._native_control_dir(plan["id"]) / "control.json").read_bytes() == before
+    complete = ops.control(row["id"], "cancel", body)
+    assert complete["ok"] is True
+    assert complete["receipt"]["completed_steps"] == ["control_marker", "native_cancel", "save_generation"]
+    assert calls == [("cancel", "native-cancel-retry")]
+
+
+def test_native_unknown_quota_resume_rejects_before_receipt_and_keeps_cancel(tmp_path):
+    import datetime
+    plan = {"id": "native-quota", "state": "paused",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "counts": {"pending": 1}, "total": 1}
+    ops = _ops(tmp_path, native=plan, quota=None)
+    row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
+    body = {"version": row["version"], "request_id": "native-resume-quota", "plan_id": row["native_plan"]["id"],
+            "row_id": row["row_id"], "session_generation": row["session_generation"], "round": "native"}
+    with pytest.raises(RuntimeError, match="quota is unknown"):
+        ops.control(row["id"], "resume", body)
+    assert not list((tmp_path / "state").glob("**/control.json"))
+    assert ops.detail(row["id"])["available_actions"] == ["resume", "cancel"]
+    cancelled = ops.control(row["id"], "cancel", {**body, "request_id": "native-cancel-after-quota"})
+    assert cancelled["receipt"]["completed_steps"] == ["control_marker", "native_cancel", "save_generation"]
 
 
 @pytest.mark.parametrize("action", ["pause", "resume", "cancel"])

@@ -550,17 +550,21 @@ def test_batch_cli_cas_payload_handles_queued_and_active(monkeypatch):
     snapshots = {"/api/batches/q/pause": ("queued-v1", identity),
                  "/api/batches/a/cancel": ("active-v1", {**identity, "plan_id": "plan-1"})}
 
+    calls = []
     def api(method, path, body=None):
+        calls.append((method, path, body))
         version, row = snapshots[path]
         assert method == "POST" and body["version"] == version and body["request_id"]
         return {"ok": True, "batch": row}
 
     monkeypatch.setattr(sm, "_http_api", api)
-    queued = sm._batch_cli("pause", ["q"], version="queued-v1")["batch"]
-    assert queued == {"manifest_sha256": "a" * 64, "batch_number": 3,
-                      "session_generation": "g1", "row_id": "r1", "round": 2}
-    active = sm._batch_cli("cancel", ["a"], version="active-v1")["batch"]
-    assert active["plan_id"] == "plan-1" and active["row_id"] == "r1" and active["round"] == 2
+    sm._batch_cli("pause", ["q"], version="queued-v1", identity=identity)
+    queued = calls[-1][2]
+    assert queued == {**identity, "version": "queued-v1", "request_id": queued["request_id"]}
+    active_identity = {**identity, "plan_id": "plan-1"}
+    sm._batch_cli("cancel", ["a"], version="active-v1", identity=active_identity)
+    active = calls[-1][2]
+    assert active == {**active_identity, "version": "active-v1", "request_id": active["request_id"]}
 
 
 def test_batch_cli_submits_displayed_version_and_request_id(monkeypatch):

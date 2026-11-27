@@ -31,8 +31,10 @@ struct Batch: Decodable, Equatable {
     var version: String? = nil; var stale: Bool? = nil; var available_actions: [String]? = nil
     var control_reason: String? = nil; var control_receipt: JSONValue? = nil
     var second_round: JSONValue? = nil
+    var manifest_sha256: String? = nil; var batch_number: Int? = nil; var session_generation: Int? = nil
+    var row_id: String? = nil; var round: String? = nil
 }
-struct BatchListing: Decodable, Equatable { var batches: [Batch] = [] }
+struct BatchListing: Decodable, Equatable { var batches: [Batch] = []; var error_summary: String? = nil }
 struct DigestService: Decodable, Equatable {
     var id: String; var name: String?; var state: String?; var status_level: String?; var status_label: String?; var status_color: String?; var status_detail: String?; var detail: String?; var recent_at_local: String?
 }
@@ -56,6 +58,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var operation: String?
     private var pollInFlight = false
     private var forceRefreshQueued = false
+    private var overviewGeneration = 0
+    private var batchRefreshAfter: [String: Int] = [:]
     private var consoleProbeInFlight = false
     private var lastMenuSnapshot: Snapshot?
     private var lastMenuError: String?
@@ -95,6 +99,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !root.isEmpty else { return }
         if pollInFlight { if force { forceRefreshQueued = true }; return }
         pollInFlight = true
+        overviewGeneration += 1
+        let requestGeneration = overviewGeneration
         if !force, allServicesStopped {
             pollInFlight = false
             probeForConsoleRestart()
@@ -104,8 +110,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }; self.pollInFlight = false
             switch result {
             case .success(let output):
-                if let decoded = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) { self.snapshot = decoded; self.statusError = decoded.ok ? nil : (decoded.message ?? "管理器回報異常"); self.rebuildMenu(force: false) }
-                else { self.statusError = "狀態回應無法辨識"; self.rebuildMenu(force: false) }
+                if !output.timedOut, let decoded = try? JSONDecoder().decode(Snapshot.self, from: output.stdout) {
+                    self.snapshot = decoded; self.statusError = decoded.ok ? nil : (decoded.message ?? "管理器回報異常")
+                    let pendingCount = self.batchRefreshAfter.count
+                    if decoded.ok, decoded.batches?.error_summary == nil, decoded.batches != nil {
+                        self.batchRefreshAfter = self.batchRefreshAfter.filter { _, generation in generation > requestGeneration }
+                    }
+                    self.rebuildMenu(force: pendingCount != self.batchRefreshAfter.count || !self.batchRefreshAfter.isEmpty)
+                } else { self.statusError = "狀態回應逾時或無法辨識"; self.rebuildMenu(force: false) }
             case .failure(let error): self.statusError = error.localizedDescription; self.rebuildMenu(force: false)
             }
             if self.forceRefreshQueued {
@@ -186,16 +198,19 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.rebuildMenu(force: true); self.refresh(force: true)
         }
     }
-    private func batchAction(_ action: String, id: String, version: String, requestID: String? = nil, offlineConfirmed: Bool = false) {
+    private func batchAction(_ action: String, id: String, version: String, requestID: String? = nil, identity: String? = nil, offlineConfirmed: Bool = false) {
         guard operation == nil else { return }
+        guard batchRefreshAfter[id] == nil else { return }
         if action == "cancel" && !confirm("取消批次？") { return }
         if action == "pause" && !offlineConfirmed && !confirm("確認以畫面版本暫停此批次？若控制台連線已確認不可用，工具會先比對本機版本和可用動作再暫停。") { return }
         operation = "批次\(localizedAction(action))：\(id)"; rebuildMenu(force: true)
         var args = ["batch", action, id, "--version", version]
         if let requestID { args += ["--request-id", requestID] }
+        if let identity, !identity.isEmpty { args += ["--identity", identity] }
         if action == "pause" { args.append("--offline-confirm") }
         runCLI(args, timeout: 20) { [weak self] result in
             guard let self else { return }; self.operation = nil
+            self.batchRefreshAfter[id] = self.overviewGeneration + 1
             switch result {
             case .success(let output):
                 if let value = try? JSONDecoder().decode(JSONValue.self, from: output.stdout),
@@ -208,7 +223,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             case .failure(let error): self.alert("批次操作失敗", error.localizedDescription)
             }
-            self.refresh(force: true); self.rebuildMenu(force: true)
+            self.rebuildMenu(force: true); self.refresh(force: true)
         }
     }
     private var pullIsRunning: Bool { snapshot?.pull?.object?["state"]?.text == "running" }
@@ -246,7 +261,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusDetails = NSMenu()
         if let operation { addDisabled("目前操作：\(displayOperation(operation))", to: statusDetails) }
         if let statusError { addDisabled("狀態檢查失敗：\(statusError)", to: statusDetails) }
-        if let busy = s?.busy, busy.state == "running" { addDisabled("共用作業：\(localizedAction(busy.action ?? "共用工作"))進行中", to: statusDetails) }
+            if let busy = s?.busy, busy.state == "running" { addDisabled("共用作業：\(localizedAction(busy.action ?? "共用工作"))進行中", to: statusDetails) }
+            if !batchRefreshAfter.isEmpty { addDisabled("批次操作後狀態尚未確認，請刷新", to: statusDetails) }
         if !statusDetails.items.isEmpty { summary.submenu = statusDetails }
         menu.addItem(summary)
         for service in (s?.services ?? []) {
@@ -293,7 +309,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let batchTitle = menuText("\(batchName) · \(batchState)", limit: 30)
             let parent = NSMenuItem(title: batchTitle, action: nil, keyEquivalent: "")
             parent.attributedTitle = NSAttributedString(string: batchTitle, attributes: [.foregroundColor: digestBatch?.status_color.map(digestTint) ?? tint(digestBatch?.status_level ?? batch.state)])
-            let sub = NSMenu()
+            let sub = NSMenu(); sub.autoenablesItems = false
             let detail: String
             if let error = batch.error_summary { detail = error }
             else if let reason = digestBatch?.pause_reason_label { detail = "暫停原因：\(reason)" }
@@ -302,6 +318,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { detail = "批次進度" }
             sub.addItem(NSMenuItem(title: menuText(detail, limit: 55), action: nil, keyEquivalent: "")); sub.items.last?.isEnabled = false
             addDisabled("進度：\(batch.completed ?? 0)/\(batch.total ?? 0)", to: sub)
+            if batchRefreshAfter[batch.id] != nil { addDisabled("操作已送出，等待刷新狀態", to: sub) }
             if batch.stale == true || (batch.available_actions ?? []).isEmpty {
                 addDisabled(batch.control_reason ?? "批次目前不可操作。", to: sub)
             }
@@ -316,15 +333,15 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let retry = NSMenuItem(title: "續做未完成步驟", action: #selector(batchMenuAction(_:)), keyEquivalent: "")
                     retry.target = self; retry.representedObject = ["action": action, "id": batch.id,
                         "version": version, "request_id": requestID]
-                    retry.isEnabled = operation == nil; sub.addItem(retry)
+                    retry.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil; sub.addItem(retry)
                 }
             }
             if let r2 = batchSecondRoundSummary(batch.second_round) { addDisabled(r2, to: sub) }
             if let phase = digestBatch?.phase_label, !phase.isEmpty { addDisabled("階段：\(phase)", to: sub) }
             for (title, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] where (batch.available_actions ?? []).contains(action) && batch.stale != true && batch.control?["available"]?.text != "false" {
                 let item = NSMenuItem(title: title, action: #selector(batchMenuAction(_:)), keyEquivalent: "")
-                item.target = self; item.representedObject = ["action": action, "id": batch.id, "version": batch.version ?? ""]
-                item.isEnabled = operation == nil; sub.addItem(item)
+                item.target = self; item.representedObject = ["action": action, "id": batch.id, "version": batch.version ?? "", "identity": batchIdentity(batch)]
+                item.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil; sub.addItem(item)
             }
             parent.submenu = sub; batchMenu.addItem(parent)
             }
@@ -347,7 +364,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func add(_ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; item.isEnabled = operation == nil; menu.addItem(item) }
     @objc private func batchMenuAction(_ sender: NSMenuItem) {
         guard let data = sender.representedObject as? [String: String], let action = data["action"], let id = data["id"], let version = data["version"], !version.isEmpty else { return }
-        batchAction(action, id: id, version: version, requestID: data["request_id"])
+        batchAction(action, id: id, version: version, requestID: data["request_id"], identity: data["identity"])
     }
     private func addCOTMenu(_ value: JSONValue) {
         let root = value.object ?? [:]
@@ -488,6 +505,18 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if ["queued", "pending"].contains(batch.state) { return "排隊中" }
         return digestBatch?.status_label ?? menuState(batch.state)
+    }
+    private func batchIdentity(_ batch: Batch) -> String {
+        var value: [String: Any] = [:]
+        if let x = batch.manifest_sha256 { value["manifest_sha256"] = x }
+        if let x = batch.batch_number { value["batch_number"] = x }
+        if let x = batch.session_generation { value["session_generation"] = x }
+        if let x = batch.row_id { value["row_id"] = x }
+        if let x = batch.round { value["round"] = x }
+        if let x = batch.active?["plan_id"]?.text { value["plan_id"] = x }
+        guard !value.isEmpty, let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "" }
+        return text
     }
     private func batchDetailText(_ detail: String, id: String) -> String {
         var clean = detail
@@ -679,6 +708,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let digest = snapshot?.manager_digest
         let headline = NSTextField(labelWithString: statusError.map { "狀態異常：\($0)" } ?? "整體狀態：\(snapshot?.overall_label ?? digest?.label ?? label(snapshot?.overall ?? "unknown"))")
         headline.font = .systemFont(ofSize: 18, weight: .bold); headline.textColor = statusError == nil ? (snapshot?.overall_color.map(digestTint) ?? tint(snapshot?.overall_level ?? digest?.level ?? snapshot?.overall ?? "unknown")) : tint("error"); headline.alignment = .left; stack.addArrangedSubview(headline)
+        if !batchRefreshAfter.isEmpty {
+            let pending = NSTextField(wrappingLabelWithString: "批次操作後狀態尚未確認，請刷新")
+            pending.font = .systemFont(ofSize: 12); pending.textColor = .systemOrange; stack.addArrangedSubview(pending)
+        }
         if let operation { let progress = NSTextField(labelWithString: "正在執行：\(operation)"); progress.textColor = .systemBlue; stack.addArrangedSubview(progress) }
         if let recovery = snapshot?.recovery, recovery.object?["notice_needed"]?.text == "true" {
             let notice = NSTextField(wrappingLabelWithString: "恢復提醒：\(recoverySummary(recovery))")
@@ -747,6 +780,11 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let info = NSTextField(wrappingLabelWithString: infoText)
                 info.font = .systemFont(ofSize: 11); info.textColor = .secondaryLabelColor; info.lineBreakMode = .byCharWrapping; stack.addArrangedSubview(info); info.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             }
+            if batchRefreshAfter[batch.id] != nil {
+                let pending = NSTextField(labelWithString: "操作已送出，等待刷新狀態")
+                pending.font = .systemFont(ofSize: 11); pending.textColor = .secondaryLabelColor
+                stack.addArrangedSubview(pending)
+            }
             if batch.stale == true || batch.control_reason != nil {
                 let reason = NSTextField(wrappingLabelWithString: batch.control_reason ?? "")
                 reason.font = .systemFont(ofSize: 11); reason.textColor = batch.stale == true ? .systemRed : .secondaryLabelColor
@@ -767,14 +805,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                let action = receipt["action"]?.text,
                let version = receipt["requested_version"]?.text {
                 let retry = NSButton(title: "續做未完成步驟", target: self, action: #selector(batchWindowAction(_:)))
-                retry.bezelStyle = .rounded; retry.isEnabled = operation == nil
+                retry.bezelStyle = .rounded; retry.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil
                 retry.identifier = NSUserInterfaceItemIdentifier("\(action)|\(batch.id)|\(version)|\(requestID)")
                 stack.addArrangedSubview(retry)
             }
             let actions = NSStackView(); actions.orientation = .horizontal; actions.alignment = .centerY; actions.spacing = 8
             for (caption, action) in [("暫停", "pause"), ("續跑", "resume"), ("取消…", "cancel")] where (batch.available_actions ?? []).contains(action) && batch.stale != true && batch.control?["available"]?.text != "false" {
                 let button = NSButton(title: caption, target: self, action: #selector(batchWindowAction(_:)))
-                button.bezelStyle = .rounded; button.isEnabled = operation == nil
+                button.bezelStyle = .rounded; button.isEnabled = operation == nil && batchRefreshAfter[batch.id] == nil
                 button.identifier = NSUserInterfaceItemIdentifier("\(action)|\(batch.id)|\(batch.version ?? "")"); actions.addArrangedSubview(button)
             }
             stack.addArrangedSubview(actions)
@@ -908,7 +946,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func batchWindowAction(_ sender: NSButton) {
         let parts = (sender.identifier?.rawValue ?? "").split(separator: "|", maxSplits: 3).map(String.init)
         guard parts.count >= 3, !parts[2].isEmpty else { return }
-        batchAction(parts[0], id: parts[1], version: parts[2], requestID: parts.count == 4 ? parts[3] : nil)
+        let requestID = parts.count == 4 ? parts[3] : nil
+        let identity = requestID == nil ? snapshot?.batches?.batches.first { $0.id == parts[1] && $0.version == parts[2] }.map(batchIdentity) : nil
+        batchAction(parts[0], id: parts[1], version: parts[2], requestID: requestID, identity: identity)
     }
     private func documentHeight(_ scroll: NSScrollView) -> CGFloat { scroll.documentView?.frame.height ?? 0 }
 #if UI_LAYOUT_TEST
@@ -1012,6 +1052,21 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let displayedBatchAction = findButton(in: managerStack!, id: "pause|main:001|display-version"), displayedBatchAction.isEnabled else {
             fatalError("batch control did not retain the displayed version")
         }
+        batchRefreshAfter["main:001"] = overviewGeneration + 1
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard let pendingBatchAction = findButton(in: managerStack!, id: "pause|main:001|display-version"), !pendingBatchAction.isEnabled else {
+            fatalError("pending batch action remained enabled")
+        }
+        rebuildMenu(force: true)
+        func allItems(_ items: [NSMenuItem]) -> [NSMenuItem] { items + items.compactMap(\.submenu).flatMap { allItems($0.items) } }
+        let pendingMenuActions = allItems(menu.items).filter {
+            ($0.representedObject as? [String: String])?["id"] == "main:001"
+        }
+        guard !pendingMenuActions.isEmpty, pendingMenuActions.allSatisfy({ !$0.isEnabled }) else {
+            fatalError("pending batch menu action remained enabled")
+        }
+        batchRefreshAfter.removeValue(forKey: "main:001")
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded(); rebuildMenu(force: true)
         var staleDisplay = displaySnapshot
         var staleListing = staleDisplay.batches!
         staleListing.batches[0].stale = true; staleListing.batches[0].available_actions = []

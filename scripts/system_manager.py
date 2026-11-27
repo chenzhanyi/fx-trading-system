@@ -1068,6 +1068,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--version", dest="batch_version")
     parser.add_argument("--request-id", dest="request_id")
+    parser.add_argument("--identity", dest="batch_identity")
     parser.add_argument("--offline-confirm", action="store_true")
     parser.add_argument("action", choices=("status", "overview", "start", "stop", "restart", "cot", "pull", "batch", "login-recovery"))
     parser.add_argument("target", nargs="?", default="all")
@@ -1085,7 +1086,10 @@ def main(argv=None):
                 listing = result.get("batches")
                 if listing is None and offline:
                     listing = _offline_batches().listing()
-                result["batches"] = _filter_offline_batches(listing, allow_pause=offline)
+                filtered = _filter_offline_batches(listing, allow_pause=offline)
+                if not offline:
+                    filtered["error_summary"] = "控制台批次快照讀取失敗；請刷新後確認狀態"
+                result["batches"] = filtered
             from fx.operations.manager_snapshot import present_snapshot
             result = present_snapshot(result, root=ROOT)
         elif args.action == "login-recovery":
@@ -1101,7 +1105,8 @@ def main(argv=None):
             result = _http_api("POST", "/api/operations/pull", {})
         elif args.action == "batch":
             result = _batch_cli(args.target, args.extra, version=args.batch_version,
-                                request_id=args.request_id, offline_confirm=args.offline_confirm)
+                                request_id=args.request_id, offline_confirm=args.offline_confirm,
+                                identity=args.batch_identity)
         else:
             if args.target not in ("all", *IDS): raise ValueError(f"未知服務：{args.target}")
             result = manage(args.action, args.target)
@@ -1151,7 +1156,7 @@ def _http_api(method, path, body=None, *, timeout=8):
         raise ConsoleApiError(exc.code, payload, f"控制台回覆 {exc.code}: {detail}") from None
 
 
-def _batch_cli(action, extra, *, version=None, request_id=None, offline_confirm=False):
+def _batch_cli(action, extra, *, version=None, request_id=None, offline_confirm=False, identity=None):
     if action == "status":
         if extra: raise ValueError("用法：batch status")
         try: return _http_api("GET", "/api/batches")
@@ -1161,9 +1166,17 @@ def _batch_cli(action, extra, *, version=None, request_id=None, offline_confirm=
         raise ValueError("用法：batch status | batch pause|resume|cancel <批次代號> --version <畫面版本> [--request-id <收條 ID>] [--offline-confirm]")
     batch_id = extra[0]
     request_id = request_id or str(uuid.uuid4())
+    if isinstance(identity, str):
+        try: identity = json.loads(identity)
+        except (TypeError, ValueError): raise ValueError("批次畫面身分格式無效") from None
+    if identity is not None and (not isinstance(identity, dict) or set(identity) - {
+            "manifest_sha256", "batch_number", "session_generation", "row_id", "round", "plan_id"}):
+        raise ValueError("批次畫面身分欄位無效")
+    body = {"version": version, "request_id": request_id}
+    if identity: body.update(identity)
     try:
         return _http_api("POST", "/api/batches/" + quote(batch_id, safe="") + "/" + action,
-                         {"version": version, "request_id": request_id})
+                         body)
     except ConsoleApiError as exc:
         return _console_error_result(exc)
     except ConsoleUnavailable:
