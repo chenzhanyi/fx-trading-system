@@ -152,3 +152,92 @@ def test_http_job_token_replay_conflict_and_full_do_not_mutate_on_rejection(tmp_
         assert (len(manager.jobs), manager._q.qsize()) == before
     finally:
         manager.shutdown()
+
+
+@pytest.mark.parametrize("token", [None, "wrong"])
+def test_http_preview_requires_token_without_mutating_jobs_or_queue(tmp_path, token):
+    manager = JobManager(_app(tmp_path), workers=0, queue_capacity=1)
+    try:
+        handler = _handler(manager, {"base_run": "20240101-000000_x"}, token=token)
+        handler.path = "/api/jobs/preview"
+        before = (len(manager.jobs), manager._q.qsize(), list(manager._order))
+        handler._dispatch("POST")
+        assert handler.response[0] == 403
+        assert (len(manager.jobs), manager._q.qsize(), list(manager._order)) == before
+    finally:
+        manager.shutdown()
+
+
+@pytest.mark.parametrize("idempotency_key", [None, "same-form"])
+def test_same_http_form_deduplicates_when_default_commission_changes(tmp_path, monkeypatch, idempotency_key):
+    manager = JobManager(_app(tmp_path), workers=0, queue_capacity=3)
+    try:
+        import fx.data.config as config_module
+        current = {"commission_usd_per_lot": 0.0}
+        monkeypatch.setattr(config_module, "settings", lambda: {"backtest": current})
+        form = _form()
+        first = _handler(manager, form, token="secret", key=idempotency_key)
+        first._dispatch("POST")
+        assert first.response[0] == 202
+        first_job_id = first.response[1]["id"]
+        assert manager.jobs[first_job_id]["request"]["commission_usd_per_lot"] == 0.0
+        current["commission_usd_per_lot"] = 1.0
+        replay = _handler(manager, form, token="secret", key=idempotency_key)
+        replay._dispatch("POST")
+        assert replay.response[0] == 200
+        assert replay.response[1]["id"] == first_job_id
+        assert replay.response[1]["deduplicated"] is True
+        assert manager.jobs[first_job_id]["request"]["commission_usd_per_lot"] == 0.0
+        assert len(manager.jobs) == 1 and manager._q.qsize() == 1
+    finally:
+        manager.shutdown()
+
+
+def test_optimizer_retries_submission_after_queue_full_and_finishes_case(tmp_path, monkeypatch):
+    from fx.web import optimize_manager
+    from fx.web.optimize_manager import Optimizer
+
+    app = _app(tmp_path)
+    jobs = JobManager(app, workers=0)
+    optimizer = Optimizer(jobs)
+    optimizer._ensure_thread = lambda: None
+    optimizer._market_files = lambda _request: None
+    optimizer._pip_metrics = lambda *_a: {}
+    monkeypatch.setattr(optimize_manager, "freeze_status", lambda _p: {"status": "frozen"})
+    import pandas as pd
+    monkeypatch.setattr(optimize_manager, "segment_range", lambda *_a: (
+        pd.Timestamp("2023-01-01", tz="UTC"), pd.Timestamp("2025-01-01", tz="UTC")))
+    attempts = []
+    def submit(*_a, **_k):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ApiError(429, "回測佇列已滿")
+        return {"id": "1234abcd"}
+    jobs.submit_validated = submit
+    def get(_jid):
+        return {"status": "done", "run_id": "20260101-000000_test"}
+    jobs.get = get
+    run = app.runs_dir / "20260101-000000_test"
+    run.mkdir()
+    (run / "params.json").write_text(json.dumps({"cost_model": "data", "spread_pips": None,
+        "slippage_pips": 0.0, "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0,
+        "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 0.5, "lots": None}), encoding="utf-8")
+    (run / "summary.json").write_text(json.dumps({"n_trades": 1, "net_pnl_usd": 2.0,
+        "max_drawdown_pct": 0.0, "expectancy_usd": 2.0, "win_rate": 1.0}), encoding="utf-8")
+    batch_id = "123456abcdef"
+    batch_dir = optimizer.root / batch_id
+    batch_dir.mkdir(parents=True)
+    request = {"start": "2023-12-01", "end": "2023-12-20", "symbol": "EURUSD", "tf": "M15",
+        "cost": "data", "spread": None, "slippage": 0.0, "balance": 10000.0, "sizing": "risk", "size": 0.5,
+        "commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
+    batch = {"id": batch_id, "strategy": "demo", "worker": None, "status": "queued", "created": "now", "cases": [
+        {"id": "01", "status": "queued", "message": "", "request": request}]}
+    try:
+        optimizer._run_batch(batch)
+        saved = optimizer.get("demo", batch_id)
+        assert len(attempts) == 2
+        assert saved["status"] == "done" and saved["cases"][0]["status"] == "done", saved.get("cases")
+        assert saved["cases"][0]["run_id"] == "20260101-000000_test"
+    finally:
+        optimizer.close()
+        jobs.shutdown()

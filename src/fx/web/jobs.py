@@ -197,7 +197,15 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
         raise ApiError(400, f"無法讀取來源回測 {base_run} 的參數") from None
     if not isinstance(source, dict):
         raise ApiError(400, f"來源回測 {base_run} 的參數格式不對")
+    # Keep the recorded identity separate from the key used to execute today.
+    # Registry/run-id inference is useful for selecting an executable strategy,
+    # but it is not evidence of what the historical run recorded.
     key = app.strategy_key(source, base_run)
+    historical_strategy = source.get("strategy_key")
+    if not historical_strategy:
+        historical_strategy = source.get("strategy")
+    if not historical_strategy:
+        historical_strategy = None
     source_freeze = source.get("strategy_freeze")
     # Seed safe, reusable values from the recorded run; caller values take precedence.
     seeded = {
@@ -246,7 +254,9 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
     new_conditions = {
         "strategy": req["strategy"], "symbol": req["symbol"], "timeframe": req["tf"],
         "start": req["start"], "end": req["end"], "cost_model": req["cost"],
-        "spread_pips": req["spread"] if req["cost"] == "fixed" else None,
+        # Preserve the supplied CLI argument in the preview even in data mode;
+        # the CLI records --spread while execution costs remain data-derived.
+        "spread_pips": req["spread"],
         "spread_floor_enabled": False, "spread_floor_pips": None,
         "slippage_pips": req["slippage"], "commission_usd_per_lot": req.get("commission_usd_per_lot", 0.0),
         "trade_through_pips": req.get("trade_through_pips", 0.0), "sizing": req["sizing"],
@@ -255,7 +265,7 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
         "warmup_days": warmup_days,
     }
     source_map = {
-        "strategy": key, "symbol": source.get("symbol"), "timeframe": source.get("timeframe"),
+        "strategy": historical_strategy, "symbol": source.get("symbol"), "timeframe": source.get("timeframe"),
         "start": source.get("start"), "end": source.get("end"),
         "cost_model": source.get("cost_model"), "spread_pips": source.get("spread_pips"),
         "spread_floor_enabled": source.get("spread_floor_enabled"), "spread_floor_pips": source.get("spread_floor_pips"),
@@ -275,6 +285,9 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
         old = source_map.get(field)
         new = new_conditions.get(field)
         policy = "平台政策：重跑時停用點差下限" if field == "spread_floor_enabled" else ""
+        if field == "spread_pips" and req["cost"] == "data" and req.get("spread") is not None:
+            label = "點差參數（點）"
+            policy = "新點差值依 CLI 記錄，data 成本模式仍採用數據自帶點差"
         if field == "strategy_freeze":
             policy = "重跑使用目前 registry 實作；歷史與目前 freeze 分別列出"
         presence = {"spread_pips": "spread_pips", "spread_floor_enabled": "spread_floor_enabled",
@@ -284,9 +297,12 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
         known = field in source_map and (old is not None or
                 (field in presence and presence[field] in source))
         if field == "strategy":
-            known = source.get("strategy") is not None or source.get("strategy_key") is not None
+            known = historical_strategy is not None
         if field == "strategy_freeze":
-            known = isinstance(source_freeze, dict) and bool(source_freeze.get("status"))
+            known = isinstance(source_freeze, dict) and any(
+                source_freeze.get(name) not in (None, "")
+                for name in ("status", "version", "code_sha256", "sheet_sha256")
+            )
         same = old == new
         if field in ("start", "end") and old is not None:
             try:
@@ -328,6 +344,19 @@ def rerun_audit_from_preview(base_run: str, preview: dict) -> dict:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _normalized_caller_form(form: dict, req: dict) -> dict:
+    """Project caller-owned fields onto their validated normalized values."""
+    fields = ("strategy", "symbol", "tf", "start", "end", "cost", "spread", "slippage",
+              "sizing", "balance", "base_run", "commission_usd_per_lot", "trade_through_pips")
+    normalized = {name: req[name] for name in fields if name in form and name in req}
+    size_field = {"risk": "risk", "fixed": "lots"}.get(req.get("sizing"))
+    if size_field in form and "size" in req:
+        normalized[size_field] = req["size"]
+    if "params" in form:
+        normalized["params"] = req["params"]
+    return normalized
 
 
 def popen_runner(argv, env, cwd, on_start=None):
@@ -386,17 +415,21 @@ class JobManager:
             req = preview["request"]
             if require_preview:
                 req["rerun_audit"] = rerun_audit_from_preview(form["base_run"], preview)
+            caller_payload = _normalized_caller_form(form, req)
         else:
             req = validate(self.app, form)
+            caller_payload = req.copy()
         if req.get("base_run") is None:
             from ..data.config import settings
             bt = settings()["backtest"]
             req.setdefault("commission_usd_per_lot", bt.get("commission_usd_per_lot", 0.0))
             req.setdefault("trade_through_pips", bt.get("trade_through_pips", 0.0))
-        return self.submit_validated(req, idempotency_key=idempotency_key)
+        return self.submit_validated(req, idempotency_key=idempotency_key,
+                                     _idempotency_payload=caller_payload)
 
     def submit_validated(self, req: dict, *, strategy_root: Path | None = None, tag: str | None = None,
-                         entrypoint: str = "web", idempotency_key: str | None = None) -> dict:
+                         entrypoint: str = "web", idempotency_key: str | None = None,
+                         _idempotency_payload: dict | None = None) -> dict:
         # Internal optimize jobs have their own case identity and must never alias
         # a user submitted web backtest.
         dedupe = entrypoint == "web"
@@ -407,8 +440,10 @@ class JobManager:
         with self._lock:
             if self._stopping:
                 raise ApiError(503, "平台正在停止，暫時不能提交任務")
-            request_hash = hashlib.sha256(json.dumps(req, ensure_ascii=False, sort_keys=True,
-                                                     separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+            hash_content = req if _idempotency_payload is None else _idempotency_payload
+            request_hash = hashlib.sha256(json.dumps(
+                hash_content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")).hexdigest()
             now = time.monotonic()
             if dedupe:
                 # Explicit client keys identify a submission across changed form content;

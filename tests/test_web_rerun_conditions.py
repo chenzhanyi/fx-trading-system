@@ -59,13 +59,71 @@ def test_legacy_preview_marks_missing_history_unknown_and_is_stable(tmp_path, mo
     assert "固定目前 CLI 預設" in first["summary"]
 
 
-def test_confirmed_rerun_reaches_cli_and_records_legacy_conditions(tmp_path, monkeypatch):
+def test_preview_compares_recorded_strategy_identity_not_registry_resolution(tmp_path, monkeypatch):
+    app = _fixture(tmp_path, monkeypatch)
+    source_path = app.run_dir("old-run") / "params.json"
+    source = json.loads(source_path.read_text(encoding="utf-8"))
+    source["strategy_key"] = "old_key"
+    source["strategy"] = REGISTRY["ma_cross"].__name__
+    source_path.write_text(json.dumps(source), encoding="utf-8")
+    app._json_cache.clear()
+
+    assert app.strategy_key(source, "old-run") == "ma_cross"
+    preview = build_rerun_preview(app, "old-run", {})
+    row = next(row for row in preview["rows"] if row["field"] == "strategy")
+    assert preview["request"]["strategy"] == "ma_cross"
+    assert row["original"] == "old_key" and row["new"] == "ma_cross"
+    assert row["status"] == "changed"
+
+
+def test_preview_uses_recorded_class_name_fallback_and_keeps_freeze_hash(tmp_path, monkeypatch):
+    app = _fixture(tmp_path, monkeypatch)
+    source_path = app.run_dir("old-run") / "params.json"
+    source = json.loads(source_path.read_text(encoding="utf-8"))
+    source.pop("strategy_key")
+    source["strategy"] = REGISTRY["ma_cross"].__name__
+    source["strategy_freeze"] = {"code_sha256": "historical-code-hash"}
+    source_path.write_text(json.dumps(source), encoding="utf-8")
+    app._json_cache.clear()
+
+    preview = build_rerun_preview(app, "old-run", {})
+    strategy = next(row for row in preview["rows"] if row["field"] == "strategy")
+    freeze = next(row for row in preview["rows"] if row["field"] == "strategy_freeze")
+    assert preview["request"]["strategy"] == "ma_cross"
+    assert strategy["original"] == REGISTRY["ma_cross"].__name__
+    assert strategy["status"] == "changed"
+    assert freeze["original"] == {"code_sha256": "historical-code-hash"}
+    assert freeze["known"] is True
+
+
+def test_preview_keeps_data_mode_spread_cli_value_and_marks_absent_identity_unknown(tmp_path, monkeypatch):
+    app = _fixture(tmp_path, monkeypatch)
+    source_path = app.run_dir("old-run") / "params.json"
+    source = json.loads(source_path.read_text(encoding="utf-8"))
+    source.pop("strategy_key")
+    source.pop("strategy", None)
+    source_path.write_text(json.dumps(source), encoding="utf-8")
+    resolved_run_id = "old_ma_cross_run"
+    app.run_dir("old-run").rename(app.runs_dir / resolved_run_id)
+    app._json_cache.clear()
+
+    preview = build_rerun_preview(app, resolved_run_id, {"spread": 1.5})
+    strategy = next(row for row in preview["rows"] if row["field"] == "strategy")
+    spread = next(row for row in preview["rows"] if row["field"] == "spread_pips")
+    assert strategy["status"] == "unknown" and strategy["original"] is None
+    assert spread["new"] == 1.5 and preview["request"]["spread"] == 1.5
+    assert "數據自帶點差" in spread["policy"]
+    assert "--spread" in build_argv(preview["request"], "preview-test")
+
+
+@pytest.mark.parametrize("spread", [None, 1.5])
+def test_confirmed_rerun_reaches_cli_and_records_legacy_conditions(tmp_path, monkeypatch, spread):
     import fx.cli as cli
     from fx.data import store
 
     app = _fixture(tmp_path, monkeypatch)
     form = {"base_run": "old-run", "strategy": "ma_cross", "symbol": "EURUSD", "tf": "H1",
-            "start": "2020-01-01", "end": "2020-01-03", "cost": "data", "spread": None,
+            "start": "2020-01-01", "end": "2020-01-03", "cost": "data", "spread": spread,
             "slippage": 0.2, "sizing": "risk", "risk": 1.0, "lots": None,
             "balance": 10000, "commission_usd_per_lot": 7, "trade_through_pips": 0.1,
             "params": dict(REGISTRY["ma_cross"]().params)}
@@ -75,6 +133,14 @@ def test_confirmed_rerun_reaches_cli_and_records_legacy_conditions(tmp_path, mon
     source_path.write_text(json.dumps(source), encoding="utf-8")
     app._json_cache.clear()
     preview = build_rerun_preview(app, "old-run", form)
+    cli_argv = build_argv(preview["request"], "preview-test")
+    if spread is None:
+        assert "--spread" not in cli_argv
+    else:
+        spread_arg = cli_argv.index("--spread")
+        assert cli_argv[spread_arg + 1] == "1.5"
+        spread_row = next(row for row in preview["rows"] if row["field"] == "spread_pips")
+        assert spread_row["new"] == 1.5 and spread_row["policy"]
     assert preview["request"]["warmup_days"] == 7
     warm = next(row for row in preview["rows"] if row["field"] == "warmup")
     assert warm["original"] == 7 and warm["new"] == 7 and warm["inherited"] is True
@@ -131,6 +197,10 @@ def test_confirmed_rerun_reaches_cli_and_records_legacy_conditions(tmp_path, mon
     result_dir = app.run_dir(current["run_id"])
     recorded = json.loads((result_dir / "params.json").read_text(encoding="utf-8"))
     assert recorded["warmup_from"] == "2019-12-25T00:00:00+00:00"
+    assert recorded["spread_pips"] == spread
     assert recorded["spread_floor_enabled"] is False
     assert recorded["rerun_audit"]["fingerprint"] == preview["fingerprint"]
     assert recorded["rerun_audit"]["effective_strategy_params"] == preview["request"]["_effective_strategy_params"]
+    audit_spread = next(row for row in recorded["rerun_audit"]["rows"] if row["field"] == "spread_pips")
+    assert audit_spread["new"] == spread
+    assert bool(audit_spread["policy"]) is (spread is not None)
