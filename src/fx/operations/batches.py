@@ -174,7 +174,8 @@ class BatchOperations:
             if active.get("plan_id"):
                 registered_plan_ids.add(active["plan_id"])
             control, control_fault = self._read_checked(state_dir / "control.json", {"session_generation": 0})
-            if not isinstance(control, dict): control = {"session_generation": 0}
+            if not isinstance(control, dict):
+                control, control_fault = {"session_generation": 0}, True
             if not isinstance(control.get("receipts", {}), dict): control_fault = True
             paused = (state_dir / "PAUSE").exists()
             cancel_requested = (state_dir / "CANCEL").exists()
@@ -572,10 +573,14 @@ class BatchOperations:
                 if prior_native.get("state") == "complete":
                     return {"ok": True, "message": "request already completed", "receipt": self._receipt_response(prior_native), "batch": None}
                 prior_generation = prior_native.get("session_generation")
+                completed = prior_native.get("completed_steps")
+                pending = prior_native.get("pending_steps")
+                # Reconciliation can remove a cancelled plan from the listing; when only generation
+                # persistence remains, the validated durable receipt is the authority for continuation.
                 if (action == "cancel" and prior_native.get("state") in ("pending", "partial")
-                        and prior_native.get("pending_steps") == ["save_generation"]
-                        and isinstance(prior_native.get("completed_steps"), list)
-                        and "native_cancel" in prior_native["completed_steps"]
+                        and pending == ["save_generation"]
+                        and isinstance(completed, list)
+                        and "control_marker" in completed
                         and isinstance(generation, int) and not isinstance(generation, bool)
                         and isinstance(prior_generation, int) and not isinstance(prior_generation, bool)
                         and isinstance(target, int) and not isinstance(target, bool)
@@ -584,6 +589,8 @@ class BatchOperations:
                         return self._apply_control_steps(batch_id, action, native_dir / "control.json",
                                                          native_saved, prior_native, row=None)
         initial = self.detail(batch_id)
+        if not batch_id.startswith("native:") and initial.get("freshness") == "fault":
+            raise ValueError("批次控制資料故障，請修復後重新整理")
         if batch_id.startswith("native:"):
             plan_id = batch_id.removeprefix("native:")
             control_dir = self._native_control_dir(plan_id)

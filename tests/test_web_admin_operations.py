@@ -132,6 +132,35 @@ def test_expired_http_batch_resume_writes_no_admission_lease(tmp_path):
     assert not gate.state_path.exists()
 
 
+def test_http_pause_rejects_non_object_coordinator_control_without_writes(tmp_path):
+    from test_operations_batches import _ops
+
+    manager = _ops(tmp_path)
+    coordinator = tmp_path / "state/main-batch-coordinator"
+    (coordinator / "control.json").write_text("[]", encoding="utf-8")
+    version = manager.detail("main:001")["version"]
+    before = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+    writes = []
+    original_write = manager._atomic_control_write
+
+    def capture_write(path, data):
+        writes.append((path, dict(data)))
+        return original_write(path, data)
+
+    manager._atomic_control_write = capture_write
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+        batch_manager=manager, _admission_closed=False, _admission_lock=RLock())
+    handler = _handler(server, _post("/api/batches/main:001/pause",
+                                     json.dumps({"version": version, "request_id": "bad-control"}).encode()))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+
+    assert handler.response[0] == 409
+    after = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+    assert after == before
+    assert writes == []
+
+
 def test_valid_http_batch_resume_uses_real_admission_lease(tmp_path):
     from test_operations_batches import _body, _ops
     from fx.operations.admission import AdmissionGate
@@ -239,6 +268,57 @@ function button(label) { return walk(main).find(n => n.tagName === "button" && c
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
     script = tmp_path / "system_controls.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_partial_batch_receipt_survives_refresh_without_batch_row(tmp_path):
+    from test_console import DOM_SHIM
+
+    sources = [DOM_SHIM]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+globalThis.confirm = () => true;
+Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => "original-id"}});
+let snapshot = {id:"native:sample", state:"running", round:"native", version:"v1", available_actions:["cancel"]};
+let rejectPost, resolveRetry, postArgs, postCount=0;
+FX.setTitle = FX.load = () => {}; FX.mountProjection = () => () => {};
+FX.get = async () => ({batches:{batches: snapshot ? [snapshot] : []}});
+FX.post = (path, body) => { postArgs=[path,body]; postCount++; return new Promise((resolve,reject) => { if(postCount===1) rejectPost=reject; else resolveRetry=resolve; }); };
+function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)]}
+function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("")}
+const main=document.createElement("main"), view=FX.views.system(main);
+function button(label){return walk(main).find(n=>n.tagName==="button"&&text(n)===label)}
+(async()=>{ try {
+  await new Promise(setImmediate);
+  const request=button("取消").click(); await new Promise(setImmediate);
+  snapshot=null;
+  rejectPost(Object.assign(new Error("已部分套用"),{status:409,body:{message:"原生計劃已取消，控制世代待保存",receipt:{request_id:"original-id",retry_eligible:true,completed_steps:["control_marker","native_pause"],failed_step:"save_generation",pending_steps:["save_generation"]}}}));
+  await request;
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.match(text(main),/原生計劃已取消，控制世代待保存/);
+  assert.match(text(main),/已完成：批次旗標、暫停原生計劃/);
+  assert.match(text(main),/失敗步驟：保存控制世代/);
+  assert.match(text(main),/待處理：保存控制世代/);
+  assert.equal(walk(main).some(n=>n.tagName==="article"&&text(n).includes("native:sample")),false);
+  assert.ok(walk(main).some(n=>n.attrs?.role==="alert"));
+  const retry=button("續做未完成步驟"); assert.ok(retry);
+  const retryRequest=retry.click(); await new Promise(setImmediate);
+  assert.deepEqual(postArgs,["/api/batches/native%3Asample/cancel",{version:"v1",request_id:"original-id"}]);
+  resolveRetry({ok:true,receipt:{request_id:"original-id",retry_eligible:false,completed_steps:["control_marker","native_pause","save_generation"],pending_steps:[]}});
+  await retryRequest;
+  assert.equal(button("續做未完成步驟"),undefined);
+  assert.doesNotMatch(text(main),/原生計劃已取消，控制世代待保存/);
+  assert.equal(walk(main).some(n=>n.attrs?.["data-request-id"]==="original-id"),false);
+} finally { view(); }
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    script = tmp_path / "batch_receipt_survives.js"
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr

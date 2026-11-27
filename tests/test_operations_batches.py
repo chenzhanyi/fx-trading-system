@@ -165,6 +165,50 @@ def test_non_object_round_control_is_fault_and_disables_actions(tmp_path, payloa
     assert row["available_actions"] == []
 
 
+@pytest.mark.parametrize("payload", ["[]", "null", "1", '"wrong"', "false"])
+@pytest.mark.parametrize("action", ["pause", "resume", "cancel"])
+def test_non_object_coordinator_control_is_fault_and_rejects_without_writes(tmp_path, payload, action):
+    ops = _ops(tmp_path)
+    coordinator = tmp_path / "state/main-batch-coordinator"
+    control = coordinator / "control.json"
+    control.write_text(payload, encoding="utf-8")
+    row = ops.detail("main:001")
+    assert row["freshness"] == "fault"
+    assert row["available_actions"] == []
+    before = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+
+    with pytest.raises(ValueError):
+        ops.control(row["id"], action, {"version": row["version"], "request_id": f"bad-{action}"})
+
+    after = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+    assert after == before
+
+
+def test_completed_control_receipt_replay_rejects_corrupt_coordinator_without_writes(tmp_path):
+    ops = _ops(tmp_path)
+    row = ops.detail("main:001")
+    body = _body(row)
+    ops.control(row["id"], "pause", body)
+
+    coordinator = tmp_path / "state/main-batch-coordinator"
+    (coordinator / "control.json").write_text("[]", encoding="utf-8")
+    before = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+    writes = []
+    original_write = ops._atomic_control_write
+
+    def capture_write(path, data):
+        writes.append((path, dict(data)))
+        return original_write(path, data)
+
+    ops._atomic_control_write = capture_write
+    with pytest.raises(ValueError, match="控制資料故障"):
+        ops.control(row["id"], "pause", body)
+
+    after = {path: path.read_bytes() for path in coordinator.rglob("*") if path.is_file()}
+    assert after == before
+    assert writes == []
+
+
 def test_native_cancel_partial_receipt_remains_retryable_after_plan_leaves_listing(tmp_path):
     import datetime
     plan = {"id": "native-cancel-retry", "state": "paused",
@@ -196,6 +240,70 @@ def test_native_cancel_partial_receipt_remains_retryable_after_plan_leaves_listi
     assert complete["ok"] is True
     assert complete["receipt"]["completed_steps"] == ["control_marker", "native_cancel", "save_generation"]
     assert calls == [("cancel", "native-cancel-retry")]
+
+
+def test_running_native_cancel_receipt_resumes_generation_after_scheduler_reconcile(tmp_path):
+    import datetime
+    plan = {"id": "native-running-cancel-retry", "state": "running",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "counts": {"running": 1, "pending": 1}, "total": 2}
+    calls = []
+    ops = _ops(tmp_path, native=plan)
+    ops.native_plan = lambda: None if plan["state"] == "cancelled" else plan
+
+    def native_action(action, plan_id):
+        calls.append((action, plan_id))
+        if action == "pause":
+            plan["state"] = "paused"
+        elif action == "cancel":
+            plan["state"] = "cancelled"
+
+    ops.native_action = native_action
+    row = next(r for r in ops.listing()["batches"] if r["kind"] == "native")
+    body = {"version": row["version"], "request_id": "native-running-cancel-resume",
+            "plan_id": row["native_plan"]["id"], "row_id": row["row_id"],
+            "session_generation": row["session_generation"], "round": "native"}
+    write = ops._atomic_control_write
+    fail = [True]
+
+    def injected(path, data):
+        if fail[0] and data.get("session_generation") == 1:
+            fail[0] = False
+            raise OSError("generation save failure")
+        write(path, data)
+
+    ops._atomic_control_write = injected
+    partial = ops.control(row["id"], "cancel", body)
+    assert partial["ok"] is False
+    assert partial["receipt"]["completed_steps"] == ["control_marker", "native_pause"]
+    assert partial["receipt"]["failed_step"] == "save_generation"
+    assert partial["receipt"]["pending_steps"] == ["save_generation"]
+
+    plan["counts"]["running"] = 0
+    reconciled = ops.reconcile_native_cancel()
+    assert reconciled == {"state": "cancelled", "plan_id": plan["id"]}
+    assert all(item["id"] != row["id"] for item in ops.listing()["batches"])
+    assert calls == [("pause", plan["id"]), ("cancel", plan["id"])]
+    control_path = ops._native_control_dir(plan["id"]) / "control.json"
+    receipt_before_retries = control_path.read_bytes()
+    with pytest.raises(ValueError):
+        ops.control(row["id"], "cancel", {**body, "version": "0" * 64})
+    with pytest.raises(ValueError):
+        ops.control(row["id"], "cancel", {**body, "request_id": "different-request"})
+    assert control_path.read_bytes() == receipt_before_retries
+    marker = ops._native_control_dir(plan["id"]) / "CANCEL"
+    marker_bytes = marker.read_bytes()
+    marker_mtime = marker.stat().st_mtime_ns
+
+    complete = ops.control(row["id"], "cancel", body)
+    assert complete["ok"] is True
+    assert complete["receipt"]["completed_steps"] == ["control_marker", "native_pause", "save_generation"]
+    assert complete["receipt"]["pending_steps"] == []
+    assert calls == [("pause", plan["id"]), ("cancel", plan["id"])]
+    assert marker.read_bytes() == marker_bytes
+    assert marker.stat().st_mtime_ns == marker_mtime
+    saved = __import__("json").loads(control_path.read_text())
+    assert saved["session_generation"] == 1
 
 
 def test_native_unknown_quota_resume_rejects_before_receipt_and_keeps_cancel(tmp_path):

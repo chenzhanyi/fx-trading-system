@@ -7,8 +7,41 @@
   let lastConnectivity = null;
   const batchActionsInFlight = new Set();
   const batchControlNotices = new Map();
+  const pendingBatchReceipts = new Map();
+  const dismissedBatchReceipts = new Set();
   const batchRefreshRequired = new Set();
   let batchControlGeneration = 0;
+  async function submitBatchControl({ batchId, action, version, requestId, reload, confirmCancel = false, buttons = [] }) {
+    const key = String(batchId);
+    if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
+    if (confirmCancel && !confirm(`取消 ${batchId}？目前正在執行的項目會先安全完成。`)) return;
+    batchActionsInFlight.add(key);
+    batchControlGeneration += 1;
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      const result = await FX.post(`/api/batches/${encodeURIComponent(batchId)}/${action}`, { version, request_id: requestId });
+      const rec = result.receipt;
+      if (rec?.retry_eligible && rec.pending_steps?.length) {
+        if (!dismissedBatchReceipts.has(rec.request_id)) pendingBatchReceipts.set(rec.request_id,
+          { batchId, action, version, message: result.message || "批次控制仍有步驟待完成。", receipt: rec });
+      } else {
+        if (requestId && pendingBatchReceipts.delete(requestId)) dismissedBatchReceipts.add(requestId);
+        batchControlNotices.set(key, { batchId, message: result.message || "控制請求已完成。", receipt: null });
+      }
+    } catch (e) {
+      const rec = e.body?.receipt;
+      if (rec?.retry_eligible && rec.pending_steps?.length) {
+        if (!dismissedBatchReceipts.has(rec.request_id)) pendingBatchReceipts.set(rec.request_id,
+          { batchId, action, version, message: e.body?.message || e.message, receipt: rec });
+      } else {
+        const pending = pendingBatchReceipts.get(requestId);
+        if (pending && !dismissedBatchReceipts.has(requestId)) pending.message = e.body?.message || e.message;
+        batchControlNotices.set(key, { batchId, action, version, message: e.body?.message || e.message, receipt: null });
+      }
+    } finally {
+      batchActionsInFlight.delete(key); batchControlGeneration += 1; batchRefreshRequired.add(key); await reload();
+    }
+  }
   const connectivitySection = () => {
     const out = h("div");
     const render = (r) => {
@@ -129,6 +162,23 @@
       native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" })[String(step)] || String(step);
   }
 
+  function batchReceiptArea(reload) {
+    const pending = [...pendingBatchReceipts.entries()];
+    if (!pending.length) return null;
+    return section("批次控制回報", ...pending.map(([requestId, item]) => {
+      const receipt = item.receipt || {};
+      const retryButton = h("button.btn.ghost", { type: "button", onclick: async () => {
+        await submitBatchControl({ batchId: item.batchId, action: item.action, version: item.version,
+          requestId, reload, buttons: [retryButton] });
+      } }, "續做未完成步驟");
+      return h("div.operation-card", { "data-request-id": requestId, role: "alert" },
+        h("div.operation-card-head", null, h("b", null, item.batchId || "批次控制"),
+          h("button.btn.ghost", { type: "button", onclick: () => { pendingBatchReceipts.delete(requestId); dismissedBatchReceipts.add(requestId); reload(); } }, "關閉")),
+        h("div.small.warn", null, `${item.message}；已完成：${(receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${receipt.failed_step ? batchStepLabel(receipt.failed_step) : "—"}；待處理：${(receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}`),
+        retryButton);
+    }));
+  }
+
   function renderOperations(box, operations, reload) {
     FX.clear(box);
     const services = serviceRows(operations);
@@ -201,40 +251,31 @@
       const controlsAvailable = !!batch.version && batch.control?.available !== false && batch.stale !== true && !refreshRequired;
       const latestReceipt = batch.control_receipt || null;
       const receiptMatches = latestReceipt?.batch_id === batch.id && latestReceipt?.round === batch.round;
-      const notice = batchControlNotices.get(key) || (latestReceipt
+      const hasPendingSteps = latestReceipt?.retry_eligible === true && latestReceipt.pending_steps?.length > 0;
+      const canRestoreReceipt = receiptMatches && hasPendingSteps && latestReceipt.request_id &&
+        latestReceipt.requested_version && latestReceipt.action &&
+        !pendingBatchReceipts.has(latestReceipt.request_id) &&
+        !dismissedBatchReceipts.has(latestReceipt.request_id);
+      if (canRestoreReceipt) {
+        pendingBatchReceipts.set(latestReceipt.request_id, {
+          batchId: batch.id, action: latestReceipt.action, version: latestReceipt.requested_version,
+          message: latestReceipt.error || "批次控制仍有步驟待完成。", receipt: latestReceipt
+        });
+      }
+      const independentReceipt = latestReceipt?.request_id &&
+        (pendingBatchReceipts.has(latestReceipt.request_id) || dismissedBatchReceipts.has(latestReceipt.request_id));
+      const notice = batchControlNotices.get(key) || (!independentReceipt && latestReceipt
         ? { message: latestReceipt.error || (["pending", "partial"].includes(latestReceipt.state) ? "批次控制仍有步驟待完成。" : "最近一次批次控制收條"), receipt: latestReceipt }
         : null);
-      const retryReceipt = controlsAvailable && receiptMatches && latestReceipt.retry_eligible === true &&
-        latestReceipt.action && latestReceipt.request_id && latestReceipt.requested_version && latestReceipt.pending_steps?.length
-        ? latestReceipt : null;
-      async function act(action, receipt = null) {
+      function act(action) {
         if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
-        if (action === "cancel" && !confirm(`取消 ${batch.id}？目前正在執行的項目會先安全完成。`)) return;
-        for (const button of actions) button.disabled = true;
-        batchActionsInFlight.add(key);
-        batchControlGeneration += 1;
         batchControlNotices.delete(key);
-        try {
-          const body = { version: receipt?.requested_version || batch.version,
-            request_id: receipt?.request_id || crypto.randomUUID() };
-          const result = await FX.post(`/api/batches/${encodeURIComponent(batch.id)}/${action}`, body);
-          batchControlNotices.set(key, { message: result.message || "控制請求已接收", receipt: result.receipt || null });
-        } catch (e) {
-          const body = e.body || {};
-          batchControlNotices.set(key, { message: body.message || e.message, receipt: body.receipt || null });
-        } finally {
-          batchControlGeneration += 1;
-          batchRefreshRequired.add(key);
-          batchActionsInFlight.delete(key);
-          await reload();
-        }
+        return submitBatchControl({ batchId: batch.id, action, version: batch.version,
+          requestId: crypto.randomUUID(), reload, confirmCancel: action === "cancel", buttons: actions });
       }
       if (controlsAvailable) for (const action of available) {
         const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action] || action;
         actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
-      }
-      if (retryReceipt && !batchActionsInFlight.has(key)) {
-        actions.push(h("button.btn.ghost", { type: "button", onclick: () => act(retryReceipt.action, retryReceipt) }, "續做未完成步驟"));
       }
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
       const secondRound = batch.second_round || {};
@@ -263,7 +304,7 @@
           } }, "我已確認")))
       : null;
     const connectivityPanel = connectivitySection();
-    box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel, batchPanel].filter(Boolean));
+    box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel, batchReceiptArea(reload), batchPanel].filter(Boolean));
   }
 
   FX.views.system = function (main) {
@@ -283,10 +324,7 @@
         const operations = await FX.get("/api/operations");
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
         lastOperations = operations;
-        for (const batch of batchRows(operations)) {
-          const key = String(batch.id);
-          batchRefreshRequired.delete(key);
-        }
+        batchRefreshRequired.clear();
         renderOperations(operationsBox, operations, loadOperations);
         return true;
       } catch (e) {
