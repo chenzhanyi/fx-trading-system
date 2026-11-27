@@ -1,0 +1,179 @@
+import shutil
+import subprocess
+from io import BytesIO
+from threading import RLock
+from types import SimpleNamespace
+
+import pytest
+
+from fx.data import config
+from fx.operations import connectivity, lifecycle
+from fx.web.server import Handler, STATIC_DIR
+
+
+NODE = shutil.which("node")
+
+
+@pytest.fixture
+def operations(monkeypatch):
+    calls = []
+    monkeypatch.setattr(config, "settings", lambda: {})
+
+    def acknowledge():
+        calls.append("ack")
+        return {"acknowledged_at_utc": "2026-11-27T00:00:00Z"}
+
+    def probe(_settings):
+        calls.append("probe")
+        return {"ok": True, "results": []}
+
+    monkeypatch.setattr(lifecycle, "acknowledge_notice", acknowledge)
+    monkeypatch.setattr(connectivity, "run", probe)
+    # No admission lock or work-lease adapter is needed for either operation.
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+                             _admission_closed=True)
+    return server, calls
+
+
+def _post(path, body=None, *, token=True):
+    headers = [f"POST {path} HTTP/1.1", "Host: localhost"]
+    if token:
+        headers.append("X-FX-Token: test-token")
+    if body is not None:
+        headers.extend(["Content-Type: application/json", f"Content-Length: {len(body)}"])
+    return ("\r\n".join(headers) + "\r\n\r\n").encode() + (body or b"")
+
+
+def _handler(server, requests):
+    handler = Handler.__new__(Handler)
+    handler.server = server
+    handler.rfile = BytesIO(requests)
+    handler.wfile = BytesIO()
+    handler.close_connection = True
+    handler.log_message = lambda *_: None
+    return handler
+
+
+@pytest.mark.parametrize("path, action", [("/api/operations/recovery/ack", "ack"),
+                                          ("/api/operations/connectivity", "probe")])
+def test_management_posts_consume_body_on_reused_connection(operations, path, action):
+    server, calls = operations
+    first = _post(path, b"{}")
+    second = _post(path, b"{ }")
+    handler = _handler(server, first + second)
+
+    handler.handle_one_request()
+    assert handler.rfile.tell() == len(first)
+    assert not handler.close_connection
+    handler.handle_one_request()
+    assert handler.rfile.tell() == len(first + second)
+    assert handler.wfile.getvalue().count(b"HTTP/1.1 200 OK") == 2
+    assert calls == [action, action]
+
+
+@pytest.mark.parametrize("path", ["/api/operations/recovery/ack", "/api/operations/connectivity"])
+@pytest.mark.parametrize("body, token, status", [(None, True, 200), (b"", True, 200),
+    (b"[]", True, 400), (b"null", True, 400), (b"{", True, 400),
+    (b'{"unexpected":1}', True, 400), (b"{}", False, 403)])
+def test_management_posts_validate_body_before_acting(operations, path, body, token, status):
+    server, calls = operations
+    request = _post(path, body, token=token)
+    handler = _handler(server, request)
+    handler.handle_one_request()
+
+    assert handler.rfile.tell() == len(request)
+    assert handler.wfile.getvalue().startswith(f"HTTP/1.1 {status} ".encode())
+    assert len(calls) == (1 if status == 200 else 0)
+
+
+def test_batch_partial_failure_preserves_receipt_in_conflict_response(operations):
+    server, _ = operations
+    receipt = {"request_id": "pause-1", "completed_steps": ["write_flag"],
+               "failed_step": "native_pause", "pending_steps": ["native_pause", "save_generation"]}
+    result = {"ok": False, "message": "已寫入暫停旗標，原生計劃暫停失敗", "receipt": receipt}
+    server.batch_manager = SimpleNamespace(control=lambda *_: result)
+    server._admission_lock = RLock()
+    handler = _handler(server, _post("/api/batches/main:001/pause",
+                                    b'{"version":"v1","request_id":"pause-1"}'))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+
+    assert handler.response == (409, {**result, "error": result["message"]})
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_system_controls_refresh_and_retry_only_the_displayed_receipt(tmp_path):
+    from test_console import DOM_SHIM
+
+    sources = [DOM_SHIM]
+    for name in ("common.js", "system.js"):
+        sources.append((STATIC_DIR / "js" / name).read_text(encoding="utf-8"))
+    sources.append(r"""
+const assert = require("node:assert/strict");
+El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
+globalThis.confirm = () => true;
+let requestSequence = 0;
+Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => `request-${++requestSequence}`}});
+const active = {id: "main:001", state: "running", round: "first", version: "v1",
+  stale: false, available_actions: ["pause"]};
+const stale = {id: "main:002", state: "running", round: "first", version: "old",
+  stale: true, available_actions: [], control_reason: "批次資料已過期"};
+const receipt = {request_id: "request-1", requested_version: "v1", action: "pause",
+  batch_id: active.id, round: "first", state: "partial", retry_eligible: true,
+  completed_steps: ["control_marker"], failed_step: "native_pause", pending_steps: ["native_pause", "save_generation"]};
+const posts = [];
+let snapshot = active, reads = 0, failFirst;
+FX.setTitle = FX.load = () => {};
+FX.mountProjection = () => () => {};
+FX.get = async () => { reads++; return {batches: {batches: [snapshot, stale]}}; };
+FX.post = (path, body) => {
+  posts.push([path, body]);
+  if (posts.length === 1) return new Promise((_, reject) => { failFirst = reject; });
+  if (posts.length === 3) {
+    snapshot = {...snapshot, version: "v4"};
+    return Promise.reject(Object.assign(new Error("批次狀態已變更，請刷新後重新選擇"), {status: 409}));
+  }
+  snapshot = {...active, state: "paused", version: "v3", available_actions: ["resume"],
+    control_receipt: {...receipt, state: "complete", retry_eligible: false, failed_step: null, pending_steps: [],
+      completed_steps: ["control_marker", "native_pause", "save_generation"]}};
+  return Promise.resolve({ok: true, message: "已完成", receipt: snapshot.control_receipt});
+};
+function walk(node) { return [node, ...(node.childNodes || []).flatMap(walk)]; }
+function content(node) { return walk(node).filter(n => n.nodeType === 3).map(n => n.data).join(""); }
+const main = document.createElement("main");
+function button(label) { return walk(main).find(n => n.tagName === "button" && content(n) === label); }
+(async () => {
+  const view = FX.views.system(main);
+  try {
+    await new Promise(setImmediate);
+    assert.equal(walk(main).filter(n => n.tagName === "button" && content(n) === "暫停").length, 1);
+    assert.match(content(main), /批次資料已過期/);
+    assert.equal(button("取消"), undefined);
+    const pause = button("暫停");
+    const first = pause.click();
+    await pause.click();
+    assert.equal(posts.length, 1);
+    snapshot = {...active, state: "paused", version: "v2", available_actions: [], control_receipt: receipt};
+    failFirst(Object.assign(new Error("部分完成"), {status: 409, body: {message: "部分完成", receipt}}));
+    await first;
+    assert.equal(reads, 2);
+    assert.equal(button("暫停"), undefined);
+    assert.match(content(main), /已完成/);
+    assert.match(content(main), /失敗步驟/);
+    assert.match(content(main), /待/);
+    await button("續做未完成步驟").click();
+    assert.deepEqual(posts, Array(2).fill(["/api/batches/main%3A001/pause", {version: "v1", request_id: "request-1"}]));
+    assert.equal(reads, 3);
+    assert.equal(button("續做未完成步驟"), undefined);
+    assert.ok(button("續跑"));
+    await button("續跑").click();
+    assert.equal(reads, 4);
+    assert.deepEqual(posts[2], ["/api/batches/main%3A001/resume", {version: "v3", request_id: "request-2"}]);
+    assert.match(content(main), /批次狀態已變更，請刷新後重新選擇/);
+  } finally { view(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+    script = tmp_path / "system_controls.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr

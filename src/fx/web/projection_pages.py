@@ -373,14 +373,31 @@ def _batches(server, now):
         batch_projection_state = ("fault" if batch_state == "halted" else "waiting" if pending_state
                                   else "normal" if active or batch_state in {"completed", "cancelled"}
                                   else "unknown")
-        return status_card(f"batch:{row.get('id')}",
+        updated = row.get("updated_at")
+        freshness = row.get("freshness")
+        reason = "BATCH_ACTIVE" if active else f"BATCH_{str(batch_state).upper()}"
+        next_action = "檢視批次進度" if active else "檢視批次結果"
+        if freshness == "fault":
+            batch_projection_state, reason = "fault", "BATCH_SOURCE_ERROR"
+        elif batch_projection_state != "fault" and freshness == "stale":
+            batch_projection_state, reason = "stale", f"{reason}_STALE"
+        elif batch_projection_state != "fault" and freshness == "unknown":
+            batch_projection_state, reason = "unknown", f"{reason}_MISSING"
+        if freshness and batch_projection_state in {"fault", "stale", "unknown"}:
+            next_action = row.get("control_reason") or next_action
+        # Versioned rows already assessed their age when the control snapshot was read.
+        card = status_card(f"batch:{row.get('id')}",
             state=batch_projection_state,
-            reason_code="BATCH_ACTIVE" if active else f"BATCH_{str(batch_state).upper()}",
-            next_action="檢視批次進度" if active else "檢視批次結果",
-            at=row.get("updated_at"), now=now, stale_after=GEN_STALE_SECONDS,
+            reason_code=reason, next_action=next_action, at=updated,
+            now=(timestamp(updated) or now) if freshness else now,
+            stale_after=None if freshness else GEN_STALE_SECONDS,
             batch_id=row.get("id"), kind=row.get("kind"), state_label=row.get("state"), phase=row.get("phase"),
             round=row.get("round"), completed=row.get("completed"), total=row.get("total"),
             second_round={k: r2.get(k) for k in ("eligible", "tracked", "terminal", "state_counts", "state")})
+        if freshness:
+            card.update(freshness_age_seconds=row.get("age_seconds"),
+                        stale_after_seconds=row.get("freshness_threshold_seconds"))
+        return card
     cards = [project(row) for row in recent]
     def view(row):
         r2 = row.get("second_round") if isinstance(row.get("second_round"), dict) else {}

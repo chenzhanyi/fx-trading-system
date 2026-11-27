@@ -93,7 +93,7 @@
     if (!rebalance) return null;
     const close = () => { rebalance = null; rerender?.(); };
     if (rebalance.error || rebalance.done != null) return h("div.rebalance-preview", null,
-      rebalance.error ? h("p.small.neg", null, rebalance.error)
+      rebalance.error ? h("p.small.neg", null, rebalance.error, rebalance.conflict ? " 請刷新工作站狀態並重新預覽。" : "")
         : h("p.small", null, rebalance.done ? `已改派 ${rebalance.done} 條管道。` : "無需改派。"),
       h("button.btn", { onclick: close }, "關閉"));
     const plan = rebalance.plan;
@@ -103,10 +103,11 @@
       inFlight++;
       msg.textContent = "套用中…";
       try {
-        const out = await FX.post("/api/shadow/rebalance", { apply: true, plan_id: plan.plan_id });
+        const out = await FX.post("/api/shadow/rebalance", { apply: true, plan_id: plan.plan_id,
+          assignment_revision: plan.assignment_revision });
         rebalance = { done: out.moves.length };
       } catch (e) {
-        rebalance = { error: e.message };
+        rebalance = { error: e.message, conflict: e.status === 409 };
       } finally {
         inFlight--;
         rerender?.();
@@ -167,7 +168,7 @@
       try {
         rebalance = { plan: await FX.post("/api/shadow/rebalance", { apply: false }) };
       } catch (e) {
-        rebalance = { error: e.message };
+        rebalance = { error: e.message, conflict: e.status === 409 };
       } finally {
         inFlight--;
         rerender?.();
@@ -217,7 +218,24 @@
         const msg = h("span.small.muted");
         // 只有選了與目前指派不同的工作站才能按「套用」，免得誤按
         const button = h("button.btn", { "data-focus-key": "apply:" + config.id, disabled: true, title: "先在左邊選一個不同的工作站",
-          onclick: async () => { button.disabled = true; inFlight++; msg.textContent = "儲存中…"; try { await FX.post("/api/shadow/assign", { pipeline: config.id, worker: select.value || null }); msg.textContent = "已儲存"; select.dataset.original = select.value; } catch(e) { msg.textContent = e.message; button.disabled = false; } finally { inFlight--; } } }, "套用");
+          onclick: async () => {
+            const worker = select.value || null;
+            const expected = select.dataset.original || null;
+            button.disabled = select.disabled = true;
+            inFlight++;
+            msg.textContent = "儲存中…";
+            try {
+              const saved = await FX.post("/api/shadow/assign", { pipeline: config.id, worker, expected_worker: expected });
+              select.dataset.original = saved.worker || "";
+              msg.textContent = "已儲存";
+            } catch (e) {
+              msg.textContent = e.message;
+              button.disabled = e.status === 409;
+            } finally {
+              select.disabled = false;
+              inFlight--;
+            }
+          } }, "套用");
         select.addEventListener("change", () => { button.disabled = select.value === (select.dataset.original || ""); msg.textContent = button.disabled ? "" : "未儲存"; });
         const w = workers.find((x) => x.id === assigned);
         return [config.id, select, status.executor === "mac" ? "Mac" : status.executor || "—",

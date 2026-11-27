@@ -334,16 +334,16 @@ class PlanManager:
                 item.update(code=code, status="skipped", note=f"已經轉換過（代號 {code}），沒有重複導入")
             plan["items"].append(item)
 
-    def pause(self) -> dict:
+    def pause(self, *, expected_id: str | None = None) -> dict:
         with self._lock:
-            p = self._need_active()
+            p = self._need_active(expected_id)
             p["state"] = "paused"
             self._save()
         return {"ok": True}
 
-    def resume(self) -> dict:
+    def resume(self, *, expected_id: str | None = None) -> dict:
         with self._lock:
-            p = self._need_active()
+            p = self._need_active(expected_id)
             p["state"] = "running"
             q = p.get("quota") or {}
             if q.get("suspended"):
@@ -356,9 +356,9 @@ class PlanManager:
         self.tick()
         return {"ok": True}
 
-    def cancel(self) -> dict:
+    def cancel(self, *, expected_id: str | None = None) -> dict:
         with self._lock:
-            p = self._need_active()
+            p = self._need_active(expected_id)
             self._sync(p)
             codes = []
             for it in p["items"]:
@@ -380,10 +380,12 @@ class PlanManager:
             self._save()
         return {"ok": True}
 
-    def _need_active(self) -> dict:
+    def _need_active(self, expected_id: str | None = None) -> dict:
         p = self.data.get("active")
         if not p or p["state"] not in ("running", "paused"):
             raise PlanError(400, "沒有進行中的轉換計劃")
+        if expected_id is not None and p.get("id") != expected_id:
+            raise PlanError(409, "轉換計劃已變更，請刷新後再試")
         return p
 
     def _archive(self, p):

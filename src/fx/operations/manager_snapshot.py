@@ -41,7 +41,7 @@ def operations_snapshot(root=None, *, serving_console=False):
     _recalculate_overall(services)
     console_live = any(row.get("id") == "console" and row.get("state") == "ready"
                        for row in services.get("services", []))
-    if console_live:
+    if serving_console or console_live:
         # The in-process Server adapter attaches its batch manager snapshot once.
         batches = {"batches": []}
     else:
@@ -479,13 +479,16 @@ def _local_clock(value):
 
 
 def attach_pause_reasons(batch_rows, root=None):
-    """把協調器 checkpoint 裡的暫停原因掛到對應批次（菜單欄、系統頁、收件庫共用，控制台計劃 P1-2）。"""
+    """舊快照從 checkpoint 補暫停原因，帶版本的快照已包含同次讀取的原因。"""
+    legacy_rows = [row for row in batch_rows if "version" not in row]
+    if not legacy_rows:
+        return batch_rows
     try:
         project = Path(root or Path(__file__).resolve().parents[3])
         checkpoint = json.loads((project / ".cache/main-batch-coordinator/checkpoint.json").read_text(encoding="utf-8"))
         active = checkpoint.get("active_batch") or {}
         if active.get("paused_reason"):
-            for batch in batch_rows:
+            for batch in legacy_rows:
                 reported_plan = ((batch.get("active") or {}).get("plan_id") or
                                  (batch.get("native_plan") or {}).get("id"))
                 if (batch.get("id") == f"main:{int(active.get('number', 0)):03d}"
@@ -522,8 +525,6 @@ def localize_snapshot(snapshot, root=None):
     cot, pull = snapshot.get("cot_report") or {}, snapshot.get("pull") or {}
     batches = snapshot.get("batches") or {}
     batch_rows = batches.get("batches") or []
-    # BatchOperations intentionally exposes control state only. Attach the coordinator's
-    # persisted pause explanation for menu and window consumers.
     attach_pause_reasons(batch_rows, root)
     schedule = cot.get("schedule") or {}
     alert = schedule.get("alert") or {}

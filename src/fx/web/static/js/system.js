@@ -5,6 +5,10 @@
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
   // 一鍵連線測試：本機 Tailscale、MT4 接收端、兩台工作站 SSH、OANDA／CFTC／GitHub；結果留在頁面直到下次測試
   let lastConnectivity = null;
+  const batchActionsInFlight = new Set();
+  const batchControlNotices = new Map();
+  const batchRefreshRequired = new Set();
+  let batchControlGeneration = 0;
   const connectivitySection = () => {
     const out = h("div");
     const render = (r) => {
@@ -120,6 +124,11 @@
     return Array.isArray(b) ? b : (b.batches || []);
   }
 
+  function batchStepLabel(step) {
+    return ({ control_marker: "批次旗標", native_pause: "暫停原生計劃",
+      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" })[String(step)] || String(step);
+  }
+
   function renderOperations(box, operations, reload) {
     FX.clear(box);
     const services = serviceRows(operations);
@@ -186,25 +195,46 @@
 
     const batchPanel = section("批次計畫", batchList.length ? h("div.operation-grid", null, batchList.map((batch) => {
       const actions = [];
-      const controlsAvailable = batch.control?.available !== false;
-      const tokenFields = { manifest_sha256: batch.manifest_sha256, batch_number: batch.batch_number,
-        round: batch.round, plan_id: batch.active?.plan_id || batch.native_plan?.id,
-        session_generation: batch.session_generation, row_id: batch.row_id };
-      async function act(action) {
+      const key = String(batch.id);
+      const available = Array.isArray(batch.available_actions) ? batch.available_actions : [];
+      const refreshRequired = batchRefreshRequired.has(key);
+      const controlsAvailable = !!batch.version && batch.control?.available !== false && batch.stale !== true && !refreshRequired;
+      const latestReceipt = batch.control_receipt || null;
+      const receiptMatches = latestReceipt?.batch_id === batch.id && latestReceipt?.round === batch.round;
+      const notice = batchControlNotices.get(key) || (latestReceipt
+        ? { message: latestReceipt.error || (["pending", "partial"].includes(latestReceipt.state) ? "批次控制仍有步驟待完成。" : "最近一次批次控制收條"), receipt: latestReceipt }
+        : null);
+      const retryReceipt = controlsAvailable && receiptMatches && latestReceipt.retry_eligible === true &&
+        latestReceipt.action && latestReceipt.request_id && latestReceipt.requested_version && latestReceipt.pending_steps?.length
+        ? latestReceipt : null;
+      async function act(action, receipt = null) {
+        if (batchActionsInFlight.has(key) || batchRefreshRequired.has(key)) return;
         if (action === "cancel" && !confirm(`取消 ${batch.id}？目前正在執行的項目會先安全完成。`)) return;
         for (const button of actions) button.disabled = true;
+        batchActionsInFlight.add(key);
+        batchControlGeneration += 1;
+        batchControlNotices.delete(key);
         try {
-          const result = await FX.post(`/api/batches/${encodeURIComponent(batch.id)}/${action}`, tokenFields);
-          alert(result.message || "控制請求已接收");
+          const body = { version: receipt?.requested_version || batch.version,
+            request_id: receipt?.request_id || crypto.randomUUID() };
+          const result = await FX.post(`/api/batches/${encodeURIComponent(batch.id)}/${action}`, body);
+          batchControlNotices.set(key, { message: result.message || "控制請求已接收", receipt: result.receipt || null });
+        } catch (e) {
+          const body = e.body || {};
+          batchControlNotices.set(key, { message: body.message || e.message, receipt: body.receipt || null });
+        } finally {
+          batchControlGeneration += 1;
+          batchRefreshRequired.add(key);
+          batchActionsInFlight.delete(key);
           await reload();
         }
-        catch (e) { alert(e.message); }
-        finally { for (const button of actions) button.disabled = false; }
       }
-      if (controlsAvailable) {
-        if (batch.state === "paused" || batch.control?.pause_requested) actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("resume") }, "續跑"));
-        else if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.ghost", { type: "button", onclick: () => act("pause") }, "暫停"));
-        if (!batch.control?.terminal && batch.state !== "cancelled") actions.push(h("button.btn.danger", { type: "button", onclick: () => act("cancel") }, "取消"));
+      if (controlsAvailable) for (const action of available) {
+        const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action] || action;
+        actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
+      }
+      if (retryReceipt && !batchActionsInFlight.has(key)) {
+        actions.push(h("button.btn.ghost", { type: "button", onclick: () => act(retryReceipt.action, retryReceipt) }, "續做未完成步驟"));
       }
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
       const secondRound = batch.second_round || {};
@@ -215,7 +245,10 @@
         h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id), h("span.badge", null, stateLabel(batch.state))),
         h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at ? FX.fmtTime(batch.updated_at) : "—"}`),
         batch.state === "paused" ? h("div.small.warn", null, "暫停原因：" + (batch.pause_reason_label || "原因未記錄")) : null,
-        !controlsAvailable ? h("div.small.muted", null, "控制台未啟動；目前僅顯示已保存狀態。") : null,
+        batch.stale ? h("div.small.badge.fault", null, batch.control_reason || "批次資料已過期，請刷新後重新選擇操作。") : null,
+        refreshRequired ? h("div.small.badge.fault", null, "操作後尚未取得新狀態；重新整理成功前已停用控制。") : null,
+        batch.control_reason && !available.length && !batch.stale && !refreshRequired ? h("div.small.muted", null, batch.control_reason) : null,
+        notice ? h("div.small.warn", { role: "status" }, `${notice.message}${notice.receipt ? `；已完成：${(notice.receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${notice.receipt.failed_step ? batchStepLabel(notice.receipt.failed_step) : "—"}；待處理：${(notice.receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}` : ""}`) : null,
         batch.error_summary ? h("div.small.badge.fault", null, batch.error_summary) : null,
         h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));
@@ -240,9 +273,28 @@
       h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), operationsBox, box);
     const stopProjection = FX.mountProjection(main, "system", null, "#/system");
     let opTimer = null, opDead = false;
+    let lastOperations = null;
+    let opRequestGeneration = 0;
     const loadOperations = async () => {
-      try { renderOperations(operationsBox, await FX.get("/api/operations"), loadOperations); }
-      catch (e) { if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations)); }
+      if (opDead) return false;
+      const actionGeneration = batchControlGeneration;
+      const requestGeneration = ++opRequestGeneration;
+      try {
+        const operations = await FX.get("/api/operations");
+        if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
+        lastOperations = operations;
+        for (const batch of batchRows(operations)) {
+          const key = String(batch.id);
+          batchRefreshRequired.delete(key);
+        }
+        renderOperations(operationsBox, operations, loadOperations);
+        return true;
+      } catch (e) {
+        if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
+        if (lastOperations) renderOperations(operationsBox, lastOperations, loadOperations);
+        else if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations));
+        return false;
+      }
       finally { clearTimeout(opTimer); if (!opDead) opTimer = setTimeout(loadOperations, 20000); }
     };
     loadOperations();

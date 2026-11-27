@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 import urllib.error
 import urllib.request
 from urllib.parse import quote
@@ -559,6 +560,10 @@ class ConsoleApiError(RuntimeError):
         self.payload = payload if isinstance(payload, dict) else {}
 
 
+class ConsoleUnavailable(ConnectionError):
+    """Only a refused initial loopback connection proves the console is offline."""
+
+
 def _safe_api_error(exc, secret=None):
     if isinstance(exc, ConsoleApiError):
         detail = exc.payload.get("error") or exc.payload.get("message")
@@ -1061,6 +1066,9 @@ def _release_quiesce(token, root=ROOT):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--version", dest="batch_version")
+    parser.add_argument("--request-id", dest="request_id")
+    parser.add_argument("--offline-confirm", action="store_true")
     parser.add_argument("action", choices=("status", "overview", "start", "stop", "restart", "cot", "pull", "batch", "login-recovery"))
     parser.add_argument("target", nargs="?", default="all")
     parser.add_argument("extra", nargs="*")
@@ -1071,8 +1079,13 @@ def main(argv=None):
                 result = _http_api("GET", "/api/operations")
                 from fx.operations.lifecycle import observe
                 observe(result)
-            except (OSError, RuntimeError, urllib.error.URLError):
+            except (OSError, RuntimeError) as exc:
                 result = manage("status", "all")
+                offline = isinstance(exc, ConsoleUnavailable)
+                listing = result.get("batches")
+                if listing is None and offline:
+                    listing = _offline_batches().listing()
+                result["batches"] = _filter_offline_batches(listing, allow_pause=offline)
             from fx.operations.manager_snapshot import present_snapshot
             result = present_snapshot(result, root=ROOT)
         elif args.action == "login-recovery":
@@ -1087,10 +1100,14 @@ def main(argv=None):
             if args.target != "all": raise ValueError("用法：pull")
             result = _http_api("POST", "/api/operations/pull", {})
         elif args.action == "batch":
-            result = _batch_cli(args.target, args.extra)
+            result = _batch_cli(args.target, args.extra, version=args.batch_version,
+                                request_id=args.request_id, offline_confirm=args.offline_confirm)
         else:
             if args.target not in ("all", *IDS): raise ValueError(f"未知服務：{args.target}")
             result = manage(args.action, args.target)
+    except ConsoleApiError as exc:
+        result = _console_error_result(exc)
+        result.setdefault("overall", "error")
     except Exception as exc:
         result = {"ok": False, "message": str(exc), "overall": "error", "services": [], "busy": {"state": "idle"}, "dependencies": _deps()}
     if args.json:
@@ -1108,8 +1125,15 @@ def _api_base():
 
 def _http_api(method, path, body=None, *, timeout=8):
     base = _api_base()
-    with urllib.request.urlopen(base + "/", timeout=1.5) as response:
-        html = response.read(256 * 1024).decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(base + "/", timeout=1.5) as response:
+            html = response.read(256 * 1024).decode("utf-8", "replace")
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError):
+            raise ConsoleUnavailable("控制台連線遭拒") from None
+        raise
+    except ConnectionRefusedError:
+        raise ConsoleUnavailable("控制台連線遭拒") from None
     token = re.search(r'<meta\s+name="fx-token"\s+content="([^"]*)">', html)
     if not token:
         raise RuntimeError("控制台未提供本機操作 token")
@@ -1127,35 +1151,68 @@ def _http_api(method, path, body=None, *, timeout=8):
         raise ConsoleApiError(exc.code, payload, f"控制台回覆 {exc.code}: {detail}") from None
 
 
-def _batch_cli(action, extra):
+def _batch_cli(action, extra, *, version=None, request_id=None, offline_confirm=False):
     if action == "status":
         if extra: raise ValueError("用法：batch status")
         try: return _http_api("GET", "/api/batches")
-        except (OSError, RuntimeError, urllib.error.URLError): return _offline_batches().listing()
-    if action not in ("pause", "resume", "cancel") or len(extra) != 1:
-        raise ValueError("用法：batch status | batch pause|resume|cancel <批次代號>")
+        except ConsoleApiError as exc: return _console_error_result(exc)
+        except ConsoleUnavailable: return _offline_batch_listing()
+    if action not in ("pause", "resume", "cancel") or len(extra) != 1 or not version:
+        raise ValueError("用法：batch status | batch pause|resume|cancel <批次代號> --version <畫面版本> [--request-id <收條 ID>] [--offline-confirm]")
     batch_id = extra[0]
+    request_id = request_id or str(uuid.uuid4())
     try:
-        detail = _http_api("GET", "/api/batches/" + quote(batch_id, safe=""))
-    except (OSError, RuntimeError, urllib.error.URLError):
+        return _http_api("POST", "/api/batches/" + quote(batch_id, safe="") + "/" + action,
+                         {"version": version, "request_id": request_id})
+    except ConsoleApiError as exc:
+        return _console_error_result(exc)
+    except ConsoleUnavailable:
+        if action != "pause" or not offline_confirm:
+            raise RuntimeError("控制台離線。只有明確確認的暫停可走本機路徑；請加 --offline-confirm 並重新核對狀態")
         manager = _offline_batches()
         detail = manager.detail(batch_id)
-        if detail.get("native_plan", {}).get("id"):
-            raise RuntimeError("這個批次仍連結原生計劃；請先啟動控制台再操作")
+        if detail.get("version") != version or detail.get("stale"):
+            raise RuntimeError("離線批次版本已變更或資料過期；請刷新狀態並重新選擇操作")
+        if action not in detail.get("available_actions", []):
+            raise RuntimeError(detail.get("control_reason") or "目前狀態不允許暫停")
+        if (detail.get("native_plan") or {}).get("id"):
+            raise RuntimeError("這個批次仍連結原生計劃；離線時不能操作")
         body = {key: detail.get(key) for key in
                 ("manifest_sha256", "batch_number", "session_generation", "row_id", "round")}
+        body.update(version=version, request_id=request_id)
         return manager.control(batch_id, action, body)
-    body = {key: detail.get(key) for key in
-            ("manifest_sha256", "batch_number", "session_generation", "row_id", "round")}
-    active = detail.get("active") or {}
-    if active.get("plan_id"):
-        body["plan_id"] = active["plan_id"]
-    return _http_api("POST", "/api/batches/" + quote(batch_id, safe="") + "/" + action, body)
 
 
 def _offline_batches():
     from fx.operations.batches import BatchOperations
     return BatchOperations(repo_root=ROOT, state_root=ROOT / ".cache", reports_root=ROOT / "reports")
+
+
+def _offline_batch_listing():
+    return _filter_offline_batches(_offline_batches().listing())
+
+
+def _filter_offline_batches(listing, *, allow_pause=True):
+    listing = dict(listing or {})
+    rows = []
+    for batch in listing.get("batches") or []:
+        row = {**batch}
+        can_pause = (allow_pause and not row.get("stale") and "pause" in row.get("available_actions", [])
+                     and not (row.get("native_plan") or {}).get("id"))
+        row["available_actions"] = ["pause"] if can_pause else []
+        row["control_reason"] = ("控制台離線；本機核對版本後僅允許暫停" if can_pause
+                                 else row.get("control_reason") or "控制台暫時無法回應，目前不可操作")
+        row["control"] = {**(row.get("control") or {}), "available": can_pause}
+        rows.append(row)
+    listing["batches"] = rows
+    return listing
+
+
+def _console_error_result(exc):
+    payload = dict(exc.payload)
+    payload["ok"] = False
+    payload.setdefault("message", payload.get("error") or f"控制台回覆 {exc.status}")
+    return payload
 
 
 if __name__ == "__main__":

@@ -21,6 +21,8 @@ SPEC.loader.exec_module(sm)
 @pytest.fixture(autouse=True)
 def isolate_manager_host(monkeypatch):
     """Default host probes to deterministic offline values; individual probe tests override them."""
+    from fx.operations import lifecycle
+
     class Result:
         returncode = 1
         stdout = ""
@@ -28,6 +30,7 @@ def isolate_manager_host(monkeypatch):
 
     monkeypatch.setattr(sm, "_launchctl", lambda *args, **kwargs: Result())
     monkeypatch.setattr(sm, "_tailscale_state", lambda: None)
+    monkeypatch.setattr(lifecycle, "session_identity", lambda: {"boot_uuid": "fixture-boot", "asid": "fixture-session"})
 
     class SocketProbe:
         def __getattr__(self, name):
@@ -492,8 +495,8 @@ def test_cot_daemons_keep_low_cpu_priority(tmp_path, monkeypatch):
     launcher = tmp_path / "SystemManager"; launcher.touch()
     monkeypatch.setattr(sm, "_service_launcher", lambda: launcher)
     monkeypatch.setattr(sm, "_launch_agents_dir", lambda _root: tmp_path / "LaunchAgents")
-    poll = sm._write_plist("cot-poll", sm.service_specs()["cot-poll"], sm.ROOT)
-    sync = sm._write_plist("cot-sync", sm.service_specs()["cot-sync"], sm.ROOT)
+    poll = sm._write_plist("cot-poll", sm.service_specs()["cot-poll"], tmp_path)
+    sync = sm._write_plist("cot-sync", sm.service_specs()["cot-sync"], tmp_path)
     import plistlib
     assert plistlib.loads(poll.read_bytes())["Nice"] == 15
     assert plistlib.loads(sync.read_bytes())["Nice"] == 16
@@ -542,22 +545,119 @@ def test_local_api_token_regex_matches_rendered_index(monkeypatch):
 
 
 def test_batch_cli_cas_payload_handles_queued_and_active(monkeypatch):
-    calls = []
-    detail = {"manifest_sha256": "a" * 64, "batch_number": 3,
-              "session_generation": "g1", "row_id": "r1", "round": 2, "active": None}
+    identity = {"manifest_sha256": "a" * 64, "batch_number": 3,
+                "session_generation": "g1", "row_id": "r1", "round": 2}
+    snapshots = {"/api/batches/q/pause": ("queued-v1", identity),
+                 "/api/batches/a/cancel": ("active-v1", {**identity, "plan_id": "plan-1"})}
+
     def api(method, path, body=None):
-        calls.append((method, path, body))
-        if method == "GET" and path.endswith("/q"): return detail
-        if method == "GET" and path.endswith("/a"): return {**detail, "active": {"plan_id": "plan-1"}}
-        return {"ok": True}
+        version, row = snapshots[path]
+        assert method == "POST" and body["version"] == version and body["request_id"]
+        return {"ok": True, "batch": row}
+
     monkeypatch.setattr(sm, "_http_api", api)
-    sm._batch_cli("pause", ["q"])
-    queued = calls[-1][2]
+    queued = sm._batch_cli("pause", ["q"], version="queued-v1")["batch"]
     assert queued == {"manifest_sha256": "a" * 64, "batch_number": 3,
                       "session_generation": "g1", "row_id": "r1", "round": 2}
-    sm._batch_cli("cancel", ["a"])
-    active = calls[-1][2]
+    active = sm._batch_cli("cancel", ["a"], version="active-v1")["batch"]
     assert active["plan_id"] == "plan-1" and active["row_id"] == "r1" and active["round"] == 2
+
+
+def test_batch_cli_submits_displayed_version_and_request_id(monkeypatch):
+    calls = []
+    def api(method, path, body=None):
+        calls.append((method, path, body))
+        return {"ok": True}
+    monkeypatch.setattr(sm, "_http_api", api)
+    sm._batch_cli("pause", ["native:q"], version="v1", request_id="req-1")
+    assert calls == [
+        ("POST", "/api/batches/native%3Aq/pause", {"version": "v1", "request_id": "req-1"}),
+    ]
+
+
+def test_batch_cli_preserves_stale_version_conflict(monkeypatch):
+    calls = []
+    def api(method, path, body=None):
+        calls.append((method, path, body))
+        raise sm.ConsoleApiError(409, {"ok": False, "message": "畫面版本已過期", "receipt": None}, "conflict")
+    monkeypatch.setattr(sm, "_http_api", api)
+    result = sm._batch_cli("pause", ["batch-1"], version="old", request_id="req-1")
+    assert result["ok"] is False
+    assert "過期" in result["message"]
+    assert len(calls) == 1
+
+
+def test_batch_cli_offline_pause_requires_explicit_confirmation_and_local_match(monkeypatch):
+    row = {"version": "v1", "stale": False, "available_actions": ["pause"],
+           "native_plan": {"id": None}, "manifest_sha256": "m", "batch_number": 1,
+           "session_generation": "s", "row_id": "r", "round": "first"}
+    class Local:
+        def detail(self, _batch_id): return row
+        def control(self, _batch_id, action, body): return {"ok": True, "action": action, "body": body}
+    monkeypatch.setattr(sm, "_offline_batches", lambda: Local())
+    monkeypatch.setattr(sm, "_http_api", lambda *a, **k: (_ for _ in ()).throw(sm.ConsoleUnavailable()))
+    with pytest.raises(RuntimeError, match="明確確認"):
+        sm._batch_cli("pause", ["batch-1"], version="v1")
+    result = sm._batch_cli("pause", ["batch-1"], version="v1", request_id="req", offline_confirm=True)
+    assert result["ok"] is True and result["body"]["version"] == "v1"
+    assert result["body"]["request_id"] == "req"
+
+
+def test_batch_cli_never_falls_back_after_ambiguous_transport_error(monkeypatch):
+    monkeypatch.setattr(sm, "_offline_batches", lambda: pytest.fail("offline fallback must not run"))
+    monkeypatch.setattr(sm, "_http_api", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("uncertain")))
+    with pytest.raises(TimeoutError):
+        sm._batch_cli("pause", ["batch-1"], version="v1", offline_confirm=True)
+
+
+def test_offline_batch_listing_exposes_only_fresh_local_pause(monkeypatch):
+    rows = [
+        {"id": "local", "stale": False, "available_actions": ["pause", "cancel"],
+         "native_plan": {"id": None}, "control": {"available": True}},
+        {"id": "native", "stale": False, "available_actions": ["pause"],
+         "native_plan": {"id": "p"}, "control": {"available": False}},
+        {"id": "stale", "stale": True, "available_actions": ["pause"],
+         "native_plan": {"id": None}, "control": {"available": True}},
+    ]
+    class Local:
+        def listing(self): return {"batches": rows}
+    monkeypatch.setattr(sm, "_offline_batches", lambda: Local())
+    listing = sm._offline_batch_listing()["batches"]
+    assert listing[0]["available_actions"] == ["pause"]
+    assert listing[0]["control"]["available"] is True
+    assert listing[1]["available_actions"] == [] and listing[1]["control"]["available"] is False
+    assert listing[2]["available_actions"] == []
+
+
+def test_batch_cli_main_parses_version_flags_after_batch_id(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(sm, "_http_api", lambda method, path, body=None: calls.append((method, path, body)) or {"ok": True})
+    assert sm.main(["--json", "batch", "pause", "batch-1", "--version", "v1", "--request-id", "r1"]) == 0
+    assert calls == [("POST", "/api/batches/batch-1/pause", {"version": "v1", "request_id": "r1"})]
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+def test_batch_cli_main_keeps_http_conflict_as_nonzero_json(monkeypatch, capsys):
+    monkeypatch.setattr(sm, "_http_api", lambda *a, **k: (_ for _ in ()).throw(
+        sm.ConsoleApiError(409, {"error": "過期"}, "HTTP 409")))
+    assert sm.main(["--json", "batch", "pause", "batch-1", "--version", "v1"]) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output["ok"] is False and output["message"] == "過期"
+
+
+def test_overview_offline_snapshot_includes_filtered_batch_controls(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from fx.operations import manager_snapshot
+    monkeypatch.setattr(sm, "_http_api", lambda *a, **k: (_ for _ in ()).throw(sm.ConsoleUnavailable()))
+    monkeypatch.setattr(sm, "manage", lambda *a, **k: {"ok": True, "services": []})
+    listing = {"batches": [{"id": "b1", "version": "v1", "available_actions": ["pause"],
+                            "control_reason": "離線暫停", "stale": False}]}
+    monkeypatch.setattr(sm, "_offline_batches", lambda: SimpleNamespace(listing=lambda: listing))
+    monkeypatch.setattr(manager_snapshot, "present_snapshot", lambda value, root=None: value)
+    assert sm.main(["--json", "overview"]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["batches"]["batches"][0]["available_actions"] == ["pause"]
 
 
 def test_demo_uses_market_only_ssh_relay_and_office_uses_reverse_forward():
