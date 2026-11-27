@@ -701,8 +701,12 @@ FX.get = async () => ({services:[
   {id:"stale-service", name:"過期服務", state:"stale"},
   {id:"running-service", name:"執行中服務", state:"running"},
   {id:"normal-service", name:"正常服務", state:"normal"},
-  {id:"unknown-service", name:"未知服務", state:"mystery_state"}
-], batches:[{id:"main:001",short_name:"研究批次",state:"halted",completed:1,total:2,available_actions:[]}]});
+  {id:"degraded-service", name:"部分異常服務", state:"degraded"},
+  {id:"unknown-service", name:"未知服務", state:"mystery_state", error_summary:"FUTURE_DIAGNOSTIC_CODE"}
+], batches:[
+  {id:"main:001",short_name:"研究批次",state:"halted",phase:"phase_future",completed:1,total:2,available_actions:[]},
+  {id:"main:002",short_name:"原生生成批次",state:"running",phase:"generation",completed:1,total:2,available_actions:[]}
+]});
 FX.post = async () => ({});
 function walk(n){return [n,...(n.childNodes||[]).flatMap(walk)];}
 function text(n){return walk(n).filter(x=>x.nodeType===3).map(x=>x.data).join("");}
@@ -720,12 +724,17 @@ const main=document.createElement("main"), dispose=FX.views.system(main);
  assert.match(badgeFor("過期服務").attrs.class,/fault/);
  assert.match(badgeFor("執行中服務").attrs.class,/ok/);
  assert.match(badgeFor("正常服務").attrs.class,/ok/);
+ assert.match(badgeFor("部分異常服務").attrs.class,/warn/);
  assert.match(badgeFor("未知服務").attrs.class,/unknown/);
  assert.doesNotMatch(text(main),/mystery_state/);
  assert.match(text(main),/未知/);
+ assert.match(text(main),/FUTURE_DIAGNOSTIC_CODE/);
  const batch=walk(main).find(n=>n.attrs?.class==="operation-batch" && text(n).includes("研究批次")); assert.ok(batch, "missing halted batch");
  assert.match(text(batch),/已停止待處理/);
  assert.doesNotMatch(text(batch),/已停入場/);
+ assert.match(text(batch),/phase_future/);
+ const generationBatch=walk(main).find(n=>n.attrs?.class==="operation-batch" && text(n).includes("原生生成批次")); assert.ok(generationBatch);
+ assert.match(text(generationBatch),/策略生成/);
 }finally{dispose();}})().catch(e=>{console.error(e);process.exitCode=1});
 """)
     script = tmp_path / "system_service_status.js"

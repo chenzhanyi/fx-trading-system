@@ -2,6 +2,13 @@
 (function () {
   "use strict";
   const FX = window.FX, h = FX.h;
+  const GATE_STATUS_LABELS = {
+    pass: "通過", fail: "未通過", not_reached: "未到此門", not_applicable: "不適用", unchecked: "尚未檢查",
+    pending_cohort: "等待同批比較", pending: "待處理", redundant: "已去重淘汰",
+    candidate: "已入選", statistical_fail: "統計檢查未通過", unknown: "未知",
+  };
+  const gateStatusLabel = (status) => Object.hasOwn(GATE_STATUS_LABELS, status)
+    ? GATE_STATUS_LABELS[status] : (status == null || status === "" ? "未知" : String(status));
 
   FX.LIFECYCLE_COLOR = {
     sheet_only: "--faint", load_error: "--fault", mismatch: "--fault", unfrozen: "--accent", frozen: "--run",
@@ -178,7 +185,7 @@
       const passed = gates.filter(([, gate]) => gateResult(gate) === "pass").map(gateName);
       const failed = gates.filter(([, gate]) => gateResult(gate) === "fail").map(gateName);
       const other = gates.filter(([, gate]) => !["pass", "fail"].includes(gateResult(gate)))
-        .map((entry) => `${gateName(entry)}（${FX.stateLabel(gateResult(entry[1]))}）`);
+        .map((entry) => `${gateName(entry)}（${gateStatusLabel(gateResult(entry[1]))}）`);
       return h("span.overview-screen-gate", null,
         passed.length ? h("span.small.pos", null, "通過：", FX.joinText(passed, "、")) : null,
         failed.length ? h("span.small.neg", null, "未通過：", FX.joinText(failed, "、")) : null,

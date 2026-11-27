@@ -47,7 +47,8 @@ const overviewData = {
         gates: { A1: { name: "第一輪", status: "pass" }, A2: { name: "成本", status: "pass" }, A4: { status: "redundant" } } },
       { code: "legacy", name: "舊規則策略", state: "current", ruleset_id: "legacy_five_gate_v1", stopped_at: "5" },
       { code: "unversioned", name: "版本未記錄", state: "current", passed: true,
-        gates: { "1": { status: "pass" }, "2": { status: "not_reached" }, A4: { status: "not_applicable" }, correlation: { status: "statistical_fail" } } },
+        gates: { "1": { status: "pass" }, "2": { status: "not_reached" }, A4: { status: "not_applicable" },
+          correlation: { status: "statistical_fail" }, A5: { status: "future_gate_status" } } },
     ],
     gen: [
       { code: "g1", name: "可凍結策略", state: "freezable", state_label: "錯誤覆蓋", updated: stamp },
@@ -63,6 +64,7 @@ const staleRisk = {
     { decision_id: "d", channel: "alpha", phase: "reserved", first_reason: "max_drawdown",
       first_reason_label: "觸及峰值回撤全停線" },
     { decision_id: "d2", channel: "alpha", phase: "filled" },
+    { decision_id: "d3", channel: "alpha", phase: "future_phase", first_reason: "FUTURE_RISK_REASON" },
   ], page: 1, pages: 2, total: 26 },
 };
 const freshRisk = {
@@ -84,6 +86,7 @@ const fixtures = {
   "/api/projection/overview": { panels: {} },
   "/api/risk/account?page=1&page_size=25": staleRisk,
   "/api/risk/account/decision/d2": { decision: { decision_id: "d2", channel: "alpha", phase: "filled" } },
+  "/api/risk/account/decision/d3": { decision: { decision_id: "d3", channel: "alpha", phase: "future_phase", first_reason: "FUTURE_RISK_REASON" } },
   "/api/shadow": [{ config: { id: "p1", strategy: "demo", version: 2, symbol: "EURUSD", timeframe: "M5", source: "primary-feed" },
     status: { state: "current", as_of: stamp }, offnetwork: true }],
   "/api/shadow/workers": null,
@@ -132,16 +135,42 @@ async function render(page) {
   const decisionSummary = decision ? text(decision.firstChild) : "";
   if (decision) { decision.open = true; decision.listeners.toggle(); await new Promise(setImmediate); }
   const decisionDetail = decision ? text(decision.childNodes[1]) : "";
+  const futureDecision = walk(risk).find((child) => child.tagName === "details" && child.attrs?.class?.includes("risk-decision") && text(child).includes("d3"));
+  if (futureDecision) { futureDecision.open = true; futureDecision.listeners.toggle(); await new Promise(setImmediate); }
+  const futureDecisionDetail = futureDecision ? text(futureDecision.childNodes[1]) : "";
   fixtures["/api/risk/account?page=1&page_size=25"] = freshRisk;
   const riskFresh = await render("risk");
   const shadow = await render("shadow");
   const batchProjection = FX.projectionPanel("批次投影", { cards: [{ batch_id: "main:001", state: "fault",
     state_label: "halted", reason_code: "BATCH_HALTED", round: "first" }] });
+  const workProjection = FX.projectionPanel("受控作業", { cards: [{ id: "gen", state: "normal" }], current: [
+    ...["sheet", "ruling", "impl", "verify", "review", "freeze"].map((step) => ({ code: step, kind: "generation", status: "running", running_step: step })),
+  ], awaiting_human: [{ code: "awaiting-test", kind: "generation", questions: 2, required: 1 }], source_errors: {
+      generation: { message: "來源讀取失敗" }, gen: { message: "別名來源讀取失敗" }, screen: { message: "篩選來源讀取失敗" },
+      pregate: { message: "預檢來源讀取失敗" }, shadow: { message: "影子來源讀取失敗" },
+      scheduler: { message: "排程來源讀取失敗" }, admission: { message: "受理來源讀取失敗" },
+      overview: { message: "總覽來源讀取失敗" }, system: { message: "系統來源讀取失敗" },
+      batches: { message: "批次來源讀取失敗" }, work: { message: "作業來源讀取失敗" },
+      screen_jobs: { message: "篩選任務來源讀取失敗" }, shadow_routes: { message: "路由來源讀取失敗" },
+      risk: { message: "風控來源讀取失敗" }, offnetwork: { message: "網路來源讀取失敗" },
+    } });
+  const secondRoundProjection = FX.projectionPanel("批次", { cards: [{ batch_id: "main:002", state: "tracking",
+    kind: "main", phase: "generation", second_round: { tracked: 3, state_counts: {
+      identity_incomplete: 1, family_not_registered: 1, shadow_identity_ambiguous: 1,
+      shadow_registration_time_unverified: 1, shadow_mature_for_full_qualification: 1,
+      native_entry_started: 1, complete: 1, deferred_development_work: 1, cancelled_by_operator: 1,
+      waiting_shadow_minimum_months: 3, future_projection_state: 2,
+    } } }] });
+  const phaseLabels = ["verify_lint", "verify_prepare", "verify_parameters", "verify_full_run_1", "verify_cut_points", "verify_full_run_2", "verify_truncation", "verify_write_record", "sample", "review_prepare", "review_calc", "review_conclusion"]
+    .map((phase) => text(FX.projectionPanel("階段", { cards: [{ id: "gen", state: "normal" }], current: [{ code: phase, current_phase: phase, status: "running" }] })));
   const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
   const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
-  console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail, genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
+  console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail,
+    futureDecisionSummary: futureDecision ? text(futureDecision.firstChild) : "", futureDecisionDetail,
+    genBadges: ["g1", "g2", "g3"].map((code) => badgeByCode(overview, code)), risk: text(risk), riskFresh: text(riskFresh), shadow: text(shadow),
     agentOptions, chosenUnavailableOption, batchProjection: text(batchProjection),
+    workProjection: text(workProjection), secondRoundProjection: text(secondRoundProjection), phaseLabels,
     riskBadges: badges(riskFresh),
     controls: [hasLink(overview, "#/run/r"), hasControl(risk, "button"), hasControl(risk, "summary"), hasLink(shadow, "#/shadow/p1")] }));
 })().catch((error) => { console.error(error); process.exitCode = 1; });
@@ -157,6 +186,10 @@ async function render(page) {
     assert "filled" not in rendered["decisionSummary"] and "未知" not in rendered["decisionSummary"]
     assert "已處理成交，待確認" in rendered["decisionDetail"]
     assert "filled" not in rendered["decisionDetail"] and "未知" not in rendered["decisionDetail"]
+    assert "已預約" in rendered["risk"]
+    assert "future_phase" in rendered["futureDecisionSummary"]
+    assert "FUTURE_RISK_REASON" in rendered["risk"]
+    assert "future_phase" in rendered["futureDecisionDetail"] and "FUTURE_RISK_REASON" in rendered["futureDecisionDetail"]
     assert "通過：樣本門" in rendered["overview"]
     assert "未通過：成本門" in rendered["overview"]
     assert "停止於：成本門" in rendered["overview"]
@@ -168,6 +201,7 @@ async function render(page) {
     assert "舊版規則 v1" in rendered["overview"] and "停止於：門 5" in rendered["overview"]
     assert "門結果未知" in rendered["overview"] and "五道門全過" not in rendered["overview"]
     assert "未到此門" in rendered["overview"] and "A4（不適用）" in rendered["overview"]
+    assert "A5（future_gate_status）" in rendered["overview"]
     assert rendered["genBadges"] == ["可凍結", "未知", "等待裁定"]
     assert "future_state" not in rendered["overview"]
     assert "Agent（codex · o3 · 不可用）" in rendered["agentOptions"]
@@ -193,4 +227,17 @@ async function render(page) {
     assert "回補資料 關" in rendered["shadow"]
     assert "已停止待處理" in rendered["batchProjection"]
     assert "已停入場" not in rendered["batchProjection"]
+    assert all(step in rendered["workProjection"] for step in ("寫規則單", "併入裁定", "寫實現", "重新校驗", "抽查", "凍結"))
+    assert all(phase in " ".join(rendered["phaseLabels"]) for phase in ("檢查規則單", "準備校驗", "檢查參數", "首次完整回測", "準備截斷點", "第二次完整回測", "截斷驗證", "寫入校驗記錄", "平台抽樣", "準備核算腳本", "平台核算", "生成抽查結論"))
+    assert "策略生成" in rendered["workProjection"]
+    assert "等待裁定" in rendered["workProjection"] and "1/2 題必答" in rendered["workProjection"]
+    assert "生成作業狀態：來源讀取失敗" in rendered["workProjection"]
+    assert "生成作業狀態：別名來源讀取失敗" in rendered["workProjection"]
+    assert "未知：" not in rendered["workProjection"]
+    assert all(source in rendered["workProjection"] for source in ("頻率預檢", "影子作業狀態", "排程狀態", "入場狀態", "總覽狀態", "系統", "批次作業", "受控作業", "篩選任務", "影子行情路由", "帳戶風控", "家中網路狀態"))
+    assert "等待影子滿最低月數 3" in rendered["secondRoundProjection"]
+    assert "主批次 · 策略生成" in rendered["secondRoundProjection"]
+    assert all(label in rendered["secondRoundProjection"] for label in ("身分資料不完整", "家族未註冊", "影子身分不唯一", "影子註冊時間未確認", "影子觀測已成熟"))
+    assert all(label in rendered["secondRoundProjection"] for label in ("原生入場已開始", "已完成", "等待開發作業完成", "操作員已取消"))
+    assert "future_projection_state 2" in rendered["secondRoundProjection"]
     assert all(rendered["controls"])

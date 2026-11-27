@@ -6,7 +6,6 @@
   let rerender = null;
   const LABELS = { waiting: "等候行情", current: "已處理", closed: "休市", stale: "行情停更",
     gap: "等待補發", error: "處理失敗" };
-  const SOURCE_LABELS = { primary: "主要來源", backup: "備援來源" };
 
   function sourceEvidence(projection, readFailed) {
     if (readFailed) return "來源狀態讀取失敗";
@@ -64,7 +63,7 @@
     const route = projection.failover;
     if (!route) return h("span.small.muted.shadow-active-route", null, FX.joinText(["單一來源", "目前來源", projection.current_source || "未知"]));
     const state = route.state || "unknown";
-    const label = SOURCE_LABELS[state] || FX.stateLabel(state);
+    const label = FX.shadowRouteLabel(state);
     return h("span.shadow-active-route", { title: `主 ${route.primary || "未知"}；備 ${route.backup || "未知"}` },
       FX.stateBadge(state, { label }),
       h("span.small.muted", null, FX.joinText(["目前來源", projection.current_source || route.current_source || "未知"])));
@@ -107,7 +106,7 @@
     const parts = [`已用 ${gib(st.used_mib)} / ${gib(st.budget_mib)} GiB`];
     if (st.live_free_mib != null) parts.push(`可用 ${gib(st.live_free_mib)} GiB`);
     parts.push(`影子 ${st.shadow}`);
-    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || FX.stateLabel(st.burst)} 1`);
+    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || st.burst} 1`);
     if (st.light) parts.push("單一運算位置");
     return FX.joinText(parts);
   }
@@ -201,7 +200,7 @@
       h("section.panel.worker-panel", null, h("h3", null, "工作站"),
       workers.length ? h("div.worker-grid", null, workers.map((w) => {
         const assigned = rows.filter(({ config }) => counts[config.id] === w.id);
-        const stateLabel = labels[w.state] || FX.stateLabel(w.state);
+        const stateLabel = labels[w.state] || w.state || "未知";
         const deploy = install(w);
         return h("article.worker-card", { class: "worker-card " + statusClass(w.state) },
           h("div.worker-card-head", null,
@@ -236,7 +235,7 @@
         const assigned = payload.assignments?.[config.id] || "";
         const select = h("select", { "aria-label": config.id + " 工作站", "data-focus-key": "assign:" + config.id, "data-original": assigned },
           h("option", { value: "" }, "Mac（預設）"), workers.map((w) => h("option", { value: w.id, disabled: !w.enabled },
-            FX.joinText([w.hostname || w.host || w.id, labels[w.state] || FX.stateLabel(w.state)]))));
+            FX.joinText([w.hostname || w.host || w.id, labels[w.state] || w.state || "未知"]))));
         select.value = assigned;
         const msg = h("span.small.muted");
         // 只有選了與目前指派不同的工作站才能按「套用」，免得誤按
@@ -264,7 +263,7 @@
         const executor = status.executor === "mac" ? "Mac" : status.executor
           ? (workers.find((worker) => worker.id === status.executor)?.hostname || "Windows 工作站") : "—";
         return [config.id, select, executor,
-          w ? labels[w.state] || FX.stateLabel(w.state) : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];
+          w ? labels[w.state] || w.state || "未知" : "Mac（預設）", FX.fmtTime(w?.last_checked), h("span", null, button, msg)];
       })) : h("p.muted", null, "建立影子管道後可設定工作站。")));
   }
 

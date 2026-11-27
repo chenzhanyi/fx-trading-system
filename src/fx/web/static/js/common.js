@@ -5,7 +5,7 @@
 
   const stateLabels = {
     ok: "正常", healthy: "健康", normal: "正常", active: "執行中", running: "執行中",
-    ready: "就緒", monitoring: "正常監控", allow: "允許", open: "開放", fresh: "資料新鮮",
+    ready: "就緒", monitoring: "正常監控", degraded: "部分功能異常", allow: "允許", open: "開放", fresh: "資料新鮮",
     current: "目前有效", pass: "通過", passed: "通過", checked: "已檢查", recovered: "已恢復",
     stopped: "已停止", clean: "已正常停機", not_started: "未啟動", disabled: "未啟用", missing: "尚無資料",
     closed: "已關閉", idle: "閒置", standby: "待命", not_applicable: "不適用",
@@ -40,7 +40,7 @@
   const toneStates = {
     ok: "ok healthy normal active running ready monitoring allow open fresh current pass passed recovered primary reachable online",
     idle: "stopped clean not_started disabled missing closed idle standby not_applicable not_reached empty source_empty cancelled released completed complete done success succeeded checked consumed armed not_overdue not_due frozen unfrozen builtin unconfigured",
-    warn: "starting busy paused pending queued partial waiting action_required cancelling stopping halted daily_locked reduce_only waiting_for_admission owned_elsewhere awaiting_human awaiting_ruling in_progress interrupted tracking second_round_tracking gap backup deferred pending_cohort",
+    warn: "starting busy paused pending queued partial waiting action_required cancelling stopping halted daily_locked reduce_only waiting_for_admission owned_elsewhere awaiting_human awaiting_ruling in_progress interrupted tracking second_round_tracking gap backup deferred pending_cohort degraded",
     fault: "stale expired overdue fault fail failed error unmanaged unmanaged_process unavailable blocked block mismatch offline",
   };
   const stateTones = Object.fromEntries(Object.entries(toneStates).flatMap(([tone, states]) =>
@@ -50,16 +50,78 @@
     scheduler: "排程狀態", work: "受控作業", batches: "批次作業", admission: "入場狀態",
     screen_jobs: "篩選任務", shadow: "影子作業狀態", shadow_routes: "影子行情路由",
     risk: "帳戶風控", system: "系統", offnetwork: "家中網路狀態",
+    generation: "生成作業狀態",
   };
+  // These values are identifiers in their own domains, not generic operation states.
+  const genflowStepLabels = {
+    sheet: "寫規則單", ruling: "併入裁定", impl: "寫實現", verify: "重新校驗",
+    review: "抽查", freeze: "凍結",
+    verify_lint: "檢查規則單", verify_prepare: "準備校驗", verify_parameters: "檢查參數",
+    verify_full_run_1: "首次完整回測", verify_cut_points: "準備截斷點", verify_full_run_2: "第二次完整回測",
+    verify_truncation: "截斷驗證", verify_write_record: "寫入校驗記錄", sample: "平台抽樣",
+    review_prepare: "準備核算腳本", review_calc: "平台核算", review_conclusion: "生成抽查結論",
+  };
+  const secondRoundStateLabels = {
+    awaiting_native_shadow_registration: "等待原生影子註冊",
+    audit_without_reservation: "有核對記錄但無預約", complete: "已完成", cancelled_by_operator: "操作員已取消",
+    eligible_entry_rejected_without_reservation: "合格入場未預約而遭拒",
+    eligible_waiting_native_entry: "等待原生入場",
+    deferred_batch_coordinator_active: "等待批次協調器空閒",
+    deferred_development_work: "等待開發作業完成",
+    deferred_generation_plan_active: "等待生成計畫完成",
+    failed: "失敗", failed_closed: "安全關閉失敗", family_not_registered: "家族未註冊",
+    identity_incomplete: "身分資料不完整", identity_error: "身分資料錯誤",
+    shadow_identity_ambiguous: "影子身分不唯一", shadow_mature_for_full_qualification: "影子觀測已成熟，可完整評估",
+    shadow_registration_time_unverified: "影子註冊時間未確認",
+    first_round_passed: "第一輪通過", first_round_reservation_missing: "缺少第一輪預約",
+    ledger_audit_mismatch: "賬本核對不符", native_attempt_uncertain: "原生嘗試結果待確認",
+    not_yet_qualified: "尚未合格", paused_by_operator: "操作員已暫停", paused_manual: "手動暫停",
+    registered: "已註冊", registered_family: "家族已註冊", registered_version_mismatch: "註冊版本不符",
+    report_identity_mismatch: "報告身分不符", reserved_no_terminal_audit: "已預約，尚無終態核對",
+    native_entry_started: "原生入場已開始", second_round_tracking: "第二輪追蹤中", skipped: "已跳過", waiting_qualification_refresh: "等待資格更新",
+    waiting_shadow_as_of_maturity: "等待影子觀測成熟", waiting_shadow_minimum_months: "等待影子滿最低月數",
+  };
+  const secondRoundTerminalLabels = {
+    complete: "已完成", failed_closed: "失敗，已封鎖", ledger_audit_mismatch: "賬本核對不符",
+    reserved_no_terminal_audit: "已預約，尚無終態核對", audit_without_reservation: "有核對記錄但無預約",
+  };
+  const namedValueLabels = {
+    mode: { estimate: "估算", off: "關閉", report: "僅報告", enforce: "強制檢查" },
+    round: { first: "第一輪", first_round: "第一輪", second: "第二輪", second_round: "第二輪" },
+    spread: { fixed: "統一點差", data: "數據點差", live_avg: "實時均值" },
+    costMode: { fixed: "統一點差", data: "數據點差" },
+  };
+  const namedValue = (domain, value) => Object.hasOwn(namedValueLabels[domain], value)
+    ? namedValueLabels[domain][value] : (value || "未知");
+  const batchKindLabels = { main: "主批次", cot: "COT 批次", native: "原生作業", generation: "策略生成", gen: "策略生成", screen: "策略篩選" };
+  const batchKindLabel = (value) => Object.hasOwn(batchKindLabels, value) ? batchKindLabels[value] : (value || "未知");
+  const workStateLabel = (value, fallback) => FX.stateLabel(value || fallback);
+  const routeSourceLabels = { primary: "主要來源", backup: "備援來源", waiting: "等待中", unknown: "未知", disabled: "未啟用" };
+  FX.shadowRouteLabel = (value) => Object.hasOwn(routeSourceLabels, value) ? routeSourceLabels[value] : (value || "未知");
+  const batchPhaseLabel = (value) => value === "generation" ? "策略生成"
+    : Object.hasOwn(namedValueLabels.round, value) ? namedValue("round", value) : FX.genflowStepLabel(value);
   const rulesetLabels = { two_round_v2: "兩輪制 v2", legacy_five_gate_v1: "舊版規則 v1" };
   const reasonLabels = {
     ADMISSION_CLOSED: "已關閉作業受理", ADMISSION_MISSING: "未找到受理狀態",
     ADMISSION_OPEN: "作業受理中", ADMISSION_OPEN_TIME_MISSING: "受理時間未知", ADMISSION_READ_ERROR: "無法讀取受理狀態",
-    BATCH_ACTIVE: "批次執行中", BATCH_MANAGER_UNAVAILABLE: "批次管理不可用", BATCH_SOURCE_ERROR: "無法讀取批次資料",
-    BATCH_QUEUED_STALE: "批次排隊資料過舊",
+    BATCH_MANAGER_UNAVAILABLE: "批次管理不可用", BATCH_SOURCE_ERROR: "無法讀取批次資料",
     BATCH_HALTED: "已停止待處理",
+    BATCH_RUNNING: "批次執行中", BATCH_ACTIVE: "批次執行中", BATCH_QUEUED: "批次排隊中",
+    BATCH_PAUSED: "批次已暫停", BATCH_CANCELLING: "批次取消中", BATCH_SECOND_ROUND_TRACKING: "第二輪追蹤中",
+    BATCH_COMPLETED: "批次已完成", BATCH_CANCELLED: "批次已取消", BATCH_UNKNOWN: "批次狀態未知",
+    BATCH_RUNNING_STALE: "批次資料過舊", BATCH_ACTIVE_STALE: "批次資料過舊", BATCH_QUEUED_STALE: "批次排隊資料過舊",
+    BATCH_PAUSED_STALE: "批次資料過舊", BATCH_CANCELLING_STALE: "批次資料過舊", BATCH_SECOND_ROUND_TRACKING_STALE: "第二輪資料過舊",
+    BATCH_COMPLETED_STALE: "批次資料過舊", BATCH_CANCELLED_STALE: "批次資料過舊",
+    BATCH_RUNNING_MISSING: "缺少批次時間", BATCH_ACTIVE_MISSING: "缺少批次時間", BATCH_QUEUED_MISSING: "缺少批次時間",
+    BATCH_PAUSED_MISSING: "缺少批次時間", BATCH_CANCELLING_MISSING: "缺少批次時間", BATCH_SECOND_ROUND_TRACKING_MISSING: "缺少第二輪時間",
+    BATCH_COMPLETED_MISSING: "缺少批次時間", BATCH_CANCELLED_MISSING: "缺少批次時間",
     GEN_AWAITING_HUMAN: "生成等待裁定", GEN_QUEUED: "生成排隊中", GEN_RUNNING: "生成執行中",
     GEN_STATE_MISSING: "缺少生成狀態", GEN_STATE_UNKNOWN: "生成狀態未知",
+    GEN_IMPORTED: "已導入", GEN_SHEET_FAILED: "規則單未通過", GEN_ENGINE_GAP: "引擎做不到",
+    GEN_IMPL_BLOCKED: "實現受阻", GEN_IMPL_FAILED: "實現未通過", GEN_ZERO_TRADES: "待優化",
+    GEN_REVIEW_MISMATCH: "抽查不符", GEN_REVIEW_FAILED: "抽查沒有結論", GEN_FREEZABLE: "可凍結",
+    GEN_FROZEN: "已凍結", GEN_INTERRUPTED: "中斷", GEN_CANCELLED: "已取消", GEN_QUOTA: "額度用盡，可稍後重試",
+    GEN_ERROR: "出錯", GEN_SKIPPED: "跳過（引擎做不到）",
     PREGATE_FREQUENCY_BELOW_THRESHOLD: "預估頻率低於門檻", PREGATE_FREQUENCY_ESTIMATED: "已估算頻率",
     PREGATE_HISTORICAL_IDENTITY: "預檢屬歷史版本", PREGATE_INSUFFICIENT_DATA: "預檢資料不足",
     PROJECTION_PANEL_ERROR: "狀態面板讀取失敗", PROJECTION_SOURCE_ERROR: "來源讀取失敗",
@@ -71,10 +133,17 @@
     SCREEN_CURRENT_RESULTS: "已有當前版本結果", SCREEN_NO_CURRENT_RESULTS: "沒有當前版本結果",
     SCREEN_RESULTS_STALE: "篩選結果過舊", SCREEN_JOBS_UNAVAILABLE: "無法取得篩選任務",
     SCREEN_JOB_TIMESTAMP_UNKNOWN: "篩選任務時間未知",
+    SCREEN_JOB_RUNNING: "篩選任務執行中", SCREEN_JOB_QUEUED: "篩選任務排隊中",
+    SCREEN_JOB_COMPLETED: "篩選任務已完成", SCREEN_JOB_FAILED: "篩選任務失敗",
+    SCREEN_JOB_CANCELLED: "篩選任務已取消", SCREEN_JOB_UNKNOWN: "篩選任務狀態未知",
     SHADOW_ADMISSION_CLOSED: "作業受理已關閉", SHADOW_EVIDENCE_MISSING: "缺少管道處理證據",
     SHADOW_HISTORY_READ_ERROR: "無法讀取切換記錄", SHADOW_JOURNAL_DISCOVERY_ERROR: "無法列出管道日誌",
     SHADOW_LEDGER_BUSY: "管道賬本忙碌", SHADOW_LEDGER_READ_ERROR: "無法讀取管道賬本",
     SHADOW_PIPELINES: "管道數量", SHADOW_ROUTE_CONFIG_ERROR: "無法讀取行情路由",
+    SHADOW_UNKNOWN: "影子狀態未知", SHADOW_NORMAL: "影子正常", SHADOW_WAITING: "影子等待中",
+    SHADOW_STALE: "影子資料過舊", SHADOW_FAULT: "影子故障", SHADOW_DISABLED: "影子未啟用",
+    SHADOW_CURRENT: "目前有效", SHADOW_CLOSED: "已關閉", SHADOW_GAP: "資料有缺口",
+    SHADOW_ERROR: "故障", SHADOW_FAILED: "失敗",
     TIMESTAMP_IN_FUTURE: "來源時間晚於目前時間",
     WORK_ACTIVE: "有作業執行中", WORK_HEARTBEAT_STALE: "作業心跳過舊", WORK_IDLE: "沒有執行中的作業",
     WORK_QUEUED: "有作業排隊", WORK_QUEUE_STALE: "排隊資料過舊",
@@ -90,17 +159,20 @@
   FX.stateTone = (value) => Object.hasOwn(stateTones, value) ? stateTones[value] : "unknown";
   FX.stateBadge = (value, { label, tone, title } = {}) =>
     FX.h("span.badge." + (tone || FX.stateTone(value)), { title: title || value }, label || FX.stateLabel(value));
-  FX.pageLabel = (value) => lookup(projectionTitles, value);
+  FX.pageLabel = (value) => Object.hasOwn(projectionTitles, value) ? projectionTitles[value] : (value || "未知");
+  FX.genflowStepLabel = (value) => Object.hasOwn(genflowStepLabels, value) ? genflowStepLabels[value] : (value || "未知");
+  FX.secondRoundStateLabel = (value) => {
+    if (Object.hasOwn(secondRoundStateLabels, value)) return secondRoundStateLabels[value];
+    for (const [prefix, label] of [["deferred_guard_read_error: ", "等待守衛狀態讀取："], ["deferred_rules_read_error: ", "等待規則讀取："]]) {
+      if (value?.startsWith(prefix)) return label + value.slice(prefix.length);
+    }
+    return value || "未知";
+  };
   FX.rulesetLabel = (value, fallback = "未知") => Object.hasOwn(rulesetLabels, value) ? rulesetLabels[value] : fallback;
   FX.reasonLabel = (value, fallback = "未知") => {
     if (!value) return "";
     if (Object.hasOwn(reasonLabels, value)) return reasonLabels[value];
-    const stateSuffix = /^(?:SHADOW_|SCREEN_JOB_|BATCH_)([A-Z_]+)$/.exec(value)?.[1];
-    if (stateSuffix) {
-      const label = FX.stateLabel(stateSuffix.toLowerCase());
-      return label === "未知" ? fallback : label;
-    }
-    return fallback;
+    return value || fallback;
   };
 
   // ── 取數 ────────────────────────────────────────────
@@ -182,7 +254,7 @@
       const metricHints = { running: "查看目前執行步驟與開始時間。", queued: "查看隊列並確認受理狀態。", awaiting_human: "打開待你裁定的任務。", needs_you: "檢查阻塞項並決定下一步。", failed: "查看錯誤後決定是否重跑。", passed: "通過當前凍結版本的篩選。", historical: "歷史結果不代表目前版本狀態。", current: "只統計當前凍結版本結果。" };
       const metrics = Object.entries(panel.summary).filter(([, v]) => typeof v === "number").map(([key, value]) =>
         FX.h("div.projection-metric", { title: metricHints[key] || "此數字來自目前投影快照" },
-          FX.h("b", null, String(value)), FX.h("span", { title: key }, lookup(metricLabels, key))));
+          FX.h("b", null, String(value)), FX.h("span", { title: key }, Object.hasOwn(metricLabels, key) ? metricLabels[key] : key)));
       if (metrics.length) box.appendChild(FX.h("div.projection-metrics", null, metrics,
         FX.h("span.projection-next", null, panel.summary.needs_you ? metricHints.needs_you : panel.summary.failed ? metricHints.failed : panel.summary.passed ? metricHints.passed : "數字反映目前狀態快照。"),
         FX.h("span.projection-time", null, "合計只作數量參考；請查看狀態與時間。")));
@@ -195,7 +267,7 @@
         return FX.h("article.projection-report", null,
           FX.h("div.projection-card-top", null, FX.h("b", null, r.code || "頻率預檢"), FX.stateBadge(card.state, { label: r.display_message || "無法估算" })),
           FX.h("span.projection-value", { title: "以通過門檻的預估成交數衡量時，越高越好；此數字只作數量參考。" }, number),
-          FX.h("span.projection-detail", { title: FX.joinText([r.mode, card.reason_code]) }, FX.joinText([r.mode && FX.stateLabel(r.mode), FX.reasonLabel(card.reason_code)])),
+          FX.h("span.projection-detail", { title: FX.joinText([r.mode, card.reason_code]) }, FX.joinText([r.mode && namedValue("mode", r.mode), FX.reasonLabel(card.reason_code)])),
           FX.h("span.projection-time", null, r.at ? "預檢時間 " + FX.fmtTime(r.at, "sec") : "尚無預檢時間"),
           FX.h("span.projection-next", null, card.next_action || "完成凍結版本篩選後重新估算。"),
           FX.h("span.projection-time", null, "達到門檻的預估筆數越高越好；只作數量參考。"));
@@ -207,31 +279,31 @@
         ["執行中", panel.current || [], (r) => r.started_at, "started_at"],
         ["排隊中", panel.pending || [], (r) => r.updated_at, "updated_at"],
         ["最近完成", panel.last_completed || [], (r) => r.finished_at, "finished_at"],
-        ["待你處理", panel.awaiting_human || [], (r) => r.updated_at, "updated_at"],
+        ["待你處理", panel.awaiting_human || [], (r) => r.updated_at, "updated_at", "awaiting_ruling"],
         ["歷史作業（狀態過舊）", panel.stale_work || [], (r) => r.started_at || r.updated_at, "stale"],
       ];
       if (panel.fault_work?.length) columns.push(["故障作業", panel.fault_work, (r) => r.updated_at, "fault"]);
-      const groups = columns.map(([label, rows, timeOf, timeKind]) => FX.h("section.projection-work-group", null,
+      const groups = columns.map(([label, rows, timeOf, timeKind, fallbackState]) => FX.h("section.projection-work-group", null,
         FX.h("h4", null, label + " · " + rows.length),
         rows.length ? rows.slice(0, 6).map((r) => FX.h("div.projection-work-row", null,
           FX.h("b", null, r.title || r.code || r.id || "作業"),
-          FX.h("span", null, FX.joinText([r.kind && FX.stateLabel(r.kind), r.status === "stale" ? "歷史記錄" : FX.stateLabel(r.status || r.state || (r.terminal === true ? "completed" : r.terminal === false ? "tracking" : null)),
-            (r.running_step || r.current_phase || r.queued_step) && FX.stateLabel(r.running_step || r.current_phase || r.queued_step),
+          FX.h("span", null, FX.joinText([r.kind && batchKindLabel(r.kind), r.status === "stale" ? "歷史記錄" : workStateLabel(r.status || r.state || (r.terminal === true ? "completed" : r.terminal === false ? "tracking" : null), fallbackState),
+            (r.running_step || r.current_phase || r.queued_step) && FX.genflowStepLabel(r.running_step || r.current_phase || r.queued_step),
             r.questions ? `${r.required || 0}/${r.questions} 題必答` : ""])),
           FX.h("time", null, timeOf(r) ? (timeKind === "started_at" ? "開始於 " : timeKind === "finished_at" ? "完成於 " : "更新於 ") + FX.fmtTime(timeOf(r), "sec") : "時間未知"))) : FX.h("p.small.muted", null, "目前沒有項目")));
       const sourceErrors = panel.source_errors && !Array.isArray(panel.source_errors) && Object.entries(panel.source_errors);
       box.appendChild(FX.h("div.projection-work", null, groups,
         sourceErrors?.length ? FX.h("div.projection-source-errors", null, sourceErrors.map(([source, error]) => FX.h("p.projection-fault",
-          { title: FX.joinText([source, typeof error === "string" ? error : error?.reason_code]) }, `${FX.pageLabel(source)}：${error?.message || "來源讀取失敗"}`))) : null));
+            { title: FX.joinText([source, typeof error === "string" ? error : error?.reason_code]) }, `${FX.pageLabel(source)}：${error?.message || FX.reasonLabel(typeof error === "string" ? error : error?.reason_code) || "來源讀取失敗"}`))) : null));
     }
     if (batchRows.length) {
       const batches = batchRows.map((r) => FX.h("article.projection-report", null,
         FX.h("div.projection-card-top", null, FX.h("b", null, r.batch_id), FX.stateBadge(stateOf(r))),
-        FX.h("span.projection-detail", null, FX.joinText([FX.stateLabel(r.round || r.kind), r.phase && FX.stateLabel(r.phase), `${r.completed ?? 0}/${r.total ?? "—"}`])),
+        FX.h("span.projection-detail", null, FX.joinText([namedValue("round", r.round) !== "未知" ? namedValue("round", r.round) : batchKindLabel(r.kind), r.phase && batchPhaseLabel(r.phase), `${r.completed ?? 0}/${r.total ?? "—"}`])),
         r.second_round?.tracked != null ? FX.h("span.projection-detail", null, FX.joinText([
           "第二輪", `符合 ${r.second_round.eligible ?? 0}`, `追蹤 ${r.second_round.tracked}`,
-          r.second_round.terminal != null ? "終態 " + FX.stateLabel(r.second_round.terminal === true ? "completed" : r.second_round.terminal === false ? "tracking" : r.second_round.terminal) : null,
-          FX.joinText(Object.entries(r.second_round.state_counts || {}).map(([k, v]) => `${FX.stateLabel(k)} ${v}`), "／")])) : null,
+          r.second_round.terminal != null ? "終態 " + (r.second_round.terminal === true ? "已完成" : r.second_round.terminal === false ? "追蹤中" : (Object.hasOwn(secondRoundTerminalLabels, r.second_round.terminal) ? secondRoundTerminalLabels[r.second_round.terminal] : r.second_round.terminal)) : null,
+          FX.joinText(Object.entries(r.second_round.state_counts || {}).map(([k, v]) => `${FX.secondRoundStateLabel(k)} ${v}`), "／")])) : null,
         r.reason_code ? FX.h("span.projection-detail", { title: r.reason_code }, FX.reasonLabel(r.reason_code)) : null,
         r.next_action ? FX.h("span.projection-next", null, r.next_action) : null,
         FX.h("span.projection-time", null, r.as_of ? "資料時間 " + FX.fmtTime(r.as_of, "sec") : "時間未知",
@@ -267,9 +339,9 @@
             FX.h("time", null, FX.fmtTime(event.recorded_at || event.time, "sec"))));
           shell.appendChild(FX.h("details.projection-route", { "data-projection-key": "route:" + p.id },
             FX.h("summary", { title: route.state }, FX.joinText([
-              "故障切換：" + FX.stateLabel(route.state), route.primary && "主 " + route.primary, route.backup && "備 " + route.backup])),
+              "故障切換：" + FX.shadowRouteLabel(route.state), route.primary && "主 " + route.primary, route.backup && "備 " + route.backup])),
             route.last_switch ? FX.h("p.projection-time", null, "最近切換 " + FX.fmtTime(route.last_switch.recorded_at || route.last_switch.time || route.last_switch, "sec")) : null,
-            route.history_error ? FX.h("p.projection-fault", { title: route.history_source }, FX.reasonLabel(route.history_error)) : null,
+            route.history_error ? FX.h("p.projection-fault", { title: route.history_source }, FX.joinText([route.history_source && `來源：${route.history_source}`, FX.reasonLabel(route.history_error)])) : null,
             switchRows.length ? switchRows : route.history_error ? null : FX.h("p.small.muted", null, "沒有來源切換記錄")));
         }
         const cost = p.cost || {};
@@ -279,18 +351,19 @@
           cost.estimated_quote && ["M1 報價估算", cost.estimated_quote],
         ].filter(Boolean);
         if (costRows.length) {
-          const costNames = { spread_pips: "點差 pip", spread_floor_enabled: "點差下限", spread_floor_pips: "下限 pip", slippage_pips: "滑點 pip", commission_usd_per_lot: "手續費 USD／手", trade_through_pips: "穿價 pip", provenance: "來源", ask_rule: "報價規則", backfill: "回補資料", mode: "成本模式" };
+          const costNames = { spread_pips: "點差 pip", spread_floor_enabled: "點差下限", spread_floor_pips: "下限 pip", slippage_pips: "滑點 pip", commission_usd_per_lot: "手續費 USD／手", trade_through_pips: "穿價 pip", provenance: "來源", ask_rule: "報價規則", backfill: "回補資料", mode: "成本模式", spread_mode: "點差模式" };
           const quoteValueLabels = {
             provenance: { frozen_gap_profile_estimated_cost: "凍結缺口設定估算成本" },
             ask_rule: { frozen_gap_profile: "凍結缺口報價規則", live_avg: "實時均值" },
           };
-          const fields = (obj) => FX.joinText(Object.entries(obj).filter(([k, v]) => Object.hasOwn(costNames, k) && v != null && v !== "" && typeof v !== "object")
+          const fields = (obj) => FX.joinText(Object.entries(obj).filter(([, v]) => v != null && v !== "" && typeof v !== "object")
             .map(([k, v]) => {
               const labels = quoteValueLabels[k];
-              const value = labels
-                ? (Object.hasOwn(labels, v) ? labels[v] : String(v))
-                : FX.stateLabel(v);
-              return `${costNames[k]} ${typeof v === "number" ? FX.num(v, 2) : v === true ? "開" : v === false ? "關" : value}`;
+              const value = labels && Object.hasOwn(labels, v) ? labels[v]
+                : k === "spread_mode" ? namedValue("spread", v)
+                  : k === "mode" ? namedValue("costMode", v) : String(v);
+              const name = Object.hasOwn(costNames, k) ? costNames[k] : k.replaceAll("_", " ");
+              return `${name} ${typeof v === "number" ? FX.num(v, 2) : v === true ? "開" : v === false ? "關" : value}`;
             }));
           shell.appendChild(FX.h("div.projection-cost", null,
             ...costRows.map(([label, obj]) => FX.h("div", null, FX.h("b", null, label), FX.h("span", null, fields(obj) || "暫無成本數值"))),
@@ -303,12 +376,12 @@
     const globalSourceErrors = Array.isArray(panel.source_errors) ? panel.source_errors.filter((e) => !e.pipeline_id) : [];
     if (globalSourceErrors.length) {
       box.appendChild(FX.h("div.projection-source-errors", null, globalSourceErrors.map((e) =>
-        FX.h("p.projection-fault", { title: FX.joinText([e.reason_code, e.source]) }, FX.reasonLabel(e.reason_code)))));
+        FX.h("p.projection-fault", { title: FX.joinText([e.reason_code, e.source]) }, FX.joinText([e.source && `來源：${e.source}`, FX.reasonLabel(e.reason_code)])))));
     }
     const rounds = panel.rounds || panel.screen_rounds;
     if (Array.isArray(rounds) && rounds.length) {
       box.appendChild(FX.h("div.projection-rounds", null, rounds.slice(0, 6).map((r) => FX.h("div.projection-round", null,
-        FX.h("span", { title: r.round_id }, r.label || r.name || (r.round_id ? FX.stateLabel(r.round_id) : "篩選輪次")),
+        FX.h("span", { title: r.round_id }, r.label || r.name || (r.round_id ? namedValue("round", r.round_id) : "篩選輪次")),
         FX.stateBadge(r.state),
         FX.h("time", null, FX.fmtTime(r.as_of || r.ended_at || r.started_at || r.time, "sec"))))));
     }
@@ -434,7 +507,7 @@
     summary(st) {
       const G = FX.genTool;
       if (!st) return "";
-      const base = lookup(G.PROVIDER, st.provider);
+      const base = Object.hasOwn(G.PROVIDER, st.provider) ? G.PROVIDER[st.provider] : (st.provider || "—");
       const roles = st.agent_roles || {}, agents = st.agents || {};
       if (!G.ROLES.some((r) => roles[r])) return `生成工具：${base}`;
       return "生成工具：" + G.ROLES.map((r) => {

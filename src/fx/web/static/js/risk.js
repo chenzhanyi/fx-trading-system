@@ -7,6 +7,8 @@
     stale: ["資料過舊", "warn"], normal: ["正常", "ok"],
   };
   const RESERVATION_STATE = { open: "有效預約", unknown: "狀態待確認", consumed: "已轉為持倉", released: "已釋放" };
+  const DECISION_PHASE = { reserved: "已預約", filled: "已處理成交，待確認", acknowledged: "已確認" };
+  const decisionPhase = (value) => Object.hasOwn(DECISION_PHASE, value) ? DECISION_PHASE[value] : value;
   const LABELS = {
     state: "狀態", label: "狀態標籤", reason_code: "原因代碼", next_action: "下一步",
     as_of: "資料時間", freshness_age_seconds: "資料年齡（秒）", stale: "過舊",
@@ -21,6 +23,7 @@
     actual: "已記錄實際值", limit: "已記錄限制值", pre_risk: "判定前風險", post_risk: "判定後風險",
   };
   const show = (v) => v === null || v === undefined || v === "" ? "—" : typeof v === "boolean" ? (v ? "是" : "否") : String(v);
+  const reasonText = (value) => FX.reasonLabel(value, value);
   const labelOf = (k) => LABELS[k] || String(k).replaceAll("_", " ");
   function eventTime(ns) {
     if (ns === null || ns === undefined || ns === "") return "—";
@@ -55,7 +58,7 @@
     const label = s.state === "normal" ? FX.stateLabel("fresh") : s.label || FX.stateLabel(s.state);
     const card = h("section.panel.risk-state-panel.risk-freshness", { "data-state": s.state || "unknown" },
       h("div.risk-state-line", null, h("strong", null, "資料新鮮度"), FX.stateBadge(s.state || "unknown", { label, title: s.reason_code || "資料新鮮度" })),
-      h("p.small.muted", null, FX.reasonLabel(s.reason_code) || "新鮮度未知"),
+      h("p.small.muted", null, s.reason_code ? reasonText(s.reason_code) : "新鮮度未知"),
       s.next_action ? h("p.small.muted", null, s.next_action) : null,
       s.owner ? h("p.small.muted", null, "負責：" + s.owner) : null,
       s.as_of ? h("p.small.muted", null, "狀態時間 " + FX.fmtTime(s.as_of, "sec")) : null,
@@ -87,7 +90,7 @@
     return h("section.panel.risk-evidence", null, h("h3", null, "判定原因"),
       first ? h("div.risk-reason-first", null, h("b", null, "首要原因　"), first) : h("p.small.muted", null, "沒有首要原因記錄"),
       rows.length ? h("details", null, h("summary.small", { style: { cursor: "pointer", marginTop: "8px" } }, `查看全部 ${rows.length} 項原因`),
-        h("ul.risk-reasons", null, ...rows.map((reason, index) => h("li", null, typeof reason === "object" ? valueNode("reason", reason, 0) : labels?.[index] || FX.reasonLabel(reason))))) : null);
+        h("ul.risk-reasons", null, ...rows.map((reason, index) => h("li", null, typeof reason === "object" ? valueNode("reason", reason, 0) : labels?.[index] || reasonText(reason))))) : null);
   }
   function actualLimit(actual, limit) {
     if (actual === "未留證" || limit === "未留證" || actual === null || actual === undefined || actual === "" || limit === null || limit === undefined || limit === "") return h("span.muted", null, "未留證");
@@ -107,7 +110,6 @@
       h("div.risk-list")), listHost = listPanel.lastChild, pager = h("div.risk-pagination");
     root.append(heading, banner, stateHost, snapHost, listPanel, pager); main.appendChild(root);
     const PAGE_SIZE = 25;
-  const FILLED_PHASE_LABEL = "已處理成交，待確認";
     let dead = false, generation = 0, page = 1, totalPages = 0;
     const pendingDetails = new Set(), loadedDetails = new Set();
 
@@ -115,11 +117,11 @@
       const d = details && details.decision;
       if (!d) return h("p.small.muted", null, "沒有收到判定詳情。");
       const meta = [
-        ["判定時間", eventTime(d.event_ns)], ["通道", d.channel], ["階段", d.phase === "filled" ? FILLED_PHASE_LABEL : d.phase], ["訊號編號", d.signal_id],
+        ["判定時間", eventTime(d.event_ns)], ["通道", d.channel], ["階段", decisionPhase(d.phase)], ["訊號編號", d.signal_id],
         ["風控設定版本", d.config_version], ["風控設定雜湊", d.config_hash], ["輸入雜湊", d.input_hash],
       ];
       const items = [kvPanel("判定記錄", meta.map(([k, v]) => [k, v])),
-        reasonsBlock(d.first_reason_label || (d.first_reason ? FX.reasonLabel(d.first_reason) : null), d.reasons, d.reason_labels),
+        reasonsBlock(d.first_reason_label || (d.first_reason ? reasonText(d.first_reason) : null), d.reasons, d.reason_labels),
         kvPanel("判定前風險", Object.entries(d.pre_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("判定後風險", Object.entries(d.post_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("行情與預約記錄", [["報價快照", d.market_quote], ["已記錄的預約狀態", d.reservation]])];
@@ -154,10 +156,10 @@
         const id = row.decision_id || row.id;
         const key = String(id ?? "");
         const state = STATE[row.state] || [row.state_label || "已記錄", "idle"];
-        const phase = row.phase ? " · " + (row.phase === "filled" ? FILLED_PHASE_LABEL : FX.stateLabel(row.phase)) : "";
+        const phase = row.phase ? " · " + decisionPhase(row.phase) : "";
         const summary = h("summary", null,
           h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", phase,
-            h("span.risk-first-reason", null, row.first_reason_label || (row.first_reason ? FX.reasonLabel(row.first_reason) : "未記錄首要原因"))),
+            h("span.risk-first-reason", null, row.first_reason_label || (row.first_reason ? reasonText(row.first_reason) : "未記錄首要原因"))),
           FX.stateBadge(row.state || "unknown", { label: state[0] }),
           h("span.small.muted", null, eventTime(row.event_ns)));
         const content = h("div.risk-decision-content", null, h("p.small.muted", null, "讀取已保存的判定詳情…"));

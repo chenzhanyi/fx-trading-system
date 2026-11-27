@@ -83,7 +83,7 @@
     if (r.error) return h("p.small.neg", null, "篩選規則讀取失敗：" + r.error);
     return h("div", null,
       h("p.small", null, h("span.badge" + (r.active ? ".ok" : ".warn"), null, r.active ? "兩輪制生效中" : "兩輪制未啟用（走舊版）"),
-        " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + FX.rulesetLabel(r.ruleset_id)),
+        " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + FX.rulesetLabel(r.ruleset_id, r.ruleset_id || "未知")),
         r.activated_at_utc ? h("span.muted", null, "，" + FX.fmtTime(r.activated_at_utc) + " 起") : null),
       kv(r.items.map(([k, v]) => [k, h("span", null, v)])));
   };
@@ -128,12 +128,13 @@
   }
   function operationText(value) {
     if (typeof value !== "string") return textOr(value);
-    return /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(value) ? FX.reasonLabel(value) : value;
+    return /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(value) ? FX.reasonLabel(value, value) : value;
   }
   function phaseLabel(value) {
-    return ({ first_round: "第一輪", second_round: "第二輪", native: "原生計劃" })[String(value)] || "批次";
+    const labels = { first: "第一輪", first_round: "第一輪", second: "第二輪", second_round: "第二輪",
+      native: "原生計劃", generation: "策略生成" };
+    return Object.hasOwn(labels, String(value)) ? labels[String(value)] : textOr(value, "批次");
   }
-
   function operationCard(title, state, detail, stamp) {
     return h("div.operation-card", null,
       h("div.operation-card-head", null, h("b", null, title), FX.stateBadge(state)),
@@ -152,8 +153,9 @@
   }
 
   function batchStepLabel(step) {
-    return ({ control_marker: "批次旗標", native_pause: "暫停原生計劃",
-      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" })[String(step)] || "其他步驟";
+    const labels = { control_marker: "批次旗標", native_pause: "暫停原生計劃",
+      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" };
+    return Object.hasOwn(labels, String(step)) ? labels[String(step)] : textOr(step, "其他步驟");
   }
   function validPendingReceipt(requestId, item, batchId) {
     const receipt = item?.receipt || {};
