@@ -9,6 +9,7 @@ import re
 import secrets
 import signal
 import sys
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -40,6 +41,8 @@ GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 PROJECTION_PATH = "/api/projection"
 RISK_PATH = "/api/risk/account"
+INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations/connectivity"}
+BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -361,23 +364,31 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str):
         try:
-            if not self._host_ok():
-                raise ApiError(403, "只接受本機訪問")
             u = urlsplit(self.path)
             path = unquote(u.path)
+            if method == "POST" and path in INDEPENDENT_OPERATIONS_POSTS:
+                self._management_body_stream = self._prime_management_body()
+            if not self._host_ok():
+                raise ApiError(403, "只接受本機訪問")
             q = {k: v[-1] for k, v in parse_qs(u.query).items()}
             if not path.startswith("/api/"):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
-            if self._is_projection(path) or self._is_risk(path):
+            if self._is_projection(path) or self._is_risk(path) or path in INDEPENDENT_OPERATIONS_POSTS:
+                # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
             elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
                         raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
+                    # Batch control validates its displayed version under its own lock
+                    # before acquiring a durable work lease. The generic lease here
+                    # would write admission state before stale requests are rejected.
+                    if BATCH_CONTROL_PATH.fullmatch(path):
+                        status, obj = self._api(method, path, q)
                     # 離線收件自行原子存檔，勿在 runs/_operations 登記工作租約。
-                    if self._safe_during_quiesce(path) or self._is_external_intake(path):
+                    elif self._safe_during_quiesce(path) or self._is_external_intake(path):
                         status, obj = self._api(method, path, q)
                     else:
                         from ..operations.admission import AdmissionClosed
@@ -401,6 +412,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": "服務內部錯誤，請看啟動平台的終端輸出"})
             except OSError:
                 pass
+        finally:
+            # The prebuffer belongs to one dispatch only, including non-JSON exits.
+            self.__dict__.pop("_management_body_stream", None)
 
     @staticmethod
     def _is_external_intake(path: str) -> bool:
@@ -416,25 +430,69 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
-        return (path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel",
-                         "/api/operations/connectivity", "/api/operations/recovery/ack"}   # 唯讀探測／只清提示
+        return (path in INDEPENDENT_OPERATIONS_POSTS
+                or path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel"}
                 or bool(re.fullmatch(r"/api/screen/jobs/[0-9a-f]{12}/cancel", path))
                 or bool(re.fullmatch(r"/api/batches/[^/]+/(pause|cancel)", path)))
 
-    def _read_json(self, limit: int):
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
-        if ctype != "application/json":           # 逼跨站請求走預檢，而我們不回應預檢
-            raise ApiError(415, "請求格式不對")
+    def _read_json(self, limit: int, *, allow_empty: bool = False):
+        if allow_empty and self.headers.get("Transfer-Encoding"):
+            raise ApiError(400, "請求長度格式不對")
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ApiError(400, "請求長度格式不對") from None
+        if allow_empty and n == 0:
+            return {}
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if ctype != "application/json":           # 逼跨站請求走預檢，而我們不回應預檢
+            raise ApiError(415, "請求格式不對")
         if n <= 0 or n > limit:
             raise ApiError(413 if n > limit else 400, "請求內容為空或過大")
+        stream = getattr(self, "_management_body_stream", self.rfile)
+        raw = stream.read(n)
+        if len(raw) != n:
+            raise ApiError(400, "請求內容長度不足")
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
+            return json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             raise ApiError(400, "請求內容不是有效的 JSON") from None
+
+    def _prime_management_body(self):
+        """Buffer bounded management request bodies before dispatch can reject them."""
+        lengths = self.headers.get_all("Content-Length") or []
+        if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
+            raise ApiError(400, "請求長度格式不對")  # Ambiguous framing: leave bytes untouched.
+        try:
+            length = int(lengths[0]) if lengths else 0
+        except (ValueError, TypeError):
+            raise ApiError(400, "請求長度格式不對") from None
+        if length == 0:
+            return BytesIO()
+        if not 0 < length <= 64 * 1024:
+            raise ApiError(413 if length > 0 else 400, "請求內容為空或過大")
+        connection = getattr(self, "connection", None)
+        try:
+            # Real sockets can stall mid-body. Keep this scoped to these two short
+            # management requests; in-memory handler tests have no connection API.
+            old_timeout = connection.gettimeout()
+            connection.settimeout(2.0)
+        except (AttributeError, OSError):
+            connection = None
+        try:
+            raw = self.rfile.read(length)
+        except OSError:
+            self.close_connection = True
+            raw = b""
+        finally:
+            if connection is not None:
+                try:
+                    connection.settimeout(old_timeout)
+                except OSError:
+                    pass
+        if len(raw) != length:
+            raise ApiError(400, "請求內容長度不足")
+        return BytesIO(raw)
 
     def _check_token(self):
         tok = self.headers.get(TOKEN_HEADER) or ""
@@ -495,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
             return 200, self.server.batch_manager.detail(match.group(1))
-        match = re.fullmatch(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)", path)
+        match = BATCH_CONTROL_PATH.fullmatch(path)
         if match and method == "POST":
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
@@ -504,19 +562,31 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ApiError(400, "請求格式不對")
             try:
-                result = self.server.batch_manager.control(match.group(1), match.group(2), body)
+                # Pause/cancel are safe during quiesce and have historically run
+                # without a work lease. Other controls lease only after preflight.
+                if self._safe_during_quiesce(path):
+                    result = self.server.batch_manager.control(match.group(1), match.group(2), body)
+                else:
+                    admission_context_factory = lambda: self.server.admission_gate.work_lease(
+                        f"http:{path}")
+                    result = self.server.batch_manager.control(
+                        match.group(1), match.group(2), body,
+                        admission_context_factory=admission_context_factory)
             except (ValueError, RuntimeError) as exc:
                 raise ApiError(409, str(exc)) from None
+            if result.get("ok") is False:
+                return 409, {**result, "error": result["message"]}
             return 202, result
-        if path == "/api/operations/recovery/ack" and method == "POST":
-            # 「上次工作階段需要確認」提示：操作員看過後清除（不改變服務狀態）
+        if path in INDEPENDENT_OPERATIONS_POSTS and method == "POST":
+            body = self._read_json(4096, allow_empty=True)
+            if not isinstance(body, dict) or body:
+                raise ApiError(400, "管理操作只接受空 JSON 物件")
             self._check_token()
-            from ..operations.lifecycle import acknowledge_notice
-            value = acknowledge_notice()
-            return 200, {"ok": True, "acknowledged_at_utc": value.get("acknowledged_at_utc")}
-        if path == "/api/operations/connectivity" and method == "POST":
+            if path == "/api/operations/recovery/ack":
+                from ..operations.lifecycle import acknowledge_notice
+                value = acknowledge_notice()
+                return 200, {"ok": True, "acknowledged_at_utc": value.get("acknowledged_at_utc")}
             # 一鍵連線測試：唯讀探測（TLS 握手、Tailscale 狀態、工作站 SSH ping），約 5–20 秒
-            self._check_token()
             from ..data.config import settings as _settings
             from ..operations.connectivity import run as _connectivity
             return 200, _connectivity(_settings())
@@ -951,7 +1021,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(405, "不支持的請求")
         if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy", "/api/shadow/rebalance"):
             from ..data.config import settings
-            from ..shadow.assignments import assign, read_assignments
+            from ..shadow.assignments import AssignmentConflict, assign, snapshot
             from ..shadow.hosts import load_hosts
             from ..shadow.runner import journal_root
 
@@ -960,18 +1030,22 @@ class Handler(BaseHTTPRequestHandler):
             if path.endswith("/workers") and method == "GET":
                 runtime, wheels = self.server.shadow_workers.package(cfg)
                 pool = self.server.compute_pool
-                return 200, {"workers": self.server.shadow_workers.list(hosts), "assignments": read_assignments(root),
+                assignments, revision = snapshot(root)
+                return 200, {"workers": self.server.shadow_workers.list(hosts), "assignments": assignments,
+                             "assignment_revision": revision,
                              "deploy_supported": runtime.is_file() and wheels.is_dir(),
                              "pool": pool.snapshot(), "pool_error": pool.config_error}
             if path.endswith("/rebalance") and method == "POST":
                 self._check_token()
                 body = self._read_json(4096)
-                if (not isinstance(body, dict) or not set(body) <= {"apply", "plan_id"}
+                if (not isinstance(body, dict) or not set(body) <= {"apply", "plan_id", "assignment_revision"}
                         or not isinstance(body.get("apply", False), bool)
-                        or (body.get("apply") and not isinstance(body.get("plan_id"), str))):
+                        or (body.get("apply") and (not isinstance(body.get("plan_id"), str)
+                            or not isinstance(body.get("assignment_revision"), str)))):
                     raise ApiError(400, "請求格式不對")
                 return 200, self._rebalance(cfg, root, hosts, apply=body.get("apply", False),
-                                            plan_id=body.get("plan_id"))
+                                            plan_id=body.get("plan_id"),
+                                            assignment_revision=body.get("assignment_revision"))
             if path.endswith("/deploy") and method == "POST":
                 self._check_token()
                 body = self._read_json(4096)
@@ -986,12 +1060,12 @@ class Handler(BaseHTTPRequestHandler):
             if path.endswith("/assign") and method == "POST":
                 self._check_token()
                 body = self._read_json(4096)
-                if not isinstance(body, dict) or set(body) != {"pipeline", "worker"}:
-                    raise ApiError(400, "請提供管道和工作站")
+                if not isinstance(body, dict) or set(body) != {"pipeline", "worker", "expected_worker"}:
+                    raise ApiError(400, "請提供管道、工作站和預期原指派")
                 try:
-                    return 200, assign(root, hosts, body["pipeline"], body["worker"])
+                    return 200, assign(root, hosts, body["pipeline"], body["worker"], body["expected_worker"])
                 except ValueError as e:
-                    raise ApiError(400, str(e)) from None
+                    raise ApiError(409 if isinstance(e, AssignmentConflict) else 400, str(e)) from None
             raise ApiError(405, "不支持的請求")
         if method == "GET" and (path == "/api/shadow" or path.startswith("/api/shadow/")):
             from ..shadow.runner import journal_for, journal_root, journals
@@ -1091,9 +1165,9 @@ class Handler(BaseHTTPRequestHandler):
             return (200 if replayed else 202), result
         raise ApiError(405, "不支持的請求")
 
-    def _rebalance(self, cfg, root, hosts, *, apply: bool, plan_id=None) -> dict:
+    def _rebalance(self, cfg, root, hosts, *, apply: bool, plan_id=None, assignment_revision=None) -> dict:
         """Plan (and on confirmation apply) automatic pipeline placement through the compute ledger."""
-        from ..shadow.assignments import assign, read_assignments
+        from ..shadow.assignments import apply_rebalance, snapshot
         from ..shadow.enroll import auto_settings
         from ..shadow.runner import journals
 
@@ -1101,28 +1175,23 @@ class Handler(BaseHTTPRequestHandler):
             caps = auto_settings(cfg)["max_per_worker"]
         except ValueError:
             caps = {}
-        try:
-            assignments = read_assignments(root)
-        except ValueError as e:
-            raise ApiError(409, str(e)) from None
-        ids = [j.directory.name for j in journals(root)]
         rows = self.server.screen_worker_inventory()
-        plan = self.server.compute_pool.plan(ids, assignments, hosts, rows, caps=caps)
-        if any(r.get("state") == "checking" for r in rows if hosts.get(r.get("id")) is not None
-               and hosts[r["id"]].enabled):
-            plan["note"] = "部分工作站仍在檢查中，暫不把管道移到這些工作站"
-        if not apply:
-            return {**plan, "applied": False}
-        if plan_id != plan["plan_id"]:
-            raise ApiError(409, "管道或工作站狀態已變更，請重新預覽")
-        done = []
-        for move in plan["moves"]:
-            try:
-                assign(root, hosts, move["pipeline"], None if move["to"] == "local" else move["to"])
-            except ValueError as e:
-                raise ApiError(409, f"已套用 {len(done)} 項，{move['pipeline']} 未能改派：{e}") from None
-            done.append(move)
-        return {**plan, "applied": True}
+
+        def plan(ids, assignments):
+            result = self.server.compute_pool.plan(ids, assignments, hosts, rows, caps=caps)
+            if any(r.get("state") == "checking" for r in rows
+                   if hosts.get(r.get("id")) is not None and hosts[r["id"]].enabled):
+                result["note"] = "部分工作站仍在檢查中，暫不把管道移到這些工作站"
+            return result
+
+        try:
+            if apply:
+                return {**apply_rebalance(root, hosts, assignment_revision, plan_id, plan), "applied": True}
+            assignments, revision = snapshot(root)
+            ids = [j.directory.name for j in journals(root)]
+            return {**plan(ids, assignments), "assignment_revision": revision, "applied": False}
+        except (ValueError, OSError) as e:
+            raise ApiError(409, f"指派未變更，請重新預覽：{e}") from None
 
     def _screen_job_detail(self, code: str, *, snapshot=None) -> dict:
         from ..screen.core import validation_log_path
@@ -1312,11 +1381,11 @@ def serve(port: int = DEFAULT_PORT) -> None:
         if not plan or plan.get("id") != plan_id:
             raise RuntimeError("native plan changed; refresh before acting")
         if action == "pause" and plan.get("state") == "running":
-            return srv.inbox.plan.pause()
+            return srv.inbox.plan.pause(expected_id=plan_id)
         if action == "resume" and plan.get("state") == "paused":
-            return srv.inbox.plan.resume()
+            return srv.inbox.plan.resume(expected_id=plan_id)
         if action == "cancel" and plan.get("state") in ("running", "paused"):
-            return srv.inbox.plan.cancel()
+            return srv.inbox.plan.cancel(expected_id=plan_id)
         return {"ok": True, "state": plan.get("state")}
 
     def resume_guards():

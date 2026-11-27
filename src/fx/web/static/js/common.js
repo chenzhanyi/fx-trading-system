@@ -251,7 +251,12 @@
     });
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
-    if (!r.ok) throw new Error((body && body.error) || "提交失敗（" + r.status + "）");
+    if (!r.ok) {
+      const error = new Error((body && body.error) || "提交失敗（" + r.status + "）");
+      error.status = r.status;
+      error.body = body;
+      throw error;
+    }
     return body;
   };
   let metaPromise = null;

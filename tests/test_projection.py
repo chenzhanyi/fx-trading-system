@@ -279,6 +279,21 @@ def test_batches_exclude_stale_running_from_current_and_group_faults(tmp_path):
         assert [row["id"] for row in page_panel["fault_work"]] == ["broken"]
 
 
+def test_batch_projection_uses_freshness_from_the_control_snapshot():
+    from fx.web.projection_pages import _batches
+
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    row = {"id": "active", "state": "running", "updated_at": now.isoformat(),
+           "freshness": "stale", "stale": True, "age_seconds": 90000,
+           "freshness_threshold_seconds": 86400, "control_reason": "批次資料已過期"}
+    manager = SimpleNamespace(listing=lambda: {"batches": [row]})
+    panel = _batches(SimpleNamespace(batch_manager=manager), now)
+    assert not panel["current"]
+    assert [item["id"] for item in panel["stale_work"]] == ["active"]
+    assert panel["cards"][0]["freshness_age_seconds"] == 90000
+    assert panel["cards"][0]["next_action"] == row["control_reason"]
+
+
 def test_handler_dispatch_projection_is_read_only_and_post_rejected(tmp_path, monkeypatch):
     from fx.web.server import Handler
     from fx.shadow import feed

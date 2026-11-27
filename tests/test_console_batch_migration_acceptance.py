@@ -10,6 +10,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -54,6 +55,7 @@ def _batch_ops(root, *, native_plan=None, native_action=None,
 
 def _control_body(row):
     return {"manifest_sha256": row["manifest_sha256"],
+            "version": row["version"], "request_id": uuid4().hex,
             "batch_number": row["batch_number"],
             "session_generation": row["session_generation"],
             "row_id": row["row_id"], "round": row["round"],
@@ -142,6 +144,7 @@ def test_r2_cancel_is_round_scoped_and_never_pauses_native_plan(tmp_path):
     cp_dir = tmp_path / "runs/_operations/main-batch-coordinator"
     cp_dir.mkdir(parents=True)
     (cp_dir / "checkpoint.json").write_text(json.dumps({
+        "updated_at": time.time(),
         "active_batch": {"number": 1, "plan_id": "native-ad-hoc", "phase": "second_round"}}))
     reports = tmp_path / "reports/main-batches"
     reports.mkdir(parents=True)

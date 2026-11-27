@@ -216,6 +216,8 @@ def test_rebalance_preview_apply_and_stale_plan(site, tmp_path, monkeypatch):
     for name in ("pa", "pb"):
         Journal(root / name).create({"id": name}, b"")
     (root / "_assignments.json").write_text(json.dumps({"pa": "w1", "pb": "w1"}))
+    from fx.shadow.assignments import assignments_revision
+    initial_revision = assignments_revision({"pa": "w1", "pb": "w1"})
     status, _ = _request(site, "POST", "/api/shadow/rebalance", {"apply": False})
     assert status == 403
     status, plan = _request(site, "POST", "/api/shadow/rebalance", {"apply": False}, "test-token")
@@ -223,9 +225,11 @@ def test_rebalance_preview_apply_and_stale_plan(site, tmp_path, monkeypatch):
     assert [(m["pipeline"], m["from"], m["to"]) for m in plan["moves"]] == [("pa", "w1", "w2"), ("pb", "w1", "w2")]
     assert {s["id"]: s["shadow"] for s in plan["stations"]} == {"local": 0, "w1": 0, "w2": 2}
     assert read_assignments(root) == {"pa": "w1", "pb": "w1"}           # preview changes nothing
-    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": "0" * 16}, "test-token")
+    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": "0" * 16,
+        "assignment_revision": initial_revision}, "test-token")
     assert status == 409 and read_assignments(root) == {"pa": "w1", "pb": "w1"}
-    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": plan["plan_id"]},
+    status, out = _request(site, "POST", "/api/shadow/rebalance", {"apply": True, "plan_id": plan["plan_id"],
+                           "assignment_revision": plan["assignment_revision"]},
                            "test-token")
     assert status == 200 and out["applied"] is True
     assert read_assignments(root) == {"pa": "w2", "pb": "w2"}
@@ -238,3 +242,69 @@ def test_rebalance_preview_apply_and_stale_plan(site, tmp_path, monkeypatch):
     pool = {s["id"]: s for s in workers["pool"]}
     assert status == 200 and pool["w2"]["shadow"] == 2 and pool["w2"]["budget_mib"] == 4000
     assert workers["pool_error"] is None
+
+
+def test_rebalance_revision_mismatch_and_atomic_write_failure_preserve_bytes(tmp_path, monkeypatch):
+    from fx.shadow import assignments
+    from fx.shadow.journal import Journal
+    from types import SimpleNamespace
+
+    root = tmp_path / "shadow"
+    Journal(root / "pa").create({"id": "pa"}, b"")
+    Journal(root / "pb").create({"id": "pb"}, b"")
+    path = root / "_assignments.json"
+    path.write_text('{"pa": "w1", "pb": "w1"}\n')
+    original = path.read_bytes()
+    hosts = {"w1": SimpleNamespace(enabled=True), "w2": SimpleNamespace(enabled=True)}
+    revision = assignments.assignments_revision({"pa": "w1", "pb": "w1"})
+
+    def plan(second_worker):
+        return lambda *_: {"plan_id": "plan", "moves": [
+            {"pipeline": "pa", "to": "w2"}, {"pipeline": "pb", "to": second_worker}]}
+
+    with pytest.raises(assignments.AssignmentConflict):
+        assignments.apply_rebalance(root, hosts, "0" * 64, "plan", plan("w2"))
+    assert path.read_bytes() == original
+    with pytest.raises(assignments.AssignmentConflict, match="unknown"):
+        assignments.apply_rebalance(root, hosts, revision, "plan", plan("unknown"))
+    assert path.read_bytes() == original
+
+    real_replace = assignments.os.replace
+    reads = []
+    read = assignments.read_assignments
+    monkeypatch.setattr(assignments, "read_assignments", lambda directory: reads.append(directory) or read(directory))
+
+    def fail_replace(source, target):
+        if Path(target) == path:
+            raise OSError("injected replace failure")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(assignments.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="injected"):
+        assignments.apply_rebalance(root, hosts, revision, "plan", plan("w2"))
+    assert path.read_bytes() == original
+    assert reads == [root]
+
+
+def test_manual_assignment_uses_expected_old_value_cas_409(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fx.data import config
+    from fx.shadow.journal import Journal
+    from fx.web.api import ApiError
+    from fx.web.server import Handler
+    from fx.shadow import hosts as shadow_hosts, runner as shadow_runner
+
+    root = tmp_path / "shadow"
+    Journal(root / "cas-pipe").create({"id": "cas-pipe"}, b"")
+    (root / "_assignments.json").write_text('{"cas-pipe": "w1"}\n')
+    monkeypatch.setattr(config, "settings", lambda: {})
+    monkeypatch.setattr(shadow_runner, "journal_root", lambda _cfg: root)
+    monkeypatch.setattr(shadow_hosts, "load_hosts", lambda _cfg: {"w1": SimpleNamespace(enabled=True)})
+    handler = object.__new__(Handler)
+    handler.server = SimpleNamespace(token="test-token", app=None, jobs=None)
+    handler._check_token = lambda: None
+    handler._read_json = lambda _limit: {"pipeline": "cas-pipe", "worker": None, "expected_worker": "w2"}
+    with pytest.raises(ApiError) as exc:
+        handler._api("POST", "/api/shadow/assign", {})
+    assert exc.value.status == 409
+    assert (root / "_assignments.json").read_text() == '{"cas-pipe": "w1"}\n'

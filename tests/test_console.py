@@ -396,7 +396,7 @@ def test_http_shadow_worker_controls(srv, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "settings", lambda: {"shadow": {"workers": {"win": worker}}})
     monkeypatch.setattr(srv.shadow_workers, "list", lambda hosts: [{"id": "win", "state": "ready"}])
     Journal(tmp_path / "test-pipeline").create({"id": "test-pipeline"}, b"")
-    payload = json.dumps({"pipeline": "test-pipeline", "worker": "win"})
+    payload = json.dumps({"pipeline": "test-pipeline", "worker": "win", "expected_worker": None})
     headers = {"Content-Type": "application/json"}
     assert _req(srv, "POST", "/api/shadow/assign", payload, headers)[0] == 403
     assert _req(srv, "POST", "/api/shadow/deploy", '{"worker":"win"}', headers)[0] == 403
@@ -410,7 +410,8 @@ def test_http_shadow_worker_controls(srv, tmp_path, monkeypatch):
     status, raw = _req(srv, "GET", "/api/shadow/workers")
     assert status == 200 and json.loads(raw)["assignments"] == {"test-pipeline": "win"}
     assert b"identity_file" not in raw and b"known_hosts_file" not in raw
-    assert _req(srv, "POST", "/api/shadow/assign", '{"pipeline":"test-pipeline","worker":null}', headers)[0] == 200
+    restore = '{"pipeline":"test-pipeline","worker":null,"expected_worker":"win"}'
+    assert _req(srv, "POST", "/api/shadow/assign", restore, headers)[0] == 200
     assert json.loads(_req(srv, "GET", "/api/shadow/workers")[1])["assignments"] == {}
 
 
@@ -448,7 +449,7 @@ def test_http_operations_facade_uses_single_shared_snapshot_and_batch_manager(sr
             return {"batches": [{"id": "main:01", "state": "running", "completed": 0, "total": 2}]}
 
         def detail(self, batch_id):
-            return {"id": batch_id, "state": "running", "session_generation": 4, "row_id": "r1"}
+            return {"id": batch_id, "state": "running", "session_generation": 4, "row_id": "r1", "version": "v1"}
 
         def control(self, batch_id, action, body):
             return {"ok": True, "message": action, "batch": {"id": batch_id, **body}}
@@ -475,7 +476,8 @@ def test_http_operations_facade_uses_single_shared_snapshot_and_batch_manager(sr
     assert status == 200 and json.loads(raw)["session_generation"] == 4
     status, _ = _req(srv, "GET", "/api/batches")
     assert status == 200
-    body = json.dumps({"plan_id": "p1", "round": "first", "session_generation": 4, "row_id": "r1"})
+    body = json.dumps({"plan_id": "p1", "round": "first", "session_generation": 4, "row_id": "r1",
+                       "version": "v1", "request_id": "facade-pause"})
     headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
     status, raw = _req(srv, "POST", "/api/batches/main:01/pause", body, headers)
     assert status == 202 and json.loads(raw)["ok"]
