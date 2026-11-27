@@ -89,15 +89,25 @@
       sel: null, view: [], byId: new Map(), tab: "review",
     };
     const cleanups = [];
+    let destroyed = false;
     const head = h("div.page-head", null, FX.loading());
     main.appendChild(head);
     const body = h("div");
     main.appendChild(body);
 
-    Promise.all([FX.get("/api/runs/" + encodeURIComponent(runId)), FX.get("/api/runs/" + encodeURIComponent(runId) + "/trades"),
-      FX.get("/api/runs/" + encodeURIComponent(runId) + "/rejects"), FX.meta(),
-      FX.get("/api/runs/" + encodeURIComponent(runId) + "/orders").catch(() => ({ orders: [] }))])
-      .then(([d, t, r, meta, o]) => {
+    const runPath = "/api/runs/" + encodeURIComponent(runId);
+    FX.get(runPath)
+      .then(async (d) => {
+        if (destroyed) return null;
+        const [trades, rejects, meta, orders] = await Promise.all([FX.get(runPath + "/trades"),
+          FX.get(runPath + "/rejects"), FX.meta(),
+          FX.get(runPath + "/orders").catch(() => ({ orders: [] }))]);
+        if (destroyed) return null;
+        return [d, trades, rejects, meta, orders];
+      })
+      .then((result) => {
+        if (destroyed || !result) return;
+        const [d, t, r, meta, o] = result;
         st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta; st.orders = o.orders || [];
         st.digits = (meta.symbols[d.params.symbol] || {}).digits || 5;
         st.tf = meta.timeframes.includes(d.params.timeframe) ? d.params.timeframe : "M15";
@@ -113,7 +123,7 @@
         }
         build();
       })
-      .catch((e) => { FX.clear(head).appendChild(h("h2", null, "回測")); body.appendChild(FX.errorBox(e.message)); });
+      .catch((e) => { if (destroyed) return; FX.clear(head).appendChild(h("h2", null, "回測")); body.appendChild(FX.errorBox(e.message)); });
 
     // ── 頁面骨架 ──────────────────────────────────────
     let review = null, statsBuilt = false, rerunBuilt = false;
@@ -830,6 +840,6 @@
       pane.append(form, jobs);
     }
 
-    return { destroy() { for (const f of cleanups) { try { f(); } catch (e) { /* 忽略 */ } } } };
+    return { destroy() { destroyed = true; for (const f of cleanups) { try { f(); } catch (e) { /* 忽略 */ } } } };
   };
 })();

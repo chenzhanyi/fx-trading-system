@@ -805,15 +805,42 @@ class Handler(BaseHTTPRequestHandler):
         inbox = self.server.inbox
         if inbox is None:
             raise ApiError(404, "收件庫沒有啟用")
+        def flow_availability(code):
+            from ..genflow import state as gstate
+            from ..genflow.flow import FlowError
+            flow = self.server.gen
+            if flow is None:
+                return False, "策略生成沒有啟用"
+            if not code:
+                return False, "尚未產生生成流程"
+            try:
+                directory = flow.code_dir(code)
+                state = gstate.read(directory)
+                if isinstance(state, dict):
+                    return True, None
+                return False, "生成流程記錄格式無法讀取"
+            except FlowError as exc:
+                if getattr(exc, "status", None) == 400:
+                    return False, "策略代號格式不對"
+                return False, "生成流程記錄不存在或格式無法讀取"
         try:
             if method == "GET":
                 if path == "/api/inbox":
-                    return 200, inbox.list()
+                    payload = inbox.list()
+                    for idea in payload.get("ideas", []):
+                        idea["flow_available"], idea["flow_missing_reason"] = flow_availability(idea.get("code"))
+                    return 200, payload
                 if path == "/api/inbox/idea":
-                    return 200, inbox.detail(q.get("key"))
+                    idea = inbox.detail(q.get("key"))
+                    idea["flow_available"], idea["flow_missing_reason"] = flow_availability(idea.get("code"))
+                    return 200, idea
                 if path == "/api/inbox/plan":
                     status = inbox.plan.status()
                     self._attach_plan_pause_reason(status)
+                    for section in (status.get("plan"), status.get("last")):
+                        if isinstance(section, dict):
+                            for item in section.get("items") or []:
+                                item["flow_available"], item["flow_missing_reason"] = flow_availability(item.get("code"))
                     return 200, status
             else:
                 self._check_token()
@@ -939,7 +966,14 @@ class Handler(BaseHTTPRequestHandler):
             code, batch_id = opt.groups()
             if method == "GET":
                 if batch_id:
-                    return 200, self.server.optimizer.get(code, batch_id)
+                    batch = self.server.optimizer.get(code, batch_id)
+                    for case in batch.get("cases", []):
+                        run_id = case.get("run_id")
+                        if not run_id:
+                            case["run_available"], case["run_missing_reason"] = False, "尚未產生回測記錄"
+                        else:
+                            case["run_available"], case["run_missing_reason"] = api.run_availability(self.server.app, run_id)
+                    return 200, batch
                 from ..data.config import settings
                 from ..shadow.hosts import load_hosts
                 workers = self.server.shadow_workers.list(load_hosts(settings()))

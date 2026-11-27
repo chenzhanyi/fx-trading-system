@@ -104,7 +104,9 @@
         { key: "max_drawdown_pct", label: "最大回撤", num: true, get: (r) => metric(r, "max_drawdown_pct"), fmt: (v) => v === null ? "—" : FX.pctRaw(v) },
         { key: "expectancy_usd", label: "期望值", num: true, get: (r) => metric(r, "expectancy_usd"), fmt: (v) => v === null ? "—" : number(v) },
         { key: "win_rate", label: "勝率", num: true, get: (r) => metric(r, "win_rate"), fmt: (v) => v === null ? "—" : FX.pct(v) },
-        { key: "run_id", label: "回測", sortable: false, fmt: (v) => v ? h("a", { href: "#/run/" + encodeURIComponent(v), onclick: (e) => e.stopPropagation() }, "查看") : "—" },
+        { key: "run_id", label: "回測", sortable: false, fmt: (v, r) => v && r.run_available === true
+          ? h("a", { href: "#/run/" + encodeURIComponent(v), onclick: (e) => e.stopPropagation() }, "查看")
+          : h("span.small.muted", null, r.run_missing_reason || "回測記錄不可用") },
       ];
       const wrap = h("div.table-wrap.optimize-results-table");
       function draw() {

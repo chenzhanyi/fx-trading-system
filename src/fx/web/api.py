@@ -236,6 +236,25 @@ def _run_row(app: App, d: Path) -> dict | None:
     }
 
 
+def run_availability(app: App, run_id: str) -> tuple[bool, str | None]:
+    """Cheap check of the primary saved run metadata used by the detail route."""
+    try:
+        d = app.run_dir(run_id)
+        params = app.load_json(d / "params.json")
+        if not isinstance(params, dict):
+            raise ValueError
+        summary = app.load_json(d / "summary.json") if (d / "summary.json").is_file() else {}
+        if not isinstance(summary, dict):
+            raise ValueError
+        derive_comparison_basis(params, summary)
+    except ApiError as exc:
+        reason = f"回測已刪除或不可用：{exc.message}" if exc.status == 404 else exc.message
+        return False, reason
+    except (OSError, ValueError, TypeError):
+        return False, "這次回測的記錄不完整或格式無法讀取"
+    return True, None
+
+
 def list_runs(app: App) -> tuple[int, dict]:
     rows = []
     if app.runs_dir.is_dir():
