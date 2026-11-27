@@ -25,6 +25,10 @@
         box.appendChild(h("h3", null, "重跑任務"));
         for (const j of jobs) box.appendChild(jobCard(j));
       }
+      if (opts.focusJob) {
+        const target = box.querySelector("#job-" + CSS.escape(String(opts.focusJob)));
+        if (target) { target.scrollIntoView?.({ block: "center" }); target.setAttribute("tabindex", "-1"); target.focus?.(); opts.focusJob = null; }
+      }
       for (const j of jobs) {
         if (seen[j.id] && seen[j.id] !== j.status && j.status === "done" && opts.onDone) opts.onDone(j);
         seen[j.id] = j.status;
@@ -42,7 +46,7 @@
         actions.push(h("a.btn", { href: "#/run/" + encodeURIComponent(j.run_id) }, "打開新結果"));
         if (j.base_run) actions.push(h("a.btn", { href: "#/compare/" + [j.base_run, j.run_id].map(encodeURIComponent).join(",") }, "與原結果對比"));
       }
-      return h("div.job.st-" + j.status, null,
+      return h("div.job.st-" + j.status + "#job-" + j.id, { "data-job-id": j.id },
         h("div.job-head", null, h("span.job-status", null, STATUS[j.status] || j.status),
           h("span.muted", null, "提交於 " + FX.fmtTime(j.created, "sec")),
           j.finished ? h("span.muted", null, "結束於 " + FX.fmtTime(j.finished, "sec")) : null),
@@ -64,7 +68,7 @@
     const hint = h("span.muted.small", null, "勾選 2 至 4 次回測可以並排對比。");
     const filterBox = h("div.filters");
     const tableBox = h("div", null, FX.loading());
-    const jobs = FX.jobsPanel(null);
+    const jobs = FX.jobsPanel(null, { focusJob: q.get("job") });
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "回測列表"),
       h("div.sub", null, "手動與調優產生的每次回測。點一行打開 K 線複盤與統計；保留段的回測整行標紅。",
         h("br"), "篩選產生的回測不寫在這裡：到「策略篩選」點策略，可看該次篩選的逐筆圖表與按月結果。",

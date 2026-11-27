@@ -1075,18 +1075,20 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return 200, jobs.get(m.group(1))
             raise ApiError(404, "沒有這個接口")
-        if method == "POST" and path == "/api/jobs":
-            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
-            if ctype != "application/json":           # 逼跨站請求走預檢，而我們不回應預檢
-                raise ApiError(415, "請求格式不對")
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > 65_536:
-                raise ApiError(400, "請求內容為空或過大")
-            try:
-                form = json.loads(self.rfile.read(n).decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
-                raise ApiError(400, "請求內容不是有效的 JSON") from None
-            return 202, jobs.submit(form)
+        if method == "POST" and path in {"/api/jobs", "/api/jobs/preview"}:
+            self._check_token()
+            body = self._read_json(65_536)
+            if not isinstance(body, dict):
+                raise ApiError(400, "請求格式不對")
+            if path == "/api/jobs/preview":
+                from .jobs import build_rerun_preview
+                base_run = body.get("base_run")
+                if not isinstance(base_run, str):
+                    raise ApiError(400, "請先選擇來源回測")
+                return 200, build_rerun_preview(app, base_run, body)
+            result = jobs.submit(body, self.headers.get("Idempotency-Key"), require_preview=True)
+            replayed = result.get("deduplicated", False)
+            return (200 if replayed else 202), result
         raise ApiError(405, "不支持的請求")
 
     def _rebalance(self, cfg, root, hosts, *, apply: bool, plan_id=None) -> dict:

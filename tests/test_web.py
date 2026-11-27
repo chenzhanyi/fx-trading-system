@@ -492,7 +492,7 @@ def test_jobs_queue_at_most_two(env, tmp_path):
               registry=REGISTRY)
     fake = FakeRunner(runs, block=True)
     mgr = jobs.JobManager(app, runner=fake, python="/py")
-    ids = [mgr.submit(_form(base_run=None))["id"] for _ in range(4)]
+    ids = [mgr.submit(_form(base_run=None, slippage=i / 10))["id"] for i in range(4)]
     time.sleep(0.3)
     st = [mgr.get(i)["status"] for i in ids]
     assert st.count("running") == 2 and st.count("queued") == 2
@@ -786,10 +786,11 @@ def test_http_host_and_post_guards(srv):
     st, _ = _req(srv, "GET", "/api/runs", headers={"Host": "evil.example:8801"})
     assert st == 403
     body = json.dumps(_form(base_run=None)).encode()
-    st, _ = _req(srv, "POST", "/api/jobs", body, {"Content-Type": "text/plain"})
+    st, _ = _req(srv, "POST", "/api/jobs", body,
+                 {"Content-Type": "text/plain", "X-FX-Token": srv.token})
     assert st == 415
     st, b = _req(srv, "POST", "/api/jobs", json.dumps(_form(end="2024-02-01")).encode(),
-                 {"Content-Type": "application/json"})
+                 {"Content-Type": "application/json", "X-FX-Token": srv.token})
     assert st == 400 and "保留段" in json.loads(b)["error"]
     st, b = _req(srv, "GET", "/api/bars?symbol=EURUSD&tf=M15&from=%d&to=%d" % (CUT, CUT + 3600))
     assert st == 403

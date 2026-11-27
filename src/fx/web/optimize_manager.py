@@ -432,8 +432,15 @@ class Optimizer:
                         from .optimize_remote import run_remote
                         run_id = run_remote(host, case["request"], root, self.app, tag, cancel_event=self.stop)
                     elif run_id is None:
-                        jid = self.jobs.submit_validated(case["request"], strategy_root=root, tag=tag,
-                                                         entrypoint="optimize")["id"]
+                        jid = None
+                        while True:
+                            try:
+                                jid = self.jobs.submit_validated(case["request"], strategy_root=root, tag=tag,
+                                                                 entrypoint="optimize")["id"]
+                                break
+                            except ApiError as exc:
+                                if exc.status != 429 or self.stop.wait(0.25):
+                                    raise
                         while not self.stop.wait(0.5):
                             job = self.jobs.get(jid)
                             if job["status"] == "failed":
