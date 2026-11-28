@@ -108,7 +108,8 @@ class BrowserElement extends El_ {
     super(tag.toUpperCase());
     this.listeners = new Map();
     this.hidden = this.checked = this.disabled = this.open = false;
-    this.scrollLeft = this.scrollTop = 0;
+    this._scrollLeft = 0;
+    this.scrollTop = 0;
     this.dataset = new Proxy({}, {
       get: (_, key) => this.getAttribute(dataAttr(key)) ?? undefined,
       set: (_, key, value) => { this.setAttribute(dataAttr(key), value); return true; },
@@ -120,6 +121,8 @@ class BrowserElement extends El_ {
       toggle: (name, on = !this.classList.contains(name)) => { this.classList[on ? "add" : "remove"](name); },
     };
   }
+  get scrollLeft() { return this._scrollLeft; }
+  set scrollLeft(value) { if (this.isConnected) this._scrollLeft = Number(value); }
   setAttribute(key, value) {
     this.attrs[key] = String(value);
     if (["hidden", "checked", "disabled", "open", "selected"].includes(key)) this[key] = true;

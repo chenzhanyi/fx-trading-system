@@ -164,7 +164,6 @@
         const pref = sourceTablePrefs[s.id] || (sourceTablePrefs[s.id] = { sortKey: null, asc: true, scrollLeft: 0 });
         const panel = sourcePanel(s, v, pref);
         refreshed.appendChild(panel);
-        panel.querySelector(".table-wrap").scrollLeft = pref.scrollLeft;
       }
       // 圖表選擇：只在選項變了時重建按鈕
       const opts = [];
@@ -189,6 +188,10 @@
         }
       }
       FX.refreshDetails(statusBox, ...refreshed.childNodes);
+      statusBox.querySelectorAll(".live-source-panel").forEach((panel) => {
+        const pref = sourceTablePrefs[panel.dataset.sourceId];
+        panel.querySelector(".table-wrap").scrollLeft = pref.scrollLeft;
+      });
     }
     function ensureChart() {
       if (chart) return;

@@ -94,6 +94,44 @@ dispose.destroy();
 ''')
 
 
+def test_live_table_horizontal_scroll_survives_status_poll():
+    run_dom("common.js", "live.js", code=r'''
+FX.setTitle = () => {};
+let statusReads = 0;
+FX.get = async path => {
+  if (path !== "/api/live") return new Promise(() => {});
+  statusReads++;
+  return {
+    running: true,
+    sources: [{
+      id: "s1", server: "demo", state: "online", age_s: 1, last_heartbeat: "2026-11-27T23:59:00Z",
+      symbols: [{
+        symbol: "EURUSD", last_bar: "2026-11-27T23:59:00Z", market_open: true,
+        today: {bars: 1, gap_open: 0, gaps: []},
+      }],
+    }],
+    pip: {EURUSD: 0.0001}, config: {},
+  };
+};
+const view = FX.views.live(main);
+await flush(); await flush();
+assert.equal(statusReads, 1);
+let wrap = main.querySelector(".live-source-panel .table-wrap");
+assert.ok(wrap?.isConnected);
+const detached = document.createElement("div");
+detached.scrollLeft = 123;
+assert.equal(detached.scrollLeft, 0);
+wrap.scrollLeft = 123;
+assert.equal(wrap.scrollLeft, 123);
+await advance(5000);
+assert.equal(statusReads, 2);
+const nextWrap = main.querySelector(".live-source-panel .table-wrap");
+assert.ok(nextWrap && nextWrap !== wrap && nextWrap.isConnected);
+assert.equal(nextWrap.scrollLeft, 123);
+view.destroy();
+''')
+
+
 def test_shadow_auto_details_survive_polls_and_read_errors():
     run_dom("common.js", "shadow.js", code=r'''
 let fail = "", skipped = 1;
