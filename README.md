@@ -7,6 +7,7 @@
 - **主要指令**統一用 `.venv/bin/python -m fx` 執行。`import-archive`、`fetch-oanda` 與 `build-derived` 準備歷史資料。`serve` 啟動分析平台，`bridge` 接收即時行情。`strategy verify <代號>`、`strategy freeze <代號>` 與 `screen <代號>` 驗證、凍結及篩選策略。`shadow run` 處理影子行情。
 - **批次整合**涵蓋第 3 批佣金與穿價成交、第 4 批點差報告與下限、第 5 批共用指標庫、第 6 批觸發頻率預檢、第 7 批帳戶風控（已合併進 `main`，官方預設 `risk_account.enabled: false`）、第 8 批影子增量 K 線（預設關閉）及第 9 批共用篩選入口與模組拆分。影子行情主備切換亦已合併進 `main`。第 2 批 `settings.local.yaml` 已放棄，對應分支已刪除。
 - **行情主備**設定 EURUSD、XAUUSD 由 `fxcm-usdreal03` 主供、`fxcm-usddemo02` 備援。路由定義見 [影子行情設定](config/shadow_feed_merge.yaml)。
+- **影子自動加入與研究派工**已啟用：符合篩選條件且通過 cohort 去重的已凍結策略可按設定自動建立影子管道；算力池以影子管道優先，剩餘容量供篩選／調優工作站派工，容量不足時保留隊列。
 - **文件導覽**從[文件索引](docs/索引.md)開始。開發背景見[規劃文檔](規劃文檔.md)、[開發日誌](docs/開發日誌.md)與[歷史開發排程](docs/開發排程.md)。
 
 ## 安裝
@@ -140,7 +141,7 @@ python -m fx shadow compare eur-demo
 
 ### 行情主備自動切換
 
-`config/shadow_feed_merge.yaml` 的 EURUSD 和 XAUUSD 採用 `failover`。以 `--source fxcm-usdreal03` 註冊的管道使用 Real03 為主、Demo02（`fxcm-usddemo02`）為備。路由是否啟用取決於管道註冊的來源，已註冊為 Demo02 的管道仍讀取 Demo02。若要讓之後自動建立的管道使用主備路由，可將 `shadow.auto_enroll.sources` 對應品種設為 Real03。
+`config/shadow_feed_merge.yaml` 的 EURUSD 和 XAUUSD 採用 `failover`。以 `--source fxcm-usdreal03` 註冊的管道使用 Real03 為主、Demo02（`fxcm-usddemo02`）為備。路由是否啟用取決於管道註冊的來源，已註冊為 Demo02 的管道仍讀取 Demo02。**目前** `shadow.auto_enroll.sources` 兩個品種都設為 Demo02，因此自動加入的管道不使用這條 Real03 主備路由；如需自動加入管道走主備路由，來源需設為 Real03。
 
 每個 UTC 分鐘優先採用主源的完整 bid/ask M1。主源該分鐘無有效報價時，備源有完整 M1 即等待至收盤後 `grace_seconds`（目前 120 秒），若主源先送來更晚的有效 M1，則可立即用備源補上該分鐘。主源的有效 M1 恢復後自動切回。兩源都缺棒時沿用休市和缺棒規則，交易時段內只有兩源都確認券商無報價才可略過。已入賬的分鐘保留當時採用的來源和價格。實時輪詢以 Mac 提供的當輪 UTC 時間計算寬限，離線讀取 `ContinuousLiveStore.read(now=None)` 可立即採用可用的備源。
 
@@ -210,7 +211,7 @@ shadow:
 - `screen-holdout` 要求首輪記錄合格，並以策略首次篩選後建立的真實行情影子管道驗證：至少 3 個日曆月、20 筆完整生命週期的已平倉成交、所有賬本重放核對通過，且影子每筆期望達到首輪下界。通過後才預約唯一一次保留段。失敗或中斷的預約會封閉家族。
 - 升版必須先以 `screen-upgrade` 登記理由與變體，再提交理由文件，才可改策略。升版資格限於尚未使用驗證段且首輪未失敗的家族。家族有升版次數及首輪版本數限制，參數變更理由須在檢視成績前登記。
 
-`screen_v2.yaml` 是篩選門檻的正式來源；下面的「舊五道門」文字僅供理解及重現歷史篩選記錄，不代表目前 v2 所有類別的流程。
+`screen_v2.yaml` 是篩選門檻的正式來源；下面的「舊五道門」文字僅供理解及重現歷史篩選記錄，不代表目前 v2 所有類別的流程。Web 任務捷徑只會定位到任務中心；一般 Web 篩選依目前規則運行，不等同 CLI 舊制的 `--rerun` 或 `--tune-only`。
 
 ### 觸發頻率預檢
 
@@ -275,7 +276,7 @@ Windows 上的 MT4 使用只讀 EA（`mt4/FxBridgeEA.mq4`），每根 M1 收盤�
 .venv/bin/python -m fx serve --port 8811
 ```
 
-瀏覽器打開 `http://127.0.0.1:8801/`。不需要聯網（字體用系統字體、圖標是內聯 SVG，不引用任何外部資源）。
+瀏覽器打開服務設定的本機網址（預設 `http://127.0.0.1:8801/`）；明確指定 `serve --port` 時，該次服務使用指定端口。控制台資源隨專案提供，使用系統字體與內聯 SVG；頁面功能不依賴外部資源。
 
 在「策略庫」打開已凍結的策略，進入「參數調優」，選擇調參日期、週期及執行工作站。自動模式探索規則單允許的數值和開關，手動模式比較你指定的候選值。每批包含策略預設參數作為基準，最多 32 組。結果可按成交數、淨損益、回撤、每筆期望值或勝率排序，並打開完整回測。零成交結果保留在批次中。
 

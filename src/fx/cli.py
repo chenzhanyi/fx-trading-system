@@ -448,9 +448,10 @@ def cmd_screen_upgrade(args):
 def cmd_serve(args):
     from .web.server import serve
 
-    if args.port == 8770:
+    port = args.port if args.port is not None else int((config.settings().get("console") or {}).get("port", 8801))
+    if port == 8770:
         sys.exit("8770 端口留給別的服務，請換一個")
-    serve(args.port)
+    serve(port)
 
 
 def cmd_bridge(args):
@@ -577,7 +578,7 @@ def main(argv=None):
     tb.set_defaults(func=cmd_tune_batch)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
-    vp.add_argument("--port", type=int, default=8801)
+    vp.add_argument("--port", type=int, help="覆蓋 settings.yaml 的 console.port")
     br = sub.add_parser("bridge", help="MT4 橋接接收端：bridge（啟動）| bridge status | bridge sim")
     br.set_defaults(func=cmd_bridge, action=None, bind=None, port=None)
     bsub = br.add_subparsers(dest="action")

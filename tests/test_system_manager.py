@@ -60,6 +60,50 @@ def test_service_spec_has_seven_managed_services():
     assert specs["cot-sync"][1][-4:] == ["--host", "windows-mt4", "--interval-seconds", "900"]
 
 
+def test_console_management_url_and_probe_share_configured_port(monkeypatch):
+    monkeypatch.setattr(sm.config, "settings", lambda: {"console": {"port": 18765}, "bridge": {"port": 8790}})
+    monkeypatch.setattr(sm, "_relay_commands", lambda settings: {})
+    specs = sm.service_specs()
+    assert specs["console"][2] == 18765
+    assert specs["console"][1][-2:] == ["fx", "serve"]
+    assert sm._api_base() == "http://127.0.0.1:18765"
+
+
+def test_overview_json_carries_configured_panel_url(monkeypatch, capsys):
+    from fx.operations import lifecycle, manager_snapshot
+    monkeypatch.setattr(sm.config, "settings", lambda: {"console": {"port": 18765}})
+    monkeypatch.setattr(sm, "_http_api", lambda *args, **kwargs: {"ok": True, "services": []})
+    monkeypatch.setattr(lifecycle, "observe", lambda result: None)
+    monkeypatch.setattr(sm, "_manager_busy", lambda root: {"state": "idle"})
+    monkeypatch.setattr(manager_snapshot, "present_snapshot", lambda result, root: result)
+    assert sm.main(["--json", "overview"]) == 0
+    assert json.loads(capsys.readouterr().out)["panel_url"] == "http://127.0.0.1:18765"
+
+
+def test_overview_json_keeps_configured_panel_url_when_console_offline(monkeypatch, capsys):
+    from fx.operations import manager_snapshot
+    monkeypatch.setattr(sm.config, "settings", lambda: {"console": {"port": 18765}})
+    monkeypatch.setattr(sm, "_http_api", lambda *args, **kwargs: (_ for _ in ()).throw(sm.ConsoleUnavailable("offline fixture")))
+    monkeypatch.setattr(sm, "manage", lambda *args, **kwargs: {"ok": True, "batches": {"batches": []}, "services": []})
+    monkeypatch.setattr(sm, "_filter_offline_batches", lambda listing, **kwargs: listing)
+    monkeypatch.setattr(sm, "_manager_busy", lambda root: {"state": "idle"})
+    monkeypatch.setattr(manager_snapshot, "present_snapshot", lambda result, root: result)
+    assert sm.main(["--json", "overview"]) == 0
+    assert json.loads(capsys.readouterr().out)["panel_url"] == "http://127.0.0.1:18765"
+
+
+def test_serve_defaults_to_configured_port_and_keeps_explicit_guard(monkeypatch):
+    from fx import cli
+    from fx.web import server
+    seen = []
+    monkeypatch.setattr(cli.config, "settings", lambda: {"console": {"port": 18765}})
+    monkeypatch.setattr(server, "serve", seen.append)
+    cli.cmd_serve(type("Args", (), {"port": None})())
+    assert seen == [18765]
+    with pytest.raises(SystemExit, match="8770"):
+        cli.cmd_serve(type("Args", (), {"port": 8770})())
+
+
 def test_dependency_reports_mapping_without_secrets(monkeypatch):
     monkeypatch.setattr(sm.socket, "create_connection", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     result = sm._deps()

@@ -176,6 +176,7 @@
     // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
     // 正要點的按鈕和勾選框不會因為每幾秒的刷新而被換掉。
     let bar = null, tabBar = null, table = null, tbody = null, emptyBox = null, sortKey = "updated", asc = false, allCb = null;
+    let startSelected = null, cancelSelected = null, selectedNotice = null;
     const rowEls = new Map();        // code → {tr, cells: {key: {td, sig}}, cb}
     const cols = [
       { key: "sel", label: "", sortable: false },
@@ -253,6 +254,12 @@
       allCb.checked = vis.length > 0 && n === vis.length;
       allCb.indeterminate = n > 0 && n < vis.length;
       allCb.disabled = vis.length === 0;
+      const selectedTasks = (data?.tasks || []).filter((t) => sel.has(t.code));
+      const cancellable = selectedTasks.filter((t) => ["queued", "running"].includes(t.state));
+      if (startSelected) startSelected.disabled = !selectedTasks.length;
+      if (cancelSelected) cancelSelected.disabled = !cancellable.length;
+      if (selectedNotice) selectedNotice.textContent = selectedTasks.length && !cancellable.length
+        ? "所選任務目前沒有可取消的排隊或執行中項目。" : selectedTasks.length ? `已選 ${selectedTasks.length} 項；可取消 ${cancellable.length} 項。` : "請先選取任務。";
     }
     function applyFilter() {
       if (!tabBar) return;
@@ -328,9 +335,19 @@
       if (!bar) {
         FX.clear(listBox);
         const note = h("span.small.muted");
-        bar = h("div.toolbar.gen-actions", null,
-          h("button.btn.primary", { onclick: () => act("/api/gen/start", { codes: [...sel] }, "已加入隊列") }, "啟動／繼續所選"),
-          h("button.btn", { onclick: () => act("/api/gen/cancel", { codes: [...sel] }, "已取消") }, "取消所選"), note);
+        selectedNotice = h("span.small.muted", { role: "status" }, "請先選取任務。");
+        startSelected = h("button.btn.primary", { disabled: true, onclick: () => {
+          const codes = [...sel].filter((code) => data.tasks.some((t) => t.code === code));
+          if (!codes.length) { selectedNotice.textContent = "請先選取任務，再啟動或繼續。"; return; }
+          act("/api/gen/start", { codes }, "已加入隊列");
+        } }, "啟動／繼續所選");
+        cancelSelected = h("button.btn", { disabled: true, onclick: () => {
+          const codes = data.tasks.filter((t) => sel.has(t.code) && ["queued", "running"].includes(t.state)).map((t) => t.code);
+          if (!codes.length) { selectedNotice.textContent = "所選任務沒有可取消的排隊或執行中項目，未送出取消請求。"; return; }
+          if (!window.confirm(`確認取消 ${codes.length} 項生成任務？範圍：${codes.join("、")}。只取消目前排隊或執行中的項目。`)) return;
+          act("/api/gen/cancel", { codes }, "已取消");
+        } }, "取消所選");
+        bar = h("div.toolbar.gen-actions", null, startSelected, cancelSelected, selectedNotice, note);
         bar.note = note;
         const search = h("input", { type: "search", placeholder: "搜尋代號或名稱", value: genQuery,
           oninput: (e) => { genQuery = e.target.value.trim().toLowerCase(); applyFilter(); } });
@@ -386,6 +403,7 @@
         h("span.gen-file", null, it.filename || "（粘貼的文本）"), h("span.small.muted", null, FX.num(new Blob([it.text]).size / 1024, 1) + " KB"),
         it.err ? h("span.neg", null, it.err) : [h("label", null, "代號 ", it.code), h("label", null, "品種 ", it.sym), h("label", null, "判定週期 ", it.tf)],
         h("button.btn", { onclick: () => { items.splice(i, 1); draw(); } }, "移除"))));
+      updateImportControls();
     }
     function takeFiles(files) {
       for (const f of files) {
@@ -406,26 +424,49 @@
       ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); takeFiles(e.dataTransfer.files); },
     }, "把思路說明文件拖到這裡，或 ", fileInput);
     const paste = h("textarea", { rows: 5, placeholder: "也可以直接粘貼文字，再點「加入粘貼的文字」", style: { width: "100%" } });
-    const addPaste = h("button.btn", { onclick: () => { const t = paste.value; if (!t.trim()) return; if (new Blob([t]).size > maxBytes) { out.replaceChildren(FX.errorBox(`超過 ${st.upload_max_kb} KB 上限`)); return; } addItem("", t, null); paste.value = ""; } }, "加入粘貼的文字");
-    const go = h("button.btn.primary", {
+    const importStatus = h("p.small.muted", { "aria-live": "polite" }, "尚無可導入內容；請貼上文字或選取有效的文本文件。");
+    let goButton, importPending = false, importPendingCount = 0;
+    const addPaste = h("button.btn", { disabled: true, onclick: () => {
+      const t = paste.value;
+      if (!t.trim()) { importStatus.textContent = "請先貼上非空白文字，再加入內容。"; return; }
+      if (new Blob([t]).size > maxBytes) { out.replaceChildren(FX.errorBox(`超過 ${st.upload_max_kb} KB 上限`)); return; }
+      addItem("", t, null); paste.value = ""; updateImportControls();
+    } }, "加入粘貼的文字");
+    paste.addEventListener("input", updateImportControls);
+    function updateImportControls() {
+      const valid = items.filter((x) => !x.err && String(x.text || "").trim());
+      addPaste.disabled = !paste.value.trim();
+      if (goButton) goButton.disabled = importPending || !valid.length;
+      importStatus.textContent = importPending ? `正在送出 ${importPendingCount} 份內容；導入按鈕暫時停用。`
+        : valid.length ? `已準備 ${valid.length} 份有效內容，可導入。`
+        : items.length ? "目前沒有有效內容；請移除空白或格式不合的項目，或加入有效文本。"
+          : "尚無可導入內容；請貼上文字或選取有效的文本文件。";
+    }
+    const go = h("button.btn.primary", { disabled: true,
       onclick: () => {
-        const ok = items.filter((x) => !x.err);
-        if (!ok.length) return;
-        go.disabled = true;
+        if (importPending) return;
+        const ok = items.filter((x) => !x.err && String(x.text || "").trim());
+        if (!ok.length) { importStatus.textContent = "沒有有效內容，未送出導入請求。"; updateImportControls(); return; }
+        const submitted = new Set(ok);
+        importPending = true;
+        importPendingCount = ok.length;
+        updateImportControls();
         FX.post("/api/gen/import", { auto_freeze: auto.checked, items: ok.map((x) => ({ filename: x.filename, text: x.text, code: x.code.value.trim(), symbol: x.sym.value, tf_hint: x.tf.value || null })) })
           .then((r) => {
             const bad = r.results.filter((x) => !x.ok), good = r.results.filter((x) => x.ok);
             out.replaceChildren(...(good.length ? [h("div.ok", null, "已導入：" + good.map((x) => x.code).join("、") + "。在下面的列表裡勾選後點「啟動／繼續所選」。")] : []),
               ...(bad.length ? [FX.errorBox(bad.map((x) => `${x.filename || "粘貼的文本"}：${x.error}`).join("\n"))] : []));
-            items.splice(0, items.length);
+            for (let i = items.length - 1; i >= 0; i--) if (submitted.has(items[i])) items.splice(i, 1);
             draw();
             after();
-          }).catch((e) => out.replaceChildren(FX.errorBox(e.message))).finally(() => { go.disabled = false; });
+          }).catch((e) => out.replaceChildren(FX.errorBox(e.message))).finally(() => { importPending = false; importPendingCount = 0; updateImportControls(); });
       },
     }, "導入");
+    goButton = go;
+    updateImportControls();
     return h("details.gen-import", { open: !data.tasks.length }, h("summary", null, "導入思路說明"),
       h("p.small.muted", null, `每份一條任務。只收文本（.md / .markdown / .txt），每份不超過 ${st.upload_max_kb} KB，一次最多 ${st.upload_max_files} 份。代號用小寫英文、數字、底線，不能和已有的重名。`),
-      drop, paste, h("div.toolbar", null, addPaste), rows,
+      drop, paste, h("div.toolbar", null, addPaste), importStatus, rows,
       h("div.toolbar", null, h("label", null, auto, " 抽查通過後自動凍結版本（校驗通過且零成交時可略過抽查；預設關閉，由你在詳情頁決定）"), go), out);
   }
 
@@ -499,6 +540,7 @@
       for (const el of box.querySelectorAll("[data-focus-key]")) {
         const old = draft.get(el.getAttribute("data-focus-key"));
         if (old) { if ("value" in el) el.value = old.value; if (el.type === "radio" || el.type === "checkbox") el.checked = old.checked; }
+        if (old && el.dispatchEvent && typeof Event !== "undefined") el.dispatchEvent(new Event(el.type === "radio" ? "change" : "input", { bubbles: true }));
       }
       if (focusedKey) box.querySelector(`[data-focus-key="${CSS.escape(focusedKey)}"]`)?.focus({ preventScroll: true });
       if (timer) clearTimeout(timer);
@@ -532,8 +574,11 @@
         radio("keep", "照現狀"),
         q.engine_gap ? radio("gap_keep", "保留這條要求，等引擎以後支持（這條任務會停在「引擎做不到」）") : null,
         ta));
+      radios.forEach((r) => r.addEventListener("change", updateRulingState));
+      ta.addEventListener("input", updateRulingState);
     }
-    const keepAll = h("button.btn", { onclick: () => { for (const k in inputs) if (!inputs[k].q.required) { const r = inputs[k].radios.find((x) => x.value === "keep"); if (r) r.checked = true; } } }, "可照現狀的全部照現狀");
+    const keepAll = h("button.btn", { onclick: () => { for (const k in inputs) if (!inputs[k].q.required) { const r = inputs[k].radios.find((x) => x.value === "keep"); if (r) r.checked = true; } updateRulingState(); } }, "可照現狀的全部照現狀");
+    const rulingStatus = h("p.small.muted", { role: "status" });
     const submit = h("button.btn.primary", {
       onclick: () => {
         const answers = {};
@@ -543,21 +588,44 @@
           if (!r && !text.trim()) continue;
           answers[id] = { choice: r ? r.value : "free", text };
         }
+        if (!Object.keys(answers).length || Object.entries(inputs).some(([id, x]) => x.q.required && !answers[id])) {
+          updateRulingState(); return;
+        }
         post(`/api/gen/${d.code}/ruling`, { answers }, "答案已保存，AI 會把它併入規則單");
       },
     }, "提交裁定");
+    function updateRulingState() {
+      let answered = 0, requiredAnswered = 0;
+      for (const x of Object.values(inputs)) {
+        const hasAnswer = x.radios.some((r) => r.checked) || Boolean(x.ta.value.trim());
+        if (hasAnswer) { answered++; if (x.q.required) requiredAnswered++; }
+      }
+      submit.disabled = !answered || requiredAnswered < req;
+      rulingStatus.textContent = `將套用答案 ${answered}/${qs.length} 題；必答 ${requiredAnswered}/${req} 題。` +
+        (submit.disabled ? (requiredAnswered < req ? "請先回答所有必答題。" : "請至少回答一題再提交。") : "可以提交裁定。");
+    }
+    updateRulingState();
     return h("div.group", null, h("h3", null, `未決問題（${qs.length} 題，其中必答 ${req}）`),
       h("p.small.muted", null, "每題選一個選項，或在下面的框裡寫你自己的答案。你寫的文字會逐字保存在策略的來源材料裡。必答題必須回答；可照現狀的不答等於暫不裁定。"),
-      form, h("div.toolbar", null, keepAll, submit));
+      form, rulingStatus, h("div.toolbar", null, keepAll, submit));
   }
 
   function supplementForm(d, post) {
     const ta = h("textarea", { rows: 4, "data-focus-key": "gen-supplement", style: { width: "100%" }, placeholder: "針對上面的問題寫你的裁定或補充說明（原話會逐字保存），AI 會據此修改規則單，再重新寫實現" });
     const issues = d.blocked_issues || [];
+    const supplementStatus = h("p.small.muted", { role: "status" }, "請輸入非空白補充內容後提交。");
+    const submit = h("button.btn.primary", { disabled: true, onclick: () => {
+      if (!ta.value.trim()) return;
+      post(`/api/gen/${d.code}/ruling`, { supplement: ta.value }, "已保存，AI 會據此修改規則單");
+    } }, "提交補充裁定");
+    ta.addEventListener("input", () => {
+      submit.disabled = !ta.value.trim();
+      supplementStatus.textContent = submit.disabled ? "請輸入非空白補充內容後提交。" : "內容已填寫，可以提交補充裁定。";
+    });
     return h("div.group", { "data-user-editing": "true" }, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : "補充裁定"),
       issues.length ? h("ol", null, issues.map((x) => h("li", null, x))) : null,
       d.state === "engine_gap" ? h("p.small.muted", null, "有要求引擎目前做不到：" + (d.gap_questions || []).join("、") + "。如果改主意（例如去掉這條要求），在這裡寫明。") : null,
-      ta, h("div.toolbar", null, h("button.btn.primary", { onclick: () => post(`/api/gen/${d.code}/ruling`, { supplement: ta.value }, "已保存，AI 會據此修改規則單") }, "提交補充裁定")));
+      ta, supplementStatus, h("div.toolbar", null, submit));
   }
 
   function lintBlock(l) {

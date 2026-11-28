@@ -84,7 +84,7 @@ def service_specs(root=ROOT):
     python = root / ".venv" / "bin" / "python"
     settings = config.settings()
     specs = {
-        "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], 8801),
+        "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], int((settings.get("console") or {}).get("port", 8801))),
         "bridge": ("MT4 橋接接收端", [str(python), "-u", "-m", "fx", "bridge"], int(settings.get("bridge", {}).get("port", 8790))),
         "shadow": ("影子賬本", [str(python), "-u", "-m", "fx", "shadow", "run"], None),
         "cot-poll": ("CFTC 持倉報告同步", [str(python), "-u", "-m", "fx.operations.cot_service",
@@ -1353,6 +1353,7 @@ def main(argv=None):
             result["busy"] = _manager_busy(ROOT)
             from fx.operations.manager_snapshot import present_snapshot
             result = present_snapshot(result, root=ROOT)
+            result["panel_url"] = _api_base()
         elif args.action == "login-recovery":
             from fx.operations.lifecycle import record_login_recovery
             enabled = _enable_manager_ui()

@@ -47,6 +47,7 @@ struct Snapshot: Decodable, Equatable {
     var ok: Bool; var message: String?; var overall: String?; var services: [Service] = []; var busy: Busy?; var dependencies: [Dependency] = []
     var cot_report: JSONValue? = nil; var pull: JSONValue? = nil; var batches: BatchListing? = nil; var recovery: JSONValue? = nil
     var overall_level: String? = nil; var overall_label: String? = nil; var overall_color: String? = nil; var manager_digest: ManagerDigest? = nil
+    var panel_url: String? = nil
 }
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 private final class BatchActionButton: NSButton { var batchName: String? }
@@ -63,6 +64,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forceRefreshQueued = false
 #if UI_LAYOUT_TEST
     private var harnessOverviewRunner: ((@escaping (Result<CLIOutput, Error>) -> Void) -> Void)?
+    var harnessExternalOpener: ((URL, @escaping (Bool, String?) -> Void) -> Void)?
 #endif
     private var overviewGeneration = 0
     private var acceptedGeneration = 0
@@ -81,6 +83,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var expandedServiceDetails = Set<String>()
     private var expandedSectionDetails = Set<String>()
     private var managerCardViews: [String: NSView] = [:]
+    private var linkFeedback: String?
+    private var expandedDependencyDetails = Set<String>()
+    private var linkAttempt = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -817,7 +822,19 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func stopAll() { if mutationsAvailable, confirm(action: .stop, target: .allServices), mutationsAvailable { act("stop") } }
     @objc private func restartAll() { if mutationsAvailable, confirm(action: .restart, target: .allServices), mutationsAvailable { act("restart") } }
     @objc private func refreshNow() { refresh(force: true) }
-    @objc private func openPanel() { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8801")!) }
+    @objc private func openPanel() {
+        guard let raw = snapshot?.panel_url, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host == "127.0.0.1" else {
+            linkFeedback = "管理面板網址尚未取得；請刷新狀態。控制台停止時，面板目前也無法連線。"; showManagerWindow(); updateManagerWindow(); refresh(force: true); return
+        }
+        let consoleState = snapshot?.services.first(where: { $0.id == "console" })?.state.lowercased()
+        if ["stopped", "missing", "disabled"].contains(consoleState ?? "") {
+            let stateLabel = snapshot?.manager_digest?.services?.first(where: { $0.id == "console" })?.status_label ?? snapshot?.services.first(where: { $0.id == "console" }).map { label($0.state) } ?? "未知"
+            linkFeedback = "控制台目前狀態為「\(stateLabel)」；已配置網址 \(raw)，開啟失敗時請先確認控制台服務。"
+            showManagerWindow()
+        } else { linkFeedback = nil }
+        openExternal(url, label: "管理面板")
+        updateManagerWindow()
+    }
     @objc private func showManagerWindow() {
         guard let window = managerWindow else { return }
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
@@ -825,8 +842,38 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: 0)); scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
-    @objc private func openLogs() { NSWorkspace.shared.open(URL(fileURLWithPath: root + "/.cache/service-manager/logs", isDirectory: true)) }
-    @objc private func openUU() { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/UURemote.app")); alert("UU 遠程入口", "UU 僅作遠程操作入口。Windows MT4 的映射或連線請依 UU 端設定管理。") }
+    @objc private func openLogs() { openLocalURL(URL(fileURLWithPath: root + "/.cache/service-manager/logs", isDirectory: true), label: "日誌資料夾") }
+    @objc private func openUU() { openLocalURL(URL(fileURLWithPath: "/Applications/UURemote.app"), label: "UU 遠程") }
+    private func openLocalURL(_ url: URL, label: String) {
+        linkFeedback = label == "UU 遠程" ? "UU 僅作遠程操作入口；Windows MT4 的映射或連線請依 UU 端設定管理。" : nil
+        openExternal(url, label: label)
+    }
+    private func openExternal(_ url: URL, label: String) {
+        linkAttempt += 1; let attempt = linkAttempt
+        let completion: (Bool, String?) -> Void = { [weak self] success, reason in
+            let apply = {
+                guard let self, self.linkAttempt == attempt else { return }
+                if !success {
+                    let location = url.isFileURL ? url.path : url.absoluteString
+                    self.linkFeedback = "無法打開\(label)（\(location)）：\(reason ?? "檔案或 App 不存在，或系統拒絕開啟")"
+                    self.showManagerWindow()
+                }
+                self.updateManagerWindow()
+            }
+            if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
+        }
+#if UI_LAYOUT_TEST
+        if let harnessExternalOpener { harnessExternalOpener(url, completion); return }
+#endif
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { app, error in
+            completion(app != nil, error?.localizedDescription)
+        }
+    }
+    @objc private func toggleDependencyDetails(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        if expandedDependencyDetails.contains(id) { expandedDependencyDetails.remove(id) } else { expandedDependencyDetails.insert(id) }
+        updateManagerWindow()
+    }
     @objc private func quit() { NSApp.terminate(nil) }
     private func createManagerWindow() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -864,6 +911,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let digest = snapshot?.manager_digest
         let headline = NSTextField(labelWithString: statusError.map { "狀態異常：\($0)" } ?? "整體狀態：\(snapshot?.overall_label ?? digest?.label ?? label(snapshot?.overall ?? "unknown"))")
         headline.font = .systemFont(ofSize: 18, weight: .bold); headline.textColor = statusError == nil ? (snapshot?.overall_color.map(digestTint) ?? tint(snapshot?.overall_level ?? digest?.level ?? snapshot?.overall ?? "unknown")) : tint("error"); headline.alignment = .left; stack.addArrangedSubview(headline)
+        if let linkFeedback {
+            let feedback = NSTextField(wrappingLabelWithString: linkFeedback)
+            feedback.font = .systemFont(ofSize: 11); feedback.textColor = .systemOrange
+            feedback.lineBreakMode = .byCharWrapping; feedback.maximumNumberOfLines = 0
+            stack.addArrangedSubview(feedback); feedback.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
         if !batchRefreshAfter.isEmpty {
             let pending = NSTextField(wrappingLabelWithString: "批次操作後狀態尚未確認，請刷新")
             pending.font = .systemFont(ofSize: 12); pending.textColor = .systemOrange; stack.addArrangedSubview(pending)
@@ -985,7 +1038,13 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 detail.font = .systemFont(ofSize: 12); detail.textColor = .secondaryLabelColor
                 detail.lineBreakMode = .byCharWrapping; detail.maximumNumberOfLines = 0
                 detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                stack.addArrangedSubview(detail); detail.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                let detailStack = NSStackView(); detailStack.orientation = .vertical; detailStack.alignment = .leading; detailStack.spacing = 3
+                detailStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                let toggle = NSButton(title: expandedDependencyDetails.contains(dep.id) ? "收起詳情" : "詳情", target: self, action: #selector(toggleDependencyDetails(_:)))
+                toggle.identifier = NSUserInterfaceItemIdentifier(dep.id); toggle.bezelStyle = .inline; toggle.isBordered = false; toggle.contentTintColor = .controlAccentColor
+                detailStack.addArrangedSubview(toggle)
+                if expandedDependencyDetails.contains(dep.id) { detailStack.addArrangedSubview(detail); detail.widthAnchor.constraint(equalTo: detailStack.widthAnchor).isActive = true }
+                stack.addArrangedSubview(detailStack); detailStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             }
         }
         let divider = NSBox(); divider.boxType = .separator; stack.addArrangedSubview(divider)
@@ -997,7 +1056,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let links = NSStackView(); links.orientation = .horizontal; links.alignment = .centerY; links.spacing = 8
         for (caption, selector) in [(pullIsRunning ? "資料拉取進行中" : "開始資料拉取", #selector(requestPull)), ("打開管理面板", #selector(openPanel)), ("開啟日誌資料夾", #selector(openLogs)), ("刷新狀態", #selector(refreshNow))] {
             let b = NSButton(title: caption, target: self, action: selector); b.bezelStyle = .rounded
-            b.isEnabled = selector == #selector(refreshNow) || (mutationsAvailable && (selector != #selector(requestPull) || !pullIsRunning))
+            b.isEnabled = selector != #selector(requestPull) || (mutationsAvailable && !pullIsRunning)
             links.addArrangedSubview(b)
         }
         stack.addArrangedSubview(links)
@@ -1277,7 +1336,6 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 batches: [DigestBatch(id: "main:001", kind: "strategy", state: "running", status_level: "working", status_label: "執行中", status_color: "blue", status_detail: "目前正在計算 12／20 項", short_name: "策略研究", phase_label: "計算", pause_reason_label: nil, batch_number: 1, batch_count: 1, completed: 12, total: 20, phase: "compute", round: "1", error_summary: nil)]))
         snapshot = displaySnapshot
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
-        managerWindow?.contentView?.layoutSubtreeIfNeeded()
         guard let displayedBatchAction = findButton(in: managerStack!, id: "pause|main:001|display-version"), displayedBatchAction.isEnabled else {
             fatalError("batch control did not retain the displayed version")
         }
@@ -1377,6 +1435,44 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         print("management window close/reopen: 2 runs passed")
+        managerWindow?.setFrame(NSRect(x: 20, y: 20, width: requestedWidth, height: 700), display: true)
+        managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard let windowBeforeLinkChecks = managerWindow, abs(windowBeforeLinkChecks.frame.width - minimumWidth) <= 1 else {
+            fatalError("link feedback fixture could not establish requested baseline width")
+        }
+        snapshot = displaySnapshot
+        snapshot?.panel_url = "http://127.0.0.1:18765"
+        snapshot?.busy = Busy(state: "running", action: "fixture", services: nil, description: "fixture busy")
+        operation = "fixture operation"
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        for title in ["打開管理面板", "開啟日誌資料夾", "刷新狀態"] {
+            guard let button = findButton(in: managerStack!, title: title), button.isEnabled else {
+                fatalError("utility link \(title) was disabled while busy")
+            }
+        }
+        operation = nil
+        var openedURL: URL?
+        var injectedOpenFailure = false
+        harnessExternalOpener = { url, done in openedURL = url; done(false, "fixture unavailable") }
+        openPanel()
+        guard openedURL?.absoluteString == "http://127.0.0.1:18765",
+              linkFeedback?.contains("fixture unavailable") == true,
+              managerWindow?.isVisible == true,
+              managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).contains(where: { $0.stringValue.contains("無法打開管理面板") }) == true else {
+            fatalError("custom management URL or concrete open failure feedback was not presented")
+        }
+        openLogs()
+        injectedOpenFailure = linkFeedback?.contains("無法打開日誌資料夾") == true && linkFeedback?.contains("fixture unavailable") == true
+        guard injectedOpenFailure else { fatalError("log link failure did not produce local feedback") }
+        openUU()
+        guard linkFeedback?.contains("無法打開UU 遠程") == true,
+              linkFeedback?.contains("fixture unavailable") == true else { fatalError("UU failure feedback was overwritten by its usage hint") }
+        harnessExternalOpener = nil; linkFeedback = nil; snapshot?.busy = nil
+        updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard let windowAfterLinkChecks = managerWindow, abs(windowAfterLinkChecks.frame.width - minimumWidth) <= 1 else {
+            fatalError("link feedback changed the visible management window width")
+        }
+        print("busy utility links, configured panel URL and open failure feedback: passed")
         let longDependencyText = String(repeating: "超長診斷", count: 30) + " Office SSH endpoint 暫時不可連線；管理 relay 會重試。此路徑不依賴 UU 9090。 /srv/foreign-exchange/runtime/diagnostics" + String(repeating: "/very-long-path-component", count: 30)
         let longDependency = Dependency(id: "long-path", name: "Office Tailscale SSH", state: "unavailable", detail: longDependencyText)
         var longDependencySnapshot = displaySnapshot
@@ -1452,6 +1548,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.makeKeyAndOrderFront(nil)
             window.contentView?.layoutSubtreeIfNeeded()
             if isBuiltInLongFixture {
+                if let dependencyToggle = findButton(in: stack, id: longDependency.id) { dependencyToggle.performClick(nil) }
                 guard let detail = findTextField(in: stack, containing: "Office SSH endpoint"),
                       let heading = stack.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Office Tailscale SSH：\(label(longDependency.state))" }) else {
                     fatalError("\(name): dependency heading/detail missing")
@@ -1542,6 +1639,11 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func findButton(in view: NSView, id: String) -> NSButton? {
         if let button = view as? NSButton, button.identifier?.rawValue == id { return button }
         for child in view.subviews { if let found = findButton(in: child, id: id) { return found } }
+        return nil
+    }
+    private func findButton(in view: NSView, title: String) -> NSButton? {
+        if let button = view as? NSButton, button.title == title { return button }
+        for child in view.subviews { if let found = findButton(in: child, title: title) { return found } }
         return nil
     }
     private func findTextField(in view: NSView, containing text: String) -> NSTextField? {

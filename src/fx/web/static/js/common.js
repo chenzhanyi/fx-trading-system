@@ -1049,7 +1049,7 @@
         const chip = lamp(sc.running ? "run" : sc.queued ? "warn" : "idle",
           sc.running ? "篩選中" : sc.queued ? "篩選排隊" : "篩選任務",
           screenActive || null, "#/screen?view=tasks",
-          `篩選任務：${sc.running || 0} 項執行中，${sc.queued || 0} 項排隊。點開查看最近任務。`);
+          `篩選任務：${sc.running || 0} 項執行中，${sc.queued || 0} 項排隊。此捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。`);
         chip.classList.add("screen-status-chip");
         if (screenActive) chip.classList.add("active");
         chip.addEventListener("click", () => {

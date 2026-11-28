@@ -557,7 +557,9 @@
     const strategyReadNotice = h("div");
     const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
     const taskFeedback = h("div.screen-batch-feedback");
-    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, queueReadNotice, taskFeedback, jobsBox);
+    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading,
+      h("p.small.muted", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。"),
+      jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
@@ -1195,7 +1197,9 @@
     const box = h("div", null, FX.loading());
     const readNotice = h("div"), detailNotice = h("div"), jobNotice = h("div");
     readNotice.append(detailNotice, jobNotice);
-    const taskLink = h("a.btn", { href: QUEUE_LINK, hidden: true }, "篩選任務");
+    const taskLink = h("a.btn", { href: QUEUE_LINK, hidden: true,
+      title: "只定位到清單；不提交任務或執行 --tune-only／--rerun，也不消耗保留段或正式資料。",
+      "aria-label": "篩選任務；只定位至清單，不提交任務或執行調優／重跑，也不消耗保留段或正式資料" }, "篩選任務");
     main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, box);
     box.classList.add("screen-detail-body");
     const jobPath = "/api/screen/" + encodeURIComponent(code) + "/job";
