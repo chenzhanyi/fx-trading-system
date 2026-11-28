@@ -87,7 +87,7 @@
       pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
         [p.strategy, p.version ? "v" + p.version : null, p.symbol, p.reason, FX.fmtTime(p.since)]))
         : h("p.small.muted", null, "沒有等候中的策略。"),
-      skipped.length ? h("details", null, h("summary.small.muted", null, `已篩選但未加入 · ${skipped.length}（原因見表）`),
+      skipped.length ? h("details", { "data-refresh-key": "shadow-auto-skipped" }, h("summary.small.muted", null, `已篩選但未加入 · ${skipped.length}（原因見表）`),
         table(["策略", "版本", "原因"], skipped.map((p) => [p.strategy, p.version ? "v" + p.version : null, p.reason]))) : null,
       h("p.small.muted", null, "只有通過篩選、且凍結版本與指紋都一致的策略才會自動加入；每個策略版本只建一條管道，優先分配到就緒且記憶體有餘量的 Windows 工作站，其次是 Mac；低用量工作站只放一項。都放不下時留在等候，系統不會自動放寬額度。"));
   }
@@ -312,6 +312,7 @@
     if (!name) main.append(projectionHost);
     main.append(box);
     let timer, active = true, busy = false, again = false;
+    let lastAuto = null;
     async function refresh() {
       if (busy) { again = true; return; }
       busy = true;
@@ -321,7 +322,8 @@
           if (!name) {
             const canRender = () => active && inFlight === 0;
             const [workers, auto, projectionResult] = await Promise.all([FX.get("/api/shadow/workers").catch(() => null),
-              FX.get("/api/shadow/_auto").catch(() => null), FX.get("/api/projection/shadow").then((value) => ({ value })).catch((error) => ({ error }))]);
+              FX.get("/api/shadow/_auto").then((value) => ({ value })).catch((error) => ({ error })),
+              FX.get("/api/projection/shadow").then((value) => ({ value })).catch((error) => ({ error }))]);
             if (canRender()) {
               const projection = projectionResult.value;
               const projectionReadError = projectionResult.error || projection?.panels?.shadow?.error;
@@ -347,12 +349,15 @@
               const dirtySelections = [...box.querySelectorAll("select[data-focus-key]")]
                 .filter((select) => select.value !== select.getAttribute("data-original"))
                 .map((select) => [select.getAttribute("data-focus-key"), select.value]);
-              FX.fill(box, h("div", null,
+              if (!auto.error) lastAuto = auto.value ? { value: auto.value, stamp: Date.now() / 1000 } : null;
+              const autoError = auto.error ? h("div") : null;
+              if (autoError) FX.sourceFailure(autoError, lastAuto?.stamp, "自動加入狀態", auto.error);
+              FX.refreshDetails(box, h("div", null,
                 homeOffline ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
                   h("b", null, "Mac 目前不在家裡網路"),
                   h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情或家裡工作站暫不可達；下方逐管道列出有效路由與最近合格來源。")) : null,
                 projectionReadError ? h("p.small.neg", { role: "status" }, "來源狀態讀取失敗；管道摘要仍可查看。") : null,
-                autoPanel(auto), workers ? workerPanel(workers, rows) : null,
+                autoError, autoPanel(lastAuto?.value), workers ? workerPanel(workers, rows) : null,
                 h("section.panel.shadow-status-section", null, h("h3", null, "策略運行狀態"),
                   h("p.small.muted", null, "以下列出已建立影子管道的處理狀態、有效路由、最後合格來源與模擬賬本摘要。"), summary(rows)), workers ? null
               : h("p.small.neg", null, "工作站狀態暫時無法取得；管道狀態仍會更新。")));
@@ -376,7 +381,13 @@
           }
         }
       } catch (e) {
-        if (active) FX.fill(box, FX.errorBox(e.message));
+        if (active) {
+          if (!name && lastAuto) {
+            const fault = h("div");
+            FX.sourceFailure(fault, lastAuto.stamp, "影子管道狀態", e);
+            FX.refreshDetails(box, fault, autoPanel(lastAuto.value));
+          } else FX.fill(box, FX.errorBox(e.message));
+        }
       } finally {
         busy = false;
         if (active && again) { again = false; refresh(); }

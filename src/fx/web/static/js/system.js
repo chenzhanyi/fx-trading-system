@@ -5,6 +5,7 @@
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
   // 一鍵連線測試：本機 Tailscale、MT4 接收端、兩台工作站 SSH、OANDA／CFTC／GitHub；結果留在頁面直到下次測試
   let lastConnectivity = null;
+  let connectivityOutput = null, connectivityButton = null, connectivityError = null;
   const batchActionsInFlight = new Set();
   const batchControlNotices = new Map();
   const pendingBatchReceipts = new Map();
@@ -18,6 +19,16 @@
   const batchDataStale = (batch) => batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
   const batchActionAllowlist = new Set(["pause", "resume", "cancel"]);
   let batchControlGeneration = 0;
+  const singleOperations = new Map();
+  const singleOperationNotices = new Map();
+  let singleStatusHost = null;
+  function renderSingleStatus() {
+    if (!singleStatusHost) return;
+    FX.clear(singleStatusHost);
+    for (const [key, notice] of singleOperationNotices) {
+      singleStatusHost.append(h("p.small", { role: notice.role, "aria-live": notice.role === "alert" ? "assertive" : "polite", "data-status-key": key }, notice.message));
+    }
+  }
   async function submitBatchControl({ batchId, action, version, requestId, reload, confirmCancel = false, buttons = [] }) {
     const key = String(batchId);
     if (batchControlLocked(key)) return;
@@ -51,27 +62,52 @@
   }
   const connectivitySection = () => {
     const out = h("div");
+    connectivityOutput = out;
+    const busy = singleOperations.has("connectivity");
     const render = (r) => {
-      if (!r) { FX.fill(out, h("p.small.muted", null, "還沒測試。按「測試全部連線」約需 5–20 秒。")); return; }
-      FX.fill(out,
-        h("p.small", { class: r.ok ? "pos" : "neg" }, `${r.ok ? "全部連得上" : "有連不上的項目"} · 測於 ${FX.fmtTime(r.checked_at)} · 共 ${FX.num(r.elapsed_ms / 1000, 1)} 秒`),
+      const target = connectivityOutput || out;
+      if (connectivityError) { FX.fill(target, FX.errorBox(connectivityError)); return; }
+      if (!r) { FX.fill(target, h("p.small.muted", null, "還沒測試。按「測試全部連線」約需 5–20 秒。")); return; }
+      FX.fill(target,
+        h("p.small", { class: r.ok ? "pos" : "neg" }, `${r.ok ? "全部連得上" : "有連不上的項目"} · 測於 `, FX.timeNode(r.checked_at), ` · 共 ${FX.num(r.elapsed_ms / 1000, 1)} 秒`),
         h("div.table-wrap", null, h("table.grid", null,
           h("thead", null, h("tr", null, ["類別", "項目", "結果", "耗時", "說明"].map((x) => h("th", null, x)))),
           h("tbody", null, r.results.map((x) => h("tr", null, h("td.muted", null, x.group), h("td", null, x.name),
             h("td", null, h(`span.badge.${x.ok === null ? "idle" : x.ok ? "ok" : "fault"}`, null, x.ok === null ? "未啟用" : x.ok ? "連得上" : "連不上")),
             h("td.num.mono", null, x.ms === null ? "—" : `${FX.num(x.ms, 0)} 毫秒`), h("td.small", null, x.detail)))))));
     };
-    const btn = h("button.btn", { type: "button", onclick: async () => {
-      btn.disabled = true; btn.textContent = "測試中…";
-      try { lastConnectivity = await FX.post("/api/operations/connectivity", {}); render(lastConnectivity); }
-      catch (e) { FX.fill(out, FX.errorBox("連線測試失敗：" + e.message)); }
-      finally { btn.disabled = false; btn.textContent = "測試全部連線"; }
+    const btn = h("button.btn", { type: "button", "data-focus-key": "system-connectivity-test", disabled: busy, onclick: async (event) => {
+      const button = event.currentTarget;
+      if (singleOperations.has("connectivity")) return;
+      singleOperations.set("connectivity", { state: "submitting" });
+      singleOperationNotices.set("connectivity", { role: "status", message: "連線測試進行中。" });
+      renderSingleStatus();
+      button.disabled = true; button.textContent = "測試中…";
+      try {
+        lastConnectivity = await FX.post("/api/operations/connectivity", {});
+        connectivityError = null;
+        singleOperations.delete("connectivity");
+        singleOperationNotices.set("connectivity", { role: lastConnectivity.ok ? "status" : "alert", message: lastConnectivity.ok ? "連線測試已完成：全部連得上。" : "連線測試已完成：有連不上的項目，請查看逐項結果。" });
+        render(lastConnectivity);
+      } catch (e) {
+        singleOperations.delete("connectivity"); button.disabled = false;
+        connectivityError = "連線測試失敗：" + (e.body?.message || e.message || "未知錯誤");
+        singleOperationNotices.set("connectivity", { role: "alert", message: connectivityError });
+        FX.fill(connectivityOutput || out, FX.errorBox(connectivityError));
+      }
+      renderSingleStatus();
+      const currentButton = connectivityButton || button;
+      currentButton.disabled = false; currentButton.textContent = "測試全部連線";
     } }, "測試全部連線");
+    connectivityButton = btn;
     render(lastConnectivity);
     // 其他頁的「測試連線」入口：帶旗標跳過來時自動開跑並捲到這裡
     let auto = false;
     try { auto = sessionStorage.getItem("fx.system.connectivity") === "run"; sessionStorage.removeItem("fx.system.connectivity"); } catch (_) { /* 忽略 */ }
-    if (auto) setTimeout(() => { btn.scrollIntoView({ block: "center" }); btn.click(); }, 0);
+    if (auto) setTimeout(() => {
+      if (btn.isConnected === false) return;
+      btn.scrollIntoView({ block: "center" }); btn.click();
+    }, 0);
     return section("連線測試", h("p.small.muted", { style: { marginTop: 0 } },
       "逐項檢查本機 Tailscale、MT4 接收端、家裡與辦公室工作站（SSH＋工作程式）、OANDA、CFTC 與 GitHub。只做連線握手，不送任何密鑰。"),
       h("div.operation-actions", null, btn), out);
@@ -84,7 +120,7 @@
     return h("div", null,
       h("p.small", null, h("span.badge" + (r.active ? ".ok" : ".warn"), null, r.active ? "兩輪制生效中" : "兩輪制未啟用（走舊版）"),
         " ", h("span.muted", { title: "規則指紋 " + r.config_sha256 }, "版本 " + FX.rulesetLabel(r.ruleset_id, r.ruleset_id || "未知")),
-        r.activated_at_utc ? h("span.muted", null, "，" + FX.fmtTime(r.activated_at_utc) + " 起") : null),
+        r.activated_at_utc ? h("span.muted", null, "，", FX.timeNode(r.activated_at_utc), " 起") : null),
       kv(r.items.map(([k, v]) => [k, h("span", null, v)])));
   };
   const SEG = { tune: "調參段", validate: "驗證段", holdout: "保留段" };
@@ -118,7 +154,7 @@
     if (!v) return null;
     const ms = Date.parse(v);
     if (!Number.isFinite(ms)) return h("span", null, prefix + String(v));
-    return h("span", { title: "UTC " + String(v) }, `${prefix}${FX.fmtTime(v)}（${FX.ago(v)}）`);
+    return h("span", { title: "UTC " + String(v) }, FX.timeNode(v, "min", prefix), `（${FX.ago(v)}）`);
   }
   function textOr(v, empty = "—") {
     if (v === null || v === undefined || v === "") return empty;
@@ -200,7 +236,8 @@
   }
 
   function renderOperations(box, operations, reload, authoritativeRefresh) {
-    FX.clear(box);
+    const host = box;
+    box = h("div");
     const batchSource = operations.batches || {};
     batchSourceFault = !!batchSource.error_summary;
     batchControlFaults.clear();
@@ -215,6 +252,21 @@
     const pull = operations.pull || {};
     const cot = operations.cot_report || operations.cot || {};
     const recovery = operations.recovery || {};
+    if (authoritativeRefresh) {
+      const pullState = String(pull.state || "");
+      if (singleOperations.has("pull") && singleOperations.get("pull").state !== "submitting" &&
+          !["running", "already_running", "queued", "pending"].includes(pullState)) {
+        singleOperations.delete("pull");
+        const notice = ["complete", "completed", "success", "succeeded"].includes(pullState)
+          ? "行情補齊已完成。" : ["failed", "error", "interrupted", "cancelled"].includes(pullState)
+            ? "行情補齊已結束，請查看逐步結果。" : "目前快照未顯示補齊進行中，請查看最近結果。";
+        singleOperationNotices.set("pull", { role: "status", message: notice });
+      }
+      if (!recovery.notice_needed && singleOperations.has("recovery") && singleOperations.get("recovery").state !== "submitting") {
+        singleOperations.delete("recovery");
+        singleOperationNotices.set("recovery", { role: "status", message: "恢復提醒已確認並清除。" });
+      }
+    }
     const release = cot.latest_verified_release || {};
     const poll = cot.poll || {};
     const scheduleAlert = cot.schedule?.alert || {};
@@ -231,13 +283,33 @@
       warnings.push(`48 小時排程${scheduleAlert.state === "overdue" ? "已逾期" : "需確認"}：${FX.stateLabel(scheduleAlert.state)}${scheduleAlert.action ? ` — ${operationText(scheduleAlert.action)}` : scheduleAlert.message ? ` — ${operationText(scheduleAlert.message)}` : ""}`);
     }
     const batchList = batchRows(operations);
-    const pullButton = h("button.btn", { type: "button", onclick: async (event) => {
+    const pullBusy = singleOperations.has("pull") || ["running", "already_running"].includes(String(pull.state));
+    const pullButton = h("button.btn", { type: "button", "data-focus-key": "system-pull", disabled: pullBusy, onclick: async (event) => {
       const button = event.currentTarget;
+      if (singleOperations.has("pull")) return;
+      singleOperations.set("pull", { state: "submitting" });
+      singleOperationNotices.set("pull", { role: "status", message: "已送出行情補齊要求，正在確認受理狀態。" });
+      renderSingleStatus();
       button.disabled = true;
-      try { await FX.post("/api/operations/pull", {}); await reload(); }
-      catch (e) { alert(e.message); }
-      finally { button.disabled = false; }
-    } }, pull.state === "running" ? "補齊進行中" : "執行補齊");
+      try {
+        const result = await FX.post("/api/operations/pull", {});
+        const state = String(result?.state || "accepted");
+        const inProgress = ["running", "already_running", "queued", "pending"].includes(state);
+        if (inProgress) singleOperations.set("pull", { state }); else singleOperations.delete("pull");
+        singleOperationNotices.set("pull", { role: "status", message: state === "already_running" ? "行情補齊已在進行中；目前要求已併入既有工作。" :
+          inProgress ? "行情補齊已受理，正在執行。" : "行情補齊要求已受理。" });
+        renderSingleStatus();
+      } catch (e) {
+        singleOperations.delete("pull");
+        button.disabled = false;
+        const status = Number(e.status || e.statusCode || e.body?.status || 0);
+        const timeout = status === 408 || status === 504 || /timeout|timed out|逾時|超時/i.test(String(e.message || ""));
+        singleOperationNotices.set("pull", { role: "alert", message: `${timeout ? "行情補齊要求逾時" : status ? "行情補齊要求遭拒" : "行情補齊要求未能確認"}：${e.body?.message || e.message || "未知錯誤"}` });
+        renderSingleStatus();
+      }
+      await reload();
+      renderSingleStatus();
+    } }, pullBusy ? "補齊進行中" : "執行補齊");
     const pullPanel = section("資料補齊", h("p.small.muted", { style: { marginTop: 0 } },
       "依序處理 FXCM Demo02、Real03、COT 更新、COT 回家同步與 OANDA 歷史庫；每步顯示實際結果。"), pullButton,
       h("div.operation-grid", null, ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history"].map((key) => {
@@ -346,7 +418,7 @@
       return h("article.operation-batch", null,
         h("div.operation-card-head", null, h("b", null, batch.short_name || batch.id),
           FX.stateBadge(batch.state, batch.state === "halted" ? { label: FX.reasonLabel("BATCH_HALTED") } : {})),
-        h("div.small.muted", null, `${progressText} · 更新 ${batch.updated_at ? FX.fmtTime(batch.updated_at) : "—"}`),
+        h("div.small.muted", null, `${progressText} · 更新 `, batch.updated_at ? FX.timeNode(batch.updated_at) : "—"),
         batch.state === "paused" ? h("div.small.warn", null, "暫停原因：" + (batch.pause_reason_label || "原因未記錄")) : null,
         dataStale ? h("div.small.badge.fault", null, operationText(batch.control_reason || "批次資料已過期，請刷新後重新選擇操作。")) : null,
         refreshRequired ? h("div.small.badge.fault", null, "操作後尚未取得新狀態；重新整理成功前已停用控制。") : null,
@@ -359,53 +431,84 @@
     const recoveryPanel = recovery.notice_needed
       ? section("上次工作階段需要確認", h("p.small", null, recovery.message || "上次登入後未確認完成全部停止。"),
           h("div.small.muted", { title: recovery.log_path ? `記錄檔：${recovery.log_path}` : "" },
-            `發現於 ${recovery.recovered_at_utc ? FX.fmtTime(recovery.recovered_at_utc) : "—"}；上一次工作階段開始於 ${recovery.armed_at_utc ? FX.fmtTime(recovery.armed_at_utc) : "—"}。看過行情與服務都已恢復後，按「我已確認」關閉提示。`),
-          h("div.operation-actions", null, h("button.btn", { type: "button", onclick: async (e) => {
-            e.currentTarget.disabled = true;
-            try { await FX.post("/api/operations/recovery/ack", {}); await reload(); } catch (err) { alert(err.message); e.currentTarget.disabled = false; }
+            "發現於 ", recovery.recovered_at_utc ? FX.timeNode(recovery.recovered_at_utc) : "—", "；上一次工作階段開始於 ", recovery.armed_at_utc ? FX.timeNode(recovery.armed_at_utc) : "—", "。看過行情與服務都已恢復後，按「我已確認」關閉提示。"),
+          h("div.operation-actions", null, h("button.btn", { type: "button", "data-focus-key": "system-recovery-ack", disabled: singleOperations.has("recovery"), onclick: async (e) => {
+            const button = e.currentTarget;
+            if (singleOperations.has("recovery")) return;
+            singleOperations.set("recovery", { state: "submitting" });
+            singleOperationNotices.set("recovery", { role: "status", message: "已送出確認，正在更新恢復提醒狀態。" });
+            renderSingleStatus();
+            button.disabled = true;
+            try {
+              await FX.post("/api/operations/recovery/ack", {});
+              singleOperations.set("recovery", { state: "accepted" });
+              singleOperationNotices.set("recovery", { role: "status", message: "確認已受理；等待最新恢復提醒狀態。" });
+              renderSingleStatus();
+            } catch (err) {
+              singleOperations.delete("recovery");
+              button.disabled = false;
+              const status = Number(err.status || err.statusCode || err.body?.status || 0);
+              const timeout = status === 408 || status === 504 || /timeout|timed out|逾時|超時/i.test(String(err.message || ""));
+              singleOperationNotices.set("recovery", { role: "alert", message: `${timeout ? "確認要求逾時" : status ? "確認要求遭拒" : "確認要求未能完成"}：${err.body?.message || err.message || "未知錯誤"}` });
+              renderSingleStatus();
+            }
+            await reload();
+            renderSingleStatus();
           } }, "我已確認")))
       : null;
     const connectivityPanel = connectivitySection();
     box.append(...[recoveryPanel, connectivityPanel, servicePanel, cotPanel, pullPanel,
       batchReceiptArea(reload, new Set(batchList.map((batch) => String(batch.id)))), batchPanel].filter(Boolean));
+    FX.refreshDetails(host, ...box.childNodes);
+    renderSingleStatus();
   }
 
   FX.views.system = function (main) {
     FX.setTitle("系統");
-    const box = h("div"), operationsBox = h("div.operations-page");
+    const box = h("div"), operationsSourceStatus = h("div"), singleStatus = h("div"), operationsBox = h("div.operations-page");
+    singleStatusHost = singleStatus;
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
-      h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), operationsBox, box);
+      h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), singleStatus, operationsSourceStatus, operationsBox, box);
     const stopProjection = FX.mountProjection(main, "system", null, "#/system");
     let opTimer = null, opDead = false;
-    let lastOperations = null;
+    let lastOperations = null, operationsLastOkAt = null;
     let opRequestGeneration = 0;
     const loadOperations = async () => {
       if (opDead) return false;
+      clearTimeout(opTimer); opTimer = null;
       const actionGeneration = batchControlGeneration;
       const requestGeneration = ++opRequestGeneration;
       try {
         const operations = await FX.get("/api/operations");
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
         lastOperations = operations;
+        operationsLastOkAt = new Date().toISOString();
         batchRefreshFailed = false;
         batchRefreshRequired.clear();
+        FX.clear(operationsSourceStatus);
         renderOperations(operationsBox, operations, loadOperations, true);
         return true;
       } catch (e) {
         if (opDead || requestGeneration !== opRequestGeneration || actionGeneration !== batchControlGeneration) return false;
         batchRefreshFailed = true;
+        FX.sourceFailure(operationsSourceStatus, operationsLastOkAt, "受控作業", e);
         if (lastOperations) renderOperations(operationsBox, lastOperations, loadOperations, false);
         else if (!operationsBox.firstChild) operationsBox.append(FX.errorBox(e.message, loadOperations));
         return false;
       }
-      finally { clearTimeout(opTimer); if (!opDead) opTimer = setTimeout(loadOperations, 20000); }
+      finally {
+        if (!opDead && requestGeneration === opRequestGeneration) {
+          clearTimeout(opTimer);
+          opTimer = setTimeout(loadOperations, 20000);
+        }
+      }
     };
     loadOperations();
     FX.load(box, "/api/system", (s) => {
       const g = s.git, sv = s.service, st = s.settings || {};
       const gitBody = !g.available ? h("p.muted", null, "讀不到 git 信息（不是 git 倉庫或找不到 git）。") : h("div", null, kv([
         ["當前提交", h("span", null, h("b.mono", null, g.short), "　", g.subject)],
-        ["提交時間", h("span.mono", null, FX.fmtTime(g.time, "sec"))],
+        ["提交時間", h("span.mono", null, FX.timeNode(g.time, "sec"))],
         ["分支", h("span.mono", null, g.branch || "—")],
         ["與遠端", g.upstream ? (g.ahead || g.behind ? h("span", null, h("span.badge.warn", null, `領先 ${g.ahead}、落後 ${g.behind}`), h("span.muted.small", null, `　對比本地記錄的 ${g.upstream}（上次 fetch 時的狀態，沒有聯網查）`))
           : h("span", null, h("span.badge.ok", null, "一致"), h("span.muted.small", null, `　${g.upstream}（上次 fetch 時的狀態）`))) : h("span.muted", null, "沒有設上游")],
@@ -417,7 +520,7 @@
 
       const cl = sv.claude || {};
       const svc = kv([
-        ["啟動時間", h("span.mono", null, FX.fmtTime(sv.started_at, "sec") + "（" + FX.ago(sv.started_at) + "）")],
+        ["啟動時間", h("span.mono", null, FX.timeNode(sv.started_at, "sec"), "（", FX.ago(sv.started_at), "）")],
         ["監聽地址", h("span.mono", null, sv.address || "—")],
         ["Python", h("span.mono", { title: sv.python_path }, sv.python)],
         ["系統", h("span.mono", null, sv.platform)],
@@ -458,12 +561,12 @@
           h("details", { style: { marginTop: "12px" } }, h("summary.small", { style: { cursor: "pointer" } }, "全部設置"), h("div", { style: { marginTop: "8px", overflowX: "auto" } }, tree(st, 0)))),
         section(`保留段使用記錄 · ${u.holdout.count}`, h("p.small.muted", { style: { marginTop: 0 } }, "每次顯式動用保留段（命令行 --holdout）追加一行。保留段到最後才用一次。"),
           h("div.table-wrap", null, usageTable(u.holdout, [
-            { key: "i", label: "#", num: true }, { key: "time", label: "時間", get: (r) => FX.toSec(r.time), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v, "sec")) },
+            { key: "i", label: "#", num: true }, { key: "time", label: "時間", get: (r) => FX.toSec(r.time), fmt: (v) => h("span.mono.nowrap", null, FX.timeNode(v, "sec")) },
             { key: "strategy", label: "策略" }, { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" },
             { key: "start", label: "區間", fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)) }]))),
         section(`驗證段使用記錄 · ${u.validation.count}`, h("p.small.muted", { style: { marginTop: 0 } }, "篩選每動用一次驗證段（門 5）追加一行。"),
           h("div.table-wrap", null, usageTable(u.validation, [
-            { key: "i", label: "#", num: true }, { key: "time", label: "時間", get: (r) => FX.toSec(r.time), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v, "sec")) },
+            { key: "i", label: "#", num: true }, { key: "time", label: "時間", get: (r) => FX.toSec(r.time), fmt: (v) => h("span.mono.nowrap", null, FX.timeNode(v, "sec")) },
             { key: "strategy", label: "策略" }, { key: "version", label: "版本" }, { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期", optional: true },
             { key: "start", label: "區間", fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)), optional: true },
             { key: "result", label: "結果" }]))),
@@ -472,6 +575,6 @@
             h("div", { style: { marginTop: "8px" } }, FX.md(s.engine_rules))) : h("p.muted", null, "讀不到規則單模板。")),
       );
     });
-    return () => { opDead = true; clearTimeout(opTimer); stopProjection(); };
+    return () => { opDead = true; clearTimeout(opTimer); stopProjection(); if (singleStatusHost === singleStatus) singleStatusHost = null; };
   };
 })();

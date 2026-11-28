@@ -226,11 +226,11 @@
           stateLabel ? FX.h("span.projection-value", null, stateLabel) : null,
           detail ? FX.h("span.projection-detail", { title: c.reason_code }, detail) : null,
           c.next_action || c.direction_prompt ? FX.h("span.projection-next", null, c.direction_prompt || c.next_action) : null,
-          c.as_of || c.freshness_age_seconds !== undefined ? FX.h("span.projection-time", null, FX.joinText([
-            c.as_of ? ((id === "scheduler" ? "最後心跳 " : "更新 ") + FX.fmtTime(c.as_of, "sec")) : "資料時間未知",
-            c.freshness_age_seconds != null ? FX.ago(Date.now() / 1000 - Number(c.freshness_age_seconds)) : null])) : null];
+          c.as_of || c.freshness_age_seconds !== undefined ? FX.h("span.projection-time", null,
+            c.as_of ? FX.timeNode(c.as_of, "sec", id === "scheduler" ? "最後心跳 " : "更新 ") : "資料時間未知",
+            c.freshness_age_seconds != null ? " · " + FX.ago(Date.now() / 1000 - Number(c.freshness_age_seconds)) : null) : null];
         const link = c.href || (c.code && href ? (href.endsWith("/") ? href : href + "/") + encodeURIComponent(c.code) : null);
-        return link ? FX.h("a.projection-card", { href: link, title: label }, ...content) : FX.h("article.projection-card", null, ...content);
+        return link ? FX.h("a.projection-card", { href: link, title: label, "data-focus-key": `projection:${title}:${id || link}` }, ...content) : FX.h("article.projection-card", null, ...content);
       } catch (e) { return FX.h("article.projection-card.projection-fault", null, "狀態卡格式錯誤：" + e.message); }
     };
     const visibleCards = cards.slice(0, opts?.compact ? 3 : 8);
@@ -271,7 +271,7 @@
           FX.h("div.projection-card-top", null, FX.h("b", null, r.code || "頻率預檢"), FX.stateBadge(card.state, { label: r.display_message || "無法估算" })),
           FX.h("span.projection-value", { title: "以通過門檻的預估成交數衡量時，越高越好；此數字只作數量參考。" }, number),
           FX.h("span.projection-detail", { title: FX.joinText([r.mode, card.reason_code]) }, FX.joinText([r.mode && namedValue("mode", r.mode), FX.reasonLabel(card.reason_code)])),
-          FX.h("span.projection-time", null, r.at ? "預檢時間 " + FX.fmtTime(r.at, "sec") : "尚無預檢時間"),
+          FX.h("span.projection-time", null, r.at ? FX.timeNode(r.at, "sec", "預檢時間 ") : "尚無預檢時間"),
           FX.h("span.projection-next", null, card.next_action || "完成凍結版本篩選後重新估算。"),
           FX.h("span.projection-time", null, "達到門檻的預估筆數越高越好；只作數量參考。"));
       });
@@ -293,7 +293,7 @@
           FX.h("span", null, FX.joinText([r.kind && batchKindLabel(r.kind), r.status === "stale" ? "歷史記錄" : workStateLabel(r.status || r.state || (r.terminal === true ? "completed" : r.terminal === false ? "tracking" : null), fallbackState),
             (r.running_step || r.current_phase || r.queued_step) && FX.genflowStepLabel(r.running_step || r.current_phase || r.queued_step),
             r.questions ? `${r.required || 0}/${r.questions} 題必答` : ""])),
-          FX.h("time", null, timeOf(r) ? (timeKind === "started_at" ? "開始於 " : timeKind === "finished_at" ? "完成於 " : "更新於 ") + FX.fmtTime(timeOf(r), "sec") : "時間未知"))) : FX.h("p.small.muted", null, "目前沒有項目")));
+          timeOf(r) ? FX.timeNode(timeOf(r), "sec", timeKind === "started_at" ? "開始於 " : timeKind === "finished_at" ? "完成於 " : "更新於 ") : FX.h("time", null, "時間未知"))) : FX.h("p.small.muted", null, "目前沒有項目")));
       const sourceErrors = panel.source_errors && !Array.isArray(panel.source_errors) && Object.entries(panel.source_errors);
       box.appendChild(FX.h("div.projection-work", null, groups,
         sourceErrors?.length ? FX.h("div.projection-source-errors", null, sourceErrors.map(([source, error]) => FX.h("p.projection-fault",
@@ -309,7 +309,7 @@
           FX.joinText(Object.entries(r.second_round.state_counts || {}).map(([k, v]) => `${FX.secondRoundStateLabel(k)} ${v}`), "／")])) : null,
         r.reason_code ? FX.h("span.projection-detail", { title: r.reason_code }, FX.reasonLabel(r.reason_code)) : null,
         r.next_action ? FX.h("span.projection-next", null, r.next_action) : null,
-        FX.h("span.projection-time", null, r.as_of ? "資料時間 " + FX.fmtTime(r.as_of, "sec") : "時間未知",
+        FX.h("span.projection-time", null, r.as_of ? FX.timeNode(r.as_of, "sec", "資料時間 ") : "時間未知",
           r.freshness_age_seconds != null ? ` · ${FX.ago(Date.now()/1000-r.freshness_age_seconds)}` : "")));
       box.appendChild(FX.h("details.projection-more", { "data-projection-key": "batches" },
         FX.h("summary", null, `批次投影摘要（${batches.length}）`), FX.h("div.projection-reports", null, batches)));
@@ -327,11 +327,11 @@
             FX.h("span", { title: strategy }, FX.joinText([strategy, p.symbol, p.timeframe])),
             FX.stateBadge(state)),
           FX.h("div.projection-pipeline-evidence", null,
-            FX.h("span", null, p.last_qualified_m1_at ? "最後處理 M1 " + FX.fmtTime(p.last_qualified_m1_at, "sec") : "最後處理 M1 未知"),
-            FX.h("span", null, p.cursor ? "賬本游標 " + FX.fmtTime(p.cursor, "sec") : "賬本游標未知"),
+            FX.h("span", null, p.last_qualified_m1_at ? FX.timeNode(p.last_qualified_m1_at, "sec", "最後處理 M1 ") : "最後處理 M1 未知"),
+            FX.h("span", null, p.cursor ? FX.timeNode(p.cursor, "sec", "賬本游標 ") : "賬本游標未知"),
             FX.h("span", null, "目前來源：" + (currentSource || "未知")),
             FX.h("span", null, "最後合格來源：" + (lastSource || "未知")),
-            state === "waiting" && card.reason_code === "SHADOW_ADMISSION_CLOSED" && p.last_qualified_m1_at ? FX.h("span", null, "停機期間最後行情 " + FX.fmtTime(p.last_qualified_m1_at, "sec") + `（${FX.ago(p.last_qualified_m1_at)}）`) : null,
+            state === "waiting" && card.reason_code === "SHADOW_ADMISSION_CLOSED" && p.last_qualified_m1_at ? FX.h("span", null, FX.timeNode(p.last_qualified_m1_at, "sec", "停機期間最後行情 "), `（${FX.ago(p.last_qualified_m1_at)}）`) : null,
             card.display_message || card.reason_code ? FX.h("span.projection-detail", { title: card.reason_code }, projectionDetail(card)) : null,
             card.next_action ? FX.h("span.projection-next", null, card.next_action) : null));
         if (route) {
@@ -339,11 +339,11 @@
           const switchRows = transitions.map((event) => FX.h("div.projection-work-row", null,
             FX.h("b", null, `${event.from || "—"} → ${event.to || "—"}`),
             FX.h("span", { title: event.reason }, event.reason ? FX.reasonLabel(event.reason) : "來源切換"),
-            FX.h("time", null, FX.fmtTime(event.recorded_at || event.time, "sec"))));
+            FX.timeNode(event.recorded_at || event.time, "sec")));
           shell.appendChild(FX.h("details.projection-route", { "data-projection-key": "route:" + p.id },
             FX.h("summary", { title: route.state }, FX.joinText([
               "故障切換：" + FX.shadowRouteLabel(route.state), route.primary && "主 " + route.primary, route.backup && "備 " + route.backup])),
-            route.last_switch ? FX.h("p.projection-time", null, "最近切換 " + FX.fmtTime(route.last_switch.recorded_at || route.last_switch.time || route.last_switch, "sec")) : null,
+            route.last_switch ? FX.h("p.projection-time", null, FX.timeNode(route.last_switch.recorded_at || route.last_switch.time || route.last_switch, "sec", "最近切換 ")) : null,
             route.history_error ? FX.h("p.projection-fault", { title: route.history_source }, FX.joinText([route.history_source && `來源：${route.history_source}`, FX.reasonLabel(route.history_error)])) : null,
             switchRows.length ? switchRows : route.history_error ? null : FX.h("p.small.muted", null, "沒有來源切換記錄")));
         }
@@ -386,38 +386,49 @@
       box.appendChild(FX.h("div.projection-rounds", null, rounds.slice(0, 6).map((r) => FX.h("div.projection-round", null,
         FX.h("span", { title: r.round_id }, r.label || r.name || (r.round_id ? namedValue("round", r.round_id) : "篩選輪次")),
         FX.stateBadge(r.state, { label: r.state_label }),
-        FX.h("time", null, FX.fmtTime(r.as_of || r.ended_at || r.started_at || r.time, "sec"))))));
+        FX.timeNode(r.as_of || r.ended_at || r.started_at || r.time, "sec")))));
     }
-    if (panel.as_of) box.appendChild(FX.h("p.projection-asof", null, "面板資料時間 " + FX.fmtTime(panel.as_of, "sec")));
+    if (panel.as_of) box.appendChild(FX.h("p.projection-asof", null, FX.timeNode(panel.as_of, "sec", "面板資料時間 ")));
     return box;
   };
   FX.mountProjection = function (main, page, title, href) {
-    const host = FX.h("div.projection-slot");
+    const notice = FX.h("div"), content = FX.h("div");
+    const host = FX.h("div.projection-slot", null, notice, content);
     const heading = main.firstElementChild;
     if (heading && heading.nextSibling) main.insertBefore(host, heading.nextSibling); else main.appendChild(host);
-    let timer = null, dead = false;
+    const snapshots = new Map();
+    let timer = null, dead = false, lastOk = null;
     const load = async () => {
       if (dead) return;
-      if (FX.isEditing()) { timer = setTimeout(load, 3000); return; }
       try {
         const payload = await FX.get("/api/projection/" + encodeURIComponent(page));
-        if (!dead) {
-          const panels = payload.panels || {};
-          const names = title ? [page] : Object.keys(panels);
-          const opened = new Set(Array.from(host.querySelectorAll?.("details[open][data-projection-key]") || []).map((node) => node.getAttribute("data-projection-key")));
-          FX.clear(host);
-          if (title) host.appendChild(FX.projectionPanel(title, panels[page] || { error: { message: "未收到對應狀態面板" } }, href));
-          else if (!names.length) host.appendChild(FX.projectionPanel("標準化狀態", { error: { message: "沒有可顯示的狀態面板" } }));
-          else names.forEach((name) => {
-            try { host.appendChild(FX.projectionPanel(FX.pageLabel(name), panels[name], name === "screen_jobs" ? "#/screen" : href)); }
-            catch (e) { host.appendChild(FX.projectionPanel(FX.pageLabel(name), { error: { message: e.message } })); }
-          });
-          Array.from(host.querySelectorAll?.("details[data-projection-key]") || []).forEach((node) => {
-            if (opened.has(node.getAttribute("data-projection-key"))) node.open = true;
-          });
-        }
+        if (dead) return;
+        const panels = payload.panels || {};
+        const names = title ? [page] : [...new Set([...Object.keys(panels), ...snapshots.keys()])];
+        const stamp = Date.now() / 1000;
+        const rows = names.map((name) => {
+          const label = title || FX.pageLabel(name);
+          const link = name === "screen_jobs" ? "#/screen" : href;
+          const prev = snapshots.get(name);
+          const panel = panels[name];
+          let error = panel?.error || (!panel && { message: "未收到對應狀態面板" });
+          if (!error) {
+            try {
+              const node = FX.projectionPanel(label, panel, link);
+              snapshots.set(name, { panel, stamp });
+              lastOk = stamp;
+              return node;
+            } catch (e) { error = e; }
+          }
+          if (!prev) return FX.projectionPanel(label, { error });
+          const fault = FX.h("div");
+          FX.sourceFailure(fault, prev.stamp, label, error);
+          return [fault, FX.projectionPanel(label, prev.panel, link)];
+        });
+        FX.clear(notice);
+        FX.refreshDetails(content, rows.length ? rows : FX.projectionPanel("標準化狀態", { error: { message: "沒有可顯示的狀態面板" } }));
       } catch (e) {
-        if (!dead) FX.fill(host, FX.projectionPanel(title || "標準化狀態", { error: { message: e.message } }, href));
+        if (!dead) FX.sourceFailure(notice, lastOk, title || "標準化狀態", e);
       } finally { if (!dead) timer = setTimeout(load, 15000); }
     };
     load();
@@ -486,6 +497,37 @@
     FX.clear(el);
     for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k);
     return el;
+  };
+  /** Keep keyed details and summaries alive while replacing their refreshed content. */
+  FX.refreshDetails = function (host, ...children) {
+    const selector = "details[data-refresh-key], details[data-projection-key]";
+    const key = (node) => node.getAttribute("data-refresh-key") || node.getAttribute("data-projection-key");
+    const active = document.activeElement;
+    const focused = host.contains?.(active) ? active : null;
+    const focusKey = focused?.getAttribute("data-focus-key");
+    const saved = new Map(Array.from(host.querySelectorAll?.(selector) || [], (node) => [key(node), node]));
+    const next = FX.h("div", null, children);
+    for (const detail of Array.from(next.querySelectorAll?.(selector) || []).reverse()) {
+      const previous = saved.get(key(detail));
+      if (!previous || previous === detail) continue;
+      const summary = previous.firstElementChild;
+      const nextSummary = detail.firstElementChild;
+      if (summary?.tagName.toLowerCase() === "summary" && nextSummary?.tagName.toLowerCase() === "summary") {
+        FX.fill(summary, Array.from(nextSummary.childNodes));
+        const title = nextSummary.getAttribute("title");
+        if (title === null) summary.removeAttribute("title"); else summary.setAttribute("title", title);
+        detail.replaceChild(summary, nextSummary);
+      }
+      FX.fill(previous, Array.from(detail.childNodes));
+      detail.parentNode.replaceChild(previous, detail);
+    }
+    FX.fill(host, Array.from(next.childNodes));
+    if (focused && document.activeElement !== focused) {
+      const target = host.contains(focused) ? focused : focusKey && Array.from(host.querySelectorAll("[data-focus-key]"))
+        .find((node) => node.getAttribute("data-focus-key") === focusKey);
+      target?.focus?.({ preventScroll: true });
+    }
+    return host;
   };
   // ── 策略生成工具（策略生成頁與收件庫共用）──────────────
   FX.genTool = {
@@ -638,6 +680,22 @@
     if (mode === "date") return `${y}-${pad(mo)}-${pad(d)}`;
     return `${y}-${pad(mo)}-${pad(d)} ${pad(h)}:${pad(mi)}` + (mode === "sec" ? ":" + pad(se) : "");
   };
+  FX.timeNode = function (value, mode = "min", prefix = "", tag = "time") {
+    return FX.h(tag, { "data-fx-time": value == null ? "" : FX.toSec(value) ?? "", "data-fx-time-mode": mode,
+      "data-fx-time-prefix": prefix }, prefix + FX.fmtTime(value, mode));
+  };
+  document.addEventListener("fx-tz", () => {
+    const main = document.getElementById?.("main");
+    for (const node of main?.querySelectorAll?.("[data-fx-time]") || []) {
+      const stamp = node.getAttribute("data-fx-time");
+      FX.fill(node, node.getAttribute("data-fx-time-prefix") + FX.fmtTime(stamp === "" ? null : Number(stamp), node.getAttribute("data-fx-time-mode")));
+    }
+  });
+  FX.sourceFailure = function (host, lastOk, label = "來源", error = null) {
+    const retained = Number.isFinite(FX.toSec(lastOk));
+    FX.fill(host, FX.h("p.small.neg", { role: "status", title: error?.message || null },
+      `${label}讀取失敗`, retained ? ["，以下為保留內容（最後成功載入 ", FX.timeNode(lastOk, "sec"), "）"] : "，目前無可保留的內容。"));
+  };
   FX.tzLabel = function () { return FX.tz === "utc" ? "UTC" : "本地時間"; };
   /** 給圖表用的時間標籤：數據一律是 UTC 秒，只換顯示。 */
   FX.chartLocalization = function () {
@@ -776,6 +834,7 @@
         const active = c.sortable !== false && sortKey === c.key;
         const sortButton = c.sortable === false ? null : FX.h("button.grid-sort", {
           type: "button",
+          "data-focus-key": opts.focusScope ? `${opts.focusScope}:sort:${c.key}` : null,
           onclick: () => {
             if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; }
             if (opts.onSort) opts.onSort({ sortKey, asc });

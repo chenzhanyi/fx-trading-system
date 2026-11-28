@@ -23,18 +23,31 @@
     return [`M15 ${format(m15)}`, h4 ? `H4 共通開市桶 ${format(h4)}` : null,
       gold ? `黃金 NY17 首 H4 ${format(gold)}` : null].filter(Boolean).join("；");
   }
-  function load(main, version) {
-    FX.setTitle("市況標記"); FX.clear(main).appendChild(FX.loading("讀取市況產物…"));
-    FX.get(API + "?version=" + encodeURIComponent(version)).then((data) => render(main, data, version))
-      .catch((error) => FX.clear(main).appendChild(FX.errorBox(error.message, () => load(main, version))));
+  function load(host, state, version) {
+    const generation = ++state.generation;
+    state.requested = version;
+    if (!state.data) FX.clear(host).appendChild(FX.loading("讀取市況產物…"));
+    FX.get(API + "?version=" + encodeURIComponent(version)).then((data) => {
+      if (state.dead || generation !== state.generation) return;
+      state.data = data; state.observedAt = new Date();
+      render(host, data, state);
+    }).catch((error) => {
+      if (state.dead || generation !== state.generation) return;
+      if (state.data) {
+        const select = host.querySelector(".regime-version-select");
+        if (select) select.value = version === "default" ? state.data.version : version;
+        FX.sourceFailure(host.querySelector(".regime-refresh-notice"), state.observedAt, "市況標記", error);
+      } else FX.clear(host).appendChild(FX.errorBox(error.message, () => load(host, state, version)));
+    });
   }
-  function render(main, data, requested) {
+  function render(main, data, state) {
     const v = data.version, isFinal = v === "v-final", isV3 = v === "v3";
-    const select = h("select", { "aria-label": "市況版本", onchange: (e) => load(main, e.target.value) },
+    const select = h("select.regime-version-select", { "aria-label": "市況版本", "data-focus-key": "regime:version", onchange: (e) => load(main, state, e.target.value) },
       ...["v1", "v2", "v3", "v-final"].map((x) => h("option", { value: x, selected: x === v }, title(x))));
     const header = h("section.panel", null,
       h("div.panel-head", null, h("div", null, h("h2", null, "市況標記"), h("p.small.muted", null, "只顯示既有標籤與報表產物。")),
-        select, h("button.btn.ghost", { type: "button", onclick: () => load(main, requested === "default" ? "default" : v) }, "重新整理")),
+        select, h("button.btn.ghost", { type: "button", "data-focus-key": "regime:refresh", onclick: () => load(main, state,
+          state.requested === "default" ? "default" : state.requested || v) }, "重新整理")),
       h("div.toolbar", null, h("span.badge.ok", null, title(v)),
         h("span.badge." + (data.enabled ? "ok" : "warn"), null, data.enabled ? "標記已啟用" : "尚未啟用"),
         h("span.badge." + (data.report_enabled ? "ok" : "idle"), null, data.report_enabled ? "報表已啟用" : "報表尚未啟用"),
@@ -50,7 +63,7 @@
     const labels = h("section.panel", null, h("h3", null, "標籤產物"), symbols.length ? FX.sortableTable([
       { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" }, { key: "state", label: "狀態" },
       { key: "years", label: "年份" }, { key: "rows", label: "筆數", num: true, fmt: (n) => FX.num(n, 0) },
-    ], symbols, { sortKey: "symbol", asc: true }) : FX.empty("尚無標籤產物", "此頁不會觸發標記計算。"));
+    ], symbols, { focusScope: "regime:labels", sortKey: "symbol", asc: true }) : FX.empty("尚無標籤產物", "此頁不會觸發標記計算。"));
 
     const qualityRows = Object.values(data.quality_reports || {}).map((q) => ({
       symbol: q.symbol, passed: q.passed,
@@ -85,7 +98,7 @@
             fmt: (_x, row) => row.occupancy[key] == null ? "—" : FX.num(row.occupancy[key] * 100, 1) + "%" })),
           { key: "gates", label: "品質門檻", sortable: false },
         ]),
-      ], qualityRows, { tableClass: "regime-version-quality" }) : FX.empty("品質證據尚未就緒", "需要兩個品種完整、且與目前規則及標籤產物綁定的品質報告。")) : null;
+      ], qualityRows, { tableClass: "regime-version-quality", focusScope: "regime:quality" }) : FX.empty("品質證據尚未就緒", "需要兩個品種完整、且與目前規則及標籤產物綁定的品質報告。")) : null;
 
     const groupRows = (data.reports || []).flatMap((r) => (r.groups || []).map((g) => ({
       strategy: r.strategy, symbol: r.symbol, timeframe: r.timeframe,
@@ -96,17 +109,18 @@
     const filters = {};
     const controls = h("div.toolbar", null, ...[["strategy", "策略"], ["symbol", "品種"], ["timeframe", "週期"]].map(([key, label]) => {
       const values = [...new Set(groupRows.map((r) => r[key]).filter(Boolean))].sort();
-      const el = h("select", { "aria-label": label }, h("option", { value: "" }, `全部${label}`), ...values.map((x) => h("option", { value: x }, x)));
+      const el = h("select", { "aria-label": label, "data-focus-key": `regime:filter:${key}` }, h("option", { value: "" }, `全部${label}`), ...values.map((x) => h("option", { value: x }, x)));
+      if (values.includes(state.filters[key])) el.value = state.filters[key];
       filters[key] = el; return el;
     }));
     const reportGrid = h("div");
     const cellGrid = h("div");
     // 單一策略的「波動 × 時段」方格（控制台計劃 P1-7）：每格成交數與期望值，樣本不足灰掉
     const SESSION_ORDER = ["asia_only", "asia_europe_overlap", "europe_only", "europe_united_states_overlap", "united_states_only", "off_session"];
-    function drawCells(strategy) {
+    function drawCells(strategy, shown) {
       FX.clear(cellGrid);
       if (!strategy) { cellGrid.appendChild(h("p.small.muted", null, "在上方選一個策略，即可看它的「波動 × 時段」方格。")); return; }
-      const rows = groupRows.filter((r) => r.strategy === strategy);
+      const rows = shown.filter((r) => r.strategy === strategy);
       const cats = [...new Set(rows.map((r) => r.category || "unlabeled"))].sort((a, b) =>
         ["volatility_high", "volatility_low", "unlabeled"].indexOf(a) - ["volatility_high", "volatility_low", "unlabeled"].indexOf(b));
       const cell = (cat, session) => {
@@ -124,8 +138,9 @@
       cellGrid.appendChild(h("p.small.muted", null, "每格：每筆期望值（點）與成交數；灰色＝少於 30 筆，不作判斷。"));
     }
     function drawReports() {
+      Object.entries(filters).forEach(([k, el]) => { state.filters[k] = el.value; });
       const shown = groupRows.filter((r) => Object.entries(filters).every(([k, el]) => !el.value || r[k] === el.value));
-      drawCells(filters.strategy?.value);
+      drawCells(filters.strategy?.value, shown);
       FX.clear(reportGrid);
       if (!shown.length) { reportGrid.appendChild(FX.empty("沒有符合的分組", "檢查篩選條件或可用報表。")); return; }
       reportGrid.appendChild(FX.sortableTable([
@@ -135,18 +150,32 @@
       { key: "trade_count", label: "成交數", num: true, fmt: (x) => FX.num(x || 0, 0) },
       { key: "win_rate", label: "勝率", sortable: false, num: true, fmt: (x, r) => !r.sufficient_sample ? "樣本不足" : x == null ? "—" : FX.num(x * 100, 1) + "%" },
       { key: "expectancy", label: "期望值", num: true, fmt: (x) => val(x, 2) }, { key: "drawdown", label: "最大回撤", num: true, fmt: (x) => val(x, 2) },
-      ], shown, { tableClass: "regime-version-reports", rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
+      ], shown, { tableClass: "regime-version-reports", focusScope: "regime:reports-table", rowClass: (r) => r.sufficient_sample ? "" : "regime-small-sample" }));
     }
     let wanted = null;
     try { wanted = sessionStorage.getItem("fx.regime.strategy"); sessionStorage.removeItem("fx.regime.strategy"); } catch (_) { /* 忽略 */ }
     if (filters.strategy) {
       const values = [...filters.strategy.options].map((o) => o.value);
-      filters.strategy.value = wanted && values.includes(wanted) ? wanted : (values[1] || "");
+      const chosen = state.filters.strategy !== undefined && values.includes(state.filters.strategy) ? state.filters.strategy :
+        wanted && values.includes(wanted) ? wanted : (values[1] || "");
+      filters.strategy.value = chosen;
+      state.filters.strategy = chosen;
     }
     Object.values(filters).forEach((el) => el.addEventListener("change", drawReports)); drawReports();
     const reports = h("section.panel", null, h("h3", null, "既有策略分組報表"), controls, cellGrid,
-      h("details", null, h("summary.small.muted", null, "全部分組明細（表格）"), reportGrid));
-    FX.fill(main, header, quality, labels, reports);
+      h("details", { "data-refresh-key": "regime:reports" }, h("summary.small.muted", { "data-focus-key": "regime:reports-summary" }, "全部分組明細（表格）"), reportGrid));
+    const stamp = h("p.small.muted.regime-refresh-time", null, FX.timeNode(state.observedAt, "sec", "讀取時間 "),
+      h("span.regime-tz-label", null, `（${FX.tzLabel()}）`));
+    const notice = h("div.regime-refresh-notice");
+    FX.refreshDetails(main, header, stamp, notice, quality, labels, reports);
   }
-  FX.views.regime = (main) => load(main, "default");
+  FX.views.regime = (main) => {
+    FX.setTitle("市況標記");
+    const host = h("div.regime-view-host"); FX.clear(main).appendChild(host);
+    const state = { generation: 0, dead: false, data: null, filters: {} };
+    const onTz = () => { const label = host.querySelector(".regime-tz-label"); if (label) label.textContent = `（${FX.tzLabel()}）`; };
+    document.addEventListener("fx-tz", onTz);
+    load(host, state, "default");
+    return { destroy() { state.dead = true; state.generation += 1; document.removeEventListener("fx-tz", onTz); } };
+  };
 })();

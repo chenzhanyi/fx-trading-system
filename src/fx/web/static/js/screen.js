@@ -308,10 +308,15 @@
         counted ? h("span.small.muted.screen-progress-count", null, `本階段 ${detail.completed} / ${detail.total}`) : null) : null,
       job.message && job.state !== "running" ? jobMessage(job) : null,
       job.state === "queued" && job.id && onCancel ? h("div", null, h("button.btn.ghost", { type: "button",
-        "aria-label": `取消 ${job.code} v${job.version} 的排隊`, onclick: (event) => onCancel(job, event.currentTarget) }, "取消")) : null);
+        "data-focus-key": `screen-task-${job.id}-cancel`, "aria-label": `取消 ${job.code} v${job.version} 的排隊`, onclick: (event) => onCancel(job, event.currentTarget) }, "取消")) : null);
   }
   function jobMessage(job, attrs = {}) {
-    return h("div.small", attrs, FX.errorText(job.message, job.state === "error" ? "neg" : "muted"),
+    const errorText = FX.errorText(job.message, job.state === "error" ? "neg" : "muted");
+    const detail = errorText.querySelector?.("details");
+    if (detail && job.id) detail.setAttribute("data-refresh-key", `screen-task-${job.id}-error`);
+    const copy = errorText.querySelector?.("button.err-copy");
+    if (copy && job.id) copy.setAttribute("data-focus-key", `screen-task-${job.id}-copy`);
+    return h("div.small", attrs, errorText,
       job.diagnostic ? h("div.small.muted", null, "診斷檔：" + job.diagnostic) : null);
   }
   function elapsedText(started) {
@@ -376,7 +381,8 @@
     const selectedStations = new Set(), selectedSymbols = new Set();
     let workers = [], manifest = [], syncJobs = [];
     let workersLoaded = false, manifestLoaded = false;
-    let disposed = false, reading = false, ready = false, sending = false, configError = "", timer = null;
+    let disposed = false, ready = false, sending = false, configError = "", timer = null;
+    let cacheReadGeneration = 0, lastCacheReadAt = null, cacheSnapshotLoaded = false;
 
     function fillChoices(container, items, selected, limit, empty) {
       const key = JSON.stringify(items);
@@ -453,40 +459,38 @@
     }
 
     async function load() {
-      if (disposed || reading) return;
+      if (disposed) return;
       clearTimeout(timer);
-      if (FX.isEditing() && manifestLoaded) {
-        timer = setTimeout(load, 3000);
-        return;
-      }
-      reading = true;
+      const generation = ++cacheReadGeneration;
       try {
         const data = await FX.get(CACHE_PATH);
-        if (disposed || sending) return;
-        const editing = FX.isEditing();
-        if (editing && manifestLoaded) return;
+        if (disposed || generation !== cacheReadGeneration || sending) return;
         // Initialize each option source once even if the user has already
-        // selected from the other source. Later polling must not replace it
-        // while that selection is being edited.
+        // selected from the other source. Existing choice sets and controls
+        // remain stable while polling refreshes the available options.
         if (!Array.isArray(data.symbols)) throw new Error("同步品種清單格式有誤。");
         manifest = data.symbols;
         manifestLoaded = true;
         configError = data.config_error || "";
         syncJobs = data.jobs;
+        lastCacheReadAt = new Date().toISOString();
+        cacheSnapshotLoaded = true;
         ready = true;
         section.hidden = false;
         FX.fill(status, configError ? h("p.small.neg", { role: "alert" }, configError) : null);
         updateForm();
         renderJobs();
       } catch (error) {
-        if (disposed || (FX.isEditing() && manifestLoaded)) return;
+        if (disposed || generation !== cacheReadGeneration) return;
         ready = false;
-        section.hidden = error.status === 404;
-        if (!section.hidden) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
+        section.hidden = error.status === 404 && !cacheSnapshotLoaded;
+        if (!section.hidden) {
+          if (cacheSnapshotLoaded) FX.sourceFailure(status, lastCacheReadAt, "歷史資料同步", error);
+          else if (error.status !== 404) FX.fill(status, FX.errorBox("暫時無法讀取同步狀態：" + error.message, load));
+        }
         updateForm();
       } finally {
-        reading = false;
-        if (!disposed) timer = setTimeout(load, syncJobs.some(cacheActive) ? 2500 : 10000);
+        if (!disposed && generation === cacheReadGeneration) timer = setTimeout(load, syncJobs.some(cacheActive) ? 2500 : 10000);
       }
     }
 
@@ -520,7 +524,7 @@
 
     load();
     return { section, workersLoaded() { return workersLoaded; }, setWorkers(rows) {
-      if (sending || (workersLoaded && FX.isEditing())) return;
+      if (sending) return;
       workers = rows;
       workersLoaded = true;
       updateForm();
@@ -535,14 +539,16 @@
     FX.setTitle("策略篩選");
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
     const jobsError = h("div");
+    const queueReadNotice = h("div");
+    const strategyReadNotice = h("div");
     const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
     const taskFeedback = h("div.screen-batch-feedback");
-    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, taskFeedback, jobsBox);
+    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading, jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。"))), center, historical.section, batch, box);
+      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。"))), strategyReadNotice, center, historical.section, batch, box);
     const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
@@ -562,7 +568,7 @@
     batch.append(h("h3", null, "批次篩選"),
       h("p.small.muted", null, "在下方勾選要篩選的凍結策略。" + WORKER_HELP),
       h("div.toolbar.screen-dispatch", null, h("label", null, "執行工作站", worker), count, submit, clear), removed, result);
-    let destroyed = false, timer = null, loadingQueue = false, queueReady = false, submitting = false;
+    let destroyed = false, timer = null, queueReady = false, queueSnapshotLoaded = false, submitting = false;
     let jobsKey = "", terminalKey = null, tableKey = null;
     let table = null, data = null, capNote = "";
     const view = loadView();
@@ -686,8 +692,8 @@
       const focus = document.activeElement?.dataset?.screenCode;
       checks.clear();
       const rows = filterRows(data.strategies, filter);
-      const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。"
-        + (data.summary_time ? `相關性比較於 ${FX.fmtTime(data.summary_time)}。` : "還沒有做過全部策略一起的相關性比較。")),
+      const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。",
+        data.summary_time ? ["相關性比較於 ", FX.timeNode(data.summary_time), "。"] : "還沒有做過全部策略一起的相關性比較。"),
       h("p.small.muted", null, "篩選條件依各策略記錄中的規則版本顯示；不同版本可能採用不同條件。")];
       if (!rows.length) {
         table = null;
@@ -728,10 +734,10 @@
           fmt: (v, r) => v ? h("span", null, r.ruleset_label ? h("span.badge", { title: "篩選規則版本" }, r.ruleset_label) : null, " ", v) : "—" },
         { key: "passed_gates", label: "已過", title: "目前規則版本中已通過的條件數", num: true, get: passedGates, fmt: (v, r) => `${v}/${shownStatuses(r).length}` },
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
-        { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.fmtTime(v) : "未篩選", stale(r)) },
+        { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.timeNode(v) : "未篩選", stale(r)) },
       ];
       if (!cols.some((c) => c.key === sort.sortKey)) sort = { sortKey: "code", asc: true };
-      table = FX.sortableTable(cols, rows, { ...sort, tableClass: "screen-strategy-table",
+      table = FX.sortableTable(cols, rows, { ...sort, tableClass: "screen-strategy-table", focusScope: "screen-strategy-table",
         onSort: (next) => {
           sort = next;
           checks.clear();                                  // 重畫時依新的顯示順序重新登記
@@ -747,12 +753,20 @@
       if (focus) checks.get(focus)?.input.focus({ preventScroll: true });
     }
 
+    let strategyReadGeneration = 0, strategyReadAt = null, queueReadGeneration = 0, queueReadAt = null;
     async function loadStrategies() {
+      const generation = ++strategyReadGeneration;
       try {
         const data = await FX.get("/api/screen");
-        if (!destroyed) renderStrategies(data);
+        if (!destroyed && generation === strategyReadGeneration) {
+          strategyReadAt = new Date().toISOString();
+          FX.clear(strategyReadNotice);
+          renderStrategies(data);
+        }
       } catch (e) {
-        if (!destroyed && !data) {
+        if (!destroyed && generation === strategyReadGeneration && data) {
+          FX.sourceFailure(strategyReadNotice, strategyReadAt, "策略篩選", e);
+        } else if (!destroyed && generation === strategyReadGeneration && !data) {
           tableKey = null;
           FX.fill(box, FX.errorBox(e.message, loadStrategies));
         }
@@ -764,45 +778,35 @@
       if (jobsKey === key) { updateElapsed(jobsBox); return; }
       jobsKey = key;
       const scroll = jobsBox.querySelector(".screen-task-list")?.scrollTop || 0;
-      const focused = jobsBox.contains(document.activeElement) && document.activeElement.dataset.screenTask;
-      const opened = new Set(Array.from(jobsBox.querySelectorAll("li.screen-task[data-job] details[open]"))
-        .map((d) => d.closest("li.screen-task").dataset.job));
       const active = jobs.filter(activeJob);
       const recent = jobs.filter((job) => !activeJob(job));
       const row = (job) => h("li.screen-task", { "data-job": job.id },
-        h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id }, job.code),
+        h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id, "data-focus-key": `screen-task-${job.id}-link` }, job.code),
           h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
         jobIndicator(job, workers, cancelQueued),
-        h("time.small.muted.screen-task-time", null, FX.fmtTime(job.finished || job.started || job.created)));
+          h("span.small.muted.screen-task-time", null, FX.timeNode(job.finished || job.started || job.created, "min", "", "time")));
       const counts = Object.entries(JOB_STATE).filter(([state]) => !["interrupted", "cancelled", "skipped"].includes(state) || summary[state])
         .map(([state, [label, tone]]) => h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, summary[state] || 0)));
       const list = h("div.screen-task-list", null,
         active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
         recent.length ? h("div.screen-task-recent", null, h("h4", null, "最近任務"),
           h("ul.screen-task-rows", null, recent.map(row))) : null);
-      FX.fill(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
+      FX.refreshDetails(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
         jobs.length ? list : h("p.small.muted.screen-task-empty", null, "目前沒有篩選任務。"));
-      for (const li of list.querySelectorAll("li.screen-task[data-job]")) {
-        if (opened.has(li.dataset.job)) li.querySelector("details")?.setAttribute("open", "");
-      }
       list.scrollTop = scroll;
-      if (focused) Array.from(list.querySelectorAll("[data-screen-task]"))
-        .find((link) => link.dataset.screenTask === focused)?.focus({ preventScroll: true });
     }
 
     async function loadQueue() {
-      if (destroyed || loadingQueue) return;
-      if (FX.isEditing() && historical.workersLoaded()) { clearTimeout(timer); timer = setTimeout(loadQueue, 3000); return; }
-      loadingQueue = true;
+      if (destroyed) return;
+      const generation = ++queueReadGeneration;
       clearTimeout(timer);
       try {
         const d = await FX.get(QUEUE_PATH);
-        if (destroyed || submitting) return;
-        if (FX.isEditing()) {
-          if (!historical.workersLoaded() && Array.isArray(d.workers)) historical.setWorkers(d.workers);
-          return;
-        }
+        if (destroyed || generation !== queueReadGeneration || submitting) return;
         queueReady = true;
+        queueSnapshotLoaded = true;
+        queueReadAt = new Date().toISOString();
+        FX.clear(queueReadNotice);
         FX.clear(jobsError);
         eligibility.clear();
         for (const s of d.strategies) eligibility.set(s.code, s);
@@ -827,23 +831,29 @@
         if (terminalKey !== null && terminalKey !== finished) loadStrategies();
         terminalKey = finished;
       } catch (e) {
-        if (destroyed || submitting || FX.isEditing()) return;
+        if (destroyed || generation !== queueReadGeneration || submitting) return;
         queueReady = false;
         updateSelection();
         if (e.status === 404) {
-          center.hidden = true;
-          batch.hidden = true;
-          box.classList.add("screen-no-batch");
+          if (queueSnapshotLoaded) {
+            FX.sourceFailure(queueReadNotice, queueReadAt, "篩選任務", e);
+          } else {
+            center.hidden = true;
+            batch.hidden = true;
+            box.classList.add("screen-no-batch");
+          }
           return;
         }
         if (!jobsKey) FX.clear(jobsBox);
-        FX.fill(jobsError, FX.errorBox("暫時無法更新篩選任務：" + e.message, loadQueue));
+        if (jobsKey) FX.sourceFailure(queueReadNotice, queueReadAt, "篩選任務", e);
+        else FX.fill(jobsError, FX.errorBox("暫時無法讀取篩選任務：" + e.message, loadQueue));
       } finally {
-        loadingQueue = false;
-        if (!destroyed) timer = setTimeout(loadQueue, center.hidden ? 15000 : 2500);
-        if (queueReady && center.hidden) {
-          center.hidden = false;
-          box.classList.remove("screen-no-batch");
+        if (!destroyed && generation === queueReadGeneration) {
+          timer = setTimeout(loadQueue, center.hidden ? 15000 : 2500);
+          if (queueReady && center.hidden) {
+            center.hidden = false;
+            box.classList.remove("screen-no-batch");
+          }
         }
       }
     }
@@ -894,7 +904,7 @@
 
     loadStrategies();
     loadQueue();
-    return { destroy() { destroyed = true; clearTimeout(timer); historical.destroy(); stopProjection(); } };
+    return { destroy() { destroyed = true; strategyReadGeneration++; queueReadGeneration++; clearTimeout(timer); historical.destroy(); stopProjection(); } };
   };
 
   function metricLine(m) {
@@ -946,7 +956,7 @@
     } else if (g.id === 5) {
       const rng = g.range ? FX.rangeText(g.range[0], g.range[1]) : "";
       body.push(h("p", null, `驗證段 ${rng}：成交 ${FX.num(g.n_trades, 0)} 筆（門檻：至少 ${g.threshold_trades} 筆，按年數從調參段的門檻折算），平均每筆 ${pips(g.expectancy_pips)}（門檻：大於 0）。`));
-      body.push(h("p.small.muted", null, `動用於 ${FX.fmtTime(g.ran_at)}` + (g.reused ? "（重複篩選時沿用這次的結果，沒有再看驗證段）" : "") +
+      body.push(h("p.small.muted", null, "動用於 ", FX.timeNode(g.ran_at), (g.reused ? "（重複篩選時沿用這次的結果，沒有再看驗證段）" : "") +
         (g.prior_uses ? `；這個版本之前已動用過 ${g.prior_uses} 次` : "") + "。驗證段每多看一次，它的參考價值就少一分。"));
     }
     return h("div.group", null, head, body);
@@ -1151,7 +1161,7 @@
     }
 
     const trades = data.trades || [];
-    panel.appendChild(h("details.screen-history-trades", null,
+    panel.appendChild(h("details.screen-history-trades", { "data-refresh-key": "screen-history-trades" },
       h("summary", null, `逐筆成交（${FX.num(trades.length, 0)} 筆）`),
       trades.length ? FX.sortableTable([
         { key: "entry_time", label: "入場（UTC）", fmt: (v) => utcDate(v) },
@@ -1169,74 +1179,84 @@
   FX.views.screen = function (main, code) {
     FX.setTitle(code, "策略篩選");
     const box = h("div", null, FX.loading());
+    const readNotice = h("div"), detailNotice = h("div"), jobNotice = h("div");
+    readNotice.append(detailNotice, jobNotice);
     const taskLink = h("a.btn", { href: QUEUE_LINK, hidden: true }, "篩選任務");
-    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), box);
+    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, box);
     box.classList.add("screen-detail-body");
     const jobPath = "/api/screen/" + encodeURIComponent(code) + "/job";
-    let timer = null, destroyed = false, submitting = false, loading = false;
+    let timer = null, destroyed = false, submitting = false, detailReadGeneration = 0;
     let flash = "", flashError = "";
-    let lastDetail = null, workers = [], workersLoaded = false, workerChoice = "auto", detailKey = "";
+    let lastDetail = null, lastJob = null, detailReadAt = null, jobReadAt = null, workers = [], workersLoaded = false, workerChoice = "auto", detailKey = "";
     let historyKey = "", historyData = null, historyError = "";
     let historyCleanups = [];
     function clearHistoryCharts() {
       for (const cleanup of historyCleanups.splice(0)) { try { cleanup(); } catch (_) { /* ignore chart teardown errors */ } }
     }
     async function load() {
-      if (destroyed || loading) return;
+      if (destroyed) return;
       clearTimeout(timer);
-      loading = true;
+      const generation = ++detailReadGeneration;
       let job = null, jobError = "", detailError = "";
       try {
         const [jobResult, detailResult, workerResult] = await Promise.allSettled([
           FX.get(jobPath), FX.get("/api/screen/" + encodeURIComponent(code)),
           workersLoaded ? Promise.resolve(null) : FX.get(QUEUE_PATH),
         ]);
-        if (destroyed) return;
-        if (jobResult.status === "fulfilled") job = jobResult.value;
-        else jobError = jobResult.reason.message;
-        if (detailResult.status === "fulfilled") lastDetail = detailResult.value;
-        else detailError = detailResult.reason.message;
+        if (destroyed || generation !== detailReadGeneration) return;
+        if (jobResult.status === "fulfilled") { job = jobResult.value; lastJob = job; jobReadAt = new Date().toISOString(); }
+        else { jobError = jobResult.reason.message; job = lastJob; }
+        const detailSucceeded = detailResult.status === "fulfilled";
+        let detail = detailSucceeded ? detailResult.value : lastDetail;
+        if (!detailSucceeded) detailError = detailResult.reason.message;
         if (workerResult.status === "fulfilled" && workerResult.value) {
           workers = workerResult.value.workers;
           workersLoaded = true;
           taskLink.hidden = false;
         } else if (workerResult.reason?.status === 404) workersLoaded = true;
-        if (lastDetail) {
-          const record = lastDetail.record;
-          const nextHistoryKey = record ? JSON.stringify([record.version, record.screened_at, lastDetail.record_state]) : "";
+        if (detail) {
+          const record = detail.record;
+          const nextHistoryKey = record ? JSON.stringify([record.version, record.screened_at, detail.record_state]) : "";
           if (nextHistoryKey !== historyKey) {
-            historyKey = nextHistoryKey; historyData = null; historyError = "";
+            let nextHistoryData = null, nextHistoryError = "";
             if (record) {
               const advertised = record.history_chart?.endpoint;
               const allowedPath = "/api/screen/" + encodeURIComponent(code) + "/chart";
               const path = typeof advertised === "string" && advertised === allowedPath ? advertised : allowedPath;
-              try { historyData = await FX.get(path); }
-              catch (e) { historyError = e.message; }
+              try { nextHistoryData = await FX.get(path); }
+              catch (e) { nextHistoryError = e.message; }
+              if (destroyed || generation !== detailReadGeneration) return;
             }
+            historyKey = nextHistoryKey;
+            historyData = nextHistoryData;
+            historyError = nextHistoryError;
           }
-          render(lastDetail, job, jobError || detailError);
+          if (detailSucceeded) { lastDetail = detail; detailReadAt = new Date().toISOString(); }
+          render(detail, job, jobError, detailError);
         } else FX.fill(box, FX.errorBox(detailError, load));
       } finally {
-        loading = false;
-        if (!destroyed && (activeJob(job) || jobError || detailError)) timer = setTimeout(load, 2500);
+        if (!destroyed && generation === detailReadGeneration && (activeJob(job) || jobError || detailError)) timer = setTimeout(load, 2500);
       }
     }
-    function render(d, job, jobError) {
-      const key = JSON.stringify([d, job, jobError, workers, flash, flashError, historyKey, historyError]);
+    function render(d, job, jobError, detailError) {
+      const key = JSON.stringify([d, job, jobError, detailError, workers, flash, flashError, historyKey, historyError]);
       if (key === detailKey) { updateElapsed(box); return; }
       detailKey = key;
       clearHistoryCharts();
-      FX.clear(box);
-      box.appendChild(h("dl.kv.screen-detail-meta", null,
+      FX.clear(detailNotice); FX.clear(jobNotice);
+      const rendered = h("div");
+      rendered.appendChild(h("dl.kv.screen-detail-meta", null,
         h("dt", null, "名稱"), h("dd", null, d.name || "—"),
         h("dt", null, "品種／週期"), h("dd", null, `${d.symbol || "—"} ${d.timeframe || ""}`),
         h("dt", null, "凍結"), h("dd", null, freezeBadge(d.freeze))));
-      box.appendChild(jobPanel(d, job, jobError));
+      if (detailError) FX.sourceFailure(detailNotice, detailReadAt, "篩選詳情", new Error(detailError));
+      if (jobError) FX.sourceFailure(jobNotice, lastJob ? jobReadAt : null, "篩選任務", new Error(jobError));
+      rendered.appendChild(jobPanel(d, job, jobError));
       const rec = d.record;
-      if (!rec) { box.appendChild(h("p.muted", null, "目前沒有篩選結果。")); return; }
+      if (!rec) { rendered.appendChild(h("p.muted", null, "目前沒有篩選結果。")); FX.refreshDetails(box, ...Array.from(rendered.childNodes)); return; }
       const ruleLabel = rec.ruleset_id === "two_round_v2" ? `兩輪制 v2 · ${rec.family_id || "家族未標記"} · N=${rec.family_n ?? "—"}` : "五道門（legacy）";
-      box.appendChild(h("p.small.muted", null, `規則版本：${ruleLabel} · ${rec.rules_hash ? "配置 " + rec.rules_hash.slice(0, 12) : "舊記錄沒有規則快照"}`));
-      if (d.record_state === "stale") box.appendChild(h("div.warn", null, `下面是 v${rec.version} 的篩選結果，策略已經改過，需要重新篩選。`));
+      rendered.appendChild(h("p.small.muted", null, `規則版本：${ruleLabel} · ${rec.rules_hash ? "配置 " + rec.rules_hash.slice(0, 12) : "舊記錄沒有規則快照"}`));
+      if (d.record_state === "stale") rendered.appendChild(h("div.warn", null, `下面是 v${rec.version} 的篩選結果，策略已經改過，需要重新篩選。`));
       const isV2 = rec.ruleset_id === "two_round_v2";
       const cohort = rec.cohort || rec.correlation || {};
       const cohortPending = cohort.status === "pending_cohort" || rec.gates?.A4?.status === "pending_cohort";
@@ -1247,24 +1267,25 @@
         : isV2 && cohortPending ? "首輪統計已完成，候選裁定待處理"
         : rec.passed ? (isV2 ? "首輪檢查通過" : "篩選條件全部通過")
           : rec.stopped_at ? `停在 ${rec.stopped_at}「${GATES[Number(rec.stopped_at) - 1]?.name || "篩選條件"}」` : "尚未通過全部條件";
-      box.appendChild(h("div.cards#screen-results", null,
+      rendered.appendChild(h("div.cards#screen-results", null,
         h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: redundant ? "muted" : rec.passed || candidate ? "pos" : "neg" }, verdict)),
         h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, redundant ? (cohort.reason || `冗餘${cohort.selected_by ? `（被 ${cohort.selected_by} 取代）` : ""}`) : cohortPending ? "等待同品種、同類候選裁定" : candidate ? "目前候選" : !rec.statistical_passed && !rec.passed ? "未通過統計檢查，未進入候選裁定" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
-        h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.fmtTime(rec.screened_at))),
+        h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.timeNode(rec.screened_at))),
         h("div.card", null, h("div.card-label", null, "耗時"), h("div.card-value", { title: "這個策略自己的回測計算時間；括號裡是同批一起篩選從開始到結束的時間" },
           (rec.gates["1"] && rec.gates["1"].cached && !rec.run_seconds ? "取自之前算好的結果"
             : FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）")))));
-      if (redundant) box.appendChild(h("p.small.muted", null, "既有影子管道繼續累積；此狀態只影響後續候選資格。"));
+      if (redundant) rendered.appendChild(h("p.small.muted", null, "既有影子管道繼續累積；此狀態只影響後續候選資格。"));
       const cfg = rec.config || {};
       const rangeText = screenRecordedRangeText(rec, isV2);
-      box.appendChild(h("p.small.muted", null, isV2 ? `口徑：${rec.weighting || "按固定手數折算期望點數"}。${rangeText}`
+      rendered.appendChild(h("p.small.muted", null, isV2 ? `口徑：${rec.weighting || "按固定手數折算期望點數"}。${rangeText}`
         : `口徑：固定 ${cfg.lots} 手，成績以點計；策略自己縮小倉位的筆按比例少算點數，分批平倉的筆按整筆算。${rangeText}`));
       for (const [id, gate] of Object.entries(rec.gates || {})) {
-        if (rec.ruleset_id === "two_round_v2") box.appendChild(v2GateBlock(id, { ...gate, id }));
-        else if (["1", "2", "3", "4", "5"].includes(id)) box.appendChild(gateBlock(gate, rec));
+        if (rec.ruleset_id === "two_round_v2") rendered.appendChild(v2GateBlock(id, { ...gate, id }));
+        else if (["1", "2", "3", "4", "5"].includes(id)) rendered.appendChild(gateBlock(gate, rec));
       }
-      box.appendChild(historyChartPanel(historyData, code, historyError, () => { historyKey = ""; load(); },
+      rendered.appendChild(historyChartPanel(historyData, code, historyError, () => { historyKey = ""; load(); },
         (cleanup) => historyCleanups.push(cleanup)));
+      FX.refreshDetails(box, ...Array.from(rendered.childNodes));
     }
     function jobPanel(d, job, jobError) {
       const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略篩選"));
@@ -1305,10 +1326,10 @@
         panel.appendChild(h("button.btn", { type: "button", onclick: () => box.querySelector("#screen-results")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "查看下方結果"));
       } else if (canRun) {
         const help = h("p.small.muted", { id: "screen-job-help" }, `本次會篩選凍結版本 v${job.version}；完成後結果會顯示在本頁。`);
-        const worker = h("select", { "aria-label": "執行工作站", onchange: () => { workerChoice = worker.value; } });
+        const worker = h("select", { "aria-label": "執行工作站", "data-focus-key": "screen-detail-worker", onchange: () => { workerChoice = worker.value; } });
         syncWorkers(worker, workers);
         if (workers.some((w) => w.id === workerChoice && w.enabled !== false)) worker.value = workerChoice;
-        const button = h("button.btn.primary", { type: "button", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "開始篩選");
+        const button = h("button.btn.primary", { type: "button", "data-focus-key": "screen-detail-run", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "開始篩選");
         panel.append(help, h("div.toolbar.screen-dispatch", null, workers.length ? h("label", null, "執行工作站", worker) : null, button));
         if (workers.length) panel.appendChild(h("p.small.muted", null, WORKER_HELP));
       } else if (!active && !job.eligible && !current && !job.reasons?.length) {
@@ -1353,6 +1374,6 @@
       }
     }
     load();
-    return { destroy() { destroyed = true; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
+    return { destroy() { destroyed = true; detailReadGeneration++; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
   };
 })();

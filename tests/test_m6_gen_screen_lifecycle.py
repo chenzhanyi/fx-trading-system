@@ -1,0 +1,317 @@
+"""Node-level regressions for generation and screen request lifecycle behavior."""
+from __future__ import annotations
+
+from m6_dom import run_dom
+
+
+GEN_SETUP = r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const stamp = "2026-11-28T00:00:00Z";
+const good = { settings: { provider: "codex", model: "model", effort: "low", timeout_minutes: 10,
+  verify_timeout_minutes: 10, upload_max_kb: 512 }, queue: { paused: false, max_parallel: 1 }, symbols: ["EURUSD"],
+  tasks: [{ code: "alpha", name: "Alpha strategy", symbol: "EURUSD", state: "running", state_label: "進行中",
+    updated: stamp, current_phase: null }] };
+let reads = 0, nextRead = null;
+FX.get = (path) => {
+  if (path !== "/api/gen") throw new Error("unexpected GET " + path);
+  reads++;
+  if (nextRead) { const result = nextRead; nextRead = null; return result.promise; }
+  return Promise.resolve(good);
+};
+FX.post = async () => ({});
+const view = FX.views.genList(main);
+await flush();
+'''
+
+
+def test_gen_poll_keeps_search_selection_and_rows_and_marks_stale_data():
+    run_dom("common.js", "gen.js", code=GEN_SETUP + r'''
+const search = main.querySelector('input[type="search"]');
+const row = main.querySelector("tbody tr");
+const check = row.querySelector('input[type="checkbox"]');
+search.value = "alpha";
+search.dispatchEvent(new Event("input"));
+check.checked = true;
+check.dispatchEvent(new Event("change", { bubbles: true }));
+const details = main.querySelector("details.gen-import");
+assert.ok(details);
+details.open = true;
+const paste = main.querySelector("textarea");
+paste.value = "draft that must survive polling";
+paste.focus();
+const nodeBefore = row;
+await advance(3000);
+assert.equal(reads, 2);
+assert.equal(main.querySelector('input[type="search"]'), search);
+assert.equal(main.querySelector("tbody tr"), nodeBefore);
+assert.equal(search.value, "alpha");
+assert.equal(check.checked, true);
+assert.equal(details.open, true);
+assert.equal(paste.value, "draft that must survive polling");
+assert.equal(document.activeElement, paste);
+assert.ok(main.querySelector("[data-fx-time]"), "updated time is directly reformatable");
+
+const pending = deferred();
+nextRead = pending;
+await advance(3000);
+assert.equal(reads, 3);
+pending.reject(new Error("offline"));
+await flush();
+const notice = main.querySelector('[role="status"]');
+assert.ok(notice && text(notice).includes("生成任務讀取失敗"));
+assert.ok(text(notice).includes("保留內容"));
+assert.ok(text(notice).includes("最後成功載入"));
+assert.equal(main.querySelector("tbody tr"), nodeBefore);
+view.destroy();
+''')
+
+
+def test_gen_failure_before_first_read_does_not_claim_retained_data():
+    run_dom("common.js", "gen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+FX.get = async () => { throw new Error("offline"); };
+const main = document.getElementById("main");
+FX.views.genList(main);
+await flush();
+assert.ok(text(main).includes("offline"));
+assert.ok(!text(main).includes("保留內容"));
+assert.ok(!text(main).includes("最後成功載入"));
+''')
+
+
+def test_screen_detail_retains_detail_and_job_timestamps_independently():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+let jobReads = 0;
+FX.get = async (path) => {
+  if (path === "/api/screen/alpha/job") {
+    jobReads++;
+    if (jobReads > 1) throw new Error("queue offline");
+    return { eligible: false, state: "running", started: "2026-11-28T00:00:00Z", reasons: [] };
+  }
+  if (path === "/api/screen/alpha") return { code: "alpha", name: "Alpha", symbol: "EURUSD", timeframe: "M5",
+    freeze: { status: "frozen", label: "已凍結" }, record: null, record_state: "none" };
+  if (path === "/api/screen/jobs") { const error = new Error("unavailable"); error.status = 404; throw error; }
+  throw new Error("unexpected GET " + path);
+};
+FX.post = async () => ({});
+const view = FX.views.screen(main, "alpha");
+await flush();
+assert.ok(text(main).includes("Alpha"));
+await advance(2500);
+assert.ok(text(main).includes("篩選任務讀取失敗"));
+assert.ok(text(main).includes("保留"));
+assert.ok(text(main).includes("最後成功載入") || text(main).includes("2026-11-28"));
+assert.ok(text(main).includes("Alpha"), "last successful strategy detail remains visible");
+view.destroy();
+''')
+
+
+def test_screen_first_job_read_failure_has_no_false_retained_notice():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+FX.get = async (path) => {
+  if (path === "/api/screen/alpha/job") throw new Error("queue offline");
+  if (path === "/api/screen/alpha") return { code: "alpha", name: "Alpha", symbol: "EURUSD", timeframe: "M5",
+    freeze: { status: "frozen", label: "已凍結" }, record: null, record_state: "none" };
+  if (path === "/api/screen/jobs") { const error = new Error("unavailable"); error.status = 404; throw error; }
+  throw new Error("unexpected GET " + path);
+};
+const view = FX.views.screen(main, "alpha");
+await flush();
+assert.ok(text(main).includes("目前無可保留的內容"));
+assert.ok(!text(main).includes("保留 —"));
+view.destroy();
+''')
+
+
+def test_gen_destroy_ignores_in_flight_poll_result():
+    run_dom("common.js", "gen.js", code=GEN_SETUP + r'''
+const pending = deferred();
+nextRead = pending;
+await advance(15000);
+assert.equal(reads, 2);
+const before = text(main);
+view.destroy();
+pending.resolve({ ...good, tasks: [{ ...good.tasks[0], state_label: "過期回應" }] });
+await flush();
+assert.equal(text(main), before);
+''')
+
+
+def test_screen_detail_only_applies_latest_overlapping_job_read():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const older = deferred(), newer = deferred();
+let jobReads = 0;
+FX.get = async (path) => {
+  if (path === "/api/screen/alpha/job") {
+    jobReads++;
+    if (jobReads === 1) throw new Error("initial offline");
+    if (jobReads === 2) return older.promise;
+    if (jobReads === 3) return newer.promise;
+  }
+  if (path === "/api/screen/alpha") return { code: "alpha", name: "Alpha", symbol: "EURUSD", timeframe: "M5",
+    freeze: { status: "frozen", label: "已凍結" }, record: null, record_state: "none" };
+  if (path === "/api/screen/jobs") { const error = new Error("unavailable"); error.status = 404; throw error; }
+  throw new Error("unexpected GET " + path);
+};
+const view = FX.views.screen(main, "alpha");
+await flush();
+const retry = findText(main, "button", "重試讀取狀態");
+assert.ok(retry);
+retry.click();
+await flush();
+retry.click();
+await flush();
+newer.resolve({ eligible: false, state: "none", reasons: [] });
+await flush();
+older.resolve({ eligible: false, state: "queued", id: "stale", code: "alpha", version: 1, reasons: [] });
+await flush();
+assert.equal(jobReads, 3);
+assert.ok(!text(main).includes("排隊中"), "older queued response must not overwrite the latest job state");
+assert.ok(text(main).includes("Alpha"));
+view.destroy();
+''')
+
+
+def test_screen_latest_list_read_respects_rapid_search_and_discards_older_response():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const oldList = deferred(), newList = deferred();
+const row = (code, name, version) => ({ code, name, symbol: "EURUSD", timeframe: "M5",
+  freeze: { status: "frozen", label: "已凍結", version }, version, record_state: "none",
+  gate_statuses: [], gate_results: {}, stop_reason: "", gates: [] });
+const baseRows = [row("alpha", "Alpha", 1), row("beta", "Beta", 1)];
+let listReads = 0, queueReads = 0;
+FX.get = async (path) => {
+  if (path === "/api/screen") {
+    listReads++;
+    if (listReads === 1) return { strategies: baseRows, summary_time: null };
+    if (listReads === 2) return oldList.promise;
+    if (listReads === 3) return newList.promise;
+  }
+  if (path === "/api/screen/jobs") {
+    queueReads++;
+    const version = queueReads === 1 ? 1 : queueReads === 2 ? 2 : 3;
+    return { strategies: ["alpha", "beta"].map((code) => ({ code, version: code === "alpha" ? version : 1,
+      eligible: true, reasons: [] })), jobs: [], summary: {}, workers: [] };
+  }
+  if (path === "/api/screen/cache") return { symbols: [], jobs: [] };
+  throw new Error("unexpected GET " + path);
+};
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+const search = main.querySelector('input[type="search"]');
+search.value = "Alpha"; search.dispatchEvent(new Event("input"));
+await advance(2500); // Queue version change starts list read #2.
+assert.equal(listReads, 2);
+search.value = "Beta"; search.dispatchEvent(new Event("input"));
+await advance(2500); // A second queue change starts the latest list read #3.
+assert.equal(listReads, 3);
+newList.resolve({ strategies: [row("alpha", "Alpha", 3), row("beta", "Beta", 3)], summary_time: null });
+await flush();
+assert.equal(search.value, "Beta");
+assert.ok(text(main).includes("beta"));
+oldList.resolve({ strategies: [row("alpha", "Alpha stale", 2)], summary_time: null });
+await flush();
+search.value = ""; search.dispatchEvent(new Event("input"));
+assert.ok(text(main).includes("beta"));
+assert.ok(!text(main).includes("Alpha stale"), "late earlier list response must not replace the newest list");
+view.destroy();
+''')
+
+
+def test_screen_cache_poll_after_submit_supersedes_older_snapshot():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const oldCache = deferred(), newCache = deferred();
+const cached = { symbols: [{ symbol: "EURUSD", files: 2, bytes: 120 }], jobs: [] };
+const syncJob = { id: "sync-new", worker: "ws-a", state: "syncing", symbols: ["EURUSD"], files_total: 0,
+  bytes_total: 0, bytes_completed: 0, cache_hits: 0, bytes_uploaded: 0, files_completed: 0 };
+let cacheReads = 0, posted = false;
+FX.get = async (path) => {
+  if (path === "/api/screen/cache") {
+    cacheReads++;
+    if (cacheReads === 1) return cached;
+    if (cacheReads === 2) return oldCache.promise;
+    if (cacheReads === 3) return newCache.promise;
+    if (cacheReads === 4) throw new Error("cache offline");
+  }
+  if (path === "/api/screen/jobs") return { strategies: [], jobs: [], summary: {}, workers: [{ id: "ws-a", label: "工作站 A", enabled: true }] };
+  if (path === "/api/screen") return { strategies: [], summary_time: null };
+  throw new Error("unexpected GET " + path);
+};
+FX.post = async () => { posted = true; return { jobs: [syncJob] }; };
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+const station = main.querySelector('input[value="ws-a"]');
+const symbol = main.querySelector('input[value="EURUSD"]');
+station.checked = true;
+station.dispatchEvent(new Event("change", { bubbles: true }));
+symbol.checked = true;
+symbol.dispatchEvent(new Event("change", { bubbles: true }));
+await advance(10000); // An older cache snapshot is now in flight.
+assert.equal(cacheReads, 2);
+const send = findText(main, "button", "預先同步歷史資料");
+assert.equal(send.disabled, false, text(main));
+send.click();
+await flush();
+assert.ok(posted);
+assert.equal(cacheReads, 3);
+newCache.resolve({ ...cached, jobs: [syncJob] });
+await flush();
+oldCache.resolve(cached);
+await flush();
+assert.ok(text(main).includes("syncing") || text(main).includes("同步中"));
+await advance(2500);
+assert.ok(cacheReads >= 4);
+assert.ok(text(main).includes("最後成功載入"), "cache failure reports the successful snapshot time");
+view.destroy();
+''')
+
+
+def test_screen_job_error_details_and_focus_survive_poll():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+let queueReads = 0;
+const task = (ending) => ({ id: "job-1", code: "bad", version: 1, state: "error",
+  message: "detailed error " + "x".repeat(170) + ending, finished: "2026-11-28T00:00:00Z" });
+FX.get = async (path) => {
+  if (path === "/api/screen/jobs") {
+    queueReads++;
+    if (queueReads > 2) { const error = new Error("queue offline"); error.status = 404; throw error; }
+    return { strategies: [], jobs: [task(String(queueReads))], summary: { error: 1 }, workers: [] };
+  }
+  if (path === "/api/screen") return { strategies: [], summary_time: null };
+  if (path === "/api/screen/cache") { const error = new Error("unavailable"); error.status = 404; throw error; }
+  throw new Error("unexpected GET " + path);
+};
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+const detail = main.querySelector('li[data-job="job-1"] details[data-refresh-key]');
+const link = main.querySelector('a[data-screen-task="job-1"]');
+assert.ok(detail && link);
+detail.open = true;
+link.focus();
+await advance(2500);
+const refreshed = main.querySelector('li[data-job="job-1"] details[data-refresh-key]');
+assert.equal(refreshed, detail, "stable details node is retained by job ID");
+assert.equal(refreshed.open, true);
+assert.equal(document.activeElement.dataset.screenTask, "job-1");
+await advance(2500);
+assert.equal(main.querySelector('li[data-job="job-1"] details[data-refresh-key]'), detail);
+assert.equal(detail.open, true);
+assert.ok(text(main).includes("篩選任務讀取失敗"));
+assert.ok(text(main).includes("保留內容"));
+assert.ok(text(main).includes("最後成功載入"));
+view.destroy();
+''')
