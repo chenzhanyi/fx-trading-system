@@ -1,6 +1,8 @@
 import json
 import threading
 
+import pytest
+
 from m6_dom import run_dom
 from fx.web.report_files import read_reports
 from fx.web.risk_view import risk_compare_reports
@@ -131,4 +133,77 @@ assert.ok(text.includes("快照之後資料已推進，報告可能不再對應�
 assert.ok(!text.includes("SNAPSHOT_ADVANCED"));
 assert.ok(requested.includes("/api/risk/account/compare-reports"));
 assert.ok(requested.some((path) => path.startsWith("/api/risk/account?")));
+''')
+
+
+@pytest.mark.parametrize("saved_report,filename,version,cutoff", [
+    (None, None, None, None),
+    ({"ok": True}, None, None, None),
+    ({"equal": True, "mismatch": [], "end_event_id": 17,
+      "replayed": {"state": {"config": {"version": 7}}}}, "completed.json", 7, 17),
+    ({"config_version": 0, "end_event_id": 0}, "metadata.json", 0, 0),
+], ids=["empty-directory", "unrecognizable-json", "incomplete-compare", "metadata-only-zero"])
+def test_compare_report_http_and_dom_projection(tmp_path, monkeypatch, saved_report, filename, version, cutoff):
+    folder = tmp_path / "reports" / "risk" / "compare"
+    folder.mkdir(parents=True)
+    if saved_report is not None:
+        name = filename or "unrelated.json"
+        (folder / name).write_text(json.dumps(saved_report))
+    monkeypatch.setattr("fx.web.risk_view.data_config.ROOT", tmp_path)
+
+    handler = object.__new__(Handler)
+    handler.headers = {"Host": "127.0.0.1"}
+    handler.path = RISK_COMPARE_REPORTS_PATH
+    replies = []
+    handler._json = lambda status, obj: replies.append((status, obj))
+
+    class Server:
+        _admission_lock = threading.RLock()
+        _admission_closed = False
+
+    handler.server = Server()
+    handler._dispatch("GET")
+    api_status, api_payload = replies[-1]
+    assert api_status == 200
+    if filename is None:
+        assert api_payload == {"reports": []}
+    else:
+        assert len(api_payload["reports"]) == 1
+        row = api_payload["reports"][0]
+        assert row["filename"] == filename
+        assert row["config_version"] == version
+        assert row["end_event_id"] == cutoff
+        assert row["status_label"] == "證據不足"
+
+    # Feed the exact HTTP payload into the page's GET stub so projection and
+    # rendering are checked together against the same saved report response.
+    api_json = json.dumps(api_payload, ensure_ascii=False)
+    run_dom("common.js", "risk.js", code=f'''
+const apiPayload = {api_json};
+FX.setTitle = () => {{}};
+FX.get = async (path) => path === "/api/risk/account/compare-reports" ? apiPayload : {{
+  account: {{ state: "disabled", label: "已合併但停用" }}, snapshot: {{}},
+  decisions: {{ items: [], page: 1, pages: 0, total: 0 }},
+}};
+FX.post = () => {{ throw new Error("risk report view must not POST"); }};
+FX.num = (x) => String(x);
+FX.fmtTime = () => "time";
+FX.reasonLabel = (x) => x;
+const root = document.createElement("main");
+FX.views.risk(root);
+await new Promise(setImmediate);
+const row = root.querySelector(".risk-compare-row");
+const expectedFilename = {json.dumps(filename, ensure_ascii=False)};
+if (expectedFilename !== null) {{
+  assert.ok(row, "saved report should render a row");
+  const values = Object.fromEntries(row.querySelectorAll("dt").map((dt) => [dt.textContent, dt.nextSibling.textContent]));
+  assert.equal(values["風控設定版本"], String({json.dumps(version)}));
+  assert.equal(values["快照截止事件"], String({json.dumps(cutoff)}));
+  assert.ok(row.textContent.includes(expectedFilename));
+  assert.ok(row.textContent.includes("證據不足"));
+  assert.ok(!root.textContent.includes("目前沒有已保存的比對報告"));
+}} else {{
+  assert.ok(root.textContent.includes("目前沒有已保存的比對報告"));
+  assert.equal(root.querySelectorAll(".risk-compare-row").length, 0);
+}}
 ''')
