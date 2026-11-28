@@ -315,7 +315,7 @@ def risk_compare_reports():
         latest = report.get("latest_event_id")
         if reason == "SNAPSHOT_ADVANCED" or (cutoff is not None and isinstance(latest, int)
                                                and not isinstance(latest, bool) and latest > cutoff):
-            status, label = "advanced", "已推進"
+            status, label = "advanced", "已推進" if complete else "已推進・證據不足"
         elif not complete or not isinstance(equal, bool):
             status, label = "insufficient", "證據不足"
         else:

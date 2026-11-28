@@ -136,14 +136,20 @@ assert.ok(requested.some((path) => path.startsWith("/api/risk/account?")));
 ''')
 
 
-@pytest.mark.parametrize("saved_report,filename,version,cutoff", [
-    (None, None, None, None),
-    ({"ok": True}, None, None, None),
+@pytest.mark.parametrize("saved_report,filename,version,cutoff,status_label", [
+    (None, None, None, None, None),
+    ({"ok": True}, None, None, None, None),
     ({"equal": True, "mismatch": [], "end_event_id": 17,
-      "replayed": {"state": {"config": {"version": 7}}}}, "completed.json", 7, 17),
-    ({"config_version": 0, "end_event_id": 0}, "metadata.json", 0, 0),
-], ids=["empty-directory", "unrecognizable-json", "incomplete-compare", "metadata-only-zero"])
-def test_compare_report_http_and_dom_projection(tmp_path, monkeypatch, saved_report, filename, version, cutoff):
+      "replayed": {"state": {"config": {"version": 7}}}}, "completed.json", 7, 17, "證據不足"),
+    ({"config_version": 0, "end_event_id": 0}, "metadata.json", 0, 0, "證據不足"),
+    ({"reason_code": "SNAPSHOT_ADVANCED", "latest_event_id": 18, "end_event_id": 17,
+      "config_version": 7}, "advanced-incomplete.json", 7, 17, "已推進・證據不足"),
+    ({"reason_code": "SNAPSHOT_ADVANCED", "latest_event_id": 18, "end_event_id": 17,
+      "config_version": 7, "input_hash": "input", "config_hash": "config"},
+     "advanced-complete.json", 7, 17, "已推進"),
+], ids=["empty-directory", "unrecognizable-json", "incomplete-compare", "metadata-only-zero",
+       "advanced-incomplete", "advanced-complete"])
+def test_compare_report_http_and_dom_projection(tmp_path, monkeypatch, saved_report, filename, version, cutoff, status_label):
     folder = tmp_path / "reports" / "risk" / "compare"
     folder.mkdir(parents=True)
     if saved_report is not None:
@@ -173,7 +179,10 @@ def test_compare_report_http_and_dom_projection(tmp_path, monkeypatch, saved_rep
         assert row["filename"] == filename
         assert row["config_version"] == version
         assert row["end_event_id"] == cutoff
-        assert row["status_label"] == "證據不足"
+        assert row["status_label"] == status_label
+        assert row["status"] == ("advanced" if status_label.startswith("已推進") else "insufficient")
+        if status_label.startswith("已推進"):
+            assert row["latest_event_id"] == 18
 
     # Feed the exact HTTP payload into the page's GET stub so projection and
     # rendering are checked together against the same saved report response.
@@ -200,7 +209,18 @@ if (expectedFilename !== null) {{
   assert.equal(values["風控設定版本"], String({json.dumps(version)}));
   assert.equal(values["快照截止事件"], String({json.dumps(cutoff)}));
   assert.ok(row.textContent.includes(expectedFilename));
-  assert.ok(row.textContent.includes("證據不足"));
+  assert.equal(row.querySelector(".risk-compare-title .badge").textContent, {json.dumps(status_label, ensure_ascii=False)});
+  const advancedWarnings = row.querySelectorAll(".risk-compare-advanced");
+  assert.equal(advancedWarnings.length, {1 if status_label and status_label.startswith("已推進") else 0});
+  if (expectedFilename.startsWith("advanced-")) {{
+    assert.equal(values["比對結束時的最新事件"], "18");
+  }}
+  if (expectedFilename === "advanced-complete.json") {{
+    assert.ok(!row.textContent.includes("證據不足"));
+  }}
+  if (expectedFilename === "completed.json" || expectedFilename === "metadata.json") {{
+    assert.ok(!row.textContent.includes("已推進"));
+  }}
   assert.ok(!root.textContent.includes("目前沒有已保存的比對報告"));
 }} else {{
   assert.ok(root.textContent.includes("目前沒有已保存的比對報告"));
