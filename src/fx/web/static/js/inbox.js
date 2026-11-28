@@ -469,6 +469,10 @@
       h("div.toolbar", null, h("a.btn", { href: "#/inbox" }, "收件庫"), h("a.btn.primary", { href: "#/inbox/external", "aria-current": "page" }, "外部產物")));
     const refLine = h("div.external-ref-line", null, "外部參照・單位 R・不參與排名");
     const notice = h("div", { role: "status", "aria-live": "polite" });
+    const capabilities = h("details.panel.external-capabilities.external-upload", { "aria-label": "引擎能力目錄" },
+      h("summary", null, "檢視本地引擎能力與依賴雜湊"));
+    const capabilityContent = h("div.small.muted", null, "正在讀取本地引擎能力…");
+    capabilities.append(capabilityContent);
     const uploadStatus = h("span.small.muted");
     const fileInput = h("input", { type: "file", multiple: true, "aria-label": "選擇外部參照檔案" });
     const uploadForm = h("form.panel.external-upload", { onsubmit: (event) => {
@@ -480,7 +484,7 @@
       uploadStatus);
     const list = h("section.panel.external-list", null);
     const detail = h("section.panel.external-detail", null, FX.empty("選擇一筆外部參照", "匯入後可在此查看清單與驗證結果。"));
-    main.append(heading, refLine, notice, uploadForm, list, detail);
+    main.append(heading, refLine, notice, capabilities, uploadForm, list, detail);
     fileInput.addEventListener("change", () => {
       const files = [...(fileInput.files || [])];
       uploadStatus.textContent = files.length ? `${files.length} 個檔案已選取` : "";
@@ -489,6 +493,38 @@
     });
 
     function arr(v) { return Array.isArray(v) ? v : []; }
+    function renderCapabilities(catalog) {
+      const engine = catalog.engine || {}, costs = catalog.costs || {};
+      const actions = engine.actions || {};
+      const actionLabels = { Open: "開倉", Modify: "修改持倉", Close: "平倉", PlaceOrder: "掛單", CancelOrder: "取消掛單" };
+      const orderLabels = { market: "市價單", limit: "回撤掛單", stop: "突破掛單" };
+      const costModeLabels = { data: "使用行情買賣價", fixed: "固定成本" };
+      const sizingModeLabels = { fixed: "固定手數", risk: "按風險定倉" };
+      const rows = (entries) => h("ul", null, entries.map(([key, value]) => h("li", null,
+        h("code", null, key), "：", value)));
+      const hash = catalog.deps_combined || "未提供";
+      FX.fill(capabilityContent,
+        h("p", null, "本地引擎能力、欄位名、指標簽名與依賴雜湊。"),
+        h("label.field", null, h("span", null, "依賴合併 SHA-256"), h("input", { type: "text", readonly: true, "aria-label": "完整依賴合併 SHA-256", value: hash, class: "mono" })),
+        h("h4", null, "動作與欄位（保留 Python 欄位名）"),
+        rows(Object.entries(actions).map(([name, spec]) => [`${actionLabels[name] || name} (${name})`, arr(spec.fields).join(", ") || "—"])),
+        h("p", null, `進場類型：${arr(engine.entry_types).map((x) => `${orderLabels[x] || x} (${x})`).join("、") || "—"}。`),
+        h("p", null, `持倉上限：${engine.position_limit ?? "—"}。`),
+        h("h4", null, "必要進場欄位"), rows(Object.entries(engine.required_entry_fields || {}).map(([name, fields]) =>
+          [`${actionLabels[name] || name} (${name})`, arr(fields).join(", ") || "—"])),
+        h("p", null, `成本模式：${arr(costs.modes).map((x) => `${costModeLabels[x] || x} (${x})`).join("、") || "—"}；成本欄位：${arr(costs.fields).join(", ") || "—"}。`),
+        h("p", null, `定倉模式：${arr(costs.sizing_modes).map((x) => `${sizingModeLabels[x] || x} (${x})`).join("、") || "—"}；定倉欄位：${arr(costs.sizing_fields).join(", ") || "—"}。`),
+        h("p", null, `週期：${arr(catalog.timeframes).join("、") || "—"}。品種：${arr(catalog.instruments).join("、") || "—"}。`),
+        h("h4", null, "指標名稱與函式簽名"), rows(Object.entries(catalog.indicators || {})));
+    }
+    function loadCapabilities() {
+      FX.get("/api/inbox/external/capabilities").then((catalog) => {
+        if (alive) renderCapabilities(catalog || {});
+      }).catch((error) => {
+        if (!alive) return;
+        FX.fill(capabilityContent, FX.errorBox(`無法讀取引擎能力目錄：${error.message || error}`, loadCapabilities));
+      });
+    }
     function label(v) {
       return ({ received: "已收件", draft: "草稿待本地流程", conflict: "有衝突", rejected: "已拒收",
         valid: "有效", invalid: "無效", warning: "需注意", RULE_INVALID: "規則無效", RULE_ENGINE_GAP: "引擎能力缺口",
@@ -623,6 +659,7 @@
       } catch (e) { if (alive) showError(notice, e, null); }
       finally { busy = false; if (alive) submit.disabled = false; }
     }
+    loadCapabilities();
     refreshList().catch((e) => showError(list, e, refreshList));
     return { destroy() { alive = false; } };
   }

@@ -114,6 +114,7 @@
     let meta = null, timer = null, dead = false;
     const invBox = h("div", null, FX.loading());
     const qBox = h("div", null, FX.loading());
+    const spreadReportBox = h("div", null, FX.loading());
     const qHead = h("div.toolbar");
     const msg = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "數據"),
@@ -121,7 +122,44 @@
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "補到最近"), pullBox()),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "文件與根數"), invBox),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "數據質量"), qHead, msg, qBox),
+    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "跨來源點差報告"), spreadReportBox),
     h("section.panel", null, h("details", null, h("summary.plate", null, "進階：終端機命令（首次導入等）"), h("div.cmds#data-cmds"))));
+
+    function reportTable(records, columns) {
+      if (!records.length) return h("p.muted.small", null, "無可用樣本。");
+      return FX.sortableTable(columns.map(([key, label, format]) => ({ key, label,
+        fmt: (value) => format ? format(value) : (value == null ? "—" : String(value)) })), records, { tableClass: "small" });
+    }
+    function renderSpreadReports(data) {
+      if (dead) return;
+      FX.clear(spreadReportBox);
+      if (!data.reports.length) {
+        spreadReportBox.appendChild(FX.empty("尚無點差報告", "請先執行 fx data spread-report --symbol EURUSD。預設會把 JSON 報告寫到專案根目錄 reports/spread/，每個品種需指定 --symbol。"));
+        return;
+      }
+      const sourceLabel = (v) => ({ archive: "歷史包", oanda: "OANDA", compared: "已比較",
+        missing_group: "分組樣本缺失", missing_or_zero_baseline: "歷史基準為零或缺失" })[v] || v || "—";
+      for (const report of data.reports) {
+        spreadReportBox.append(h("h4", null, report.symbol, h("span.muted.small", null, `　${report.filename}`)),
+          h("p.small.muted", null, `報告年份：${(report.years || []).join("、") || "全部可用年份"}　即時來源篩選：${report.live_source || "全部來源"}　依品種交易時段排除休市：${report.session_applied ? "是" : "否"}`),
+          h("p.small.muted", null, `點差定義：${report.spread_definition}，單位 pip。歷史基準：${report.archive_baseline_status === "available" ? FX.num(report.archive_pooled_median, 3) + " pip" : "不可用"}`),
+          h("p.small.muted", null, `比較規則：${report.comparison_rule}`),
+          h("div.grid-2", null,
+            h("div", null, h("h5", null, "歷史來源"), reportTable(report.archive, [["source", "來源", sourceLabel], ["year", "UTC 年"], ["spread_n", "點差樣本數"], ["spread_median", "中位數 (pip)", (v) => FX.num(v, 3)], ["spread_p99", "P99 (pip)", (v) => FX.num(v, 3)]])),
+            h("div", null, h("h5", null, "實時來源"), reportTable(report.live, [["source", "來源", sourceLabel], ["year", "UTC 年"], ["spread_n", "點差樣本數"], ["spread_median", "中位數 (pip)", (v) => FX.num(v, 3)], ["spread_p99", "P99 (pip)", (v) => FX.num(v, 3)]]))),
+          h("h5", null, "與歷史基準比較"), reportTable(report.comparison,
+            [["source", "來源", sourceLabel], ["year", "UTC 年"], ["group_median", "分組中位數 (pip)", (v) => FX.num(v, 3)], ["ratio", "基準比值", (v) => v == null ? "—" : String(v)], ["different", "差異超過二倍", (v) => v == null ? "證據不足" : v ? "是" : "否"], ["comparison_status", "狀態", sourceLabel]]),
+          ...(report.hints || []).map((hint) => h("p.small.muted", null, hint)), h("hr"));
+      }
+    }
+    function loadSpreadReports() {
+      if (dead) return;
+      FX.get("/api/data/spread-reports").then(renderSpreadReports).catch((e) => {
+        if (dead) return;
+        FX.clear(spreadReportBox).appendChild(FX.errorBox("讀取點差報告失敗：" + (e.message || e), loadSpreadReports));
+      });
+    }
+    loadSpreadReports();
 
     FX.load(invBox, "/api/data", (d) => {
       meta = d;

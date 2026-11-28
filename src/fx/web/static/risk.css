@@ -24,6 +24,12 @@
 .risk-kv dt { color: var(--muted); }
 .risk-kv dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .risk-list { display: grid; gap: 8px; }
+.risk-compare-reports { min-width: 0; }
+.risk-compare-list { display: grid; gap: 10px; }
+.risk-compare-row { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.risk-compare-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.risk-compare-row .risk-kv { margin-top: 8px; }
+.risk-compare-advanced { padding: 9px 10px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--text-2); }
 .risk-decision { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
 .risk-decision > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; padding: 10px 12px; cursor: pointer; list-style-position: inside; }
 .risk-decision > summary:hover { background: var(--panel-2); }

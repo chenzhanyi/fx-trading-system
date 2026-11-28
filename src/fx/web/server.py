@@ -42,6 +42,8 @@ GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 EXTERNAL_INTAKE_PATH = "/api/inbox/external"
 PROJECTION_PATH = "/api/projection"
 RISK_PATH = "/api/risk/account"
+RISK_COMPARE_REPORTS_PATH = RISK_PATH + "/compare-reports"
+SPREAD_REPORTS_PATH = "/api/data/spread-reports"
 INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations/connectivity"}
 MANAGEMENT_DRAIN_CAP = 1024 * 1024
 MANAGEMENT_DRAIN_DEADLINE_S = 2.0
@@ -378,7 +380,8 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
-            if self._is_projection(path) or self._is_risk(path) or path in INDEPENDENT_OPERATIONS_POSTS:
+            if (self._is_projection(path) or self._is_risk(path) or
+                    path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
             elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
@@ -927,10 +930,17 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if path == SPREAD_REPORTS_PATH:
+            if method != "GET":
+                raise ApiError(405, "點差報告頁面只接受讀取請求")
+            from .spread_view import spread_reports
+            return spread_reports()
         if self._is_risk(path):
             if method != "GET":
                 raise ApiError(405, "風控頁面只接受讀取請求")
-            from .risk_view import risk_account
+            from .risk_view import risk_account, risk_compare_reports
+            if path == RISK_COMPARE_REPORTS_PATH:
+                return risk_compare_reports()
             page = q.get("page", "1")
             page_size = q.get("page_size", "25")
             if path == RISK_PATH:

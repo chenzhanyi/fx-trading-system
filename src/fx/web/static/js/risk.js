@@ -105,13 +105,58 @@
     const heading = h("div.page-head", null, h("div", null, h("h2", null, "帳戶風控"),
       h("div.sub", null, "檢視已記錄的帳戶狀態與風控判定證據。")));
     const banner = h("div.risk-banner", null, h("span.badge.idle", null, "唯讀"), h("span", null, "本頁不會觸發任何風控計算"));
+    const reportsPanel = h("section.panel.risk-compare-reports", null,
+      h("div.risk-list-head", null, h("div", null, h("h3", null, "固定快照比對報告"),
+        h("p.small.muted", null, "此處列出已保存的固定快照比對報告。"))),
+      h("div.risk-compare-list", null, h("p.small.muted", null, "讀取已保存報告…")));
+    const reportList = reportsPanel.lastChild;
     const stateHost = h("div.risk-overview"), snapHost = h("div.risk-evidence-grid"), listPanel = h("section.panel", null,
       h("div.risk-list-head", null, h("div", null, h("h3", null, "已記錄判定"), h("p.small.muted", null, "展開單筆判定可查看完整原因、判定前後風險與輸入雜湊。"))),
       h("div.risk-list")), listHost = listPanel.lastChild, pager = h("div.risk-pagination");
-    root.append(heading, banner, stateHost, snapHost, listPanel, pager); main.appendChild(root);
+    root.append(heading, banner, stateHost, snapHost, reportsPanel, listPanel, pager); main.appendChild(root);
     const PAGE_SIZE = 25;
     let dead = false, generation = 0, page = 1, totalPages = 0;
     const pendingDetails = new Set(), loadedDetails = new Set();
+
+    async function loadCompareReports() {
+      try {
+        const body = await FX.get("/api/risk/account/compare-reports");
+        if (dead) return;
+        const rows = body.reports || [];
+        FX.clear(reportList);
+        if (!rows.length) {
+          reportList.appendChild(h("div.empty", null, h("b", null, "目前沒有已保存的比對報告"),
+            "將 Account.compare 輸出的 JSON 放入 reports/risk/compare 後，重新載入本頁即可查看。"));
+          return;
+        }
+        for (const row of rows) {
+          const advanced = row.status === "advanced";
+          const label = row.status_label || "證據不足";
+          const compared = row.status === "compared";
+          const result = compared ? (row.equal ? "一致" : "不一致") : "";
+          const evidence = [
+            ["結果", result || "未記錄"],
+            ["報告版本", row.version ?? "未記錄"], ["風控設定版本", row.config_version ?? "未記錄"],
+            ["快照識別", row.snapshot_id ?? "未記錄"], ["輸入雜湊", row.input_hash ?? "未記錄"],
+            ["設定雜湊", row.config_hash ?? "未記錄"], ["快照截止事件", row.end_event_id ?? "未記錄"],
+            ["比對結束時的最新事件", row.latest_event_id ?? "未記錄"],
+          ];
+          const card = h("article.risk-compare-row", { "data-status": row.status || "insufficient" },
+            h("div.risk-compare-title", null, h("b", null, row.filename || "未命名報告"),
+              FX.stateBadge(advanced ? "warn" : compared ? (row.equal ? "ok" : "warn") : "unknown", { label })),
+            advanced ? h("p.small.risk-compare-advanced", null, "快照之後資料已推進，報告可能不再對應目前帳本。", row.message ? " " + row.message : "") : null,
+            !advanced && row.message ? h("p.small.muted", null, row.message) : null,
+            h("dl.risk-kv", null, ...evidence.flatMap(([key, value]) => [h("dt", null, key), h("dd", null, valueNode(key, value, 0))])),
+            row.mismatch_count ? h("details", null, h("summary", null, `差異欄位 ${row.mismatch_count} 項`),
+              h("ul.risk-reasons", null, ...(row.mismatch_fields || []).map((field) => h("li", null, field)))
+            ) : null);
+          reportList.appendChild(card);
+        }
+      } catch (e) {
+        if (!dead) FX.fill(reportList, h("p.small.muted", null, "已保存比對報告未載入：" + e.message));
+      }
+    }
+    loadCompareReports();
 
     function renderDecisionDetail(details) {
       const d = details && details.decision;

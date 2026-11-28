@@ -276,6 +276,66 @@ def risk_account(settings=None, *, root=None, page=1, page_size=25, now=None, de
     return 200, result
 
 
+def risk_compare_reports():
+    """List saved, read-only Account.compare artifacts with evidence status."""
+    from .report_files import read_reports
+
+    rows = []
+    for filename, report in read_reports(data_config.ROOT, ("reports", "risk", "compare"), "*.json"):
+        identity_present = "input_hash" in report or "snapshot_id" in report
+        evidence_fields = sum((identity_present, "end_event_id" in report, "config_hash" in report))
+        if evidence_fields < 2 and report.get("reason_code") != "SNAPSHOT_ADVANCED":
+            continue
+        equal = report.get("equal")
+        reason = report.get("reason_code")
+        cutoff = report.get("end_event_id")
+        config_hash = report.get("config_hash")
+        snapshot_id = report.get("snapshot_id") or report.get("input_hash")
+        if not isinstance(snapshot_id, (str, int)) or isinstance(snapshot_id, bool):
+            snapshot_id = None
+        if not isinstance(config_hash, (str, int)) or isinstance(config_hash, bool):
+            config_hash = None
+        if not isinstance(cutoff, int) or isinstance(cutoff, bool):
+            cutoff = None
+        complete = (snapshot_id is not None and snapshot_id != "" and
+                    config_hash is not None and config_hash != "" and
+                    isinstance(cutoff, int) and not isinstance(cutoff, bool) and cutoff >= 0)
+        latest = report.get("latest_event_id")
+        if reason == "SNAPSHOT_ADVANCED" or (isinstance(cutoff, int) and not isinstance(cutoff, bool)
+                                               and isinstance(latest, int) and not isinstance(latest, bool)
+                                               and latest > cutoff):
+            status, label = "advanced", "已推進"
+        elif not complete or not isinstance(equal, bool):
+            status, label = "insufficient", "證據不足"
+        else:
+            status, label = "compared", "已比對"
+        replayed = report.get("replayed") if isinstance(report.get("replayed"), dict) else {}
+        replay_state = replayed.get("state") if isinstance(replayed.get("state"), dict) else {}
+        replay_cfg = replay_state.get("config") if isinstance(replay_state.get("config"), dict) else {}
+        rows.append({
+            "filename": filename,
+            "status": status,
+            "status_label": label,
+            "equal": equal if isinstance(equal, bool) else None,
+            "result_label": (("一致" if equal else "不一致") if status == "compared" else None),
+            "reason_code": reason,
+            "message": report.get("message"),
+            "version": report.get("version"),
+            "config_version": report.get("config_version") or replay_cfg.get("version"),
+            "snapshot_id": snapshot_id,
+            "input_hash": report.get("input_hash"),
+            "config_hash": config_hash,
+            "end_event_id": cutoff,
+            "latest_event_id": latest,
+            "mismatch_count": len(report.get("mismatch")) if isinstance(report.get("mismatch"), list) else 0,
+            "mismatch_fields": list(dict.fromkeys(
+                item.get("field") for item in (report.get("mismatch") or [])
+                if isinstance(item, dict) and isinstance(item.get("field"), str)
+            ))[:20] if isinstance(report.get("mismatch"), list) else [],
+        })
+    return 200, {"reports": rows}
+
+
 def _decision_row(row, reservations, state):
     from ..risk.labels import reason_label
 
