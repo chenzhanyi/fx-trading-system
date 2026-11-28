@@ -169,7 +169,7 @@
         return h("li", null,
           h("a.t", { href: "#/gen/" + encodeURIComponent(r.code), title: r.name || r.code }, r.name || r.code), h("span.w", null, FX.ago(r.updated)),
           h("div.d", null, h("span.mono", null, r.code), FX.stateBadge(r.state, {
-            label: trimmedLabel && !/^[a-z0-9_]+$/.test(trimmedLabel) ? r.state_label : undefined,
+            label: trimmedLabel && !/^[a-z0-9_]+$/i.test(trimmedLabel) ? r.state_label : undefined,
           })));
       });
       return [

@@ -62,6 +62,9 @@ const overviewData = {
       { code: "g9", name: "空白標籤策略", state: "future_blank", state_label: "  \t ", updated: stamp },
       { code: "g10", name: "不同原始標籤策略", state: "future_state", state_label: "future_label", updated: stamp },
       { code: "g11", name: "已知狀態空標籤策略", state: "awaiting_ruling", state_label: "", updated: stamp },
+      { code: "g12", name: "大寫原始狀態標籤策略", state: "FUTURE_STATE", state_label: "FUTURE_STATE", updated: stamp },
+      { code: "g13", name: "混合大小寫原始狀態標籤策略", state: "Future_State", state_label: "Future_State", updated: stamp },
+      { code: "g14", name: "已知狀態空白標籤策略", state: "awaiting_ruling", state_label: "  \t ", updated: stamp },
     ],
   },
 };
@@ -177,7 +180,7 @@ async function render(page) {
   const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
   const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
-  const genCodes = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11"];
+  const genCodes = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11", "g12", "g13", "g14"];
   console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail,
     futureDecisionSummary: futureDecision ? text(futureDecision.firstChild) : "", futureDecisionDetail,
     genBadges: genCodes.map((code) => {
@@ -222,7 +225,7 @@ async function render(page) {
     assert "門結果未知" in rendered["overview"] and "五道門全過" not in rendered["overview"]
     assert "未到此門" in rendered["overview"] and "A4（不適用）" in rendered["overview"]
     assert "A5（future_gate_status）" in rendered["overview"]
-    assert rendered["genBadges"] == ["可重新生成（COT 已接入）", "等裁定（2 題，其中必答 1）", "等待裁定", "未知", "未知", "未知", "可凍結", "等候人工覆核", "未知", "未知", "等待裁定"]
+    assert rendered["genBadges"] == ["可重新生成（COT 已接入）", "等裁定（2 題，其中必答 1）", "等待裁定", "未知", "未知", "未知", "可凍結", "等候人工覆核", "未知", "未知", "等待裁定", "未知", "未知", "等待裁定"]
     assert "unknown" in rendered["genBadgeClasses"][0] and "warn" in rendered["genBadgeClasses"][1]
     assert "awaiting_ruling" not in rendered["overview"] and "future_state" not in rendered["overview"]
     assert "future_label" not in rendered["overview"]
