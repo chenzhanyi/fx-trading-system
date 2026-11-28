@@ -164,11 +164,14 @@
           r.rules_revision == null ? null : h("span.badge", null, `修訂 ${r.rules_revision}`),
           r.state === "stale" ? FX.stateBadge("stale", { label: "篩選記錄已過期" }) : null,
           screenGates(r))));
-      const genRows = feed(recent.gen, "還沒有生成任務。", (r) => h("li", null,
-        h("a.t", { href: "#/gen/" + encodeURIComponent(r.code), title: r.name || r.code }, r.name || r.code), h("span.w", null, FX.ago(r.updated)),
-        h("div.d", null, h("span.mono", null, r.code), FX.stateBadge(r.state, {
-          label: typeof r.state_label === "string" && r.state_label.trim() && r.state_label !== r.state ? r.state_label : undefined,
-        }))));
+      const genRows = feed(recent.gen, "還沒有生成任務。", (r) => {
+        const trimmedLabel = typeof r.state_label === "string" ? r.state_label.trim() : "";
+        return h("li", null,
+          h("a.t", { href: "#/gen/" + encodeURIComponent(r.code), title: r.name || r.code }, r.name || r.code), h("span.w", null, FX.ago(r.updated)),
+          h("div.d", null, h("span.mono", null, r.code), FX.stateBadge(r.state, {
+            label: trimmedLabel && !/^[a-z0-9_]+$/.test(trimmedLabel) ? r.state_label : undefined,
+          })));
+      });
       return [
         h("section.panel", null, plate("最近的回測", ["#/runs", "全部"]), runRows),
         h("section.panel", null, plate("最近的篩選", ["#/screen", "全部"]), screenRows),

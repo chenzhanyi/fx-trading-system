@@ -58,6 +58,10 @@ const overviewData = {
       { code: "g5", name: "空標籤策略", state: "future_empty", state_label: "", updated: stamp },
       { code: "g6", name: "原始狀態標籤策略", state: "future_state", state_label: "future_state", updated: stamp },
       { code: "g7", name: "可凍結策略", state: "freezable", updated: stamp },
+      { code: "g8", name: "同值中文狀態策略", state: "等候人工覆核", state_label: "等候人工覆核", updated: stamp },
+      { code: "g9", name: "空白標籤策略", state: "future_blank", state_label: "  \t ", updated: stamp },
+      { code: "g10", name: "不同原始標籤策略", state: "future_state", state_label: "future_label", updated: stamp },
+      { code: "g11", name: "已知狀態空標籤策略", state: "awaiting_ruling", state_label: "", updated: stamp },
     ],
   },
 };
@@ -173,13 +177,14 @@ async function render(page) {
   const agents = { a: { name: "Agent", provider: "codex", model: "o3", available: false }, b: { name: "Only name" }, c: { name: "Only status", available: false } };
   const agentOptions = FX.genTool.agentOptions(agents, "a").map((option) => text(option));
   const chosenUnavailableOption = FX.genTool.agentOptions(agents, "c").map((option) => text(option));
+  const genCodes = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11"];
   console.log(JSON.stringify({ overview: text(overview), validationRowPass, validationRowFail, decisionSummary, decisionDetail,
     futureDecisionSummary: futureDecision ? text(futureDecision.firstChild) : "", futureDecisionDetail,
-    genBadges: ["g1", "g2", "g3", "g4", "g5", "g6", "g7"].map((code) => {
+    genBadges: genCodes.map((code) => {
       const badge = genBadgeByCode(overview, code);
       return badge ? text(badge) : null;
     }),
-    genBadgeClasses: ["g1", "g2", "g3", "g4", "g5", "g6", "g7"].map((code) => {
+    genBadgeClasses: genCodes.map((code) => {
       const badge = genBadgeByCode(overview, code);
       return badge ? badge.attrs.class.split(" ") : null;
     }),
@@ -217,9 +222,10 @@ async function render(page) {
     assert "門結果未知" in rendered["overview"] and "五道門全過" not in rendered["overview"]
     assert "未到此門" in rendered["overview"] and "A4（不適用）" in rendered["overview"]
     assert "A5（future_gate_status）" in rendered["overview"]
-    assert rendered["genBadges"] == ["可重新生成（COT 已接入）", "等裁定（2 題，其中必答 1）", "等待裁定", "未知", "未知", "未知", "可凍結"]
+    assert rendered["genBadges"] == ["可重新生成（COT 已接入）", "等裁定（2 題，其中必答 1）", "等待裁定", "未知", "未知", "未知", "可凍結", "等候人工覆核", "未知", "未知", "等待裁定"]
     assert "unknown" in rendered["genBadgeClasses"][0] and "warn" in rendered["genBadgeClasses"][1]
     assert "awaiting_ruling" not in rendered["overview"] and "future_state" not in rendered["overview"]
+    assert "future_label" not in rendered["overview"]
     assert "Agent（codex · o3 · 不可用）" in rendered["agentOptions"]
     assert "Only name" in rendered["agentOptions"]
     assert "Only status（不可用）" in rendered["chosenUnavailableOption"]
