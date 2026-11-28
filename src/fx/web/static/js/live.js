@@ -7,6 +7,8 @@
   const LINK_LABEL = { online: "EA 在線", broker_down: "EA 在線 · 券商未連上",
     offline: "EA 心跳逾時", stopped: "接收端已停止" };
   const GAP_STATUS = { open: "待 EA 補發", source_empty: "MT4 本身沒有（無報價）", given_up: "多次索要未補上" };
+  const heartbeatTitle = (stamp) => `最後一次心跳 ${FX.fmtTime(stamp, "sec")}`;
+  const gapTitle = (gaps) => gaps.map((g) => `${FX.fmtTime(g.start)}–${FX.fmtTime(g.end)} ${g.minutes} 分鐘：${GAP_STATUS[g.status] || g.status}`).join("\n");
 
   const secText = (s) => (s === null || s === undefined || !Number.isFinite(+s) ? "—" : Math.abs(s) < 90 ? FX.num(s, 0) + " 秒" : FX.durationText(Math.abs(s)) + (s < 0 ? "（負）" : ""));
   /** 券商 point → 系統的「點」（config/symbols.yaml 的 pip_size）。 */
@@ -41,7 +43,7 @@
     const linkLevel = closed && s.state !== "online" ? "idle" : STATE_DOT[s.state];
     const linkLabel = LINK_LABEL[s.state] || s.state_label;
     const skewWarn = s.clock_skew_s !== null && Math.abs(s.clock_skew_s) > (v.config.clock_skew_warn_s || 120);
-    const rd = (val, label, title, cls) => h("div.readout" + (cls || ""), { title }, h("div.v.live-v", null, val), h("div.l", null, label));
+    const rd = (val, label, title, cls, attrs = {}) => h("div.readout" + (cls || ""), { ...attrs, title }, h("div.v.live-v", null, val), h("div.l", null, label));
     const rows = symbols.map((x) => ({ ...x, _pip: pipOf(x.symbol) }));
     const table = FX.sortableTable([
       { key: "symbol", label: "品種", fmt: (v2, r) => h("span.nowrap", { title: r.note || "" }, FX.dot(r.level), " ", h("b.mono", null, v2),
@@ -58,7 +60,8 @@
         const t = r.today || {};
         if (!t.gaps || !t.gaps.length) return h("span.muted", null, "無");
         const exhausted = t.gaps.filter((gap) => gap.status === "given_up").length;
-        return h("span.nowrap", { title: t.gaps.map((g) => `${FX.fmtTime(g.start)}–${FX.fmtTime(g.end)} ${g.minutes} 分鐘：${GAP_STATUS[g.status] || g.status}`).join("\n") },
+        return h("span.nowrap", { title: gapTitle(t.gaps),
+          "data-live-gap-times": JSON.stringify(t.gaps.map((g) => ({ start: FX.toSec(g.start), end: FX.toSec(g.end), minutes: g.minutes, status: g.status }))) },
           t.gap_open ? h("span.badge.warn", null, `待補 ${t.gap_open} 處 ${t.gap_open_minutes} 分`) : null,
           t.gap_source_empty_minutes ? h("span.muted.small", null, ` 無報價 ${t.gap_source_empty_minutes} 分`) : null,
           exhausted ? h("span.badge.warn", null, `補發未完成 ${exhausted} 處`) : null);
@@ -84,7 +87,7 @@
         closed ? h("span.badge.idle", null, "休市") : null,
         h("span.badge." + (linkLevel || "idle"), { style: { letterSpacing: 0 } }, FX.dot(linkLevel), linkLabel)),
       h("div.readouts", { style: { marginBottom: "12px" } },
-        rd(s.age_s === null ? "—" : secText(s.age_s), "最後聯繫", `最後一次心跳 ${FX.fmtTime(s.last_heartbeat, "sec")}`),
+        rd(s.age_s === null ? "—" : secText(s.age_s), "最後聯繫", heartbeatTitle(s.last_heartbeat), "", { "data-live-heartbeat": FX.toSec(s.last_heartbeat) ?? "" }),
         rd(off.label || "未知", "券商時差", "券商服務器時間 − UTC；按實時根逐根量出"),
         rd(secText(s.clock_skew_s), "EA 時鐘偏差", "EA 電腦的 GMT − 本機時鐘；只影響延遲數字，不影響 K 線時間", skewWarn ? ".warn-v" : ""),
         rd(`${FX.num(s.queue || 0, 0)} / ${FX.num(s.dropped || 0, 0)}`, "排隊 / 溢出", "EA 那邊還沒發出去的實時點差記錄；溢出的根之後按補發根補上（沒有分鐘內點差）"),
@@ -271,6 +274,14 @@
     const onTz = () => {
       const label = chartNote.querySelector(".live-tz-label");
       if (label) label.textContent = `（${FX.tzLabel()}）`;
+      for (const node of statusBox.querySelectorAll("[data-live-heartbeat]")) {
+        const stamp = node.getAttribute("data-live-heartbeat");
+        node.setAttribute("title", heartbeatTitle(stamp === "" ? null : Number(stamp)));
+      }
+      for (const node of statusBox.querySelectorAll("[data-live-gap-times]")) {
+        const gaps = JSON.parse(node.getAttribute("data-live-gap-times") || "[]");
+        node.setAttribute("title", gapTitle(gaps));
+      }
       if (chart) chart.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } });
     };
     document.addEventListener("fx-tz", onTz);

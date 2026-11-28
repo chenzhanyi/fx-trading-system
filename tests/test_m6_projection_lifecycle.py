@@ -59,6 +59,41 @@ assert.equal(requests, 5);
 ''')
 
 
+def test_live_timezone_change_reformats_heartbeat_title_without_refetching_chart():
+    run_dom("common.js", "live.js", code=r'''
+FX.setTitle = () => {};
+process.env.TZ = "Asia/Singapore";
+let statusReads = 0, barsReads = 0;
+const stamp = "2026-11-27T23:59:00Z";
+FX.get = async path => {
+  if (path === "/api/live") {
+    statusReads++;
+    return {running:true, sources:[{id:"s1",server:"demo",state:"online",age_s:1,last_heartbeat:stamp,first_seen:stamp,
+      symbols:[{symbol:"EURUSD",last_bar:stamp,market_open:true,today:{bars:1,gap_open:1,gaps:[{start:stamp,end:"2026-11-28T00:00:00Z",minutes:1,status:"open"}]}}]}], pip:{EURUSD:0.0001}, config:{}};
+  }
+  barsReads++;
+  return {digits:5,bars:[{time:1795823940,open:1,high:1,low:1,close:1,spread:1}]};
+};
+const series = () => ({setData(){},applyOptions(){},priceScale(){return {applyOptions(){}}}});
+globalThis.LightweightCharts = {createChart:() => ({addCandlestickSeries:series,addHistogramSeries:series,priceScale(){return {applyOptions(){}}},timeScale(){return {fitContent(){}}},applyOptions(){},remove(){}})};
+const dispose = FX.views.live(main);
+await flush(); await flush();
+assert.equal(statusReads, 1); assert.equal(barsReads, 1);
+const heartbeat = [...main.querySelectorAll(".readout")].find(node => node.textContent.includes("最後聯繫")); assert.ok(heartbeat);
+assert.match(heartbeat.getAttribute("title"), /07:59/);
+const gap = [...main.querySelectorAll("span[title]")].find(node => node.getAttribute("title").includes("待 EA 補發")); assert.ok(gap);
+assert.match(gap.getAttribute("title"), /07:59/);
+const lastBar = [...main.querySelectorAll("[data-fx-time]")].find(node => node.getAttribute("data-fx-time-mode") === "min"); assert.ok(lastBar);
+assert.match(lastBar.textContent, /07:59/);
+FX.setTz("utc");
+assert.match(heartbeat.getAttribute("title"), /23:59/);
+assert.match(gap.getAttribute("title"), /23:59.*00:00 1 分鐘：待 EA 補發/);
+assert.match(lastBar.textContent, /23:59/);
+assert.equal(statusReads, 1); assert.equal(barsReads, 1);
+dispose.destroy();
+''')
+
+
 def test_shadow_auto_details_survive_polls_and_read_errors():
     run_dom("common.js", "shadow.js", code=r'''
 let fail = "", skipped = 1;

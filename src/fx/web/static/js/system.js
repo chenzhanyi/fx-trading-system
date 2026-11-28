@@ -408,7 +408,7 @@
       }
       if (controlsAvailable && !inlineReceipt) for (const action of [...new Set(available)].filter((action) => batchActionAllowlist.has(action))) {
         const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action];
-        actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
+        actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", "data-focus-key": `system-batch:${batch.id}:${action}`, disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
       }
       const progress = `${batch.completed ?? batch.counts?.completed ?? 0} / ${batch.total ?? batch.counts?.total ?? 0}`;
       const secondRound = batch.second_round || {};

@@ -90,7 +90,8 @@ FX.get = async (path) => {
   if (path === "/api/screen/alpha/job") {
     jobReads++;
     if (jobReads > 1) throw new Error("queue offline");
-    return { eligible: false, state: "running", started: "2026-11-28T00:00:00Z", reasons: [] };
+    return { eligible: false, state: "running", started: "2026-11-28T00:00:00Z",
+      progress: "已處理 71 筆", reasons: [] };
   }
   if (path === "/api/screen/alpha") return { code: "alpha", name: "Alpha", symbol: "EURUSD", timeframe: "M5",
     freeze: { status: "frozen", label: "已凍結" }, record: null, record_state: "none" };
@@ -101,11 +102,17 @@ FX.post = async () => ({});
 const view = FX.views.screen(main, "alpha");
 await flush();
 assert.ok(text(main).includes("Alpha"));
+assert.ok(text(main).includes("已處理 71 筆"), "initial successful task progress is displayed");
 await advance(2500);
 assert.ok(text(main).includes("篩選任務讀取失敗"));
 assert.ok(text(main).includes("保留"));
 assert.ok(text(main).includes("最後成功載入") || text(main).includes("2026-11-28"));
 assert.ok(text(main).includes("Alpha"), "last successful strategy detail remains visible");
+assert.ok(text(main).includes("已處理 71 筆"), "last successful task progress remains visible after task read failure");
+assert.ok(main.querySelector(".screen-job-indicator"), "last successful running task state remains visible");
+assert.equal(main.querySelector("[data-fx-time]").getAttribute("data-fx-time"),
+  String(Date.parse("2026-11-28T00:00:00Z") / 1000), "retained notice uses the last successful observation time");
+assert.ok(!findText(main, "button", "取消"), "stale task snapshot does not expose cancel controls");
 view.destroy();
 ''')
 
@@ -313,5 +320,88 @@ assert.equal(detail.open, true);
 assert.ok(text(main).includes("篩選任務讀取失敗"));
 assert.ok(text(main).includes("保留內容"));
 assert.ok(text(main).includes("最後成功載入"));
+view.destroy();
+''')
+
+
+def test_screen_sync_poll_prunes_removed_choices_before_submission():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+let cacheReads = 0, workerReads = 0, posted = null;
+FX.get = async (path) => {
+  if (path === "/api/screen/cache") {
+    cacheReads++;
+    const symbols = cacheReads === 1
+      ? [{ symbol: "EURUSD", files: 3, bytes: 300 }, { symbol: "GBPUSD", files: 2, bytes: 200 }]
+      : [{ symbol: "GBPUSD", files: 2, bytes: 200 }];
+    return { symbols, jobs: [] };
+  }
+  if (path === "/api/screen/jobs") {
+    workerReads++;
+    const workers = workerReads === 1 ? ["ws-a", "ws-b"] : ["ws-b"];
+    return { strategies: [], jobs: [], summary: {}, workers: workers.map((id) => ({ id, label: id, enabled: true })) };
+  }
+  if (path === "/api/screen") return { strategies: [], summary_time: null };
+  throw new Error("unexpected GET " + path);
+};
+FX.post = async (_path, request) => { posted = request; return { jobs: [] }; };
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+const pick = (value) => main.querySelector(`input[value="${value}"]`);
+for (const value of ["ws-a", "ws-b", "EURUSD"]) {
+  const input = pick(value); input.checked = true; input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+await advance(10000);
+assert.ok(cacheReads >= 2);
+assert.ok(workerReads >= 2);
+assert.equal(pick("EURUSD"), null);
+assert.equal(pick("ws-a"), null);
+assert.equal(pick("ws-b").checked, true, "valid station selection remains selected");
+assert.ok(text(main).includes("請勾選工作站及要同步的品種。"));
+const send = findText(main, "button", "預先同步歷史資料");
+assert.equal(send.disabled, true, "removed selected symbol leaves no eligible POST");
+pick("GBPUSD").checked = true; pick("GBPUSD").dispatchEvent(new Event("change", { bubbles: true }));
+assert.equal(send.disabled, false);
+send.click(); await flush();
+assert.deepEqual(posted, { workers: ["ws-b"], symbols: ["GBPUSD"] });
+view.destroy();
+''')
+
+
+def test_screen_sync_error_details_and_summary_focus_survive_progress_poll():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+let cacheReads = 0;
+const failed = (ending) => ({ id: "failed-task", worker: "ws-a", state: "error", symbols: ["EURUSD"],
+  message: "detailed sync failure " + "x".repeat(170) + ending });
+const active = (bytes) => ({ id: "active-task", worker: "ws-b", state: "syncing", symbols: ["GBPUSD"],
+  files_total: 2, files_completed: 1, bytes_total: 200, bytes_completed: bytes, cache_hits: 0, bytes_uploaded: 100 });
+FX.get = async (path) => {
+  if (path === "/api/screen/cache") {
+    cacheReads++;
+    return { symbols: [], jobs: [failed(String(cacheReads)), active(cacheReads * 50)] };
+  }
+  if (path === "/api/screen/jobs") return { strategies: [], jobs: [], summary: {}, workers: [] };
+  if (path === "/api/screen") return { strategies: [], summary_time: null };
+  throw new Error("unexpected GET " + path);
+};
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+const details = main.querySelector(".screen-cache-jobs details");
+const summary = main.querySelector(".screen-cache-jobs details summary");
+assert.ok(details && summary);
+details.open = true;
+summary.focus();
+await advance(2500);
+const refreshed = main.querySelector(".screen-cache-jobs details");
+assert.equal(refreshed.open, true);
+assert.equal(document.activeElement.dataset.focusKey, "screen-sync-failed-task-summary");
+refreshed.open = false;
+summary.focus();
+await advance(2500);
+assert.equal(main.querySelector(".screen-cache-jobs details").open, false);
+assert.equal(document.activeElement.dataset.focusKey, "screen-sync-failed-task-summary");
 view.destroy();
 ''')

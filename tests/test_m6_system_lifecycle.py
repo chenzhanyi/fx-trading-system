@@ -27,6 +27,27 @@ dispose();
 ''')
 
 
+def test_batch_pause_retains_focus_across_operations_poll():
+    run_dom("common.js", "system.js", code=r'''
+FX.setTitle = FX.load = () => {};
+FX.mountProjection = () => () => {};
+let reads = 0, posts = 0;
+const batch = {id:"batch-1", round:1, state:"running", version:"v1", available_actions:["pause"], counts:{completed:0,total:2}};
+FX.get = async path => { if (path !== "/api/operations") return {}; reads++; return {batches:{batches:[batch]}}; };
+FX.post = async () => { posts++; return {}; };
+const dispose = FX.views.system(main);
+await flush();
+let button = findText(main, "button", "暫停"); assert.ok(button);
+button.focus(); assert.equal(document.activeElement, button);
+await advance(20000);
+button = findText(main, "button", "暫停");
+assert.equal(reads, 2); assert.ok(button); assert.equal(document.activeElement, button);
+assert.equal(button.getAttribute("data-focus-key"), "system-batch:batch-1:pause");
+assert.equal(posts, 0);
+dispose();
+''')
+
+
 def test_recovery_rejection_keeps_target_enabled_and_reports_accessibly():
     run_dom("common.js", "system.js", code=r'''
 FX.setTitle = FX.load = () => {};

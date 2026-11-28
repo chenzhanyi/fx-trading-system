@@ -415,11 +415,14 @@
     function updateForm() {
       const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
       const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id));
-      // Refreshes may update the available choices, but an unsent request (or
-      // a request being submitted) owns its selections until it completes.
-      if (!sending && !FX.isEditing()) {
+      // Keep selections that still exist in the latest snapshot, even while
+      // the user is editing. Polling must never submit choices that vanished.
+      if (!sending) {
         for (const id of selectedStations) if (!stations.some((worker) => worker.id === id)) selectedStations.delete(id);
         for (const id of selectedSymbols) if (!manifest.some((item) => item.symbol === id && item.files > 0)) selectedSymbols.delete(id);
+        if (!selectedStations.size && !selectedSymbols.size && section.hasAttribute?.("data-user-editing")) {
+          section.removeAttribute("data-user-editing");
+        }
       }
       fillChoices(stationChoices, stations.map(({ id, label }) => ({ id, label })), selectedStations, 8, "尚無啟用的 Windows 工作站。");
       const symbols = manifest.filter((item) => item.files > 0);
@@ -443,19 +446,30 @@
       jobs.dataset.sync = key;
       const rows = syncJobs.filter(cacheActive);
       rows.push(...syncJobs.filter((job) => !cacheActive(job)).slice(0, 5));
-      FX.fill(jobs, rows.map((job) => {
+      const rendered = rows.map((job) => {
         const worker = workers.find((w) => w.id === job.worker)?.label || job.worker;
         const [label, tone] = job.state === "syncing" ? ["同步中", "run"] : JOB_STATE[job.state] || [job.state, "idle"];
         const measured = job.bytes_total > 0 && job.bytes_completed >= 0 && job.bytes_completed <= job.bytes_total;
         const traffic = job.files_total > 0 ? `${job.files_completed} / ${job.files_total} 檔已核對 · ${job.cache_hits} 檔沿用 · 已傳送 ${sizeText(job.bytes_uploaded)}` : "";
+        let message = null;
+        if (job.message) {
+          const error = FX.errorText(job.message, job.state === "error" ? "neg" : "muted");
+          const detail = error.querySelector?.("details");
+          if (detail && job.id) {
+            detail.setAttribute("data-refresh-key", `screen-sync-${job.id}-error`);
+            detail.querySelector("summary")?.setAttribute("data-focus-key", `screen-sync-${job.id}-summary`);
+          }
+          message = h("span.small", null, error);
+        }
         return h("li", null, h("div.screen-job-line", null, h("strong", null, worker), h("span.badge." + tone, null, label),
           h("span.small.muted", null, job.symbols.join("、"))),
           job.state === "syncing" ? h("progress", { "aria-label": `${worker} 已核對的歷史資料`,
             max: measured ? job.bytes_total : null, value: measured ? job.bytes_completed : null }) : null,
           traffic ? h("span.small.muted", null, traffic) : null,
           measured ? h("span.small.muted", null, `核對 ${sizeText(job.bytes_completed)} / ${sizeText(job.bytes_total)}`) : null,
-          job.message ? h("span.small", null, FX.errorText(job.message, job.state === "error" ? "neg" : "muted")) : null);
-      }));
+          message);
+      });
+      FX.refreshDetails(jobs, ...rendered);
     }
 
     async function load() {
@@ -1298,10 +1312,10 @@
       if (jobError) {
         panel.appendChild(h("p.neg.small", { role: "alert" }, "篩選操作狀態暫時無法取得：" + jobError));
         panel.appendChild(h("button.btn", { type: "button", onclick: load }, "重試讀取狀態"));
-        return panel;
+        if (!job) return panel;
       }
       if (active) {
-        panel.appendChild(jobIndicator(job, workers, cancel));
+        panel.appendChild(jobIndicator(job, workers, jobError ? null : cancel));
       } else if (current) {
         panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
       } else if (job.state === "done" && job.record_state === "stale") {
@@ -1322,6 +1336,7 @@
       if (timing) panel.appendChild(timing);
       if (flash) panel.appendChild(h("p.small", { role: "status" }, flash));
       if (flashError) panel.appendChild(h("p.neg.small", { role: "alert" }, flashError));
+      if (jobError) return panel;
       if (current) {
         panel.appendChild(h("button.btn", { type: "button", onclick: () => box.querySelector("#screen-results")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "查看下方結果"));
       } else if (canRun) {
