@@ -387,12 +387,16 @@
   function importForm(data, after) {
     const st = data.settings, maxBytes = st.upload_max_kb * 1024;
     const items = [];
+    const hasControlChars = (text) => /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(text);
+    const textError = (text) => hasControlChars(text)
+      ? "內容不是純文本（含控制字符）" : !String(text || "").trim() ? "內容是空的" : null;
     const rows = h("div");
     const out = h("div");
     const auto = h("input", { type: "checkbox" });
     const symSel = (v) => h("select", null, data.symbols.map((s) => h("option", { value: s, selected: s === v }, s)));
     const tfSel = () => h("select", null, TFS.map((t) => h("option", { value: t }, t || "交給 AI 按原文定")));
     function addItem(filename, text, err) {
+      err = err || textError(text);
       const it = { filename, text, err, code: h("input", { placeholder: "留空自動生成", style: { width: "160px" } }), sym: symSel("EURUSD"), tf: tfSel() };
       items.push(it);
       draw();
@@ -412,7 +416,7 @@
         const rd = new FileReader();
         rd.onload = () => {
           const t = String(rd.result || "");
-          addItem(f.name, t, /\u0000/.test(t) ? "不是文本文件" : (!t.trim() ? "內容是空的" : null));
+          addItem(f.name, t, null);
         };
         rd.readAsText(f, "utf-8");
       }
@@ -428,14 +432,14 @@
     let goButton, importPending = false, importPendingCount = 0;
     const addPaste = h("button.btn", { disabled: true, onclick: () => {
       const t = paste.value;
-      if (!t.trim()) { importStatus.textContent = "請先貼上非空白文字，再加入內容。"; return; }
+      if (!t.trim() && !hasControlChars(t)) { importStatus.textContent = "請先貼上非空白文字，再加入內容。"; return; }
       if (new Blob([t]).size > maxBytes) { out.replaceChildren(FX.errorBox(`超過 ${st.upload_max_kb} KB 上限`)); return; }
       addItem("", t, null); paste.value = ""; updateImportControls();
     } }, "加入粘貼的文字");
     paste.addEventListener("input", updateImportControls);
     function updateImportControls() {
-      const valid = items.filter((x) => !x.err && String(x.text || "").trim());
-      addPaste.disabled = !paste.value.trim();
+      const valid = items.filter((x) => !x.err);
+      addPaste.disabled = !paste.value.trim() && !hasControlChars(paste.value);
       if (goButton) goButton.disabled = importPending || !valid.length;
       importStatus.textContent = importPending ? `正在送出 ${importPendingCount} 份內容；導入按鈕暫時停用。`
         : valid.length ? `已準備 ${valid.length} 份有效內容，可導入。`
@@ -445,7 +449,7 @@
     const go = h("button.btn.primary", { disabled: true,
       onclick: () => {
         if (importPending) return;
-        const ok = items.filter((x) => !x.err && String(x.text || "").trim());
+        const ok = items.filter((x) => !x.err);
         if (!ok.length) { importStatus.textContent = "沒有有效內容，未送出導入請求。"; updateImportControls(); return; }
         const submitted = new Set(ok);
         importPending = true;

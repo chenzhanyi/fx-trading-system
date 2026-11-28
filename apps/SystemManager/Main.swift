@@ -826,10 +826,15 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let raw = snapshot?.panel_url, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host == "127.0.0.1" else {
             linkFeedback = "管理面板網址尚未取得；請刷新狀態。控制台停止時，面板目前也無法連線。"; showManagerWindow(); updateManagerWindow(); refresh(force: true); return
         }
-        let consoleState = snapshot?.services.first(where: { $0.id == "console" })?.state.lowercased()
+        let console = snapshot?.services.first(where: { $0.id == "console" })
+        let consoleState = console?.state.lowercased()
         if ["stopped", "missing", "disabled"].contains(consoleState ?? "") {
-            let stateLabel = snapshot?.manager_digest?.services?.first(where: { $0.id == "console" })?.status_label ?? snapshot?.services.first(where: { $0.id == "console" }).map { label($0.state) } ?? "未知"
+            let stateLabel = snapshot?.manager_digest?.services?.first(where: { $0.id == "console" })?.status_label ?? console.map { label($0.state) } ?? "未知"
             linkFeedback = "控制台目前狀態為「\(stateLabel)」；已配置網址 \(raw)，開啟失敗時請先確認控制台服務。"
+            showManagerWindow()
+        } else if let console, consoleState == "starting", let detail = console.detail, !detail.isEmpty {
+            let stateLabel = label(console.state)
+            linkFeedback = "控制台目前狀態為「\(stateLabel)」：\(detail)；已配置網址 \(raw)。"
             showManagerWindow()
         } else { linkFeedback = nil }
         openExternal(url, label: "管理面板")
@@ -1440,8 +1445,38 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let windowBeforeLinkChecks = managerWindow, abs(windowBeforeLinkChecks.frame.width - minimumWidth) <= 1 else {
             fatalError("link feedback fixture could not establish requested baseline width")
         }
-        snapshot = displaySnapshot
-        snapshot?.panel_url = "http://127.0.0.1:18765"
+        let baselineLinkWindowWidth = windowBeforeLinkChecks.frame.width
+        var startingSnapshot = displaySnapshot
+        startingSnapshot.services = [
+            Service(id: "console", name: "分析控制台", state: "starting", detail: "健康端點未就緒", pid: 31415)
+        ] + displaySnapshot.services.filter { $0.id != "console" }
+        startingSnapshot.panel_url = "http://127.0.0.1:18765"
+        snapshot = startingSnapshot
+        var openedURL: URL?
+        harnessExternalOpener = { url, done in openedURL = url; done(true, nil) }
+        openPanel()
+        managerWindow?.contentView?.layoutSubtreeIfNeeded()
+        guard openedURL?.absoluteString == "http://127.0.0.1:18765",
+              linkFeedback?.contains("健康端點未就緒") == true,
+              linkFeedback?.contains("http://127.0.0.1:18765") == true,
+              managerWindow?.isVisible == true,
+              managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).contains(where: {
+                  $0.stringValue.contains("健康端點未就緒") && $0.stringValue.contains("http://127.0.0.1:18765")
+              }) == true,
+              let windowAfterKnownFailure = managerWindow,
+              abs(windowAfterKnownFailure.frame.width - baselineLinkWindowWidth) <= 1 else {
+            fatalError("known console health failure was not visible after successful browser handoff")
+        }
+        var readySnapshot = startingSnapshot
+        readySnapshot.services[0].state = "ready"
+        readySnapshot.services[0].detail = "HTTP 就緒"
+        snapshot = readySnapshot
+        openedURL = nil
+        openPanel()
+        guard openedURL?.absoluteString == "http://127.0.0.1:18765", linkFeedback == nil else {
+            fatalError("ready console with successful browser handoff showed failure feedback")
+        }
+        print("starting console probe explanation survives successful panel handoff: passed")
         snapshot?.busy = Busy(state: "running", action: "fixture", services: nil, description: "fixture busy")
         operation = "fixture operation"
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
@@ -1451,7 +1486,6 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         operation = nil
-        var openedURL: URL?
         var injectedOpenFailure = false
         harnessExternalOpener = { url, done in openedURL = url; done(false, "fixture unavailable") }
         openPanel()

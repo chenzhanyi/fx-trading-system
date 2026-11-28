@@ -104,6 +104,50 @@ view.destroy();
 ''')
 
 
+def test_control_char_import_is_visible_and_never_posts_but_plain_text_does():
+    run_dom("common.js", "gen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const good = { settings: { provider: "codex", model: "model", effort: "low", timeout_minutes: 10,
+  verify_timeout_minutes: 10, upload_max_kb: 512, upload_max_files: 5 },
+  queue: { paused: false, max_parallel: 1 }, symbols: ["EURUSD"], tasks: [] };
+FX.get = async () => good;
+const posts = [];
+FX.post = async (path, body) => { posts.push({ path, body }); return { results: body.items.map((x) => ({ ok: true, code: "plain_text" })) }; };
+const view = FX.views.genList(main);
+await flush();
+const paste = main.querySelector("textarea");
+const add = findText(main, "button", "加入粘貼的文字");
+const submit = findText(main, "button", "導入");
+const status = main.querySelector('.gen-import [aria-live="polite"]');
+paste.value = "\u001b[31m策略";
+paste.dispatchEvent(new Event("input", { bubbles: true }));
+assert.ok(!add.disabled, "non-whitespace control-character text can be queued for validation");
+add.click();
+assert.ok(text(main.querySelector(".gen-item")).includes("內容不是純文本（含控制字符）"), "control-character reason is visible on the item");
+assert.ok(submit.disabled && text(status).includes("沒有有效內容"), "invalid item cannot enable import");
+submit.click(); await flush();
+assert.deepEqual(posts, [], "attempted invalid import emits no request");
+paste.value = "\u000b";
+paste.dispatchEvent(new Event("input", { bubbles: true }));
+assert.ok(!add.disabled, "a trimmed control character can still be added for an explicit validation reason");
+add.click();
+assert.equal(main.querySelectorAll(".gen-item").length, 2);
+assert.ok(text(main.querySelectorAll(".gen-item")[1]).includes("內容不是純文本（含控制字符）"));
+assert.ok(submit.disabled, "invalid items remain blocked");
+paste.value = "valid strategy\ntext\twith tab";
+paste.dispatchEvent(new Event("input", { bubbles: true }));
+add.click();
+assert.ok(!submit.disabled, "valid plain text still enables import");
+submit.click(); await flush();
+assert.equal(posts.length, 1);
+assert.equal(posts[0].path, "/api/gen/import");
+assert.deepEqual(posts[0].body.items.map((x) => x.text), ["valid strategy\ntext\twith tab"]);
+assert.equal(main.querySelectorAll(".gen-item").length, 2, "invalid items remain visible after valid import");
+view.destroy();
+''')
+
+
 def test_empty_gen_cancel_sends_nothing_and_selected_queued_item_cancels():
     run_dom("common.js", "gen.js", code=r'''
 FX.setTitle = () => {};
