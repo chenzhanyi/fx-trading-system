@@ -134,7 +134,7 @@ def _generic_status(version: str, config_file: Path, strategies_dir: str | Path 
             states.append("missing")
     quality_status = ("passed" if states and all(s == "passed" for s in states) else
                       "failed" if "failed" in states else "missing")
-    reports, stale_count = [], 0
+    reports, stale_count, unavailable = [], 0, []
     reports_dir = out / "strategy_reports"
     strategy_root = Path(strategies_dir) if strategies_dir is not None else ROOT / "strategies"
     if reports_dir.is_dir() and not reports_dir.is_symlink():
@@ -165,7 +165,11 @@ def _generic_status(version: str, config_file: Path, strategies_dir: str | Path 
                 try:
                     from ..screen import core as screen_core
                     from ..regime.service import _frozen_strategy_identity
-                    target = screen_core.load_target(strategy_dir)
+                    try:
+                        target = screen_core.load_target(strategy_dir)
+                    except screen_core.ScreenRefused as exc:
+                        unavailable.append({"strategy": path.stem, "reason": str(exc)})
+                        continue
                     if _frozen_strategy_identity(target) != report.get("frozen_strategy"):
                         stale_count += 1
                         continue
@@ -192,6 +196,7 @@ def _generic_status(version: str, config_file: Path, strategies_dir: str | Path 
                  "symbols": symbols, "quality_status": quality_status,
                  "quality_reports": quality_reports, "reports": reports,
                  "stale_report_count": stale_count,
+                 "unavailable_reports": unavailable,
                  "trend_retired": version == "v-final",
                  "default_version": _configured_default()}
 

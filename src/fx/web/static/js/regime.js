@@ -88,7 +88,8 @@
 
     const reports = data.reports || [];
     const reportTable = h("section.panel", null, h("h3", null, "已產生的策略報表"),
-      data.stale_report_count ? h("p.small.warn", null, `${data.stale_report_count} 份報表的標籤配置 hash 已過期，已隱藏。`) : null);
+      data.stale_report_count ? h("p.small.warn", null, `${data.stale_report_count} 份報表的標籤配置 hash 已過期，已隱藏。`) : null,
+      ...(data.unavailable_reports || []).map((u) => h("p.small.warn", null, `策略 ${u.strategy} 暫不可用：${u.reason}`)));
     const groupRows = reports.flatMap((report) => (report.groups || []).map((group) => ({
       strategy: report.strategy, symbol: report.symbol, timeframe: report.timeframe,
       quadrant: group.quadrant, session: group.session, trade_count: group.trade_count,

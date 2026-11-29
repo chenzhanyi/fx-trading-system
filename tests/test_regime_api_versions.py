@@ -114,3 +114,29 @@ def test_quality_status_requires_all_bound_manifests_to_be_current(tmp_path):
     code, body = api.status(version="v3", config_path=config, output_root=root)
     assert code == 200 and body["quality_status"] == "missing"
     assert "EURUSD" not in body["quality_reports"]
+
+
+def test_unqualified_strategy_is_marked_unavailable_not_500(tmp_path, monkeypatch):
+    from fx.screen import core as screen_core
+    config, root, cfg = _artifacts(tmp_path)
+    symbol = cfg["scope"]["symbols"][0]
+    tf = cfg["scope"]["timeframes"][0]
+    sdir = tmp_path / "strategies"
+    (sdir / "bad_one").mkdir(parents=True)
+    reports = root / "strategy_reports"
+    reports.mkdir()
+    manifest = root / symbol / tf / "manifest.json"
+    (reports / "bad_one.json").write_text(json.dumps({
+        "rules_hash": canonical_hash(cfg), "ruleset_id": cfg["ruleset_id"], "version": "v3",
+        "symbol": symbol, "timeframe": tf,
+        "label_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        "frozen_strategy": {}, "run_spec_key": "k", "trade_cache_identity_sha256": "a" * 64,
+        "groups": []}), encoding="utf-8")
+
+    def refuse(*a, **k):
+        raise screen_core.ScreenRefused("凍結後依賴代碼已改動")
+    monkeypatch.setattr(screen_core, "load_target", refuse)
+    code, body = api.status(version="v3", config_path=config, output_root=root, strategies_dir=sdir)
+    assert code == 200
+    assert body["unavailable_reports"] == [{"strategy": "bad_one", "reason": "凍結後依賴代碼已改動"}]
+    assert body["reports"] == []
