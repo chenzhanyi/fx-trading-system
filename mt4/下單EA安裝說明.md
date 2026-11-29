@@ -13,6 +13,7 @@ Windows（mt4ssh 帳戶，session 0）：%USERPROFILE%\fx-order-mt4\terminal.exe
 Windows（Administer 桌面，session 1）：原有 MT4 + FxBridgeEA（只讀行情，不動）
 ```
 
+- 遠端呼叫**一律不用 stdin**（11-30 實測：mt4ssh 的 SSH 會話裡 PowerShell 讀 stdin 會卡死，`$input` 要等 EOF）。腳本與資料檔先用 scp 上傳到 `.fx-shadow-worker/order-mt4/tmp/`（相對家目錄），再執行 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <路徑> -參數 值`，命令列只有幾十字。含令牌或密碼的資料檔：Mac 端暫存在 0700 臨時目錄、上傳後即刪；遠端腳本讀完第一件事就刪；tmp 與 state 目錄由 `lockdir.ps1` 收緊為只有 mt4ssh。Windows OpenSSH 的 scp 按本機 0600 給上傳檔設「空 DACL」（誰都讀不了，11-30 實測），所以每次上傳後緊接著 `icacls <該檔> /reset /Q`，讓它改回繼承 tmp 目錄的權限；只重設單一檔案，不對 tmp 目錄用 `/reset /T`（那會把 tmp 自身的收緊權限也還原）。
 - Mac 端兩個受管服務（選單列 App）：`order-gateway`（下單網關）、`mt4-order-demo`（經 SSH 拉起並保持遠端無介面 MT4；停服務 = 遠端 terminal.exe 結束）。
 - 下單 EA 的請求走與只讀 EA 同一個 Windows 本機轉接（`http80_relay.py`）；v2 三個路徑由 Mac 端 `sshrelay.py` 轉給網關。**`http80_relay.py` 需先更新到含 v2 路徑的版本**（見第三節第 1 步）。
 
@@ -26,7 +27,7 @@ Windows（Administer 桌面，session 1）：原有 MT4 + FxBridgeEA（只讀行
 
 | # | 做什麼 | 經 SSH 可做 | 需要 MT4 介面 |
 |---|---|---|---|
-| 1 | 把新版 `mt4/http80_relay.py` 放到工作站 `.fx-shadow-worker\`（與現有轉接同目錄），然後在選單列**重啟 relay-demo** | ✔（scp；重啟 relay-demo 會讓 Demo 行情中斷幾秒） | — |
+| 1 | 把新版 `mt4/http80_relay.py` 放到工作站的轉接目錄，然後在選單列**重啟 relay-demo**。`Host.upload_command(local, remote)` 的遠端路徑是**相對於 mt4ssh 家目錄**，不是 `.fx-shadow-worker`：必須寫成 `host.upload_command("mt4/http80_relay.py", ".fx-shadow-worker/http80_relay.py")`（寫成 `"http80_relay.py"` 會落在家目錄根，轉接仍跑舊版）。上傳後可用 `Select-String -Path $env:USERPROFILE\.fx-shadow-worker\http80_relay.py -Pattern bridge/v2` 確認 | ✔（scp；重啟 relay-demo 會讓 Demo 行情中斷幾秒） | — |
 | 2 | `scripts/deploy_order_mt4.py --dry-run`：遠端檢查安裝目錄、metaeditor、可攜副本狀態，不寫任何東西 | ✔ | — |
 | 3 | `scripts/deploy_order_mt4.py`：建可攜副本（頂層檔案 + config、MQL4、Sounds、templates）、原樣複製 `accounts.dat`、寫 EA 源碼／參數預設（含令牌）／啟動設定、用副本的 `metaeditor.exe /portable /compile` 編譯（0 errors 且 .ex4 更新才算成功，日誌回傳） | ✔ | — |
 | 4 | 選單列啟動 `order-gateway`（總開關仍關）→ 啟動 `mt4-order-demo` | ✔ | — |
@@ -37,7 +38,7 @@ Windows（Administer 桌面，session 1）：原有 MT4 + FxBridgeEA（只讀行
 
 **憑據**（用戶 2026-11-30 決定）：部署腳本把 Administer 資料目錄 `...\Terminal\BB190E062770E27C3E79391AB0D1A117\config\accounts.dat` **原樣複製**到副本的 `config\`：只讀來源、絕不寫回、不讀內容、不解析、不印、不上傳到 Mac，日誌只記「copied」和 sha256 前 8 位。啟動設定只寫 `Login=52147990`、`Server=FXCM-USDDemo02`，不寫密碼。已複製過就跳過（`--refresh-accounts` 重抄；`--no-copy-accounts` 不抄）。
 
-**備案**（只在登入失敗時）：`.venv/bin/python scripts/setup_order_mt4_credentials.py`，由用戶自己在終端機執行：getpass 讀密碼，經 SSH 的 stdin 寫進副本啟動設定的 `Password=` 行並收緊權限；不落 Mac 磁碟、不進命令列、不印。登入成功一次後可 `--remove` 刪掉密碼行再重啟確認。
+**備案**（只在登入失敗時）：`.venv/bin/python scripts/setup_order_mt4_credentials.py`，由用戶自己在終端機執行：getpass 讀密碼，寫進只給本人權限的暫存資料檔，上傳到只給 mt4ssh 的遠端 tmp 目錄後，Mac 端立即刪除；遠端腳本讀完即刪，再把 `Password=` 行寫進副本啟動設定並收緊權限。密碼不進命令列、不印、不記日誌。登入成功一次後可 `--remove` 刪掉密碼行再重啟確認。
 
 ## 四、驗證點（依序）
 
@@ -56,7 +57,7 @@ Windows（Administer 桌面，session 1）：原有 MT4 + FxBridgeEA（只讀行
 | 參數 | 值 |
 |---|---|
 | `InpUrl` | `http://127.0.0.1`（Windows 本機轉接） |
-| `InpToken` | 共享令牌（與行情接收端相同；由部署腳本經 stdin 寫入，不顯示） |
+| `InpToken` | 共享令牌（與行情接收端相同；由部署腳本經上傳的資料檔寫入，資料檔用完即刪，不顯示） |
 | `InpLogin` / `InpServer` | `52147990` / `FXCM-USDDemo02`（EA 守衛：不符或非模擬帳戶一律不取指令） |
 | `InpSymbols` | `EURUSD,XAUUSD` |
 | `InpSlippage` | 3（point） |
@@ -77,9 +78,16 @@ Windows（Administer 桌面，session 1）：原有 MT4 + FxBridgeEA（只讀行
 
 ## 七、斷線與重連
 
-- `mt4-order-demo` 的 Mac 端程序每 5 秒經 stdin 送一行租約；遠端腳本讀到 EOF（Mac 停服務或 SSH 斷）或 30 秒沒有租約就結束 terminal.exe——不依賴 Windows OpenSSH 斷線時是否殺子進程。
-- SSH 斷線 ⟹ Mac 端程序非零退出 ⟹ launchd 依受管服務設定（KeepAlive、10 秒節流）重拉；遠端腳本啟動時先結束殘留的同路徑 terminal.exe，再拉起新的，所以不會出現兩個副本。
+斷開 SSH **不會**結束遠端 PowerShell 及其子程序（11-30 實測），所以會話改用「租約檔 + 看門狗」：
+
+- **啟動**：`start.ps1` 先清掉同路徑的舊 terminal 與舊看門狗（按 pid 檔與副本路徑），寫租約檔，再用 Start-Process 拉起 `terminal.exe /portable` 和看門狗 powershell（兩者都脫離 SSH），pid 記在 `.fx-shadow-worker\order-mt4\state\`。
+- **保活**：`mt4-order-demo` 每 10 秒經一次短 SSH（共用連線）跑 `keepalive.ps1`：terminal 與看門狗都活著才更新租約時間，並回報兩者的 pid 與存活狀態。
+- **看門狗**：每 5 秒檢查一次；租約超過 45 秒沒更新 ⟹ 結束 terminal、刪 pid 與租約檔、自我結束；terminal 自己退出 ⟹ 看門狗也退出；被新看門狗取代 ⟹ 退出。日誌在 `state\watchdog.log`。
+- **停止**：Mac 服務收到 SIGTERM ⟹ 主動跑 `stop.ps1`，按 pid 結束看門狗、按副本路徑結束 terminal、刪租約與 pid 檔。停止腳本沒跑成（例如 SSH 斷）⟹ 45 秒後看門狗兜底。
+- **遠端掛了**：保活回報 terminal 或看門狗不在 ⟹ Mac 端先跑停止腳本清殘餘，再以非零退出，launchd 依受管服務設定（KeepAlive、10 秒節流）重拉，重拉時 `start.ps1` 先清舊進程。
+- **健康**：選單列看兩樣：網關裡下單 EA 的快照（30 秒內）、最近一次保活 SSH 成功（30 秒內；狀態檔 `data/live_gateway/mt4order.json`）。
 - 遠端 MT4 不在線期間：網關收不到快照 ⟹ 不規劃、不送；已有倉位的止損止盈在券商端照常生效。重連後 EA 換 boot ⟹ 網關先對賬再繼續。
+- 手動檢查殘留：`Get-Process terminal,powershell | Select Id,ProcessName,Path`；正常停止後副本路徑的 terminal 與看門狗都不應存在。
 
 ## 八、常見錯誤碼
 

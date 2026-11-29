@@ -312,4 +312,5 @@ live_gateway:
     symbol: EURUSD
     period: M1
     ea_url: http://127.0.0.1           # 與只讀 EA 同一個 Windows 本機轉接（relay-demo）
-    lease_timeout_s: 30
+    keepalive_s: 10                    # mt4-order-demo 每 10 秒經短 SSH 續租遠端租約檔
+    lease_timeout_s: 45                # 遠端看門狗：租約超過 45 秒沒續就結束 terminal 並自我結束

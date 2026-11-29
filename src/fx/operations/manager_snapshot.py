@@ -490,7 +490,22 @@ def _enrich_order(row):
             problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
     else:
         row["last_success_utc"] = ea.get("last_book_at")
-        row["success_meaning"] = "下單 EA 經 v2 回報持倉快照"
+        row["success_meaning"] = "下單 EA 經 v2 回報持倉快照；會話保活 SSH 成功"
+        try:
+            sess = _json.loads((gateway_dir(system_settings()) / "mt4order.json").read_text(encoding="utf-8"))
+        except Exception:
+            sess = {}
+        ok_at = sess.get("last_keepalive_ok_at")
+        try:
+            keep_age = (datetime.now(timezone.utc) - datetime.fromisoformat(ok_at)).total_seconds() if ok_at else None
+        except ValueError:
+            keep_age = None
+        if keep_age is None:
+            problems.append("尚無成功的保活紀錄")
+        elif keep_age > 30:
+            problems.append(f"保活 SSH 已 {int(keep_age)} 秒未成功（{sess.get('last_error') or '原因不明'}）")
+        if sess.get("state") in ("start_failed", "remote_down", "stop_failed"):
+            problems.append(f"會話狀態 {sess['state']}：{sess.get('last_error')}")
         age = ea.get("age_s")
         if not ea:
             problems.append("下單 EA 尚未回報")

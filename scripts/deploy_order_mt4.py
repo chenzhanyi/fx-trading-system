@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """部署無介面下單 MT4 到 Windows 工作站（可重跑、可乾跑）。
 
-步驟（遠端 PowerShell，經固定參數的 SSH；資料走 stdin，不進命令列）：
+步驟（遠端 PowerShell，經固定參數的 SSH）。stdin 一律不用（mt4ssh 的 SSH 會話裡 PowerShell 讀 stdin 會卡死）：
+腳本與資料檔先上傳到 .fx-shadow-worker/order-mt4/tmp/，再 `powershell -File`；資料檔（含令牌）由腳本讀完即刪，
+Mac 端的暫存檔在 0700 臨時目錄、上傳後即刪；tmp 目錄權限只給 mt4ssh。
 1. 可攜副本：把安裝目錄的頂層檔案與 config、MQL4、Sounds、templates 複製到 %USERPROFILE%\\fx-order-mt4（已存在就跳過，
    --refresh-install 重抄）；不碰原安裝，不碰 Administer 的資料目錄。
 2. 憑據：Administer 資料目錄的 config\\accounts.dat 原樣複製到副本 config（只讀來源、絕不寫回、不讀內容、不上傳；
@@ -53,22 +55,26 @@ def main(argv=None) -> int:
     host = load_hosts(st).get(cfg.host)
     if host is None:
         sys.exit(f"工作站 {cfg.host} 未設定")
-    argv_ssh = om.encoded_ps_argv(host, om.DEPLOY_PS)
+    remote = om.Remote(host)
     print(f"目標：{host.destination}  副本：%USERPROFILE%\\{cfg.portable_subdir}  帳號 {cfg.login}@{cfg.server}")
     print(f"EA 源碼 sha8={hashlib.sha256(ea).hexdigest()[:8]}；啟動設定：")
     print("  " + om.start_ini(cfg).replace("\r\n", "\n  "))
     if args.plan:
-        print(f"（--plan：不連線。遠端腳本 {len(om.DEPLOY_PS)} 字，stdin 資料 {len(str(payload))} 字；令牌不顯示）")
+        cmd = host.command(*om.PS_EXE, f"{remote.win_tmp}\\deploy.ps1", f"{remote.win_tmp}\\data-0000000000000000.json")
+        print(f"（--plan：不連線。會上傳 lockdir.ps1、deploy.ps1 與一個資料檔（{len(str(payload))} 字，含令牌，不顯示）到 "
+              f"{om.REMOTE_TMP}/，再執行：{cmd[-1]}）")
         return 0
-    import json
-    proc = subprocess.run(argv_ssh, input=json.dumps(payload).encode("utf-8"), capture_output=True,
-                          timeout=args.timeout)
-    out = proc.stdout.decode("utf-8", "replace").splitlines() + proc.stderr.decode("utf-8", "replace").splitlines()
-    for line in out:
+    try:
+        remote.install(("lockdir.ps1", "deploy.ps1"))
+        rc, out = remote.run_with_data("deploy.ps1", payload, timeout=args.timeout)
+    except (om.OrderMt4Error, subprocess.TimeoutExpired, OSError) as exc:
+        sys.exit(f"部署失敗：{om.redact(str(exc))}")
+    lines = out.splitlines()
+    for line in lines:
         print(om.redact(line))
-    ok = any("DRYRUN-OK" in l for l in out) if args.dry_run else any("COMPILE-OK" in l for l in out)
-    print("結果：" + ("成功" if ok and proc.returncode == 0 else f"失敗（退出碼 {proc.returncode}）"))
-    return 0 if ok and proc.returncode == 0 else 1
+    ok = any("DRYRUN-OK" in l for l in lines) if args.dry_run else any("COMPILE-OK" in l for l in lines)
+    print("結果：" + ("成功" if ok and rc == 0 else f"失敗（退出碼 {rc}）"))
+    return 0 if ok and rc == 0 else 1
 
 
 if __name__ == "__main__":
