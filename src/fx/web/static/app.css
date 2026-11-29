@@ -422,6 +422,12 @@ table.compare.only-diff tr.same { display: none; }
 /* 篩選、過濾條 */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 var(--sp-3); }
 .filters label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 540px) {
+  .runs-filters { min-width: 0; }
+  .runs-filters > label { display: grid; flex: 1 1 110px; min-width: 0; }
+  .runs-filters select { width: 100%; max-width: 100%; min-width: 0; }
+  .runs-filters > .grow { display: none; }
+}
 .seg-btns { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; flex-wrap: wrap; }
 .seg-btns button { border: none; border-radius: 0; background: var(--panel-2); color: var(--muted); height: 28px; padding: 0 10px; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
 .seg-btns button + button { border-left: 1px solid var(--line-strong); }
@@ -640,6 +646,9 @@ label.pick { display: inline-flex; align-items: center; justify-content: center;
 .inbox-plan-head .toolbar { margin-inline-start: auto; }
 .inbox-plan progress { width: 100%; margin-top: 8px; }
 .external-upload, .external-list, .external-detail { padding: 14px 16px; margin-bottom: 12px; }
+.external-folder-preview{display:grid;gap:8px;margin-top:10px}
+.external-strategy-card{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+.external-strategy-card h4{margin:0}.external-strategy-card ul{margin:0;padding-inline-start:22px}.external-strategy-card p{margin:0}
 .external-upload h3, .external-list h3, .external-detail h3 { margin: 0 0 8px; }
 .external-upload p { margin: 0 0 10px; }
 .external-ref-line { padding: 10px 14px; margin: 10px 0 12px; border-inline-start: 3px solid var(--accent, #567); background: var(--panel, transparent); font-weight: 650; letter-spacing: .02em; }

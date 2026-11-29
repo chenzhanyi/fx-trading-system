@@ -286,24 +286,37 @@
     const shadowVal = h("b", null, "—");
     // 全屏：只讓這個面板全屏。優先用瀏覽器全屏；被拒（例如內嵌視窗）時改為鋪滿整個視窗。Esc 或再按一次退出
     const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+    let pseudoFs = false, fsAttempt = 0;
+    const cancelFsFallback = () => { fsAttempt++; clearTimeout(fsT); fsT = 0; };
     const exitFs = () => {
+      cancelFsFallback();
       try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch (_) { /* 忽略 */ }
     };
-    let pseudoFs = false;
     const paintFs = () => { const on = fsEl() === root || pseudoFs; fsBtn.textContent = on ? "✕ 退出全屏" : "⛶ 全屏"; root.classList.toggle("is-fs", on); root.classList.toggle("pseudo-fs", pseudoFs); };
     const setPseudo = (on) => { pseudoFs = on; paintFs(); };
     const fsBtn = h("button.core-fs", { type: "button", title: "只讓系統核心面板全屏；按 Esc 退出", onclick: () => {
       if (dead) return;
-      if (pseudoFs) return setPseudo(false);
+      if (pseudoFs) { cancelFsFallback(); return setPseudo(false); }
       if (fsEl()) return exitFs();
       const r = root.requestFullscreen || root.webkitRequestFullscreen;
       if (!r || !(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return setPseudo(true);
-      try { Promise.resolve(r.call(root)).catch(() => { if (!dead) setPseudo(true); }); } catch (_) { setPseudo(true); }
-      clearTimeout(fsT);
-      fsT = setTimeout(() => { if (!dead && fsEl() !== root && !pseudoFs) setPseudo(true); }, 700);   // 有些內嵌視窗既不允許也不回覆
+      cancelFsFallback();
+      const attempt = fsAttempt;
+      const fallback = () => {
+        if (dead || attempt !== fsAttempt) return;
+        cancelFsFallback();
+        if (fsEl() !== root && !pseudoFs) setPseudo(true);
+      };
+      fsT = setTimeout(fallback, 700);   // 有些內嵌視窗既不允許也不回覆
+      try { Promise.resolve(r.call(root)).catch(fallback); } catch (_) { fallback(); }
     } }, "⛶ 全屏");
-    const onFs = () => { if (!dead) paintFs(); };
-    const onKey = (e) => { if (!dead && e.key === "Escape" && pseudoFs) setPseudo(false); };
+    const onFs = () => {
+      if (dead) return;
+      const active = fsEl() === root;
+      if (active) { cancelFsFallback(); pseudoFs = false; }
+      paintFs();
+    };
+    const onKey = (e) => { if (!dead && e.key === "Escape" && pseudoFs) { cancelFsFallback(); setPseudo(false); } };
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     const ringInner = h("div.core-ring-inner.booting", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2"),

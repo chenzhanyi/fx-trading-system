@@ -53,6 +53,10 @@ globalThis.document = {
   removeEventListener: (key, handler) => { listeners[key] = (listeners[key] || []).filter((item) => item !== handler); },
   fullscreenEnabled: false,
   fullscreenElement: null,
+  exitFullscreen() {
+    this.fullscreenElement = null;
+    (listeners.fullscreenchange || []).slice().forEach((handler) => handler());
+  },
 };
 const apiRequests = [];
 globalThis.window = globalThis;
@@ -84,8 +88,13 @@ window.ResizeObserver = ResizeObserver;
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 let timerId = 0;
-globalThis.setTimeout = () => ++timerId;
-globalThis.clearTimeout = () => {};
+const scheduledTimeouts = new Map();
+globalThis.setTimeout = (callback, delay) => {
+  const id = ++timerId;
+  scheduledTimeouts.set(id, { callback, delay });
+  return id;
+};
+globalThis.clearTimeout = (id) => scheduledTimeouts.delete(id);
 globalThis.setInterval = () => ++timerId;
 globalThis.clearInterval = () => {};
 globalThis.performance = { now: () => 0 };
@@ -230,6 +239,48 @@ async function flush() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
   external.resume = () => { throw Error("closed context must not resume"); };
   externalView.destroy();
   assert.equal(external.closeCount, 0);
+
+  // A quick native fullscreen exit invalidates the delayed pseudo-fullscreen fallback.
+  document.fullscreenEnabled = true;
+  const fullscreenView = FX.views.core(main);
+  const fullscreenButton = elements.filter((el) => el.className === "core-fs").at(-1);
+  const requestFullscreen = function () {
+    const root = this;
+    return Promise.resolve().then(() => {
+      document.fullscreenElement = root;
+      (listeners.fullscreenchange || []).slice().forEach((handler) => handler());
+    });
+  };
+  // The root element is the `this` receiver for requestFullscreen.
+  const hud = elements.filter((el) => el.className === "core-hud").at(-1);
+  hud.requestFullscreen = requestFullscreen;
+  fullscreenButton.handlers.click();
+  const fallback = [...scheduledTimeouts.values()].find((timer) => timer.delay === 700);
+  assert.ok(fallback);
+  await flush();
+  assert.equal(fullscreenButton.textContent, "✕ 退出全屏");
+  document.exitFullscreen();
+  assert.equal(fullscreenButton.textContent, "⛶ 全屏");
+  fallback.callback(); // Simulate the timer already queued when native exit completes.
+  assert.equal(fullscreenButton.textContent, "⛶ 全屏");
+  fullscreenView.destroy();
+
+  // An immediate request rejection commits fallback and disarms its old timer.
+  const rejectedFullscreenView = FX.views.core(main);
+  const rejectedFullscreenButton = elements.filter((el) => el.className === "core-fs").at(-1);
+  const rejectedHud = elements.filter((el) => el.className === "core-hud").at(-1);
+  rejectedHud.requestFullscreen = () => Promise.reject(Error("fullscreen denied"));
+  rejectedFullscreenButton.handlers.click();
+  const rejectedFallback = [...scheduledTimeouts.entries()].map(([id, timer]) => ({ id, ...timer })).find((timer) => timer.delay === 700);
+  assert.ok(rejectedFallback);
+  await flush();
+  assert.equal(rejectedFullscreenButton.textContent, "✕ 退出全屏");
+  assert.equal(scheduledTimeouts.has(rejectedFallback.id), false);
+  (listeners.keydown || []).slice().forEach((handler) => handler({ key: "Escape", isTrusted: false }));
+  assert.equal(rejectedFullscreenButton.textContent, "⛶ 全屏");
+  rejectedFallback.callback(); // A queued timer after Escape must not reopen the overlay.
+  assert.equal(rejectedFullscreenButton.textContent, "⛶ 全屏");
+  rejectedFullscreenView.destroy();
   assert.deepEqual(fetched, []);
   console.log("ok");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

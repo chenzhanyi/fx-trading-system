@@ -381,7 +381,7 @@
       if (!dead) timer = setTimeout(refresh, busy ? 3000 : 15000);
     }
     refresh();
-    return { destroy() { dead = true; readGeneration++; if (timer) clearTimeout(timer); stopProjection(); } };
+    return { preserveOnThemeChange: true, destroy() { dead = true; readGeneration++; if (timer) clearTimeout(timer); stopProjection(); } };
   };
 
   function importForm(data, after) {

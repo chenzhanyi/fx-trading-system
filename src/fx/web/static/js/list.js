@@ -66,7 +66,7 @@
     const selected = new Set();
     const compareBtn = h("button.btn.primary", { disabled: true, onclick: () => FX.go("#/compare/" + [...selected].map(encodeURIComponent).join(",")) }, "對比所選");
     const hint = h("span.muted.small", null, "勾選 2 至 4 次回測可以並排對比。");
-    const filterBox = h("div.filters");
+    const filterBox = h("div.filters.runs-filters");
     const tableBox = h("div", null, FX.loading());
     const jobs = FX.jobsPanel(null, { focusJob: q.get("job") });
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "回測列表"),

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import WebKit
 
 struct Service: Decodable, Equatable {
     var id: String; var name: String; var state: String; var detail: String?; var pid: Int?
@@ -52,7 +53,7 @@ struct Snapshot: Decodable, Equatable {
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 private final class BatchActionButton: NSButton { var batchName: String? }
 
-final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelegate, WKNavigationDelegate {
     enum ConfirmAction: String { case start, restart, stop, pull, pause, resume, cancel }
     enum ConfirmTarget: Equatable { case service(String), allServices, batch(String, shortName: String?), pull }
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
@@ -78,12 +79,19 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuIsOpen = false
     private var statusError: String?
     private var managerWindow: NSWindow?
+    private var panelWindow: NSWindow?
+    private var panelWebView: WKWebView?
+    private var panelOrigin: String?
+    private var panelURL: URL?
+    private var configuredPanelURL: URL?
+    private var panelLoadFailed = false
     private var managerStack: NSStackView?
     private var managerScroll: NSScrollView?
     private var expandedServiceDetails = Set<String>()
     private var expandedSectionDetails = Set<String>()
     private var managerCardViews: [String: NSView] = [:]
     private var linkFeedback: String?
+    private var linkFallbackURL: URL?
     private var expandedDependencyDetails = Set<String>()
     private var linkAttempt = 0
 
@@ -831,14 +839,13 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ["stopped", "missing", "disabled"].contains(consoleState ?? "") {
             let stateLabel = snapshot?.manager_digest?.services?.first(where: { $0.id == "console" })?.status_label ?? console.map { label($0.state) } ?? "未知"
             linkFeedback = "控制台目前狀態為「\(stateLabel)」；已配置網址 \(raw)，開啟失敗時請先確認控制台服務。"
-            showManagerWindow()
         } else if let console, consoleState == "starting", let detail = console.detail, !detail.isEmpty {
             let stateLabel = label(console.state)
             linkFeedback = "控制台目前狀態為「\(stateLabel)」：\(detail)；已配置網址 \(raw)。"
-            showManagerWindow()
         } else { linkFeedback = nil }
-        openExternal(url, label: "管理面板")
+        linkFallbackURL = nil
         updateManagerWindow()
+        showPanel(url)
     }
     @objc private func showManagerWindow() {
         guard let window = managerWindow else { return }
@@ -849,6 +856,74 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openLogs() { openLocalURL(URL(fileURLWithPath: root + "/.cache/service-manager/logs", isDirectory: true), label: "日誌資料夾") }
     @objc private func openUU() { openLocalURL(URL(fileURLWithPath: "/Applications/UURemote.app"), label: "UU 遠程") }
+    @objc private func copyPanelURL() {
+        guard let url = linkFallbackURL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        linkFeedback = "管理面板網址已複製：\(url.absoluteString)"
+        updateManagerWindow()
+    }
+    private func showPanel(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host?.lowercased(), ["127.0.0.1", "localhost", "::1"].contains(host) else {
+            linkFeedback = "管理面板網址不是受信任的本機服務網址。"; showManagerWindow(); updateManagerWindow(); return
+        }
+        panelURL = url
+        panelOrigin = "\(scheme)://\(url.host ?? ""):\(url.port ?? (scheme == "https" ? 443 : 80))"
+        if panelWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "分析控制台"; window.minSize = NSSize(width: 700, height: 480); window.isReleasedWhenClosed = false; window.center()
+            let root = NSView()
+            let browser = NSButton(title: "在預設瀏覽器開啟", target: self, action: #selector(openPanelInBrowser))
+            browser.bezelStyle = .rounded; browser.translatesAutoresizingMaskIntoConstraints = false
+            let retry = NSButton(title: "重新載入", target: self, action: #selector(reloadPanel))
+            retry.bezelStyle = .rounded; retry.translatesAutoresizingMaskIntoConstraints = false
+            let webView = WKWebView(frame: .zero); webView.translatesAutoresizingMaskIntoConstraints = false
+            webView.uiDelegate = self; webView.navigationDelegate = self
+            root.addSubview(browser); root.addSubview(retry); root.addSubview(webView)
+            NSLayoutConstraint.activate([
+                browser.topAnchor.constraint(equalTo: root.topAnchor, constant: 8), browser.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+                retry.centerYAnchor.constraint(equalTo: browser.centerYAnchor), retry.trailingAnchor.constraint(equalTo: browser.leadingAnchor, constant: -8),
+                webView.topAnchor.constraint(equalTo: browser.bottomAnchor, constant: 8), webView.leadingAnchor.constraint(equalTo: root.leadingAnchor), webView.trailingAnchor.constraint(equalTo: root.trailingAnchor), webView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            ])
+            window.contentView = root; panelWindow = window; panelWebView = webView
+        }
+        panelWindow?.title = "分析控制台 — \(url.host ?? "本機")"
+        if configuredPanelURL?.absoluteString != url.absoluteString {
+            configuredPanelURL = url; panelLoadFailed = false
+            panelWebView?.load(URLRequest(url: url))
+        } else if panelLoadFailed {
+            panelLoadFailed = false; panelWebView?.load(URLRequest(url: url))
+        }
+        NSApp.activate(ignoringOtherApps: true); panelWindow?.makeKeyAndOrderFront(nil)
+    }
+    @objc private func reloadPanel() { guard let url = panelURL else { return }; panelLoadFailed = false; panelWebView?.load(URLRequest(url: url)) }
+    @objc private func openPanelInBrowser() { if let url = panelWebView?.url ?? panelURL { openExternal(url, label: "管理面板") } }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { panelLoadFailed = true }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { panelLoadFailed = true }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url, let origin = panelOrigin, url.isFileURL == false else { decisionHandler(.cancel); return }
+        let candidate = "\(url.scheme?.lowercased() ?? "")://\(url.host?.lowercased() ?? ""):\(url.port ?? ((url.scheme == "https") ? 443 : 80))"
+        if candidate == origin { decisionHandler(.allow) } else { decisionHandler(.cancel) }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert(); alert.messageText = message; alert.addButton(withTitle: "好")
+        alert.beginSheetModal(for: panelWindow!) { _ in completionHandler() }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert(); alert.messageText = message; alert.addButton(withTitle: "確定"); alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: panelWindow!) { response in completionHandler(response == .alertFirstButtonReturn) }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let alert = NSAlert(); alert.messageText = prompt; alert.addButton(withTitle: "確定"); alert.addButton(withTitle: "取消")
+        let input = NSTextField(string: defaultText ?? ""); input.frame = NSRect(x: 0, y: 0, width: 280, height: 24); alert.accessoryView = input
+        alert.beginSheetModal(for: panelWindow!) { response in completionHandler(response == .alertFirstButtonReturn ? input.stringValue : nil) }
+    }
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel(); panel.canChooseFiles = !parameters.allowsDirectories; panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.beginSheetModal(for: panelWindow!) { response in completionHandler(response == .OK ? panel.urls : nil) }
+    }
     private func openLocalURL(_ url: URL, label: String) {
         linkFeedback = label == "UU 遠程" ? "UU 僅作遠程操作入口；Windows MT4 的映射或連線請依 UU 端設定管理。" : nil
         openExternal(url, label: label)
@@ -861,6 +936,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if !success {
                     let location = url.isFileURL ? url.path : url.absoluteString
                     self.linkFeedback = "無法打開\(label)（\(location)）：\(reason ?? "檔案或 App 不存在，或系統拒絕開啟")"
+                    self.linkFallbackURL = url.scheme == "http" || url.scheme == "https" ? url : nil
                     self.showManagerWindow()
                 }
                 self.updateManagerWindow()
@@ -921,6 +997,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             feedback.font = .systemFont(ofSize: 11); feedback.textColor = .systemOrange
             feedback.lineBreakMode = .byCharWrapping; feedback.maximumNumberOfLines = 0
             stack.addArrangedSubview(feedback); feedback.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            if linkFallbackURL != nil {
+                let copy = NSButton(title: "複製管理面板網址", target: self, action: #selector(copyPanelURL))
+                copy.bezelStyle = .rounded; stack.addArrangedSubview(copy)
+            }
         }
         if !batchRefreshAfter.isEmpty {
             let pending = NSTextField(wrappingLabelWithString: "批次操作後狀態尚未確認，請刷新")
@@ -1456,7 +1536,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         harnessExternalOpener = { url, done in openedURL = url; done(true, nil) }
         openPanel()
         managerWindow?.contentView?.layoutSubtreeIfNeeded()
-        guard openedURL?.absoluteString == "http://127.0.0.1:18765",
+        guard panelURL?.absoluteString == "http://127.0.0.1:18765", panelWindow?.isVisible == true,
               linkFeedback?.contains("健康端點未就緒") == true,
               linkFeedback?.contains("http://127.0.0.1:18765") == true,
               managerWindow?.isVisible == true,
@@ -1465,17 +1545,20 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
               }) == true,
               let windowAfterKnownFailure = managerWindow,
               abs(windowAfterKnownFailure.frame.width - baselineLinkWindowWidth) <= 1 else {
-            fatalError("known console health failure was not visible after successful browser handoff")
+            fatalError("known console health state was not retained while opening the embedded panel")
         }
         var readySnapshot = startingSnapshot
         readySnapshot.services[0].state = "ready"
         readySnapshot.services[0].detail = "HTTP 就緒"
         snapshot = readySnapshot
+        managerWindow?.close()
         openedURL = nil
         openPanel()
-        guard openedURL?.absoluteString == "http://127.0.0.1:18765", linkFeedback == nil else {
-            fatalError("ready console with successful browser handoff showed failure feedback")
+        guard panelURL?.absoluteString == "http://127.0.0.1:18765", linkFeedback == nil,
+              managerWindow?.isVisible == false else {
+            fatalError("ready console panel opening showed the management window")
         }
+        showManagerWindow()
         print("starting console probe explanation survives successful panel handoff: passed")
         snapshot?.busy = Busy(state: "running", action: "fixture", services: nil, description: "fixture busy")
         operation = "fixture operation"
@@ -1488,12 +1571,15 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         operation = nil
         var injectedOpenFailure = false
         harnessExternalOpener = { url, done in openedURL = url; done(false, "fixture unavailable") }
-        openPanel()
-        guard openedURL?.absoluteString == "http://127.0.0.1:18765",
+        openPanelInBrowser()
+        guard openedURL?.host == "127.0.0.1" && openedURL?.port == 18765,
               linkFeedback?.contains("fixture unavailable") == true,
               managerWindow?.isVisible == true,
               managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).contains(where: { $0.stringValue.contains("無法打開管理面板") }) == true else {
             fatalError("custom management URL or concrete open failure feedback was not presented")
+        }
+        guard managerStack?.arrangedSubviews.compactMap({ $0 as? NSButton }).contains(where: { $0.title == "複製管理面板網址" }) == true else {
+            fatalError("failed panel launch did not offer a copy URL fallback")
         }
         openLogs()
         injectedOpenFailure = linkFeedback?.contains("無法打開日誌資料夾") == true && linkFeedback?.contains("fixture unavailable") == true

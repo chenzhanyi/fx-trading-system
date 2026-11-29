@@ -104,6 +104,42 @@ view.destroy();
 ''')
 
 
+def test_theme_change_keeps_generation_import_draft_and_staged_items():
+    run_dom("common.js", "gen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const good = { settings: { provider: "codex", model: "model", effort: "low", timeout_minutes: 10,
+  verify_timeout_minutes: 10, upload_max_kb: 512, upload_max_files: 5 },
+  queue: { paused: false, max_parallel: 1 }, symbols: ["EURUSD"], tasks: [] };
+FX.get = async () => good;
+location.hash = "#/gen";
+FX.route();
+await flush();
+const disclosure = main.querySelector(".gen-import");
+const paste = main.querySelector("textarea");
+paste.value = "staged strategy";
+paste.dispatchEvent(new Event("input", { bubbles: true }));
+findText(main, "button", "加入粘貼的文字").click();
+const alias = main.querySelector(".gen-item input");
+alias.value = "my_alias";
+paste.value = "unsent second draft";
+paste.dispatchEvent(new Event("input", { bubbles: true }));
+disclosure.open = true;
+FX.setTheme("light");
+assert.equal(main.querySelector("textarea").value, "unsent second draft");
+assert.equal(main.querySelector(".gen-item input").value, "my_alias");
+assert.equal(main.querySelector(".gen-import").open, true);
+assert.equal(main.querySelectorAll(".gen-item").length, 1);
+assert.ok(text(main.querySelector(".gen-import")).includes("已準備 1 份有效內容"));
+let submitted;
+FX.post = (path, body) => { submitted = { path, body }; return new Promise(() => {}); };
+findText(main, "button", "導入").click();
+assert.equal(submitted.path, "/api/gen/import");
+assert.equal(submitted.body.items[0].text, "staged strategy");
+FX.route();
+''')
+
+
 def test_control_char_import_is_visible_and_never_posts_but_plain_text_does():
     run_dom("common.js", "gen.js", code=r'''
 FX.setTitle = () => {};

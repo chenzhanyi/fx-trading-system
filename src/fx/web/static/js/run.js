@@ -200,6 +200,13 @@
       const counter = h("span.counter", null, "");
       const prevBtn = h("button.btn", { onclick: () => step(-1), title: "鍵盤左鍵" }, "← 上一筆");
       const nextBtn = h("button.btn", { onclick: () => step(1), title: "鍵盤右鍵" }, "下一筆 →");
+      const maxWinBtn = h("button.btn", { type: "button", disabled: true,
+        title: "按目前篩選內單筆淨損益 USD 選最大盈利；同值選篩選清單中首筆",
+        onclick: () => { const tr = extremeTrade("win"); if (tr) select(tr, true); } }, "最大盈利");
+      const maxLossBtn = h("button.btn", { type: "button", disabled: true,
+        title: "按目前篩選內單筆淨損益 USD 選最大虧損；同值選篩選清單中首筆",
+        onclick: () => { const tr = extremeTrade("loss"); if (tr) select(tr, true); } }, "最大虧損");
+      const extremeNote = h("span.small.muted", { title: "只比較目前篩選內每筆交易的淨損益 USD" }, "單筆淨損益 USD · 目前篩選");
       const indKind = h("select", null, h("option", { value: "sma" }, "SMA"), h("option", { value: "ema" }, "EMA"));
       const indPeriod = h("input.short", { type: "number", min: 1, max: 1000, value: 20, title: "週期" });
       const indList = h("span.chips");
@@ -207,7 +214,7 @@
       const toolbar = h("div.chart-toolbar", null,
         h("label", null, "週期 ", tfSel), h("label", null, "價格 ", pxSel),
         h("span.sep"), h("label", null, "疊加 ", indKind, indPeriod), h("button.btn", { onclick: () => addInd(indKind.value, +indPeriod.value, "display") }, "加上"), indList,
-        h("span.grow"), status, prevBtn, counter, nextBtn);
+        h("span.grow"), status, prevBtn, counter, nextBtn, extremeNote, maxWinBtn, maxLossBtn);
       const chartBox = h("div.chart");
       const legend = h("div.legend");
       const panel = h("div.trade-panel");
@@ -547,7 +554,8 @@
       function showEmpty() { FX.clear(panel).appendChild(h("p.muted", null, "這次回測沒有成交。")); }
 
       // 成交表
-      const table = buildTradeTable(tableBox);
+      const table = buildTradeTable(tableBox, updateExtremeButtons);
+      updateExtremeButtons();
       // 被拒指令
       if (st.rejects.length) {
         rejBox.append(h("h3", null, `被拒的指令（${st.rejects.length}）`), FX.sortableTable([
@@ -609,11 +617,26 @@
       document.addEventListener("fx-tz", onTz);
       cleanups.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("fx-tz", onTz); clearTimeout(mkTimer); chart.remove(); });
 
+      function extremeTrade(kind) {
+        let best = null;
+        for (const tr of st.view) {
+          const value = tr.pnl_usd;
+          if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) continue;
+          const pnl = Number(value);
+          if (kind === "win" ? pnl <= 0 : pnl >= 0) continue;
+          if (!best || (kind === "win" ? pnl > Number(best.pnl_usd) : pnl < Number(best.pnl_usd))) best = tr;
+        }
+        return best;
+      }
+      function updateExtremeButtons() {
+        maxWinBtn.disabled = !extremeTrade("win");
+        maxLossBtn.disabled = !extremeTrade("loss");
+      }
       return { focusTrade, renderPanel, table, showEmpty, refreshMarkers: scheduleMarkers };
     }
 
     // 成交表：篩選、排序、虛擬滾動
-    function buildTradeTable(box) {
+    function buildTradeTable(box, onViewChange) {
       const reasons = [...new Set(st.trades.map((t) => t.exit_reason))];
       const fDir = h("select", null, h("option", { value: "" }, "全部方向"), h("option", { value: "long" }, "做多"), h("option", { value: "short" }, "做空"));
       const fReason = h("select", null, h("option", { value: "" }, "全部出場原因"), reasons.map((r) => h("option", { value: r }, FX.reasonText(r))));
@@ -663,6 +686,7 @@
           (!pnl || (pnl === "win" ? t.pnl_usd > 0 : t.pnl_usd <= 0)));
         const k = sortKey;
         st.view.sort((a, b) => { const x = a[k], y = b[k]; return (x < y ? -1 : x > y ? 1 : a.trade_id - b.trade_id) * (asc ? 1 : -1); });
+        if (onViewChange) onViewChange();
         count.textContent = `共 ${st.view.length} 筆` + (st.view.length !== st.trades.length ? `（全部 ${st.trades.length}）` : "");
         spacer.style.height = st.view.length * ROW + "px";
         renderHead(focusKey); draw();

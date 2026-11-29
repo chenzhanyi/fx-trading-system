@@ -986,6 +986,9 @@
     document.documentElement.setAttribute("data-theme", t);
     try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* 無痕模式 */ }
     themeIcon();
+    // The generation list has no theme-bound charts. Keep its mounted form and
+    // import rows intact so a theme change cannot discard in-progress input.
+    if (current?.preserveOnThemeChange) return;
     FX.route();                                 // 圖表的配色在創建時定，重畫當前頁
   };
   function toggleSide() {
@@ -997,6 +1000,14 @@
     const rail = d.getAttribute("data-side") !== "rail";
     if (rail) d.setAttribute("data-side", "rail"); else d.removeAttribute("data-side");
     try { localStorage.setItem(SIDE_KEY, rail ? "rail" : "full"); } catch (e) { /* 無痕模式 */ }
+  }
+  function closeSideOnEscape(e) {
+    if (e.key !== "Escape" || e.defaultPrevented || !window.matchMedia("(max-width: 1000px)").matches) return;
+    const d = document.documentElement;
+    if (!d.hasAttribute("data-side-open") || document.querySelector("dialog[open]") || document.fullscreenElement ||
+        document.webkitFullscreenElement || document.querySelector(".core-hud.pseudo-fs")) return;
+    d.removeAttribute("data-side-open");
+    document.getElementById("side-toggle")?.focus({ preventScroll: true });
   }
 
   /** 頁面標題：頂欄與瀏覽器分頁一起改。crumb 是上一級（可空）。 */
@@ -1138,6 +1149,7 @@
     buildSide();
     const st = document.getElementById("side-toggle");
     if (st) { st.appendChild(FX.icon("side")); st.addEventListener("click", toggleSide); }
+    document.addEventListener("keydown", closeSideOnEscape);
     const tt = document.getElementById("theme-toggle");
     if (tt) tt.addEventListener("click", () => FX.setTheme(FX.theme() === "light" ? "dark" : "light"));
     themeIcon();
