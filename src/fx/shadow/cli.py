@@ -20,6 +20,7 @@ from ..bridge.livestore import LiveStore
 from ..data import config
 from .assignments import read_assignments
 from .hosts import load_hosts
+from ..live.recorder import TargetRecorder, targets_root
 from .runner import BrokerEmpty, Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register
 
 
@@ -106,7 +107,7 @@ def _journal_intersects_gap(cfg, gate, now) -> bool:
 
 
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
-         gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0):
+         gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -266,7 +267,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         if name not in workers:
                             workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
                                                      broker_empty=broker_empty, incremental_bars=incremental_bars,
-                                                     incremental_bars_audit_every=incremental_bars_audit_every)
+                                                     incremental_bars_audit_every=incremental_bars_audit_every,
+                                                     targets=targets)
+                        elif targets is not None and getattr(workers[name], "targets", None) is None:
+                            # 接續重放建的 worker 不記目標；回到日常更新時接上（下一輪提交後補記）。
+                            workers[name].targets = targets
                         with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
                                 _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
                             workers[name].tick()
@@ -448,7 +453,8 @@ def command(args):
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
                       broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate,
                       incremental_bars=incremental_bars,
-                      incremental_bars_audit_every=incremental_bars_audit_every)
+                      incremental_bars_audit_every=incremental_bars_audit_every,
+                      targets=TargetRecorder(targets_root(root, settings)))
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "auto-enroll":

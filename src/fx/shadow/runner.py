@@ -440,8 +440,11 @@ LATE_CHECK_WINDOW = pd.Timedelta(days=7)
 class Pipeline:
     def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None,
                  broker_empty: BrokerEmpty | None = None, incremental_bars=False,
-                 incremental_bars_audit_every=0):
+                 incremental_bars_audit_every=0, targets=None):
         self.journal, self.live = journal, live
+        # 目標持倉單輸出口（實盤並軌 P1，只記不送）：None ⟹ 不記。只讀已提交狀態，失敗不影響影子。
+        self.targets = targets
+        self.target_error = None
         self.host = host
         self.broker_empty = broker_empty
         self.late_checked = None
@@ -479,6 +482,22 @@ class Pipeline:
             if any(encode(rows) != encode(saved[kind]) for kind, rows in self.execution.ledgers().items()):
                 raise ValueError("重放後的成交、掛單或拒單紀錄與賬本不符")
             _check_cot_replay(self.execution, self.run_settings, self.status)
+        # commit 之後、記目標之前崩潰的那一份：重啟時按已提交狀態補記（與最後一份相同就不記）。
+        self._record_targets()
+
+    def _record_targets(self):
+        """把已提交的影子狀態記成目標持倉單。任何失敗只記錄、不拋出：影子是主，目標是次。"""
+        if self.targets is None:
+            return
+        try:
+            self.targets.record(self.config, self.status, self.market)
+            self.target_error = None
+        except Exception as exc:
+            reason = f"{type(exc).__name__}: {exc}"
+            if reason != self.target_error:
+                print(f"{self.config.get('id')}：目標持倉單未記錄（影子不受影響）：{reason}",
+                      file=sys.stderr, flush=True)
+            self.target_error = reason
 
     def _candidate_advance(self, execution, market):
         try:
@@ -944,6 +963,7 @@ class Pipeline:
             self.switch_stage.unlink()
         if remote_used:
             self.execution = None
+        self._record_targets()
 
     def _late_bars(self, now, known):
         """Minutes inside recorded broker-empty skips that the live store now has anyway.
