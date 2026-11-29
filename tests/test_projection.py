@@ -214,7 +214,7 @@ def test_get_projection_isolates_panel_error_and_preserves_others(tmp_path, monk
     assert response["panels"]["screen"]["error"]["reason_code"] == "PROJECTION_SOURCE_ERROR"
 
 
-def test_screen_old_current_version_record_is_historical_not_failed(tmp_path, monkeypatch):
+def test_screen_old_current_version_record_stays_current(tmp_path, monkeypatch):
     from fx.web import projection_pages
 
     app = _app(tmp_path)
@@ -224,10 +224,10 @@ def test_screen_old_current_version_record_is_historical_not_failed(tmp_path, mo
     }])
     now = datetime(2026, 11, 27, tzinfo=timezone.utc)
     screen = loaders(app, "screen", now)["screen"]()
-    assert screen["summary"]["current"] == 0
-    assert screen["summary"]["historical"] == 1
-    assert screen["summary"]["failed"] == 0
-    assert screen["cards"][0]["state"] == "stale"
+    assert screen["summary"]["current"] == 1
+    assert screen["summary"]["historical"] == 0
+    assert screen["summary"]["failed"] == 1
+    assert screen["cards"][0]["state"] == "normal"
 
 
 def test_gen_summary_excludes_stale_tasks_but_keeps_total(tmp_path):
@@ -244,6 +244,45 @@ def test_gen_summary_excludes_stale_tasks_but_keeps_total(tmp_path):
     assert summary["total"] == 2
     assert summary["running"] == 1
     assert summary["historical"] == 1
+
+
+def test_gen_settled_states_never_age_into_stale_but_running_does(tmp_path):
+    app = _app(tmp_path)
+    for code, state in (("fz", "frozen"), ("aw", "awaiting_ruling"), ("er", "error"), ("run", "running")):
+        task = Path(app.strategies_dir) / code
+        task.mkdir()
+        (task / "流程狀態.json").write_text(json.dumps({
+            "title": code, "state": state, "updated": "2026-11-23T00:00:00+00:00",
+        }), encoding="utf-8")
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    panel = loaders(app, "gen", now)["gen"]()
+    by_code = {card["code"]: card for card in panel["cards"]}
+    assert by_code["fz"]["state"] != "stale"
+    assert by_code["aw"]["state"] == "action_required"
+    assert by_code["er"]["state"] == "fault"
+    assert by_code["run"]["state"] == "stale"
+    s = panel["summary"]
+    assert (s["frozen"], s["needs_you"], s["failed"], s["running"], s["historical"]) == (1, 1, 1, 0, 1)
+
+
+def test_gen_rows_follow_api_gen_derived_states(tmp_path, monkeypatch):
+    from fx.genflow import flow
+    monkeypatch.setattr(flow, "superseded", lambda: {"old": {"by": "new", "basis": "x"}})
+    app = _app(tmp_path)
+    for code, state in (("old", "engine_gap"), ("bb", "freezable"), ("ok", "frozen")):
+        task = Path(app.strategies_dir) / code
+        task.mkdir()
+        (task / "流程狀態.json").write_text(json.dumps({
+            "title": code, "state": state, "updated": "2026-11-27T00:00:00+00:00",
+        }), encoding="utf-8")
+    now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    panel = loaders(app, "gen", now)["gen"]()
+    from fx.web.projection_pages import _task_rows
+    states = {r["code"]: r["state"] for r in _task_rows(app)}
+    assert states == {"old": "superseded", "bb": "review_failed", "ok": "frozen"}
+    assert {c["code"] for c in panel["cards"]} == {"bb", "ok"}
+    s = panel["summary"]
+    assert (s["total"], s["failed"], s["frozen"], s["needs_you"]) == (2, 1, 1, 0)
 
 
 def test_screen_jobs_current_excludes_stale_and_missing_timestamps():

@@ -27,6 +27,18 @@ class FlowReadMixin:
             return False
         return entry.get("status") == "verified"
 
+    @staticmethod
+    def effective_state(st: dict, code: str):
+        """對外顯示的有效狀態：(state, 抽查無效而改判, 取代記錄)。/api/gen 與投影共用。"""
+        state = st.get("state")
+        review_invalid = state == "freezable" and not FlowReadMixin._review_freeze_eligible(st)
+        if review_invalid:
+            state = "review_failed"
+        replaced = facade_global("superseded")().get(code)
+        if replaced:
+            state = "superseded"
+        return state, review_invalid, replaced
+
     def _row(self, d: pathlib.Path) -> dict:
         st = facade_global("stt").read(d) or {}
         qn = qr = 0
@@ -36,18 +48,15 @@ class FlowReadMixin:
         last = (st.get("steps") or [None])[-1] or {}
         lbl = facade_global("stt").label(st)
         note = st.get("state_note") or ""
-        effective_state = st.get("state")
-        if effective_state == "freezable" and not self._review_freeze_eligible(st):
+        effective_state, review_invalid, replaced = self.effective_state(st, d.name)
+        if review_invalid:
             lbl = "抽查待核實"
             note = "抽查含未核實或無效結論，請重新抽查；不能凍結"
-            effective_state = "review_failed"
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
-        replaced = facade_global("superseded")().get(d.name)
         if replaced:
             lbl = f"已被取代（→ {replaced.get('by')}）"
             note = replaced.get("basis") or note
-            effective_state = "superseded"
         cot_now = self._cot_now_available(st)
         if cot_now:
             lbl = "可重新生成（COT 已接入）"

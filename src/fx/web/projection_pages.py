@@ -37,6 +37,7 @@ def _iso(value):
 def _task_rows(app, server=None):
     from ..genflow.state import list_dirs, read
     from ..genflow.questions import open_questions
+    from ..genflow.flow import Flow
     live = {}
     gen = getattr(server, "gen", None) if server is not None else None
     lock = getattr(gen, "_lock", None)
@@ -52,6 +53,7 @@ def _task_rows(app, server=None):
                          "finished_at": None, "current_phase": None, "running_step": None,
                          "queued_step": None, "awaiting_human": False, "questions": 0, "required": 0})
             continue
+        eff_state, review_invalid, replaced = Flow.effective_state(state, directory.name)
         qs = open_questions(directory) if state.get("state") in {"awaiting_ruling", "engine_gap"} else []
         steps = state.get("steps") if isinstance(state.get("steps"), list) else []
         active_step = next((step for step in reversed(steps) if isinstance(step, dict) and not step.get("finished")), None)
@@ -59,14 +61,15 @@ def _task_rows(app, server=None):
         finished_steps = [step for step in steps if isinstance(step, dict) and step.get("finished")]
         finished_at = max((_iso(step.get("finished")) or "" for step in finished_steps), default="") or None
         rows.append({"code": directory.name, "title": state.get("title") or directory.name,
-                     "state": state.get("state") or "unknown",
-                     "state_label": STATE_LABEL.get(state.get("state"), "未知"),
+                     "state": eff_state or "unknown",
+                     "state_label": ("已被取代" if replaced else "抽查待核實" if review_invalid
+                                     else STATE_LABEL.get(state.get("state"), "未知")),
                      "updated": _iso(state.get("updated")),
                      "started_at": _iso(runtime.get("since")) or (_iso(active_step.get("started")) if active_step else None),
                      "finished_at": finished_at,
                      "current_phase": runtime.get("phase"),
                      "running_step": runtime.get("step") or state.get("running_step"), "queued_step": state.get("queued_step"),
-                     "awaiting_human": state.get("state") == "awaiting_ruling",
+                     "awaiting_human": eff_state == "awaiting_ruling",
                      "questions": len(qs), "required": sum(bool(q.get("required")) for q in qs)})
     rows.sort(key=lambda row: row.get("updated") or "", reverse=True)
     return rows
@@ -89,13 +92,14 @@ def _gen_state(row, now):
     else:
         state, reason, action = ("fault", "GEN_STATE_MISSING", "檢查生成工作流程狀態檔") if s == "state_corrupt" else ("unknown", "GEN_STATE_UNKNOWN", "確認生成工作狀態")
     return status_card(f"gen:{row['code']}", state=state, reason_code=reason, next_action=action,
-                       at=row.get("updated"), now=now, stale_after=GEN_STALE_SECONDS,
+                       at=row.get("updated"), now=now,
+                       stale_after=GEN_STALE_SECONDS if s in {"running", "queued"} else None,
                        **{k: row.get(k) for k in ("code", "title", "state_label", "running_step", "queued_step",
                                                    "started_at", "questions", "required")})
 
 
 def _gen(app, now, server=None):
-    rows = _task_rows(app, server)
+    rows = [row for row in _task_rows(app, server) if row["state"] != "superseded"]
     cards = [_gen_state(row, now) for row in rows]
     card_by_code = {card.get("code"): card for card in cards}
     def is_current(row):
@@ -119,19 +123,14 @@ def _screen_rows(app):
 
 def _screen(app, now):
     rows = _screen_rows(app)
-    now_utc = timestamp(now)
     current, outdated = [], []
     for row in rows:
         if row.get("record_state") != "current" or not row.get("screened_at"):
             if row.get("record_state") == "stale":
                 outdated.append(row)
             continue
-        observed = timestamp(row.get("screened_at"))
-        age = (now_utc - observed).total_seconds() if observed is not None else None
-        if age is not None and 0 <= age <= SCREEN_STALE_SECONDS:
-            current.append(row)
-        else:
-            outdated.append(row)
+        # 當前版本的篩選結果不因時間而失效；版本變動已由 record_state 處理。
+        current.append(row)
     passed = [r for r in current if r.get("passed") is True]
     failed = [r for r in current if r.get("passed") is False and any(
         (gate or {}).get("status") == "fail" for gate in (r.get("gate_results") or {}).values())]
@@ -145,8 +144,7 @@ def _screen(app, now):
     card = status_card("screen", state=card_state,
                        reason_code="SCREEN_CURRENT_RESULTS" if stamp else "SCREEN_RESULTS_STALE" if stale_stamp else "SCREEN_NO_CURRENT_RESULTS",
                        next_action="檢視當前凍結版本的篩選結果" if stamp else "重新執行篩選以取得當前結果" if stale_stamp else "選擇凍結策略並執行篩選",
-                       at=stamp or stale_stamp, now=now, stale_after=SCREEN_STALE_SECONDS,
-                       stale_reason="SCREEN_RESULTS_STALE", **summary)
+                       at=stamp or stale_stamp, now=now, **summary)
     return {"cards": [card], "summary": summary,
             "recent": [{"code": r.get("code"), "title": r.get("name"), "screened_at": r.get("screened_at"),
                         "passed": r.get("passed"), "stopped_at": r.get("stopped_at"), "record_state": r.get("record_state"),
