@@ -524,15 +524,16 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             telemetry["details"]["result_download_state"] = "unknown"
             telemetry["details"].update(transfer.snapshot())
             try:
-                received = run_multiplexed(
-                    host, lambda m: host.download_command(f"{remote_relative}/result.json", output, mux=m),
-                    lambda argv: transport._communicate_cancelable(argv, timeout=120, cancel_event=cancel_event,
-                                                                   label="遠端篩選結果下載"),
-                    retry_codes=None)
+                download_attempts = []
+                try:
+                    transport.download_result_with_retry(
+                        host, f"{remote_relative}/result.json", output, timeout=120,
+                        cancel_event=cancel_event, label="遠端篩選結果下載",
+                        attempts_out=download_attempts)
+                finally:
+                    telemetry["details"]["result_download_attempts"] = len(download_attempts)
             except (OSError, subprocess.SubprocessError) as exc:
                 raise RuntimeError(f"Windows 工作站篩選結果下載失敗（{type(exc).__name__}）") from None
-            if received.returncode:
-                raise RuntimeError(f"Windows 工作站篩選結果下載失敗（返回碼 {received.returncode}）")
             transfer.record_result_download(output.stat().st_size)
             telemetry["details"].update(transfer.snapshot())
             laps.lap("remote_download")

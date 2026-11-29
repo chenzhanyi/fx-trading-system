@@ -33,6 +33,13 @@ def test_three_exact_samples_enable_formula_and_bounds(tmp_path):
     assert lower["timeout_seconds"] >= 3600
 
 
+def test_result_download_attempt_count_is_persisted(tmp_path):
+    path = tmp_path / "telemetry.jsonl"
+    append_row(path, _row("download-retry", details={"result_download_attempts": 2}))
+    row, = read_rows(path)
+    assert row["details"]["result_download_attempts"] == 2
+
+
 def test_fixed_rtt_reserve_is_separate_from_launch_and_old_samples_fall_back(tmp_path):
     path = tmp_path / "telemetry.jsonl"
     for i, (compute, net_launch) in enumerate(((10, 5), (12, 7), (11, 6))):

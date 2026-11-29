@@ -333,6 +333,72 @@ def test_resumable_upload_stops_retrying_on_cancel(home, tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("remote", ["jobs/run/result.json", "jobs/run/result.zip"])
+def test_result_download_retries_only_transient_disconnect(home, tmp_path, monkeypatch, remote):
+    host = _host(multiplex_persist_s=30)
+    output = tmp_path / Path(remote).name
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((list(argv), kwargs["timeout"]))
+        if len(calls) == 1:
+            output.write_bytes(b"partial")
+            return subprocess.CompletedProcess(argv, 1, "", "Connection closed by worker")
+        output.write_bytes(b"verified artifact")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(optimize_remote.subprocess, "run", run)
+    monkeypatch.setattr(optimize_remote.time, "sleep", lambda _seconds: None)
+    attempts = []
+    result = optimize_remote.download_result_with_retry(
+        host, remote, output, timeout=20, retry_delay_s=0, attempts_out=attempts)
+    assert result.returncode == 0 and output.read_bytes() == b"verified artifact"
+    assert len(calls) == 2 and attempts == [1, 2]
+    assert "ControlMaster=auto" in calls[0][0] and "ControlMaster=auto" not in calls[1][0]
+
+
+@pytest.mark.parametrize("stderr", [
+    "Permission denied (publickey). Connection closed",
+    "No such file or directory; connection closed",
+    "scp: remote write failed: No space left on device; connection closed",
+])
+def test_result_download_does_not_retry_permanent_failure(home, tmp_path, monkeypatch, stderr):
+    host = _host(multiplex_persist_s=30)
+    output = tmp_path / "result.json"
+    calls = []
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        output.write_bytes(b"partial")
+        return subprocess.CompletedProcess(argv, 1, "", stderr)
+
+    monkeypatch.setattr(optimize_remote.subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        optimize_remote.download_result_with_retry(host, "jobs/run/result.json", output,
+                                                   timeout=20, retry_delay_s=0)
+    assert len(calls) == 1 and not output.exists()
+
+
+def test_result_download_cancellation_stops_before_retry(home, tmp_path, monkeypatch):
+    host = _host(multiplex_persist_s=30)
+    output = tmp_path / "result.zip"
+    cancelled = threading.Event()
+    calls = []
+
+    def communicate(argv, **_kwargs):
+        calls.append(argv)
+        output.write_bytes(b"partial")
+        cancelled.set()
+        raise RuntimeError("平台已停止；本地傳輸已停止")
+
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", communicate)
+    with pytest.raises(RuntimeError, match="已停止"):
+        optimize_remote.download_result_with_retry(host, "jobs/run/result.zip", output,
+                                                   timeout=20, cancel_event=cancelled,
+                                                   retry_delay_s=0)
+    assert len(calls) == 1 and not output.exists()
+
+
 @pytest.mark.parametrize(("initial_state", "expected_retry"), [
     ("missing", "put"), ("empty", "reput"),
 ])
@@ -481,10 +547,16 @@ def test_screen_compute_launch_is_not_multiplexed_but_transfers_are(home, tmp_pa
     canned = {"trades": [], "seconds": 0.5, "n_rejects": 0, "n_decisions": 3}
     monkeypatch.setattr(remote, "_read_result", lambda *a: dict(canned))
     seen = []
+    result_downloads = 0
 
     def communicate(argv, **kwargs):
+        nonlocal result_downloads
         seen.append(list(argv))
         if argv[0].endswith("scp") and str(argv[-1]).endswith("result.json"):
+            result_downloads += 1
+            if result_downloads == 1:
+                Path(argv[-1]).write_bytes(b"partial")
+                return subprocess.CompletedProcess(argv, 255, "", "Connection closed by worker")
             Path(argv[-1]).write_bytes(b"{}\n")
         script = _decoded(argv)
         if "--screen-manifest-sha256" in script:
@@ -500,5 +572,6 @@ def test_screen_compute_launch_is_not_multiplexed_but_transfers_are(home, tmp_pa
     assert len(launches) == 1
     assert not any("Control" in part for part in launches[0])
     assert launches[0][:-1] == host.command("hostname")[:-1]
-    assert len(transfers) == 4                             # three uploads, one download
-    assert all("ControlMaster=auto" in argv for argv in transfers)
+    assert len(transfers) == 5                             # three uploads and two result attempts
+    assert all("ControlMaster=auto" in argv for argv in transfers[:4])
+    assert "ControlMaster=auto" not in transfers[4]

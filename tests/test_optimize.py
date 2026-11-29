@@ -567,6 +567,7 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         tmp_path, monkeypatch, bad_telemetry, cleanup_failure, calibration_failure, approval_flow, cost_mismatch):
     import hashlib
     import subprocess
+    import threading
     import zipfile
     from pathlib import Path
     from types import SimpleNamespace
@@ -682,12 +683,19 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         payload = {"ok": True, "run_id": active["run_id"], "worker_context": context}
         return subprocess.CompletedProcess([], 0, json.dumps(payload), "")
 
+    download_attempts = 0
     def download(argv, **_kwargs):
+        nonlocal download_attempts
+        download_attempts += 1
+        if download_attempts == 1:
+            Path(argv[-1]).write_bytes(b"partial")
+            return subprocess.CompletedProcess(argv, 255, "", "Connection closed by worker")
         import shutil
         shutil.copyfile(artifact, argv[-1])
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(optimize_remote, "_ps", powershell)
+    monkeypatch.setattr(type(host), "reset_master", lambda _self: None)
     if cleanup_failure == "timeout":
         monkeypatch.setattr(optimize_remote, "_ps", lambda *a, **k:
                             (_ for _ in ()).throw(optimize_remote.RemoteSSHTimeout("compute deadline")))
@@ -719,14 +727,16 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         # issued against that source, then consumed by a distinct invocation tag.
         active["fail"] = True
         with pytest.raises(optimize_remote.RemoteSSHTimeout, match="seed timeout"):
-            optimize_remote.run_remote(host, request, strategy_root, app, "opt-source")
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-source",
+                                       cancel_event=threading.Event())
         from fx import remote_timeout_approval
         remote_timeout_approval.approve(tmp_path, run_id="opt-source", timeout_seconds=14400,
                                         reason="optimize dispatch regression")
         active["fail"] = False
         for tag, expected_timeout in (("opt-approved", 14400), ("opt-next", 3600)):
             build_artifact(tag)
-            result = optimize_remote.run_remote(host, request, strategy_root, app, tag)
+            result = optimize_remote.run_remote(host, request, strategy_root, app, tag,
+                                                cancel_event=threading.Event())
             assert result == active["run_id"]
             assert observed_timeouts[-1] == expected_timeout
         rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
@@ -737,7 +747,8 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         return
     if cleanup_failure == "timeout":
         with pytest.raises(optimize_remote.RemoteSSHTimeout, match="compute deadline"):
-            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout",
+                                       cancel_event=threading.Event())
         row, = [item for item in remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
                 if item.get("run_id") == "opt-timeout"]
         assert row["status"] == "ssh_timeout" and row["stage"] == "worker"
@@ -745,7 +756,8 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         return
     if cleanup_failure == "only":
         with pytest.raises(OSError, match="cleanup unavailable"):
-            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout",
+                                       cancel_event=threading.Event())
         row, = [item for item in remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
                 if item.get("run_id") == "opt-timeout"]
         assert row["status"] == "failed" and row["stage"] == "cleanup"
@@ -753,17 +765,20 @@ def test_optimize_remote_uses_exact_workload_timeout_and_verified_worker_context
         return
     if cost_mismatch and cost_mismatch != "missing_new_zero":
         with pytest.raises(ValueError, match="回測產物成本不符"):
-            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+            optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout",
+                                       cancel_event=threading.Event())
         if cost_mismatch == "commission":
             assert uploaded_settings[0]["backtest"]["commission_usd_per_lot"] == 7.25
             assert uploaded_settings[0]["backtest"]["trade_through_pips"] == 0.4
         return
-    result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout")
+    result = optimize_remote.run_remote(host, request, strategy_root, app, "opt-timeout",
+                                        cancel_event=threading.Event())
     assert result == run_id
     assert observed_timeouts == ([3600] if calibration_failure else [4150])
     records = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
     run = next(row for row in records if row["run_id"] == "opt-timeout")
     assert run["status"] == "success" and run["identity_match"] is (not calibration_failure)
+    assert run["details"]["result_download_attempts"] == 2
     if calibration_failure:
         assert run["identity"] is None and run["workload"] is None
     if bad_telemetry:

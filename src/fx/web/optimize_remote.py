@@ -46,6 +46,89 @@ class RemoteUploadTimeout(RemoteSSHTimeout):
     """SCP stalled or timed out; kept separate from SSH command timeouts."""
 
 
+_TRANSIENT_DOWNLOAD_MARKERS = (
+    "connection closed", "connection reset", "connection timed out", "connection timeout",
+    "broken pipe", "lost connection", "ssh_exchange_identification", "client_loop: send disconnect",
+    "software caused connection abort", "network is unreachable", "no route to host",
+)
+_PERMANENT_DOWNLOAD_MARKERS = (
+    "permission denied", "authentication failed", "host key verification failed",
+    "no such file", "couldn't stat", "cannot stat", "no space left on device",
+    "disk quota exceeded", "failure", "file not found",
+)
+
+
+def _transient_download_result(result) -> bool:
+    """Classify only explicit SSH/SCP transport interruptions as retryable."""
+    detail = (getattr(result, "stderr", "") or "").lower()
+    if any(marker in detail for marker in _PERMANENT_DOWNLOAD_MARKERS):
+        return False
+    return any(marker in detail for marker in _TRANSIENT_DOWNLOAD_MARKERS)
+
+
+def download_result_with_retry(host: Host, remote: str, local: Path, *, timeout: int,
+                               cancel_event=None, label="遠端結果下載", max_attempts=3,
+                               retry_delay_s=0.25, attempts_out=None):
+    """Retry retrieval of an already-produced artifact after transient transport loss.
+
+    Each attempt is a single SCP invocation. The first uses the configured shared
+    connection; after a transport failure, retries use plain SSH, avoiding nested
+    multiplex retry logic. The remote worker is never invoked here; every attempt
+    reads the same result path.
+    """
+    last_error = None
+    deadline = time.monotonic() + timeout
+    succeeded = False
+    try:
+        for attempt in range(max_attempts):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("平台已停止；遠端產物下載已取消")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise last_error or RemoteSSHTimeout(f"{label}逾時")
+            if attempts_out is not None:
+                attempts_out.append(attempt + 1)
+            try:
+                local.unlink(missing_ok=True)
+                argv = host.download_command(remote, local, mux=(attempt == 0))
+                if cancel_event is None:
+                    result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                            errors="replace", timeout=remaining, check=False)
+                else:
+                    result = _communicate_cancelable(argv, timeout=remaining, cancel_event=cancel_event,
+                                                     label=label)
+                if result.returncode == 0:
+                    succeeded = True
+                    return result
+                if not _transient_download_result(result):
+                    raise subprocess.CalledProcessError(result.returncode, argv,
+                                                        result.stdout, result.stderr)
+                last_error = subprocess.CalledProcessError(result.returncode, argv,
+                                                            result.stdout, result.stderr)
+            except subprocess.TimeoutExpired as exc:
+                last_error = exc
+            except RemoteSSHTimeout as exc:
+                last_error = exc
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("平台已停止；遠端產物下載已取消")
+            if attempt + 1 >= max_attempts:
+                raise last_error
+            if attempt == 0:
+                host.reset_master()
+            local.unlink(missing_ok=True)
+            if retry_delay_s:
+                delay = min(retry_delay_s, max(0.0, deadline - time.monotonic()))
+                if cancel_event is not None:
+                    if cancel_event.wait(delay):
+                        raise RuntimeError("平台已停止；遠端產物下載已取消")
+                else:
+                    time.sleep(delay)
+        raise last_error or RuntimeError("遠端產物下載失敗")
+    finally:
+        if not succeeded:
+            local.unlink(missing_ok=True)
+
+
 def _memory_error_message(payload: dict) -> str | None:
     # ``admission_refused`` is the worker's explicit pre-start refusal; ``out_of_memory``
     # covers it for older workers as well as a backtest running out of memory.
@@ -918,20 +1001,16 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         telemetry["details"].update(transfer.snapshot())
         try:
             try:
-                def download(argv):
-                    if cancel_event is None:
-                        return subprocess.run(argv, check=False, timeout=3600)
-                    return _communicate_cancelable(argv, timeout=3600, cancel_event=cancel_event,
-                                                   label="遠端產物下載")
-                downloaded = run_multiplexed(
-                    host, lambda m: host.download_command(f"{remote_home_relative}/result.zip", archive, mux=m),
-                    download, retry_codes=None)
-                if downloaded.returncode:
-                    raise subprocess.CalledProcessError(downloaded.returncode, downloaded.args)
+                download_attempts = []
+                download_result_with_retry(host, f"{remote_home_relative}/result.zip", archive,
+                                           timeout=3600, cancel_event=cancel_event,
+                                           label="遠端產物下載", attempts_out=download_attempts)
                 transfer.record_result_download(archive.stat().st_size)
                 telemetry["details"].update(transfer.snapshot())
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
                 raise RuntimeError(f"遠端回測產物下載失敗：{type(exc).__name__}") from None
+            finally:
+                telemetry["details"]["result_download_attempts"] = len(download_attempts)
             with zipfile.ZipFile(archive) as zf:
                 for info in zf.infolist():
                     name = Path(info.filename)

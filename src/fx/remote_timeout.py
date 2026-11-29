@@ -308,6 +308,7 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
     allowed = {"worker_id", "strategy_key", "strategy_sha256", "freeze_sha256", "timeframe",
                "start", "end", "resource_policy", "data_layout_sha256", "admission_status",
                "approval_status", "transfer_measurement", "result_download_state",
+               "result_download_attempts",
                "data_objects_total", "data_bytes_required", "data_cache_hit_objects", "data_cache_hit_bytes",
                "data_objects_uploaded", "data_bytes_uploaded", "artifact_bytes_uploaded",
                "data_cache_missing_objects", "data_cache_missing_bytes",
@@ -330,6 +331,7 @@ def make_row(*, run_id: str, identity: str | None, workload: str | None, decisio
                      "data_objects_uploaded", "data_bytes_uploaded", "artifact_bytes_uploaded",
                      "artifact_upload_attempts", "artifact_upload_resumptions",
                      "artifact_wire_bytes_upper_bound",
+                     "result_download_attempts",
                      "result_bytes_downloaded", "transfer_bytes_completed", "transfer_bytes_unknown"} \
                 and type(value) is int and value >= 0:
             safe_details[key] = value
