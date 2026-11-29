@@ -1,11 +1,47 @@
 {
  "ideas": {
+  "-uLh07PlXDg:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-ulh07.tar.gz",
+     "code": "yt_ulh07plxdg_23c2_i02",
+     "imported_at": "2026-11-16T11:34:12+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "與已退回的 i03 同家族、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T16:36:26+00:00"
+    }
+   ]
+  },
   "-uLh07PlXDg:I03": {
-   "code": "yt_ulh07plxdg_23c2_i03",
-   "fingerprint": "86d665506af7f1c8616422d6a387f9ba24acf82e5f2293a4aaa590d7e6e9f978",
-   "imported_at": "2026-11-19T11:13:18+00:00",
-   "plan": "p20261119-111318-346514",
-   "source_file": "收件/視頻md/待上传/-uLh07PlXDg_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_ulh07plxdg_23c2_i03",
+     "imported_at": "2026-11-19T11:13:18+00:00",
+     "plan": "p20261119-111318-346514",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "1AzedMTVSJU:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_1azedmtvsju_63c0_i01",
+     "imported_at": "2026-11-22T16:46:59+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "3Q78D4qexCA:I01": {
+   "code": "yt_3q78d4qexca_b888_i01",
+   "fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
+   "imported_at": "2026-11-16T10:01:40+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/3Q78D4qexCA_v2.8.md.docx"
   },
   "4_zVygQfzj4:I01": {
    "code": "yt_4_zvygqfzj4_0d41_i01",
@@ -14,12 +50,31 @@
    "plan": null,
    "source_file": "收件/視頻md/待上传/4_zVygQfzj4_v2.8.md.docx"
   },
+  "6nMqpn8O9NE:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_6nmqpn8o9ne_89fe_i01",
+     "imported_at": "2026-11-19T18:48:26+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
   "7JU3m9BZASM:I01": {
    "code": "yt_7ju3m9bzasm_7662_i01",
    "fingerprint": "fe19ac3d1c7c7c329d33aef2c2b8a79ff9acd0dc26bc859d89fb53b6b77513f0",
    "imported_at": "2026-11-15T13:39:17+00:00",
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/7JU3m9BZASM_v2.7.md.docx"
+  },
+  "A4DjMwtefvE:I01": {
+   "code": "yt_a4djmwtefve_2348_i01",
+   "fingerprint": "7bff036b06cb66cdf2ef228c2bb3c4c1117556a308d18b9078f9dd99119313f5",
+   "imported_at": "2026-11-24T14:04:02+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/A4DjMwtefvE_v2.8.md.docx"
   },
   "B60b_zN-3nE:I01": {
    "code": "yt_b60b_zn_3ne_639d_i01",
@@ -28,6 +83,32 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/待上传/B60b_zN-3nE_v2.8.md.docx"
   },
+  "C3KRwfj9F8Q:I01": {
+   "code": "yt_c3krwfj9f8q_5aab_i01",
+   "fingerprint": "52b97daf7475614659dcaaf49a2a974c835aab9db3aaf20eabe9abafff53e51b",
+   "imported_at": "2026-11-24T09:01:29+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/C3KRwfj9F8Q_v2.8.md.docx"
+  },
+  "D2P-0xh6aEM:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_d2p_0xh6aem_93b6_i01",
+     "imported_at": "2026-11-22T14:25:38+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "DVWlbwGFlR4:I01": {
+   "code": "yt_dvwlbwgflr4_22ce_i01",
+   "fingerprint": "4245adf8bee5afafbd7a8da21248be0cdc0dada70ffd5291acc54cd9ed6dfb79",
+   "imported_at": "2026-11-16T10:45:09+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/DVWlbwGFlR4_v2.7.md.docx"
+  },
   "D_Q-7_6oQ3g:I01": {
    "code": "yt_d_q_7_6oq3g_765a_i01",
    "fingerprint": "6de3688243870762955397049fb31b94796911f857205dded2c325dbe9ea9e23",
@@ -35,19 +116,122 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/待上传/D_Q-7_6oQ3g_v2.8.md.docx"
   },
+  "E9lxz6H-m54:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_e9lxz6h_m54_e8e3_i01",
+     "imported_at": "2026-11-19T20:36:01+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "Ey5MWff108s:I01": {
+   "code": "yt_ey5mwff108s_e35c_i01",
+   "fingerprint": "a1b204be2edf643798aa6cc6aeb4a400c3307c13d5f184465a6d19c3a9eec6a6",
+   "imported_at": "2026-11-16T08:45:06+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/Ey5MWff108s_v2.7.md.docx"
+  },
+  "F61GtR_CAvE:I01": {
+   "code": "yt_f61gtr_cave_2b8e_i01",
+   "fingerprint": "ac4b5a28f7ecabfe3c44b68017168d661c9ca7843031b47a88cb77c88741c749",
+   "imported_at": "2026-11-24T00:15:52+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/F61GtR_CAvE_v2.8.md.docx"
+  },
+  "FPiaLigfI0Y:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_fpialigfi0y_c14f_i01",
+     "imported_at": "2026-11-22T16:46:36+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "FRHE-ft4dVo:I04": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_frhe_ft4dvo_6614_i04",
+     "imported_at": "2026-11-22T16:46:54+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "FsrKOqRlXMo:I01": {
+   "code": "yt_fsrkoqrlxmo_02ed_i01",
+   "fingerprint": "fc4c7b764254e9913da7a7a3362818f7b6151b1d9a324bcf281a076c2b24a677",
+   "imported_at": "2026-11-16T13:24:38+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/FsrKOqRlXMo_v2.8.md.docx"
+  },
+  "G1Cq-GYhOEs:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_g1cq_gyhoes_42e5_i01",
+     "imported_at": "2026-11-22T14:38:21+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
   "GGD9kjgHViI:I01": {
-   "code": "yt_ggd9kjghvii_cb1b_i01",
-   "fingerprint": "88c16e3dc0695dfd730fa6923898b52adec9e7cb66184a16419a8d655e305c6c",
-   "imported_at": "2026-11-19T11:05:48+00:00",
-   "plan": null,
-   "source_file": "收件/視頻md/GGD9kjgHViI_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_ggd9kjghvii_cb1b_i01",
+     "imported_at": "2026-11-19T11:05:48+00:00",
+     "plan": null,
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "IAmobSNn_OA:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_iamobsnn_oa_1927_i01",
+     "imported_at": "2026-11-22T16:46:28+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "JL7HdUKRxfI:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_jl7hdukrxfi_f419_i01",
+     "imported_at": "2026-11-22T16:29:19+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
   },
   "Kgfigo2RF2E:I01": {
-   "code": "yt_kgfigo2rf2e_c1f9_i01",
-   "fingerprint": "27fa0c238017be34a007edcaa262a9978857c6fc8e47b5f122838602ff4debe4",
-   "imported_at": "2026-11-19T11:13:18+00:00",
-   "plan": "p20261119-111318-346514",
-   "source_file": "收件/視頻md/Kgfigo2RF2E_v2.7.md(1).docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_kgfigo2rf2e_c1f9_i01",
+     "imported_at": "2026-11-19T11:13:18+00:00",
+     "plan": "p20261119-111318-346514",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "Macxr4jOJJQ:I01": {
    "code": "yt_macxr4jojjq_8023_i01",
@@ -63,12 +247,41 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/MlMsG7li9zY_v2.7.md.docx"
   },
+  "MxygA1AFspI:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_mxyga1afspi_6737_i01",
+     "imported_at": "2026-11-16T13:33:39+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "NC8-iqmSiyw:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_nc8_iqmsiyw_3c17_i01",
+     "imported_at": "2026-11-22T13:56:48+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
   "O9czLS8lv4U:I01": {
-   "code": "yt_o9czls8lv4u_db52_i01",
-   "fingerprint": "c039f4874c9a39be3ebfe218d59231294222e7d8e3009145b6011970cac7cf78",
-   "imported_at": "2026-11-15T13:46:48+00:00",
-   "plan": "p20261115-133917-184769",
-   "source_file": "收件/視頻md/O9czLS8lv4U_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_o9czls8lv4u_db52_i01",
+     "imported_at": "2026-11-15T13:46:48+00:00",
+     "plan": "p20261115-133917-184769",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "PBWBkaUlMsg:I01": {
    "code": "yt_pbwbkaulmsg_597b_i01",
@@ -77,6 +290,61 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/PBWBkaUlMsg_v2.7.md.docx"
   },
+  "PF4XUgXInkw:I01": {
+   "code": "yt_pf4xugxinkw_e05c_i01",
+   "fingerprint": "e2e311d9862d35020e77b3ac321d8ca38b5abf13d5ef33c329f141c7e97492e8",
+   "imported_at": "2026-11-24T13:39:15+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/PF4XUgXInkw_v2.7.md.docx"
+  },
+  "PJXaNf9bn_Q:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_pjxanf9bn_q_af27_i01",
+     "imported_at": "2026-11-16T09:12:05+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "PJXaNf9bn_Q:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_pjxanf9bn_q_af27_i02",
+     "imported_at": "2026-11-16T08:54:25+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "QUFAaWw3kU0:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_qufaaww3ku0_35df_i02",
+     "imported_at": "2026-11-22T16:46:43+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "Qfz5TqUOb9o:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_qfz5tquob9o_0d14_i02",
+     "imported_at": "2026-11-16T16:15:44+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
   "QnzVPHcVriU:I01": {
    "code": "yt_qnzvphcvriu_8688_i01",
    "fingerprint": "32d1db0a15333cc6c6f71b8e31309079e0a764126373e4c9796ddb24d980587a",
@@ -84,19 +352,141 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/QnzVPHcVriU_v2.7.md.docx"
   },
+  "Qu9_ugsG6Z8:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_qu9_ugsg6z8_e24d_i01",
+     "imported_at": "2026-11-23T09:06:35+00:00",
+     "plan": "p20261123-090635-200076",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "RjR2kTErlq4:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_rjr2kterlq4_8753_i01",
+     "imported_at": "2026-11-16T10:43:06+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "RnP08K2SAZs:I01": {
+   "code": "yt_rnp08k2sazs_db9e_i01",
+   "fingerprint": "cbeca395ac0be1c174c609f6be61583b128cde64dca0099fa31832bc5e672f21",
+   "imported_at": "2026-11-24T08:49:31+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/RnP08K2SAZs_v2.7.md.docx"
+  },
+  "S2HaCa0b-bY:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_s2haca0b_by_6d9c_i01",
+     "imported_at": "2026-11-19T18:02:57+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "S6l3nZ3YkWw:I01": {
+   "code": "yt_s6l3nz3ykww_dc14_i01",
+   "fingerprint": "55c2cf422af99fa6b98a043452a33ad8bb3c1a192847ccd05973cbdf9d134623",
+   "imported_at": "2026-11-24T11:10:32+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/S6l3nZ3YkWw_v2.7.md.docx"
+  },
   "SSzUIv9ANXI:I01": {
-   "code": "yt_sszuiv9anxi_ba66_i01",
-   "fingerprint": "f67717924a55de6871b7f7abd75173a68c7c56282ce838b7bfacfec7a4b62b6d",
-   "imported_at": "2026-11-19T12:03:38+00:00",
-   "plan": null,
-   "source_file": "收件/視頻md/待上传/SSzUIv9ANXI_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_sszuiv9anxi_ba66_i01",
+     "imported_at": "2026-11-19T12:03:38+00:00",
+     "plan": null,
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "SeqVUNanFeY:I01": {
+   "code": "yt_seqvunanfey_ce11_i01",
+   "fingerprint": "a3dcc51a80454f159663ff2ae864b485f62532c15bcfe41b6eb2771aeade1b91",
+   "imported_at": "2026-11-24T00:29:18+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/SeqVUNanFeY_v2.7.md.docx"
+  },
+  "V1B3uhXfxLA:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_v1b3uhxfxla_b52b_i01",
+     "imported_at": "2026-11-16T12:04:24+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "VayX0BEdAoQ:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_vayx0bedaoq_a332_i01",
+     "imported_at": "2026-11-22T16:46:38+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
   },
   "VqgPgpxNyho:I01": {
-   "code": "yt_vqgpgpxnyho_5a27_i01",
-   "fingerprint": "cbe603d1333390cc7b00cb8e748c54eb793658e435fe774bbc714021ea6e2e6d",
-   "imported_at": "2026-11-15T13:51:34+00:00",
-   "plan": "p20261115-133917-184769",
-   "source_file": "收件/視頻md/待上传/VqgPgpxNyho_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_vqgpgpxnyho_5a27_i01",
+     "imported_at": "2026-11-15T13:51:34+00:00",
+     "plan": "p20261115-133917-184769",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "VqgPgpxNyho:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_vqgpgpxnyho_5a27_i02",
+     "imported_at": "2026-11-16T06:34:16+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "W3jXQlgGbBc:I01": {
+   "code": "yt_w3jxqlggbbc_2624_i01",
+   "fingerprint": "5ce6f803ad4014f283e4c71b7cf5687667954e27d50481452094107fe0ba8156",
+   "imported_at": "2026-11-19T17:53:03+00:00",
+   "plan": "p20261119-174325-307073",
+   "source_file": "收件/視頻md/W3jXQlgGbBc_v2.7.md.docx"
+  },
+  "W8VoccEfvJU:I03": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_w8voccefvju_3241_i03",
+     "imported_at": "2026-11-22T16:44:22+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
   },
   "XBcMiYK7qYY:I01": {
    "code": "yt_xbcmiyk7qyy_b9bc_i01",
@@ -104,6 +494,39 @@
    "imported_at": "2026-11-12T11:24:14+00:00",
    "plan": "p20261112-105922-627391",
    "source_file": "收件/視頻md/01_XBcMiYK7qYY_v2.7.md.docx"
+  },
+  "Y8lOn-Be0cQ:I01": {
+   "code": "yt_y8lon_be0cq_1702_i01",
+   "fingerprint": "6a1a02f71acabe69224509428014a60b9d5f045ccafe1ca4e36ae7c81ede87f4",
+   "imported_at": "2026-11-16T12:55:27+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/Y8lOn-Be0cQ_v2.8.md.docx"
+  },
+  "Y8lOn-Be0cQ:I02": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_y8lon_be0cq_1702_i02",
+     "imported_at": "2026-11-16T12:34:38+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "YuRWewO-c_o:I01": {
+   "code": "yt_yurwewo_c_o_2bd4_i01",
+   "fingerprint": "4452169e7b8065ec66edfe30440c3611d7f6b5cb75a73f0c4976949a32be6b39",
+   "imported_at": "2026-11-16T09:33:12+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/YuRWewO-c_o_v2.8.md.docx"
+  },
+  "Z9y8X7w6V5u:I01": {
+   "code": "yt_z9y8x7w6v5u_5c8c_i01",
+   "fingerprint": "b84e73997d3ac4d236e72cfa9c5d960bed214ec0ff11c45721b083aa38c4e3c7",
+   "imported_at": "2026-11-22T16:46:49+00:00",
+   "plan": "p20261119-174325-307073",
+   "source_file": "收件/視頻md/Z9y8X7w6V5u_v2.7.md.docx"
   },
   "ZTMregh_428:I01": {
    "code": "yt_ztmregh_428_28a4_i01",
@@ -113,32 +536,109 @@
    "source_file": "收件/視頻md/ZTMregh_428_v2.7.md.docx"
   },
   "ZZ-e9wxARSI:I01": {
-   "code": "yt_zz_e9wxarsi_d7bb_i01",
-   "fingerprint": "20274d36d79c3f065764095ea9021d3869b0b3b24cccf26f14640c07b689a75d",
-   "imported_at": "2026-11-19T11:56:38+00:00",
-   "plan": "p20261119-111318-346514",
-   "source_file": "收件/視頻md/ZZ-e9wxARSI_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_zz_e9wxarsi_d7bb_i01",
+     "imported_at": "2026-11-19T11:56:38+00:00",
+     "plan": "p20261119-111318-346514",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "Zp8J6r7yuyU:I01": {
+   "code": "yt_zp8j6r7yuyu_b771_i01",
+   "fingerprint": "a6b558d706dc3d85455607b08b0ee206fc169d03fdff67e99d3e339d8588a800",
+   "imported_at": "2026-11-16T09:50:10+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/Zp8J6r7yuyU_v2.8.md.docx"
+  },
+  "a8IXjTPIWQ0:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_a8ixjtpiwq0_c133_i01",
+     "imported_at": "2026-11-22T16:46:26+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "bQp37aD1JLE:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_bqp37ad1jle_2ef9_i01",
+     "imported_at": "2026-11-22T16:46:41+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
   },
   "bbmacd4h106:I01": {
-   "code": "yt_bbmacd4h106_0805_i01",
-   "fingerprint": "a00d912ca5ae88644bcf20be493909840f376ab6ff72873a0a6b7eafa3372732",
-   "imported_at": "2026-11-13T17:33:25+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gemini-code-1793818916229.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_bbmacd4h106_0805_i01",
+     "imported_at": "2026-11-13T17:33:25+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "bd1oIPQ2YWk:I01": {
+   "code": "yt_bd1oipq2ywk_bf6e_i01",
+   "fingerprint": "dad2edeaad0823a7e277c2c1127a8fa2f0b0f40d1ad0caed76f1c8914189f9a0",
+   "imported_at": "2026-11-24T13:47:31+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/bd1oIPQ2YWk_v2.8.md.docx"
+  },
+  "c9-SIpy3dEw:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_c9_sipy3dew_d20d_i01",
+     "imported_at": "2026-11-22T16:47:01+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "dRFLAWHhy1s:I01": {
+   "code": "yt_drflawhhy1s_beeb_i01",
+   "fingerprint": "b83325dfb08440ecc161e38a312a022c3a6c131d00a057ecf6a55c7f845aa9f6",
+   "imported_at": "2026-11-19T17:43:25+00:00",
+   "plan": "p20261119-174325-307073",
+   "source_file": "收件/視頻md/dRFLAWHhy1s_v2.7.md(1).docx"
   },
   "dailyema106:I01": {
-   "code": "yt_dailyema106_4380_i01",
-   "fingerprint": "778552159a4a6c742815ad4aba184d0dc1e5825591a9b66e2b1ee6b3c5d2161e",
-   "imported_at": "2026-11-13T17:36:02+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gemini-code-1793818920993.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_dailyema106_4380_i01",
+     "imported_at": "2026-11-13T17:36:02+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "doc-053fdadcb5:I01": {
-   "code": "doc_053f_i01",
-   "fingerprint": "fc7cb768e09b7e89a14acced2d064ce364fa2a311747f9a2849920fcf18cc36f",
-   "imported_at": "2026-11-15T13:56:37+00:00",
-   "plan": "p20261115-133917-184769",
-   "source_file": "收件/視頻md/gemini-code-1793816030744.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "doc_053f_i01",
+     "imported_at": "2026-11-15T13:56:37+00:00",
+     "plan": "p20261115-133917-184769",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:19+00:00"
+    }
+   ]
   },
   "doc-217d608bb2:I01": {
    "code": "doc_217d_i01",
@@ -155,119 +655,477 @@
    "source_file": "收件/均線趨勢-D1基線-2026-11-19.md"
   },
   "doc-2f0b5c760d:I01": {
-   "code": "doc_2f0b_i01",
-   "fingerprint": "b9a076774f1dfd437264167aceb55569db94e74c287da123a289d79b3f4e47d4",
-   "imported_at": "2026-11-13T17:33:25+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gemini-code-1793816930612.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "doc_2f0b_i01",
+     "imported_at": "2026-11-13T17:33:25+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "doc-33b3fbe9eb:I01": {
-   "code": "doc_33b3_i01",
-   "fingerprint": "84884e33f9ba78f0007f03435af3ea1ff4975a798449fba3ea0f30916f15454d",
-   "imported_at": "2026-11-13T17:41:02+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gemini-code-1793816926965.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "doc_33b3_i01",
+     "imported_at": "2026-11-13T17:41:02+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "doc-649792210d:I01": {
-   "code": "doc_6497_i01",
-   "fingerprint": "43d535627b6fb5871c28358ea27782f37710017d753ee8e432f8ea523d532b74",
-   "imported_at": "2026-11-19T15:23:49+00:00",
-   "plan": null,
-   "source_file": "收件/均線趨勢-D1基線-2026-11-19.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "doc_6497_i01",
+     "imported_at": "2026-11-19T15:23:49+00:00",
+     "plan": null,
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:19+00:00"
+    }
+   ]
   },
   "doc-649792210d:I02": {
-   "code": "doc_6497_i02",
-   "fingerprint": "009f0f49a9d0a06c11f1d4b5449daeec64ffcf92083bf465730142cfb508fb16",
-   "imported_at": "2026-11-19T15:23:49+00:00",
-   "plan": null,
-   "source_file": "收件/均線趨勢-D1基線-2026-11-19.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "doc_6497_i02",
+     "imported_at": "2026-11-19T15:23:49+00:00",
+     "plan": null,
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:19+00:00"
+    }
+   ]
+  },
+  "doc-7376ce5301:I01": {
+   "mark": "todo",
+   "marked_at": "2026-11-22T09:21:04+00:00"
+  },
+  "doc-7376ce5301:I02": {
+   "mark": "todo",
+   "marked_at": "2026-11-22T09:21:04+00:00"
+  },
+  "doc-b7cf45ddc0:I01": {
+   "code": "doc_b7cf_i01",
+   "fingerprint": "0e535eb749fdede161bc8a9e21eef8c7d9392d2adbf48c9c16b468568cbbf474",
+   "imported_at": "2026-11-16T06:34:16+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/gemini-code-1793820217615.md"
   },
   "doc-cdeae47556:I01": {
-   "code": "doc_cdea_i01",
-   "fingerprint": "55db6de595e3ca4b45a01972d3d257676bc10635d8edf1c74204185c50a65a34",
-   "imported_at": "2026-11-12T11:20:47+00:00",
-   "plan": "p20261112-105922-627391",
-   "source_file": "收件/視頻md/gemini-code-1793820221378.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "doc_cdea_i01",
+     "imported_at": "2026-11-12T11:20:47+00:00",
+     "plan": "p20261112-105922-627391",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "doc-e4506d813a:I01": {
-   "code": "doc_e450_i01",
-   "fingerprint": "fafd074c63f9a847ca4e9b9e7d312e4d8bc9601e4f82a9be55d54f15bf2dc285",
-   "imported_at": "2026-11-13T17:35:39+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gemini-code-1793816035506.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "doc_e450_i01",
+     "imported_at": "2026-11-13T17:35:39+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "fPSQ_NnmqWI:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_fpsq_nnmqwi_daa6_i01",
+     "imported_at": "2026-11-22T16:46:46+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "g3oDYq4P9ZE:I01": {
+   "code": "yt_g3odyq4p9ze_f040_i01",
+   "fingerprint": "8fe5fde0b4a8bcf34b9107a2c7e67b3857168be33b8747c98f2aadd26583e5d3",
+   "imported_at": "2026-11-16T07:42:34+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/g3oDYq4P9ZE_v2.7.md(1).docx"
+  },
+  "g4KK2i-3GZU:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_g4kk2i_3gzu_84fa_i01",
+     "imported_at": "2026-11-16T07:18:17+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "gMQ-GtA63d0:I01": {
-   "code": "yt_gmq_gta63d0_c0bf_i01",
-   "fingerprint": "7c7200fb9b8ff9c124eb659cc244239e1e2c51224c737e7b0e55f244157b9df2",
-   "imported_at": "2026-11-13T17:38:16+00:00",
-   "plan": "p20261113-173325-340607",
-   "source_file": "收件/視頻md/gMQ-GtA63d0_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_gmq_gta63d0_c0bf_i01",
+     "imported_at": "2026-11-13T17:38:16+00:00",
+     "plan": "p20261113-173325-340607",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "ggnIGZiDoFY:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_ggnigzidofy_1901_i01",
+     "imported_at": "2026-11-22T16:46:31+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "hrt_CwYiPRI:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_hrt_cwyipri_d749_i01",
+     "imported_at": "2026-11-16T07:12:06+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "hx89wQj2_xA:I01": {
-   "code": "yt_hx89wqj2_xa_5630_i01",
-   "fingerprint": "79205eb672dda5ecf6ae3c4602137f5b1991e0133549c1826e266cec854dc40e",
-   "imported_at": "2026-11-12T10:59:22+00:00",
-   "plan": "p20261112-105922-627391",
-   "source_file": "收件/視頻md/gemini-code-1793820814218.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_hx89wqj2_xa_5630_i01",
+     "imported_at": "2026-11-12T10:59:22+00:00",
+     "plan": "p20261112-105922-627391",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "iTVdVR1OJxg:I01": {
-   "code": "yt_itvdvr1ojxg_b435_i01",
-   "fingerprint": "cc3576b25c58690fe04696b64301ef91774b2d9a749e1ddef5f8bddd22b8f9e1",
-   "imported_at": "2026-11-19T10:14:40+00:00",
-   "plan": "p20261119-101440-276062",
-   "source_file": "收件/視頻md/待上传/iTVdVR1OJxg_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_itvdvr1ojxg_b435_i01",
+     "imported_at": "2026-11-19T10:14:40+00:00",
+     "plan": "p20261119-101440-276062",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "icYe2SS3-4M:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_icye2ss3_4m_f514_i01",
+     "imported_at": "2026-11-19T19:58:06+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "ir3XB3CGdYU:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_ir3xb3cgdyu_b2b2_i01",
+     "imported_at": "2026-11-22T16:46:33+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "ir3XB3CGdYU:I02": {
+   "code": "yt_ir3xb3cgdyu_b2b2_i02",
+   "fingerprint": "fc68557314f7af352b6f3ae15c281cc70afb30c10829ae3224c5649e77b95950",
+   "imported_at": "2026-11-23T09:23:47+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/ir3XB3CGdYU_v2.8.md.docx"
   },
   "jvKNDZ0ucSA:I01": {
-   "code": "yt_jvkndz0ucsa_a952_i01",
-   "fingerprint": "f9db202a579ee9e20146893a2913da4a7a399d216d5e969befddefcb70955c10",
-   "imported_at": "2026-11-19T10:14:40+00:00",
-   "plan": "p20261119-101440-276062",
-   "source_file": "收件/視頻md/jvKNDZ0ucSA_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_jvkndz0ucsa_a952_i01",
+     "imported_at": "2026-11-19T10:14:40+00:00",
+     "plan": "p20261119-101440-276062",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
   },
   "k3HrQQszqX4:I01": {
-   "code": "yt_k3hrqqszqx4_d903_i01",
-   "fingerprint": "2f321069c7d447db94fd51f86adbe442dc55df0e0f4b95dab4e2f56a609e02da",
-   "imported_at": "2026-11-13T05:16:19+00:00",
-   "plan": "p20261113-051619-493895",
-   "source_file": "收件/視頻md/待上传/k3HrQQszqX4_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_k3hrqqszqx4_d903_i01",
+     "imported_at": "2026-11-13T05:16:19+00:00",
+     "plan": "p20261113-051619-493895",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "k3HrQQszqX4:I02": {
-   "code": "yt_k3hrqqszqx4_d903_i02",
-   "fingerprint": "21ade759944464fbf9127a17dc9dbb322254b6fdd5fbbad8ccde148b6126f94d",
-   "imported_at": "2026-11-13T05:16:19+00:00",
-   "plan": "p20261113-051619-493895",
-   "source_file": "收件/視頻md/待上传/k3HrQQszqX4_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_k3hrqqszqx4_d903_i02",
+     "imported_at": "2026-11-13T05:16:19+00:00",
+     "plan": "p20261113-051619-493895",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "k_kSCjdf8D0:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_k_kscjdf8d0_0a3c_i01",
+     "imported_at": "2026-11-22T16:46:51+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "lI9ORz0M5fA:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_li9orz0m5fa_b927_i01",
+     "imported_at": "2026-11-16T12:50:57+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:20+00:00"
+    }
+   ]
+  },
+  "lI9ORz0M5fA:I02": {
+   "code": "yt_li9orz0m5fa_b927_i02",
+   "fingerprint": "b2859749fb8ce96d4b86f161778c714fb8ef7a7e3f8d224cbb2e2d18c5f70ff5",
+   "imported_at": "2026-11-24T11:02:10+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/lI9ORz0M5fA_v2.8.md.docx"
+  },
+  "mfGQr2tHoX0:I01": {
+   "code": "yt_mfgqr2thox0_01c1_i01",
+   "fingerprint": "4d0b8967cd4c9c3cffcc08ff37a6258396eaf01ecf5bbc6302f5d54f07d1a238",
+   "imported_at": "2026-11-22T15:58:11+00:00",
+   "plan": "p20261119-174325-307073",
+   "source_file": "收件/視頻md/mfGQr2tHoX0_v2.7.md.docx"
+  },
+  "nudje7WT-Vs:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_nudje7wt_vs_8908_i01",
+     "imported_at": "2026-11-22T16:46:56+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "o0v4KQxZbpU:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_o0v4kqxzbpu_2a7e_i01",
+     "imported_at": "2026-11-19T21:14:01+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "oZHOOAjR3ms:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_ozhooajr3ms_c6d8_i01",
+     "imported_at": "2026-11-16T08:12:48+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
   },
   "oxZj1kSye-g:I01": {
-   "code": "yt_oxzj1ksye_g_156a_i01",
-   "fingerprint": "cfe921a9f9382a73ebd770befb06568d44aba1130998314617f2e79d33e5f5cf",
-   "imported_at": "2026-11-19T11:48:07+00:00",
-   "plan": "p20261119-111318-346514",
-   "source_file": "收件/視頻md/oxZj1kSye-g_v2.7.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_oxzj1ksye_g_156a_i01",
+     "imported_at": "2026-11-19T11:48:07+00:00",
+     "plan": "p20261119-111318-346514",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
   },
   "pZ3xV9Lq_wY:I01": {
-   "code": "yt_pz3xv9lq_wy_0284_i01",
-   "fingerprint": "8d48a742f8a1b3c7b92a16d1b8434432acda84707460f16da5e482380bb52c82",
-   "imported_at": "2026-11-12T10:59:22+00:00",
-   "plan": "p20261112-105922-627391",
-   "source_file": "收件/視頻md/gemini-code-1793820818632.md"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_pz3xv9lq_wy_0284_i01",
+     "imported_at": "2026-11-12T10:59:22+00:00",
+     "plan": "p20261112-105922-627391",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
+  },
+  "qM5liah_6QI:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_qm5liah_6qi_5ce7_i01",
+     "imported_at": "2026-11-16T07:36:27+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "qlQM7EUyKlo:I01": {
+   "code": "yt_qlqm7euyklo_1059_i01",
+   "fingerprint": "1d55e71059eb9cc58e4f324861ca73421eaa9df39aadd2b086e8364e7e4b52e6",
+   "imported_at": "2026-11-23T23:49:10+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/qlQM7EUyKlo_v2.7.md.docx"
+  },
+  "s8Ixj6NJUC0:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123-batch2.tar.gz",
+     "code": "yt_s8ixj6njuc0_03fb_i01",
+     "imported_at": "2026-11-22T15:00:58+00:00",
+     "plan": "p20261119-174325-307073",
+     "reason": "舊規則已預約、不適合新篩選流程，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:58:21+00:00"
+    }
+   ]
   },
   "sQlk0wTiuW4:I01": {
-   "code": "yt_sqlk0wtiuw4_e1eb_i01",
-   "fingerprint": "817093f64a49f34def44270e275f9b7173eeea11471567a30ff8e3e0b39cb800",
-   "imported_at": "2026-11-19T11:05:48+00:00",
-   "plan": null,
-   "source_file": "收件/視頻md/待上传/sQlk0wTiuW4_v2.8.md.docx"
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_sqlk0wtiuw4_e1eb_i01",
+     "imported_at": "2026-11-19T11:05:48+00:00",
+     "plan": null,
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "sYRCzSbvOpQ:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_syrczsbvopq_818b_i01",
+     "imported_at": "2026-11-16T06:48:11+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "tSF6NWajJGg:I01": {
+   "released": [
+    {
+     "archive": ".cache/archive/released-strategies-20261123.tar.gz",
+     "code": "yt_tsf6nwajjgg_201a_i01",
+     "imported_at": "2026-11-16T06:57:07+00:00",
+     "plan": "p20261116-063416-037343",
+     "reason": "來源證據不足，退回未生成（用戶 2026-11-23 裁定）",
+     "released_at": "2026-11-23T13:31:43+00:00"
+    }
+   ]
+  },
+  "tSg-oc0J4F0:I01": {
+   "code": "yt_tsg_oc0j4f0_b3a3_i01",
+   "fingerprint": "19fac209ec885453927b51974749465cec8ba017e1724c096a7e002130c6c10c",
+   "imported_at": "2026-11-22T15:11:09+00:00",
+   "plan": "p20261119-174325-307073",
+   "source_file": "收件/視頻md/tSg-oc0J4F0_v2.7.md.docx"
+  },
+  "td5TjsqDCKw:I02": {
+   "code": "yt_td5tjsqdckw_e2d9_i02",
+   "fingerprint": "fdca83a966c3c8f71f00d86e379ea994e4e00c9577d0a154e41f143ebcaebffe",
+   "imported_at": "2026-11-16T15:47:50+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/td5TjsqDCKw_v2.8.md.docx"
+  },
+  "vbM2R2CM96Q:I01": {
+   "code": "yt_vbm2r2cm96q_a077_i01",
+   "fingerprint": "eb4d4878d7c199cf9346261b102fa737bf53db37d46c501b83c184b9de4fd936",
+   "imported_at": "2026-11-16T12:14:53+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/待上传/vbM2R2CM96Q_v2.8.md(1).docx"
+  },
+  "xXy2CBssQQA:I01": {
+   "code": "yt_xxy2cbssqqa_106d_i01",
+   "fingerprint": "cf51e63a1aac30d58e619e3c90937239c12115913275a789fa068e367db47dd5",
+   "imported_at": "2026-11-16T14:04:10+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/xXy2CBssQQA_v2.7.md.docx"
+  },
+  "zjH5WB4qXpk:I01": {
+   "code": "yt_zjh5wb4qxpk_4f4f_i01",
+   "fingerprint": "a5f03f06c77b842a0f7db502f57fd514cd375cfc4acdc8a434352ee386f1361b",
+   "imported_at": "2026-11-16T08:19:23+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/zjH5WB4qXpk_v2.7.md.docx"
+  },
+  "zm2CyPrD5Uk:I01": {
+   "code": "yt_zm2cyprd5uk_d5f2_i01",
+   "fingerprint": "86aa61ce6b5eff6ca5c3c813dfaa55feb3491fe66defb40f70d8b7bd98a6600e",
+   "imported_at": "2026-11-16T14:44:19+00:00",
+   "plan": "p20261116-063416-037343",
+   "source_file": "收件/視頻md/zm2CyPrD5Uk_v2.7.md.docx"
   }
  },
  "screen_list": [
-  "yt_hx89wqj2_xa_5630_i01",
-  "yt_k3hrqqszqx4_d903_i02",
-  "yt_k3hrqqszqx4_d903_i01",
-  "doc_e450_i01",
   "yt_7ju3m9bzasm_7662_i01",
   "yt_b60b_zn_3ne_639d_i01",
-  "yt_vqgpgpxnyho_5a27_i01"
+  "yt_zp8j6r7yuyu_b771_i01",
+  "yt_dvwlbwgflr4_22ce_i01",
+  "yt_fsrkoqrlxmo_02ed_i01",
+  "yt_xxy2cbssqqa_106d_i01",
+  "yt_td5tjsqdckw_e2d9_i02",
+  "yt_ir3xb3cgdyu_b2b2_i02",
+  "yt_qlqm7euyklo_1059_i01",
+  "yt_f61gtr_cave_2b8e_i01",
+  "yt_seqvunanfey_ce11_i01",
+  "yt_rnp08k2sazs_db9e_i01",
+  "yt_c3krwfj9f8q_5aab_i01",
+  "yt_li9orz0m5fa_b927_i02",
+  "yt_s6l3nz3ykww_dc14_i01",
+  "yt_pf4xugxinkw_e05c_i01",
+  "yt_bd1oipq2ywk_bf6e_i01",
+  "yt_a4djmwtefve_2348_i01"
  ],
  "version": 1
 }
