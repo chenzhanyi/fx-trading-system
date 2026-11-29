@@ -1,0 +1,23 @@
+# fx-next 原引擎實盤 lane 登記表（實盤並軌 P2：只記不送，不下任何單）。格式見 src/fx/live/fx_next_registry.py。
+# 每條管道釘死規則檔 sha256、上游 REVISION（<上游>/src/fx/REVISION）與鎖定檔 sha256（requirements.lock）；
+# 任一不符 ⟹ 只有那條管道暫停並寫明原因。只收 EURUSD / XAUUSD；改上線時刻或暖機天數須另開管道代號。
+schema_version: 1
+pipelines:
+  # 測試管道：上游黃金樣本的人造規則（H1 均線交叉、ATR 止蝕、2R 止盈），只用來觀察 lane 運作，不是交易策略。
+  # 上線時刻定在 2026-11-29 22:00 UTC（紐約週日 17:00＝本週開市、交易日分界）：之前只顯示「未到上線時刻」；
+  # 開市後先凍結倉庫歷史 M1 作暖機，再逐根接 MT4 實時行情。
+  - id: test-fxnext-h1sma-eurusd
+    test: true
+    strategy: golden_synth_h1_sma
+    rule: config/fx_next_rules/golden_synth_h1_sma_eurusd.yaml
+    rule_sha256: 386c5d793525f68645e13821130c8c8c7657578fab2c4eb5363be6551c2ae70f
+    version: GOLDEN_SYNTH_H1_SMA-BASE
+    symbol: EURUSD
+    source: fxcm-usdreal03
+    decision_timeframe: H1
+    go_live_utc: "2026-11-29T22:00:00+00:00"
+    warmup_days: 200
+    risk_pct: 1.0
+    upstream:
+      revision: d99fd476a0365476f98c7979bb5faf2e268ac704
+      lock_sha256: 644d073abe7ee25c8db5a76695c640b509faa681a1225c2a316cc31a237a55ee

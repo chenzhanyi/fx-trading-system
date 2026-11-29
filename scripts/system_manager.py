@@ -27,11 +27,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
-IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync")
-START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "console")
+IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live")
+# fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
+START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-STOP_ORDER = ("shadow", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
+STOP_ORDER = ("shadow", "fxnext-live", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
 TIMEOUT = 18
 _PROCESS_TABLE = None
 _PROCESS_TABLE_AT = 0.0
@@ -95,6 +96,8 @@ def service_specs(root=ROOT):
     }
     specs.update({k: ("Demo SSH 行情轉接" if k == "relay-demo" else "Office SSH 轉接", v, None)
                   for k, v in _relay_commands(settings).items()})
+    specs["fxnext-live"] = ("fx-next 目標持倉單（只記不送）",
+                            [str(python), "-u", "-m", "fx", "live", "fxnext", "run"], None)
     return {k: specs[k] for k in IDS if k in specs}
 
 
@@ -241,7 +244,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
         argv = argv[1:]
     python_exe = exe.startswith("python")
     cwd_required = False
-    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo"):
+    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live"):
         if not python_exe:
             return False
         i = 0
@@ -254,6 +257,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "console": ("fx", ("serve",)),
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
+                "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "cot-poll": ("fx.operations.cot_service", ("poll-daemon",)),
                 "cot-sync": ("fx.operations.cot_service", ("sync-daemon", "--host", "windows-mt4")),
             }.get(service)
@@ -997,7 +1001,7 @@ def manage(action, target="all", root=ROOT):
                 from fx.operations.lifecycle import mark_clean
                 mark_clean(root)
             except Exception as exc:
-                ok = False; message = f"七項服務已停止但 clean-stop 收條失敗：{exc}"
+                ok = False; message = f"常駐服務已停止但 clean-stop 收條失敗：{exc}"
         if action == "stop" and ok and len(selected) == 1:
             message = stop_messages.get(selected[0], message)
         if quiesce_token and not ok:

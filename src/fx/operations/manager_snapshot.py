@@ -134,6 +134,8 @@ def _attach_success_receipts(root, rows, cot):
             row["last_success_utc"] = sync.get("last_success_utc")
             row["error_summary"] = sync.get("error_summary")
             row["success_meaning"] = "windows-mt4 COT HEAD 同步回執完成"
+        elif service == "fxnext-live":
+            _enrich_fxnext(row)
     return {"bridge_updated_at": bridge_state.get("updated_at"),
             "sources": {sid: {"last_seen": data.get("last_seen"),
                               "last_bars": {symbol: (item or {}).get("last_bar")
@@ -437,6 +439,29 @@ def _shadow_summary(value):
     summary = f"{prefix}：" + "；".join(parts)
     return re.sub(r"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/(\d{2})\b",
                   lambda m: f"{weekdays[m.group(1)]} {m.group(2)} 時", summary)
+
+
+def _enrich_fxnext(row):
+    """fx-next lane（只記不送）：心跳取 lane.json，各管道狀態取 status.json；讀不到只留原狀態，不報錯。"""
+    import json as _json
+    try:
+        from ..live.fx_next_lane import lane_root
+        root = lane_root()
+        lane = _json.loads((root / "lane.json").read_text(encoding="utf-8"))
+    except Exception:
+        row["success_meaning"] = "尚無 fx-next lane 心跳紀錄"
+        return
+    row["last_success_utc"] = lane.get("wall_clock")
+    row["success_meaning"] = "fx-next lane 最近一輪巡檢完成（只記不送）"
+    problems = []
+    for pid in lane.get("pipelines") or []:
+        try:
+            st = _json.loads((root / pid / "status.json").read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if st.get("state") in ("paused", "error", "gap", "warmup_incomplete"):
+            problems.append(f"{pid}：{st.get('state')}（{st.get('reason')}）")
+    row["error_summary"] = "；".join(problems) or None
 
 
 def _service_detail(row):

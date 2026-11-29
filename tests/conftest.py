@@ -94,6 +94,13 @@ def _never_touch_real_live_targets(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("FX_LIVE_TARGETS_DIR", str(tmp_path_factory.mktemp("live_targets")))
 
 
+@pytest.fixture(autouse=True)
+def _never_touch_real_fxnext_lane(monkeypatch, tmp_path_factory):
+    """fx-next 實盤 lane（實盤並軌 P2）：狀態目錄一律臨時，不寫倉庫的 data/live_fxnext。"""
+    monkeypatch.setenv("FX_FXNEXT_LIVE_DIR", str(tmp_path_factory.mktemp("live_fxnext")))
+    monkeypatch.delenv("FX_FXNEXT_CRASH_AT", raising=False)
+
+
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):
     """由時間與中間價造 M1；每根 high=mid+0.0005、low=mid-0.0005。"""
     t = pd.DatetimeIndex(pd.to_datetime(times, utc=True))

@@ -57,7 +57,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     enum ConfirmAction: String { case start, restart, stop, pull, pause, resume, cancel }
     enum ConfirmTarget: Equatable { case service(String), allServices, batch(String, shortName: String?), pull }
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
-    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync"]
+    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?
@@ -340,7 +340,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private func confirmationCopy(action: ConfirmAction, target: ConfirmTarget, state: String? = nil, observedAt: Date? = nil, offlineConfirmed: Bool = false) -> (title: String, detail: String) {
         let targetName: String
         switch target { case .service(let id): targetName = snapshot?.services.first(where: { $0.id == id }).map(shortServiceName) ?? id
-        case .allServices: targetName = "全部七項服務"; case .batch(let id, let shortName): targetName = "批次 \(shortName ?? id)"; case .pull: targetName = "行情與 COT" }
+        case .allServices: targetName = "全部常駐服務"; case .batch(let id, let shortName): targetName = "批次 \(shortName ?? id)"; case .pull: targetName = "行情與 COT" }
         let current = state ?? (targetServiceState(target) ?? "未知")
         let time = (observedAt ?? snapshotObservedAt).map { "\n畫面狀態時間：\(DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short))" } ?? "\n畫面尚無可用狀態時間。"
         let verb: String
@@ -374,6 +374,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             impacts = action == .start ? "啟動 CFTC 持倉報告自動輪詢。" : action == .stop ? "停止 CFTC 持倉報告自動輪詢。" : "重啟 CFTC 持倉報告自動輪詢。"
         case .service("cot-sync"):
             impacts = action == .start ? "啟動家裡 COT 自動同步。" : action == .stop ? "停止家裡 COT 自動同步。" : "重啟家裡 COT 自動同步。"
+        case .service("fxnext-live"):
+            impacts = action == .start ? "啟動 fx-next 目標持倉單（只記不送，不下任何單）。" : action == .stop ? "停止 fx-next 目標持倉單；重啟後從最後一份目標接著補記。" : "重啟 fx-next 目標持倉單；重啟後從最後一份目標接著補記。"
         case .service(let id): impacts = effect(id)
         case .batch: impacts = ""
         case .pull: impacts = "啟動行情與 COT 同步；若已有拉取 cycle，管理器會回報已在執行。"
@@ -667,7 +669,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
          "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接",
-         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步"][service.id] ?? menuText(service.name, limit: 16)
+         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "fxnext-live":"fx-next 目標單"][service.id] ?? menuText(service.name, limit: 16)
     }
     private func batchDisplayState(_ batch: Batch, _ digestBatch: DigestBatch?) -> String {
         if batch.state == "paused" {
@@ -1399,11 +1401,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             Service(id: "relay-office", name: "Office SSH 轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
             ,Service(id: "cot-poll", name: "COT 輪詢服務", state: "error", detail: "最近一次同步失敗", pid: nil)
             ,Service(id: "cot-sync", name: "COT 同步服務", state: "degraded", detail: "等待下一個排程", pid: nil)
+            ,Service(id: "fxnext-live", name: "fx-next 目標持倉單（只記不送）", state: "running", detail: "進程存活", pid: 108)
         ]
         let digestServiceFixtures = firstServices.enumerated().map { index, service in
             let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
                 ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
-                ("error", "異常", "red"), ("warning", "需注意", "orange")]
+                ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue")]
             return DigestService(id: service.id, name: service.name, state: service.state,
                 status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
                 status_detail: service.detail, detail: service.detail, recent_at_local: nil)
@@ -1486,7 +1489,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         snapshot = Snapshot(ok: true, message: nil, overall: "ready", services: extendedServices, busy: nil, dependencies: [])
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
         guard managerCardViews.count == extendedServices.count else { fatalError("long service list lost cards") }
-        guard let listHeading = managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.contains("共 47 項") }) else {
+        guard let listHeading = managerStack?.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.contains("共 \(extendedServices.count) 項") }) else {
             fatalError("long list count/range label was not rendered: \(managerStack?.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? [])")
         }
         guard let longDetailsButton = findButton(in: managerStack!, id: "fixture-1") else { fatalError("long summary service details toggle missing") }
@@ -1623,7 +1626,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             }
             let actualIDs = liveSnapshot.services.map(\.id)
             guard ids.allSatisfy(actualIDs.contains) else {
-                fatalError("production fixture does not include all seven service rows")
+                fatalError("production fixture does not include all managed service rows")
             }
             productionSnapshot = liveSnapshot
             scenarios.append(("production snapshot: \(path)", liveSnapshot, false))

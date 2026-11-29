@@ -53,6 +53,7 @@ def test_label_is_unique_to_checkout(tmp_path):
 def test_service_spec_has_seven_managed_services():
     specs = sm.service_specs()
     assert set(specs) == set(sm.IDS)
+    assert specs["fxnext-live"][1][-4:] == ["fx", "live", "fxnext", "run"]
     assert specs["console"][1][-2:] == ["fx", "serve"]
     assert specs["bridge"][1][-2:] == ["fx", "bridge"]
     assert specs["shadow"][1][-3:] == ["fx", "shadow", "run"]
@@ -146,7 +147,8 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 
 def test_start_order_and_stop_order_contract():
-    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "console")
+    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
+                              "console")
     assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
 
 

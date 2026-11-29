@@ -592,6 +592,8 @@ def main(argv=None):
     add_shadow_args(sub.add_parser("shadow", help="影子運行：模擬成交、獨立賬本與重放對照"))
     from .risk.cli import add_args as add_risk_args
     add_risk_args(sub.add_parser("risk", help="組合模擬帳戶：限額、狀態與重放對照"))
+    from .live.cli import add_args as add_live_args
+    add_live_args(sub.add_parser("live", help="實盤並軌（只記不送）：fx live fxnext run|status"))
     args = p.parse_args(argv)
     args.func(args)
 

@@ -158,14 +158,19 @@ def _check_leg_common(leg, where, problems):
         problems.append(f"{where}.target 必須是有限數或 null")
 
 
-def _check_position(leg, where, problems):
+def _size_factor_ok(value, engine) -> bool:
+    # 我方引擎：倉位比例 (0, 1]；fx-next：金字塔加倉腿是初始倉的倍數（上游限 (0, 5]），只要求正數。
+    return _pos_num(value) and (engine == "fx_next" or value <= 1)
+
+
+def _check_position(leg, where, problems, engine="native"):
     if not _keys(leg, POSITION_KEYS, where, problems):
         return
     _check_leg_common(leg, where, problems)
     rb = leg["risk_basis"]
     if _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", problems):
-        if not (_pos_num(rb["size_factor"]) and rb["size_factor"] <= 1):
-            problems.append(f"{where}.risk_basis.size_factor 必須在 (0, 1]")
+        if not _size_factor_ok(rb["size_factor"], engine):
+            problems.append(f"{where}.risk_basis.size_factor 不合法（我方 (0, 1]；fx-next 須為正數）")
         if not (_pos_num(rb["remaining_fraction"]) and rb["remaining_fraction"] <= 1):
             problems.append(f"{where}.risk_basis.remaining_fraction 必須在 (0, 1]")
         for k in ("entry_lots", "entry_stop_distance_pips"):
@@ -175,10 +180,12 @@ def _check_position(leg, where, problems):
             problems.append(f"{where}.risk_basis.stop_distance_pips 必須是有限數或 null")
     state = leg["state"]
     if state == "open":
-        if leg["lots"] is None or not _pos_num(leg["entry_price"]) or _time(leg["entry_time"]) is None:
-            problems.append(f"{where} 已持有的部位必須有手數、入場價、入場時刻")
+        # fx-next 引擎以 R 計、不定手數（實際手數由 P4 風控按 risk_basis 計算）⟹ 允許 lots=None。
+        if (leg["lots"] is None and engine != "fx_next") or not _pos_num(leg["entry_price"]) \
+                or _time(leg["entry_time"]) is None:
+            problems.append(f"{where} 已持有的部位必須有手數（fx-next 可為 null）、入場價、入場時刻")
         elif _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", []) and rb["entry_lots"] is not None \
-                and leg["lots"] > rb["entry_lots"] + 1e-9:
+                and leg["lots"] is not None and leg["lots"] > rb["entry_lots"] + 1e-9:
             problems.append(f"{where}.lots 不能大於 entry_lots")
     elif state == "entering":
         if leg["entry_price"] is not None or leg["entry_time"] is not None:
@@ -187,7 +194,7 @@ def _check_position(leg, where, problems):
         problems.append(f"{where}.state 只能是 open/entering")
 
 
-def _check_pending(leg, where, problems):
+def _check_pending(leg, where, problems, engine="native"):
     if not _keys(leg, PENDING_KEYS, where, problems):
         return
     _check_leg_common(leg, where, problems)
@@ -213,8 +220,8 @@ def _check_pending(leg, where, problems):
         problems.append(f"{where}.order_ref 必須是正整數或 null")
     rb = leg["risk_basis"]
     if _keys(rb, PENDING_RISK_KEYS, f"{where}.risk_basis", problems):
-        if not (_pos_num(rb["size_factor"]) and rb["size_factor"] <= 1):
-            problems.append(f"{where}.risk_basis.size_factor 必須在 (0, 1]")
+        if not _size_factor_ok(rb["size_factor"], engine):
+            problems.append(f"{where}.risk_basis.size_factor 不合法（我方 (0, 1]；fx-next 須為正數）")
         if rb["stop_distance_pips"] is not None and not _pos_num(rb["stop_distance_pips"]):
             problems.append(f"{where}.risk_basis.stop_distance_pips 必須是正數或 null")
 
@@ -264,9 +271,9 @@ def validate(book) -> None:
             problems.append("status=ok 時 positions、pending 必須是列表")
         else:
             for i, leg in enumerate(book["positions"]):
-                _check_position(leg, f"positions[{i}]", problems)
+                _check_position(leg, f"positions[{i}]", problems, engine)
             for i, leg in enumerate(book["pending"]):
-                _check_pending(leg, f"pending[{i}]", problems)
+                _check_pending(leg, f"pending[{i}]", problems, engine)
             ids = [leg.get("leg_id") for leg in (*book["positions"], *book["pending"]) if isinstance(leg, dict)]
             if len(ids) != len(set(ids)):
                 problems.append("leg_id 在同一份目標內必須唯一")

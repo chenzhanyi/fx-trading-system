@@ -1,0 +1,32 @@
+# 黃金樣本人造規則（fx-next 新寫，非真實策略）：H1 收市入場、均線交叉、ATR 止蝕、R 倍數止盈、多日持倉跨週末
+family: GOLDEN_SYNTH_H1_SMA
+title: 黃金樣本 H1 均線交叉
+source:
+  material: SYNTH
+  version: 1
+  ideas: [I01]
+status: frozen
+calendar:
+  day_boundary: America/New_York 17:00
+  skip_weekend_named_days: true
+  anchor: {tz: America/New_York, time: "17:00"}
+holding: {mode: multi_day, max_days: 3, weekend: hold}
+features:
+  bh: {type: bars, timeframe: H1}
+  f5: {type: indicator, kind: sma, length: 5, on: bh}
+  s20: {type: indicator, kind: sma, length: 20, on: bh}
+  atr14: {type: indicator, kind: atr, length: 14, on: bh}
+direction: both
+entry:
+  type: close_confirm
+  timeframe: H1
+  long_when: crossed_above(f5, s20)
+  short_when: crossed_below(f5, s20)
+stop: {type: atr_multiple, length: 14, k: 1.5, timeframe: H1}
+exits:
+- {type: target_r, k: 2.0}
+versions:
+  name: GOLDEN_SYNTH_H1_SMA-{V}
+  axes:
+    V:
+      BASE: {}

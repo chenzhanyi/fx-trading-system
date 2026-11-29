@@ -151,6 +151,24 @@ class TargetRecorder:
         self._last[pipeline] = book
         return book
 
+    def append_book(self, book: dict) -> dict:
+        """記一份已組好的目標（fx-next lane 用）：校驗、seq 必須緊接上一份、判定根必須晚於上一份。"""
+        pipeline = book["pipeline"]
+        line = encode_book(book)
+        last = self.last(pipeline)
+        expected = 1 if last is None else last["seq"] + 1
+        if book["seq"] != expected:
+            raise ValueError(f"{pipeline} 的 seq 應為 {expected}，收到 {book['seq']}")
+        if last is not None and pd.Timestamp(book["as_of_bar"]) <= pd.Timestamp(last["as_of_bar"]):
+            raise ValueError(f"{pipeline} 的判定根必須晚於上一份（{last['as_of_bar']}）")
+        try:
+            self._append(pipeline, line)
+        except BaseException:
+            self._last.pop(pipeline, None)
+            raise
+        self._last[pipeline] = book
+        return book
+
     def _append(self, pipeline: str, line: str):
         path = self.path(pipeline)
         if not path.parent.exists():

@@ -276,3 +276,10 @@ fx_next_backend:
   venv_python: .cache/fx-next-backend/venv/bin/python
   timeout_s: 900             # 單次子程序上限（秒）
   warmup_days: 200           # 與上游引擎預設預熱天數一致
+
+# 實盤並軌 P2：fx-next 原引擎 lane（只記不送）。登記表 config/fx_next_live.yaml；目標持倉單與 P1 同在
+# live_targets 目錄（data/live_targets/<管道>/targets.jsonl）。常駐服務 id fxnext-live，由選單列 App 統一管理。
+fx_next_live:
+  directory: data/live_fxnext   # lane 狀態：暖機快照、已接收的 MT4 分鐘、已平倉交易、狀態檔
+  poll_seconds: 10
+  request_timeout_s: 600        # 工作端單次請求上限（秒）；逾時即殺掉重啟
