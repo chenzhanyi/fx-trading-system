@@ -138,3 +138,15 @@ def edit_file(p: Path, old: str, new: str) -> None:
     s = Path(p).read_text(encoding="utf-8")
     assert old in s, f"{p} 裡找不到 {old!r}"
     Path(p).write_text(s.replace(old, new, 1), encoding="utf-8")
+
+
+def mark_tuned(d: Path, version: int = 1) -> None:
+    """把這個 B 類版本登記成調優批次的產物（調優批次的執行記錄裡它是選出高原後要送篩的版本）。"""
+    state = Path(d).parent.parent / ".cache" / "tune-batch" / "t" / "state.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cur = json.loads(state.read_text(encoding="utf-8"))
+    except OSError:
+        cur = {"strategies": {}}
+    cur["strategies"][Path(d).name] = {"plateau": {"status": "selected"}, "screen": {"version": version}}
+    state.write_text(json.dumps(cur), encoding="utf-8")

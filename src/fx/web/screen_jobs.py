@@ -233,6 +233,10 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
         reasons.append(fz["label"])
     if fz.get("deps_changed"):
         reasons.append("凍結後系統代碼改過，請先 verify 確認成交一致")
+    if not reasons and fz.get("version"):
+        from ..screen.tune_gate import untuned_b_reason
+        if (why := untuned_b_reason(d, fz["version"])):
+            reasons.append(why)
     if _record_state(record, fz) == "current":
         reasons.append("目前凍結版本已有篩選記錄")
     elif not reasons and validation_pending_path(

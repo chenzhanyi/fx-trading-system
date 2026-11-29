@@ -568,6 +568,11 @@ def stop_reason(rec: dict) -> str | None:
     return f"停在{name}"
 
 
+def _tune_reason():
+    from ..screen.tune_gate import REASON
+    return REASON
+
+
 def screen_list(app: App) -> tuple[int, dict]:
     from ..stratgen.freeze import freeze_status
     summary = _summary(app)
@@ -583,7 +588,11 @@ def screen_list(app: App) -> tuple[int, dict]:
                          if rec else [])
         gate_results = ({key: {"status": value.get("status", "unchecked"), "name": value.get("name")}
                          for key, value in (rec.get("gates") or {}).items()} if rec else {})
-        rows.append({"code": d.name, **info, "freeze": {"status": fz["status"], "label": fz["label"],
+        tune_why = None
+        if fz["status"] == "frozen" and fz.get("version"):
+            from ..screen.tune_gate import untuned_b_reason
+            tune_why = untuned_b_reason(d, fz["version"])
+        rows.append({"code": d.name, **info, "tune_required": tune_why, "tune_excluded": tune_why is not None and tune_why != _tune_reason(), "freeze": {"status": fz["status"], "label": fz["label"],
                                                         "version": fz.get("version")},
                      "record_state": state, "record_version": rec.get("version") if rec else None,
                      "gates": gates, "passed": bool(rec and rec.get("passed")),

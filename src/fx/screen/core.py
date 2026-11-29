@@ -685,6 +685,9 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
                 raise ScreenRefused(f"{d.name}：策略篩選文件不能是符號鏈結")
             target = load_target(d, ctx.symbols, expected_version=expected_version,
                                  expected_fingerprint=expected_fingerprint)
+            from .tune_gate import untuned_b_reason
+            if (why := untuned_b_reason(target.dir, target.version)):
+                raise ScreenRefused(f"{target.code}：{why}")
             if expected_version is not None:
                 current = read_record(target.dir)
                 same = (current and current.get("version") == target.version
@@ -1016,6 +1019,9 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         try:
             target = load_target(d, ctx.symbols, expected_version=expected_version,
                                  expected_fingerprint=expected_fingerprint)
+            from .tune_gate import untuned_b_reason
+            if (why := untuned_b_reason(target.dir, target.version)):
+                raise ScreenRefused(f"{target.code}：{why}")
             old = read_record(target.dir)
             same = (isinstance(old, dict) and old.get("version") == target.version
                     and old.get("sheet_sha256") == target.sheet_sha256

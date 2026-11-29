@@ -215,7 +215,7 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
   out.correlationGateName = T.v2GateName("correlation");
 """, rows=MIXED)
     assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1,
-                             "pending": 0, "redundant": 0}
+                             "pending": 0, "redundant": 0, "tune": 0, "excluded": 0}
     assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
     assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
     assert out["byStatus"]["failed"] == ["d_fail"] and out["byStatus"]["passed"] == ["e_pass"]

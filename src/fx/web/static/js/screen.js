@@ -171,7 +171,9 @@
   const BATCH_CAP = 50;
   const STATUS_FILTERS = [
     ["all", "全部", () => true],
-    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none"],
+    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required],
+    ["tune", "待調優（B 類，先跑調優批次）", (r) => Boolean(r.tune_required) && !r.tune_excluded],
+    ["excluded", "已排除（調優第一批不合格）", (r) => Boolean(r.tune_excluded)],
     ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
     ["pending", "首輪統計完成・待候選裁定", (r) => r.record_state === "current" && r.cohort_status === "pending_cohort"],
     ["redundant", "統計通過・相關性冗餘", (r) => r.record_state === "current" && r.cohort_status === "redundant"],
@@ -747,7 +749,9 @@
               `${id} `, stCell(gate.status)))) },
         { key: "stop_reason", label: "結果", title: "停下的門與數值（控制台計劃 P1-3）",
           get: (r) => r.stop_reason || "",
-          fmt: (v, r) => v ? h("span", null, r.ruleset_label ? h("span.badge", { title: "篩選規則版本" }, r.ruleset_label) : null, " ", v) : "—" },
+          fmt: (v, r) => r.tune_required ? h("span", null, h("span.badge", { title: r.tune_required }, r.tune_excluded ? "已排除" : "待調優"),
+            v ? h("span.small", { title: "未經調優、用預設參數跑出的舊篩選數字，僅供參考" }, " ", v) : null) :
+            v ? h("span", null, r.ruleset_label ? h("span.badge", { title: "篩選規則版本" }, r.ruleset_label) : null, " ", v) : "—" },
         { key: "passed_gates", label: "已過", title: "目前規則版本中已通過的條件數", num: true, get: passedGates, fmt: (v, r) => `${v}/${shownStatuses(r).length}` },
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.timeNode(v) : "未篩選", stale(r)) },

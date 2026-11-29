@@ -10,7 +10,7 @@ import pytest
 from fx.data import config as data_config
 from fx.screen import core, v2, v2_rules
 from fx.screen.v2_lineage import LineageLedger
-from screen_util import CFG, SEGS, make_strategy
+from screen_util import CFG, SEGS, make_strategy, mark_tuned
 
 H1, H2 = "1" * 64, "2" * 64
 FAMILY_SOURCE = {"references": [{"uri": "synthetic:idea", "sha256": H1}]}
@@ -45,6 +45,8 @@ def _freeze_v2(directory: Path, family_id: str, classification: str):
     payload["current"]["screen_v2"] = {"family_id": family_id, "classification": classification,
         "family_source_evidence": FAMILY_SOURCE, "source_evidence": A_EVIDENCE}
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    if classification == "B":
+        mark_tuned(directory, payload["current"]["version"])   # B 類須是調優批次的產物才能送篩
     return payload["current"]
 
 
