@@ -283,3 +283,33 @@ fx_next_live:
   directory: data/live_fxnext   # lane 狀態：暖機快照、已接收的 MT4 分鐘、已平倉交易、狀態檔
   poll_seconds: 10
   request_timeout_s: 600        # 工作端單次請求上限（秒）；逾時即殺掉重啟
+
+# 實盤並軌 P3：下單網關（全帳戶唯一寫者）。常駐服務 id order-gateway，由選單列 App 統一管理。
+# 登記表 config/live_routing.yaml；帳本 <directory>/journal.sqlite（只追加）；狀態 <directory>/status.json。
+# 下單 EA 經 relay-demo 的 Windows 本機 127.0.0.1:80 轉接到這裡（/bridge/v2/*）；令牌與行情接收端共用 FX_BRIDGE_TOKEN。
+live_gateway:
+  send_enabled: false        # 總開關：false ⟹ 照常對賬、規劃並記帳本，但不交出任何指令（只算不送）
+  bind: 127.0.0.1
+  port: 8791
+  directory: data/live_gateway
+  routing: config/live_routing.yaml
+  broker_rules_dir: config/broker_rules   # fx live gateway probe 的結果；只有 mode=hedging 才路由
+  timing:
+    stale_book_s: 20
+    reconcile_s: 30
+    command_ttl_s: 30
+    redeliver_s: 5
+    unknown_grace_s: 5
+    max_attempts: 3
+  # 無介面下單 MT4（服務 mt4-order-demo；部署 scripts/deploy_order_mt4.py）
+  order_mt4:
+    host: windows-mt4
+    install_dir: 'C:\Program Files (x86)\FXCM MetaTrader 4'
+    source_data_dir: 'C:\Users\Administer\AppData\Roaming\MetaQuotes\Terminal\BB190E062770E27C3E79391AB0D1A117'
+    portable_subdir: fx-order-mt4       # 位於 mt4ssh 的 $env:USERPROFILE 之下
+    login: 52147990
+    server: FXCM-USDDemo02
+    symbol: EURUSD
+    period: M1
+    ea_url: http://127.0.0.1           # 與只讀 EA 同一個 Windows 本機轉接（relay-demo）
+    lease_timeout_s: 30

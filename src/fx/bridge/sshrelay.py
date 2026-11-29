@@ -1,4 +1,9 @@
-"""Pinned SSH stdio relay for the three fixed MT4 market bridge messages."""
+"""Pinned SSH stdio relay for the fixed MT4 bridge messages.
+
+v1 market kinds (hello/bars/heartbeat) go to the market receiver on 127.0.0.1:8790, unchanged.
+v2 order kinds (v2_commands/v2_results/v2_book, the order EA of live P3) go to the order gateway on
+127.0.0.1:8791 (settings live_gateway.port); they are validated with fx.bridge.protocol_v2 first.
+"""
 from __future__ import annotations
 
 import base64
@@ -15,7 +20,7 @@ import time
 
 from ..data import config
 from ..shadow.hosts import _remote_arg, load_hosts
-from . import protocol
+from . import protocol, protocol_v2
 
 VERSION = 1
 MAX_BODY = 512 * 1024
@@ -26,6 +31,10 @@ UPSTREAM_TIMEOUT_S = 8
 LEASE_PERIOD_S = 5
 PATHS = {"hello": "/bridge/v1/hello", "bars": "/bridge/v1/bars",
          "heartbeat": "/bridge/v1/heartbeat"}
+V2_PATHS = {"v2_commands": "/bridge/v2/commands", "v2_results": "/bridge/v2/results",
+            "v2_book": "/bridge/v2/book"}
+GATEWAY_PORT = 8791
+ALL_KINDS = {**PATHS, **V2_PATHS}
 
 
 def _wire(message: dict) -> bytes:
@@ -50,7 +59,7 @@ def _decode_request(message: dict, max_bars: int) -> tuple[int, str, str | None,
     kind = message.get("type")
     request_id = message.get("id")
     if (message.get("v") != VERSION or message.get("phase") != "request"
-            or kind not in PATHS or type(request_id) is not int or request_id < 1):
+            or kind not in ALL_KINDS or type(request_id) is not int or request_id < 1):
         raise ValueError("invalid relay request envelope")
     token = message.get("token")
     if token is not None and (not isinstance(token, str) or len(token) > 512
@@ -63,7 +72,10 @@ def _decode_request(message: dict, max_bars: int) -> tuple[int, str, str | None,
     if len(body) > MAX_BODY:
         raise ValueError("relay request body too large")
     obj = protocol.parse_json(body)
-    protocol.validate(kind, obj, max_bars=max_bars)
+    if kind in V2_PATHS:
+        protocol_v2.validate(V2_PATHS[kind].rsplit("/", 1)[1], obj)
+    else:
+        protocol.validate(kind, obj, max_bars=max_bars)
     return request_id, kind, token, body
 
 
@@ -72,9 +84,10 @@ def _post_local(kind: str, token: str | None, body: bytes) -> tuple[int, bytes]:
     headers = {"Content-Type": "application/json"}
     if token is not None:
         headers[protocol.TOKEN_HEADER] = token
-    connection = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=UPSTREAM_TIMEOUT_S)
+    port = GATEWAY_PORT if kind in V2_PATHS else UPSTREAM_PORT
+    connection = http.client.HTTPConnection(UPSTREAM_HOST, port, timeout=UPSTREAM_TIMEOUT_S)
     try:
-        connection.request("POST", PATHS[kind], body=body, headers=headers)
+        connection.request("POST", ALL_KINDS[kind], body=body, headers=headers)
         response = connection.getresponse()
         payload = response.read(MAX_BODY + 1)
         if len(payload) > MAX_BODY:
@@ -167,7 +180,10 @@ def run_once(host_id: str = "windows-mt4") -> int:
 
         lease = threading.Thread(target=lease_loop, name="market-relay-lease", daemon=True)
         lease.start()
-        max_bars = int((config.settings().get("bridge") or {}).get("max_bars", 1000))
+        settings = config.settings()
+        max_bars = int((settings.get("bridge") or {}).get("max_bars", 1000))
+        global GATEWAY_PORT
+        GATEWAY_PORT = int((settings.get("live_gateway") or {}).get("port", GATEWAY_PORT))
         while not stopping.is_set() and not lease_error.is_set():
             if child.poll() is not None:
                 return child.returncode or 1
@@ -179,7 +195,7 @@ def run_once(host_id: str = "windows-mt4") -> int:
                 if not isinstance(message, dict):
                     raise ValueError("invalid worker message")
                 kind = message.get("type")
-                if kind not in PATHS:
+                if kind not in ALL_KINDS:
                     raise ValueError("unsupported market message")
                 reply = dispatch_request(message, max_bars=max_bars)
                 _send(child.stdin, write_lock, reply)

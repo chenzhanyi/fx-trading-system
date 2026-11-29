@@ -1,0 +1,668 @@
+"""下單網關（實盤並軌 P3）：全帳戶唯一寫者。
+
+輸入：各策略的目標持倉單（data/live_targets/<管道>/targets.jsonl，只讀）、下單 EA 經橋接協議 v2 推來的持倉快照。
+輸出：交給下單 EA 的指令（EA 輪詢取走）。每一步先寫只追加的 SQLite 帳本，再生效；重啟時重放帳本恢復。
+
+狀態機（每條指令）::
+
+    queued ──送達(EA 輪詢取走)──▶ sent ──回執──▶ done / rejected / expired
+       │                          │  └─期限內未回執 ⟹ 每 redeliver_s 重送同一 cid（EA 以 cid 去重）
+       │                          └─期限 + 寬限 已過仍無回執 ⟹ unknown
+       └─期限已過仍未送出 ⟹ lost（確定沒送出）
+    unknown ──之後的 EA 快照──▶ ① cid 在 EA 已處理清單／訂單註釋 ⟹ 按快照補記結果
+                               ② 都沒有 ⟹ lost（EA 不會再執行：過了 not_after 一律回報 expired）
+    lost / expired ⟹ 同一動作可用新 cid 重試（attempt+1，上限 max_attempts）；open 從不盲目重送。
+
+啟動順序：重放帳本（載入狀態）→ 等第一份 EA 快照並對賬 → 才開始接受目標。
+發送閘門（任一不過 ⟹ 只算不送，計劃照記帳本）：總開關、帳戶白名單（服務器 + 帳號 + 模擬帳戶 + EA 守衛）、
+終端允許自動交易、券商規則探測結果為 hedging（探測模式除外）、快照新鮮。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from ..bridge import protocol_v2 as P2
+from ..bridge.protocol import ProtocolError
+from .diff import ALLOWED_WHEN_FROZEN, plan as plan_diff
+from .journal import Journal, iso
+from .routing import GatewayConfig
+from .target_book import TargetBookError, decode_book
+
+ACTIVE = ("queued", "sent", "unknown")
+TERMINAL = ("done", "rejected", "expired", "lost")
+PROBE = "__probe__"
+STATUS_FILE = "status.json"
+JOURNAL_FILE = "journal.sqlite"
+MAX_ALERTS = 30
+ERR_TEXT = {149: "券商禁止對沖（ERR_TRADE_HEDGE_PROHIBITED）", 150: "券商要求先進先出（ERR_TRADE_PROHIBITED_BY_FIFO）"}
+
+
+def cid_for(strategy: str, seq: int, leg: str, action: str, attempt: int) -> str:
+    return hashlib.sha256(f"{strategy}|{seq}|{leg}|{action}|{attempt}".encode()).hexdigest()[:16]
+
+
+def leg8(strategy: str, leg: str) -> str:
+    return hashlib.sha256(f"{strategy}|{leg}".encode()).hexdigest()[:8]
+
+
+def comment_for(cid: str, strategy: str, leg: str) -> str:
+    return f"fx2:{cid}:{leg8(strategy, leg)}"
+
+
+def read_last_book(path: Path) -> dict | None:
+    """只讀地取 targets.jsonl 最後一份完整記錄（不截檔尾半行：檔案屬於生產者）。"""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - (1 << 20)))
+            data = f.read()
+    except OSError:
+        return None
+    lines = data.split(b"\n")[:-1]           # 最後一段若無換行 = 寫到一半，忽略
+    if not lines:
+        return None
+    return decode_book(lines[-1].decode("utf-8"))
+
+
+def broker_rules_path(cfg: GatewayConfig) -> Path:
+    return cfg.rules_dir / f"{cfg.account.server}.json"
+
+
+def load_broker_rules(cfg: GatewayConfig) -> tuple[str | None, str]:
+    """(mode, 說明)。mode=hedging 才可路由；其他一律拒絕（fail closed）。"""
+    p = broker_rules_path(cfg)
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except OSError:
+        return None, f"尚無券商規則探測結果（{p.name}）；先跑 fx live gateway probe"
+    except ValueError:
+        return None, f"券商規則檔 {p.name} 不是有效 JSON"
+    if doc.get("schema") != "fx.broker_probe" or doc.get("server") != cfg.account.server:
+        return None, f"券商規則檔 {p.name} 格式或服務器不符"
+    mode = doc.get("mode")
+    if mode == "hedging":
+        return "hedging", "探測結果：允許對沖、無先進先出"
+    if mode == "netting":
+        return "netting", "探測結果：禁止對沖或要求先進先出 ⟹ 需同品種淨額模式（未實現），拒絕路由"
+    return mode, f"探測結果不確定（{mode}），拒絕路由"
+
+
+class Gateway:
+    def __init__(self, cfg: GatewayConfig, *, now=time.time, probe: bool = False):
+        self.cfg = cfg
+        self.now = now
+        self.lock = threading.RLock()
+        cfg.directory.mkdir(parents=True, exist_ok=True)
+        self.journal = Journal(cfg.directory / JOURNAL_FILE)
+        self.probe_mode = probe
+        # 由帳本重放得到的持久狀態
+        self.legs: dict[str, dict] = {}
+        self.retired: dict[str, set] = {}
+        self.targets: dict[str, dict] = {}
+        self.last_seq: dict[str, int] = {}
+        self.commands: dict[str, dict] = {}
+        self.frozen: dict[str, str] = {}
+        self.plan_hash: dict[str, str] = {}
+        # 易失狀態
+        self.book = None
+        self.book_at = None
+        self.boot = None
+        self.skew = 0.0
+        self.reconciled_boot = None
+        self.last_reconcile = None
+        self.last_reconcile_result = None
+        self.last_effect: dict[str, float] = {}
+        self.alerts: list[dict] = []
+        self.gate_reasons: list[str] = ["尚未收到 EA 快照"]
+        self._gate_logged = None
+        self._target_mtime: dict[str, tuple] = {}
+        self._book_sig = None
+        self._last_status = 0.0
+        self.orphans: list[dict] = []
+        self.notes: dict[str, list] = {}
+        self.probe = None
+        self._replay()
+        self.rules_mode, self.rules_note = load_broker_rules(cfg)
+        self._emit("gateway_start", None, None, {
+            "send_enabled": cfg.send_enabled, "probe": probe, "account": {
+                "server": cfg.account.server, "login": cfg.account.login},
+            "rules": self.rules_mode, "strategies": {p: s.strategy_id for p, s in cfg.strategies.items()}})
+
+    # ── 帳本 ───────────────────────────────────────────
+    def _emit(self, kind, strategy, cid, data):
+        at = self.now()
+        self.journal.append(at, kind, strategy, cid, data)
+        self._apply({"at": at, "kind": kind, "strategy": strategy, "cid": cid, "data": data})
+
+    def _replay(self):
+        for ev in self.journal.events():
+            self._apply(ev)
+
+    def _apply(self, ev):
+        k, s, c, d = ev["kind"], ev["strategy"], ev["cid"], ev["data"]
+        if k == "target":
+            self.targets[s] = d["book"]
+            self.last_seq[s] = d["book"]["seq"]
+        elif k == "command":
+            self.commands[c] = {**d, "cid": c, "strategy": s, "state": "queued", "issued_at": ev["at"],
+                                "deliveries": 0, "last_sent_at": None, "result": None}
+        elif k == "deliver":
+            cmd = self.commands[c]
+            cmd["state"] = "sent"
+            cmd["deliveries"] += 1
+            cmd["last_sent_at"] = ev["at"]
+        elif k == "unknown":
+            self.commands[c]["state"] = "unknown"
+        elif k == "lost":
+            self.commands[c]["state"] = "lost"
+            self.commands[c]["lost_reason"] = d.get("reason")
+        elif k == "result":
+            self._apply_result(s, c, d["result"], ev["at"])
+        elif k == "leg_map":
+            self.legs.setdefault(s, {})[d["leg_id"]] = dict(d["leg"])
+            self.retired.setdefault(s, set()).discard(d["leg_id"])
+        elif k == "leg_update":
+            self.legs.setdefault(s, {})[d["leg_id"]].update(d["fields"])
+        elif k == "leg_gone":
+            self.legs.setdefault(s, {}).pop(d["leg_id"], None)
+            if d.get("retire"):
+                self.retired.setdefault(s, set()).add(d["leg_id"])
+        elif k == "freeze":
+            self.frozen[s] = d["reason"]
+        elif k == "unfreeze":
+            self.frozen.pop(s, None)
+        elif k == "plan":
+            self.plan_hash[s] = d["hash"]
+
+    def _apply_result(self, s, c, r, at):
+        cmd = self.commands.get(c)
+        if cmd is None:
+            return
+        cmd["state"] = r["status"]
+        cmd["result"] = r
+        self.last_effect[s] = at
+        if r["status"] != "done" or s == PROBE:
+            return
+        legs = self.legs.setdefault(s, {})
+        lid = cmd["leg_id"]
+        a = cmd["action"]
+        if a in ("open", "pending"):
+            legs[lid] = {"ticket": r["ticket"], "kind": "position" if a == "open" else "pending",
+                         "sym": cmd["sym"], "side": cmd["side"], "otype": cmd["type"],
+                         "lots": r["lots"] or cmd["lots"], "price": r["price"] or cmd["price"],
+                         "sl": cmd["sl"], "tp": cmd["tp"], "cid": c}
+            self.retired.setdefault(s, set()).discard(lid)
+        elif a == "modify" and lid in legs:
+            legs[lid].update({"sl": cmd["sl"], "tp": cmd["tp"]})
+            if legs[lid]["kind"] == "pending":
+                legs[lid]["price"] = cmd["price"]
+        elif a == "close" and lid in legs:
+            if r["rest_ticket"]:
+                legs[lid]["ticket"] = r["rest_ticket"]
+                legs[lid]["lots"] = round(legs[lid]["lots"] - (r["lots"] or cmd["lots"]), 8)
+            else:
+                legs.pop(lid)
+                self.retired.setdefault(s, set()).add(lid)
+        elif a == "delete":
+            legs.pop(lid, None)
+
+    def alert(self, msg, strategy=None, *, journal=True):
+        rec = {"at": iso(self.now()), "strategy": strategy, "msg": msg}
+        if self.alerts and self.alerts[0]["msg"] == msg and self.alerts[0]["strategy"] == strategy:
+            return
+        self.alerts = ([rec] + self.alerts)[:MAX_ALERTS]
+        if journal:
+            self.journal.append(self.now(), "alert", strategy, None, {"msg": msg})
+
+    def freeze(self, strategy, reason):
+        if strategy not in self.frozen:
+            self._emit("freeze", strategy, None, {"reason": reason})
+            self.alert(f"凍結新風險：{reason}", strategy)
+
+    def unfreeze(self, strategy, by="cli"):
+        with self.lock:
+            if strategy in self.frozen:
+                self._emit("unfreeze", strategy, None, {"by": by})
+
+    # ── HTTP 入口 ───────────────────────────────────────
+    def handle(self, path: str, body: bytes) -> tuple[int, dict]:
+        kind = P2.PATHS.get(path)
+        if kind is None:
+            return 404, {"ok": False, "error": "沒有這個路徑"}
+        try:
+            obj = P2.parse_json(body)
+            P2.validate(kind, obj)
+        except ProtocolError as e:
+            with self.lock:
+                self.alert(f"拒收 {path}：{e.reason}", journal=False)
+            return e.status, {"ok": False, "error": e.reason}
+        with self.lock:
+            self.skew = obj["times"]["gmt"] - self.now()
+            out = getattr(self, "_on_" + kind)(obj)
+            self.write_status()
+            return 200, out
+
+    def _on_book(self, obj):
+        now = self.now()
+        reconnect = (self.boot != obj["boot"] or self.book_at is None
+                     or now - self.book_at > self.cfg.timing.stale_book_s)
+        if self.boot is not None and self.boot != obj["boot"]:
+            self.journal.append(now, "ea_restart", None, None, {"old": self.boot, "new": obj["boot"]})
+        self.book, self.book_at, self.boot = obj, now, obj["boot"]
+        sig = hashlib.sha256(json.dumps([obj["account"], obj["orders"]], sort_keys=True).encode()).hexdigest()
+        if sig != self._book_sig:
+            self._book_sig = sig
+            self.journal.append(now, "book", None, None, {
+                "boot": obj["boot"], "reason": obj["reason"], "account": obj["account"],
+                "server": obj["source"]["server"], "funds": obj["funds"], "orders": obj["orders"]})
+        self._resolve_unknown()
+        if reconnect or self.reconciled_boot != obj["boot"]:
+            self.reconcile("ea_reconnect" if self.reconciled_boot is not None else "gateway_start")
+        self._step()
+        return {"ok": True}
+
+    def _on_commands(self, obj):
+        now = self.now()
+        ok, why = self._account_ok(obj)
+        if not ok:
+            return {"ok": True, "commands": []}
+        self._step()
+        gates = self.send_gates()
+        if gates:
+            return {"ok": True, "commands": []}
+        out = []
+        for cmd in sorted(self.commands.values(), key=lambda c: c["issued_at"]):
+            if cmd["state"] not in ("queued", "sent"):
+                continue
+            if now >= cmd["deadline"] - 2:
+                if cmd["state"] == "queued":
+                    self._emit("lost", cmd["strategy"], cmd["cid"], {"reason": "期限前未送出"})
+                continue
+            if cmd["state"] == "sent" and now - cmd["last_sent_at"] < self.cfg.timing.redeliver_s:
+                return {"ok": True, "commands": []}         # 一次只一條在途
+            payload = {k: cmd[k] for k in ("cid", "op", "sym", "type", "lots", "price", "sl", "tp", "magic",
+                                           "comment", "ticket")}
+            payload["not_after"] = int(cmd["deadline"] + self.skew)
+            P2.validate_command(payload)
+            self._emit("deliver", cmd["strategy"], cmd["cid"], {"n": cmd["deliveries"] + 1,
+                                                                "not_after": payload["not_after"]})
+            out.append(payload)
+            break
+        return {"ok": True, "commands": out}
+
+    def _on_results(self, obj):
+        acked = []
+        for r in obj["results"]:
+            cmd = self.commands.get(r["cid"])
+            acked.append(r["cid"])
+            if cmd is None:
+                self.alert(f"收到不認識的指令回執 {r['cid']}")
+                continue
+            if cmd["state"] in ("done", "rejected", "expired"):
+                continue                                         # 重發的回執：冪等
+            if cmd["state"] == "lost":
+                self.alert(f"已判定未執行的指令 {r['cid']} 收到回執（{r['status']}）；按回執更正並凍結", cmd["strategy"])
+                if cmd["strategy"] != PROBE:
+                    self.freeze(cmd["strategy"], f"指令 {r['cid']} 判定與回執矛盾")
+            self._emit("result", cmd["strategy"], r["cid"], {"result": r})
+            if r["status"] != "done":
+                msg = ERR_TEXT.get(r["err"], r["msg"])
+                self.alert(f"{cmd['action']} {cmd['leg_id']} 被拒（{r['status']}，錯誤 {r['err']}：{msg}）",
+                           cmd["strategy"])
+        self._step()
+        return {"ok": True, "acked": acked}
+
+    # ── 閘門 ───────────────────────────────────────────
+    def _account_ok(self, obj) -> tuple[bool, str]:
+        a, acc = self.cfg.account, obj["account"]
+        if a.login is None:
+            return False, "登記表的帳號未填（佔位），一律不送"
+        if obj["source"]["server"] != a.server:
+            return False, f"EA 的服務器 {obj['source']['server']} 不在白名單（{a.server}）"
+        if acc["login"] != a.login:
+            return False, f"EA 的帳號 {acc['login']} 不在白名單"
+        if acc["trade_mode"] != "demo":
+            return False, "EA 報告的不是模擬帳戶（P3 只許模擬）"
+        return True, ""
+
+    def send_gates(self) -> list[str]:
+        r = []
+        if not self.cfg.send_enabled:
+            r.append("總開關關閉（只算不送）")
+        if self.book is None or self.now() - self.book_at > self.cfg.timing.stale_book_s:
+            r.append("沒有新鮮的 EA 持倉快照")
+        else:
+            ok, why = self._account_ok(self.book)
+            if not ok:
+                r.append(why)
+            if not self.book["terminal"]["guard_ok"]:
+                r.append("EA 自身帳戶守衛未通過")
+            if not self.book["terminal"]["trade_allowed"]:
+                r.append("終端不允許自動交易")
+            if not self.book["terminal"]["connected"]:
+                r.append("終端未連上券商")
+        if not self.probe_mode and self.rules_mode != "hedging":
+            r.append(self.rules_note)
+        if self.reconciled_boot is None or (self.book and self.reconciled_boot != self.book["boot"]):
+            r.append("尚未完成對賬")
+        if r != self._gate_logged:
+            self._gate_logged = r
+            self.journal.append(self.now(), "gate", None, None, {"reasons": r})
+        self.gate_reasons = r
+        return r
+
+    # ── 週期工作 ───────────────────────────────────────
+    def tick(self):
+        with self.lock:
+            now = self.now()
+            self._read_controls()
+            for cmd in list(self.commands.values()):
+                if cmd["state"] == "sent" and now > cmd["deadline"] + self.cfg.timing.unknown_grace_s:
+                    self._emit("unknown", cmd["strategy"], cmd["cid"], {"deadline": iso(cmd["deadline"])})
+                    self.alert(f"指令 {cmd['cid']}（{cmd['action']} {cmd['leg_id']}）超時，狀態不明；等 EA 快照確認",
+                               cmd["strategy"])
+                elif cmd["state"] == "queued" and now >= cmd["deadline"] - 2:
+                    self._emit("lost", cmd["strategy"], cmd["cid"], {"reason": "期限前未送出"})
+            if not self.probe_mode:
+                self._ingest_targets()
+            if self.book is not None and self.last_reconcile is not None \
+                    and now - self.last_reconcile >= self.cfg.timing.reconcile_s:
+                self.reconcile("periodic")
+            self._step()
+            self.write_status()
+
+    def _read_controls(self):
+        d = self.cfg.directory / "control"
+        if not d.is_dir():
+            return
+        for p in sorted(d.glob("*.json")):
+            try:
+                req = json.loads(p.read_text(encoding="utf-8"))
+                if req.get("action") == "unfreeze" and isinstance(req.get("strategy"), str):
+                    self.unfreeze(req["strategy"], by="control-file")
+            except (OSError, ValueError):
+                pass
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+    def _ingest_targets(self):
+        for pipe, strat in self.cfg.strategies.items():
+            path = self.cfg.targets_dir / pipe / "targets.jsonl"
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            sig = (st.st_mtime_ns, st.st_size)
+            if self._target_mtime.get(pipe) == sig:
+                continue
+            self._target_mtime[pipe] = sig
+            try:
+                book = read_last_book(path)
+            except (TargetBookError, ValueError) as exc:
+                self.alert(f"{pipe} 目標檔最後一份讀不出：{exc}", strat.strategy_id)
+                continue
+            if book is None:
+                continue
+            sid = strat.strategy_id
+            if book["strategy_id"] != sid:
+                self.alert(f"{pipe} 的目標 strategy_id {book['strategy_id']} 與登記 {sid} 不符；不採用", sid)
+                continue
+            if book["seq"] <= self.last_seq.get(sid, 0):
+                continue
+            self._emit("target", sid, None, {"book": book})
+
+    def target_hold(self, sid) -> str | None:
+        t = self.targets.get(sid)
+        if t is None:
+            return "尚無目標"
+        if t["status"] != "ok":
+            return f"目標無效（{t['invalid_reason']}）：不動作"
+        if self.now() >= pd.Timestamp(t["valid_until"]).timestamp():
+            return "目標已過期（valid_until 已過）：不做任何新動作，等下一份目標"
+        return None
+
+    def _step(self):
+        """推進：探測或逐策略規劃。每條策略同時最多一條在途指令。"""
+        if self.probe_mode:
+            if self.probe is not None:
+                self.probe.step()
+            return
+        if self.book is None or self.reconciled_boot != self.book["boot"] \
+                or self.now() - self.book_at > self.cfg.timing.stale_book_s:
+            return
+        gates = self.send_gates()
+        for pipe, strat in self.cfg.strategies.items():
+            sid = strat.strategy_id
+            if not strat.enabled:
+                continue
+            if any(c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
+                continue
+            if self.last_effect.get(sid, 0) >= self.book_at:
+                continue                                 # 等反映上一個動作的新快照
+            hold = self.target_hold(sid)
+            if hold:
+                self.notes[sid] = [hold]
+                if self.targets.get(sid) is not None:
+                    self._log_plan(sid, [], [hold], dry=True)
+                continue
+            actions, notes = self.plan_for(strat)
+            self.notes[sid] = notes
+            if gates:
+                self._log_plan(sid, actions, notes + gates, dry=True)
+                continue
+            self._log_plan(sid, actions, notes, dry=False)
+            if actions:
+                self._issue(strat, actions[0])
+
+    def plan_for(self, strat):
+        sid = strat.strategy_id
+        syminfo = {s["sym"]: s for s in self.book["symbols"]}
+        return plan_diff(self.targets[sid], self.legs.get(sid, {}), self.retired.get(sid, set()), syminfo,
+                         self.cfg.symbol_map, strat.base_lots, sid in self.frozen)
+
+    def _log_plan(self, sid, actions, notes, dry):
+        seq = (self.targets.get(sid) or {}).get("seq")
+        h = hashlib.sha256(json.dumps([seq, actions, notes, dry], sort_keys=True).encode()).hexdigest()[:16]
+        if self.plan_hash.get(sid) != h:
+            self._emit("plan", sid, None, {"seq": seq, "dry": dry, "actions": actions, "notes": notes, "hash": h})
+
+    def _issue(self, strat, a, *, seq=None, sid=None, magic=None):
+        sid = sid or strat.strategy_id
+        seq = self.targets[sid]["seq"] if seq is None else seq
+        tries = [c for c in self.commands.values()
+                 if c["strategy"] == sid and c["seq"] == seq and c["leg_id"] == a["leg_id"] and c["action"] == a["action"]]
+        if any(c["state"] in ("done", "rejected") for c in tries):
+            return None                       # 這一版目標已執行或已被拒：等下一份目標
+        attempt = len(tries)
+        if attempt >= self.cfg.timing.max_attempts:
+            self.alert(f"{a['action']} {a['leg_id']} 已試 {attempt} 次仍未確認執行；停手等人工", sid)
+            if sid != PROBE:
+                self.freeze(sid, f"{a['leg_id']} 動作反覆未確認")
+            return None
+        cid = cid_for(sid, seq, a["leg_id"], a["action"], attempt)
+        cmd = {"seq": seq, "leg_id": a["leg_id"], "action": a["action"], "op": a["action"], "risk": a["risk"],
+               "sym": a["sym"], "type": a["type"], "lots": a["lots"], "price": a["price"], "sl": a["sl"],
+               "tp": a["tp"], "ticket": a["ticket"], "side": a.get("side"), "attempt": attempt,
+               "magic": magic or strat.magic, "comment": comment_for(cid, sid, a["leg_id"]),
+               "deadline": self.now() + self.cfg.timing.command_ttl_s}
+        P2.validate_command({**{k: cmd[k] for k in ("op", "sym", "type", "lots", "price", "sl", "tp", "magic",
+                                                     "comment", "ticket")}, "cid": cid, "not_after": int(cmd["deadline"])})
+        self._emit("command", sid, cid, cmd)
+        return cid
+
+    # ── 不明狀態的解決 ──────────────────────────────────
+    def _resolve_unknown(self):
+        book = self.book
+        done = {d["cid"]: d for d in book["done"]}
+        for cmd in list(self.commands.values()):
+            if cmd["state"] != "unknown" or self.book_at <= cmd["deadline"] + self.cfg.timing.unknown_grace_s:
+                continue
+            c = cmd["cid"]
+            hit = done.get(c)
+            ticket = hit["ticket"] if hit else 0
+            status = hit["status"] if hit else None
+            if hit is None and cmd["action"] in ("open", "pending"):
+                for o in book["orders"] + book["closed"]:
+                    if c in o["comment"]:
+                        ticket, status = o["ticket"], "done"
+                        break
+            if status is None:
+                self._emit("lost", cmd["strategy"], c, {"reason": "EA 快照（期限後）沒有執行紀錄"})
+                continue
+            o = next((o for o in book["orders"] if o["ticket"] == ticket), None)
+            rest = 0
+            if cmd["action"] == "close" and status == "done":
+                rest = next((x["ticket"] for x in book["orders"] if x["comment"] == f"from #{cmd['ticket']}"), 0)
+            r = {"cid": c, "op": cmd["op"], "status": status, "err": hit["err"] if hit else 0,
+                 "msg": "由 EA 快照補記", "ticket": ticket, "rest_ticket": rest,
+                 "price": o["open_price"] if o else 0.0, "lots": o["lots"] if (o and cmd["action"] != "close") else 0.0,
+                 "at": book["times"]["server"]}
+            self._emit("result", cmd["strategy"], c, {"result": r, "resolved_from_book": True})
+
+    # ── 對賬 ───────────────────────────────────────────
+    def reconcile(self, why: str):
+        """比對帳本的票據歸屬與 EA 快照。對不上 ⟹ 凍結該策略的新風險並告警，不自動修正。"""
+        book = self.book
+        now = self.now()
+        orders = {o["ticket"]: o for o in book["orders"]}
+        closed = {o["ticket"]: o for o in book["closed"]}
+        by_magic = self.cfg.by_magic()
+        known_magics = set(by_magic) | set(self.cfg.probe_magics)
+        issues, orphans = [], []
+        for o in book["orders"]:
+            if o["magic"] not in known_magics:
+                orphans.append({"ticket": o["ticket"], "sym": o["sym"], "magic": o["magic"], "lots": o["lots"]})
+        busy = {c["strategy"] for c in self.commands.values() if c["state"] in ("sent", "unknown")}
+        for strat in self.cfg.strategies.values():
+            sid = strat.strategy_id
+            if sid in busy:
+                continue
+            legs = self.legs.get(sid, {})
+            mine = {t: o for t, o in orders.items() if o["magic"] == strat.magic}
+            mapped = {leg["ticket"]: lid for lid, leg in legs.items()}
+            for lid, leg in list(legs.items()):
+                t = leg["ticket"]
+                o = mine.get(t)
+                if o is None:
+                    rest = next((x for x in mine.values() if x["comment"] == f"from #{t}" and x["ticket"] not in mapped),
+                                None)
+                    if rest is not None:
+                        self._emit("leg_update", sid, None, {"leg_id": lid, "fields": {
+                            "ticket": rest["ticket"], "lots": rest["lots"]}, "why": f"部分平倉換票 #{t}→#{rest['ticket']}"})
+                        mapped[rest["ticket"]] = lid
+                        continue
+                    h = closed.get(t)
+                    if h is not None:
+                        retire = leg["kind"] == "position" or h["type"] in (0, 1)
+                        self._emit("leg_gone", sid, None, {"leg_id": lid, "ticket": t, "retire": retire,
+                                                          "why": f"券商端已平倉／刪除（{h['comment'] or '無註釋'}）",
+                                                          "close_price": h["close_price"]})
+                        continue
+                    issues.append(f"{sid} {lid}：票據 #{t} 消失且無歷史")
+                    self._emit("leg_gone", sid, None, {"leg_id": lid, "ticket": t, "retire": True,
+                                                      "why": "票據消失且快照歷史裡沒有"})
+                    self.freeze(sid, f"票據 #{t} 消失且無歷史")
+                    continue
+                fields = {}
+                if leg["kind"] == "pending" and o["type"] in (0, 1):
+                    fields.update({"kind": "position", "otype": o["type"], "price": o["open_price"]})
+                    self.journal.append(now, "fill", sid, None, {"leg_id": lid, "ticket": t, "price": o["open_price"]})
+                elif leg["kind"] == "position" and o["type"] not in (0, 1):
+                    issues.append(f"{sid} {lid}：部位 #{t} 在券商端是掛單")
+                pt = next((s["point"] for s in book["symbols"] if s["sym"] == o["sym"]), 1e-5)
+                diff = []
+                if abs(o["lots"] - leg["lots"]) > 1e-9:
+                    diff.append(("lots", o["lots"]))
+                if abs(o["sl"] - leg["sl"]) >= pt / 2:
+                    diff.append(("sl", o["sl"]))
+                if abs(o["tp"] - leg["tp"]) >= pt / 2:
+                    diff.append(("tp", o["tp"]))
+                if diff:
+                    fields.update(dict(diff))
+                    issues.append(f"{sid} {lid}：#{t} 與帳本不符 {dict(diff)}")
+                    self.freeze(sid, f"#{t} 手數／止損止盈與帳本不符")
+                if fields:
+                    self._emit("leg_update", sid, None, {"leg_id": lid, "fields": fields, "why": "對賬同步"})
+            for t, o in mine.items():
+                if t in mapped:
+                    continue
+                cmd = next((c for c in self.commands.values() if c["strategy"] == sid and c["cid"] in o["comment"]),
+                           None)
+                if cmd is not None and cmd["action"] in ("open", "pending"):
+                    leg = {"ticket": t, "kind": "position" if o["type"] in (0, 1) else "pending", "sym": o["sym"],
+                           "side": "long" if o["type"] in (0, 2, 4) else "short", "otype": o["type"],
+                           "lots": o["lots"], "price": o["open_price"], "sl": o["sl"], "tp": o["tp"], "cid": cmd["cid"]}
+                    self._emit("leg_map", sid, None, {"leg_id": cmd["leg_id"], "leg": leg, "why": "按訂單註釋認領"})
+                    continue
+                issues.append(f"{sid}：#{t} 帶本策略 magic 但不在帳本")
+                self.freeze(sid, f"出現不在帳本的票據 #{t}")
+        if orphans and [o["ticket"] for o in orphans] != [o["ticket"] for o in self.orphans]:
+            self.alert(f"孤兒票據（magic 不在登記表，只報告不動）：{[o['ticket'] for o in orphans]}")
+        self.orphans = orphans
+        result = {"why": why, "ok": not issues, "issues": issues, "orphans": len(orphans), "boot": book["boot"]}
+        if result != self.last_reconcile_result or why != "periodic":
+            self.journal.append(now, "reconcile", None, None, result)
+        self.last_reconcile_result = result
+        self.last_reconcile = now
+        self.reconciled_boot = book["boot"]
+        return result
+
+    # ── 狀態檔 ─────────────────────────────────────────
+    def status(self) -> dict:
+        now = self.now()
+        self.send_gates()
+        strategies = {}
+        for pipe, s in self.cfg.strategies.items():
+            sid = s.strategy_id
+            t = self.targets.get(sid)
+            strategies[sid] = {
+                "pipeline": pipe, "magic": s.magic, "enabled": s.enabled, "base_lots": s.base_lots,
+                "frozen": self.frozen.get(sid), "target_seq": t and t["seq"], "target_status": t and t["status"],
+                "valid_until": t and t["valid_until"], "hold": self.target_hold(sid),
+                "legs": self.legs.get(sid, {}), "retired": sorted(self.retired.get(sid, ())),
+                "active_commands": [c["cid"] for c in self.commands.values()
+                                    if c["strategy"] == sid and c["state"] in ACTIVE],
+                "notes": self.notes.get(sid, []),
+                "converged": (not self.plan_for(s)[0]) if (self.book is not None and t is not None
+                                                                          and self.target_hold(sid) is None) else None,
+            }
+        book = self.book
+        return {
+            "updated_at": iso(now), "pid": os.getpid(), "probe_mode": self.probe_mode,
+            "mode": "live" if not self.gate_reasons else "dry", "send_enabled": self.cfg.send_enabled,
+            "gate_reasons": self.gate_reasons,
+            "account": {"server": self.cfg.account.server, "login": self.cfg.account.login},
+            "broker_rules": {"mode": self.rules_mode, "note": self.rules_note},
+            "ea": None if book is None else {
+                "boot": book["boot"], "last_book_at": iso(self.book_at), "age_s": round(now - self.book_at, 1),
+                "server": book["source"]["server"], "login": book["account"]["login"],
+                "trade_mode": book["account"]["trade_mode"], "terminal": book["terminal"], "funds": book["funds"],
+                "ea_version": book["ea"],
+                "symbols": {s["sym"]: {"bid": s["bid"], "ask": s["ask"]} for s in book["symbols"]},
+                "orders": len(book["orders"])},
+            "reconcile": self.last_reconcile_result, "orphans": self.orphans,
+            "strategies": strategies, "alerts": self.alerts,
+            "probe": None if self.probe is None else self.probe.summary(),
+        }
+
+    def write_status(self, force=False):
+        now = self.now()
+        if not force and now - self._last_status < 0.5:
+            return
+        self._last_status = now
+        path = self.cfg.directory / STATUS_FILE
+        tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+        tmp.write_text(json.dumps(self.status(), ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def close(self):
+        self.journal.close()

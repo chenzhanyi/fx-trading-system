@@ -1,0 +1,40 @@
+# 實盤並軌 P3：下單網關的路由登記表（設計草案第八節；裁定 2026-11-29 第 3 項）。
+# 網關只對「magic 屬於該策略」的票據動手；magic 不在這裡的票據一律只報告（孤兒），不動。
+# 總開關在 config/settings.yaml 的 live_gateway.send_enabled（預設 false = 只算不送）。
+
+# 交易帳戶白名單：P3 只許模擬帳戶。網關要求 EA 回報的服務器、帳號都與這裡一致且 IsDemo()，才送任何指令；
+# login 填 null 即一律不送。下單 EA 用 Demo02（用戶 2026-11-30 決定，與只讀行情 EA 同一帳號）。
+active_account: demo02
+accounts:
+  demo02:
+    server: FXCM-USDDemo02
+    login: 52147990
+    require_demo: true
+
+# 系統品種 → 券商品種
+symbol_map:
+  EURUSD: EURUSD
+  XAUUSD: XAUUSD
+
+# P3 手數政策：每條 leg 固定 base_lots × 目標的 remaining_fraction（按券商步長取整）；目標裡的手數不用（P4 再接風控算手數）。
+lot_policy:
+  base_lots: 0.01
+
+# 對沖／先進先出探測（fx live gateway probe）用的兩個 magic；不得與任何策略重複。
+probe:
+  symbol: EURUSD
+  magics: [20269901, 20269902]
+
+# 策略登記：pipeline = data/live_targets/<pipeline>/targets.jsonl；strategy_id 必須與目標單裡的一致（版本變了就不採用）。
+strategies:
+  # 演練管道（fx live drill emit）：走遍開、加、改、部分平、全平、掛、撤、同品種反向。
+  # a 的基準手數 0.02，部分平倉（剩一半）才有 0.01 可平；其餘一律 0.01。
+  - strategy_id: drill_demo_a:v1
+    pipeline: drill-demo-a
+    magic: 20261001
+    enabled: true
+    base_lots: 0.02
+  - strategy_id: drill_demo_b:v1
+    pipeline: drill-demo-b
+    magic: 20261002
+    enabled: true

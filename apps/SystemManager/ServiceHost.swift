@@ -183,6 +183,8 @@ enum ServiceHost {
         case "bridge": return inner == [python, "-u", "-m", "fx", "bridge"] ? command : nil
         case "shadow": return inner == [python, "-u", "-m", "fx", "shadow", "run"] ? command : nil
         case "fxnext-live": return inner == [python, "-u", "-m", "fx", "live", "fxnext", "run"] ? command : nil
+        case "order-gateway": return inner == [python, "-u", "-m", "fx", "live", "gateway", "run"] ? command : nil
+        case "mt4-order-demo": return inner == [python, "-u", "-m", "fx", "live", "mt4order", "session"] ? command : nil
         case "relay-demo":
             return inner == [python, projectRoot + "/scripts/bridge_ssh_relay.py", "windows-mt4"] ? command : nil
         case "relay-office":

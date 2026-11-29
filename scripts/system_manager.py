@@ -27,12 +27,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
-IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live")
+IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
+       "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
-START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live", "console")
+# order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）；mt4-order-demo：經 SSH 保持
+# Windows 工作站上無介面下單 MT4 的會話（停服務 = 遠端 terminal.exe 結束）。
+START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
+               "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-STOP_ORDER = ("shadow", "fxnext-live", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
+STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
 TIMEOUT = 18
 _PROCESS_TABLE = None
 _PROCESS_TABLE_AT = 0.0
@@ -98,6 +102,12 @@ def service_specs(root=ROOT):
                   for k, v in _relay_commands(settings).items()})
     specs["fxnext-live"] = ("fx-next 目標持倉單（只記不送）",
                             [str(python), "-u", "-m", "fx", "live", "fxnext", "run"], None)
+    specs["order-gateway"] = ("下單網關（只許 Demo；總開關預設關）",
+                              [str(python), "-u", "-m", "fx", "live", "gateway", "run"],
+                              int((settings.get("live_gateway") or {}).get("port", 8791)))
+    if "relay-demo" in specs:
+        specs["mt4-order-demo"] = ("Demo 無介面下單 MT4",
+                                   [str(python), "-u", "-m", "fx", "live", "mt4order", "session"], None)
     return {k: specs[k] for k in IDS if k in specs}
 
 
@@ -163,6 +173,9 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
         return {"id": service, "name": name, "state": "ready", "detail": "HTTP 就緒", "pid": pid,
                 "unmanaged_process": unowned}
     if pid:
+        if service == "mt4-order-demo":
+            return {"id": service, "name": name, "state": "running", "detail": "遠端會話運行中；以下單 EA 心跳為準", "pid": pid,
+                    "unmanaged_process": unowned}
         if service.startswith("relay-"):
             return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,
                     "unmanaged_process": unowned}
@@ -244,7 +257,8 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
         argv = argv[1:]
     python_exe = exe.startswith("python")
     cwd_required = False
-    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live"):
+    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
+                   "order-gateway", "mt4-order-demo"):
         if not python_exe:
             return False
         i = 0
@@ -258,6 +272,8 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
+                "order-gateway": ("fx", ("live", "gateway", "run")),
+                "mt4-order-demo": ("fx", ("live", "mt4order", "session")),
                 "cot-poll": ("fx.operations.cot_service", ("poll-daemon",)),
                 "cot-sync": ("fx.operations.cot_service", ("sync-daemon", "--host", "windows-mt4")),
             }.get(service)
@@ -472,6 +488,9 @@ def _managed_command(service, command, root=ROOT, office_cfg=None):
         wait_port = (int(wait_settings.get("bridge", {}).get("port", 8790))
                      if service in ("shadow", "relay-demo") else 0)
         wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
+        if service == "mt4-order-demo":       # 下單 MT4 等網關就緒才拉起
+            wait_port = int((wait_settings.get("live_gateway") or {}).get("port", 8791))
+            wait_host = "127.0.0.1"
     return [str(python), str(runner), "--managed", "--service", service,
             "--lock-file", str(state / f"{service}.lock"),
             "--state-file", str(state / f"{service}.json"),

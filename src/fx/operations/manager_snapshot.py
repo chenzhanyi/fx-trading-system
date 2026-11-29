@@ -136,6 +136,8 @@ def _attach_success_receipts(root, rows, cot):
             row["success_meaning"] = "windows-mt4 COT HEAD 同步回執完成"
         elif service == "fxnext-live":
             _enrich_fxnext(row)
+        elif service in ("order-gateway", "mt4-order-demo"):
+            _enrich_order(row)
     return {"bridge_updated_at": bridge_state.get("updated_at"),
             "sources": {sid: {"last_seen": data.get("last_seen"),
                               "last_bars": {symbol: (item or {}).get("last_bar")
@@ -461,6 +463,41 @@ def _enrich_fxnext(row):
             continue
         if st.get("state") in ("paused", "error", "gap", "warmup_incomplete"):
             problems.append(f"{pid}：{st.get('state')}（{st.get('reason')}）")
+    row["error_summary"] = "；".join(problems) or None
+
+
+def _enrich_order(row):
+    """下單網關／無介面下單 MT4：都以網關狀態檔裡「下單 EA 經 v2 回報的快照」為成功依據；讀不到只留原狀態。"""
+    import json as _json
+    try:
+        from ..live.routing import gateway_dir
+        st = _json.loads((gateway_dir(system_settings()) / "status.json").read_text(encoding="utf-8"))
+    except Exception:
+        row["success_meaning"] = "尚無下單網關狀態紀錄"
+        return
+    ea = st.get("ea") or {}
+    problems = []
+    if row.get("id") == "order-gateway":
+        row["last_success_utc"] = st.get("updated_at")
+        row["success_meaning"] = ("網關巡檢完成；" + ("可送單" if st.get("mode") == "live" else "只算不送")
+                                  + ("（總開關關）" if not st.get("send_enabled") else ""))
+        if st.get("send_enabled") and st.get("gate_reasons"):
+            problems.append("不送原因：" + "；".join(st["gate_reasons"][:3]))
+        for sid, s in (st.get("strategies") or {}).items():
+            if s.get("frozen"):
+                problems.append(f"{sid} 已凍結：{s['frozen']}")
+        if st.get("orphans"):
+            problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
+    else:
+        row["last_success_utc"] = ea.get("last_book_at")
+        row["success_meaning"] = "下單 EA 經 v2 回報持倉快照"
+        age = ea.get("age_s")
+        if not ea:
+            problems.append("下單 EA 尚未回報")
+        elif age is not None and age > 30:
+            problems.append(f"下單 EA 已 {int(age)} 秒沒有回報")
+        elif not (ea.get("terminal") or {}).get("connected", True):
+            problems.append("下單 MT4 未連上券商")
     row["error_summary"] = "；".join(problems) or None
 
 

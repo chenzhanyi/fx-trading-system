@@ -57,7 +57,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     enum ConfirmAction: String { case start, restart, stop, pull, pause, resume, cancel }
     enum ConfirmTarget: Equatable { case service(String), allServices, batch(String, shortName: String?), pull }
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
-    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live"]
+    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
+                       "order-gateway", "mt4-order-demo"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?
@@ -376,6 +377,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             impacts = action == .start ? "啟動家裡 COT 自動同步。" : action == .stop ? "停止家裡 COT 自動同步。" : "重啟家裡 COT 自動同步。"
         case .service("fxnext-live"):
             impacts = action == .start ? "啟動 fx-next 目標持倉單（只記不送，不下任何單）。" : action == .stop ? "停止 fx-next 目標持倉單；重啟後從最後一份目標接著補記。" : "重啟 fx-next 目標持倉單；重啟後從最後一份目標接著補記。"
+        case .service("order-gateway"):
+            impacts = action == .start ? "啟動下單網關（只許 Demo 帳戶；總開關預設關＝只算不送）。" : action == .stop ? "停止下單網關；下單 EA 取不到新指令，已有倉位的止損止盈仍在券商端生效。" : "重啟下單網關；重啟後先對賬再接受目標。"
+        case .service("mt4-order-demo"):
+            impacts = action == .start ? "經 SSH 在 Demo 工作站拉起無介面下單 MT4（不影響原有 MT4 與只讀行情 EA）。" : action == .stop ? "結束 Demo 工作站上的無介面下單 MT4；已有倉位的止損止盈仍在券商端生效。" : "重啟 Demo 工作站上的無介面下單 MT4。"
         case .service(let id): impacts = effect(id)
         case .batch: impacts = ""
         case .pull: impacts = "啟動行情與 COT 同步；若已有拉取 cycle，管理器會回報已在執行。"
@@ -669,7 +674,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
          "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接",
-         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "fxnext-live":"fx-next 目標單"][service.id] ?? menuText(service.name, limit: 16)
+         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "fxnext-live":"fx-next 目標單",
+         "order-gateway":"下單網關", "mt4-order-demo":"Demo 下單 MT4"][service.id] ?? menuText(service.name, limit: 16)
     }
     private func batchDisplayState(_ batch: Batch, _ digestBatch: DigestBatch?) -> String {
         if batch.state == "paused" {
@@ -1402,11 +1408,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             ,Service(id: "cot-poll", name: "COT 輪詢服務", state: "error", detail: "最近一次同步失敗", pid: nil)
             ,Service(id: "cot-sync", name: "COT 同步服務", state: "degraded", detail: "等待下一個排程", pid: nil)
             ,Service(id: "fxnext-live", name: "fx-next 目標持倉單（只記不送）", state: "running", detail: "進程存活", pid: 108)
+            ,Service(id: "order-gateway", name: "下單網關（只許 Demo；總開關預設關）", state: "ready", detail: "HTTP 就緒", pid: 109)
+            ,Service(id: "mt4-order-demo", name: "Demo 無介面下單 MT4", state: "stopped", detail: "未運行", pid: nil)
         ]
         let digestServiceFixtures = firstServices.enumerated().map { index, service in
             let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
                 ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
-                ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue")]
+                ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue"),
+                ("healthy", "正常", "green"), ("neutral", "已停止", "gray")]
             return DigestService(id: service.id, name: service.name, state: service.state,
                 status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
                 status_detail: service.detail, detail: service.detail, recent_at_local: nil)

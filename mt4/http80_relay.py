@@ -1,6 +1,7 @@
 """Loopback-only MT4 market relay using a fixed SSH stdio message protocol.
 
-This Windows helper accepts only the three FX bridge POST paths on 127.0.0.1:80.
+This Windows helper accepts only the fixed FX bridge POST paths on 127.0.0.1:80:
+the three v1 market paths (read-only EA) and the three v2 order paths (order EA, live P3).
 Requests cross the already-authenticated SSH session as bounded JSON messages;
 the Mac endpoint maps them to its fixed 127.0.0.1:8790 receiver.  It is not a
 general TCP, HTTP proxy, or configurable destination forwarder.
@@ -27,6 +28,9 @@ PATH_KIND = {
     "/bridge/v1/hello": "hello",
     "/bridge/v1/bars": "bars",
     "/bridge/v1/heartbeat": "heartbeat",
+    "/bridge/v2/commands": "v2_commands",
+    "/bridge/v2/results": "v2_results",
+    "/bridge/v2/book": "v2_book",
 }
 MAX_HEADER_LINE = 8192
 MAX_HEADER_TOTAL = 32 * 1024
