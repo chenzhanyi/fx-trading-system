@@ -1,3 +1,4 @@
+import json
 import inspect
 
 import pandas as pd
@@ -20,6 +21,20 @@ def test_catalog_tracks_deps_and_actual_local_contracts():
                 if not name.startswith("_")}
     assert catalog["indicators"] == expected
     assert catalog["engine"]["actions"]["Open"]["fields"] == list(strategy.Open.__dataclass_fields__)
+    # 本機引擎只宣稱絕對止損止盈；相對距離屬 fx-next 相容後端，兩者分開描述
+    assert catalog["engine"]["required_entry_fields"]["Open"] == ["direction", "stop"]
+    assert "entry_field_modes" not in catalog["engine"]
+    assert "stop_distance" not in json.dumps(catalog["engine"])
+    assert "stop_distance" not in strategy.Open.__dataclass_fields__
+    fx_next = catalog["fx_next_backend"]
+    assert fx_next["backend"] == "fx-next" and fx_next["not_for_local_strategy_generation"] is True
+    assert fx_next["entry_action"] == "RelativeOpen"
+    assert fx_next["entry_fields"] == {"required": ["direction", "stop_distance"],
+                                       "optional": ["target_distance", "indicators", "size_factor"],
+                                       "units": "price", "anchor": "actual_fill"}
+    from fx.external.fx_next_fill import RelativeOpen
+    assert set(fx_next["entry_fields"]["required"] + fx_next["entry_fields"]["optional"]) == set(RelativeOpen.__dataclass_fields__)
+    assert fx_next["instruments"] == ["EURUSD"]
     assert catalog["engine"]["position_limit"] == 1
     assert catalog["costs"]["modes"] == ["data", "fixed"]
     assert catalog["costs"]["sizing_modes"] == ["fixed", "risk"]

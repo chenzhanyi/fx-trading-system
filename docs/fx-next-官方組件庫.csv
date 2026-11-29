@@ -1,0 +1,157 @@
+﻿原始分類,代碼,語義,requires,not_with,來源,本機對照狀態,本機依據
+entry,bar_limit_order,T198：逐根限價單。與 bar_stop_order 共用「訊號 K 線收市凍結掛單、逐根檢查成交」狀態機，唯一差別是觸價方向與成交價——多單等價格**回落到掛價**（該分鐘低點 ≤ 掛價）才以掛價成交，若開市已低於掛價則以開市價成交（更有利）；空單鏡像（高點 ≥ 掛價，開市已高於掛價以開市價成交）。有效期用 expire_bars（K 線數；不寫＝不過期）；亦可用 replace（被新訊號取代）與 cancel_ref（價格穿線撤單）。成本照第七節：買入以 Ask、賣出以 Bid。,"[""timeframe（M1—H4 或 D1）"",""long_when 對 long_price"",""short_when 對 short_price""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+entry,bar_stop_order,K 線級掛單：訊號 K 線收市時條件成立，於該 K 線高位掛買、低位掛賣（valid_bars 內有效）。T185：timeframe 可為 D1——D1 訊號 K 線＝按 calendar.day_boundary 劃分的交易日 K 線，收市時凍結掛單價，由下一個交易日首分鐘起有效 valid_bars 個交易日（預設 1＝只限下一個交易日；星期五訊號→下週首個交易日），到期未成交即撤單；M1 逐分鐘成交、跳空以開市價成交；入場窗口（active_from／active_until／cancel_at）、日內持倉 flat_by 及週末平倉按成交當日判斷，過時觸價不成交（記診斷 d1_order_*）；價格穿線撤單在每個 D1 收市判定。,"[""timeframe（M1—H4 或 D1）"",""long_when 對 long_price"",""short_when 對 short_price""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+entry,close_confirm,K 線收市確認入場：訊號 K 線（entry.timeframe）收市後下一根分鐘成交。,"[""timeframe"",""long_when 或 short_when""]",[],能力清單,本機可證,scripts/import_fx_next_strategy.py:120-131；on_bar 於 H1 收盤取樣並判斷均線交叉後下單。
+entry,limit_order,掛限價單：價格回到 long_price／short_price 才成交。,"[""long_price 或 short_price""]","[""valid_bars"",""replace""]",能力清單,本機可證；官方細節待核,src/fx/backtest/strategy.py:102-140；PlaceOrder 支援 stop/limit 掛單及止損/止盈；src/fx/backtest/engine.py:445-530 撮合掛單。
+entry,market_at,指定時刻即時入場（當日 entry.time 到價即成交）。,"[""time""]","[""cancel_ref"",""valid_bars"",""replace""]",能力清單,部分相近；語義待核,src/fx/backtest/strategy.py:20-25；Open 為市價開倉指令；src/fx/backtest/engine.py:279-316 在後續 M1 成交，未證明與官方 market_at 時序完全一致。
+entry,random_daily,T217（P121）隨機入場：每個交易日以固定 seed 隨機揀一根入場週期 K 線，於該根收市後第一個有報價分鐘開市入場（at: open）；方向 random／long／short。只供 RS15 隨機對照，family 必須以 CTRL_ 開頭，否則報錯。,"[""seed"",""direction（random／long／short）"",""at: open""]","[""long_when"",""short_when"",""long_price"",""short_price"",""valid_bars"",""replace""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+entry,stop_order,掛突破單：價格觸及 long_price／short_price 才成交。,"[""long_price 或 short_price""]","[""valid_bars"",""replace""]",能力清單,本機可證；官方細節待核,src/fx/backtest/strategy.py:102-140；PlaceOrder 支援 stop/limit 掛單及止損/止盈；src/fx/backtest/engine.py:445-530 撮合掛單。
+stop,atr_multiple,ATR 倍數止蝕（入場週期 ATR × k）。,"[""length"",""k""]",[],能力清單,本機可證,scripts/import_fx_next_strategy.py:150-159 以 Bid ATR × atr_mult 設距離；src/fx/backtest/strategy.py:23-24 支援 stop_distance。
+stop,fixed_distance,固定距離止蝕（pips／ticks 換算）。,"[""distance"",""unit""]",[],能力清單,本機可證（通用距離欄位）,"src/fx/backtest/strategy.py:23-24,32-33 支援 stop_distance；scripts/import_fx_next_strategy.py:155-159 以價格距離建立止損。"
+stop,none,T261：不設止蝕的持倉——作者原意只以訊號或時間出場時，規則可不帶止蝕單；1R 以名義風險單位（risk_points × tick）界定。必須至少有一個非止蝕類出場。,"[""risk_points""]","[""trailing"",""trailing_extreme"",""trailing_fixed"",""stop_close_confirm"",""breakeven"",""reverse_breakeven""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,opposite_order,對側掛單止蝕（先掛反向單，成交即成止蝕）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,percent,價格百分比止蝕（入場價 × (1 加減 pct)）。,"[""pct""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,price_expr,價格式止蝕（long／short 各一條價格表達式）。,"[""long 或 short 價式""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,prior_bar,前一根已收市 K 線極值止蝕（field 限 OHLC）。,"[""field 屬 open/high/low/close""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,structure,結構點止蝕（結構點 ± 緩衝；距離不足改用更遠結構點，超上限不入場）。,"[""buffer""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,swing,擺動點止蝕（最近擺動高／低 ± buffer）。,"[""length""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,swing_nearest,最近擺動點止蝕（由入場價向上／下找最近擺動點）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+stop,zone,區域止蝕（指定價區外緣 ± buffer）。,"[""long 或 short 區""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,breakeven,保本（到達 k×R 後止蝕移到開倉價 ± offset）。,"[""k""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,candle_pattern,蠟燭形態出場（概念庫 C10 的形態名）。,"[""pattern 屬 CANDLE_PATTERNS""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,condition,條件出場：指定週期 K 線收市時條件成立 → **下一根開市**平倉（與入場「收市後下一根成交」同一時序）。多空可分（long_when／short_when），亦可共用 when。,"[""when 或 long_when／short_when 至少一組"",""timeframe 必須寫明（M1—H4，不含 D1）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,first_profit_close,N 根後首個盈利收市：持倉滿 min_bars 根（含）後，第一根收市價計入成本（點差補足＋兩邊滑點＋隔夜利息，與記帳同一算式）為盈利的 K 線收市 → 下一根開市平倉。,"[""min_bars 為正整數"",""timeframe 必須寫明（M1—H4，不含 D1）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,max_hold,最長持倉（N 根入場週期 K 線）。,"[""bars""]",[],能力清單,部分相近；語義待核,scripts/import_fx_next_strategy.py:137-142 按 NY 可交易日數到期平倉；未證明等同官方 max_hold 的完整語義。
+exit,opposite_signal,相反訊號平倉（入場條件反向成立即平）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,partial,分批平倉（到達 k×R 平掉 fraction）。,"[""k"",""fraction""]",[],能力清單,本機可證（部分平倉）,src/fx/backtest/strategy.py:88-100 支援 Close.fraction；src/fx/backtest/engine.py:342-359 執行分批及處理最小手數。fx-next pilot 模式另有明確限制。
+exit,reverse_breakeven,反向訊號保本（出現相反入場訊號時止蝕移到開倉 ± offset）。,"[""offset""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,stop_close_confirm,T261：收市確認型止蝕——只在該週期收市價越過止蝕位時，於下一根開市出場；盤中觸及不出場（避免日內噪音掃損）。,"[""timeframe""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,target_atr,波幅目標（入場時已收市 ATR14 × k）。,"[""k""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,target_distance,固定距離目標（pips／ticks）。,"[""distance"",""unit""]",[],能力清單,本機可證,"src/fx/backtest/strategy.py:23-24,32-33 支援 target_distance；scripts/import_fx_next_strategy.py:155-159 設定目標距離。"
+exit,target_level,結構位置目標（指定價位／結構點）。,"[""level""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,target_r,固定 R 目標（k × 初始風險）。,"[""k""]",[],能力清單,本機可證（匯入策略）,scripts/import_fx_next_strategy.py:155-159 以 rr × ATR 止損距離計算目標距離；scripts/import_fx_next_strategy.py:294-296 僅接受該合成規則。
+exit,target_swing_extend,剩餘目標擴展（分批後目標改為回看窗口內最近擺動高／低）。,"[""length""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,time,時刻平倉（規則寫明時區的 HH:MM）。,"[""time""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,trailing,移動止蝕（ATR 或擺動點跟隨）。,"[""kind""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,trailing_extreme,T261：N 根極值移動止蝕（唐奇安出場）——止蝕跟隨最近 N 根已收市 K 線的最低（多單）／最高（空單），只往有利方向移動；未達 step 不更新。,"[""length"",""timeframe""]","[""trailing"",""trailing_fixed""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,trailing_fixed,T261：固定點數／ATR 倍數移動止蝕——止蝕距最有利價固定距離（points／price／atr），可設起動條件（immediate／at_r）及最小步長。,"[""distance"",""timeframe""]","[""trailing"",""trailing_extreme""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+exit,trailing_line,T268：指標線跟隨止蝕——任意已定義參考值（指標線／欄位／算式）在指定週期收市時的值 ∓ offset 作止蝕，只往有利方向移動；可設 after_partials（分批後尾倉）。,"[""line"",""timeframe""]","[""trailing"",""trailing_extreme"",""trailing_fixed"",""stop.none""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,bars,某週期的 K 線參考值（bars_<tf>.<欄位>；可 .bar(n) 取歷史）。,"[""tf""]",[],能力清單,本機可證（匯入子集）,src/fx/backtest/strategy.py:239-252 提供 ctx.bars；scripts/import_fx_next_strategy.py:123-131 消費 H1 bars 並計算 SMA 交叉。
+feature,concept,概念庫事件（C1—C12 等；版本、on 由概念庫界定）。,"[""concept"",""version"",""on""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,indicator,指標參考值（由 bars 週期計算，參數須在原文）。,"[""kind 屬 INDICATOR_KINDS"",""on""]",[],能力清單,本機可證（匯入子集）,"scripts/import_fx_next_strategy.py:127-128,152-159 使用 SMA/ATR；不表示官方全部指標已對應。"
+feature,news_day,T217（P131）新聞日參考值：當日（紐約交易日）有官方高影響事件＝1，否則 0；沿用 T118 新聞日曆設定，封存期日期不讀。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,prior,前 N 根已收市 K 線的欄位（on 指向 bars 時 field 限 OHLC）。,"[""on"",""field""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,qualifier,限定條件（形態或結構的前置條件）。,"[""kind""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,regime,市況標籤（字串值參考值）：axis 選 trend／volatility／bias，值為市況定義.yaml 的標籤字串；與市況_* 欄位同一計算（入場前已收市 D1，無前視）。只可與字串常值做 ==／!=。,"[""axis""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,session_bars,時段 K 線（提供 open_now 等時段開市價）。,"[""open/close（offset_min）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,touch_cluster,觸及群集（價格多次觸及同一區間）。,"[""length""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,weekday,星期幾（1＝星期一；須帶時區界定日界）。,"[""tz""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+feature,window_range,窗口高低區間（回看 N 根的 high／low 範圍）。,"[""length""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,adx,指標 adx（由 bars 週期計算；參數原文未寫明時用系統預設）。裸寫 adx14 是 ADX 本身（與舊版逐值相同）；另可寫 adx14.plus_di／adx14.minus_di（同一條 Wilder 平滑、同一分母）；方向判斷寫 plus_di > minus_di。,"[""on（計算週期）"",""欄位屬 {value, plus_di, minus_di}""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,ash,指標 ash（由 bars 週期計算；參數原文未寫明時用系統預設）。mode＝rsi（100×Σ升幅÷(Σ升幅＋Σ跌幅)）或 stoch（100×(close−LL)÷(HH−LL)）；raw＝(強弱−50)×強弱÷100；再以 ma（sma／ema／wma／smma）平滑 smooth 根。**原作者預設參數未查證，規則檔必須寫明，不得自定。**,"[""on（計算週期）"",""參數：source=None／smooth=1／mode=rsi／ma=wma""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,atr,指標 atr（由 bars 週期計算；參數原文未寫明時用系統預設）。最近 length 根真實波幅**簡單平均**（＝MT4 iATR 口徑；T268 更正：舊文件寫 Wilder 有誤）。T268：可寫 method: wilder（Wilder 1978 原定義 RMA；TradingView ta.atr、海龜 N 值）；不寫＝簡單平均。止蝕 atr_multiple、target_atr、trailing（atr／chandelier）、trailing_fixed（unit: atr）、trailing_extreme（atr_offset）、trailing_line（offset_unit: atr）、position.pyramid（unit: atr）同樣可寫 atr_method。概念庫（C3 S3、C5、C6、C8 M3、C9、C13 等）一律用 Wilder（concepts.yaml atr.kind），不受此參數影響。,"[""on（計算週期）""]",[],能力清單,本機可證（函數存在）,"src/fx/indicators.py:7-26 定義 sma、atr；scripts/import_fx_next_strategy.py:127-128,152-159 實際使用。"
+indicator,bbw,"指標 bbw（由 bars 週期計算；參數原文未寫明時用系統預設）。收口寫 bbw <= lowest(bbw, N)，N 由原文或慣例決定。","[""on（計算週期）"",""參數：length=20／k=2.0""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,bollinger_lower,指標 bollinger_lower（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,bollinger_mid,指標 bollinger_mid（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,bollinger_upper,指標 bollinger_upper（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,cci,指標 cci（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：length=20""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,cmf,指標 cmf（由 bars 週期計算；參數原文未寫明時用系統預設）。成交量＝數據源 volume 欄（K 線內有報價分鐘合計）；MT4 用 iVolume（經紀商 tick 數），口徑不同，MT4 對照只能近似。,"[""on（計算週期）"",""參數：length=20""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,cmo,指標 cmo（由 bars 週期計算；參數原文未寫明時用系統預設）。100×(Σ升幅−Σ跌幅)÷(Σ升幅＋Σ跌幅)，窗口 length 根；分母 0 時 0。,"[""on（計算週期）"",""參數：source=None""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,dema,指標 dema（由 bars 週期計算；參數原文未寫明時用系統預設）。2×EMA−EMA(EMA)，同一長度、同一 EMA 種子。,"[""on（計算週期）"",""參數：source=None""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,donchian_high,指標 donchian_high（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,donchian_low,指標 donchian_low（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,ema,指標 ema（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,ema_cross_down,指標 ema_cross_down（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,ema_cross_up,指標 ema_cross_up（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,force_index,指標 force_index（由 bars 週期計算；參數原文未寫明時用系統預設）。T268：Elder 強力指數——原始值 (close−前收市)×volume，再取 EMA(length)（種子＝首 length 個原始值平均；length 1＝原始值）。成交量＝數據源 volume 欄（FX 為 tick volume；MT4 iVolume 口徑不同，對照只能近似）。Elder 原書預設 13（短線 2）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,heikin_ashi,"指標 heikin_ashi（由 bars 週期計算；參數原文未寫明時用系統預設）。四價用平均 K 線自身：ha_close＝(o+h+l+c)/4、ha_open 由上一根平均線遞推（首根 (o+c)/2）、ha_high／ha_low 取 max／min(h/l, ha_open, ha_close)；color＝1（ha_close>ha_open）、−1、0。不得以 K 線顏色代替作者條件（K22 註）。","[""on（計算週期）"",""欄位屬 {open, high, low, close, color}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,hma,"指標 hma（由 bars 週期計算；參數原文未寫明時用系統預設）。WMA(2×WMA(floor(n/2))−WMA(n), floor(√n))；n/2 取 floor。","[""on（計算週期）"",""參數：source=None""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,ichimoku,指標 ichimoku（由 bars 週期計算；參數原文未寫明時用系統預設）。cloud_a／cloud_b／cloud_top／cloud_bottom＝shift 根之前算出的先行 A／B（圖上位移後落在當根的值，無前視）；lag_close＝shift 根之前的收市（遲行線比較寫 close > ichi.lag_close）。,"[""on（計算週期）"",""參數：tenkan=9／kijun=26／senkou=52／shift=26"",""欄位屬 {tenkan, kijun, cloud_a, cloud_b, cloud_top, cloud_bottom, lag_close}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,inside,指標 inside（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,keltner,指標 keltner（由 bars 週期計算；參數原文未寫明時用系統預設）。不寫 style＝現行混合算法（典型價 EMA(length) ± mult×簡單平均 ATR(atr_length)，兩種權威都不是）；T268：style: keltner1960（Keltner 原版：典型價 SMA(length) ± mult×(高−低) 的 SMA(length)，原書 10／1）或 raschke（Raschke／TradingView：收市 EMA(length) ± mult×Wilder ATR(atr_length)，預設 20／2／10）。,"[""on（計算週期）"",""參數：length=20／atr_length=10／mult=2.0"",""欄位屬 {mid, upper, lower}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,linreg,指標 linreg（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：length=20／offset=0"",""欄位屬 {value, slope, intercept, r2}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,macd,指標 macd（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：fast=12／slow=26／signal=9"",""欄位屬 {line, signal, hist}""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,mfi,指標 mfi（由 bars 週期計算；參數原文未寫明時用系統預設）。成交量＝數據源 volume 欄（K 線內有報價分鐘合計）；MT4 用 iVolume（經紀商 tick 數），口徑不同，MT4 對照只能近似。,"[""on（計算週期）"",""參數：length=14""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,nr,指標 nr（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,rma,指標 rma（由 bars 週期計算；參數原文未寫明時用系統預設）。同 smma（TradingView 的 ta.rma）。,"[""on（計算週期）"",""參數：source=None""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,rsi,指標 rsi（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（有相應計算函數；語義/參數需核）,src/fx/indicators.py:65-229 定義 ema、rma、rsi、adx、bollinger、donchian、macd；名稱對照及公式 parity 尚待核。
+indicator,sar,指標 sar（由 bars 週期計算；參數原文未寫明時用系統預設）。T198：除數值外可寫 .dir（+1 多／−1 空）、.flip_up（當根由空翻多）、.flip_down（當根由多翻空）；翻轉判定照 TradingView Parabolic SAR：最高價觸及 SAR 即翻多、最低價觸及即翻空（不必收市）。不寫欄位＝原數值，舊結果逐位元組不變。T268：可寫 clamp: wilder（Wilder 1978 原版：上升段 SAR 不得高於前兩根最低價、下降段不得低於前兩根最高價）；不寫＝舊算法（無夾限，與 Wilder 原版約三成根數值不同）。,"[""on（計算週期）"",""參數：step=0.02／max=0.2"",""欄位屬 {value, dir, flip_up, flip_down}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,sma,指標 sma（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,本機可證（函數存在）,"src/fx/indicators.py:7-26 定義 sma、atr；scripts/import_fx_next_strategy.py:127-128,152-159 實際使用。"
+indicator,smma,指標 smma（由 bars 週期計算；參數原文未寫明時用系統預設）。Wilder：首值＝前 N 根 SMA，其後 (前值×(N−1)＋價)／N；與 rma 同義。,"[""on（計算週期）"",""參數：source=None""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,ssl,指標 ssl（由 bars 週期計算；參數原文未寫明時用系統預設）。trend＝1（收市高於高價均線）、−1（低於低價均線）、否則沿用上一根（首值 0）；up／down 隨 trend 交換。,"[""on（計算週期）"",""參數：length=10"",""欄位屬 {up, down, trend}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,stoch,指標 stoch（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：length=14／k_smooth=3／d=3"",""欄位屬 {k, d}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,stochrsi,指標 stochrsi（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：rsi_length=14／stoch_length=14／k_smooth=3／d=3"",""欄位屬 {k, d}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,stretch,指標 stretch（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,supertrend,指標 supertrend（由 bars 週期計算；參數原文未寫明時用系統預設）。不寫 atr_method＝ATR 用簡單平均（現行）；T268：atr_method: wilder＝TradingView ta.supertrend 口徑（RMA）。帶收窄及翻轉邏輯兩者相同。,"[""on（計算週期）"",""參數：atr_length=10／mult=3.0"",""欄位屬 {value, dir}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,vwap,指標 vwap（由 bars 週期計算；參數原文未寫明時用系統預設）。不寫 weight＝**等權均價**（典型價逐根等權，名實上不是成交量加權；T268 如實標示）；T268：weight: tick_volume＝以數據源 volume 欄（外匯為 tick 量）加權。日界按紐約 17:00 交易日（reset）。,"[""on（計算週期）"",""參數：reset=day"",""欄位屬 {value, upper, lower, sd}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,wae,指標 wae（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：fast=20／slow=40／channel=20／mult=2.0／sensitivity=150／dead_length=100／dead_mult=3.7"",""欄位屬 {trend_up, trend_down, explosion, dead}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,wavetrend,指標 wavetrend（由 bars 週期計算；參數原文未寫明時用系統預設）。,"[""on（計算週期）"",""參數：channel=10／average=21／signal=4"",""欄位屬 {wt1, wt2}""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,williams_r,指標 williams_r（由 bars 週期計算；參數原文未寫明時用系統預設）。−100 ×（HH(n) − close）÷（HH(n）− LL(n)）；HH＝LL 時回 −50；超買寫 williams_r >= −20、超賣 <= −80（作者有寫門檻照作者）。,"[""on（計算週期）"",""參數：length=14""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+indicator,wma,指標 wma（由 bars 週期計算；參數原文未寫明時用系統預設）。權重 1..N（最新最大）；分母 N(N+1)/2。,"[""on（計算週期）"",""參數：source=None""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,abs,函數 abs(...)（非參考值）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,all,函數 all(...)（非參考值）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,bars_since,"函數 bars_since(條件式[, 預設值])：距條件式最近一次成立的根數（0＝當前這根）；回溯 500 根內從未成立時回傳 501（大於上限，一定唔會「<= N」成立），有第二個參數則回傳該值。","[""只用已收市 K 線；回溯上限 500 根""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,close,本根（入場週期已收市）K 線收市價。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,close_now,本分鐘 K 線收市價（明確逐分鐘意圖）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,crossed_above,"函數 crossed_above(a, b)：當根 a 升穿 b（等價 a > b and a.bar(1) <= b.bar(1)），逐根比較已收市值。","[""兩邊皆可逐根求值的數值式""]",[],能力清單,本機可證（匯入子集）,scripts/import_fx_next_strategy.py:130-131 實作均線 crossed_up/crossed_down 比較；僅證明此策略路徑。
+expression,crossed_below,"函數 crossed_below(a, b)：當根 a 跌穿 b（等價 a < b and a.bar(1) >= b.bar(1)），逐根比較已收市值。","[""兩邊皆可逐根求值的數值式""]",[],能力清單,本機可證（匯入子集）,scripts/import_fx_next_strategy.py:130-131 實作均線 crossed_up/crossed_down 比較；僅證明此策略路徑。
+expression,entry_fill,入場成交價（成交後固定）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,first_after,"函數 first_after(B, A[, 最大等待根數][, 失效條件])：B 本根成立，且「最近一次 A（**嚴格早於本根**）」之後 B 未曾成立——即 A 之後第一次 B。**A 與 B 同根同時成立不算先後**（硬性口徑）。","[""第一、二個參數為條件式；第三個參數（可選）為 1—500 的正整數常值，預設 500（回溯上限）"",""第四個參數（可選）為失效條件式：A 之後出現即作廢"",""只用已收市 K 線；與 within／bars_since 共用同一份窗口定義""]","[""A 與 B 寫成同一根（同根不算先後，會永遠不成立）""]",能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,high,本根（入場週期已收市）K 線最高價。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,high_now,本分鐘 K 線最高價（明確逐分鐘意圖）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,highest,"函數 highest(序列, N)（非參考值）。",[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,highest_since,"T210 G27：highest_since(序列, 條件式)＝由最近一次條件式成立那一根起計到當前根（含該根）序列的最大值；其餘口徑與 lowest_since 相同。","[""第 1 個參數是序列（參考值）"",""第 2 個參數必須是條件式""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,low,本根（入場週期已收市）K 線最低價。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,low_now,本分鐘 K 線最低價（明確逐分鐘意圖）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,lowest,"函數 lowest(序列, N)（非參考值）。",[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,lowest_since,"T210 G27：lowest_since(序列, 條件式)＝由**最近一次條件式成立那一根**起計到當前根（含該根）序列的最小值；只用已收市 K 線、回溯上限 500 根。條件從未成立或區間內序列全部缺值即回傳缺值（比較式一律不成立、**不報錯**）。","[""第 1 個參數是序列（參考值）"",""第 2 個參數必須是條件式""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,max,函數 max(...)（非參考值）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,median,"函數 median(序列, N) 滾動中位數（非參考值）。",[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,min,函數 min(...)（非參考值）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,open,本根（入場週期已收市）K 線開市價。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,open_now,時段開市價；由 session_bars 提供（缺即規格不合格）。,"[""features.session_bars""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,quantile,"函數 quantile(序列, N, q)：最近 N 根已收市 K 線（含當前那根）由小到大排序，取第 floor(q×N) 位（0 起算；≥ N 取最後一位）。","[""N 為正整數常值"",""q 為 0—1 的常值""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,sig,剛收市的訊號 K 線（sig.close 等；sig[-k] 為更早第 k 根）。,[],[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,stdev,"函數 stdev(序列, N)：最近 N 根已收市 K 線（含當前那根）的總體標準差（除以 N）。","[""N 為正整數常值""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,tick,品種最小報價單位（由品種增補檔提供）。T185：可用於全部入場價式及條件式（stop_order／limit_order／close_confirm／bar_stop_order、entry.filters、cancel_ref）、止蝕價式（price_expr）及目標價式（target_level），例：高點上方 2 跳＝high + 2 * tick。,"[""品種增補檔 tick_size（缺或未核實即報錯，不默認）""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+expression,within,"函數 within(條件式, N)：最近 N 根已收市 K 線（含當前那一根）之內，條件式曾否成立。","[""N 為 1—500 的正整數常值""]",[],能力清單,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,candle,蠟燭形態（概念庫 C10）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,chan,通道結構點（兩點延長線）（概念庫 C11）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,divergence,背離（價格與振盪指標）（概念庫 C12）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,double_pattern,雙頂／雙底（概念庫 C13）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,fib,斐波那契回撤區（OTE）（概念庫 C14）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,fvg,FVG／失衡（概念庫 C6）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,htf_bias,多週期方向（概念庫 C2）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,order_block,訂單塊（OB）（概念庫 C9）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,pivots,樞軸點（概念庫 C7）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,premium_discount,溢價／折價（概念庫 C4）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,pullback,回踩後恢復（概念庫 C1）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,regression_channel,迴歸通道（分形樞軸最小二乘平行通道）（概念庫 C15）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,structure,結構轉移（BOS／CHoCH）（概念庫 C8）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,sweep,流動性掃蕩（概念庫 C5）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+concept,swing,擺動高低點（概念庫 C3）,[],[],概念庫,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,entry.filters,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,entry.cancel_ref,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,entry.block_if_exit_signal,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,entry.check_once_per_signal_bar,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,news_window,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,entry.active_from,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,entry.active_until,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,entry.cancel_at,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,entry.time,,[],[],規格欄位,部分相近；語義待核,"scripts/import_fx_next_strategy.py:120-131 於 H1 判定週期執行 on_bar；src/fx/data/resample.py:17-18,41-55 提供大週期時間桶。"
+time,holding.flat_by,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,holding.max_days,,[],[],規格欄位,本機可證；項目粒度見依據,"scripts/import_fx_next_strategy.py:25-27,137-149；src/fx/data/resample.py:15-18,28-38。"
+time,holding.weekend_flat_by,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+time,holding.weekend,,[],[],規格欄位,本機可證；項目粒度見依據,"scripts/import_fx_next_strategy.py:25-27,137-149；src/fx/data/resample.py:15-18,28-38。"
+time,calendar.day_boundary,,[],[],規格欄位,本機可證；項目粒度見依據,"scripts/import_fx_next_strategy.py:25-27,137-149；src/fx/data/resample.py:15-18,28-38。"
+time,calendar.skip_weekend_named_days,,[],[],規格欄位,本機可證；項目粒度見依據,"scripts/import_fx_next_strategy.py:25-27,137-149；src/fx/data/resample.py:15-18,28-38。"
+limit,limits.cooldown_bars,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.max_entries_per_day,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.max_open_positions,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.max_open_risk_r,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.min_reward_risk,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.min_stop_distance,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+limit,limits.pause_after_losses,,[],[],規格欄位,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+filter,position.evaluate_gate,T261：定頻評估閘門——every: N（閘門週期已收市根數，以測試期起點為第 0 根）或 calendar: monday／month_first；其間不評估入場及反向訊號。,"[""every 或 calendar（二選一）""]","[""entry.type: stop_order／limit_order／market_at／random_daily""]",持倉層組件,待核對,指定本機文件中未找到直接對照；不代表本機未實作。
+sizing,position.pyramid,T268：金字塔加倉——價格自上一筆（ref: last_entry）或初始（ref: initial）成交價每前進 step×unit（atr：主倉入場前已收市 ATR 凍結／r：初始 1R／points／price）加倉一次，量＝初始倉×size，最多 max_adds 次；fill: stop_order（觸價即成交）或 next_open（timeframe 收市越過、下一根開市）；stop_mode: own（各腿用規則 stop 組件自算止蝕、各自移動）或 unified（全組止蝕統一為最有利者）；主倉全數平倉即全組同價平倉；全組合計一筆交易，R 以初始倉 1R 為單位（各腿按倉量加權），各腿明細寫 pyramid_legs.csv。可選 max_total_risk_r 擋單。,"[""max_adds"",""size"",""step"",""unit"",""ref"",""fill"",""stop_mode""]","[""limits.max_open_positions>1"",""entry.add_on"",""stop_and_reverse""]",持倉層組件,本機限制：指定引擎路徑不支援加倉,src/fx/backtest/engine.py:259-260 有持倉時拒絕 Open/PlaceOrder；src/fx/backtest/engine.py:145-151 僅維護單一 self.pos。
+exit,position.stop_and_reverse,T268：停損反手——止蝕出場（triggers：stop／trailing_stop／breakeven_stop／close_confirm_stop）同一分鐘、同一價位反向開倉（反向停止單，非訊號入場）；新倉止蝕按規則 stop 組件計；受每日入場次數、入場時限、flat_by／週末平倉、direction 約束；同一分鐘不連環反手；可選 max_chain。,"[""triggers""]","[""pyramid"",""limits.max_open_positions>1"",""direction: long／short""]",持倉層組件,待核對,指定本機文件中未找到直接對照；不代表本機未實作。

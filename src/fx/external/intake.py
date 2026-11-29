@@ -27,6 +27,7 @@ import pandas as pd
 import yaml
 
 from ..backtest.compare_basis import compare_bases, derive_comparison_basis
+from ..backtest.segments import segment_range
 from ..stratgen.sheet import SHEET_NAME
 
 
@@ -39,8 +40,10 @@ class IntakeError(ValueError):
         self.status = 400
 
 
-_TYPES = {"rule", "notes", "fx-research-trades", "fx-research-trades v1"}
+_TYPES = {"rule", "notes", "fx-research-trades", "fx-research-trades v1", "fx-next-v1", "fx-round-trades-manifest"}
 _RESEARCH_TYPES = {"fx-research-trades", "fx-research-trades v1"}
+_FX_NEXT_TYPES = {"fx-next-v1"}
+_FX_ROUND_MANIFEST_TYPES = {"fx-round-trades-manifest"}
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RECORD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _BLOCK_WORDS = ("stage2", "holdout", "shadow", "account", "留出", "保留段", "影子", "帳戶", "账户",
@@ -338,13 +341,66 @@ def _parse_manifest(name: str, data: bytes) -> dict:
     return manifest
 
 
+def _round_sidecar(data: bytes) -> dict | None:
+    """Parse a native round sidecar, or return None for ordinary/non-JSON files."""
+    try:
+        value = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_unique_object)
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if not isinstance(value, dict) or value.get("format") != "fx-round-trades-manifest":
+        return None
+    if not _json_safe_document(value) or type(value.get("version")) is not int or value["version"] != 1:
+        raise IntakeError("invalid_fx_next_manifest", "round manifest must declare format fx-round-trades-manifest and version 1")
+    return value
+
+
+def _bind_round_sidecar(data: bytes, trade_files: dict[str, bytes]) -> tuple[str, dict]:
+    sidecar = _round_sidecar(data)
+    if sidecar is None:
+        raise IntakeError("invalid_fx_next_manifest", "round manifest is not a native sidecar")
+    claimed = sidecar.get("trades_sha256")
+    if not isinstance(claimed, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", claimed):
+        raise IntakeError("invalid_fx_next_manifest", "round manifest trades_sha256 must be a 64-digit hex digest")
+    matches = [name for name, content in trade_files.items() if claimed.lower() == _sha(content)]
+    if len(matches) != 1:
+        raise IntakeError("hash_mismatch", "round manifest trades_sha256 must match exactly one uploaded fx-next trade file")
+    return matches[0], sidecar
+
+
+_FX_NEXT_CANONICAL_HEADER = {
+    "strategy_id", "symbol", "direction", "entry_time_utc", "exit_time_utc", "r", "exit_reason",
+    "r_double", "mfe_r", "mae_r", "strategy_type", "timeframe", "variant", "source",
+}
+
+
+def _is_native_fx_next_trade(name: str, data: bytes) -> bool:
+    """Distinguish exported fx-next files from the older local research JSON schema."""
+    try:
+        text = data.decode("utf-8-sig")
+        if Path(name).suffix.casefold() == ".json":
+            value = json.loads(text, object_pairs_hook=_unique_object)
+            return (isinstance(value, dict) and value.get("format") == "fx-research-trades"
+                    and type(value.get("version")) is int and value["version"] == 1
+                    and isinstance(value.get("trades"), list))
+        if Path(name).suffix.casefold() == ".csv":
+            header = next(csv.reader(io.StringIO(text)), [])
+            return {str(cell).strip().lower() for cell in header} == _FX_NEXT_CANONICAL_HEADER
+    except (ValueError, UnicodeError, csv.Error, RecursionError):
+        return False
+    return False
+
+
 class ExternalIntake:
-    def __init__(self, root: Path, *, max_files: int, max_file_bytes: int):
+    def __init__(self, root: Path, *, max_files: int, max_file_bytes: int, segments: dict | None = None):
         if type(max_files) is not int or max_files < 1 or type(max_file_bytes) is not int or max_file_bytes < 1:
             raise ValueError("max_files and max_file_bytes must be positive integers")
         self.root = Path(root).resolve() / "data" / "external_intake"
         self.max_files = max_files
         self.max_file_bytes = max_file_bytes
+        if segments is None:
+            from ..data.config import settings
+            segments = settings().get("segments")
+        self.segments = json.loads(_canonical(segments or {}))
 
     @contextmanager
     def _locked(self):
@@ -385,6 +441,7 @@ class ExternalIntake:
         return self._read_record_file(self._records_path() / record_id / "record.json")
 
     def ingest(self, payload: dict) -> dict:
+        explicit_fx_next = isinstance(payload, dict) and payload.get("source_format") == "fx-next-v1"
         if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
             raise IntakeError("invalid_envelope", "request must be an object with a files list")
         entries = payload["files"]
@@ -408,11 +465,42 @@ class ExternalIntake:
             if len(data) > self.max_file_bytes:
                 raise IntakeError("file_too_large", f"{name}: exceeds max_file_bytes")
             files[name] = data
+        source_manifest = None
+        source_manifests: dict[str, dict] = {}
+        periods = None
+        if explicit_fx_next:
+            sidecars = [n for n, data in files.items() if Path(n).suffix.casefold() == ".json"
+                        and _round_sidecar(data) is not None]
+            trade_files = [n for n in files if Path(n).suffix.casefold() in {".csv", ".json"} and n not in sidecars]
+            if len(trade_files) != 1 or len(sidecars) > 1 or len(trade_files) + len(sidecars) != len(files):
+                raise IntakeError("invalid_fx_next", "fx-next upload requires one CSV/JSON trade file and at most one round manifest JSON")
+            trade_name = trade_files[0]
+            trade_data = files[trade_name]
+            if sidecars:
+                _, source_manifest = _bind_round_sidecar(files[sidecars[0]], {trade_name: trade_data})
+            # Segment policy is local and trusted. Uploaded manifest period claims are retained
+            # below as provenance only.
+            periods = self.segments
+            digest = _sha(trade_data)
+            files = {trade_name: trade_data, **({sidecars[0]: files[sidecars[0]]} if sidecars else {})}
+            manifest_name = ".fx-next-intake-manifest.json"
+            while manifest_name.casefold() in {name.casefold() for name in files}:
+                manifest_name = "_" + manifest_name
+            manifest = {"external_id": "fx-next-" + digest[:32], "source_system": "fx-next-v1",
+                        "version": "1", "generated_at": None,
+                        "files": [{"name": trade_name, "type": "fx-next-v1", "sha256": digest}]}
+            if sidecars:
+                manifest["files"].append({"name": sidecars[0], "type": "fx-round-trades-manifest",
+                                           "sha256": _sha(files[sidecars[0]])})
+            files[manifest_name] = _canonical(manifest)
+        else:
+            manifest_name = None
         manifests = [n for n in files if n.casefold() in {"manifest.json", "manifest.yaml", "manifest.yml"}]
-        if len(manifests) != 1:
+        if not explicit_fx_next and len(manifests) != 1:
             raise IntakeError("manifest_required", "include exactly one manifest.json, manifest.yaml, or manifest.yml")
-        manifest_name = manifests[0]
-        manifest = _parse_manifest(manifest_name, files[manifest_name])
+        if not explicit_fx_next:
+            manifest_name = manifests[0]
+            manifest = _parse_manifest(manifest_name, files[manifest_name])
         declared: dict[str, dict] = {}
         for spec in manifest["files"]:
             if not isinstance(spec, dict):
@@ -433,6 +521,32 @@ class ExternalIntake:
             if _sha(files[name]) != spec["sha256"]:
                 raise IntakeError("hash_mismatch", f"sha256 mismatch for {name}")
 
+        source_system_next = str(manifest.get("source_system", "")).casefold() in {"fx-next", "fx-next-v1"}
+        legacy_fx_next = not explicit_fx_next and source_system_next
+        native_sidecars = [name for name, data in files.items() if Path(name).suffix.casefold() == ".json"
+                           and _round_sidecar(data) is not None]
+        typed_sidecars = [name for name, spec in declared.items() if spec["type"] in _FX_ROUND_MANIFEST_TYPES]
+        if set(typed_sidecars) - set(native_sidecars):
+            raise IntakeError("invalid_fx_next_manifest", "declared round manifest is not a valid native sidecar")
+        if not explicit_fx_next:
+            next_trades = [n for n, spec in declared.items() if spec["type"] in _FX_NEXT_TYPES or
+                           legacy_fx_next and spec["type"] in _RESEARCH_TYPES and
+                           _is_native_fx_next_trade(n, files[n])]
+            sidecar_names = sorted(set(native_sidecars) | set(typed_sidecars))
+            if sidecar_names and not next_trades:
+                raise IntakeError("orphan_fx_next_manifest", "orphan round manifest must accompany an fx-next trade file")
+            if next_trades and sidecar_names:
+                for sidecar in sidecar_names:
+                    matched_name, sidecar_obj = _bind_round_sidecar(
+                        files[sidecar], {name: files[name] for name in next_trades})
+                    source_manifests[matched_name] = sidecar_obj
+                if len(source_manifests) != len(sidecar_names):
+                    raise IntakeError("invalid_fx_next_manifest", "round manifests must bind one-to-one with trade files")
+            if next_trades:
+                periods = self.segments
+        if explicit_fx_next and source_manifest is not None:
+            source_manifests[trade_name] = source_manifest
+
         ignored_flags = []
         blocked = []
         for name, spec in declared.items():
@@ -445,7 +559,7 @@ class ExternalIntake:
             blocked.append({"name": manifest_name, "reasons": ["blocked_manifest_metadata"]})
         if not blocked:
             for name, spec in declared.items():
-                if spec["type"] not in _RESEARCH_TYPES or Path(name).suffix.casefold() not in {".csv", ".json"}:
+                if spec["type"] not in _RESEARCH_TYPES | _FX_NEXT_TYPES or Path(name).suffix.casefold() not in {".csv", ".json"}:
                     continue
                 text = files[name].decode("utf-8-sig")
                 for row_number in _research_scope_rows(name, text):
@@ -458,7 +572,7 @@ class ExternalIntake:
                 if spec["type"] == "rule" and suffix in {".yaml", ".yml"}:
                     flags = _yaml_flags(text)
                 elif suffix == ".json":
-                    flags = _json_flags(text, research=spec["type"] in _RESEARCH_TYPES)
+                    flags = _json_flags(text, research=spec["type"] in _RESEARCH_TYPES | _FX_NEXT_TYPES)
                 elif suffix == ".csv":
                     flags = _csv_flags(text)
                 else:
@@ -476,6 +590,8 @@ class ExternalIntake:
                                 ignored_flags=ignored_flags, rules=[], research=[])
 
         manifest = _strip_flags(manifest, ignored_flags, "manifest")
+        source_manifests = {name: _strip_flags(value, ignored_flags, f"{name}.provenance")
+                            for name, value in source_manifests.items()}
 
         for name, spec in declared.items():
             if spec["type"] not in _TYPES:
@@ -483,7 +599,8 @@ class ExternalIntake:
             suffix = Path(name).suffix.casefold()
             valid = ((spec["type"] == "rule" and suffix in {".yaml", ".yml"})
                      or (spec["type"] == "notes" and suffix in {".md", ".markdown", ".txt"})
-                     or (spec["type"].startswith("fx-research-trades") and suffix in {".csv", ".json"}))
+                     or (spec["type"].startswith("fx-research-trades") and suffix in {".csv", ".json"})
+                     or (spec["type"] in _FX_NEXT_TYPES | _FX_ROUND_MANIFEST_TYPES and suffix == ".json" or spec["type"] in _FX_NEXT_TYPES and suffix == ".csv"))
             if not valid:
                 raise IntakeError("type_extension_mismatch", f"{name}: filename extension does not match declared type")
 
@@ -504,8 +621,17 @@ class ExternalIntake:
                 report = precheck_rule(rule)
                 draft = render_rule_draft(rule, report)
                 rules.append({"name": name, "precheck": report, "draft": draft})
-            elif spec["type"].startswith("fx-research-trades"):
-                parsed, errors = self._research(name, text, ignored_flags=ignored_flags)
+            elif spec["type"].startswith("fx-research-trades") or spec["type"] in _FX_NEXT_TYPES:
+                if spec["type"] in _FX_NEXT_TYPES or name in next_trades:
+                    parsed, errors = self._research(name, text, ignored_flags=ignored_flags, fx_next=True, periods=periods)
+                    normalized_sha256 = _sha(_canonical(parsed))
+                    parsed.update(adapter="fx-next-v1", input_sha256=_sha(files[name]),
+                                  normalized_sha256=normalized_sha256,
+                                  assessment_periods=periods)
+                    if name in source_manifests:
+                        parsed["source_manifest"] = source_manifests[name]
+                else:
+                    parsed, errors = self._research(name, text, ignored_flags=ignored_flags)
                 research.append(parsed)
                 rejections.extend(errors)
         for item in research:
@@ -526,8 +652,23 @@ class ExternalIntake:
         self.root.mkdir(parents=True, exist_ok=True)
         with self._locked():
             records_dir.mkdir(parents=True, exist_ok=True)
-            prior = [r for r in self.list_records() if r["external_id"] == manifest["external_id"]]
-            same = [record for record in prior if record["package_sha256"] == package_hash]
+            prior_summaries = [summary for summary in self.list_records()
+                               if summary["external_id"] == manifest["external_id"]]
+            hash_summaries = [summary for summary in prior_summaries
+                              if summary.get("package_sha256") == package_hash]
+            same = [record for summary in hash_summaries
+                    if (record := self.get_record(summary["id"])) is not None]
+            # A pre-adapter receipt may have the same deterministic identity but no normalized
+            # research payload. Preserve it as historical evidence and let the adapter retry.
+            if any(item.get("adapter") == "fx-next-v1" for item in research):
+                current = [item for item in research if item.get("adapter") == "fx-next-v1"]
+                def equivalent(record):
+                    old = [item for item in record.get("research", []) if item.get("adapter") == "fx-next-v1"]
+                    return len(old) == len(current) and all(any(
+                        before.get("normalized_sha256") == now.get("normalized_sha256")
+                        and before.get("assessment_periods") == now.get("assessment_periods")
+                        for before in old) for now in current)
+                same = [record for record in same if equivalent(record)]
             if disposition == "rejected":
                 # Safety over idempotency: an identical package that an older rule set accepted
                 # must not be served back as accepted once current rules reject it.
@@ -537,11 +678,11 @@ class ExternalIntake:
             rec_id = str(uuid.uuid4())
             stored = disposition != "rejected"
             detail = {"id": rec_id, "external_id": manifest["external_id"], "source_system": manifest["source_system"],
-                      "received_at": _utc_now(), "status": "conflict" if prior else disposition,
+                      "received_at": _utc_now(), "status": "conflict" if prior_summaries else disposition,
                       "disposition": disposition, "manifest": manifest,
                       "files": [{**spec, "stored": stored} for spec in declared.values()], "rejections": rejections,
                       "ignored_flags": ignored_flags, "rules": rules, "research": research,
-                      "conflicts_with": [record["id"] for record in prior], "package_sha256": package_hash}
+                      "conflicts_with": [record["id"] for record in prior_summaries], "package_sha256": package_hash}
             record_dir = records_dir / rec_id
             stage = Path(tempfile.mkdtemp(prefix=".intake-", dir=records_dir))
             try:
@@ -568,7 +709,10 @@ class ExternalIntake:
             return detail
 
     @staticmethod
-    def _research(name: str, text: str, *, ignored_flags: list[dict] | None = None) -> tuple[dict, list[dict]]:
+    def _research(name: str, text: str, *, ignored_flags: list[dict] | None = None,
+                  fx_next: bool = False, periods: dict | None = None) -> tuple[dict, list[dict]]:
+        if fx_next:
+            return ExternalIntake._research_fx_next(name, text, ignored_flags=ignored_flags, periods=periods)
         rows, errors = [], []
         required = {"strategy_id", "symbol", "direction", "entry_time_utc", "exit_time_utc", "r"}
         optional = {"r_double", "mfe_r", "mae_r", "variant", "source"}
@@ -699,6 +843,179 @@ class ExternalIntake:
             reject(1, "invalid_file", str(exc))
         return {"name": name, "reference_only": True, "unit": "R", "trades": rows,
                 "valid_rows": len(rows), "bad_rows": len(errors), "row_count": len(rows) + len(errors)}, errors
+
+    @staticmethod
+    def _research_fx_next(name: str, text: str, *, ignored_flags=None, periods=None):
+        """Parse fx-next trade evidence without granting it any execution authority."""
+        required = ("strategy_id", "symbol", "direction", "entry_time_utc", "exit_time_utc", "r")
+        standard = required + ("exit_reason", "r_double", "mfe_r", "mae_r", "strategy_type", "timeframe", "variant", "source")
+        cutoff = pd.Timestamp("2021-12-31T00:00:00Z")
+        errors, trades, parsed = [], [], []
+        safe_metadata = {}
+        file_cutoff_violation = False
+        file_unassessable = False
+
+        def reject(line, code, reason):
+            errors.append({"name": name, "line": line, "code": code, "reason": reason})
+
+        def make_row(raw, line):
+            if not isinstance(raw, dict) or not _json_safe_document(raw):
+                reject(line, "invalid_row", "trade row must be a JSON-compatible object")
+                return
+            labels = [str(key).strip().lower() for key in raw]
+            if len(labels) != len(set(labels)):
+                reject(line, "duplicate_columns", "trade row contains duplicate normalized fields")
+                return
+            low = {str(key).strip().lower(): value for key, value in raw.items()}
+            missing = set(required) - low.keys()
+            if missing:
+                reject(line, "missing_columns", "missing required fields: " + ", ".join(sorted(missing)))
+                return
+            for key in ("strategy_id", "symbol", "direction", "exit_reason", "strategy_type", "timeframe", "variant", "source"):
+                value = low.get(key)
+                if value is not None and not isinstance(value, str):
+                    reject(line, "invalid_text", f"{key} must be text")
+                    return
+            if not low["strategy_id"] or not low["strategy_id"].strip() or not low["symbol"] or not low["symbol"].strip():
+                reject(line, "invalid_row", "strategy_id and symbol must be non-empty text")
+                return
+            if low["direction"] not in ("long", "short"):
+                reject(line, "invalid_direction", "direction must be long or short")
+                return
+            strategy_type = (low.get("strategy_type") or "").strip()
+            variants = (low.get("variant") or "").strip()
+            if strategy_type not in ("順勢追蹤", "突破", "回調入場", "均值回歸", "形態反轉", "其他", "未標註", ""):
+                reject(line, "invalid_strategy_type", "unsupported strategy_type")
+                return
+            if variants not in ("作者原版", "加組件版", "升級版", ""):
+                reject(line, "invalid_variant", "unsupported variant")
+                return
+            try:
+                entry = _utc_time(low["entry_time_utc"])
+                exit_ = _utc_time(low["exit_time_utc"])
+                if exit_ < entry:
+                    raise ValueError("exit_time_utc precedes entry_time_utc")
+                numbers = {}
+                for key in ("r", "r_double", "mfe_r", "mae_r"):
+                    value = low.get(key)
+                    if value is None or value == "":
+                        if key == "r":
+                            raise ValueError("r is required")
+                        continue
+                    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                        raise ValueError(f"{key} must be finite numeric data")
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise ValueError(f"{key} must be finite numeric data")
+                    numbers[key] = number
+            except (TypeError, ValueError, OverflowError) as exc:
+                reject(line, "invalid_row", str(exc))
+                return
+
+            extras = {key: value for key, value in raw.items() if str(key).strip().lower() not in standard}
+            safe_extras = {}
+            if extras:
+                safe_extras = _strip_flags(extras, ignored_flags if ignored_flags is not None else [], f"{name}[{line}]")
+            trade = {key: low.get(key, "") for key in standard}
+            trade.update(numbers)
+            trade.update(strategy_id=low["strategy_id"].strip(), symbol=low["symbol"].strip(),
+                         strategy_type="" if strategy_type == "未標註" else strategy_type,
+                         variant=variants, entry_time_utc=entry.isoformat().replace("+00:00", "Z"),
+                         exit_time_utc=exit_.isoformat().replace("+00:00", "Z"),
+                         entry_time_original=low["entry_time_utc"], exit_time_original=low["exit_time_utc"],
+                         source_line=line)
+            if safe_extras:
+                trade["source_fields"] = safe_extras
+            parsed.append((trade, entry, exit_))
+
+        try:
+            is_json = name.lower().endswith(".json")
+            if is_json:
+                data = json.loads(text, object_pairs_hook=_unique_object)
+                if (not isinstance(data, dict) or data.get("format") != "fx-research-trades"
+                        or type(data.get("version")) is not int or data["version"] != 1
+                        or not isinstance(data.get("trades"), list)):
+                    raise ValueError("JSON must declare format=fx-research-trades, version=1, and a trades array")
+                metadata = {key: value for key, value in data.items() if key != "trades"}
+                if not _json_safe_document(metadata):
+                    raise ValueError("JSON wrapper metadata must be JSON-compatible")
+                safe_metadata = _strip_flags(metadata, ignored_flags if ignored_flags is not None else [], f"{name}.metadata")
+                for row_number, row in enumerate(data["trades"], 1):
+                    make_row(row, row_number)
+            else:
+                reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+                header = next(reader, [])
+                normalized = [str(cell).strip().lower() for cell in header]
+                if len(normalized) != len(set(normalized)):
+                    raise ValueError("CSV header contains duplicate normalized columns")
+                missing = set(required) - set(normalized)
+                if missing:
+                    raise ValueError("CSV header missing required columns: " + ", ".join(sorted(missing)))
+                flags = [key for key in normalized if _approval_flag(key)]
+                if ignored_flags is not None:
+                    ignored_flags.extend({"field": f"{name}.{key}", "effect": "ignored"} for key in flags)
+                previous_line = reader.line_num
+                while True:
+                    start_line = previous_line + 1
+                    try:
+                        values = next(reader)
+                    except StopIteration:
+                        break
+                    except csv.Error as exc:
+                        reject(start_line, "invalid_csv", str(exc))
+                        file_unassessable = True
+                        previous_line = reader.line_num
+                        continue
+                    previous_line = reader.line_num
+                    if not values:
+                        continue
+                    if len(values) != len(header):
+                        reject(start_line, "invalid_row_width", "CSV row column count does not match header")
+                        file_unassessable = True
+                        continue
+                    raw = {normalized[index]: value for index, value in enumerate(values)}
+                    make_row(raw, start_line)
+            if errors:
+                file_unassessable = True
+            file_cutoff_violation = any(entry >= cutoff or exit_ >= cutoff for _, entry, exit_ in parsed)
+            segments = {}
+            if isinstance(periods, dict):
+                for key in ("tune", "validate", "holdout"):
+                    if key in periods:
+                        segments[key] = segment_range(periods, key)
+            if not parsed:
+                file_unassessable = True
+                if not errors:
+                    reject(1, "empty_source", "research source contains no trade rows")
+
+            def classify(value):
+                for key, (start, end) in segments.items():
+                    if value >= start and (end is None or value < end):
+                        return {"validate": "validation"}.get(key, key)
+                return "outside"
+
+            for trade, entry, exit_ in parsed:
+                entry_segment, exit_segment = classify(entry), classify(exit_)
+                source_ok = not file_cutoff_violation and not file_unassessable and entry < cutoff and exit_ < cutoff
+                purpose = "tune_reference" if entry_segment == exit_segment == "tune" else (
+                    "validation_reference" if entry_segment == exit_segment == "validation" else "reference_only")
+                usage = {"entry_segment": entry_segment, "exit_segment": exit_segment,
+                         "purpose": purpose if source_ok else "reference_only", "source_period_ok": source_ok}
+                if entry >= cutoff or exit_ >= cutoff:
+                    usage["source_period_reason"] = "outside_fx_next_source_period"
+                elif file_cutoff_violation:
+                    usage["source_period_reason"] = "file_contains_source_cutoff_violation"
+                elif file_unassessable:
+                    usage["source_period_reason"] = "file_contains_unassessable_rows"
+                trade["usage"] = usage
+                trades.append(trade)
+        except (ValueError, csv.Error, RecursionError) as exc:
+            reject(1, "invalid_file", str(exc))
+            file_unassessable = True
+        return {"name": name, "reference_only": True, "unit": "R", "source_metadata": safe_metadata,
+                "trades": trades, "valid_rows": len(trades), "bad_rows": len(errors),
+                "row_count": len(trades) + len(errors),
+                "source_period_ok": bool(trades) and not file_cutoff_violation and not file_unassessable}, errors
 
 
 def _utc_time(value: Any) -> pd.Timestamp:

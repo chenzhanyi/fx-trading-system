@@ -10,6 +10,7 @@ import secrets
 import signal
 import sys
 import time
+from contextlib import ExitStack
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,6 +41,7 @@ TOKEN_HEADER = "X-FX-Token"
 TOKEN_PLACEHOLDER = "__FX_TOKEN__"
 GEN_CODE_RE = r"([a-z][a-z0-9_]{0,47})"
 EXTERNAL_INTAKE_PATH = "/api/inbox/external"
+EXTERNAL_VALIDATION_PATH = "/api/external-validation"
 PROJECTION_PATH = "/api/projection"
 RISK_PATH = "/api/risk/account"
 RISK_COMPARE_REPORTS_PATH = RISK_PATH + "/compare-reports"
@@ -384,6 +386,19 @@ class Handler(BaseHTTPRequestHandler):
                     path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
+            elif method == "POST" and path == EXTERNAL_VALIDATION_PATH:
+                from ..operations.admission import AdmissionClosed
+                try:
+                    # Admit under the server lock, then run backtest work without
+                    # holding that lock so status and other POST paths remain responsive.
+                    with ExitStack() as stack:
+                        with self.server._admission_lock:
+                            if self.server._admission_closed:
+                                raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
+                            stack.enter_context(self.server.admission_gate.work_lease(f"http:{path}"))
+                        status, obj = self._api(method, path, q)
+                except AdmissionClosed as exc:
+                    raise ApiError(409, str(exc)) from None
             elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
@@ -913,7 +928,9 @@ class Handler(BaseHTTPRequestHandler):
         max_kb, max_files = int(cfg.upload_max_kb), int(cfg.upload_max_files)
         max_file_bytes = max_kb * 1024
         root = getattr(self.server, "external_intake_root", None) or config.ROOT
-        intake = ExternalIntake(root, max_files=max_files, max_file_bytes=max_file_bytes)
+        app = getattr(self.server, "app", None)
+        intake = ExternalIntake(root, max_files=max_files, max_file_bytes=max_file_bytes,
+                                segments=getattr(app, "segments", None))
 
         try:
             if method == "POST":
@@ -930,6 +947,40 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if path == EXTERNAL_VALIDATION_PATH or path.startswith(EXTERNAL_VALIDATION_PATH + "/"):
+            from .external_validation import get_validation, list_validations, preview, validate
+            if method == "POST":
+                if path == EXTERNAL_VALIDATION_PATH + "/preview":
+                    self._check_token()
+                    try:
+                        payload = self._read_json(5 * 1024 * 1024)
+                        return 200, preview(self.server, payload)
+                    except ValueError as exc:
+                        raise ApiError(400, str(exc)) from None
+                    except (OSError, RuntimeError) as exc:
+                        raise ApiError(422, f"外部策略預覽無法完成：{exc}") from None
+                if path != EXTERNAL_VALIDATION_PATH:
+                    raise ApiError(404, "找不到外部策略驗證接口")
+                self._check_token()
+                try:
+                    payload = self._read_json(512 * 1024)
+                    return 200, validate(self.server, payload)
+                except ValueError as exc:
+                    raise ApiError(400, str(exc)) from None
+                except (OSError, RuntimeError) as exc:
+                    raise ApiError(422, f"外部策略驗證無法完成：{exc}") from None
+            if method != "GET":
+                raise ApiError(405, "外部策略驗證只支援讀取與 POST")
+            if path == EXTERNAL_VALIDATION_PATH:
+                return 200, {"validations": list_validations(self.server)}
+            if path == EXTERNAL_VALIDATION_PATH + "/fx-next-engine":
+                from .external_validation import engine_status
+                return 200, engine_status(self.server)
+            record_id = path.removeprefix(EXTERNAL_VALIDATION_PATH + "/")
+            record = get_validation(self.server, record_id)
+            if record is None:
+                raise ApiError(404, "找不到這次外部策略驗證")
+            return 200, record
         if path == SPREAD_REPORTS_PATH:
             if method != "GET":
                 raise ApiError(405, "點差報告頁面只接受讀取請求")

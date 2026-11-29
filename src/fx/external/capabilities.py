@@ -39,4 +39,28 @@ def capability_catalog() -> dict:
                        if not name.startswith("_")},
         "timeframes": ["M1", *TIMEFRAMES],
         "instruments": sorted(symbols()),
+        # Separate, non-local backend used only by external validation. Its relative-stop entry
+        # (RelativeOpen) is NOT accepted by the local engine above; strategy generation for the
+        # local engine must not use it.
+        "fx_next_backend": fx_next_backend_capabilities(),
+    }
+
+
+def fx_next_backend_capabilities() -> dict:
+    """Contract of the fx-next compatible backend (fx.external.fx_next_fill); not the local engine."""
+    from . import fx_next_fill
+
+    return {
+        "backend": fx_next_fill.BACKEND,
+        "scope": "外部驗證專用的 fx-next 相容撮合；本機引擎與策略生成不支援這些欄位",
+        "not_for_local_strategy_generation": True,
+        "entry_action": "RelativeOpen",
+        "entry_fields": {"required": ["direction", "stop_distance"], "optional": ["target_distance", "indicators", "size_factor"],
+                         "units": "price", "anchor": "actual_fill"},
+        "also_accepts": ["Open (absolute stop/target)", "Close (fraction=1 only)"],
+        "instruments": ["EURUSD"],
+        "cost_mode": "data",
+        "spread_floor_pips": fx_next_fill.SPREAD_FLOOR_PIPS,
+        "slippage_per_side_pips": dict(fx_next_fill.SLIPPAGE_BY_TIER),
+        "unsupported": ["Modify", "PlaceOrder", "CancelOrder", "partial Close"],
     }

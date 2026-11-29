@@ -1,0 +1,344 @@
+diff --git a/src/fx/backtest/disk_market.py b/src/fx/backtest/disk_market.py
+index 73a9445..5ba8a34 100644
+--- a/src/fx/backtest/disk_market.py
++++ b/src/fx/backtest/disk_market.py
+@@ -161,6 +161,7 @@ def run_disk_backtest(work, data, strategy, *, warm, symbol, spec, timeframe, st
+         raise ValueError("初始資金必須為正")
+     check_run(segments, start, end, None, symbol=symbol, timeframe=timeframe)
+     engine = _DiskEngine.__new__(_DiskEngine)
++    # DiskMarket uses _init_execution's local-fill defaults, shared with _Engine.
+     engine._init_execution(strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance)
+     engine.gate = DiskMarket(work, data, symbol, warm, end, cost, engine.pip)
+     engine.end = end
+diff --git a/src/fx/backtest/engine.py b/src/fx/backtest/engine.py
+index 566259d..e036dac 100644
+--- a/src/fx/backtest/engine.py
++++ b/src/fx/backtest/engine.py
+@@ -35,6 +35,7 @@ from .gate import M1_STEP, Gate
+ from .segments import HoldoutPass, check_run
+ from .strategy import (CancelOrder, Close, ClosedTradeView, Context, Modify, Open, OrderView, PartialExitView,
+                        PlaceOrder, PositionView)
++from .fx_next_costs import eurusd_swap_usd
+ 
+ log = logging.getLogger(__name__)
+ 
+@@ -103,7 +104,7 @@ class _Order:
+ 
+ class _Engine:
+     def __init__(self, m1, strategy, *, symbol, spec, timeframe, start, end, cost, sizing,
+-                 initial_balance, snapshots, segments=None, holdout=None):
++                 initial_balance, snapshots, segments=None, holdout=None, fill_mode="local", fx_next_tier="normal"):
+         m1 = m1.copy()
+         m1["time"] = pd.to_datetime(m1["time"], utc=True).dt.as_unit("ns")
+         m1 = m1.sort_values("time", kind="stable").reset_index(drop=True)
+@@ -117,7 +118,16 @@ class _Engine:
+         # 保留段守衛：實際回測區間 [start, end) 觸及保留段而沒有顯式放行 ⟹ HoldoutError
+         self.holdout_used = check_run(segments, start, end, holdout,
+                                       symbol=symbol, timeframe=timeframe)
+-        self._init_execution(strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance)
++        if fill_mode not in ("local", "fx-next"):
++            raise ValueError("fill_mode 只能是 local 或 fx-next")
++        if fx_next_tier not in ("normal", "double"):
++            raise ValueError("fx_next_tier 只能是 normal 或 double")
++        if fill_mode == "fx-next" and symbol != "EURUSD":
++            raise ValueError("目前 fx-next 成本與年度 swap 相容模式只支援 EURUSD")
++        if fill_mode == "fx-next" and cost.spread_floor_pips not in (None, 2, 2.0):
++            raise ValueError("fx-next pilot 報價點差下限固定為 2 pip")
++        self._init_execution(strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance,
++                             fill_mode=fill_mode, fx_next_tier=fx_next_tier)
+         self._set_market(m1, end)
+         closes = self.gate._closes(timeframe)
+         sel = (closes["open_time"] >= self.start) & (closes["close_time"] <= self.end)
+@@ -125,10 +135,13 @@ class _Engine:
+         self.snap_times = sorted({_utc(s).value for s in snapshots})
+         self.cursor = int(np.searchsorted(self.t, self.start.value, side="left"))
+ 
+-    def _init_execution(self, strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance):
++    def _init_execution(self, strategy, symbol, spec, timeframe, start, cost, sizing, initial_balance,
++                        *, fill_mode="local", fx_next_tier="normal"):
+         check_spec(symbol, spec)
+         self.symbol, self.spec, self.tf, self.start = symbol, spec, timeframe, start
+         self.strategy, self.cost, self.sizing = strategy, cost, sizing
++        self.fill_mode, self.fx_next_tier = fill_mode, fx_next_tier
++        self.fx_next_slippage_pips = 0.2 if fx_next_tier == "normal" else 0.4
+         self.pip = float(spec["pip_size"])
+         self.contract = float(spec["contract_size"])
+         self.slip = cost.slippage_pips * self.pip
+@@ -147,7 +160,17 @@ class _Engine:
+         self.closed_views: tuple = ()
+ 
+     def _set_market(self, m1: pd.DataFrame, end: pd.Timestamp):
+-        m1 = self.cost.apply(m1, self.pip)
++        self.raw_bid_open = m1["bid_open"].to_numpy("float64")
++        self.raw_ask_open = m1["ask_open"].to_numpy("float64")
++        if self.fill_mode == "fx-next":
++            if self.cost.mode != "data":
++                raise ValueError("fx-next 撮合要求 CostModel(mode='data')")
++            m1 = m1.copy()
++            floor = self.cost.spread_floor_pips if self.cost.spread_floor_pips is not None else 2.0
++            for f in ("open", "high", "low", "close"):
++                m1[f"ask_{f}"] = np.round(np.maximum(m1[f"ask_{f}"], m1[f"bid_{f}"] + floor * self.pip), 10)
++        else:
++            m1 = self.cost.apply(m1, self.pip)
+         self.end = end
+         self.t = m1["time"].to_numpy("datetime64[ns]").view("int64")
+         (self.bo, self.bh, self.bl, self.bc,
+@@ -181,7 +204,9 @@ class _Engine:
+             p = self.pos
+             px = float(self.bc[last] if p.dir > 0 else self.ac[last])
+             half = (self.ac[last] - self.bc[last]) / 2 / self.pip
+-            self._close(last, px, "end_of_data", half, 0.0, _ts(self.t[last]) + M1_STEP,
++            self._close(last, px, "end_of_data", 0.0 if self.fill_mode == "fx-next" else half,
++                        self.fx_next_slippage_pips if self.fill_mode == "fx-next" else 0.0,
++                        _ts(self.t[last]) + M1_STEP,
+                         extra=None, full_last=True)
+         return Result(self.trades, self.rejects, final, self.snapshots, self._params(),
+                       self.balance, len(self.decisions), self.orders)
+@@ -227,7 +252,11 @@ class _Engine:
+         if not isinstance(ins, (Open, Modify, Close, PlaceOrder, CancelOrder)):
+             raise TypeError(f"策略返回了未知指令 {ins!r}")
+         why = None
+-        if self.pending is not None:
++        if self.fill_mode == "fx-next" and isinstance(ins, (Modify, PlaceOrder, CancelOrder)):
++            why = "fx-next pilot 暫不支援改單或掛單語義"
++        elif self.fill_mode == "fx-next" and isinstance(ins, Close) and ins.fraction != 1.0:
++            why = "fx-next pilot 暫不支援分批平倉"
++        elif self.pending is not None:
+             why = "已有待成交指令"
+         elif isinstance(ins, (Open, PlaceOrder)) and self.pos is not None:
+             why = "已有持倉"
+@@ -260,8 +289,15 @@ class _Engine:
+             if self.order is not None:
+                 self._end_order("replaced", bar_time, note="被市價開倉指令替換", signal_time=T)
+             d = 1 if ins.direction == "long" else -1
+-            price = float(self.ao[i] + self.slip if d > 0 else self.bo[i] - self.slip)
+-            stop, tgt = float(ins.stop), (None if ins.target is None else float(ins.target))
++            price = float(self.ao[i] if d > 0 else self.bo[i]) if self.fill_mode == "fx-next" else float(self.ao[i] + self.slip if d > 0 else self.bo[i] - self.slip)
++            if ins.stop_distance is not None:
++                stop = price - d * float(ins.stop_distance)
++                tgt = (None if ins.target_distance is None else
++                       price + d * float(ins.target_distance))
++                if not math.isfinite(stop) or (tgt is not None and not math.isfinite(tgt)):
++                    return self._reject(ins, T, bar_time, "相對止損/止盈距離解析後價格非有限值")
++            else:
++                stop, tgt = float(ins.stop), (None if ins.target is None else float(ins.target))
+             if not _stop_is_valid(d, stop, price):
+                 return self._reject(ins, T, bar_time, f"止損 {stop} 不在成交價 {price} 的虧損一側")
+             if tgt is not None and (tgt - price) * d <= 0:
+@@ -279,7 +315,9 @@ class _Engine:
+                                         f"{self.spec['min_lot']}，不開倉")
+             self.n_trades += 1
+             self.pos = _Pos(self.n_trades, d, T, i, bar_time, price, lots, stop, tgt, stop, tgt,
+-                            dict(ins.indicators), half, self.cost.slippage_pips, size_factor=sf, entry_lots=lots)
++                            dict(ins.indicators), 0.0 if self.fill_mode == "fx-next" else half,
++                            self.fx_next_slippage_pips if self.fill_mode == "fx-next" else self.cost.slippage_pips,
++                            size_factor=sf, entry_lots=lots)
+         elif isinstance(ins, Modify):
+             p = self.pos
+             for name, new in (("stop", ins.stop), ("target", ins.target)):
+@@ -302,7 +340,7 @@ class _Engine:
+                 p.target = None
+         else:
+             p = self.pos
+-            price = float(self.bo[i] - self.slip if p.dir > 0 else self.ao[i] + self.slip)
++            price = float(self.bo[i] if p.dir > 0 else self.ao[i]) if self.fill_mode == "fx-next" else float(self.bo[i] - self.slip if p.dir > 0 else self.ao[i] + self.slip)
+             frac = float(ins.fraction)
+             if frac != 1.0:                          # 默認全平時一步都不多做，保證舊結果逐筆不變
+                 step, mn = float(self.spec["lot_step"]), float(self.spec["min_lot"])
+@@ -313,9 +351,10 @@ class _Engine:
+                                         f"低於最小手 {mn}，不平倉")
+                 rest = round(p.lots - part, 10)
+                 if rest >= mn - 1e-12:
+-                    return self._partial(i, price, part, half, T, ins)
++                    return self._partial(i, price, part, 0.0 if self.fill_mode == "fx-next" else half, T, ins)
+                 # 剩下的不足最小手 ⟹ 整筆全平（記下要求的比例）
+-            self._close(i, price, "signal_close", half, self.cost.slippage_pips, bar_time,
++            self._close(i, price, "signal_close", 0.0 if self.fill_mode == "fx-next" else half,
++                        self.fx_next_slippage_pips if self.fill_mode == "fx-next" else self.cost.slippage_pips, bar_time,
+                         extra=[], note=ins.reason, exit_signal_time=T, exit_indicators=dict(ins.indicators),
+                         fraction=frac if frac != 1.0 else None)
+ 
+@@ -353,13 +392,15 @@ class _Engine:
+                 trig = p.stop
+                 half = ((self.al[idx] - self.bl[idx]) if p.dir > 0
+                         else (self.ah[idx] - self.bh[idx])) / 2 / self.pip
+-            price = trig - self.slip * p.dir
+-            slip = self.cost.slippage_pips
++            price = trig if self.fill_mode == "fx-next" else trig - self.slip * p.dir
++            slip = self.fx_next_slippage_pips if self.fill_mode == "fx-next" else self.cost.slippage_pips
+         else:
+             reason, trig, price, slip = "target", p.target, p.target, 0.0
+             half = ((self.ah[idx] - self.bh[idx]) if p.dir > 0
+                     else (self.al[idx] - self.bl[idx])) / 2 / self.pip
+-        self._close(idx, price, reason, half, slip, _ts(self.t[idx]), extra=[trig])
++        self._close(idx, price, reason, 0.0 if self.fill_mode == "fx-next" else half,
++                    self.fx_next_slippage_pips if self.fill_mode == "fx-next" else slip,
++                    _ts(self.t[idx]), extra=[trig])
+ 
+     # ── 平倉與記帳 ──────────────────────────────────────
+     # ── 掛單 ────────────────────────────────────────────
+@@ -457,7 +498,7 @@ class _Engine:
+                 half = (self.ao[k] - self.bo[k]) / 2 / self.pip
+             else:
+                 half = ((self.al[k] - self.bl[k]) if d > 0 else (self.ah[k] - self.bh[k])) / 2 / self.pip
+-        half = float(half)
++        half = 0.0 if self.fill_mode == "fx-next" else float(half)
+         stop, tgt = float(oi.stop), (None if oi.target is None else float(oi.target))
+         why = None
+         through = through_stop
+@@ -493,7 +534,7 @@ class _Engine:
+         sl = self.bl[k] <= p.stop if d > 0 else self.ah[k] >= p.stop
+         if sl:
+             hf = ((self.al[k] - self.bl[k]) if d > 0 else (self.ah[k] - self.bh[k])) / 2 / self.pip
+-            return self._close(k, p.stop - self.slip * d, "stop", hf, self.cost.slippage_pips, bar_time,
++            return self._close(k, p.stop if self.fill_mode == "fx-next" else p.stop - self.slip * d, "stop", 0.0 if self.fill_mode == "fx-next" else hf, self.fx_next_slippage_pips if self.fill_mode == "fx-next" else self.cost.slippage_pips, bar_time,
+                                extra=[p.stop])
+         if k + 1 < j:
+             self._scan(k + 1, j)
+@@ -571,8 +612,21 @@ class _Engine:
+         pnl_usd = diff * self.contract * p.lots
+         pnl_pips = diff / self.pip
+         slip_pips = p.entry_slip_pips + exit_slip
+-        cost_pips = p.entry_spread_pips + exit_half + slip_pips
++        extra_spread = 0.0
++        swap_usd, swap_nights = 0.0, 0
++        if self.fill_mode == "fx-next":
++            if self.fx_next_tier == "double":
++                raw_spread = max(0.0, (self.raw_ask_open[idx] - self.raw_bid_open[idx]) / self.pip)
++                extra_spread = max(raw_spread, 2.0)
++            if self.symbol == "EURUSD":
++                swap_usd, swap_nights = eurusd_swap_usd(p.dir, p.lots, self.contract, p.entry_time, exit_time)
++            pnl_usd -= (extra_spread + slip_pips) * money_per_pip - swap_usd
++            pnl_pips -= extra_spread + slip_pips - swap_usd / money_per_pip
++        cost_pips = p.entry_spread_pips + exit_half + slip_pips + extra_spread
++        if self.fill_mode == "fx-next" and money_per_pip:
++            cost_pips -= swap_usd / money_per_pip
+         cost_usd = cost_pips * money_per_pip
++        cost_usd -= swap_usd
+         commission = 0.0
+         if self.cost.commission_usd_per_lot > 0:
+             commission = self.cost.commission_usd_per_lot * p.lots
+@@ -592,11 +646,22 @@ class _Engine:
+             "exit_indicators": dict(exit_indicators or {}), "regime": None,
+             "entry_spread_pips": p.entry_spread_pips, "exit_spread_pips": float(exit_half),
+             "slippage_pips": slip_pips, "cost_pips": cost_pips,
+-            "spread_cost_usd": (p.entry_spread_pips + exit_half) * money_per_pip,
++            "spread_cost_usd": (p.entry_spread_pips + exit_half + extra_spread) * money_per_pip,
+             "slippage_usd": slip_pips * money_per_pip, "cost_usd": cost_usd,
+             "pnl_pips": pnl_pips, "pnl_usd": pnl_usd, "mfe_pips": mfe, "mae_pips": mae,
+             "balance_after": self.balance,
+         }
++        if self.fill_mode == "fx-next":
++            entry_idx = p.entry_i
++            rec["quote_floor_pips"] = 2.0
++            rec["quoted_entry_spread_pips"] = float((self.ao[entry_idx] - self.bo[entry_idx]) / self.pip)
++            rec["quoted_exit_spread_pips"] = float((self.ao[idx] - self.bo[idx]) / self.pip)
++            risk_usd = abs(p.entry_price - p.initial_stop) * self.contract * p.lots
++            rec.update({"fx_next_tier": self.fx_next_tier, "extra_spread_cost_pips": extra_spread,
++                        "swap_usd": swap_usd, "swap_nights": swap_nights,
++                        "swap_pips": swap_usd / money_per_pip if money_per_pip else 0.0,
++                        "net_r": pnl_usd / risk_usd if risk_usd else None,
++                        "r_multiple": pnl_usd / risk_usd if risk_usd else None})
+         if self.cost.commission_usd_per_lot > 0:
+             rec["commission_usd"] = commission
+         self.trades.append(rec)
+@@ -687,6 +752,10 @@ class _Engine:
+         if self.pending is not None:
+             ins, T = self.pending
+             fields = dict(ins.__dict__)
++            # Keep legacy pending snapshots stable when the relative-price mode is unused.
++            for key in ("stop_distance", "target_distance"):
++                if fields.get(key) is None:
++                    fields.pop(key, None)
+             for k, dflt in (("fraction", 1.0), ("clear_target", False)):   # 新欄位取默認值時不列，舊狀態逐值不變
+                 if k in fields and fields[k] == dflt and type(fields[k]) is type(dflt):
+                     del fields[k]
+@@ -706,6 +775,14 @@ class _Engine:
+             "strategy": type(self.strategy).__name__,
+             "strategy_params": dict(getattr(self.strategy, "params", {}) or {}),
+         }
++        if self.fill_mode == "fx-next":
++            params["fill_mode"] = self.fill_mode
++            params["fx_next_tier"] = self.fx_next_tier
++            params["fx_next_spread_floor_pips"] = 2.0
++            params["fx_next_slippage_per_side_pips"] = self.fx_next_slippage_pips
++            params["fx_next_spread_multiplier"] = 1 if self.fx_next_tier == "normal" else 2
++            params["fx_next_semantics"] = "market_open_entries; one_sided_ask_floor; stop_target_and_market_close; static_positions; EURUSD_annual_swap"
++            params["fx_next_limitations"] = ["pending_orders", "stop_modifications", "partial_exits", "non_EURUSD_swap"]
+         # Keep legacy parameter serialization stable when the new costs are disabled.
+         if self.cost.commission_usd_per_lot > 0:
+             params["commission_usd_per_lot"] = self.cost.commission_usd_per_lot
+@@ -717,11 +794,15 @@ class _Engine:
+ def run_backtest(m1: pd.DataFrame, strategy, *, symbol: str, spec: dict, timeframe: str,
+                  start=None, end=None, cost: CostModel = CostModel(), sizing: Sizing = Sizing(),
+                  initial_balance: float = 10000.0, snapshots=(), segments: dict | None = None,
+-                 holdout: HoldoutPass | None = None) -> Result:
++                 holdout: HoldoutPass | None = None, fill_mode: str = "local",
++                 fx_next_tier: str = "normal") -> Result:
+     """跑一條管道。start 之前的數據只供閘口暖機；end 之後的數據先被丟棄。
+ 
+     snapshots：額外記錄這些時刻的狀態（處理完 time < 該時刻的 M1 與不晚於它的判定之後）。
+     segments：數據分段，默認讀 config/settings.yaml。
++    fill_mode 默認 local；可選 fx-next（EURUSD Golden pilot，normal/double 由 fx_next_tier 選擇）。
++      fx-next 使用單邊 2 pip Ask floor、每邊 0.2/0.4 pip 結算滑點和 EURUSD 年度 swap 表；
++      不支援掛單、止損改單、分批平倉或其他品種。
+     holdout：實際區間 [start, end) 觸及保留段時必須給 HoldoutPass，否則拋 HoldoutError；
+       放行會追加一行保留段使用記錄。
+     """
+@@ -729,4 +810,5 @@ def run_backtest(m1: pd.DataFrame, strategy, *, symbol: str, spec: dict, timefra
+         raise ValueError("初始資金必須為正")
+     return _Engine(m1, strategy, symbol=symbol, spec=spec, timeframe=timeframe, start=start,
+                    end=end, cost=cost, sizing=sizing, initial_balance=initial_balance,
+-                   snapshots=snapshots, segments=segments, holdout=holdout).run()
++                   snapshots=snapshots, segments=segments, holdout=holdout, fill_mode=fill_mode,
++                   fx_next_tier=fx_next_tier).run()
+diff --git a/src/fx/backtest/strategy.py b/src/fx/backtest/strategy.py
+index af8f957..aa78597 100644
+--- a/src/fx/backtest/strategy.py
++++ b/src/fx/backtest/strategy.py
+@@ -20,21 +20,40 @@ import pandas as pd
+ class Open:
+     """開倉。direction 為 'long' 或 'short'；必須有止損。
+ 
++    stop/target 默認為絕對價格。也可使用 stop_distance/target_distance 指定相對於實際成交價的
++    價格距離（非 pip 數）；相對模式必須提供 stop_distance，且不能同時提供絕對 stop/target。
+     size_factor：倉位比例，取值 (0, 1]。引擎按回測的倉位設定算出手數後乘以它，再按手數步長向下取整。
+     """
+     direction: str
+-    stop: float
++    stop: float | None = None
+     target: float | None = None
+     indicators: dict = field(default_factory=dict)
+     size_factor: float = 1.0
++    stop_distance: float | None = field(default=None, kw_only=True)
++    target_distance: float | None = field(default=None, kw_only=True)
+ 
+     def __post_init__(self):
+         if self.direction not in ("long", "short"):
+             raise ValueError(f"方向只能是 long/short，收到 {self.direction!r}")
+-        if self.stop is None or not math.isfinite(float(self.stop)):
+-            raise ValueError("開倉必須有有限的止損價")
+-        if self.target is not None and not math.isfinite(float(self.target)):
+-            raise ValueError("止盈價必須有限")
++        relative = self.stop_distance is not None or self.target_distance is not None
++        if relative:
++            if self.stop is not None or self.target is not None:
++                raise ValueError("絕對價格 stop/target 不能與相對距離同時使用")
++            if self.stop_distance is None:
++                raise ValueError("相對距離模式必須提供 stop_distance")
++            for name, value in (("stop_distance", self.stop_distance), ("target_distance", self.target_distance)):
++                if value is not None:
++                    try:
++                        valid = not isinstance(value, bool) and math.isfinite(float(value)) and float(value) > 0
++                    except (OverflowError, TypeError, ValueError):
++                        valid = False
++                    if not valid:
++                        raise ValueError(f"{name} 必須是有限正數")
++        else:
++            if self.stop is None or not math.isfinite(float(self.stop)):
++                raise ValueError("開倉必須有有限的止損價")
++            if self.target is not None and not math.isfinite(float(self.target)):
++                raise ValueError("止盈價必須有限")
+         _check_factor(self.size_factor)
+ 
+ 

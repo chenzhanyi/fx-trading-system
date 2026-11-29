@@ -268,3 +268,11 @@ compute_pool:
       reserve_mib: 8192      # 保留給 Windows、MT4 終端（Real03）與辦公室日常程式
       free_floor_mib: 3072   # 新工作放上去後，實際可用記憶體至少還剩 3 GiB
       light: false           # 遠端 exclusive=false：影子與研究可並行，按記憶體預算排（2026-11-22）
+
+# 外部驗證「fx-next 原引擎」第二後端：同事系統原始碼（唯讀）在獨立 Python 3.11 環境子程序中跑；
+# 結果只在外部驗證頁獨立顯示，不進篩選排名與影子盤。建置：.venv/bin/python scripts/setup_fx_next_backend.py
+fx_next_backend:
+  upstream_root: /Users/mac/Projects/fx-next-upstream
+  venv_python: .cache/fx-next-backend/venv/bin/python
+  timeout_s: 900             # 單次子程序上限（秒）
+  warmup_days: 200           # 與上游引擎預設預熱天數一致
