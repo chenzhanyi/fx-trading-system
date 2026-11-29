@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import sys
 
-from . import (begin_use, cache_put, configure, end_use, heartbeat, remove_lease, runtime_root, set_accepting,
-               status, sweep_leases)
+from . import (begin_use, cache_put, configure, end_use, heartbeat, refresh_usage, remove_lease, runtime_root,
+               set_accepting, status, sweep_leases)
 
 
 class Parser(argparse.ArgumentParser):
@@ -27,6 +27,8 @@ def _parse():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status").set_defaults(action=status, arguments=())
     commands.add_parser("heartbeat").set_defaults(action=heartbeat, arguments=())
+    # Started detached by `status` when the cached cache-usage figures are missing or old.
+    commands.add_parser("refresh-usage").set_defaults(action=refresh_usage, arguments=())
     settings = commands.add_parser("configure")
     settings.add_argument("--data-dir", required=True)
     settings.add_argument("--cpu-percent", type=int, required=True)

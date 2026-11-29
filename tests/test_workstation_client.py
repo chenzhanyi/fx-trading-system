@@ -484,3 +484,199 @@ def test_operator_remove_lease_cli_stale_without_force(root, monkeypatch):
     missing = subprocess.run([sys.executable, "-m", "fx.workstation", "--root", str(root), "remove-lease",
                               "screen-gone", "--force"], capture_output=True, encoding="utf-8", env=env, timeout=30)
     assert missing.returncode == 1 and json.loads(missing.stdout)["ok"] is False
+
+
+# --- status is read-only, non-blocking, and never walks the cache ---------------------------------
+
+@pytest.fixture
+def launches(monkeypatch):
+    calls = []
+    monkeypatch.setattr(workstation, "_launch_usage_refresh", lambda root: calls.append(root))
+    return calls
+
+
+def test_status_does_not_wait_for_a_writer_holding_the_lock(root, launches):
+    workstation.begin_use(root, "screen-abc", "screen")
+    with ThreadPoolExecutor(max_workers=8) as pool, workstation._locked(root):
+        started = time.monotonic()
+        futures = [pool.submit(lambda: (workstation.status(root), time.monotonic())) for _ in range(8)]
+        results = [future.result(timeout=5) for future in futures]
+    assert all(done - started < 1 for _, done in results)
+    assert all(result["active_tasks"][0]["id"] == "screen-abc" for result, _ in results)
+
+
+def test_concurrent_cli_status_calls_succeed_while_a_writer_holds_the_lock(root):
+    workstation.begin_use(root, "screen-abc", "screen")
+    command = [sys.executable, "-m", "fx.workstation", "--root", str(root), "status"]
+    with workstation._locked(root):
+        started = time.monotonic()
+        processes = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+                     for _ in range(6)]
+        outputs = [process.communicate(timeout=30) for process in processes]
+        elapsed = time.monotonic() - started
+    assert [process.returncode for process in processes] == [0] * 6, outputs
+    assert all(json.loads(out)["ok"] is True for out, _ in outputs)
+    assert elapsed < 15  # interpreter start-up dominates; the old code failed after its 4 s wait
+
+
+def test_status_uses_cached_usage_and_never_walks(root, monkeypatch, launches):
+    name = _put_fixture(root / "cache")
+    walk = workstation.cache.usage
+    monkeypatch.setattr(workstation.cache, "usage", lambda *_: pytest.fail("status walked the cache"))
+    first = workstation.status(root)
+    assert (first["cache_files"], first["cache_bytes"], first["cache_usage_age_seconds"]) == (None, None, None)
+    assert launches == [root]
+
+    monkeypatch.setattr(workstation.cache, "usage", walk)
+    assert workstation.refresh_usage(root)["recorded"] is True
+    assert not (root / workstation.USAGE_CLAIM_FILE).exists()
+    monkeypatch.setattr(workstation.cache, "usage", lambda *_: pytest.fail("status walked the cache"))
+    fresh = workstation.status(root)
+    assert (fresh["cache_files"], fresh["cache_bytes"]) == (1, len(b"market data"))
+    assert fresh["cache_usage_age_seconds"] < 5 and launches == [root]
+
+    # A publication adjusts the cached figures under the writer's own lock.
+    task = root / "jobs" / "prewarm-a"
+    other = _put_fixture(task, b"other market data")
+    workstation.begin_use(root, task.name, "prewarm")
+    workstation.cache_put(root, task.name, Path(other).stem)
+    workstation.cache_put(root, task.name, Path(other).stem)  # re-publishing the same file adds nothing
+    assert (workstation.status(root)["cache_files"], workstation.status(root)["cache_bytes"]) == (
+        2, len(b"market data") + len(b"other market data"))
+    assert (root / "cache" / name).exists()
+
+    # Old figures are still shown (with their age) while a background refresh is requested.
+    from datetime import timedelta
+    record = json.loads((root / workstation.USAGE_FILE).read_text(encoding="utf-8"))
+    record["computed_at"] = (workstation._now() - timedelta(hours=2)).isoformat()
+    (root / workstation.USAGE_FILE).write_text(json.dumps(record), encoding="utf-8")
+    old = workstation.status(root)
+    assert old["cache_files"] == 2 and old["cache_usage_age_seconds"] >= 7200 and len(launches) == 2
+
+    # Figures for another data directory are never reported.
+    record["data_dir"] = str(root.parent / "elsewhere")
+    (root / workstation.USAGE_FILE).write_text(json.dumps(record), encoding="utf-8")
+    assert workstation.status(root)["cache_files"] is None and len(launches) == 3
+
+
+def test_refresh_discards_its_walk_when_a_writer_changed_the_figures(root, monkeypatch):
+    _put_fixture(root / "cache")
+    workstation.refresh_usage(root)
+    walk = workstation.cache.usage
+
+    def racing_walk(directory):
+        with workstation._locked(root):
+            workstation._adjust_usage(root, root / "cache", 1, 5)
+        return walk(directory)
+
+    monkeypatch.setattr(workstation.cache, "usage", racing_walk)
+    assert workstation.refresh_usage(root)["recorded"] is False
+    record = json.loads((root / workstation.USAGE_FILE).read_text(encoding="utf-8"))
+    assert (record["files"], record["bytes"]) == (2, len(b"market data") + 5)
+
+
+def test_background_refresh_runs_detached_once(root, monkeypatch):
+    _put_fixture(root / "cache")
+    workstation._launch_usage_refresh(root)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not (root / workstation.USAGE_FILE).exists():
+        time.sleep(0.1)
+    while time.monotonic() < deadline and (root / workstation.USAGE_CLAIM_FILE).exists():
+        time.sleep(0.1)
+    record = json.loads((root / workstation.USAGE_FILE).read_text(encoding="utf-8"))
+    assert (record["files"], record["data_dir"]) == (1, str(root / "cache"))
+    assert not (root / workstation.USAGE_CLAIM_FILE).exists()
+
+    # A fresh claim (a refresh already running) prevents a second process.
+    (root / workstation.USAGE_CLAIM_FILE).touch()
+    monkeypatch.setattr(workstation.subprocess, "Popen", lambda *a, **k: pytest.fail("second refresher"))
+    workstation._launch_usage_refresh(root)
+    # An abandoned claim expires.
+    old = time.time() - workstation.USAGE_CLAIM_EXPIRY_SECONDS - 5
+    os.utime(root / workstation.USAGE_CLAIM_FILE, (old, old))
+    spawned = []
+    monkeypatch.setattr(workstation.subprocess, "Popen", lambda *a, **k: spawned.append(a))
+    workstation._launch_usage_refresh(root)
+    assert len(spawned) == 1
+
+
+# --- dead or unverifiable workers are never shown as running --------------------------------------
+
+def _lease_with_marker(root, task_id, minutes):
+    job = _old_lease(root, task_id, minutes=minutes, marker={})
+    return job
+
+
+@pytest.mark.parametrize("process,minutes,expected", [
+    ("live", 60 * 24 * 9, "running"),
+    ("dead", 1, "lost"),
+    ("dead", 60 * 24 * 9, None),          # stale: hidden even when the sweep cannot run
+    ("unknown", 60 * 24 * 9, "unverified"),
+])
+def test_task_state_follows_worker_liveness(root, monkeypatch, launches, process, minutes, expected):
+    _lease_with_marker(root, "screen-x", minutes)
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: process)
+    with workstation._locked(root):            # a writer is busy: status takes the read-only path
+        tasks = workstation.status(root)["active_tasks"]
+    assert [task["state"] for task in tasks] == ([expected] if expected else [])
+    if expected == "running":
+        assert tasks[0]["pid"] == 4242
+    assert "screen-x" in json.loads((root / workstation.LEASE_FILE).read_text())  # read-only: nothing removed
+    assert _log(root) == []
+
+
+def test_marker_without_lease_is_running_only_when_verified(root, monkeypatch, launches):
+    job = root / "jobs" / "optimize-a"
+    job.mkdir(parents=True)
+    (job / "worker.pid.json").write_text(json.dumps({
+        "pid": 4242, "executable": str(root / "runtime" / "python.exe"),
+        "manifest": str(job / "manifest.json"), "creation_filetime": "1"}), encoding="utf-8")
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "unknown")
+    assert [task["state"] for task in workstation.status(root)["active_tasks"]] == ["unverified"]
+    old = time.time() - workstation.LEASE_GRACE_SECONDS - 60
+    os.utime(job / "worker.pid.json", (old, old))
+    assert workstation.status(root)["active_tasks"] == []
+    monkeypatch.setattr(workstation, "_process_state", lambda *_: "dead")
+    assert workstation.status(root)["active_tasks"] == []
+
+
+def _snapshot_entry(pointer_size, pid, created, next_entry):
+    size = 0x58 if pointer_size == 8 else 0x48
+    entry = bytearray(size)
+    import struct
+    struct.pack_into("<I", entry, 0, next_entry)
+    struct.pack_into("<q", entry, 0x20, created)
+    struct.pack_into("<Q" if pointer_size == 8 else "<I", entry, 0x50 if pointer_size == 8 else 0x44, pid)
+    return bytes(entry)
+
+
+@pytest.mark.parametrize("pointer_size", [8, 4])
+def test_process_snapshot_parser(pointer_size):
+    first = _snapshot_entry(pointer_size, 0, 0, 0)
+    second = _snapshot_entry(pointer_size, 4242, 133000000000000000, 0)
+    data = _snapshot_entry(pointer_size, 0, 0, len(first)) + second
+    assert workstation._parse_process_snapshot(data, pointer_size) == {0: 0, 4242: 133000000000000000}
+    with pytest.raises(ValueError):
+        workstation._parse_process_snapshot(data[:len(first) + 8], pointer_size)
+
+
+def test_snapshot_state_detects_pid_reuse(monkeypatch):
+    def state(pid, created):
+        monkeypatch.setattr(workstation, "_snapshot_memo", None)
+        return workstation._snapshot_state(pid, created)
+
+    monkeypatch.setattr(workstation, "_process_snapshot", lambda: {4242: 133000000000000000})
+    assert state(4242, "133000000000000000") == "live"
+    assert state(4242, "133000000000000001") == "dead"   # PID reused by another process
+    assert state(4343, "133000000000000000") == "dead"   # process gone
+
+    def broken():
+        raise OSError("denied")
+
+    monkeypatch.setattr(workstation, "_process_snapshot", broken)
+    assert state(4242, "133000000000000000") == "unknown"
+    # Within one status call the system-wide list is queried once.
+    calls = []
+    monkeypatch.setattr(workstation, "_process_snapshot", lambda: calls.append(1) or {1: 5})
+    monkeypatch.setattr(workstation, "_snapshot_memo", None)
+    assert [workstation._snapshot_state(1, "5") for _ in range(3)] == ["live"] * 3 and calls == [1]

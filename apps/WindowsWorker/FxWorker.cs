@@ -186,8 +186,16 @@ namespace FxWorker
         private static readonly Color Surface = Color.FromArgb(239, 244, 246);
         private static readonly Color Accent = Color.FromArgb(22, 104, 92);
         private static readonly Color Warning = Color.FromArgb(144, 64, 28);
+        private static readonly Color Neutral = Color.FromArgb(235, 242, 243);
+        private static readonly Color NeutralBorder = Color.FromArgb(214, 224, 228);
+        private static readonly Color DisabledFill = Color.FromArgb(226, 231, 233);
+        private const int WmDpiChanged = 0x02E0;
+        // Consecutive refresh failures tolerated before the last good status is replaced by an error.
+        private const int FailuresBeforeError = 3;
         private readonly WorkerCli cli;
         private readonly System.Windows.Forms.Timer timer;
+        private readonly TableLayoutPanel shell;
+        private readonly Control[] shellRows;
         private readonly Label identity;
         private readonly Label connection;
         private readonly Label acceptingLabel;
@@ -204,6 +212,10 @@ namespace FxWorker
         private readonly Button save;
         private readonly Button refresh;
         private readonly ListView tasks;
+        private readonly List<Metric> metrics = new List<Metric>();
+        private readonly string family;
+        private readonly float systemDpi;
+        private float dpi;
         private bool loaded;
         private bool accepting;
         private bool busy;
@@ -211,64 +223,95 @@ namespace FxWorker
         private bool dirty;
         private bool populating;
         private int taskCount;
+        private int failures;
+        private DateTime lastSuccess = DateTime.MinValue;
         private string cliError;
         internal int SmokeExitCode { get; private set; }
+
+        // Logical (96 DPI) sizes of one control, re-applied whenever the window's DPI changes.
+        private sealed class Metric
+        {
+            internal Control Control;
+            internal Padding Margin;
+            internal Padding Padding;
+            internal float FontSize;
+            internal FontStyle FontStyle;
+            internal int Width;
+            internal int MinimumWidth;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect
+        {
+            internal int Left;
+            internal int Top;
+            internal int Right;
+            internal int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr window);
 
         internal WorkerForm(string root)
         {
             cli = new WorkerCli(root);
             Text = "外匯研究工作站";
             Name = "FxWorker";
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Every size below is in 96-DPI units and scaled by Px(); WinForms must not scale again.
+            AutoScaleMode = AutoScaleMode.None;
+            using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
+                systemDpi = screen.DpiX > 0 ? screen.DpiX : 96F;
+            dpi = systemDpi;
+            family = PickFontFamily();
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(840, 675);
-            MinimumSize = new Size(700, 570);
-            Font = new Font("Microsoft JhengHei UI", 10F);
+            AutoScroll = true;
             BackColor = Surface;
             ForeColor = Ink;
+            SuspendLayout();
 
-            var shell = Table(1, 6);
-            shell.Padding = new Padding(18, 14, 18, 12);
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 208));
+            shell = Table(1, 6);
+            shell.AutoSize = false;
+            Track(shell, Padding.Empty, new Padding(18, 14, 18, 12));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(shell);
 
             var heading = Table(2, 2);
             heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
-            heading.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
-            heading.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-            var title = Caption("外匯研究工作站", Ink);
-            title.Font = new Font(Font.FontFamily, 20F, FontStyle.Bold);
+            heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            heading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            heading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            Track(heading, new Padding(0, 0, 0, 10), Padding.Empty);
+            var title = Caption("外匯研究工作站", Ink, false);
+            TrackFont(title, 20F, FontStyle.Bold);
             heading.Controls.Add(title, 0, 0);
-            heading.Controls.Add(Caption("管理本機運算資源與控制端派來的任務", Subtle), 0, 1);
+            var subtitle = Caption("管理本機運算資源與控制端派來的任務", Subtle, true);
+            heading.Controls.Add(subtitle, 0, 1);
             refresh = ActionButton("重新整理", false);
             refresh.Name = "Refresh";
+            refresh.Anchor = AnchorStyles.Right;
             heading.Controls.Add(refresh, 1, 0);
             heading.SetRowSpan(refresh, 2);
-            refresh.Anchor = AnchorStyles.Right;
-            refresh.Width = 102;
             shell.Controls.Add(heading, 0, 0);
 
             var overview = Card(3, 2);
             overview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
             overview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
             overview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
-            overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-            overview.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            overview.Controls.Add(Caption("工作站", Subtle), 0, 0);
-            overview.Controls.Add(Caption("控制端連線", Subtle), 1, 0);
-            overview.Controls.Add(Caption("接收任務", Subtle), 2, 0);
-            identity = Caption("正在讀取…", Ink);
+            overview.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            overview.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            overview.Controls.Add(Spaced(Caption("工作站", Subtle, true)), 0, 0);
+            overview.Controls.Add(Spaced(Caption("控制端連線", Subtle, true)), 1, 0);
+            overview.Controls.Add(Spaced(Caption("接收任務", Subtle, true)), 2, 0);
+            identity = Spaced(Caption("正在讀取…", Ink, true));
             identity.Name = "Identity";
-            connection = Caption("正在讀取…", Subtle);
+            connection = Spaced(Caption("正在讀取…", Subtle, true));
             connection.Name = "Connection";
-            acceptingLabel = Caption("正在讀取…", Subtle);
+            acceptingLabel = Spaced(Caption("正在讀取…", Subtle, true));
             acceptingLabel.Name = "Accepting";
             overview.Controls.Add(identity, 0, 1);
             overview.Controls.Add(connection, 1, 1);
@@ -276,75 +319,80 @@ namespace FxWorker
             shell.Controls.Add(overview, 0, 1);
 
             var settings = Card(4, 5);
-            settings.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 127));
+            settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            settings.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
-            settings.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
-            settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
-            settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
-            settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
-            settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
-            settings.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int row = 0; row < 5; row++)
+                settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var settingsTitle = SectionTitle("本機設定");
             settings.Controls.Add(settingsTitle, 0, 0);
             settings.SetColumnSpan(settingsTitle, 4);
 
-            var pathLabel = Caption("歷史資料位置", Ink);
+            var pathLabel = FieldLabel("歷史資料位置");
             settings.Controls.Add(pathLabel, 0, 1);
-            dataDir = new TextBox { Name = "DataDirectory", AccessibleName = pathLabel.Text, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 8, 3) };
+            dataDir = new TextBox { Name = "DataDirectory", AccessibleName = pathLabel.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+            Track(dataDir, new Padding(0, 4, 8, 4), Padding.Empty);
             settings.Controls.Add(dataDir, 1, 1);
             settings.SetColumnSpan(dataDir, 2);
             browse = ActionButton("選擇資料夾", false);
             browse.Name = "Browse";
             settings.Controls.Add(browse, 3, 1);
 
-            var cpuLabel = Caption("CPU 上限 (%)", Ink);
+            var cpuLabel = FieldLabel("CPU 上限 (%)");
             settings.Controls.Add(cpuLabel, 0, 2);
             cpu = NumberInput("CpuPercent", cpuLabel.Text, 1, 100);
             settings.Controls.Add(cpu, 1, 2);
-            var memoryLabel = Caption("記憶體 (MiB)", Ink);
+            var memoryLabel = FieldLabel("記憶體 (MiB)");
             settings.Controls.Add(memoryLabel, 0, 3);
             memory = NumberInput("MemoryMib", memoryLabel.Text, 256, 65536);
             memory.ThousandsSeparator = true;
             settings.Controls.Add(memory, 1, 3);
 
-            limits = new CheckBox
-            {
-                Name = "LimitsEnabled", Text = "啟用資源上限", Dock = DockStyle.Fill,
-                Margin = Padding.Empty, AutoEllipsis = true
-            };
+            limits = new CheckBox { Name = "LimitsEnabled", Text = "啟用資源上限", AutoSize = true, Anchor = AnchorStyles.Left };
+            Track(limits, new Padding(0, 4, 8, 4), Padding.Empty);
             settings.Controls.Add(limits, 2, 2);
             settings.SetColumnSpan(limits, 2);
 
             save = ActionButton("儲存設定", true);
             save.Name = "Save";
             settings.Controls.Add(save, 3, 3);
-            settingsHint = Caption("工作站沒有執行中的任務時，即可儲存設定。", Subtle);
+            settingsHint = Caption("工作站沒有執行中的任務時，即可儲存設定。", Subtle, true);
             settingsHint.Name = "ResourceLimits";
+            Track(settingsHint, new Padding(0, 6, 0, 0), Padding.Empty);
             settings.Controls.Add(settingsHint, 0, 4);
             settings.SetColumnSpan(settingsHint, 4);
             shell.Controls.Add(settings, 0, 2);
 
             var queue = Card(2, 2);
+            queue.AutoSize = false;
+            queue.Dock = DockStyle.Fill;
             queue.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            queue.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 184));
-            queue.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
+            queue.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            queue.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             queue.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var queueHeader = new FlowLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
+                FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Left | AnchorStyles.Right
+            };
+            Track(queueHeader, new Padding(0, 0, 8, 6), Padding.Empty);
             var queueHeading = SectionTitle("研究任務");
-            cache = Caption("正在讀取快取…", Subtle);
+            queueHeading.Anchor = AnchorStyles.Left;
+            Track(queueHeading, new Padding(0, 2, 16, 2), Padding.Empty, 12F, FontStyle.Bold);
+            cache = Caption("正在讀取快取…", Subtle, false);
             cache.Name = "Cache";
-            cache.TextAlign = ContentAlignment.MiddleCenter;
-            var queueHeader = Table(2, 1);
-            queueHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
-            queueHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
-            queueHeader.Controls.Add(queueHeading, 0, 0);
-            queueHeader.Controls.Add(cache, 1, 0);
+            cache.Anchor = AnchorStyles.Left;
+            Track(cache, new Padding(0, 6, 0, 2), Padding.Empty);
+            queueHeader.Controls.Add(queueHeading);
+            queueHeader.Controls.Add(cache);
             queue.Controls.Add(queueHeader, 0, 0);
 
             pause = ActionButton("暫停接收研究任務", false);
             pause.Name = "Pause";
+            pause.Anchor = AnchorStyles.Right | AnchorStyles.Top;
             queue.Controls.Add(pause, 1, 0);
-            var taskPanel = new Panel { Dock = DockStyle.Fill };
+            var taskPanel = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             tasks = new ListView
             {
                 Name = "Tasks", AccessibleName = "執行中的研究任務", Dock = DockStyle.Fill,
@@ -355,29 +403,30 @@ namespace FxWorker
             tasks.Columns.Add("類型", 120);
             tasks.Columns.Add("狀態", 100);
             tasks.Columns.Add("開始時間", 160);
-            tasks.SizeChanged += delegate
+            tasks.SizeChanged += delegate { SizeTaskColumns(); };
+            taskEmpty = new Label
             {
-                int space = Math.Max(420, tasks.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2);
-                tasks.Columns[0].Width = space * 36 / 100;
-                tasks.Columns[1].Width = space * 18 / 100;
-                tasks.Columns[2].Width = space * 17 / 100;
-                tasks.Columns[3].Width = space - tasks.Columns[0].Width - tasks.Columns[1].Width - tasks.Columns[2].Width;
+                Name = "TaskEmpty", Text = "正在讀取任務…", ForeColor = Subtle, Dock = DockStyle.Fill,
+                AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle, Margin = Padding.Empty
             };
-            taskEmpty = Caption("正在讀取任務…", Subtle);
-            taskEmpty.Name = "TaskEmpty";
-            taskEmpty.TextAlign = ContentAlignment.MiddleCenter;
-            taskEmpty.BackColor = Color.White;
-            taskEmpty.BorderStyle = BorderStyle.FixedSingle;
             taskPanel.Controls.Add(tasks);
             taskPanel.Controls.Add(taskEmpty);
             queue.Controls.Add(taskPanel, 0, 1);
             queue.SetColumnSpan(taskPanel, 2);
             shell.Controls.Add(queue, 0, 3);
 
-            feedback = Caption("", Subtle);
+            feedback = Caption("", Subtle, true);
             feedback.Name = "Feedback";
+            Track(feedback, new Padding(0, 2, 0, 4), Padding.Empty);
             shell.Controls.Add(feedback, 0, 4);
-            shell.Controls.Add(Caption("暫停接收或關閉視窗後，執行中的策略研究與影子交易仍會繼續。", Subtle), 0, 5);
+            var footer = Caption("暫停接收或關閉視窗後，執行中的策略研究與影子交易仍會繼續。", Subtle, true);
+            shell.Controls.Add(footer, 0, 5);
+            shellRows = new Control[] { heading, overview, settings, feedback, footer };
+
+            ApplyMetrics();
+            ResumeLayout(false);
+            FitToScreen(true);
 
             dataDir.TextChanged += MarkDirty;
             cpu.ValueChanged += MarkDirty;
@@ -418,6 +467,19 @@ namespace FxWorker
             UpdateButtons();
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // The window may open on a monitor whose DPI differs from the system DPI.
+            float windowDpi = WindowDpi();
+            if (Math.Abs(windowDpi - dpi) > 0.5F)
+            {
+                dpi = windowDpi;
+                ApplyMetrics();
+                FitToScreen(true);
+            }
+        }
+
         protected override void WndProc(ref Message message)
         {
             if (message.Msg == Program.ActivateMessage && Program.ActivateMessage != 0)
@@ -427,7 +489,107 @@ namespace FxWorker
                 Activate();
                 return;
             }
+            if (message.Msg == WmDpiChanged)
+            {
+                int next = (int)((long)message.WParam & 0xFFFF);
+                if (next > 0 && Math.Abs(next - dpi) > 0.5F)
+                {
+                    dpi = next;
+                    ApplyMetrics();
+                }
+                var suggested = (Rect)Marshal.PtrToStructure(message.LParam, typeof(Rect));
+                FitToScreen(false);
+                Bounds = Rectangle.FromLTRB(suggested.Left, suggested.Top, suggested.Right, suggested.Bottom);
+                message.Result = IntPtr.Zero;
+                return;
+            }
             base.WndProc(ref message);
+        }
+
+        private float WindowDpi()
+        {
+            try
+            {
+                uint value = GetDpiForWindow(Handle);
+                if (value > 0)
+                    return value;
+            }
+            catch (EntryPointNotFoundException) { }
+            return systemDpi;
+        }
+
+        private int Px(int value)
+        {
+            return (int)Math.Round(value * dpi / 96F);
+        }
+
+        private Padding Px(Padding value)
+        {
+            return new Padding(Px(value.Left), Px(value.Top), Px(value.Right), Px(value.Bottom));
+        }
+
+        private void ApplyMetrics()
+        {
+            SuspendLayout();
+            // Point sizes already follow the system DPI; only a different monitor DPI needs a factor.
+            float fontScale = dpi / systemDpi;
+            Font = new Font(family, 10F * fontScale);
+            foreach (Metric metric in metrics)
+            {
+                metric.Control.Margin = Px(metric.Margin);
+                metric.Control.Padding = Px(metric.Padding);
+                if (metric.FontSize > 0)
+                    metric.Control.Font = new Font(family, metric.FontSize * fontScale, metric.FontStyle);
+                if (metric.Width > 0)
+                    metric.Control.Width = Px(metric.Width);
+                if (metric.MinimumWidth > 0)
+                    metric.Control.MinimumSize = new Size(Px(metric.MinimumWidth), 0);
+            }
+            ResumeLayout(true);
+            SizeTaskColumns();
+        }
+
+        // Minimum size from the real content height; never larger than the screen (scroll instead).
+        private void FitToScreen(bool initial)
+        {
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            int width = Px(660);
+            int inner = width - shell.Padding.Horizontal;
+            int height = shell.Padding.Vertical + Px(150);
+            foreach (Control row in shellRows)
+                height += row.GetPreferredSize(new Size(inner, 0)).Height + row.Margin.Vertical;
+            shell.MinimumSize = new Size(width, height);
+            Size frame = SizeFromClientSize(new Size(width, height));
+            MinimumSize = new Size(Math.Min(frame.Width, area.Width), Math.Min(frame.Height, area.Height));
+            if (initial)
+            {
+                Size wanted = SizeFromClientSize(new Size(Px(860), Math.Max(height, Px(680))));
+                Size = new Size(Math.Min(wanted.Width, area.Width), Math.Min(wanted.Height, area.Height));
+            }
+        }
+
+        private void SizeTaskColumns()
+        {
+            if (tasks == null || tasks.Columns.Count < 4)
+                return;
+            int space = Math.Max(Px(320), tasks.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2);
+            tasks.Columns[0].Width = space * 36 / 100;
+            tasks.Columns[1].Width = space * 18 / 100;
+            tasks.Columns[2].Width = space * 17 / 100;
+            tasks.Columns[3].Width = space - tasks.Columns[0].Width - tasks.Columns[1].Width - tasks.Columns[2].Width;
+        }
+
+        private static string PickFontFamily()
+        {
+            foreach (string name in new[] { "Microsoft JhengHei UI", "Microsoft YaHei UI", "Microsoft JhengHei", "Microsoft YaHei" })
+            {
+                using (var probe = new Font(name, 10F))
+                {
+                    if (String.Equals(probe.Name, name, StringComparison.OrdinalIgnoreCase))
+                        return name;
+                }
+            }
+            return SystemFonts.MessageBoxFont.Name;
         }
 
         private async Task RefreshAsync(bool manual)
@@ -444,21 +606,18 @@ namespace FxWorker
                     return;
 
                 ApplyStatus(status, false);
+                lastSuccess = DateTime.UtcNow;
                 if (manual)
                     ShowFeedback("已更新工作站狀態。", false);
-                else if (cliError != null)
+                else if (cliError != null || failures > 0)
                     ShowFeedback("", false);
+                failures = 0;
                 cliError = null;
             }
             catch (Exception error)
             {
                 if (!IsDisposed)
-                {
-                    cliError = error.Message;
-                    connection.Text = "無法讀取本機狀態";
-                    connection.ForeColor = Warning;
-                    ShowFeedback("狀態讀取失敗：" + cliError, true);
-                }
+                    RefreshFailed(error.Message);
             }
             finally
             {
@@ -466,6 +625,34 @@ namespace FxWorker
                 if (!IsDisposed)
                     UpdateButtons();
             }
+        }
+
+        // A single slow or busy read keeps the last good status on screen; only repeated failures
+        // (or no status at all yet) are reported as an error.
+        private void RefreshFailed(string message)
+        {
+            failures++;
+            string age = loaded ? "上次更新 " + Ago(DateTime.UtcNow - lastSuccess) + "前" : null;
+            if (loaded && failures < FailuresBeforeError)
+            {
+                ShowFeedback("狀態暫時無法更新，畫面為" + age + "的資料，稍後自動重試。", false);
+                return;
+            }
+            cliError = message;
+            connection.Text = "無法讀取本機狀態";
+            connection.ForeColor = Warning;
+            ShowFeedback("狀態讀取失敗：" + message + (age == null ? "" : "（" + age + "）"), true);
+        }
+
+        private static string Ago(TimeSpan span)
+        {
+            if (span.TotalSeconds < 60)
+                return Math.Max(0, (int)span.TotalSeconds) + " 秒";
+            if (span.TotalMinutes < 60)
+                return (int)span.TotalMinutes + " 分鐘";
+            if (span.TotalHours < 48)
+                return (int)span.TotalHours + " 小時";
+            return (int)span.TotalDays + " 天";
         }
 
         private async Task UpdateAsync(string success, bool replaceEdits, params string[] args)
@@ -483,6 +670,8 @@ namespace FxWorker
                 if (!IsDisposed)
                 {
                     ApplyStatus(status, replaceEdits);
+                    lastSuccess = DateTime.UtcNow;
+                    failures = 0;
                     cliError = null;
                     ShowFeedback(success, false);
                 }
@@ -538,9 +727,18 @@ namespace FxWorker
             acceptingLabel.ForeColor = accepting ? Accent : Warning;
             pause.Text = accepting ? "暫停接收研究任務" : "恢復接收研究任務";
 
-            long bytes = WorkerCli.Number(status, "cache_bytes");
-            long files = WorkerCli.Number(status, "cache_files");
-            cache.Text = String.Format("快取 {0:N0} 個檔案  ·  {1}", files, FormatSize(bytes));
+            if (WorkerCli.Value(status, "cache_files") == null)
+            {
+                cache.Text = "快取統計中…";
+            }
+            else
+            {
+                long bytes = WorkerCli.Number(status, "cache_bytes");
+                long files = WorkerCli.Number(status, "cache_files");
+                long age = WorkerCli.Number(status, "cache_usage_age_seconds");
+                cache.Text = String.Format("快取 {0:N0} 個檔案  ·  {1}", files, FormatSize(bytes))
+                    + (age >= 900 ? "  ·  " + Ago(TimeSpan.FromSeconds(age)) + "前統計" : "");
+            }
             UpdateTasks(WorkerCli.Value(status, "active_tasks") as IEnumerable);
             loaded = true;
         }
@@ -561,10 +759,13 @@ namespace FxWorker
                             continue;
 
                         string id = WorkerCli.StringValue(info, "id");
+                        string state = WorkerCli.StringValue(info, "state");
                         var entry = new ListViewItem(String.IsNullOrEmpty(id) ? "—" : id);
                         entry.SubItems.Add(TaskKind(WorkerCli.StringValue(info, "kind")));
-                        entry.SubItems.Add(TaskState(WorkerCli.StringValue(info, "state")));
+                        entry.SubItems.Add(TaskState(state));
                         entry.SubItems.Add(FormatTime(WorkerCli.StringValue(info, "started_at"), "MM/dd HH:mm:ss"));
+                        if (state == "lost" || state == "unverified")
+                            entry.ForeColor = Warning;
                         tasks.Items.Add(entry);
                         entry.Selected = id == selected;
                     }
@@ -599,6 +800,10 @@ namespace FxWorker
             pause.Enabled = editable && !busy && cliError == null;
             refresh.Enabled = !busy;
             save.Enabled = editable && !busy && cliError == null && dirty && taskCount == 0;
+            // Windows draws disabled flat-button text in grey; keep it readable on a light fill.
+            save.BackColor = save.Enabled ? Accent : DisabledFill;
+            save.ForeColor = save.Enabled ? Color.White : Subtle;
+            save.FlatAppearance.BorderColor = save.Enabled ? Accent : NeutralBorder;
         }
 
         private void MarkDirty(object sender, EventArgs e)
@@ -667,8 +872,50 @@ namespace FxWorker
                 case "running": return "執行中";
                 case "starting": return "啟動中";
                 case "queued": return "等待中";
+                case "assigned": return "已指派";
+                case "lost": return "已失聯";
+                case "unverified": return "無法確認";
                 default: return String.IsNullOrEmpty(state) ? "—" : state;
             }
+        }
+
+        private Metric Track(Control control, Padding margin, Padding padding)
+        {
+            Metric metric = null;
+            foreach (Metric existing in metrics)
+            {
+                if (existing.Control == control)
+                    metric = existing;
+            }
+            if (metric == null)
+            {
+                metric = new Metric { Control = control };
+                metrics.Add(metric);
+            }
+            metric.Margin = margin;
+            metric.Padding = padding;
+            return metric;
+        }
+
+        private void Track(Control control, Padding margin, Padding padding, float fontSize, FontStyle style)
+        {
+            Metric metric = Track(control, margin, padding);
+            metric.FontSize = fontSize;
+            metric.FontStyle = style;
+        }
+
+        private void TrackFont(Control control, float fontSize, FontStyle style)
+        {
+            foreach (Metric metric in metrics)
+            {
+                if (metric.Control == control)
+                {
+                    metric.FontSize = fontSize;
+                    metric.FontStyle = style;
+                    return;
+                }
+            }
+            Track(control, Padding.Empty, Padding.Empty, fontSize, style);
         }
 
         private static TableLayoutPanel Table(int columns, int rows)
@@ -676,55 +923,76 @@ namespace FxWorker
             return new TableLayoutPanel
             {
                 ColumnCount = columns, RowCount = rows, GrowStyle = TableLayoutPanelGrowStyle.FixedSize,
-                Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty
+                Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty, Padding = Padding.Empty
             };
         }
 
-        private static TableLayoutPanel Card(int columns, int rows)
+        private TableLayoutPanel Card(int columns, int rows)
         {
             var panel = Table(columns, rows);
             panel.BackColor = Color.White;
-            panel.Padding = new Padding(15, 9, 15, 10);
-            panel.Margin = new Padding(0, 0, 0, 9);
+            Track(panel, new Padding(0, 0, 0, 9), new Padding(15, 9, 15, 10));
             return panel;
         }
 
-        private static Label Caption(string text, Color color)
+        // AutoSize labels: wrap=true fills the cell width and wraps; otherwise sized to the text.
+        private Label Caption(string text, Color color, bool wrap)
         {
-            return new Label
+            var label = new Label
             {
-                Text = text, ForeColor = color, Dock = DockStyle.Fill, AutoEllipsis = true,
-                TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty
+                Text = text, ForeColor = color, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft,
+                Anchor = wrap ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left
             };
+            Track(label, Padding.Empty, Padding.Empty);
+            return label;
+        }
+
+        private Label Spaced(Label label)
+        {
+            Track(label, new Padding(0, 2, 10, 2), Padding.Empty);
+            return label;
+        }
+
+        private Label FieldLabel(string text)
+        {
+            var label = Caption(text, Ink, false);
+            Track(label, new Padding(0, 4, 14, 4), Padding.Empty);
+            return label;
         }
 
         private Label SectionTitle(string text)
         {
-            var label = Caption(text, Ink);
-            label.Font = new Font(Font.FontFamily, 12F, FontStyle.Bold);
+            var label = Caption(text, Ink, false);
+            Track(label, new Padding(0, 0, 0, 6), Padding.Empty, 12F, FontStyle.Bold);
             return label;
         }
 
-        private static Button ActionButton(string text, bool primary)
+        private Button ActionButton(string text, bool primary)
         {
             var button = new Button
             {
-                Text = text, Dock = DockStyle.Fill, Margin = new Padding(2, 2, 0, 3),
-                Height = 30, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
-                BackColor = primary ? Accent : Color.FromArgb(235, 242, 243),
+                Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false, BackColor = primary ? Accent : Neutral,
                 ForeColor = primary ? Color.White : Ink
             };
-            button.FlatAppearance.BorderColor = primary ? Accent : Color.FromArgb(214, 224, 228);
+            button.FlatAppearance.BorderColor = primary ? Accent : NeutralBorder;
+            Metric metric = Track(button, new Padding(4, 3, 0, 3), new Padding(12, 4, 12, 4));
+            metric.MinimumWidth = 96;
             return button;
         }
 
-        private static NumericUpDown NumberInput(string name, string label, int min, int max)
+        private NumericUpDown NumberInput(string name, string label, int min, int max)
         {
-            return new NumericUpDown
+            var input = new NumericUpDown
             {
                 Name = name, AccessibleName = label, Anchor = AnchorStyles.Left,
-                Minimum = min, Maximum = max, Width = 126, Margin = Padding.Empty
+                Minimum = min, Maximum = max
             };
+            Metric metric = Track(input, new Padding(0, 4, 8, 4), Padding.Empty);
+            metric.Width = 126;
+            return input;
         }
 
         private static void SetNumber(NumericUpDown input, long value)
