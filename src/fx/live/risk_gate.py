@@ -21,8 +21,21 @@
   目標手數 = 該 leg 開倉時算出的基準手數 × remaining_fraction（基準存在 leg 上，之後不隨淨值變動重算）。
 
 狀態 ``RiskBook``（只由網關帳本事件改變；網關重啟時重放即恢復）：
-  UTC 日起始淨值、回撤參考峰值、全停旗標（回撤達上限 ⟹ 持久，需 ``fx live gateway resume``）、
-  當日虧損鎖（下一個 UTC 日自動解除）、已平倉交易（熔斷用）、單策略熔斷旗標。
+  UTC 日、系統單盈虧的日起點與峰值、全停旗標（回撤達上限 ⟹ 持久，需 ``fx live gateway resume``）、
+  當日虧損鎖（下一個 UTC 日自動解除）、已平倉交易、每條策略的權益峰值、單策略熔斷旗標。
+
+追加裁定（設計草案第十四節，2026-11-30）：
+- 人手單、孤兒單（magic 不屬於已登記策略，含 magic 0）不計入任何額度：不佔倉位名額、不計總止損、
+  美元曝險、同事上限；只另列在狀態裡供參考。
+- 系統單盈虧 = 所有已登記策略的已實現盈虧（帳本裡的 trade_closed，自 closed_baseline 之後）
+  + 浮動盈虧（EA 快照裡帶已登記 magic 的持倉，按可平倉價：多單買價、空單賣價）。
+  帳戶層日虧 3% 與回撤 15% 用它計：
+    日虧 = 當日（UTC）起點的系統單盈虧 − 現值 ≥ 日虧% × 當日起點的帳戶淨值
+    回撤 = 系統單盈虧峰值 − 現值 ≥ 回撤% × 峰值記下時的帳戶淨值
+  人手單的盈虧不影響全停與日虧鎖。百分比換算的分母（單筆 1%、手數）仍是 EA 回報的帳戶淨值。
+- 每條策略單獨統計：已實現、浮動、權益（= 已實現 + 浮動）、峰值、回撤；策略最大回撤
+  （預設 6%，登記表 max_drawdown_pct 可逐條覆寫）：峰值 − 權益 ≥ 上限% × 峰值記下時的帳戶淨值
+  ⟹ 熔斷（只停新風險），``resume --strategy`` 手動恢復並把峰值重設為當下權益。
 """
 from __future__ import annotations
 
@@ -38,10 +51,11 @@ from ..backtest.costs import floor_lots
 from ..risk import rules as R
 from ..risk.config import Config as RulesConfig
 
-INPUT_VERSION = 1
+INPUT_VERSION = 2                      # 2：追加裁定（系統單盈虧、每策略回撤）；1：eeecd5c 的記錄，照原口徑重算
 NEW_RISK = ("new_risk", "widen")
 RISK_EVENTS = ("risk_day", "risk_peak", "risk_halt", "risk_resume", "risk_daily_lock", "closed_baseline",
-               "trade_closed", "breaker_trip", "breaker_clear", "risk_decision")
+               "trade_closed", "breaker_trip", "breaker_clear", "risk_decision", "sys_day", "sys_peak",
+               "strategy_peak")
 PEAK_STEP = 1e-4                       # 回撤參考峰值上漲超過 0.01% 才記一筆（帳本不被每份快照刷屏）
 
 REASON_TEXT = {
@@ -51,6 +65,7 @@ REASON_TEXT = {
     "unvalued_holding": "帳戶裡有無法估值的票據（品種未登記或缺換匯報價）",
     "breaker_daily": "本策略當日已實現虧損達熔斷線（下一個 UTC 日自動解除）",
     "breaker_consecutive": "本策略連續虧損筆數達熔斷線（需人工恢復）",
+    "breaker_drawdown": "本策略權益從峰值回落達允許最大回撤（需人工恢復）",
     "halted": "全帳戶全停（峰值回撤達上限，需人工恢復）",
     "recovery_pending": "帳戶恢復未完成",
     "invalid_data": "輸入不完整或不合法（例如沒有止損、止損在錯側）",
@@ -58,8 +73,8 @@ REASON_TEXT = {
     "market_unavailable": "行情未確認（報價尚未見到跳動或不可用）",
     "market_stale": "行情陳舊（報價超過時限沒有跳動）",
     "signal_expired": "信號已過期",
-    "daily_loss_limit": "帳戶當日虧損達上限（UTC 日）",
-    "max_drawdown": "峰值回撤達上限",
+    "daily_loss_limit": "系統單當日虧損達上限（UTC 日）",
+    "max_drawdown": "系統單從峰值回撤達上限",
     "max_positions": "持倉與掛單數已達上限",
     "single_trade_risk": "單筆風險超過上限",
     "total_open_risk": "總止損風險超過上限",
@@ -102,6 +117,7 @@ class RiskConfig:
     colleague_share: float = 0.5
     breaker_daily_loss_pct: float = 1.5
     breaker_consecutive_losses: int = 6
+    strategy_max_drawdown_pct: float = 6.0
     risk_buffer_pips: dict = field(default_factory=lambda: {"EURUSD": 1.6, "XAUUSD": 53.0})
 
     def normalized(self) -> dict:
@@ -110,7 +126,8 @@ class RiskConfig:
                 "max_positions": self.max_positions, "max_usd_notional_x": self.max_usd_notional_x,
                 "stale_market_s": self.stale_market_s, "colleague_share": self.colleague_share,
                 "breaker": {"daily_loss_pct": self.breaker_daily_loss_pct,
-                            "consecutive_losses": self.breaker_consecutive_losses},
+                            "consecutive_losses": self.breaker_consecutive_losses,
+                            "strategy_max_drawdown_pct": self.strategy_max_drawdown_pct},
                 "risk_buffer_pips": dict(sorted(self.risk_buffer_pips.items()))}
 
     @property
@@ -159,8 +176,8 @@ def parse_risk(block) -> RiskConfig:
     d = RiskConfig()
     get = lambda k: block.get(k, getattr(d, k))          # noqa: E731
     br = block.get("breaker", {})
-    if not isinstance(br, dict) or set(br) - {"daily_loss_pct", "consecutive_losses"}:
-        raise RiskConfigError("breaker 只能有 daily_loss_pct、consecutive_losses")
+    if not isinstance(br, dict) or set(br) - {"daily_loss_pct", "consecutive_losses", "strategy_max_drawdown_pct"}:
+        raise RiskConfigError("breaker 只能有 daily_loss_pct、consecutive_losses、strategy_max_drawdown_pct")
     buf = block.get("risk_buffer_pips", d.risk_buffer_pips)
     if not isinstance(buf, dict) or not buf:
         raise RiskConfigError("risk_buffer_pips 必須是非空的 品種 → 點數")
@@ -182,6 +199,8 @@ def parse_risk(block) -> RiskConfig:
                                        "breaker.daily_loss_pct", hi=100),
         breaker_consecutive_losses=_int(br.get("consecutive_losses", d.breaker_consecutive_losses),
                                         "breaker.consecutive_losses", 1),
+        strategy_max_drawdown_pct=_number(br.get("strategy_max_drawdown_pct", d.strategy_max_drawdown_pct),
+                                          "breaker.strategy_max_drawdown_pct", hi=100),
         risk_buffer_pips=bufn)
     if cfg.per_trade_risk_pct > cfg.max_open_risk_pct:
         raise RiskConfigError("per_trade_risk_pct 不得大於 max_open_risk_pct")
@@ -298,6 +317,8 @@ def aggregate(inp: dict) -> dict:
     h = {"count": 0, "open_risk": 0.0, "usd_long": 0.0, "usd_short": 0.0, "colleague_risk": 0.0,
          "stopless": [], "unvalued": []}
     for it in inp["items"]:
+        if it.get("replaced"):                         # 被改的那條 leg：持倉額度裡排除，浮動盈虧照算
+            continue
         risk, ul, us, why = _item_values(it, inp, norm)
         h["count"] += 1
         if why:
@@ -313,6 +334,45 @@ def aggregate(inp: dict) -> dict:
     for k in ("open_risk", "usd_long", "usd_short", "colleague_risk"):
         h[k] = round(h[k], 6)
     return h
+
+
+def floating_pnl(positions, quotes: dict, specs: dict, account_ccy: str) -> tuple[dict, list]:
+    """持倉的浮動盈虧（帳戶幣），按歸屬策略加總。可平倉價：多單買價、空單賣價。"""
+    out, notes = {}, []
+    for p in positions:
+        q = quotes.get(p["sym"])
+        vpu, why = value_per_unit(p["sym"], specs.get(p["sym"]), account_ccy, quotes)
+        if q is None or vpu is None:
+            notes.append(f"{p.get('ref')}：{why or '沒有報價'}")
+            continue
+        long = p["side"] == "long"
+        close = float(q["bid"]) if long else float(q["ask"])
+        pnl = (close - float(p["entry"])) * (1 if long else -1) * float(p["lots"]) * vpu
+        out[p["owner"]] = out.get(p["owner"], 0.0) + pnl
+    return {k: round(v, 6) for k, v in out.items()}, notes
+
+
+def system_checks(inp: dict) -> tuple[list, dict]:
+    """系統單盈虧（已實現 + 浮動）的日虧、回撤，以及本策略的最大回撤。返回 (原因, 明細)。"""
+    norm, sysin = inp["cfg"], inp["system"]
+    positions = [x for x in inp["items"] if x["kind"] == "position" and x.get("owner")]
+    flo, notes = floating_pnl(positions, inp["quotes"], inp["specs"] or {}, inp["account"]["currency"])
+    realized = sysin["realized"]
+    total = round(sum(realized.values()) + sum(flo.values()), 6)
+    reasons = []
+    if sysin.get("day_system") is not None and \
+            sysin["day_system"] - total >= norm["daily_loss_pct"] / 100.0 * float(sysin["day_equity"]) - 1e-9:
+        reasons.append("daily_loss_limit")
+    if sysin.get("peak") is not None and \
+            sysin["peak"] - total >= norm["max_drawdown_pct"] / 100.0 * float(sysin["peak_equity"]) - 1e-9:
+        reasons.append("max_drawdown")
+    st = inp["strategy"]
+    stats = st.get("stats") or {}
+    curve = round(realized.get(st["id"], 0.0) + flo.get(st["id"], 0.0), 6)
+    if stats.get("peak") is not None and \
+            stats["peak"] - curve >= float(stats["max_drawdown_pct"]) / 100.0 * float(stats["peak_equity"]) - 1e-9:
+        reasons.append("breaker_drawdown")
+    return reasons, {"system_pnl": total, "floating": flo, "strategy_equity": curve, "notes": notes}
 
 
 def evaluate(inp: dict) -> dict:
@@ -336,8 +396,13 @@ def evaluate(inp: dict) -> dict:
     h = aggregate(inp)
     if h["unvalued"]:
         reasons.append("unvalued_holding")
-    state = R.RiskState(equity=float(acct["equity"]), day_start_equity=float(acct["day_start_equity"]),
-                        peak_equity=float(acct["drawdown_ref"]), halted=bool(acct["halted"]),
+    # v2：帳戶淨值只當分母；日虧與回撤改用系統單盈虧（system_checks），所以 decide 的淨值比較以現淨值中和。
+    # v1（追加裁定前記下的決定）：照當時口徑，用帳戶淨值的日起點與峰值。
+    legacy = int(inp.get("v", 1)) < 2
+    state = R.RiskState(equity=float(acct["equity"]),
+                        day_start_equity=float(acct["day_start_equity"] if legacy else acct["equity"]),
+                        peak_equity=float(acct["drawdown_ref"] if legacy else acct["equity"]),
+                        halted=bool(acct["halted"]),
                         daily_locked=bool(acct["daily_locked"]),
                         holdings=R.Holding(h["count"], h["open_risk"], h["usd_long"], h["usd_short"]))
     spec = (inp["specs"] or {}).get(it["symbol"]) or {}
@@ -348,7 +413,9 @@ def evaluate(inp: dict) -> dict:
                       pip_size=float(spec.get("pip_size") or 0.0), signal_ns=int(m["decision_ns"]))
     market = R.Market(decision_ns=int(m["decision_ns"]), recv_ns=m["recv_ns"])
     d = R.decide(state, intent, market, rules_config(norm))
+    sys_reasons, sys_detail = ([], None) if legacy else system_checks(inp)
     reasons.extend(d.reasons)
+    reasons.extend(sys_reasons)
     if inp["strategy"].get("engine") == "fx_next":
         cap = float(acct["equity"]) * norm["max_open_risk_pct"] / 100.0 * norm["colleague_share"]
         if h["colleague_risk"] + d.risk_usd > cap + 1e-9:
@@ -357,7 +424,7 @@ def evaluate(inp: dict) -> dict:
     return {"accepted": not reasons, "reasons": reasons, "lots": float(it["lots"]),
             "risk": round(d.risk_usd, 6), "usd_notional": round(d.usd_notional, 6),
             "holding": {k: h[k] for k in ("count", "open_risk", "usd_long", "usd_short", "colleague_risk")},
-            "stopless": h["stopless"]}
+            "stopless": h["stopless"], **({} if legacy else {"system": sys_detail})}
 
 
 # ── 狀態（由帳本事件重放）──────────────────────────────
@@ -378,6 +445,10 @@ class RiskBook:
         self.last_refusal: dict[str, list] = {}       # sid → 最近的拒絕摘要（顯示用）
         self.quotes: dict[str, dict] = {}             # 系統品種 → {bid, ask, changed_at}（易失，不落帳本）
         self.last_equity: float | None = None
+        self.sys_day: dict | None = None              # {day, system, equity}：當日起點的系統單盈虧
+        self.sys_peak: dict | None = None             # {peak, equity}：系統單盈虧峰值與當時帳戶淨值
+        self.strat_peak: dict[str, dict] = {}         # sid → {peak, equity}
+        self.last_floating: dict[str, float] = {}     # sid → 最近一份快照的浮動盈虧（易失，顯示用）
 
     # 帳本事件 → 狀態
     def apply(self, kind: str, sid, data: dict, at: float):
@@ -395,11 +466,17 @@ class RiskBook:
         elif kind == "risk_resume":
             if data["scope"] == "account":
                 self.halted = None
-                if data.get("equity"):
+                if data.get("system") is not None:
+                    self.sys_peak = {"peak": float(data["system"]), "equity": float(data["equity"])}
+                elif data.get("equity"):
                     self.drawdown_ref = float(data["equity"])
             else:
-                self.breakers.get(data["scope"], {}).pop("consecutive", None)
+                b = self.breakers.get(data["scope"], {})
+                b.pop("consecutive", None)
                 self.streak_since[data["scope"]] = data.get("since")
+                if data.get("peak") is not None:
+                    b.pop("drawdown", None)
+                    self.strat_peak[data["scope"]] = {"peak": float(data["peak"]), "equity": float(data["equity"])}
         elif kind == "risk_daily_lock":
             self.daily_locked = data["day"]
         elif kind == "closed_baseline":
@@ -410,6 +487,12 @@ class RiskBook:
             self.breakers.setdefault(sid, {})[data["rule"]] = data
         elif kind == "breaker_clear":
             self.breakers.get(sid, {}).pop(data["rule"], None)
+        elif kind == "sys_day":
+            self.sys_day = dict(data)
+        elif kind == "sys_peak":
+            self.sys_peak = {"peak": float(data["peak"]), "equity": float(data["equity"])}
+        elif kind == "strategy_peak":
+            self.strat_peak[sid] = {"peak": float(data["peak"]), "equity": float(data["equity"])}
         elif kind == "risk_decision":
             self.last_decision[tuple(data["key_of"])] = data["key"]
             if not data["decision"]["accepted"]:
@@ -446,14 +529,7 @@ class RiskBook:
         if ref is None or equity > ref * (1 + PEAK_STEP):
             out.append(("risk_peak", None, {"peak": equity, "previous": ref}))
             ref = equity
-        if self.halted is None and equity <= ref * (1 - c.max_drawdown_pct / 100.0):
-            out.append(("risk_halt", None, {"reason": "max_drawdown", "equity": equity, "ref": ref,
-                                            "drawdown_pct": round((1 - equity / ref) * 100, 4)}))
-        locked = self.daily_locked == state_day
-        if not locked and equity <= day_start * (1 - c.daily_loss_pct / 100.0):
-            out.append(("risk_daily_lock", None, {"day": state_day, "equity": equity, "day_start": day_start,
-                                                  "loss_pct": round((1 - equity / day_start) * 100, 4)}))
-        # 已平倉交易 → 單策略熔斷
+        # 已平倉交易 → 系統單盈虧、每條策略統計、單策略熔斷
         by_magic = {s.magic: s.strategy_id for s in cfg.strategies.values()}
         closed = [h for h in book.get("closed") or [] if h["type"] in (0, 1)]
         if self.baseline is None:
@@ -481,9 +557,44 @@ class RiskBook:
             new[t] = rec
             out.append(("trade_closed", sid, rec))
         trades = {**self.trades, **new}
+        realized = realized_by_strategy(trades.values(), [s.strategy_id for s in cfg.strategies.values()])
+        flo, _ = floating_pnl(registered_positions(book, cfg), quotes, cfg.symbol_specs,
+                              book["account"]["currency"])
+        self.last_floating = flo
+        total = round(sum(realized.values()) + sum(flo.values()), 6)
+        step = PEAK_STEP * equity
+        sday = self.sys_day
+        if sday is None or sday.get("day") != day:
+            sday = {"day": day, "system": total, "equity": equity}
+            out.append(("sys_day", None, sday))
+        speak = self.sys_peak
+        if speak is None or total > speak["peak"] + step:
+            speak = {"peak": total, "equity": equity}
+            out.append(("sys_peak", None, {**speak, "previous": self.sys_peak}))
+        dd = speak["peak"] - total
+        if self.halted is None and dd >= c.max_drawdown_pct / 100.0 * speak["equity"] - 1e-9:
+            out.append(("risk_halt", None, {"reason": "max_drawdown", "system": total, "peak": speak["peak"],
+                                            "peak_equity": speak["equity"], "equity": equity,
+                                            "drawdown_pct": round(dd / speak["equity"] * 100, 4)}))
+        loss = sday["system"] - total
+        if self.daily_locked != day and loss >= c.daily_loss_pct / 100.0 * sday["equity"] - 1e-9:
+            out.append(("risk_daily_lock", None, {"day": day, "system": total, "day_system": sday["system"],
+                                                  "day_equity": sday["equity"], "equity": equity,
+                                                  "loss_pct": round(loss / sday["equity"] * 100, 4)}))
         for s in cfg.strategies.values():
             sid = s.strategy_id
             have = dict(self.breakers.get(sid, {}))
+            curve = round(realized[sid] + flo.get(sid, 0.0), 6)
+            pk = self.strat_peak.get(sid)
+            if pk is None or curve > pk["peak"] + step:
+                pk = {"peak": curve, "equity": equity}
+                out.append(("strategy_peak", sid, {**pk, "previous": self.strat_peak.get(sid)}))
+            limit = self.strategy_limit(s)
+            sdd = pk["peak"] - curve
+            if "drawdown" not in have and sdd >= limit / 100.0 * pk["equity"] - 1e-9:
+                out.append(("breaker_trip", sid, {"rule": "drawdown", "equity_curve": curve, "peak": pk["peak"],
+                                                  "peak_equity": pk["equity"], "limit_pct": limit,
+                                                  "drawdown_pct": round(sdd / pk["equity"] * 100, 4)}))
             if self.day != state_day:
                 have.pop("daily", None)                 # 換日：昨天的日虧熔斷已隨 risk_day 解除
             mine = [r for r in trades.values() if r["strategy"] == sid]
@@ -496,8 +607,50 @@ class RiskBook:
                 out.append(("breaker_trip", sid, {"rule": "consecutive", "losses": streak, "last": last_key}))
         return out
 
+    def strategy_limit(self, strat) -> float:
+        v = getattr(strat, "max_drawdown_pct", None)
+        return float(v) if v is not None else self.cfg.strategy_max_drawdown_pct
+
+    def realized(self, sids) -> dict:
+        return realized_by_strategy(self.trades.values(), sids)
+
+    def system_inputs(self, sids) -> dict:
+        return {"realized": self.realized(sids),
+                "day_system": None if self.sys_day is None else self.sys_day["system"],
+                "day_equity": None if self.sys_day is None else self.sys_day["equity"],
+                "peak": None if self.sys_peak is None else self.sys_peak["peak"],
+                "peak_equity": None if self.sys_peak is None else self.sys_peak["equity"]}
+
+    def strategy_inputs(self, strat) -> dict:
+        pk = self.strat_peak.get(strat.strategy_id)
+        return {"peak": None if pk is None else pk["peak"], "peak_equity": None if pk is None else pk["equity"],
+                "max_drawdown_pct": self.strategy_limit(strat)}
+
+    def strategy_stats(self, strat, floating: float | None = None) -> dict:
+        """每條策略的統計（全部可由帳本 + 最近快照重算）：已實現、浮動、權益、峰值、回撤、權益曲線。"""
+        sid = strat.strategy_id
+        mine = sorted((r for r in self.trades.values() if r["strategy"] == sid), key=_key)
+        realized = round(sum(r["pnl"] or 0.0 for r in mine), 6)
+        flo = self.last_floating.get(sid, 0.0) if floating is None else floating
+        equity_curve = round(realized + flo, 6)
+        pk = self.strat_peak.get(sid)
+        cum, points = 0.0, []
+        for r in mine:
+            cum += r["pnl"] or 0.0
+            points.append([r["close_utc"], round(cum, 6)])
+        out = {"realized": realized, "floating": round(flo, 6), "equity": equity_curve,
+               "peak": None if pk is None else pk["peak"], "peak_equity": None if pk is None else pk["equity"],
+               "drawdown": None, "drawdown_pct": None, "max_drawdown_pct": self.strategy_limit(strat),
+               "closed_segments": len(mine), "curve": points[-50:]}
+        if pk is not None:
+            out["drawdown"] = round(pk["peak"] - equity_curve, 6)
+            out["drawdown_pct"] = round((pk["peak"] - equity_curve) / pk["equity"] * 100, 4)
+        return out
+
     def breaker_reason(self, sid) -> str | None:
         b = self.breakers.get(sid) or {}
+        if "drawdown" in b:
+            return "breaker_drawdown"
         if "consecutive" in b:
             return "breaker_consecutive"
         if "daily" in b:
@@ -513,6 +666,24 @@ class RiskBook:
 
 def _key(r):
     return [int(r["close_utc"]), int(r["ticket"])]
+
+
+def realized_by_strategy(trades, sids) -> dict:
+    out = {sid: 0.0 for sid in sids}
+    for r in trades:
+        if r["strategy"] in out:
+            out[r["strategy"]] += r["pnl"] or 0.0
+    return {k: round(v, 6) for k, v in out.items()}
+
+
+def registered_positions(book, cfg) -> list[dict]:
+    """EA 快照裡帶已登記策略 magic 的持倉（不含掛單、人手單、孤兒單）。"""
+    owner = {s.magic: s.strategy_id for s in cfg.strategies.values()}
+    inv = {v: k for k, v in cfg.symbol_map.items()}
+    return [{"ref": f"#{o['ticket']}", "owner": owner[o["magic"]], "sym": inv.get(o["sym"], o["sym"]),
+             "side": "long" if o["type"] == 0 else "short", "lots": o["lots"], "entry": o["open_price"]}
+            for o in sorted(book["orders"], key=lambda o: o["ticket"])
+            if o["magic"] in owner and o["type"] in (0, 1)]
 
 
 def consecutive_losses(segments: list[dict], since=None) -> tuple[int, list | None]:

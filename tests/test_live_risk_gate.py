@@ -311,62 +311,175 @@ def test_usd_same_direction_notional_cap_without_netting(tmp):
         rig.close()
 
 
-def test_daily_loss_lock_blocks_new_risk_until_next_utc_day(tmp):
-    rig = make_rig(tmp)
+def _gap(rig, low, back=1.08):
+    """行情跳空穿過止損再回來（模擬券商按跳空價平倉 ⟹ 實際虧損大於止損風險）。"""
+    rig.broker.set_price("EURUSD", low)
+    rig.run(8)
+    rig.broker.set_price("EURUSD", back)
+    rig.run(8)
+
+
+def loser_rig(tmp, **kw):
+    """b 用 0.19 手 EURUSD 多單（單筆 ≈ 1%），跳空讓它虧大錢；a 用來驗證被擋與減倉。"""
+    ov = strategies(**kw)
+    ov[B] = S("drill_demo_b:v1", B, 20261002, 0.19)
+    return Rig(tmp, overrides={"strategies": ov})
+
+
+def test_daily_loss_lock_uses_system_pnl_and_clears_next_utc_day(tmp):
+    rig = loser_rig(tmp)
     try:
         rig.run(3)
-        put(rig, A, [L("L1")])
+        put(rig, A, [L("S1", 50, side="short")])
+        put(rig, B, [L("N1", 50)])
         assert rig.settle()
-        rig.broker.balance = 9690.0                                # 當日 −3.1%
-        rig.run(8)
+        _gap(rig, 1.0600)                                          # b 平在 1.0600：−0.0201 × 0.19 手 ≈ −382
         assert rig.events("risk_daily_lock") and rig.gw.status()["risk"]["daily_locked"]
-        put(rig, A, [L("L1"), L("L2")])
+        sy = rig.gw.status()["risk"]["system"]
+        assert sy["day_change"] < -300 and sy["realized"] < -380
+        put(rig, A, [L("S1", 50, side="short"), L("L2")])
         rig.run(15)
         assert refused_reasons(rig, "drill_demo_a:v1", "L2") == ["daily_loss_limit"]
         put(rig, A, [])                                            # 全平照常
-        assert rig.settle()
+        rig.run(15)
         assert rig.mine(A) == []
         start = rig.gw.risk.day
-        rig.clock.advance(24 * 3600)                               # 下一個 UTC 日
+        rig.clock.advance(24 * 3600)                               # 下一個 UTC 日：起點重設
         rig.run(10)
         assert rig.gw.risk.day != start and not rig.gw.status()["risk"]["daily_locked"]
-        assert rig.gw.risk.day_start_equity == 9690.0
+        assert rig.gw.risk.sys_day["day"] == rig.gw.risk.day
         put(rig, A, [L("L2")])
-        assert rig.settle()
+        rig.run(20)
         assert len(rig.mine(A)) == 1
     finally:
         rig.close()
 
 
-def test_drawdown_halt_persists_across_restart_until_manual_resume(tmp):
-    rig = make_rig(tmp)
+def test_system_drawdown_halt_persists_across_restart_until_manual_resume(tmp):
+    rig = loser_rig(tmp)
     try:
         rig.run(3)
-        put(rig, A, [L("L1", 50), L("L2", 50)], [drill._pend("P1", "long", "stop", 1.0830, 1.0780, None)])
+        xau = lambda leg, stop: L(leg, stop=stop, symbol="XAUUSD")              # noqa: E731
+        put(rig, A, [xau("X1", 1990.0), xau("X2", 1990.0)], [drill._pend("P1", "long", "stop", 1.0830, 1.0780, None)])
+        put(rig, B, [L("N1", 50)])
         assert rig.settle()
-        rig.broker.balance = 8400.0                                # 峰值回撤 16%
-        rig.run(8)
+        _gap(rig, 0.9990)                                          # b ≈ −0.0811 × 0.19 手 ≈ −1541 ≥ 15% × 10000
         assert rig.gw.risk.halted and rig.gw.risk.halted["reason"] == "max_drawdown"
         assert any("全停" in a["msg"] for a in rig.gw.alerts)
-        put(rig, A, [L("L1", 30), L("L3")], [])                   # L1 收緊、L2 全平、P1 撤、L3 新倉
+        put(rig, A, [xau("X1", 1995.0), xau("X3", 1990.0)], [])   # X1 收緊、X2 全平、P1 撤、X3 新倉
         rig.run(40)
-        kinds = sorted((o["type"], o["sl"]) for o in rig.mine(A))
-        assert kinds == [(0, round(1.08 - 30 * PIP, 5))]           # 減倉三種都放行，L3 不開
-        assert refused_reasons(rig, "drill_demo_a:v1", "L3")[0] == "halted"
+        assert sorted((o["sym"], o["type"], o["sl"]) for o in rig.mine(A)) == [("XAUUSD", 0, 1995.0)]
+        assert refused_reasons(rig, "drill_demo_a:v1", "X3")[0] == "halted"
         rig.restart_gateway()
         assert rig.gw.risk.halted is not None                      # 重啟後仍全停
         write_control(rig.gw.cfg.directory, {"action": "resume", "reason": "測試：人工確認", "strategy": None})
         rig.gw.tick()                                              # 還沒有 EA 淨值：控制檔留著
         assert list((rig.gw.cfg.directory / "control").glob("*.json"))
         rig.run(10)
-        assert rig.gw.risk.halted is None and rig.gw.risk.drawdown_ref == 8400.0
-        assert rig.events("risk_resume")[-1]["data"]["reason"] == "測試：人工確認"
-        refused = refused_reasons(rig, "drill_demo_a:v1", "L3")
-        assert refused == ["daily_loss_limit"]                     # 當日虧損鎖仍在（下一個 UTC 日解除）
+        assert rig.gw.risk.halted is None
+        res = rig.events("risk_resume")[-1]["data"]
+        assert res["reason"] == "測試：人工確認" and rig.gw.risk.sys_peak["peak"] == res["system"] < -1500
+        assert refused_reasons(rig, "drill_demo_a:v1", "X3") == ["daily_loss_limit"]   # 當日虧損鎖仍在
         rig.clock.advance(24 * 3600)
-        put(rig, A, [L("L1", 30), L("L3")])
-        assert rig.settle()
+        put(rig, A, [xau("X1", 1995.0), xau("X3", 1990.0)])
+        rig.run(30)
         assert len(rig.mine(A)) == 2
+    finally:
+        rig.close()
+
+
+def test_manual_and_orphan_tickets_count_in_no_limit_and_never_halt(tmp):
+    rig = make_rig(tmp)
+    try:
+        rig.broker.manual_order("EURUSD", 0, 5.0, 0)               # 人手單：5 手、沒有止損
+        rig.broker.manual_order("XAUUSD", 1, 1.0, 99999)           # 孤兒單：magic 不在登記表
+        rig.run(3)
+        legs = [L(f"S{i}", 50, side="short") for i in range(4)]
+        put(rig, A, legs)
+        assert rig.settle()
+        assert len(rig.mine(A)) == 4                               # 4 個名額全是系統單的
+        h = rig.gw.status()["risk"]["holding"]
+        assert h["count"] == 4 and h["open_risk_pct"] < 1.0 and h["usd_long_x"] < 0.5 and h["usd_short_x"] == 0
+        rig.broker.set_price("EURUSD", 1.0700)                     # 人手單浮虧 ≈ −5000
+        rig.broker.balance = 5000.0                                # 帳戶淨值跟著大跌
+        rig.run(10)
+        rig.broker.set_price("EURUSD", 1.0800)
+        rig.run(5)
+        assert rig.gw.risk.halted is None and not rig.gw.status()["risk"]["daily_locked"]
+        assert not rig.events("risk_halt") and not rig.events("risk_daily_lock")
+        um = rig.gw.status()["risk"]["unmanaged"]
+        assert um["count"] == 2 and sorted(t["magic"] for t in um["tickets"]) == [0, 99999]
+        assert um["usd_short_x"] > 1.0                             # 人手單曝險另列，只供參考
+        put(rig, A, legs + [L("S4", 50, side="short")])
+        rig.run(15)
+        assert refused_reasons(rig, "drill_demo_a:v1", "S4") == ["max_positions"]   # 只因系統單自己滿了
+        inp = decisions(rig, "drill_demo_a:v1", accepted=False)[-1]["inputs"]
+        assert all(it.get("owner") for it in inp["items"])          # 決定的輸入裡沒有人手單、孤兒單
+    finally:
+        rig.close()
+
+
+def test_strategy_stats_realized_floating_with_partial_close(tmp):
+    rig = make_rig(tmp, a_lots=0.02)
+    try:
+        rig.run(3)
+        put(rig, A, [L("L1", 50)])
+        assert rig.settle()
+        entry = rig.mine(A)[0]["open_price"]
+        rig.broker.set_price("EURUSD", 1.0820)
+        rig.run(6)
+        put(rig, A, [L("L1", 50, frac=0.5)])                       # 平掉 0.01（獲利）
+        assert rig.settle()
+        part = [h for h in rig.broker.history if h["magic"] == 20261001]
+        assert len(part) == 1 and part[0]["comment"].startswith("to #")
+        realized = (part[0]["close_price"] - entry) * 0.01 * 1e5
+        rig.broker.set_price("EURUSD", 1.0790)
+        rig.run(6)
+        st = rig.gw.status()["strategies"]["drill_demo_a:v1"]["stats"]
+        floating = (rig.broker.symbols["EURUSD"]["bid"] - entry) * 0.01 * 1e5
+        assert abs(st["realized"] - realized) < 1e-6 and abs(st["floating"] - floating) < 1e-6
+        assert abs(st["equity"] - (realized + floating)) < 1e-6
+        assert st["peak"] >= realized + (1.0820 - entry) * 0.01 * 1e5 - 0.5      # 峰值含浮盈
+        assert st["drawdown"] > 0 and st["max_drawdown_pct"] == 6.0 and len(st["curve"]) == 1
+        sy = rig.gw.status()["risk"]["system"]
+        assert abs(sy["pnl"] - (realized + floating)) < 1e-6
+        before = dict(st)
+        rig.restart_gateway()
+        rig.run(8)
+        st2 = rig.gw.status()["strategies"]["drill_demo_a:v1"]["stats"]
+        assert (st2["realized"], st2["peak"], st2["curve"]) == (before["realized"], before["peak"], before["curve"])
+    finally:
+        rig.close()
+
+
+def test_strategy_max_drawdown_breaker_trips_resumes_and_survives_restart(tmp):
+    rig = make_rig(tmp, a_lots=0.19)
+    rig.gw.cfg.strategies[A] = dataclasses.replace(rig.gw.cfg.strategies[A], max_drawdown_pct=0.5)
+    try:
+        rig.run(3)
+        put(rig, A, [L("L1", 50)])
+        assert rig.settle()
+        rig.broker.set_price("EURUSD", 1.0770)                     # 浮虧 ≈ −0.0031 × 0.19 手 ≈ −59 ≥ 0.5% × 10000
+        rig.run(8)
+        trips = [e for e in rig.events("breaker_trip") if e["data"]["rule"] == "drawdown"]
+        assert len(trips) == 1 and trips[0]["strategy"] == "drill_demo_a:v1"
+        assert rig.gw.risk.breaker_reason("drill_demo_b:v1") is None
+        rig.gw.cfg.strategies[A] = dataclasses.replace(rig.gw.cfg.strategies[A], base_lots=0.01)
+        put(rig, A, [L("L1", 40), L("L3", 50)])                    # 收緊照放，新倉擋
+        rig.run(15)
+        assert [o["sl"] for o in rig.mine(A)] == [round(1.08 - 40 * PIP, 5)]
+        assert refused_reasons(rig, "drill_demo_a:v1", "L3") == ["breaker_drawdown"]
+        rig.restart_gateway()
+        rig.run(8)
+        assert rig.gw.risk.breaker_reason("drill_demo_a:v1") == "breaker_drawdown"
+        # 回撤熔斷要有自己的告警文字（曾落入連虧分支讀 data["losses"] ⟹ KeyError 打斷該輪）
+        assert any(e["strategy"] == "drill_demo_a:v1" and "策略回撤達上限" in e["data"]["msg"] for e in rig.events("alert"))
+        ok, msg = rig.gw.resume("測試：回撤檢討後恢復", "drill_demo_a:v1")
+        assert ok and "drawdown" in msg                       # 解除清單不是空的
+        st = rig.gw.status()["strategies"]["drill_demo_a:v1"]["stats"]
+        assert abs(st["peak"] - st["equity"]) < 1.0 and st["drawdown"] < 1.0    # 峰值重設為當下權益
+        rig.run(20)
+        assert len(rig.mine(A)) == 2 and rig.gw.risk.breaker_reason("drill_demo_a:v1") is None
     finally:
         rig.close()
 
@@ -522,6 +635,14 @@ def test_every_decision_replays_identically_from_the_journal(tmp, capsys):
         changed = json.loads(json.dumps(d["inputs"]))
         changed["account"]["equity"] = 50.0                        # 輸入不同 ⟹ 結果不同（防假綠）
         assert evaluate(changed) != d["decision"]
+        assert d["inputs"]["system"]["realized"] and "stats" in d["inputs"]["strategy"]   # 新輸入也落帳本
+        changed = json.loads(json.dumps(d["inputs"]))               # 系統單虧損由輸入自己算出（不只看旗標）
+        sid = changed["strategy"]["id"]
+        changed["system"]["realized"][sid] = -1600.0
+        got = evaluate(changed)["reasons"]
+        assert "daily_loss_limit" in got and "max_drawdown" in got and "breaker_drawdown" in got
+        changed["system"]["realized"][sid] = -350.0                 # 3.5%：日虧到線、回撤未到；策略 6% 未到
+        assert evaluate(changed)["reasons"] == ["daily_loss_limit"]
         changed = json.loads(json.dumps(d["inputs"]))
         changed["cfg"]["max_positions"] = 0
         assert "config_mismatch" in evaluate(changed)["reasons"]
@@ -563,7 +684,7 @@ def test_reduce_only_passes_while_halted_frozen_stale_and_breaker_all_at_once(tm
         assert rig.settle()
         rig.gw.freeze("drill_demo_a:v1", "測試")
         rig.gw._emit("breaker_trip", "drill_demo_a:v1", None, {"rule": "consecutive", "losses": 6, "last": None})
-        rig.broker.balance = 8000.0
+        rig.gw._emit("risk_halt", None, None, {"reason": "max_drawdown", "drawdown_pct": 16.0})
         rig.ticking = False
         rig.run(190)
         assert rig.gw.risk.halted and rig.gw.risk.breaker_reason("drill_demo_a:v1")
@@ -580,7 +701,8 @@ def test_status_and_menu_bar_show_halt_and_breakers(tmp, monkeypatch):
     try:
         rig.run(3)
         rig.gw._emit("breaker_trip", "drill_demo_b:v1", None, {"rule": "consecutive", "losses": 6, "last": None})
-        rig.broker.balance = 8000.0
+        rig.gw._emit("risk_halt", None, None, {"reason": "max_drawdown", "drawdown_pct": 16.0})
+        rig.broker.manual_order("EURUSD", 0, 0.5, 0)
         rig.run(8)
         rig.gw.write_status(force=True)
         st = json.loads((rig.gw.cfg.directory / "status.json").read_text(encoding="utf-8"))
@@ -591,5 +713,8 @@ def test_status_and_menu_bar_show_halt_and_breakers(tmp, monkeypatch):
         row = {"id": "order-gateway"}
         ms._enrich_order(row)
         assert "組合風控全停" in row["error_summary"] and "連虧熔斷" in row["error_summary"]
+        assert any(x.startswith("drill_demo_a:v1：已實現") for x in row["strategy_stats"])
+        assert "人手單／孤兒單 1 張" in row["detail"]
+        assert st["strategies"]["drill_demo_a:v1"]["stats"]["max_drawdown_pct"] == 6.0
     finally:
         rig.close()

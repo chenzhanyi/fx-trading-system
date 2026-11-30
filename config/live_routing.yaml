@@ -21,6 +21,9 @@ symbol_map:
 # 兩種都再 × 目標的 remaining_fraction（部分平倉）按券商步長向下取整；目標裡的手數不用。
 # priority：同一輪多策略要新增風險時的裁決序（小者先；同序按目標 recorded_at，再按管道名）。預設 100。
 # max_lots（可選）：單 leg 手數上限，在券商 lot_max 之外再收緊。
+# max_drawdown_pct（可選）：該策略允許最大回撤（帳戶淨值的 %；權益 = 已實現 + 浮動，從峰值回落達此 ⟹ 暫停它的
+#   新風險、減倉照放、需 fx live gateway resume --strategy … 手動恢復）。省略 ⟹ settings.yaml 的預設 6%。
+# 人手單、孤兒單（magic 不在這裡，含 magic 0）只報告不動，也不計入任何風控額度。
 lot_policy:
   base_lots: 0.01
 

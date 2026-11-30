@@ -5,7 +5,7 @@
   ``live_gateway.risk:``：P4 組合風控數值（見 risk_gate.parse_risk；不合即拒絕啟動）；
 - 登記表 ``config/live_routing.yaml``：交易帳戶（服務器、帳號；帳號未填 ⟹ 一律不送）、券商品種名、
   每條策略的 magic 與開關、手數方式（P4：預設 risk＝按真實淨值算；演練管道用 fixed 固定手數）、
-  同一輪搶額度的優先序 priority（小者先）、對沖探測用的兩個 magic。
+  同一輪搶額度的優先序 priority（小者先）、策略允許最大回撤 max_drawdown_pct（可選）、對沖探測用的兩個 magic。
 
 任何一處不合 ⟹ ``RoutingError``，網關拒絕啟動（fail closed），不猜。
 """
@@ -41,6 +41,7 @@ class Strategy:
     sizing: str = "risk"              # risk：真實淨值 × 單筆風險% 算手數（P4）；fixed：固定 base_lots（演練）
     priority: int = 100               # 同一輪多策略要新增風險時的裁決序（小者先；同序按目標 recorded_at、再按管道名）
     max_lots: float | None = None     # 可選：單 leg 手數上限（在券商 lot_max 之外再收緊）
+    max_drawdown_pct: float | None = None   # 可選：該策略允許最大回撤（帳戶淨值%）；None ⟹ live_gateway.risk 的預設 6%
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,7 @@ def parse_routing(doc: dict) -> tuple[Account, dict, dict, str, tuple, float]:
     for i, row in enumerate(doc.get("strategies") or []):
         w = f"strategies[{i}]"
         if not isinstance(row, dict) or set(row) - {"strategy_id", "pipeline", "magic", "enabled", "base_lots",
-                                                    "sizing", "priority", "max_lots"}:
+                                                    "sizing", "priority", "max_lots", "max_drawdown_pct"}:
             raise RoutingError(f"{w} 欄位不合法")
         sid, pipe, magic = row.get("strategy_id"), row.get("pipeline"), row.get("magic")
         if not isinstance(sid, str) or not STRATEGY_ID.fullmatch(sid):
@@ -176,10 +177,15 @@ def parse_routing(doc: dict) -> tuple[Account, dict, dict, str, tuple, float]:
         if max_lots is not None and (isinstance(max_lots, bool) or not isinstance(max_lots, (int, float))
                                      or not 0 < max_lots <= 100):
             raise RoutingError(f"{w}.max_lots 必須是 (0, 100] 的數或省略")
+        mdd = row.get("max_drawdown_pct")
+        if mdd is not None and (isinstance(mdd, bool) or not isinstance(mdd, (int, float))
+                                or not 0 < mdd <= 100):
+            raise RoutingError(f"{w}.max_drawdown_pct 必須是 (0, 100] 的數或省略")
         magics.add(magic)
         sids.add(sid)
         strategies[pipe] = Strategy(sid, pipe, magic, enabled, float(lots), sizing, prio,
-                                    None if max_lots is None else float(max_lots))
+                                    None if max_lots is None else float(max_lots),
+                                    None if mdd is None else float(mdd))
     return account, strategies, dict(smap), probe_symbol, probe_magics, float(base)
 
 

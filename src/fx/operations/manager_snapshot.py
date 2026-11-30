@@ -522,22 +522,32 @@ def _enrich_order(row):
             problems.append("不送原因：" + "；".join(st["gate_reasons"][:3]))
         rk = st.get("risk") or {}
         if rk.get("halted"):
-            problems.append(f"組合風控全停（峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
+            problems.append(f"組合風控全停（系統單峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
         elif rk.get("daily_locked"):
-            problems.append("帳戶當日虧損達上限：今天不再新增風險")
+            problems.append("系統單當日虧損達上限：今天不再新增風險")
+        stat_lines = []
         for sid, s in (st.get("strategies") or {}).items():
             if s.get("frozen"):
                 problems.append(f"{sid} 已凍結：{s['frozen']}")
             br = s.get("breaker") or {}
+            sts = s.get("stats") or {}
+            if sts:
+                stat_lines.append(f"{sid}：已實現 {sts.get('realized')}、浮動 {sts.get('floating')}、"
+                                  f"回撤 {sts.get('drawdown_pct')}%（上限 {sts.get('max_drawdown_pct')}%）")
+            if "drawdown" in br:
+                problems.append(f"{sid} 回撤熔斷（{br['drawdown'].get('drawdown_pct')}%），需人工恢復")
             if "consecutive" in br:
                 problems.append(f"{sid} 連虧熔斷（{br['consecutive'].get('losses')} 筆），需人工恢復")
             elif "daily" in br:
                 problems.append(f"{sid} 當日虧損熔斷，下一個 UTC 日自動解除")
         if st.get("orphans"):
             problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
+        row["strategy_stats"] = stat_lines                    # 選單列逐條顯示每條策略的統計
+        um = rk.get("unmanaged") or {}
+        row["unmanaged"] = (f"人手單／孤兒單 {um['count']} 張（不計入風控額度，只供參考）" if um.get("count") else None)
         oe = order_ea_status(st)
         row["order_ea"] = oe                                  # 附屬狀態：下單 EA 在線／離線
-        row["detail"] = "；".join(x for x in (row.get("detail"), oe["text"]) if x)
+        row["detail"] = "；".join(x for x in (row.get("detail"), oe["text"], *stat_lines, row["unmanaged"]) if x)
         if st.get("send_enabled") and not oe["online"]:
             problems.append(oe["text"])
     else:
@@ -572,7 +582,8 @@ def _service_detail(row):
     value = row.get("pending_reason") or row.get("error_summary") or row.get("detail")
     if row.get("id") == "order-gateway" and row.get("order_ea") and not row.get("error_summary") \
             and row.get("state") in {"ready", "running"}:
-        return "網關就緒；" + row["order_ea"]["text"]          # 選單列在網關這一行下顯示下單 EA 在線／離線
+        extra = [*(row.get("strategy_stats") or []), row.get("unmanaged")]
+        return "；".join(x for x in ["網關就緒", row["order_ea"]["text"], *extra] if x)   # 下單 EA 在線／離線＋逐條策略統計
     if row.get("state") == "ready":
         ready_text = {"console": "控制台就緒", "bridge": "接收端就緒",
                       "relay-demo": "家裡行情已連線", "relay-office": "辦公室行情已連線",

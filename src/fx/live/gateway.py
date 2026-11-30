@@ -41,8 +41,8 @@ from ..bridge import protocol_v2 as P2
 from ..bridge.protocol import ProtocolError
 from .diff import ALLOWED_WHEN_FROZEN, plan as plan_diff
 from .journal import Journal, iso
-from .risk_gate import (NEW_RISK, RISK_EVENTS, RiskBook, aggregate, consecutive_losses, digest, evaluate,
-                        parse_risk, size_base, text as risk_text)
+from .risk_gate import (INPUT_VERSION, NEW_RISK, RISK_EVENTS, RiskBook, aggregate, consecutive_losses, digest, evaluate,
+                        floating_pnl, parse_risk, registered_positions, size_base, text as risk_text)
 from .routing import GatewayConfig
 from .target_book import TargetBookError, decode_book
 
@@ -528,8 +528,13 @@ class Gateway:
             elif kind == "risk_daily_lock":
                 self.alert(f"帳戶當日虧損 {data['loss_pct']}% 達上限：今天（UTC）不再新增風險")
             elif kind == "breaker_trip":
-                why = ("當日已實現虧損達熔斷線（下一個 UTC 日自動解除）" if data["rule"] == "daily"
-                       else f"連續虧損 {data['losses']} 筆（需人工恢復：fx live gateway resume --strategy …）")
+                rule = data.get("rule")
+                if rule == "daily":
+                    why = "當日已實現虧損達熔斷線（下一個 UTC 日自動解除）"
+                elif rule == "drawdown":
+                    why = "策略回撤達上限（需人工恢復：fx live gateway resume --strategy …）"
+                else:
+                    why = f"連續虧損 {data.get('losses', '?')} 筆（需人工恢復：fx live gateway resume --strategy …）"
                 self.alert(f"單策略熔斷：{why}；只停新增風險，已有倉照目標管理", sid)
 
     def _sizer(self, strat):
@@ -557,9 +562,10 @@ class Gateway:
             return r["lots"], r["reason"], s
         return size
 
-    def _holding_items(self, exclude_ticket, quotes):
-        """帳戶的全部風險：EA 快照裡所有票據（不論 magic，含孤兒與掛單）+ 帳本已記、快照還沒反映的 leg
-        + 在途的開倉／掛單指令（保留額度）。"""
+    def _holding_items(self, exclude_ticket, quotes, *, unmanaged=False):
+        """系統單的全部風險：EA 快照裡帶已登記策略 magic 的票據（持倉與掛單）+ 帳本已記、快照還沒反映的 leg
+        + 在途的開倉／掛單指令（保留額度）。人手單、孤兒單（含 magic 0）不計入（追加裁定）；
+        unmanaged=True 只返回它們（供參考）。被改的那條 leg（exclude_ticket）標 replaced：額度裡排除、浮動照算。"""
         book, inv = self.book, self._inv_map()
         owner = {s.magic: s.strategy_id for s in self.cfg.strategies.values()}
         fxn = {sid for sid, t in self.targets.items() if t.get("engine") == "fx_next"}
@@ -567,16 +573,23 @@ class Gateway:
         gone = {h["ticket"] for h in book["closed"]}
         items = []
         for o in sorted(book["orders"], key=lambda o: o["ticket"]):
-            if o["ticket"] == exclude_ticket:
+            if (o["magic"] in owner) == unmanaged:
                 continue
             sym = inv.get(o["sym"], o["sym"])
             pos = o["type"] in (0, 1)
             q = quotes.get(sym)
             mark = (q["bid"] + q["ask"]) / 2 if (pos and q) else o["open_price"]
             sid = owner.get(o["magic"])
-            items.append({"ref": f"#{o['ticket']}", "sym": sym, "side": "long" if o["type"] in (0, 2, 4) else "short",
-                          "kind": "position" if pos else "pending", "lots": o["lots"], "entry": o["open_price"],
-                          "sl": o["sl"], "mark": mark, "owner": sid, "fx_next": sid in fxn})
+            it = {"ref": f"#{o['ticket']}", "sym": sym, "side": "long" if o["type"] in (0, 2, 4) else "short",
+                  "kind": "position" if pos else "pending", "lots": o["lots"], "entry": o["open_price"],
+                  "sl": o["sl"], "mark": mark, "owner": sid, "fx_next": sid in fxn}
+            if unmanaged:
+                it["magic"] = o["magic"]
+            if o["ticket"] == exclude_ticket:
+                it["replaced"] = True
+            items.append(it)
+        if unmanaged:
+            return items
         for sid in sorted(self.legs):
             for lid, leg in sorted(self.legs[sid].items()):
                 t = leg["ticket"]
@@ -631,7 +644,7 @@ class Gateway:
         syms = sorted({sym} | {it["sym"] for it in items} | set(quotes))
         t = self.targets.get(sid) or {}
         return {
-            "v": 1, "at": iso(now), "cfg": self.risk_norm, "cfg_hash": self.risk_hash,
+            "v": INPUT_VERSION, "at": iso(now), "cfg": self.risk_norm, "cfg_hash": self.risk_hash,
             "action": {"strategy": sid, "seq": t.get("seq"), **{k: a.get(k) for k in (
                 "action", "leg_id", "risk", "sym", "lots", "price", "sl", "tp", "ticket")}},
             "intent": {"symbol": sym, "direction": side, "price": price, "stop": stop, "lots": lots},
@@ -641,8 +654,20 @@ class Gateway:
             "market": {"decision_ns": int(round(now * 1e9)), "recv_ns": self.risk.quote_recv_ns(sym),
                        "book_age_s": round(now - self.book_at, 3)},
             "strategy": {"id": sid, "engine": t.get("engine"), "breaker": self.risk.breaker_reason(sid),
-                         "priority": strat.priority, "sizing": strat.sizing},
+                         "priority": strat.priority, "sizing": strat.sizing,
+                         "stats": self.risk.strategy_inputs(strat)},
+            "system": self.risk.system_inputs(self._sids()),
         }
+
+    def _sids(self):
+        return [s.strategy_id for s in self.cfg.strategies.values()]
+
+    def _system_now(self):
+        """(系統單盈虧, 各策略浮動)：帳本已實現 + 當前快照浮動。"""
+        flo, _ = floating_pnl(registered_positions(self.book, self.cfg), self._quotes(), self.cfg.symbol_specs,
+                              self.book["account"]["currency"])
+        realized = self.risk.realized(self._sids())
+        return round(sum(realized.values()) + sum(flo.values()), 6), flo
 
     def _tries(self, sid, seq, a):
         return [c for c in self.commands.values()
@@ -685,30 +710,41 @@ class Gateway:
                                                        "inputs": inp, "decision": dec})
 
     def resume(self, reason, strategy=None, by="cli") -> tuple[bool, str]:
-        """人工恢復：不給 strategy ⟹ 解除全帳戶全停（回撤參考改為現在的淨值）；給 strategy ⟹ 解除它的連虧熔斷
-        （之前的虧損不再計入）。日虧熔斷與當日虧損鎖不由此解除，下一個 UTC 日自動解除。"""
+        """人工恢復：不給 strategy ⟹ 解除全帳戶全停（系統單盈虧的峰值重設為現值）；給 strategy ⟹ 解除它的
+        連虧熔斷（之前的虧損不再計入）與最大回撤熔斷（峰值重設為當下權益）。日虧熔斷與當日虧損鎖不由此解除，
+        下一個 UTC 日自動解除。"""
         with self.lock:
             if not isinstance(reason, str) or not reason.strip():
                 return False, "恢復必須附原因"
             if strategy is None:
                 if self.risk.halted is None:
                     return False, "帳戶沒有全停"
-                if self.risk.last_equity is None:
+                if self.risk.last_equity is None or self.book is None:
                     return False, "尚未收到 EA 淨值"
+                system, _ = self._system_now()
                 self._emit("risk_resume", None, None, {"scope": "account", "reason": reason.strip(), "by": by,
-                                                       "equity": self.risk.last_equity,
-                                                       "previous_ref": self.risk.drawdown_ref,
+                                                       "equity": self.risk.last_equity, "system": system,
+                                                       "previous_peak": self.risk.sys_peak,
                                                        "halt": self.risk.halted})
-                return True, f"全帳戶恢復新增風險；回撤參考改為現淨值 {self.risk.last_equity}"
-            if strategy not in self.cfg.by_strategy():
+                return True, f"全帳戶恢復新增風險；系統單盈虧峰值重設為現值 {system}"
+            strat = self.cfg.by_strategy().get(strategy)
+            if strat is None:
                 return False, f"登記表裡沒有策略 {strategy}"
-            if "consecutive" not in (self.risk.breakers.get(strategy) or {}):
-                return False, f"{strategy} 沒有連虧熔斷（日虧熔斷下一個 UTC 日自動解除）"
+            # 先取快照：_emit(risk_resume) 會就地清掉 breakers 裡的同一個 dict
+            have = dict(self.risk.breakers.get(strategy) or {})
+            if "consecutive" not in have and "drawdown" not in have:
+                return False, f"{strategy} 沒有需要人工恢復的熔斷（日虧熔斷下一個 UTC 日自動解除）"
+            if self.risk.last_equity is None or self.book is None:
+                return False, "尚未收到 EA 淨值"
             mine = [r for r in self.risk.trades.values() if r["strategy"] == strategy]
             _, last = consecutive_losses(mine, self.risk.streak_since.get(strategy))
+            _, flo = self._system_now()
+            curve = round(self.risk.realized([strategy])[strategy] + flo.get(strategy, 0.0), 6)
             self._emit("risk_resume", strategy, None, {"scope": strategy, "reason": reason.strip(), "by": by,
-                                                       "since": last})
-            return True, f"{strategy} 解除連虧熔斷"
+                                                       "since": last, "peak": curve,
+                                                       "equity": self.risk.last_equity,
+                                                       "cleared": sorted(k for k in have if k != "daily")})
+            return True, f"{strategy} 解除熔斷（{'、'.join(sorted(k for k in have if k != 'daily'))}），峰值重設為 {curve}"
 
     def risk_status(self) -> dict:
         r = self.risk
@@ -716,7 +752,8 @@ class Gateway:
                "day_start_equity": r.day_start_equity, "drawdown_ref": r.drawdown_ref,
                "lifetime_peak": r.lifetime_peak, "halted": r.halted,
                "daily_locked": r.daily_locked is not None and r.daily_locked == r.day,
-               "drawdown_pct": None, "day_change_pct": None, "holding": None, "quotes": {}}
+               "drawdown_pct": None, "day_change_pct": None, "holding": None, "quotes": {},
+               "system": None, "unmanaged": None}
         if r.last_equity and r.drawdown_ref:
             out["drawdown_pct"] = round((1 - r.last_equity / r.drawdown_ref) * 100, 4)
         if r.last_equity and r.day_start_equity:
@@ -736,6 +773,31 @@ class Gateway:
             out["holding"] = {**h, "open_risk_pct": round(h["open_risk"] / eq * 100, 4),
                               "colleague_risk_pct": round(h["colleague_risk"] / eq * 100, 4),
                               "usd_long_x": round(h["usd_long"] / eq, 4), "usd_short_x": round(h["usd_short"] / eq, 4)}
+            system, flo = self._system_now()
+            realized = self.risk.realized(self._sids())
+            sd, sp = r.sys_day, r.sys_peak
+            out["system"] = {
+                "pnl": system, "realized": round(sum(realized.values()), 6), "floating": round(sum(flo.values()), 6),
+                "day_start": sd and sd["system"], "day_equity": sd and sd["equity"],
+                "day_change": None if sd is None else round(system - sd["system"], 6),
+                "day_change_pct": None if sd is None else round((system - sd["system"]) / sd["equity"] * 100, 4),
+                "peak": sp and sp["peak"], "peak_equity": sp and sp["equity"],
+                "drawdown": None if sp is None else round(sp["peak"] - system, 6),
+                "drawdown_pct": None if sp is None else round((sp["peak"] - system) / sp["equity"] * 100, 4)}
+            um = self._holding_items(None, quotes, unmanaged=True)
+            uh = aggregate({"cfg": self.risk_norm, "items": um, "quotes": quotes,
+                            "specs": {s: self.cfg.symbol_specs.get(s) for s in sorted({it["sym"] for it in um}
+                                                                                       | set(quotes))},
+                            "account": self._account_inputs()})
+            uflo, unotes = floating_pnl([{**it, "owner": "unmanaged"} for it in um if it["kind"] == "position"],
+                                        quotes, self.cfg.symbol_specs, self.book["account"]["currency"])
+            out["unmanaged"] = {"note": "人手單與孤兒單：不計入任何風控額度，只供參考",
+                                "tickets": [{"ticket": int(it["ref"][1:]), "magic": it["magic"], "sym": it["sym"],
+                                             "side": it["side"], "kind": it["kind"], "lots": it["lots"]} for it in um],
+                                "count": uh["count"], "open_risk": uh["open_risk"],
+                                "open_risk_pct": round(uh["open_risk"] / eq * 100, 4),
+                                "usd_long_x": round(uh["usd_long"] / eq, 4), "usd_short_x": round(uh["usd_short"] / eq, 4),
+                                "floating": uflo.get("unmanaged", 0.0), "unvalued": uh["unvalued"] + unotes}
         return out
 
     def _issue(self, strat, a, *, seq=None, sid=None, magic=None):
@@ -892,6 +954,7 @@ class Gateway:
                 "pipeline": pipe, "magic": s.magic, "enabled": s.enabled, "base_lots": s.base_lots,
                 "sizing": s.sizing, "priority": s.priority, "engine": t and t.get("engine"),
                 "breaker": self.risk.breakers.get(sid) or None, "last_refusal": self.risk.last_refusal.get(sid),
+                "stats": self.risk.strategy_stats(s),
                 "frozen": self.frozen.get(sid), "target_seq": t and t["seq"], "target_status": t and t["status"],
                 "valid_until": t and t["valid_until"], "hold": self.target_hold(sid),
                 "legs": self.legs.get(sid, {}), "retired": sorted(self.retired.get(sid, ())),

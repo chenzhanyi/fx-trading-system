@@ -35,9 +35,9 @@ def add_args(parser):
     gp.add_argument("--out", type=Path, help="結果檔（預設 config/broker_rules/<服務器>.json）")
     gu = ga.add_parser("unfreeze", help="解除某策略的凍結（寫控制檔，由運行中的網關讀取並記帳本）")
     gu.add_argument("strategy")
-    gr = ga.add_parser("resume", help="人工恢復：解除全帳戶全停（峰值回撤）或某策略的連虧熔斷（寫控制檔，網關記帳本）")
+    gr = ga.add_parser("resume", help="人工恢復：解除全帳戶全停（峰值回撤）或某策略的連虧／最大回撤熔斷（寫控制檔，網關記帳本）")
     gr.add_argument("--reason", required=True, help="恢復原因（記進帳本）")
-    gr.add_argument("--strategy", help="只解除這條策略的連虧熔斷；不給 ⟹ 解除全帳戶全停")
+    gr.add_argument("--strategy", help="只解除這條策略的連虧與最大回撤熔斷（峰值重設為當下權益）；不給 ⟹ 解除全帳戶全停")
     gd = ga.add_parser("replay-decisions", help="用帳本裡記下的輸入重算每一次風控決定，比對是否一致（唯讀）")
     gd.add_argument("--journal", type=Path, help="帳本路徑（預設網關目錄下的 journal.sqlite）")
     gd.add_argument("--json", action="store_true")
@@ -152,12 +152,20 @@ def _gateway(args):
         rk = st.get("risk") or {}
         if rk:
             h = rk.get("holding") or {}
-            print(f"組合風控：淨值 {rk.get('equity')}，今日（UTC {rk.get('day')}）起始 {rk.get('day_start_equity')}"
-                  f"（{rk.get('day_change_pct')}%），回撤 {rk.get('drawdown_pct')}%"
+            sy = rk.get("system") or {}
+            print(f"組合風控：帳戶淨值 {rk.get('equity')}（UTC {rk.get('day')}）"
                   + ("，全停中" if rk.get("halted") else "") + ("，今日虧損鎖" if rk.get("daily_locked") else ""))
+            if sy:
+                print(f"  系統單盈虧 {sy.get('pnl')}（已實現 {sy.get('realized')}／浮動 {sy.get('floating')}）；"
+                      f"今日 {sy.get('day_change')}（{sy.get('day_change_pct')}%）；"
+                      f"自峰值回撤 {sy.get('drawdown')}（{sy.get('drawdown_pct')}%）")
             if h:
-                print(f"  票據 {h.get('count')} 張；總止損風險 {h.get('open_risk_pct')}%；同事策略 {h.get('colleague_risk_pct')}%；"
+                print(f"  系統單 {h.get('count')} 張；總止損風險 {h.get('open_risk_pct')}%；同事策略 {h.get('colleague_risk_pct')}%；"
                       f"美元多 {h.get('usd_long_x')}×／空 {h.get('usd_short_x')}×")
+            um = rk.get("unmanaged") or {}
+            if um.get("count"):
+                print(f"  人手單／孤兒單 {um['count']} 張（不計入額度，只供參考）：止損風險 {um.get('open_risk_pct')}%，"
+                      f"美元多 {um.get('usd_long_x')}×／空 {um.get('usd_short_x')}×，浮動 {um.get('floating')}")
         for sid, s in st["strategies"].items():
             print(f"- {sid}（magic {s['magic']}{'，停用' if not s['enabled'] else ''}）：目標 seq {s['target_seq']}，"
                   f"{len(s['legs'])} 條 leg" + (f"，凍結：{s['frozen']}" if s["frozen"] else "")
@@ -165,6 +173,11 @@ def _gateway(args):
                   + (f"，熔斷：{'、'.join(sorted(s['breaker']))}" if s.get("breaker") else "")
                   + (f"，最近被擋：{s['last_refusal']['leg_id']} {'、'.join(s['last_refusal']['reasons'])}"
                      if s.get("last_refusal") else ""))
+            sts = s.get("stats") or {}
+            if sts:
+                print(f"    已實現 {sts.get('realized')}／浮動 {sts.get('floating')}／權益 {sts.get('equity')}；"
+                      f"峰值 {sts.get('peak')}，回撤 {sts.get('drawdown')}（{sts.get('drawdown_pct')}%，上限 "
+                      f"{sts.get('max_drawdown_pct')}%）；已平倉 {sts.get('closed_segments')} 段")
         for a in st["alerts"][:10]:
             print(f"  ! {a['at']} {a['strategy'] or ''} {a['msg']}")
     except (routing.RoutingError, GatewayLocked, OSError) as exc:

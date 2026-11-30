@@ -5,7 +5,8 @@
 只在本進程內明確覆蓋三樣東西，倉庫裡的設定檔一個字都不改：
   - 總開關 send_enabled = true（只在本進程內）；
   - 只啟用兩條演練管道（drill-demo-a / drill-demo-b，固定 0.01 手）；
-  - 兩條限制收緊到一定會觸發：最多持倉數 = 帳戶現有其他票據數 + 2；單筆風險% = 10 美元 ÷ 淨值。
+  - 兩條限制收緊到一定會觸發：最多持倉數 = 2（人手單、孤兒單不計入額度）；單筆風險% = 10 美元 ÷ 淨值；
+  - 第 6 步才把 a 的策略最大回撤臨時調到約 0.01 美元（點差就會觸發），驗完立即還原並人工恢復。
 其餘數值照 settings.yaml 的 live_gateway.risk。下單 EA 照常經 relay-demo 連進來（端口同設定）。
 
 驗收步驟（每步有時限，任一不過 ⟹ 立即清倉並以非零碼結束）：
@@ -14,7 +15,9 @@
   3. 被擋時減倉照常：L1 收緊止損 ⟹ 改單成功，L3 仍被擋。
   4. 條件消失就接著做：拿掉 L2 ⟹ 平倉，同一份目標的 L3 隨即開出。
   5. 單筆風險：b 要 S1（300 點止損 ≈ 30 美元 > 10 美元）⟹ 被擋（single_trade_risk），b 名下沒有票據。
-  6. 清倉：a、b 目標皆空 ⟹ 全部平掉；用帳本重算全部風控決定 ⟹ 一致。
+  6. 策略最大回撤：a 的上限調到約 0.01 美元 ⟹ 熔斷（breaker_drawdown，記帳本）；L1 收緊照放、新的 L4 被擋；
+     還原上限後 resume --strategy 同等的人工恢復 ⟹ 熔斷解除、峰值重設。
+  7. 清倉：a、b 目標皆空 ⟹ 全部平掉；用帳本重算全部風控決定 ⟹ 一致。
 
 用法（先在選單列停掉 order-gateway 服務；下單 EA 保持掛著）：
   .venv/bin/python scripts/p4_demo_acceptance.py --plan     # 只印計劃與覆蓋值，不起網關
@@ -116,7 +119,8 @@ def main():
         print(f"提示：登記表另有策略 {sorted(set(base.strategies) - {A, B})}；本腳本只啟用兩條演練管道。")
     print(f"帳戶 {base.account.server} #{base.account.login}（必須是模擬帳戶）；端口 {base.bind}:{base.port}；"
           f"帳本 {base.directory}")
-    print("本進程內覆蓋：總開關開；只啟用演練管道；最多持倉數 = 其他票據數 + 2；單筆風險% = 10 美元 ÷ 淨值")
+    print("本進程內覆蓋：總開關開；只啟用演練管道；最多持倉數 = 2；單筆風險% = 10 美元 ÷ 淨值；"
+          "第 6 步臨時把 a 的策略最大回撤調到約 0.01 美元")
     if args.plan:
         return 0
     try:
@@ -147,8 +151,9 @@ def main():
         if mine:
             sys.exit(f"演練管道名下仍有票據 {[o['ticket'] for o in mine]}：先清掉（fx live drill emit --step 8）再跑")
         pct = round(TARGET_RISK_USD / equity * 100, 6)
-        max_pos = len(others) + 2
-        print(f"淨值 {equity}；其他票據 {len(others)} 張 ⟹ 最多持倉數 {max_pos}；單筆風險% {pct}（≈ {TARGET_RISK_USD} 美元）")
+        max_pos = 2                                       # 人手單、孤兒單不計入額度（2026-11-30 追加裁定）
+        print(f"淨值 {equity}；人手單／孤兒單 {len(others)} 張（不計入額度）；最多持倉數 {max_pos}；"
+              f"單筆風險% {pct}（≈ {TARGET_RISK_USD} 美元）")
     finally:
         srv.stop()
         srv.shutdown()
@@ -200,13 +205,36 @@ def main():
         wait("S1 被擋", lambda: run.refused(B, "S1", "single_trade_risk"))
         time.sleep(6)
         run.check("S1 因單筆風險被擋、b 名下沒有票據", run.tickets(B) == [])
+
+        print("6. 策略最大回撤", flush=True)
+        sid_a = run.sid[A]
+        tiny = round(0.01 / equity * 100, 10)                # ≈ 0.01 美元：開倉付出的點差就會觸發
+        with gw.lock:
+            gw.cfg.strategies[A] = dataclasses.replace(gw.cfg.strategies[A], max_drawdown_pct=tiny)
+        wait("a 觸發策略最大回撤熔斷", lambda: gw.risk.breaker_reason(sid_a) == "breaker_drawdown", 300)
+        with gw.lock:
+            stats = gw.risk.strategy_stats(gw.cfg.strategies[A])
+        print(f"    a：已實現 {stats['realized']}，浮動 {stats['floating']}，峰值 {stats['peak']}，回撤 {stats['drawdown']}",
+              flush=True)
+        tight15 = round(p - 15 * PIP, 5)
+        emit(cfg, A, [leg("L1", 15), leg("L3", 30), leg("L4", 30)])
+        wait("L1 再收緊且 L4 被擋", lambda: any(abs(o["sl"] - tight15) < 1e-6 for o in run.tickets(A))
+             and run.refused(A, "L4", "breaker_drawdown") and run.idle(), 120)
+        time.sleep(6)
+        run.check("熔斷時收緊照放、L4 因策略回撤被擋", len(run.tickets(A)) == 2
+                  and any(e["data"]["rule"] == "drawdown" for e in gw.journal.events(kind="breaker_trip",
+                                                                                   strategy=sid_a)))
+        with gw.lock:
+            gw.cfg.strategies[A] = dataclasses.replace(gw.cfg.strategies[A], max_drawdown_pct=None)
+        ok, msg = gw.resume("P4 驗收：策略最大回撤實測後恢復", sid_a, by="acceptance")
+        run.check("人工恢復解除策略回撤熔斷", ok and gw.risk.breaker_reason(sid_a) is None, msg)
         rc = 0
     except Fail as e:
         print(f"驗收失敗：{e}", flush=True)
     except KeyboardInterrupt:
         print("中斷：清倉後退出", flush=True)
     finally:
-        print("6. 清倉", flush=True)
+        print("7. 清倉", flush=True)
         try:
             emit(cfg, A, [])
             emit(cfg, B, [])
