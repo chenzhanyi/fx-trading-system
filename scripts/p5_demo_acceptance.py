@@ -102,10 +102,15 @@ def pend_filled_leg(price):
                       anchor=drill._anchor(SL_PIPS, TP_PIPS))
 
 
-def tranche_legs(ref, x0_pips):
-    """ref：開倉時的參考價（只影響目標書裡的絕對價；實際止損止盈按各自成交價重錨）。x0_pips：x0 止盈距離（點）。"""
-    x0 = drill._pos(X0, "long", ref - SL_PIPS * PIP, ref + x0_pips * PIP, anchor=drill._anchor(SL_PIPS, x0_pips),
-                    tranche={"group": GRP, "fraction": 0.5, "index": 0})
+def tranche_legs(ref, x0_pips, x0_abs_tp=None):
+    """ref：開倉時的參考價（只影響目標書裡的絕對價；實際止損止盈按各自成交價重錨）。x0_pips：x0 止盈距離（點）。
+    x0_abs_tp：給了就把 x0 的止盈改成這個絕對價（不帶重錨距離）——行情走反時把止盈拉到現價附近，可低於成交價。"""
+    if x0_abs_tp is None:
+        x0 = drill._pos(X0, "long", ref - SL_PIPS * PIP, ref + x0_pips * PIP, anchor=drill._anchor(SL_PIPS, x0_pips),
+                        tranche={"group": GRP, "fraction": 0.5, "index": 0})
+    else:
+        x0 = drill._pos(X0, "long", ref - SL_PIPS * PIP, x0_abs_tp, anchor=drill._anchor(SL_PIPS, None),
+                        tranche={"group": GRP, "fraction": 0.5, "index": 0})
     r = drill._pos(R, "long", ref - SL_PIPS * PIP, None, anchor=drill._anchor(SL_PIPS, None),
                    tranche={"group": GRP, "fraction": 0.5, "index": None})
     return [x0, r]
@@ -342,21 +347,24 @@ def main():
                   orr is not None and orr["lots"] == 0.01 and orr["tp"] == 0 and (ox is None or ox["lots"] == 0.01),
                   f"x0 成交 {fx}、r 成交 {fr}")
         run.check("同一個 group", lx.get("group") == lr.get("group") == GRP, str(lx.get("group")))
+        # r 開倉後網關會按實際成交價重錨止損（可能只差 0.1 點）：等重錨落定再記「原始值」
+        wait("r 止損已按成交價重錨",
+                 lambda: (o := run.order(lr["ticket"])) is not None and abs(o["sl"] - (fr - SL_PIPS * PIP)) <= 0.1 * PIP + 1e-9,
+                 timeout=60)
+        orr = run.order(lr["ticket"])
         r_before = (lr["ticket"], round(orr["sl"], 5), orr["tp"])
         x0_state = {"tp_pips": X0_TP_PIPS}
 
         def move_x0():
             b, _a = run.quote()
             new_tp = round(b + 1 * PIP, 5)
-            dist = (new_tp - fx) / PIP
             o = run.order(lx["ticket"])
-            if o is None or dist < 0.5 or (o["tp"] and new_tp >= o["tp"]):
-                print(f"    10 分鐘未到止盈，但 bid + 1 點 = {new_tp} 不比現有止盈 {o and o['tp']} 更近或離成交價太近："
-                      "不改，繼續等", flush=True)
+            if o is None or (o["tp"] and new_tp >= o["tp"]):
+                print(f"    10 分鐘未到止盈，但 bid + 1 點 = {new_tp} 不比現有止盈 {o and o['tp']} 更近：不改，繼續等", flush=True)
                 return
-            print(f"    10 分鐘未到止盈：x0 止盈改到 bid {b} + 1 點 = {new_tp}（距成交價 {round(dist, 2)} 點；改單）", flush=True)
-            x0_state["tp_pips"] = round(dist, 4)
-            emit(cfg, B, tranche_legs(ask, x0_state["tp_pips"]))
+            print(f"    10 分鐘未到止盈：x0 止盈改到 bid {b} + 1 點 = {new_tp}（絕對價；距成交價 "
+                  f"{round((new_tp - fx) / PIP, 2)} 點；改單）", flush=True)
+            emit(cfg, B, tranche_legs(ask, x0_state["tp_pips"], x0_abs_tp=new_tp))
 
         run.wait_with_move("x0 觸及止盈平倉",
                            lambda: run.order(lx["ticket"]) is None and run.retired(B, X0),
