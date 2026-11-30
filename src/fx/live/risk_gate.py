@@ -285,7 +285,8 @@ def size_base(s: dict) -> dict:
 # ── 決定（純函數）────────────────────────────────────────
 def _item_values(it: dict, inp: dict, rc: RiskConfig | dict):
     """(風險, 美元多頭名義, 美元空頭名義, 錯誤)。風險 = 入場到止損的虧損距離 + 緩衝；止損已鎖利 ⟹ 0；
-    沒有止損 ⟹ 按單筆上限計（並在決定裡標出）。"""
+    沒有止損 ⟹ 按單筆上限計（並在決定裡標出）；票據帶 target_sl（券商端止損是 0、目標 leg 有止損）⟹
+    單筆上限與「入場到目標止損的距離 + 緩衝」兩者取大（P4 遺留 A：不許當零風險，也不許比目標止損算得小）。"""
     norm = rc
     spec = (inp["specs"] or {}).get(it["sym"])
     vpu, why = value_per_unit(it["sym"], spec, inp["account"]["currency"], inp["quotes"])
@@ -297,6 +298,11 @@ def _item_values(it: dict, inp: dict, rc: RiskConfig | dict):
     long = it["side"] == "long"
     if sl <= 0:
         risk = float(inp["account"]["equity"]) * norm["per_trade_risk_pct"] / 100.0
+        tsl = float(it.get("target_sl") or 0.0)
+        if tsl > 0:
+            tloss = (entry - tsl) if long else (tsl - entry)
+            if tloss > 0:
+                risk = max(risk, (tloss + buf) * lots * vpu)
     else:
         loss = (entry - sl) if long else (sl - entry)
         risk = 0.0 if loss <= 0 else (loss + buf) * lots * vpu

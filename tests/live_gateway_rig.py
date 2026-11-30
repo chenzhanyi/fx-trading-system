@@ -83,6 +83,15 @@ class Rig:
     def now(self):
         return pd.Timestamp(self.clock(), unit="s", tz="UTC")
 
+    def wait_ready(self, max_s=60):
+        """跑到網關「重啟／重連後可新增風險」（連續兩份報價新鮮的快照 + 已對賬）。"""
+        step = int(self.cfg.timing.book_s)                    # 整份快照週期地推進：不改變之後快照落在哪一秒
+        for _ in range(0, max_s, step):
+            if self.gw.book is not None and self.gw.ready_note() is None:
+                return True
+            self.run(step)
+        return self.gw.book is not None and self.gw.ready_note() is None
+
     def emit(self, step, validity=pd.Timedelta(hours=2)):
         return drill.emit(self.cfg.targets_dir, step, ref_price=self.broker.symbols["EURUSD"]["bid"], now=self.now(),
                           validity=validity)

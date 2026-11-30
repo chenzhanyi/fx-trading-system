@@ -3,6 +3,7 @@
 - fx live fxnext run|status：fx-next lane（只記不送，P2）
 - fx live gateway run|status|probe|unfreeze：下單網關（P3；總開關預設關）
 - fx live gateway resume|replay-decisions：P4 組合風控的人工恢復與決定重算
+- fx live gateway halt|close-all：全停新風險、全部平倉（兩步確認，設計草案第十節）
 - fx live compare run|status|import|explain：紙上對照期逐筆對照（P5）
 - fx live drill emit --step N：演練目標生產者（P3）
 - fx live mt4order session|status：無介面下單 MT4 的 SSH 會話（服務 mt4-order-demo）
@@ -39,6 +40,15 @@ def add_args(parser):
     gr = ga.add_parser("resume", help="人工恢復：解除全帳戶全停（峰值回撤）或某策略的連虧／最大回撤熔斷（寫控制檔，網關記帳本）")
     gr.add_argument("--reason", required=True, help="恢復原因（記進帳本）")
     gr.add_argument("--strategy", help="只解除這條策略的連虧與最大回撤熔斷（峰值重設為當下權益）；不給 ⟹ 解除全帳戶全停")
+    gh = ga.add_parser("halt", help="全停新風險：所有策略（真倉與紙上）停止新增風險，減倉照常；記帳本，重啟仍在，"
+                                    "resume（不帶 --strategy）解除")
+    gh.add_argument("--reason", required=True, help="全停原因（記進帳本）")
+    gc = ga.add_parser("close-all", help="全部平倉（兩步）：先 --reason 取得確認碼（60 秒內有效），再 --confirm 確認碼；"
+                                         "只平帶已登記策略 magic 的票據，人手單／孤兒單不動；同時全停新風險")
+    gcx = gc.add_mutually_exclusive_group(required=True)
+    gcx.add_argument("--reason", help="第一步：發起請求（記進帳本），印出確認碼與期限")
+    gcx.add_argument("--confirm", metavar="CODE", help="第二步：用確認碼確認（過期或不對 ⟹ 不執行）")
+    gc.add_argument("--json", action="store_true")
     gd = ga.add_parser("replay-decisions", help="用帳本裡記下的輸入重算每一次風控決定，比對是否一致（唯讀）")
     gd.add_argument("--journal", type=Path, help="帳本路徑（預設網關目錄下的 journal.sqlite）")
     gd.add_argument("--json", action="store_true")
@@ -137,9 +147,35 @@ def _gateway(args):
                 sys.exit("--reason 不能是空白")
             write_control(cfg.directory, {"action": "resume", "reason": args.reason.strip(),
                                           "strategy": args.strategy})
-            print("已寫恢復請求；網關收到 EA 淨值後的下一輪處理，結果見 fx live gateway status 的告警與帳本："
-                  + (args.strategy or "全帳戶"))
+            print("已寫恢復請求；網關下一輪處理（回撤全停要等收到 EA 淨值），結果見 fx live gateway status 的告警與帳本："
+                  + (args.strategy or "全帳戶（人工全停與回撤全停）"))
             return
+        if args.gateway_action == "halt":
+            if not args.reason.strip():
+                sys.exit("--reason 不能是空白")
+            write_control(cfg.directory, {"action": "halt", "reason": args.reason.strip(), "by": "cli"})
+            print("已寫全停請求；網關下一輪（約 1 秒）處理：所有策略停止新增風險，減倉照常。"
+                  "解除：fx live gateway resume --reason …" + gateway_liveness(cfg.directory))
+            return
+        if args.gateway_action == "close-all":
+            if args.reason is not None:
+                if not args.reason.strip():
+                    sys.exit("--reason 不能是空白")
+                out = request_close_all(cfg.directory, args.reason.strip())
+                if args.json:
+                    print(json.dumps(out, ensure_ascii=False))
+                    return
+                print(f"全部平倉請求已寫入。確認碼：{out['code']}（{out['expires_local']} 前有效，約 "
+                      f"{int(CLOSE_ALL_TTL_S)} 秒）\n只平帶已登記策略 magic 的系統票據；人手單（magic 0）、孤兒單不動；"
+                      f"同時全停新風險，之後要 resume 才恢復。\n確認：fx live gateway close-all --confirm {out['code']}"
+                      + gateway_liveness(cfg.directory))
+                return
+            out = confirm_close_all(cfg.directory, args.confirm.strip())
+            if args.json:
+                print(json.dumps(out, ensure_ascii=False))
+            else:
+                print(out["message"])
+            sys.exit(0 if out["ok"] else 1)
         if args.gateway_action == "replay-decisions":
             from .gateway import JOURNAL_FILE
             from .risk_gate import replay_decisions
@@ -170,6 +206,18 @@ def _gateway(args):
         print("EA：" + ("無快照" if not ea else f"{ea['server']} #{ea['login']} {ea['trade_mode']}，快照 {ea['age_s']} 秒前，"
                                                f"{ea['orders']} 張票"))
         print(f"券商規則：{st['broker_rules']['mode']}（{st['broker_rules']['note']}）")
+        if st.get("halt"):
+            print(f"人工全停新風險：{st['halt'].get('reason')}（{st['halt'].get('by')}；減倉照常，resume 解除）")
+        rd = st.get("ready") or {}
+        if rd and not rd.get("ready"):
+            print(f"新增風險就緒：否（{rd.get('note')}）")
+        ca = st.get("close_all") or {}
+        if ca.get("in_progress") or ca.get("last"):
+            last = ca.get("last") or {}
+            print(f"全部平倉：最近 #{last.get('id')}（{last.get('reason')}{'，只記不送' if last.get('dry') else ''}），"
+                  f"進行中 {ca.get('in_progress') or '無'}，已完成 {last.get('done') or '無'}")
+        for x in st.get("stopless") or []:
+            print(f"  ! 系統票據 #{x['ticket']} 券商端沒有止損已 {x['age_s']} 秒")
         rk = st.get("risk") or {}
         if rk:
             h = rk.get("holding") or {}
@@ -291,6 +339,60 @@ def _print_compare(pid, rep, where):
     if rep.get("last_error"):
         print(f"  最近一次自動重跑失敗：{rep['last_error'].get('error')}")
     print(f"  結果：{where}/report.json、trades.jsonl；說明填在 explanations.json")
+
+
+CLOSE_ALL_TTL_S = 60.0
+
+
+def gateway_liveness(directory: Path, max_age_s: float = 15.0) -> str:
+    """網關沒在跑（狀態檔超過 max_age_s 沒更新）⟹ 返回一句提醒；在跑 ⟹ 空字串。"""
+    import time
+    try:
+        p = Path(directory) / "status.json"
+        if time.time() - p.stat().st_mtime <= max_age_s:
+            return ""
+    except OSError:
+        pass
+    return "\n注意：網關看起來沒在運行（狀態檔不新）；請求會留到網關啟動時處理（全部平倉確認碼 60 秒後過期）。"
+
+
+def request_close_all(directory: Path, reason: str, *, by: str = "cli", now: float | None = None) -> dict:
+    """全部平倉第一步：產生確認碼與期限，寫控制檔（網關讀到後記帳本 close_all_request）。"""
+    import secrets
+    import time
+    from datetime import datetime, timezone
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    exp = (time.time() if now is None else now) + CLOSE_ALL_TTL_S
+    write_control(directory, {"action": "close_all_request", "code": code, "expires_at": exp, "reason": reason, "by": by})
+    return {"ok": True, "code": code, "expires_at": exp,
+            "expires_utc": datetime.fromtimestamp(exp, timezone.utc).isoformat(timespec="seconds"),
+            "expires_local": datetime.fromtimestamp(exp).strftime("%H:%M:%S")}
+
+
+def confirm_close_all(directory: Path, code: str, *, by: str = "cli", wait_s: float = 6.0) -> dict:
+    """全部平倉第二步：寫確認控制檔，等網關處理（看狀態檔的告警），返回結果。網關沒處理 ⟹ ok=False 說明原因。"""
+    import time
+    from datetime import datetime
+    start = time.time()
+    write_control(directory, {"action": "close_all_confirm", "code": code, "by": by})
+    deadline = start + wait_s
+    while time.time() < deadline:
+        time.sleep(0.3)
+        try:
+            st = json.loads((Path(directory) / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for a in st.get("alerts") or []:
+            try:
+                at = datetime.fromisoformat(a["at"]).timestamp()
+            except (KeyError, TypeError, ValueError):
+                continue
+            msg = a.get("msg") or ""
+            if at >= start - 1 and msg.startswith("全部平倉"):
+                ok = msg.startswith("全部平倉：")
+                return {"ok": ok, "message": msg, "close_all": st.get("close_all"), "halt": st.get("halt")}
+    return {"ok": False, "message": "已寫確認，但網關在 {:.0f} 秒內沒有回應（沒在運行？）；確認碼過期就不會執行".format(wait_s)
+            + gateway_liveness(directory)}
 
 
 def write_control(directory: Path, payload: dict) -> Path:

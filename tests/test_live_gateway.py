@@ -110,6 +110,7 @@ FAULTS = ["requote_retried", "busy_retried", "drop_commands_response", "drop_res
 @pytest.mark.parametrize("fault", FAULTS)
 def test_fault_injection_no_duplicates_no_losses(rig, fault):
     rig.run(3)
+    assert rig.wait_ready()                                  # 重啟後就緒（兩份新鮮快照）再注入，故障才落在首條指令上
     rig.emit(0)
     rig.run(1)
     _inject(rig, fault)
@@ -137,6 +138,7 @@ def test_fault_injection_no_duplicates_no_losses(rig, fault):
 
 def test_partition_after_delivery_resolves_unknown_and_retries_once(rig):
     rig.run(3)
+    assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
     rig.emit(0)
     rig.run(1)                                    # 網關讀到目標、排好指令
     rig.link.drop_response["commands"] = 1        # 指令已送達網關記為已送，但 EA 沒收到
@@ -154,6 +156,7 @@ def test_partition_after_delivery_resolves_unknown_and_retries_once(rig):
 
 def test_ea_crash_after_ordersend_resolved_from_done_file(rig):
     rig.run(3)
+    assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
     rig.emit(0)
     rig.link.drop_response["results"] = 1
     rig.link.partition = True
@@ -174,6 +177,7 @@ def test_ea_crash_after_ordersend_resolved_from_done_file(rig):
 @pytest.mark.parametrize("lose_files", [False, True])
 def test_ea_restart_redelivery_never_double_opens(rig, lose_files):
     rig.run(3)
+    assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
     rig.emit(0)
     rig.run(1)
     rig.link.drop_response.update(results=10, book=10)
@@ -190,6 +194,7 @@ def test_ea_restart_redelivery_never_double_opens(rig, lose_files):
 
 def test_gateway_restart_with_command_in_flight(rig):
     rig.run(3)
+    assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
     rig.emit(0)
     rig.run(1)
     rig.link.drop_response["results"] = 1

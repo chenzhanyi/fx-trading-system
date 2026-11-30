@@ -445,6 +445,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             }
             if !infoText.isEmpty { sub.addItem(.separator()) }
             for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = mutationsAvailable; sub.addItem(item) }
+            if service.id == "order-gateway" {
+                sub.addItem(.separator())
+                for (title, selector) in [("暫停所有新風險", #selector(gatewayHalt)), ("全部平倉…", #selector(gatewayCloseAll))] {
+                    let item = NSMenuItem(title: title, action: selector, keyEquivalent: ""); item.target = self; item.isEnabled = mutationsAvailable; sub.addItem(item)
+                }
+            }
             parent.submenu = sub; menu.addItem(parent)
         }
         menu.addItem(.separator())
@@ -828,6 +834,50 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         let object = value.object ?? [:]
         return [object["message"]?.text, object["recovered_at_utc"]?.text,
                 object["log_path"]?.text].compactMap { $0 }.joined(separator: " · ")
+    }
+    // 下單網關：全停新風險與全部平倉（只寫網關控制檔，由運行中的網關記帳本並執行；設計草案第十節）
+    private func gatewayCLI(_ args: [String], completion: @escaping ([String: JSONValue]?) -> Void) {
+        runCLI(args, timeout: 20) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let output): completion((try? JSONDecoder().decode(JSONValue.self, from: output.stdout))?.object)
+            case .failure(let error): self.alert("操作失敗", error.localizedDescription); completion(nil)
+            }
+        }
+    }
+    @objc private func gatewayHalt() {
+        guard mutationsAvailable else { return }
+        let a = NSAlert(); a.messageText = "確認：暫停所有新風險"
+        a.informativeText = "所有策略（真倉與紙上）停止新增風險：不開新倉、不加倉、不掛新單、不放寬止損。\n減倉照常：平倉、部分平倉、撤單、收緊止損仍會送出。\n記入網關帳本，網關重啟後仍在；恢復要在終端執行 fx live gateway resume --reason …"
+        a.alertStyle = .warning; a.addButton(withTitle: "暫停新風險"); a.addButton(withTitle: "取消")
+        guard a.runModal() == .alertFirstButtonReturn, mutationsAvailable else { return }
+        gatewayCLI(["gateway", "halt"]) { [weak self] obj in
+            guard let self, let obj else { return }
+            self.alert(obj["ok"]?.text == "true" ? "已送出：暫停所有新風險" : "暫停新風險未完成", obj["message"]?.text ?? "管理器回傳無法辨識的結果。")
+            self.refresh(force: true)
+        }
+    }
+    @objc private func gatewayCloseAll() {
+        guard mutationsAvailable else { return }
+        let first = NSAlert(); first.messageText = "全部平倉（第一步）"
+        first.informativeText = "只平掉系統下的單：帶已登記策略 magic 的持倉全平、掛單全撤；紙上策略只平紙上帳。\n人手單（magic 0）與孤兒單（不明 magic）不會動。\n同時全停新風險，之後要 resume 才恢復；總開關關時只記下將平的票據、不送出。\n按「下一步」取得確認碼（60 秒內有效），之後還要再按一次確認。"
+        first.alertStyle = .critical; first.addButton(withTitle: "下一步"); first.addButton(withTitle: "取消")
+        guard first.runModal() == .alertFirstButtonReturn, mutationsAvailable else { return }
+        gatewayCLI(["gateway", "close-all-request"]) { [weak self] obj in
+            guard let self else { return }
+            guard let obj, obj["ok"]?.text == "true", let code = obj["code"]?.text else {
+                self.alert("全部平倉未開始", obj?["message"]?.text ?? "管理器回傳無法辨識的結果。"); return
+            }
+            let second = NSAlert(); second.messageText = "再次確認：全部平倉"
+            second.informativeText = "確認碼 \(code)（\(obj["expires_local"]?.text ?? "60 秒內") 前有效）。\n確認後網關逐張平掉系統票據、撤掉系統掛單；人手單與孤兒單不動。\n同時全停新風險，直到 resume。"
+            second.alertStyle = .critical; second.addButton(withTitle: "確認全部平倉"); second.addButton(withTitle: "取消")
+            guard second.runModal() == .alertFirstButtonReturn else { return }
+            self.gatewayCLI(["gateway", "close-all-confirm", code]) { [weak self] obj in
+                guard let self else { return }
+                self.alert(obj?["ok"]?.text == "true" ? "全部平倉已受理" : "全部平倉未執行", obj?["message"]?.text ?? "管理器回傳無法辨識的結果。")
+                self.refresh(force: true)
+            }
+        }
     }
     @objc private func serviceAction(_ sender: NSMenuItem) { guard mutationsAvailable, let o = sender.representedObject as? [String:String], let action = o["action"], let id = o["id"], let typed = ConfirmAction(rawValue: action), confirm(action: typed, target: .service(id)), mutationsAvailable else { return }; act(action, service: id) }
     @objc private func windowServiceAction(_ sender: NSButton) {

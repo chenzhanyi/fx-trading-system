@@ -113,6 +113,7 @@ def test_paper_pending_trigger_partial_close_and_stop_out_are_journaled_and_repl
     rig = paper_rig(tmp)
     try:
         rig.run(3)
+        assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
         pend = drill._pend("G1", "long", "stop", 1.0820, 1.0770, 1.0900)
         rg.put(rig, P, [], [pend], engine="fx_next", risk_pct=1.0)
         rig.run(5)
@@ -150,6 +151,7 @@ def test_paper_does_not_consume_or_get_blocked_by_the_real_risk_book(tmp):
     rig = paper_rig(tmp, risk={"max_positions": 1, "max_usd_notional_x": 100.0})
     try:
         rig.run(3)
+        assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
         rg.put(rig, P, [rg.L("F1", 50)], engine="fx_next", risk_pct=1.0)
         rig.run(5)
         assert "F1" in rig.gw.paper.legs[PSID]

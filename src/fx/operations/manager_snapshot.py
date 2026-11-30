@@ -539,6 +539,18 @@ def _enrich_order(row):
         if st.get("send_enabled") and st.get("gate_reasons"):
             problems.append("不送原因：" + "；".join(st["gate_reasons"][:3]))
         rk = st.get("risk") or {}
+        if st.get("halt"):
+            problems.append(f"人工全停新風險：{(st['halt'] or {}).get('reason')}（減倉照常；resume 解除）")
+        ca = st.get("close_all") or {}
+        if ca.get("in_progress"):
+            problems.append("全部平倉進行中：" + "、".join(ca["in_progress"]))
+        elif (ca.get("last") or {}).get("dry"):
+            problems.append("最近一次全部平倉在總開關關閉時確認：只記下將平的票據，未送出")
+        rd = st.get("ready") or {}
+        if rd and rd.get("ready") is False and st.get("ea"):
+            problems.append(rd.get("note") or "重啟／重連後尚未就緒：只放行減倉")
+        if st.get("stopless"):
+            problems.append(f"系統票據沒有止損 {len(st['stopless'])} 張（已補送目標止損；風控按上限計）")
         if rk.get("halted"):
             problems.append(f"組合風控全停（系統單峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
         elif rk.get("daily_locked"):

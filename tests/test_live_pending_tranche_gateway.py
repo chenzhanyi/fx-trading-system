@@ -186,6 +186,7 @@ def test_paper_mode_pending_trigger_reanchor_and_tranche_tp_replay_identically(t
     rig = paper_rig(tmp_path)
     try:
         rig.run(3)
+        assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
         anchor = drill._anchor(60, 40)                        # 止損寬一點：紙上手數不會頂到美元曝險上限
         pend = drill._pend("O1", "long", "stop", 1.0820, 1.0760, 1.0860, anchor=anchor, oco=True)
         other = drill._pend("O2", "short", "stop", 1.0770, 1.0830, 1.0730, anchor=anchor, oco=True)

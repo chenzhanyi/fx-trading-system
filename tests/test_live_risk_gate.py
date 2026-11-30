@@ -361,6 +361,7 @@ def test_system_drawdown_halt_persists_across_restart_until_manual_resume(tmp):
     rig = loser_rig(tmp)
     try:
         rig.run(3)
+        assert rig.wait_ready()                        # 重啟後先等就緒（兩份報價新鮮的快照 + 對賬）
         xau = lambda leg, stop: L(leg, stop=stop, symbol="XAUUSD")              # noqa: E731
         put(rig, A, [xau("X1", 1990.0), xau("X2", 1990.0)], [drill._pend("P1", "long", "stop", 1.0830, 1.0780, None)])
         put(rig, B, [L("N1", 50)])
@@ -379,6 +380,8 @@ def test_system_drawdown_halt_persists_across_restart_until_manual_resume(tmp):
         assert list((rig.gw.cfg.directory / "control").glob("*.json"))
         rig.run(10)
         assert rig.gw.risk.halted is None
+        assert rig.wait_ready()                                    # 重啟後就緒才會再判新增風險
+        rig.run(3)
         res = rig.events("risk_resume")[-1]["data"]
         assert res["reason"] == "測試：人工確認" and rig.gw.risk.sys_peak["peak"] == res["system"] < -1500
         assert refused_reasons(rig, "drill_demo_a:v1", "X3") == ["daily_loss_limit"]   # 當日虧損鎖仍在

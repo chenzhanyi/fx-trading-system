@@ -1387,7 +1387,8 @@ def main(argv=None):
     parser.add_argument("--request-id", dest="request_id")
     parser.add_argument("--identity", dest="batch_identity")
     parser.add_argument("--offline-confirm", action="store_true")
-    parser.add_argument("action", choices=("status", "overview", "start", "stop", "restart", "cot", "pull", "batch", "login-recovery"))
+    parser.add_argument("action", choices=("status", "overview", "start", "stop", "restart", "cot", "pull", "batch", "login-recovery",
+                                           "gateway"))
     parser.add_argument("target", nargs="?", default="all")
     parser.add_argument("extra", nargs="*")
     args = parser.parse_args(argv)
@@ -1424,6 +1425,8 @@ def main(argv=None):
         elif args.action == "pull":
             if args.target != "all": raise ValueError("用法：pull")
             result = _http_api("POST", "/api/operations/pull", {})
+        elif args.action == "gateway":
+            result = gateway_control(args.target, args.extra)
         elif args.action == "batch":
             result = _batch_cli(args.target, args.extra, version=args.batch_version,
                                 request_id=args.request_id, offline_confirm=args.offline_confirm,
@@ -1441,6 +1444,34 @@ def main(argv=None):
     else:
         print(result.get("message") or json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("ok", True) else 1
+
+
+GATEWAY_CONTROLS = ("halt", "close-all-request", "close-all-confirm")
+
+
+def gateway_control(action, extra, *, by="menubar"):
+    """選單列的下單網關控制（只寫網關控制檔，由運行中的網關記帳本並執行）：
+    halt＝全停新風險；close-all-request＝全部平倉第一步（取確認碼，60 秒有效）；close-all-confirm <碼>＝第二步。"""
+    from fx.live import routing
+    from fx.live.cli import confirm_close_all, gateway_liveness, request_close_all, write_control
+    if action not in GATEWAY_CONTROLS:
+        raise ValueError("用法：gateway halt | close-all-request | close-all-confirm <確認碼>")
+    directory = routing.load(config.settings()).directory
+    if action == "halt":
+        if extra:
+            raise ValueError("用法：gateway halt")
+        write_control(directory, {"action": "halt", "reason": "選單列：暫停所有新風險", "by": by})
+        return {"ok": True, "message": "已送出全停請求：所有策略停止新增風險，減倉照常；恢復要 fx live gateway resume --reason …"
+                + gateway_liveness(directory)}
+    if action == "close-all-request":
+        if extra:
+            raise ValueError("用法：gateway close-all-request")
+        out = request_close_all(directory, "選單列：全部平倉", by=by)
+        out["message"] = f"確認碼 {out['code']}（{out['expires_local']} 前有效）" + gateway_liveness(directory)
+        return out
+    if len(extra) != 1 or not str(extra[0]).isalnum():
+        raise ValueError("用法：gateway close-all-confirm <確認碼>")
+    return confirm_close_all(directory, str(extra[0]), by=by)
 
 
 def _api_base():

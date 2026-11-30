@@ -31,6 +31,19 @@ P5 紙上對照期（paper.py）：登記表 ``mode: paper`` 的策略照樣讀�
 無關）。紙上策略有自己的一本風控狀態：不佔、也不受真帳戶的額度、全停與日虧鎖；真帳戶的風控、對賬、票據歸屬只看
 真倉策略（帶紙上策略 magic 的真票據按孤兒處理：只報告、不動、不計額度）。
 
+全停與全部平倉（設計草案第十節；命令列 ``fx live gateway halt|close-all``、選單列寫同一種控制檔）：
+- 人工全停（``manual_halt``）：所有策略（真倉與紙上）一切新增風險不送／不成交，減倉照常；帳本重放仍在，
+  ``resume``（不帶 --strategy）解除（同時解除回撤全停；``resume --strategy`` 只解熔斷、不動人工全停）。
+- 全部平倉兩步：``close_all_request``（確認碼＋60 秒期限）→ ``close_all_confirm``（碼對、未過期、未用過）。確認時
+  先人工全停，各策略此刻的目標 seq 記為被取代（之後只認更新的目標），總開關開 ⟹ 每條真倉策略逐張平倉／撤單
+  （只動 magic 屬於該策略的票據，帳本沒認領的也平；人手單、孤兒單永遠不動；以 ``closeall-<事件號>`` 為 seq 出 cid，
+  與一般指令同一套去重與重試），紙上策略按當下報價在紙上帳平掉；完成記 ``close_all_done``。總開關關 ⟹ 只記下
+  將平的票據（dry），真倉不動。減倉性質：凍結、回撤全停、熔斷、行情陳舊時照做。``resume`` 中止未完成的平倉。
+- 重啟／EA 重連後就緒（P4 遺留 B）：首份快照的報價只當起點；每個系統品種見到報價跳動、連續兩份這樣的快照且已對賬
+  ⟹ 記 ``risk_ready``，之前只放行減倉（``risk_wait`` 記開始等的時刻）。
+- 券商端沒有止損的系統票據（P4 遺留 A）：風控按「單筆上限」與「入場到目標止損距離」兩者取大；下一份快照立刻對賬
+  （不凍結）讓補差補送目標止損；超過一個對賬週期仍沒有止損 ⟹ 告警並記 ``stopless_ticket``。
+
 掛單、分批止盈、加倉（diff.py 的 anchor／tranche／oco／parent；目標裡沒有這些鍵時一切如舊）：
 - 重錨：錨定的 leg 在券商端成交後，補差產生 ``reanchor``（送給 EA 的 op 是 modify）：止損止盈按實際成交價、
   同一距離重設。不過組合閘門（風險距離不變），凍結時也送；指令記錄裡帶 ``reanchor``（成交價、距離、原止損止盈），
@@ -139,6 +152,11 @@ class Gateway:
         self.frozen: dict[str, str] = {}
         self.plan_hash: dict[str, str] = {}
         self.group_ok: dict[tuple, int | None] = {}   # (策略, seq, 分批組, 紙上?) → 已放行整筆的風控決定
+        self.manual_halt: dict | None = None          # 人工全停新風險（halt／全部平倉設；resume 解除）
+        self.close_all_reqs: dict[str, dict] = {}     # 確認碼 → 全部平倉請求
+        self.flatten: dict[str, dict] = {}            # 策略 → 未完成的全部平倉 {id, seq, paper}
+        self.superseded: dict[str, int] = {}          # 策略 → 被全部平倉取代的目標 seq（≤ 它的目標不再執行）
+        self.close_all_last: dict | None = None       # 最近一次確認的全部平倉（顯示用）
         # 易失狀態
         self.book = None
         self.book_at = None
@@ -157,6 +175,9 @@ class Gateway:
         self.orphans: list[dict] = []
         self.notes: dict[str, list] = {}
         self.probe = None
+        self.ready = self._fresh_ready("gateway_start", None)   # 重啟／重連後的新增風險就緒（易失，每次重新等）
+        self.stopless: dict[int, float] = {}          # 系統票據 → 首次見到「券商端沒有止損」的時刻（易失）
+        self._stopless_alerted: set = set()
         self.risk_cfg = cfg.risk if cfg.risk is not None else parse_risk(None)
         self.risk_norm = self.risk_cfg.normalized()
         self.risk_hash = digest(self.risk_norm)
@@ -226,6 +247,28 @@ class Gateway:
             self.frozen.pop(s, None)
         elif k == "plan":
             self.plan_hash[s] = d["hash"]
+        elif k == "manual_halt":
+            self.manual_halt = {"at": ev["at"], **d}
+        elif k == "manual_resume":
+            self.manual_halt = None
+            for sid in d.get("aborted_close_all") or []:
+                self.flatten.pop(sid, None)
+        elif k == "close_all_request":
+            self.close_all_reqs[d["code"]] = {**d, "id": ev.get("id"), "at": ev["at"], "confirmed": None}
+        elif k == "close_all_confirm":
+            req = self.close_all_reqs.get(d["code"])
+            if req is not None:
+                req["confirmed"] = ev.get("id")
+            for sid, seq in (d.get("superseded") or {}).items():
+                self.superseded[sid] = max(seq, self.superseded.get(sid, seq))
+            for sid in d.get("flatten") or []:
+                self.flatten[sid] = {"id": ev.get("id"), "seq": f"closeall-{ev.get('id')}", "paper": sid in d["paper"]}
+            self.close_all_last = {"id": ev.get("id"), "at": ev["at"], "reason": d["reason"], "dry": d["dry"],
+                                   "strategies": d["flatten"], "done": [], "would_close": d.get("would_close")}
+        elif k == "close_all_done":
+            self.flatten.pop(s, None)
+            if self.close_all_last is not None and self.close_all_last["id"] == d["id"]:
+                self.close_all_last["done"].append(s)
         elif k in RISK_EVENTS:
             self.risk.apply(k, s, d, ev["at"])
         elif k == "paper_fill":
@@ -316,6 +359,10 @@ class Gateway:
                      or now - self.book_at > self.cfg.timing.stale_book_s)
         if self.boot is not None and self.boot != obj["boot"]:
             self.journal.append(now, "ea_restart", None, None, {"old": self.boot, "new": obj["boot"]})
+        if reconnect:
+            why = "gateway_start" if self.book_at is None else "ea_reconnect"
+            self.ready = self._fresh_ready(why, obj["boot"])
+            self.journal.append(now, "risk_wait", None, None, {"why": why, "boot": obj["boot"]})
         self.book, self.book_at, self.boot = obj, now, obj["boot"]
         sig = hashlib.sha256(json.dumps([obj["account"], obj["orders"]], sort_keys=True).encode()).hexdigest()
         if sig != self._book_sig:
@@ -330,8 +377,82 @@ class Gateway:
             self.reconcile("ea_reconnect" if self.reconciled_boot is not None else "gateway_start")
         elif self._pending_filled(obj):
             self.reconcile("pending_fill")          # 掛單成交：立刻對賬（同步成交價），重錨不等 30 秒的週期
+        elif self._stop_missing(obj):
+            self.reconcile("stop_missing")          # 系統票據在券商端沒有止損：立刻對賬，補差馬上補送目標止損
+        self._watch_stopless(obj, now)
+        self._observe_ready(obj, now)
         self._step()
         return {"ok": True}
+
+    # ── 重啟／重連後的新增風險就緒（P4 遺留 B）──────────────
+    @staticmethod
+    def _fresh_ready(why, boot):
+        return {"why": why, "boot": boot, "last": {}, "moved": {}, "count": 0, "at": None}
+
+    def _ready_symbols(self, book):
+        mapped = set(self.cfg.symbol_map.values())
+        syms = [s["sym"] for s in book["symbols"] if s["sym"] in mapped]
+        return syms or [s["sym"] for s in book["symbols"]]
+
+    def _observe_ready(self, book, now):
+        """網關啟動或 EA 重連後：首份快照的報價只當起點（不當新鮮）；之後每個系統品種都見過報價跳動、且跳動在
+        行情陳舊時限（risk.stale_market_s）內，這份快照才算「報價新鮮」。連續兩份新鮮 + 已對賬 ⟹ 就緒，記帳本 risk_ready。"""
+        r = self.ready
+        if r["boot"] != book["boot"]:
+            return
+        quotes = {s["sym"]: (s["bid"], s["ask"]) for s in book["symbols"]}
+        for sym, q in quotes.items():
+            old = r["last"].get(sym)
+            if old is not None and old != q:
+                r["moved"][sym] = now
+            r["last"][sym] = q
+        if r["at"] is not None:
+            return
+        limit = self.risk_cfg.stale_market_s
+        fresh = all(sym in r["moved"] and now - r["moved"][sym] <= limit for sym in self._ready_symbols(book))
+        r["count"] = r["count"] + 1 if fresh else 0
+        if r["count"] >= 2 and self.reconciled_boot == book["boot"]:
+            r["at"] = now
+            self.journal.append(now, "risk_ready", None, None, {
+                "why": r["why"], "boot": book["boot"], "fresh_books": r["count"],
+                "reconcile": (self.last_reconcile_result or {}).get("why"),
+                "symbols": {s: iso(r["moved"][s]) for s in sorted(r["moved"])}})
+
+    def ready_note(self) -> str | None:
+        r = self.ready
+        if self.book is not None and r["boot"] == self.book["boot"] and r["at"] is not None:
+            return None
+        return (f"{'重啟' if r['why'] == 'gateway_start' else 'EA 重連'}後尚未就緒：等連續兩份報價新鮮的 EA 快照"
+                f"（目前 {r['count']} 份）並完成對賬；只放行減倉")
+
+    # ── 券商端沒有止損的系統票據（P4 遺留 A）────────────────
+    def _owner_by_magic(self):
+        return {s.magic: s.strategy_id for s in self.live_cfg.strategies.values()}
+
+    def _stop_missing(self, obj) -> bool:
+        """帳本裡有止損的 leg，在券商端止損是 0（市價成交後還沒補止損、補止損失敗、被人手刪掉）。"""
+        sl = {o["ticket"]: o["sl"] for o in obj["orders"]}
+        busy = {c["strategy"] for c in self.commands.values() if c["state"] in ("sent", "unknown")}
+        return any(leg["ticket"] in sl and not sl[leg["ticket"]] and leg.get("sl")
+                   for sid, legs in self.legs.items() if sid not in busy for leg in legs.values())
+
+    def _watch_stopless(self, book, now):
+        """帶已登記 magic、券商端止損為 0 的票據：超過一個對賬週期仍沒有止損 ⟹ 告警並記帳本 stopless_ticket。"""
+        owner = self._owner_by_magic()
+        cur = {}
+        for o in book["orders"]:
+            if o["magic"] in owner and not o["sl"]:
+                cur[o["ticket"]] = self.stopless.get(o["ticket"], now)
+        self.stopless = cur
+        self._stopless_alerted &= set(cur)
+        for t, since in sorted(cur.items()):
+            if t in self._stopless_alerted or now - since < self.cfg.timing.reconcile_s:
+                continue
+            self._stopless_alerted.add(t)
+            sid = owner[next(o["magic"] for o in book["orders"] if o["ticket"] == t)]
+            self.journal.append(now, "stopless_ticket", sid, None, {"ticket": t, "since": iso(since),
+                                                                   "age_s": round(now - since, 1)})
+            self.alert(f"系統票據 #{t} 在券商端超過 {round(now - since)} 秒沒有止損（風控按單筆上限或目標止損距離的較大者計）", sid)
 
     def _pending_filled(self, obj) -> bool:
         """帳本裡的掛單在券商端已成交（對賬會跳過有指令在途的策略，那些等週期對賬）。"""
@@ -450,26 +571,119 @@ class Gateway:
             self._step()
             self.write_status()
 
+    CONTROL_ORDER = {"close_all_request": 0, "close_all_confirm": 1}
+
     def _read_controls(self):
         d = self.cfg.directory / "control"
         if not d.is_dir():
             return
-        for p in sorted(d.glob("*.json")):
+        files = []
+        for p in d.glob("*.json"):
             try:
                 req = json.loads(p.read_text(encoding="utf-8"))
-                if req.get("action") == "unfreeze" and isinstance(req.get("strategy"), str):
-                    self.unfreeze(req["strategy"], by="control-file")
-                elif req.get("action") == "resume":
-                    if self.risk.last_equity is None:
-                        continue                        # 還沒有 EA 淨值：留著控制檔，下一輪再處理
-                    ok, msg = self.resume(req.get("reason"), req.get("strategy"), by="control-file")
-                    self.alert(("已恢復：" if ok else "恢復請求未執行：") + msg, req.get("strategy"))
+                files.append((p.stat().st_mtime_ns, self.CONTROL_ORDER.get(req.get("action"), 0), p.name, p, req))
             except (OSError, ValueError):
+                files.append((0, 0, p.name, p, None))
+        for _, _, _, p, req in sorted(files, key=lambda x: x[:3]):     # 寫入先後（同刻：請求先於確認）
+            try:
+                act = (req or {}).get("action")
+                by = req.get("by") or "control-file" if req else "control-file"
+                if act == "unfreeze" and isinstance(req.get("strategy"), str):
+                    self.unfreeze(req["strategy"], by="control-file")
+                elif act == "resume":
+                    if self.risk.last_equity is None and (req.get("strategy") or self.manual_halt is None):
+                        continue                        # 還沒有 EA 淨值：留著控制檔，下一輪再處理
+                    ok, msg = self.resume(req.get("reason"), req.get("strategy"), by=by)
+                    self.alert(("已恢復：" if ok else "恢復請求未執行：") + msg, req.get("strategy"))
+                elif act == "halt":
+                    ok, msg = self.halt(req.get("reason"), by=by)
+                    self.alert(("已全停新風險：" if ok else "全停請求未執行：") + msg)
+                elif act == "close_all_request":
+                    ok, msg = self.close_all_request(req.get("code"), req.get("expires_at"), req.get("reason"), by=by)
+                    if not ok:
+                        self.alert("全部平倉請求未受理：" + msg)
+                elif act == "close_all_confirm":
+                    ok, msg = self.close_all_confirm(req.get("code"), by=by)
+                    self.alert(("全部平倉：" if ok else "全部平倉確認未執行：") + msg)
+            except (OSError, ValueError, TypeError, KeyError):
                 pass
             try:
                 p.unlink()
             except OSError:
                 pass
+
+    # ── 全停新風險（人工）與全部平倉（設計草案第十節）──────────
+    def halt(self, reason, by="cli", source="halt") -> tuple[bool, str]:
+        """人工全停：所有策略（真倉與紙上）停止一切新增風險；減倉（全平、部分平、撤單、收緊止損、重錨）照常。
+        記帳本 manual_halt，重啟重放仍在，直到 ``resume``（不帶 --strategy）。"""
+        with self.lock:
+            if not isinstance(reason, str) or not reason.strip():
+                return False, "全停必須附原因"
+            if self.manual_halt is not None:
+                return True, f"已在全停中（{self.manual_halt.get('reason')}）"
+            self._emit("manual_halt", None, None, {"reason": reason.strip(), "by": by, "source": source})
+            self.alert(f"人工全停新風險：{reason.strip()}（減倉照常；恢復：fx live gateway resume --reason …）")
+            return True, reason.strip()
+
+    def close_all_request(self, code, expires_at, reason, by="cli") -> tuple[bool, str]:
+        """全部平倉第一步：記下請求（確認碼與期限由命令列產生）。不做任何動作。"""
+        with self.lock:
+            if not (isinstance(code, str) and code.isalnum() and 4 <= len(code) <= 16):
+                return False, "確認碼格式不對"
+            if not isinstance(reason, str) or not reason.strip():
+                return False, "全部平倉必須附原因"
+            try:
+                exp = float(expires_at)
+            except (TypeError, ValueError):
+                return False, "缺確認期限"
+            if code in self.close_all_reqs:
+                return True, "同一確認碼已記下"
+            self._emit("close_all_request", None, None, {"code": code, "expires_at": exp, "expires_utc": iso(exp),
+                                                         "reason": reason.strip(), "by": by})
+            return True, f"已記下全部平倉請求，{iso(exp)} 前確認"
+
+    def close_all_preview(self) -> dict:
+        """此刻全部平倉會動的系統票據（只看已登記真倉策略的 magic）與紙上 leg。人手單、孤兒單不在內。"""
+        owner = self._owner_by_magic()
+        live = {}
+        for o in (self.book or {}).get("orders") or []:
+            if o["magic"] in owner:
+                live.setdefault(owner[o["magic"]], []).append(o["ticket"])
+        paper = {sid: sorted(leg["ticket"] for leg in legs.values()) for sid, legs in self.paper.legs.items() if legs}
+        return {"live": {k: sorted(v) for k, v in sorted(live.items())}, "paper": dict(sorted(paper.items()))}
+
+    def close_all_confirm(self, code, by="cli") -> tuple[bool, str]:
+        """全部平倉第二步：確認碼對、未過期、未用過 ⟹ 全停新風險；每條已登記策略（真倉與紙上）此刻的目標 seq 記為
+        被取代（之後只認更新的目標，且全停到 resume 為止）；總開關開 ⟹ 真倉策略逐張平倉／撤單（只動帶已登記 magic
+        的票據），紙上策略按當下報價在紙上帳平掉。總開關關 ⟹ 只記下將要平的票據（dry），不送。"""
+        with self.lock:
+            req = self.close_all_reqs.get(code) if isinstance(code, str) else None
+            if req is None:
+                self.journal.append(self.now(), "close_all_rejected", None, None, {"code": str(code)[:16],
+                                                                                   "why": "沒有這個確認碼"})
+                return False, "沒有這個確認碼（先發起 fx live gateway close-all --reason …）"
+            if req["confirmed"] is not None:
+                return True, f"確認碼 {code} 已確認過（請求 #{req['confirmed']}），不重做"
+            if self.now() > req["expires_at"]:
+                self.journal.append(self.now(), "close_all_rejected", None, None, {"code": code, "why": "已過期"})
+                return False, f"確認碼 {code} 已過期（{req['expires_utc']}）；重新發起"
+            if self.manual_halt is None:
+                self.halt(f"全部平倉：{req['reason']}", by=by, source="close_all")
+            dry = not self.cfg.send_enabled
+            preview = self.close_all_preview()
+            strategies = [s.strategy_id for s in self.cfg.strategies.values()]
+            paper = sorted(s.strategy_id for s in self.cfg.paper_strategies().values())
+            flatten = sorted(sid for sid in strategies if sid in paper or not dry)
+            superseded = {sid: self.targets[sid]["seq"] for sid in sorted(strategies) if sid in self.targets}
+            self._emit("close_all_confirm", None, None, {
+                "code": code, "request": req["id"], "reason": req["reason"], "by": by, "dry": dry,
+                "flatten": flatten, "paper": paper, "superseded": superseded, "would_close": preview})
+            n = sum(len(v) for v in preview["live"].values())
+            m = sum(len(v) for v in preview["paper"].values())
+            if dry:
+                return True, (f"總開關關閉（只算不送）：只記下將平的系統票據 {n} 張（未送出）；紙上 leg {m} 條照樣在紙上平掉；"
+                              "已全停新風險")
+            return True, f"開始平倉系統票據 {n} 張、紙上 leg {m} 條（人手單／孤兒單不動）；已全停新風險，恢復要 resume"
 
     def _ingest_targets(self):
         for pipe, strat in self.cfg.strategies.items():
@@ -501,6 +715,8 @@ class Gateway:
         t = self.targets.get(sid)
         if t is None:
             return "尚無目標"
+        if t["seq"] <= self.superseded.get(sid, 0):
+            return f"目標 seq {t['seq']} 已被全部平倉取代：不再執行，等策略的下一份目標"
         if t["status"] != "ok":
             return f"目標無效（{t['invalid_reason']}）：不動作"
         if self.now() >= pd.Timestamp(t["valid_until"]).timestamp():
@@ -519,6 +735,12 @@ class Gateway:
         gates = self.send_gates()
         for pipe, strat in self.ordered_strategies():
             sid = strat.strategy_id
+            if sid in self.flatten:                   # 全部平倉未完成：不看目標，只平（停用的策略也平）
+                if strat.paper:
+                    self._paper_flatten(strat)
+                else:
+                    self._flatten_step(strat, gates)
+                continue
             if not strat.enabled:
                 continue
             if strat.paper:
@@ -544,6 +766,70 @@ class Gateway:
             if actions:
                 self._issue(strat, actions[0])
 
+    def _flatten_actions(self, strat):
+        """全部平倉此刻要做的動作：帶本策略 magic、在券商端的每一張票據（帳本認領的與未認領的都算），
+        掛單先撤、持倉後平。人手單、孤兒單（magic 不是本策略）永遠不在內。"""
+        mapped = {leg["ticket"]: lid for lid, leg in self.legs.get(strat.strategy_id, {}).items()}
+        mine = sorted((o for o in self.book["orders"] if o["magic"] == strat.magic),
+                      key=lambda o: (o["type"] in (0, 1), o["ticket"]))
+        out = []
+        for o in mine:
+            lid = mapped.get(o["ticket"], f"closeall#{o['ticket']}")
+            pos = o["type"] in (0, 1)
+            out.append({"action": "close" if pos else "delete", "leg_id": lid, "risk": "reduce", "sym": o["sym"],
+                        "type": -1, "lots": o["lots"] if pos else 0.0, "price": 0.0, "sl": 0.0, "tp": 0.0,
+                        "ticket": o["ticket"], **({"partial": False} if pos else {})})
+        return out
+
+    def _flatten_step(self, strat, gates):
+        sid, fl = strat.strategy_id, self.flatten[strat.strategy_id]
+        if any(c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
+            return
+        if self.last_effect.get(sid, 0) >= self.book_at:
+            return                                       # 等反映上一個動作的新快照
+        actions = self._flatten_actions(strat)
+        if not actions:
+            if not self.legs.get(sid):
+                self._emit("close_all_done", sid, None, {"id": fl["id"]})
+                self.notes[sid] = [f"全部平倉（#{fl['id']}）已完成：本策略在券商端已沒有票據"]
+            return
+        notes = [f"全部平倉（#{fl['id']}）：還有 {len(actions)} 張本策略票據"]
+        if gates:
+            self.notes[sid] = notes + gates
+            self._log_plan(sid, actions, notes + gates, dry=True, close_all=fl["id"])
+            return
+        tries = self._tries(sid, fl["seq"], actions[0])
+        if any(c["state"] == "rejected" for c in tries):
+            notes.append(f"{actions[0]['action']} #{actions[0]['ticket']} 已被券商拒絕；重新發起全部平倉才會再試")
+        self.notes[sid] = notes
+        self._log_plan(sid, actions, notes, dry=False, close_all=fl["id"])
+        self._issue(strat, actions[0], seq=fl["seq"])
+
+    def _paper_flatten(self, strat):
+        """紙上策略的全部平倉：按當下 EA 報價在紙上帳平掉每條 leg、撤掉每張紙上掛單（從不產生指令）。"""
+        sid, fl = strat.strategy_id, self.flatten[strat.strategy_id]
+        quotes = {s["sym"]: s for s in self.book["symbols"]}
+        left = 0
+        for lid, leg in sorted(list(self.paper.legs.get(sid, {}).items())):
+            q = quotes.get(leg["sym"])
+            if q is None:
+                left += 1
+                continue
+            pos = leg["kind"] == "position"
+            op = "close" if pos else "delete"
+            px = (float(q["bid"]) if leg["side"] == "long" else float(q["ask"])) if pos else leg["price"]
+            self._emit("paper_fill", sid, None, {
+                "op": op, "action": op, "seq": fl["seq"], "leg_id": lid, "sym": leg["sym"], "side": leg["side"],
+                "type": leg["otype"], "lots": leg["lots"], "price": px, "sl": 0.0, "tp": 0.0,
+                "quote": {"bid": q["bid"], "ask": q["ask"]}, "server_time": self.book["times"]["server"],
+                "gmt": self.book["times"]["gmt"], "magic": strat.magic, "base": leg.get("base"),
+                "ticket": leg["ticket"], "rest_ticket": 0, "close_all": fl["id"]})
+        if left:
+            self.notes[sid] = [f"全部平倉（#{fl['id']}）：紙上還有 {left} 條 leg 沒有報價，等下一份快照"]
+            return
+        self._emit("close_all_done", sid, None, {"id": fl["id"], "paper": True})
+        self.notes[sid] = [f"全部平倉（#{fl['id']}）已在紙上完成"]
+
     def ordered_strategies(self):
         """同一輪的裁決序：登記表 priority（小者先）→ 目標 recorded_at（早者先）→ 管道名。"""
         def key(kv):
@@ -560,14 +846,16 @@ class Gateway:
                          self.cfg.symbol_map, strat.base_lots if strat.sizing == "fixed" else None,
                          sid in self.frozen, sizer=self._sizer(strat), now=self.now())
 
-    def _log_plan(self, sid, actions, notes, dry, paper=False):
-        seq = (self.targets.get(sid) or {}).get("seq")
+    def _log_plan(self, sid, actions, notes, dry, paper=False, close_all=None):
+        seq = (self.targets.get(sid) or {}).get("seq") if close_all is None else self.flatten[sid]["seq"]
         slim = [{k: v for k, v in a.items() if k != "sizing"} for a in actions]     # 手數輸入另記在風控決定裡
         h = hashlib.sha256(json.dumps([seq, slim, notes, dry] + ([True] if paper else []), sort_keys=True).encode()).hexdigest()[:16]
         if self.plan_hash.get(sid) != h:
             data = {"seq": seq, "dry": dry, "actions": slim, "notes": notes, "hash": h}
             if paper:
                 data["paper"] = True
+            if close_all is not None:
+                data["close_all"] = close_all
             self._emit("plan", sid, None, data)
 
     # ── P5 紙上對照期 ───────────────────────────────────
@@ -755,6 +1043,10 @@ class Gateway:
                 it["magic"] = o["magic"]
             elif groups.get(o["ticket"]):
                 it["group"] = groups[o["ticket"]]           # 分批的各段：倉位名額只算一個
+            if not unmanaged and not o["sl"]:
+                tsl = self._target_stop(sid, o["ticket"], o["open_price"], it["side"])
+                if tsl:
+                    it["target_sl"] = tsl                   # 券商端沒有止損：風險按單筆上限與目標止損距離的較大者
             if o["ticket"] == exclude_ticket:
                 it["replaced"] = True
             items.append(it)
@@ -780,6 +1072,18 @@ class Gateway:
                           "fx_next": c["strategy"] in fxn,
                           **({"group": f"{c['strategy']}/{c['group']}"} if c.get("group") else {})})
         return items
+
+    def _target_stop(self, sid, ticket, entry, side) -> float | None:
+        """這張系統票據對應的目標 leg 的止損（錨定的按成交價與止損距離算）；找不到或目標沒有止損 ⟹ None。"""
+        lid = next((k for k, leg in self.legs.get(sid, {}).items() if leg["ticket"] == ticket), None)
+        t = self.targets.get(sid) or {}
+        want = next((x for x in (t.get("positions") or []) + (t.get("pending") or []) if x["leg_id"] == lid), None)
+        if lid is None or want is None:
+            return None
+        a = (want.get("risk_basis") or {}).get("anchor") or {}
+        if a.get("stop_distance"):
+            return round(float(entry) - (1 if side == "long" else -1) * float(a["stop_distance"]), 10)
+        return float(want["stop"]) if want.get("stop") else None
 
     def _paper_items(self, exclude_ticket, quotes):
         """紙上帳的全部風險（紙上策略之間互相計額度，與真帳戶無關）。"""
@@ -884,7 +1188,11 @@ class Gateway:
         sid = strat.strategy_id
         out = []
         seq = (self.targets.get(sid) or {}).get("seq")
+        block = self.new_risk_block()
         for a in actions:
+            if a["risk"] in NEW_RISK and block:
+                notes.append(f"{a['leg_id']} {a['action']} 不送：{block}")
+                continue
             if a["risk"] not in NEW_RISK or out:
                 out.append(a)
                 continue
@@ -904,6 +1212,12 @@ class Gateway:
                 notes.append(f"{a['leg_id']} {a['action']} 被風控擋下：{risk_text(dec['reasons'])}")
         return out, notes
 
+    def new_risk_block(self) -> str | None:
+        """擋下一切新增風險的帳戶層狀態（真倉與紙上都擋；減倉照放）：人工全停、重啟／重連後尚未就緒。"""
+        if self.manual_halt is not None:
+            return f"人工全停新風險中（{self.manual_halt.get('reason')}）"
+        return self.ready_note()
+
     def _log_decision(self, strat, a, inp, dec, live, paper=False):
         sid = strat.strategy_id
         key_of = [sid, a["leg_id"], a["action"]]
@@ -922,23 +1236,29 @@ class Gateway:
                                                        "inputs": inp, "decision": dec})
 
     def resume(self, reason, strategy=None, by="cli") -> tuple[bool, str]:
-        """人工恢復：不給 strategy ⟹ 解除全帳戶全停（系統單盈虧的峰值重設為現值）；給 strategy ⟹ 解除它的
-        連虧熔斷（之前的虧損不再計入）與最大回撤熔斷（峰值重設為當下權益）。日虧熔斷與當日虧損鎖不由此解除，
-        下一個 UTC 日自動解除。"""
+        """人工恢復：不給 strategy ⟹ 解除人工全停（halt／全部平倉設的；未完成的全部平倉一併中止）與全帳戶回撤全停
+        （系統單盈虧的峰值重設為現值）；給 strategy ⟹ 解除它的連虧熔斷（之前的虧損不再計入）與最大回撤熔斷
+        （峰值重設為當下權益），不動人工全停。日虧熔斷與當日虧損鎖不由此解除，下一個 UTC 日自動解除。"""
         with self.lock:
             if not isinstance(reason, str) or not reason.strip():
                 return False, "恢復必須附原因"
             if strategy is None:
+                done = []
+                if self.manual_halt is not None:
+                    aborted = sorted(self.flatten)
+                    self._emit("manual_resume", None, None, {"reason": reason.strip(), "by": by,
+                                                             "halt": self.manual_halt, "aborted_close_all": aborted})
+                    done.append("解除人工全停" + (f"（未完成的全部平倉中止：{'、'.join(aborted)}）" if aborted else ""))
                 if self.risk.halted is None:
-                    return False, "帳戶沒有全停"
+                    return (True, "；".join(done)) if done else (False, "帳戶沒有全停")
                 if self.risk.last_equity is None or self.book is None:
-                    return False, "尚未收到 EA 淨值"
+                    return (bool(done), "；".join(done + ["回撤全停未解除：尚未收到 EA 淨值"]))
                 system, _ = self._system_now()
                 self._emit("risk_resume", None, None, {"scope": "account", "reason": reason.strip(), "by": by,
                                                        "equity": self.risk.last_equity, "system": system,
                                                        "previous_peak": self.risk.sys_peak,
                                                        "halt": self.risk.halted})
-                return True, f"全帳戶恢復新增風險；系統單盈虧峰值重設為現值 {system}"
+                return True, "；".join(done + [f"全帳戶恢復新增風險；系統單盈虧峰值重設為現值 {system}"])
             strat = self.cfg.by_strategy().get(strategy)
             if strat is None:
                 return False, f"登記表裡沒有策略 {strategy}"
@@ -1111,7 +1431,7 @@ class Gateway:
         closed = {o["ticket"]: o for o in book["closed"]}
         by_magic = self.live_cfg.by_magic()
         known_magics = set(by_magic) | set(self.cfg.probe_magics)   # 紙上策略的 magic 出現在真票據上 ⟹ 按孤兒只報告
-        issues, orphans = [], []
+        issues, orphans, stop_missing = [], [], []
         for o in book["orders"]:
             if o["magic"] not in known_magics:
                 orphans.append({"ticket": o["ticket"], "sym": o["sym"], "magic": o["magic"], "lots": o["lots"]})
@@ -1158,7 +1478,12 @@ class Gateway:
                 diff = []
                 if abs(o["lots"] - leg["lots"]) > 1e-9:
                     diff.append(("lots", o["lots"]))
-                if abs(o["sl"] - leg["sl"]) >= pt / 2:
+                if not o["sl"] and leg["sl"]:
+                    # 券商端沒有止損（市價成交後還沒補、補止損失敗）：同步成 0 讓補差立刻補送目標止損；
+                    # 不凍結（這是要馬上修的狀態，不是歸屬不明），風控按單筆上限／目標止損計，超過一個週期告警。
+                    fields["sl"] = 0.0
+                    stop_missing.append(t)
+                elif abs(o["sl"] - leg["sl"]) >= pt / 2:
                     diff.append(("sl", o["sl"]))
                 if abs(o["tp"] - leg["tp"]) >= pt / 2:
                     diff.append(("tp", o["tp"]))
@@ -1189,6 +1514,8 @@ class Gateway:
             self.alert(f"孤兒票據（magic 不在登記表，只報告不動）：{[o['ticket'] for o in orphans]}")
         self.orphans = orphans
         result = {"why": why, "ok": not issues, "issues": issues, "orphans": len(orphans), "boot": book["boot"]}
+        if stop_missing:
+            result["stop_missing"] = stop_missing
         if result != self.last_reconcile_result or why != "periodic":
             self.journal.append(now, "reconcile", None, None, result)
         self.last_reconcile_result = result
@@ -1211,6 +1538,7 @@ class Gateway:
                 "breaker": rb.breakers.get(sid) or None, "last_refusal": rb.last_refusal.get(sid),
                 "stats": rb.strategy_stats(s),
                 "frozen": self.frozen.get(sid), "target_seq": t and t["seq"], "target_status": t and t["status"],
+                "superseded_seq": self.superseded.get(sid), "closing_all": sid in self.flatten,
                 "valid_until": t and t["valid_until"], "hold": self.target_hold(sid),
                 "legs": (self.paper.legs if s.paper else self.legs).get(sid, {}),
                 "retired": sorted((self.paper.retired if s.paper else self.retired).get(sid, ())),
@@ -1236,6 +1564,14 @@ class Gateway:
                 "orders": len(book["orders"])},
             "reconcile": self.last_reconcile_result, "orphans": self.orphans, "risk": self.risk_status(),
             "paper": self.paper_status(),
+            "halt": self.manual_halt,
+            "ready": {"ready": self.ready_note() is None, "why": self.ready["why"], "fresh_books": self.ready["count"],
+                      "at": None if self.ready["at"] is None else iso(self.ready["at"]), "note": self.ready_note()},
+            "close_all": {"last": self.close_all_last, "in_progress": sorted(self.flatten),
+                          "pending_requests": [{"expires_utc": r["expires_utc"], "reason": r["reason"]}
+                                               for _, r in sorted(self.close_all_reqs.items())
+                                               if r["confirmed"] is None and r["expires_at"] >= now]},
+            "stopless": [{"ticket": t, "age_s": round(now - since, 1)} for t, since in sorted(self.stopless.items())],
             "strategies": strategies, "alerts": self.alerts,
             "probe": None if self.probe is None else self.probe.summary(),
         }
