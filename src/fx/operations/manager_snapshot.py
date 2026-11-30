@@ -466,6 +466,43 @@ def _enrich_fxnext(row):
     row["error_summary"] = "；".join(problems) or None
 
 
+ORDER_EA_ONLINE_S = 30
+
+
+def order_ea_status(st: dict, now: datetime | None = None) -> dict:
+    """下單 EA 在線與否：只看網關收到的 EA 快照（帳號、服務器、是否模擬、trade_allowed、最後快照時間）。
+    attached 模式（EA 掛在原有 MT4 上）時這是唯一依據；年齡由最後快照時刻現算，網關停了也不會顯示成「在線」。"""
+    ea = (st or {}).get("ea") or {}
+    now = now or datetime.now(timezone.utc)
+    last = ea.get("last_book_at")
+    try:
+        age = (now - datetime.fromisoformat(last)).total_seconds() if last else None
+    except ValueError:
+        age = None
+    term = ea.get("terminal") or {}
+    out = {"online": age is not None and age <= ORDER_EA_ONLINE_S, "age_s": None if age is None else int(age),
+           "last_book_at": last, "login": ea.get("login"), "server": ea.get("server"),
+           "trade_mode": ea.get("trade_mode"), "trade_allowed": term.get("trade_allowed"),
+           "connected": term.get("connected"), "guard_ok": term.get("guard_ok")}
+    if age is None:
+        out["text"] = "下單 EA：尚未連上"
+    elif not out["online"]:
+        out["text"] = f"下單 EA：離線 {int(age)} 秒"
+    else:
+        flags = []
+        if out["trade_mode"] != "demo":
+            flags.append("非模擬帳戶")
+        if not out["connected"]:
+            flags.append("未連券商")
+        if not out["trade_allowed"]:
+            flags.append("未允許自動交易")
+        if not out["guard_ok"]:
+            flags.append("EA 守衛未過")
+        out["text"] = (f"下單 EA：在線（#{out['login']} {out['server']}）"
+                       + ("；" + "、".join(flags) if flags else ""))
+    return out
+
+
 def _enrich_order(row):
     """下單網關／無介面下單 MT4：都以網關狀態檔裡「下單 EA 經 v2 回報的快照」為成功依據；讀不到只留原狀態。"""
     import json as _json
@@ -488,6 +525,11 @@ def _enrich_order(row):
                 problems.append(f"{sid} 已凍結：{s['frozen']}")
         if st.get("orphans"):
             problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
+        oe = order_ea_status(st)
+        row["order_ea"] = oe                                  # 附屬狀態：下單 EA 在線／離線
+        row["detail"] = "；".join(x for x in (row.get("detail"), oe["text"]) if x)
+        if st.get("send_enabled") and not oe["online"]:
+            problems.append(oe["text"])
     else:
         row["last_success_utc"] = ea.get("last_book_at")
         row["success_meaning"] = "下單 EA 經 v2 回報持倉快照；會話保活 SSH 成功"
@@ -518,6 +560,9 @@ def _enrich_order(row):
 
 def _service_detail(row):
     value = row.get("pending_reason") or row.get("error_summary") or row.get("detail")
+    if row.get("id") == "order-gateway" and row.get("order_ea") and not row.get("error_summary") \
+            and row.get("state") in {"ready", "running"}:
+        return "網關就緒；" + row["order_ea"]["text"]          # 選單列在網關這一行下顯示下單 EA 在線／離線
     if row.get("state") == "ready":
         ready_text = {"console": "控制台就緒", "bridge": "接收端就緒",
                       "relay-demo": "家裡行情已連線", "relay-office": "辦公室行情已連線",

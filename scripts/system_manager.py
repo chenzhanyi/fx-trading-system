@@ -27,16 +27,51 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
-IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
-       "order-gateway", "mt4-order-demo")
+ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
+           "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
-# order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）；mt4-order-demo：經 SSH 保持
-# Windows 工作站上無介面下單 MT4 的會話（停服務 = 遠端 terminal.exe 結束）。
-START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
-               "order-gateway", "mt4-order-demo", "console")
+# order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
+# mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
+# 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
+_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
+                    "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "relay-office", "relay-demo", "bridge", "console")
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "relay-office",
+                   "relay-demo", "bridge", "console")
+OPTIONAL_IDS = ("mt4-order-demo",)
+
+
+def order_mt4_mode(settings=None) -> str:
+    """attached（倉庫預設）/ headless。讀不到或寫錯一律當 attached（不納管遠端程序）。"""
+    try:
+        st = config.settings() if settings is None else settings
+        mode = ((st.get("live_gateway") or {}).get("order_mt4") or {}).get("mode", "attached")
+    except Exception:
+        return "attached"
+    return "headless" if mode == "headless" else "attached"
+
+
+def _filter(ids, settings=None):
+    headless = order_mt4_mode(settings) == "headless"
+    return tuple(i for i in ids if i != "mt4-order-demo" or headless)
+
+
+def service_ids(settings=None):
+    return _filter(ALL_IDS, settings)
+
+
+def start_order(settings=None):
+    return _filter(_ALL_START_ORDER, settings)
+
+
+def stop_order(settings=None):
+    return _filter(_ALL_STOP_ORDER, settings)
+
+
+IDS = service_ids()
+START_ORDER = start_order()
+STOP_ORDER = stop_order()
 TIMEOUT = 18
 _PROCESS_TABLE = None
 _PROCESS_TABLE_AT = 0.0
@@ -105,10 +140,10 @@ def service_specs(root=ROOT):
     specs["order-gateway"] = ("下單網關（只許 Demo；總開關預設關）",
                               [str(python), "-u", "-m", "fx", "live", "gateway", "run"],
                               int((settings.get("live_gateway") or {}).get("port", 8791)))
-    if "relay-demo" in specs:
+    if "relay-demo" in specs and order_mt4_mode(settings) == "headless":
         specs["mt4-order-demo"] = ("Demo 無介面下單 MT4",
                                    [str(python), "-u", "-m", "fx", "live", "mt4order", "session"], None)
-    return {k: specs[k] for k in IDS if k in specs}
+    return {k: specs[k] for k in service_ids(settings) if k in specs}
 
 
 def _launchctl(*args, timeout=0.8):
@@ -206,7 +241,7 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
 
 def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
     """Report an exact unmanaged service entry point; never signal/adopt it."""
-    if service not in IDS:
+    if service not in ALL_IDS:
         return None
     try:
         lines = _process_table(root)
@@ -820,7 +855,8 @@ def manage(action, target="all", root=ROOT):
         # installed. Include omitted jobs when the plist exists, the job is
         # loaded, or its load state is unknown; never synthesize rollback/start.
         if action == "stop" and target == "all":
-            for service in IDS:
+            # 已裝過 plist 的服務（含 attached 模式下不再納管的 mt4-order-demo）照樣停掉，免得留下孤兒
+            for service in ALL_IDS:
                 if service in specs:
                     continue
                 installed = (_launch_agents_dir(root) / f"{label_for(service, root)}.plist").is_file()
@@ -905,7 +941,7 @@ def manage(action, target="all", root=ROOT):
                     try: shadow_token = _close_shadow_admission(root)
                     except Exception as exc:
                         return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
-                for svc in STOP_ORDER:
+                for svc in _ALL_STOP_ORDER:
                     if svc in selected:
                         was_active = bool(_pid(svc, root) or _loaded(svc, root))
                         good, msg = _stop_one(svc, specs, root)
@@ -918,7 +954,7 @@ def manage(action, target="all", root=ROOT):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
             if action != "restart" or ok:
-                for svc in START_ORDER:
+                for svc in _ALL_START_ORDER:
                     if svc in selected:
                         if svc == "relay-office" and office_prepared is not None:
                             good, msg = _start_one(svc, specs, root, office_prepared=office_prepared)
@@ -929,7 +965,7 @@ def manage(action, target="all", root=ROOT):
             elif stopped_services:
                 # Restore only services this operation stopped; console remains
                 # available to release the exact quiesce owner token.
-                for svc in START_ORDER:
+                for svc in _ALL_START_ORDER:
                     if svc in stopped_services and svc in configured_services:
                         try:
                             if svc == "relay-office" and office_prepared is not None:
@@ -976,7 +1012,7 @@ def manage(action, target="all", root=ROOT):
                 try: shadow_token = _close_shadow_admission(root)
                 except Exception as exc:
                     return _status_with_failure(specs, root, f"無法安全靜止影子賬本：{exc}")
-            for svc in STOP_ORDER:
+            for svc in _ALL_STOP_ORDER:
                 if svc in selected:
                     was_active = bool(_pid(svc, root) or _loaded(svc, root))
                     if svc in unknown_loads:
@@ -989,7 +1025,7 @@ def manage(action, target="all", root=ROOT):
                     stop_messages[svc] = msg
                     if was_active: stopped_services.append(svc)
             if not ok and stopped_services:
-                for svc in START_ORDER:
+                for svc in _ALL_START_ORDER:
                     if svc in stopped_services and svc in configured_services:
                         try:
                             restored, detail = _start_one(svc, specs, root)
@@ -1393,7 +1429,7 @@ def main(argv=None):
                                 request_id=args.request_id, offline_confirm=args.offline_confirm,
                                 identity=args.batch_identity)
         else:
-            if args.target not in ("all", *IDS): raise ValueError(f"未知服務：{args.target}")
+            if args.target not in ("all", *service_ids()): raise ValueError(f"未知服務：{args.target}")
             result = manage(args.action, args.target)
     except ConsoleApiError as exc:
         result = _console_error_result(exc)

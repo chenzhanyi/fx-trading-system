@@ -57,8 +57,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     enum ConfirmAction: String { case start, restart, stop, pull, pause, resume, cancel }
     enum ConfirmTarget: Equatable { case service(String), allServices, batch(String, shortName: String?), pull }
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
+    // 服務列表一律照 system_manager 回報的 services 顯示（App 不自帶清單）；這裡只是佈局測試要求「生產快照必須有」的服務。
+    // mt4-order-demo 只在 live_gateway.order_mt4.mode = headless 時由 system_manager 納管、才會出現，不列為必有。
     private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
-                       "order-gateway", "mt4-order-demo"]
+                       "order-gateway"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?

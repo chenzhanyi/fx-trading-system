@@ -1,10 +1,33 @@
 # FxOrderEA（下單 EA）安裝與部署說明
 
-FxOrderEA 是**下單**版 EA（橋接協議 v2，`docs/橋接協議.md` 文末）。它只在指定的**模擬**帳戶上執行 Mac 下單網關發來的指令，與只讀行情 EA（FxBridgeEA）完全分開：只讀 EA 照舊在原有的 MT4 裡供行情，下單 EA 跑在 Demo 工作站上**另一個無介面 MT4**（可攜副本）裡。
+FxOrderEA 是**下單**版 EA（橋接協議 v2，`docs/橋接協議.md` 文末）。它只在指定的**模擬**帳戶上執行 Mac 下單網關發來的指令，與只讀行情 EA（FxBridgeEA）分開掛在不同圖表。
+
+**現行方式（`live_gateway.order_mt4.mode: attached`，倉庫預設）**：下單 EA 掛在 Demo 工作站 Administer 桌面上**原有的 MT4**（另開一張 EURUSD 圖，套模板 `FxOrder`），見下面「〇、掛在原有 MT4」。選單列沒有 `mt4-order-demo` 這一項；下單 EA 是否在線顯示在 `order-gateway` 那一行。
+
+**備案（`mode: headless`）**：mt4ssh 帳戶下的無介面可攜 MT4，由服務 `mt4-order-demo` 管理（第一至第七節）。11-30 實測：session 0 下只做完 Migration／LiveUpdate，不登入、不載入 EA、數十秒內自行退出，所以目前不用；代碼與部署腳本保留。
 
 P3 只許 Demo：網關（`config/live_routing.yaml`）與 EA（輸入參數）都只認 `FXCM-USDDemo02` 帳號 `52147990` 且 `IsDemo()`；網關總開關 `live_gateway.send_enabled` 預設 `false`（只算不送）。
 
-## 一、拓撲
+## 〇、掛在原有 MT4（現行方式；在那台電腦的桌面上操作）
+
+`FxOrderEA.ex4` 已放在那個 MT4 的 `MQL4\Experts`，模板 `templates\FxOrder.tpl` 已含 EA 與全部參數。只要四步：
+
+1. **檔案 → 新圖表 → EURUSD**（另開一張，不要動只讀 EA 那張圖）。
+2. 在新圖表上**按右鍵 → 模板 → FxOrder**。
+3. 按亮工具列的 **「自動交易」** 按鈕（變綠色）。
+4. 看圖表右上角 EA 名稱旁的臉：**笑臉**就好了。若是**灰色臉**，或日誌說不允許交易：在圖表上按 **F7**，「常用」頁勾選 **「允許實時交易」**，按確定。
+
+**確認成功**（任一處即可）：
+
+- MT4 下方「終端」窗口的 **專家** 頁出現：`FxOrderEA 2.00 已啟動：2 個品種 → http://127.0.0.1；守衛 通過`。若寫「守衛 未通過」，是帳號或伺服器不是 52147990／FXCM-USDDemo02，或不是模擬帳戶。若出現錯誤 4060，見第四節第 5 點（WebRequest 白名單要有 `http://127.0.0.1`，只讀 EA 已用同一個地址，通常已在）。
+- Mac 選單列：`order-gateway` 那一行顯示 **「下單 EA：在線（#52147990 FXCM-USDDemo02）」**；離線會顯示「下單 EA：離線 N 秒」；帶「未允許自動交易」就是第 3、4 步沒做完。
+- Mac 終端：`.venv/bin/python -m fx live gateway status` 顯示「EA：FXCM-USDDemo02 #52147990 demo，快照 N 秒前」。
+
+**停用**：把這張圖的 EA 移除（圖表右鍵 → 智能交易系統 → 刪除）或直接關掉這張圖；只讀 EA 那張圖不受影響。網關總開關（`send_enabled`）關著時，即使 EA 在線也不會收到任何指令。
+
+> 兩個 EA 在同一個終端、同一個帳號：沒有「兩個終端同時登入」的問題（第六節只適用於 headless 備案）。兩個 EA 互不干擾：只讀 EA 不下單；下單 EA 只動 magic 屬於登記策略的票據。
+
+## 一、拓撲（headless 備案）
 
 ```
 Mac：order-gateway（127.0.0.1:8791）◀── relay-demo（SSH）──▶ Windows 127.0.0.1:80（http80_relay.py）

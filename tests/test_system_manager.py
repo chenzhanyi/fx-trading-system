@@ -55,7 +55,7 @@ def test_service_spec_has_seven_managed_services():
     assert set(specs) == set(sm.IDS)
     assert specs["fxnext-live"][1][-4:] == ["fx", "live", "fxnext", "run"]
     assert specs["order-gateway"][1][-4:] == ["fx", "live", "gateway", "run"] and specs["order-gateway"][2] == 8791
-    assert specs["mt4-order-demo"][1][-4:] == ["fx", "live", "mt4order", "session"]
+    assert "mt4-order-demo" not in specs                       # 倉庫預設 attached：不納管
     assert specs["console"][1][-2:] == ["fx", "serve"]
     assert specs["bridge"][1][-2:] == ["fx", "bridge"]
     assert specs["shadow"][1][-3:] == ["fx", "shadow", "run"]
@@ -150,8 +150,8 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
-                              "order-gateway", "mt4-order-demo", "console")
-    assert sm.STOP_ORDER[1:3] == ("mt4-order-demo", "order-gateway")
+                              "order-gateway", "console")
+    assert sm.STOP_ORDER[1] == "order-gateway" and "mt4-order-demo" not in sm.STOP_ORDER + sm.IDS
     assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
 
 
@@ -1430,3 +1430,59 @@ def test_console_serving_itself_is_ready_without_probing_own_health(monkeypatch)
 def test_health_timeout_tolerates_busy_console():
     # 實測忙時 /api/status 可到 1.6 秒；門檻必須高於這個值
     assert sm.HEALTH_TIMEOUT_S >= 1.6
+
+
+
+def _with_order_mt4_mode(monkeypatch, mode):
+    real = sm.config.settings
+
+    def settings():
+        st = real()
+        st.setdefault("live_gateway", {}).setdefault("order_mt4", {})["mode"] = mode
+        return st
+    monkeypatch.setattr(sm.config, "settings", settings)
+
+
+@pytest.mark.parametrize("mode", ["attached", "headless"])
+def test_order_mt4_mode_controls_service_list_and_orders(monkeypatch, mode):
+    _with_order_mt4_mode(monkeypatch, mode)
+    headless = mode == "headless"
+    assert sm.order_mt4_mode() == mode
+    assert ("mt4-order-demo" in sm.service_ids()) is headless
+    assert ("mt4-order-demo" in sm.start_order()) is headless
+    assert ("mt4-order-demo" in sm.stop_order()) is headless
+    specs = sm.service_specs()
+    assert ("mt4-order-demo" in specs) is headless
+    if headless:
+        assert specs["mt4-order-demo"][1][-4:] == ["fx", "live", "mt4order", "session"]
+        order = sm.start_order()
+        assert order.index("order-gateway") < order.index("mt4-order-demo")
+        assert sm.stop_order()[1:3] == ("mt4-order-demo", "order-gateway")
+
+
+def test_order_mt4_mode_unknown_value_is_attached(monkeypatch):
+    _with_order_mt4_mode(monkeypatch, "whatever")
+    assert sm.order_mt4_mode() == "attached" and "mt4-order-demo" not in sm.service_ids()
+
+
+@pytest.mark.parametrize("mode", ["attached", "headless"])
+def test_start_all_pulls_mt4_order_only_in_headless(monkeypatch, tmp_path, mode):
+    from fx.operations import lifecycle, manager_snapshot
+
+    _with_order_mt4_mode(monkeypatch, mode)
+    specs = sm.service_specs()
+    monkeypatch.setattr(sm, "service_specs", lambda root: dict(specs))
+    monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
+        "state": "ready", "detail": "online", "pid": 123})
+    started = []
+    monkeypatch.setattr(sm, "_start_one", lambda service, *a, **k: started.append(service) or (True, "started"))
+    monkeypatch.setattr(sm, "_pid", lambda *args: 123)
+    monkeypatch.setattr(sm, "_enable_manager_ui", lambda *args: True)
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda *args: None)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *args: [])
+    monkeypatch.setattr(sm, "_prepare_office_start", lambda root: (None, False))
+    monkeypatch.setattr(manager_snapshot, "operations_snapshot", lambda root: {"services": []})
+    monkeypatch.setattr(lifecycle, "set_armed", lambda *args: None)
+    sm.manage("start", "all", tmp_path)
+    assert "order-gateway" in started
+    assert ("mt4-order-demo" in started) is (mode == "headless")

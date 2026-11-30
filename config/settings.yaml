@@ -303,6 +303,10 @@ live_gateway:
     max_attempts: 3
   # 無介面下單 MT4（服務 mt4-order-demo；部署 scripts/deploy_order_mt4.py）
   order_mt4:
+    # attached（預設）：下單 EA 掛在 Administer 桌面 session 1 原有的 MT4 上（模板 FxOrder），本機不管遠端程序，
+    #   選單列沒有 mt4-order-demo 這一項；「下單 EA 在線」只看網關收到的 EA 快照（顯示在 order-gateway 底下）。
+    # headless（備案）：經 SSH 在 mt4ssh 下跑無介面可攜 MT4（服務 mt4-order-demo；11-30 實測 session 0 下不登入、會自行退出）。
+    mode: attached
     host: windows-mt4
     install_dir: 'C:\Program Files (x86)\FXCM MetaTrader 4'
     source_data_dir: 'C:\Users\Administer\AppData\Roaming\MetaQuotes\Terminal\BB190E062770E27C3E79391AB0D1A117'

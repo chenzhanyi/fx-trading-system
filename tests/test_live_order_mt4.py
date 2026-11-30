@@ -457,3 +457,34 @@ def test_failed_acl_reset_stops_the_flow(cfg, host, monkeypatch):
     rc, out = r.run_with_data("deploy.ps1", {"dry_run": True})
     assert rc == 5 and "重設" in out
     assert not any("deploy.ps1 .fx" in c[-1] for c in fake.calls)            # 沒有去執行
+
+
+def test_gateway_row_shows_order_ea_online_or_offline():
+    from datetime import datetime, timedelta, timezone
+    from fx.live.routing import gateway_dir
+    from fx.operations.manager_snapshot import _enrich_order, _service_detail, order_ea_status
+    now = datetime.now(timezone.utc)
+
+    def st(age, **term):
+        return {"updated_at": now.isoformat(), "send_enabled": False, "mode": "dry", "strategies": {},
+                "ea": {"last_book_at": (now - timedelta(seconds=age)).isoformat(), "login": 52147990,
+                       "server": "FXCM-USDDemo02", "trade_mode": "demo",
+                       "terminal": {"connected": True, "trade_allowed": True, "guard_ok": True, **term}}}
+    on = order_ea_status(st(3), now)
+    assert on["online"] and on["text"] == "下單 EA：在線（#52147990 FXCM-USDDemo02）"
+    assert order_ea_status(st(95), now)["text"] == "下單 EA：離線 95 秒"
+    assert "未允許自動交易" in order_ea_status(st(3, trade_allowed=False), now)["text"]
+    assert order_ea_status({}, now)["text"] == "下單 EA：尚未連上"
+    d = gateway_dir(config.settings())
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "status.json").write_text(json.dumps(st(3)), encoding="utf-8")
+    row = {"id": "order-gateway", "state": "ready", "detail": "HTTP 就緒"}
+    _enrich_order(row)
+    assert row["error_summary"] is None and row["order_ea"]["online"]
+    assert _service_detail(row) == "網關就緒；下單 EA：在線（#52147990 FXCM-USDDemo02）"
+    s2 = st(120)
+    s2["send_enabled"] = True
+    (d / "status.json").write_text(json.dumps(s2), encoding="utf-8")
+    row = {"id": "order-gateway", "state": "ready", "detail": "HTTP 就緒"}
+    _enrich_order(row)
+    assert "下單 EA：離線 120 秒" in row["error_summary"]               # 總開關開著時離線算問題
