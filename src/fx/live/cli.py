@@ -62,7 +62,7 @@ def add_args(parser):
 
     dr = sub.add_parser("drill", help="演練目標生產者")
     da = dr.add_subparsers(dest="drill_action", required=True)
-    de = da.add_parser("emit", help="寫出第 N 步的目標（0–8）")
+    de = da.add_parser("emit", help="寫出第 N 步的目標（0–11；9 掛單成交重錨、10 分批止盈、11 全平）")
     de.add_argument("--step", type=int, required=True)
     de.add_argument("--price", type=float, help="EURUSD 參考價（預設讀網關狀態檔裡 EA 回報的買價）")
     de.add_argument("--validity-min", type=float, default=120.0)

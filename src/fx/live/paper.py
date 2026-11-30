@@ -8,6 +8,8 @@
   賣出停損 bid ≤ 價），觸發即按當下報價成交；
 - 止損、止盈：每份 EA 快照檢查（多單看買價、空單看賣價），觸及即按當下報價平倉（快照之間的跳空照實反映）；
 - 部分平倉照 MT4：平掉的一段記為已平倉（註釋 ``to #新票``），餘下換新的虛擬票號——P4 的連虧合併照原樣可用。
+- 分批止盈的各段（diff 的 tranche）各是一條紙上 leg、各自的止盈，逐份快照各自觸發；已平倉記錄帶 group，
+  紙上風控的連虧把同組各段併成一筆。重錨（reanchor）照改單處理：止損止盈按紙上成交價、同一距離重設。
 
 每一筆成交、觸發先寫網關帳本（``paper_fill``，含當時報價與 EA 時鐘），重啟時重放即恢復同一本帳；紙上的風控決定記
 ``paper_decision``（與真倉的 ``risk_decision`` 同一份輸入格式，``replay-decisions`` 一併重算）；紙上的風控狀態
@@ -73,10 +75,13 @@ class PaperBook:
             legs[lid] = {"ticket": d["ticket"], "kind": "position" if op == "open" else "pending", "sym": d["sym"],
                          "side": d["side"], "otype": d["type"], "lots": d["lots"], "price": d["price"],
                          "sl": d["sl"], "tp": d["tp"], "base": d.get("base"), "opened_at": d.get("server_time")}
+            for key in ("group", "anchor"):
+                if d.get(key) is not None:
+                    legs[lid][key] = d[key]
             self.retired.setdefault(sid, set()).discard(lid)
         elif op == "trigger" and lid in legs:
             legs[lid].update(kind="position", otype=SIDE_TYPE[legs[lid]["side"]], price=d["price"])
-        elif op == "modify" and lid in legs:
+        elif op in ("modify", "reanchor") and lid in legs:
             legs[lid].update(sl=d["sl"], tp=d["tp"])
             if legs[lid]["kind"] == "pending":
                 legs[lid]["price"] = d["order_price"]
@@ -84,9 +89,12 @@ class PaperBook:
             leg = legs[lid]
             rest = d.get("rest_ticket") or 0
             comment = f"to #{rest}" if rest else ("[sl]" if op == "sl" else "[tp]" if op == "tp" else "")
-            self.closed.append({"ticket": leg["ticket"], "sym": leg["sym"], "type": leg["otype"], "lots": d["lots"],
-                                "open_price": leg["price"], "close_price": d["price"],
-                                "close_time": d["server_time"], "magic": d["magic"], "comment": comment})
+            rec = {"ticket": leg["ticket"], "sym": leg["sym"], "type": leg["otype"], "lots": d["lots"],
+                   "open_price": leg["price"], "close_price": d["price"],
+                   "close_time": d["server_time"], "magic": d["magic"], "comment": comment}
+            if leg.get("group"):
+                rec["group"] = f"{sid}/{leg['group']}"
+            self.closed.append(rec)
             if rest:
                 leg["ticket"] = rest
                 leg["lots"] = round(leg["lots"] - d["lots"], 8)

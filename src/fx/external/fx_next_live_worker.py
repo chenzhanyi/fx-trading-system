@@ -15,6 +15,10 @@ op：
 - init：{pipeline, rule_path, version, symbol, npz_path} 載入規則與分鐘陣列（t_minutes + 9 個價格欄）。
 - append：{pipeline, t: [...], prices: {欄: [...]}} 追加分鐘（必須嚴格遞增）。
 - evaluate：{pipeline, through, go_live, load_start, expect_rows} 用 t ≤ through 的分鐘由上線日重跑。
+  除持倉（含加倉腿、各止盈的觸發價）外，另回：每個部位的入場來源 origin（掛單成交的那一筆：落單時刻）、規則裡
+  全部止盈 exit_targets 與已完成的 done、之後的加倉 pyramid_next；待成交的入場掛單 entry_orders（各附「若在掛單價
+  成交，止損與各止盈離成交價多遠」的成交計劃 fill）或表達不了的原因 entry_orders_unmappable。這些都只讀引擎狀態
+  （在 "end" 觀察點、K 線快取還在時算），成交來源靠暫時包住 _try_entry／_fill_pending 記下回傳的部位，計算一律不變。
 - drop：{pipeline}；shutdown。
 """
 import json
@@ -119,25 +123,319 @@ def _targets(runner, pos):
     return out
 
 
-def _position(runner, pos):
+def _position(runner, pos, extra=None):
     state = getattr(pos, "pyr_state", None) or {}
     legs = [lg for lg in (getattr(pos, "pyr_legs", None) or []) if not lg.closed]
-    return {
+    extra = extra or {}
+    out = {
         "side": pos.side, "entry_min": int(pos.entry_min), "entry_price": _num(pos.entry_f),
         "stop": _num(pos.stop), "initial_stop": _num(pos.initial_stop), "one_r": _num(pos.one_r_f),
         "remaining": str(pos.remaining), "seq": int(getattr(pos, "seq", 1) or 1),
         "concurrency": int(getattr(pos, "concurrency", 1) or 1), "no_stop": bool(getattr(pos, "no_stop", False)),
         "pyr_size": _num(getattr(pos, "pyr_size", 1.0)), "exits_done": len(pos.exits),
         "targets": _targets(runner, pos),
+        "exit_targets": [{"kind": k, "index": int(i), "fraction": _num(runner.exits[i].get("fraction", 1.0))}
+                         for k in TARGET_KINDS for i in runner.exit_index.get(k, [])],
+        "done": sorted(int(i) for i in pos.done),
         "pyramid_add_pending": bool(state.get("pending_fill")),
-        "legs": [_position(runner, lg) for lg in legs],
+        "legs": [_position(runner, lg, {"origin": {"kind": "pyramid_" + str((runner.pyramid or {}).get("fill"))}})
+                 for lg in legs],
     }
+    # 掛單成交（入場掛單、加倉）的來源與下一次加倉（實盤並軌：掛單／加倉的表達）。只在有值時才加鍵。
+    for key in ("origin", "pyramid_next"):
+        if extra.get(key) is not None:
+            out[key] = extra[key]
+    return out
 
 
 def _order(order):
     return {"side": order.side, "price": _num(order.price), "signal_time": str(order.signal_time),
             "signal_min": int(order.signal_min), "active_from": int(order.active_from),
             "cancel_from": int(order.cancel_from), "expiry_from": int(order.expiry_from)}
+
+
+# ── 掛單的表達（實盤並軌：掛單、分批止盈、加倉）────────────────────
+# 引擎在成交那一分鐘才按成交價算止損與目標。下面只「讀」引擎狀態，按引擎同一算法回答：若在某價成交，止損與各目標
+# 離成交價多遠；只有距離在掛單當下就確定的類型才回答（其餘回 unsupported，由驅動端整份標 invalid）。
+DISTANCE_STOPS = ("fixed_distance", "atr_multiple", "percent")
+
+
+class _Unsupported(Exception):
+    pass
+
+
+def _atr_at(runner, cutoff, length, timeframe, method):
+    """與引擎 _atr_before 同一算法，但以「成交分鐘」cutoff 取（不需要該分鐘已在數據裡）。"""
+    import bisect
+
+    from fx.core.engine import fx_components_t268
+    from fx.core.engine.fx_engine import atr_of
+
+    if timeframe == "M1":
+        raise _Unsupported("ATR 用 M1（每分鐘都變），掛單當下無法確定")
+    if method == "wilder":
+        ends = runner._timeframe_ends(timeframe)
+        count = (bisect.bisect_right(ends, cutoff) if timeframe in fx_components_t268.DAILY_LIKE
+                 else bisect.bisect_left(ends, cutoff))
+        return runner._atr_wilder_at(timeframe, count, int(length))
+    completed = runner._closed_bars(int(cutoff), int(length) + 1, timeframe, False)
+    return None if completed is None else atr_of(completed, int(length))
+
+
+def _fill_plan(runner, side, ref, cutoff):
+    """若在 ref 價（cutoff 分鐘或之後、下一根判定 K 線收盤之前）成交：{stop_distance, targets, atr_timeframes}；
+    引擎會拒絕這筆入場 ⟹ {"skip": 原因}；距離掛單當下不能確定 ⟹ _Unsupported。"""
+    from fx.core.engine.fx_engine import ticks_between
+
+    stop = runner.stop
+    kind = stop["type"]
+    tfs = []
+    if kind not in DISTANCE_STOPS:
+        raise _Unsupported(f"止蝕類型 {kind} 要在成交那一分鐘才算得出")
+    if kind == "fixed_distance":
+        dist = runner._unit_distance(stop["value"], stop.get("unit"))
+    elif kind == "percent":
+        dist = float(ref) * float(stop["value"]) / 100.0
+    else:
+        tf = str(stop["timeframe"])
+        value = _atr_at(runner, cutoff, stop.get("length", 14), tf, stop.get("atr_method"))
+        if value is None:
+            return {"skip": "ATR 未形成（引擎不入場）"}
+        dist = float(stop["k"]) * float(value)
+        tfs.append(tf)
+    multiple = stop.get("min_cost_multiple")
+    if multiple is not None and dist > 0:
+        dist = max(dist, float(multiple) * float(runner.cost.round_trip_cost_price()))
+    if not dist > 0:
+        return {"skip": "止蝕距離不是正數（引擎不入場）"}
+    minimum = runner._min_stop_distance()
+    if minimum is not None and dist < minimum:
+        return {"skip": "止蝕距離小於原文的最短距離（引擎不入場）"}
+    need = runner._broker_min_stop_ticks()
+    if need > 0 and ticks_between(dist, runner._tick_size()) < need:
+        return {"skip": "止蝕距離小於經紀商最小止蝕距離（引擎不入場）"}
+    targets = []
+    for tkind in TARGET_KINDS:
+        for index in runner.exit_index.get(tkind, []):
+            spec = runner.exits[index]
+            if tkind in ("partial", "target_r"):
+                tdist = (float(spec["k"]) if "k" in spec else float(spec["at_r"])) * dist
+            elif tkind == "target_distance":
+                tdist = runner._unit_distance(spec["value"], spec.get("unit"))
+            elif tkind == "target_atr":
+                tf = str(spec["timeframe"])
+                value = _atr_at(runner, cutoff, spec.get("length", 14), tf, spec.get("atr_method"))
+                if value is None or value <= 0:
+                    return {"skip": "波幅目標的 ATR 未形成（引擎不入場）"}
+                tdist = float(spec["k"]) * float(value)
+                tfs.append(tf)
+            else:
+                raise _Unsupported("結構目標（target_level）要在成交那一分鐘才算得出")
+            if not tdist > 0:
+                return {"skip": "目標不在有利一側（引擎不入場）"}
+            targets.append({"kind": tkind, "index": int(index), "fraction": _num(spec.get("fraction", 1.0)),
+                            "distance": _num(tdist)})
+    min_rr = runner.limits.get("min_reward_risk")
+    if min_rr is not None:
+        finals = [t for t in targets if t["kind"] != "partial"]
+        if finals and min(float(t["distance"]) for t in finals) < float(min_rr) * dist:
+            return {"skip": "盈虧比不足（引擎不入場）"}
+    return {"stop_distance": _num(dist), "targets": targets, "atr_timeframes": sorted(set(tfs))}
+
+
+def _plan_or_reason(runner, side, ref, cutoff):
+    try:
+        return _fill_plan(runner, side, ref, cutoff)
+    except _Unsupported as exc:
+        return {"unsupported": str(exc)}
+
+
+def _day_of(runner, minute):
+    import bisect
+
+    if not getattr(runner, "_day_list", None):
+        runner._build_day_list()
+    days = runner._day_list
+    starts = [runner.time.day_start_min(d) for d in days]
+    k = bisect.bisect_right(starts, int(minute)) - 1
+    if k < 0 or int(minute) >= runner.time.day_end_min(days[k]):
+        return None
+    return days[k]
+
+
+def _plan_for(runner, day):
+    from fx.core.engine import fx_engine
+
+    if day is None:
+        return None
+    try:
+        return runner._make_plan(day)
+    except fx_engine._SkipDay:
+        return None
+
+
+def _entry_blockers(runner):
+    """掛單類入場裡，引擎在觸價那一分鐘才判、券商掛單表達不了的設定。"""
+    out = []
+    if runner.side_filters["long"] or runner.side_filters["short"]:
+        out.append("附加條件（filters）在觸價那一分鐘求值")
+    if runner.cancel_price_exprs or runner.entry.get("cancel_ref"):
+        out.append("撤單條件（cancel_ref）逐分鐘判斷")
+    if getattr(runner, "component_gate", None) is not None:
+        out.append("組件引用逐分鐘判斷")
+    if runner.news is not None:
+        out.append("新聞窗口")
+    if runner.pause_after_losses:
+        out.append("連虧暫停")
+    if runner.cooldown_bars > 0:
+        out.append("入場冷卻")
+    if runner.max_open > 1:
+        out.append("多筆同時持倉")
+    if runner.evaluate_gate is not None:
+        out.append("定頻評估閘門")
+    return out
+
+
+def _entries_in_day(runner, day, trades_rows, positions):
+    if day is None:
+        return 0, set()
+    start, end = runner.time.day_start_min(day), runner.time.day_end_min(day)
+    sides, n = set(), 0
+    for row in trades_rows:
+        m = int(row["entry_min"])
+        if start <= m < end:
+            n += 1
+            sides.add(row["side"])
+    for pos in positions:
+        if start <= int(pos.entry_min) < end:
+            n += 1
+            sides.add(pos.side)
+    return n, sides
+
+
+def _pending_entries(runner, through, positions, closed):
+    """數據結尾之後仍在等成交的入場掛單：[{side, type, price, basis_min, active_from, cancel_from, oco, fill}]，
+    或 (None, 原因)（表達不了）。closed：已平倉交易的 (入場分鐘, 方向)。"""
+    kind = runner.entry["type"]
+    nxt = int(through) + 1
+    out = []
+    if kind in ("bar_stop_order", "bar_limit_order"):
+        if not runner.pending:
+            return out, None
+        blockers = _entry_blockers(runner)
+        if str(runner.bar_tf).upper() == "D1":
+            blockers.append("D1 K 線掛單的成交窗口按成交當日判")
+        if blockers:
+            return None, "掛單入場用了" + "、".join(blockers) + "，券商掛單表達不了"
+        day = _day_of(runner, nxt)
+        n, _ = _entries_in_day(runner, day, closed, [])
+        if positions or not runner._can_enter(n):
+            return out, None                     # 有持倉或當日入場數已滿：引擎不會成交這些掛單
+        enb = getattr(runner, "entry_not_before_min", None)
+        for order in runner.pending:
+            if enb is not None and int(order.signal_min) + 1 < enb:
+                continue                         # 上線前落的單：引擎到上線時刻即作廢
+            if nxt >= int(order.cancel_from):
+                continue
+            out.append({"side": order.side, "type": "limit" if runner.limit_mode else "stop",
+                        "price": float(order.price), "basis_min": int(order.signal_min),
+                        "active_from": int(order.active_from), "cancel_from": int(order.cancel_from),
+                        "oco": True, "fill": _plan_or_reason(runner, order.side, float(order.price), nxt)})
+        return out, None
+    if kind not in ("stop_order", "limit_order"):
+        return out, None
+    blockers = _entry_blockers(runner)
+    if runner.rearm != "never":
+        blockers.append(f"再入場 rearm={runner.rearm}")
+    day = _day_of(runner, nxt)
+    plan = _plan_for(runner, day)
+    if plan is None or positions:
+        return out, None
+    enb = getattr(runner, "entry_not_before_min", None)
+    if enb is not None and int(plan.entry_from) < enb:
+        return out, None                         # 上線當日、窗口早於上線時刻：引擎當日不成交
+    until = [runner.time.day_end_min(day)]
+    if plan.entry_until is not None:
+        until.append(int(plan.entry_until))
+    if runner.mode != "multi_day":
+        until.append(int(plan.scan_end) + 1)
+    cancel_from = min(until)
+    if nxt >= cancel_from:
+        return out, None
+    n, sides = _entries_in_day(runner, day, closed, [])
+    if not runner._can_enter(n):
+        return out, None
+    oco = bool(runner.entry.get("oco", True))
+    if blockers and any(lv is not None and ok for lv, ok in ((plan.long_level, plan.allow_long),
+                                                            (plan.short_level, plan.allow_short))):
+        return None, "掛單入場用了" + "、".join(blockers) + "，券商掛單表達不了"
+    for side, level, allowed in (("long", plan.long_level, plan.allow_long), ("short", plan.short_level,
+                                                                                plan.allow_short)):
+        if not allowed or level is None:
+            continue
+        if n and (oco or side in sides):         # rearm never：當日已入場 ⟹ 不再武裝
+            continue
+        out.append({"side": side, "type": "stop" if kind == "stop_order" else "limit", "price": float(level),
+                    "basis_min": int(plan.entry_from), "active_from": int(plan.entry_from),
+                    "cancel_from": int(cancel_from), "oco": oco,
+                    "fill": _plan_or_reason(runner, side, float(level), nxt)})
+    return out, None
+
+
+def _pyramid_next(runner, pos, through):
+    """主倉之後的加倉：觸價成交（stop_order）的各次掛單價（餘下的加倉次數全部列出），或已觸發、下一分鐘開市成交
+    （next_open）的那一次。返回列表（可空）。"""
+    from fx.core.engine import fx_components_t268
+
+    cfg = runner.pyramid
+    st = getattr(pos, "pyr_state", None)
+    if cfg is None or st is None:
+        return []
+    nxt = int(through) + 1
+    day = _day_of(runner, nxt)
+    plan = _plan_for(runner, day)
+    if not runner._pyr_add_window_ok(pos, nxt, plan, day):
+        return []
+    seq = len(pos.pyr_legs or []) + 2
+    long = pos.side == "long"
+    members = [pos] + [lg for lg in pos.pyr_legs if not lg.closed]
+    rows = [(1.0, pos.entry_f, pos.stop)] + [(lg.pyr_size, lg.entry_f, lg.stop) for lg in pos.pyr_legs if not lg.closed]
+    best = max(m.stop for m in members) if long else min(m.stop for m in members)
+    if st.get("pending_fill"):
+        k = int(runner.bars.n) - 1               # 開市價未知：以最後一分鐘的成交方向收市價估
+        plans = [("next_open", None, float(runner.bars.ac[k]) if long else float(runner.bars.bc[k]))]
+    else:
+        if cfg["fill"] != "stop_order" or st.get("step") is None:
+            return []
+        plans, ref = [], st["ref"]
+        for n in range(st["adds"] + 1, int(cfg["max_adds"]) + 1):
+            if cfg["ref"] == "initial":
+                level = fx_components_t268.pyramid_level(pos.side, pos.entry_f, st["step"], n)
+            else:                                # 假設前一次剛好在掛單價成交（跳空成交 ⟹ 下一份目標改價）
+                level = fx_components_t268.pyramid_level(pos.side, ref, st["step"], 1)
+                ref = level
+            plans.append(("stop_order", level, level))
+    out = []
+    for n, (mode, price, ref) in enumerate(plans):
+        fill = _plan_or_reason(runner, pos.side, float(ref), nxt)
+        item = {"mode": mode, "seq": int(seq + n), "price": _num(price), "est_price": _num(ref),
+                "size": _num(cfg["size"]), "stop_mode": cfg["stop_mode"],
+                "expire_min": None if pos.expiry_min is None else int(pos.expiry_min), "best_stop": _num(best),
+                "fill": fill}
+        out.append(item)
+        if "stop_distance" not in fill:
+            break                                # 這一次不加（或表達不了）：之後的次序都不確定
+        d = float(fill["stop_distance"])
+        leg_stop = float(ref) - d if long else float(ref) + d
+        rows.append((float(cfg["size"]), float(ref), leg_stop))
+        cap = cfg.get("max_total_risk_r")
+        if cap is not None and fx_components_t268.open_risk_r(pos.side, rows, pos.one_r_f) > float(cap) + 1e-12:
+            item["fill"] = {"skip": "加倉會超過全組風險上限（引擎不加倉）"}
+            break
+        if cfg["stop_mode"] == "unified":            # 引擎加倉後把全組止蝕統一到最有利者
+            best = max(best, leg_stop) if long else min(best, leg_stop)
+            rows = [(sz, e, max(s_, best) if long else min(s_, best)) for sz, e, s_ in rows]
+    return out
 
 
 def _evaluate(req):
@@ -154,23 +452,51 @@ def _evaluate(req):
         raise WorkerError("THROUGH_MISSING", "處理至的分鐘不在已載入的數據裡")
     bars = live.make_bars(state["t"][:k], {name: arr[:k] for name, arr in state["prices"].items()})
     window = live.trading_window(go_live, through)
-    captured = {"positions": [], "runner": None}
+    captured = {"positions": [], "runner": None, "entries": ([], None), "pyramid": {}, "error": None}
     original = fx_engine._live_observe
+    # 入場來源（掛單成交的那一筆，leg_id 要與掛單時相同）：只包住兩個成交函數、記下回傳的部位，不改任何計算。
+    origins = {}
+    Runner = fx_engine.RuleRunner
+    orig_try, orig_fill = Runner._try_entry, Runner._fill_pending
+
+    def try_entry(self, i, plan, *args, **kwargs):
+        pos, side = orig_try(self, i, plan, *args, **kwargs)
+        if pos is not None and self.entry["type"] in ("stop_order", "limit_order"):
+            origins[id(pos)] = {"kind": "level", "basis_min": int(plan.entry_from)}
+        return pos, side
+
+    def fill_pending(self, *args, **kwargs):
+        before = list(self.pending)
+        pos, entries = orig_fill(self, *args, **kwargs)
+        if pos is not None:
+            order = next((o for o in before if o.row.get("結果") == fx_engine.ORDER_FILLED), None)
+            if order is not None:
+                origins[id(pos)] = {"kind": "bar", "basis_min": int(order.signal_min)}
+        return pos, entries
 
     def spy(runner, kind, obj):
         if kind == "dropped":
             captured["positions"].append(obj)
         elif kind == "end":
             captured["runner"] = runner
+            try:                                 # 掛單與下一次加倉：要在 K 線快取還在時算
+                closed = [{"entry_min": int(t.entry_min), "side": t.side} for t in obj.trades]
+                captured["entries"] = _pending_entries(runner, through, captured["positions"], closed)
+                for pos in captured["positions"]:
+                    captured["pyramid"][id(pos)] = _pyramid_next(runner, pos, through)
+            except Exception as exc:             # 讀不出 ⟹ 驅動端整份 invalid（不猜）
+                captured["error"] = f"{type(exc).__name__}: {exc}"
         return original(runner, kind, obj)
 
     started = time.monotonic()
     fx_engine._live_observe = spy
+    Runner._try_entry, Runner._fill_pending = try_entry, fill_pending
     try:
         run = live.run_version(state["rule"], state["version"], state["symbol"], bars, start=window["start"],
                                end=window["end"], load_start=date.fromisoformat(req["load_start"]))
     finally:
         fx_engine._live_observe = original
+        Runner._try_entry, Runner._fill_pending = orig_try, orig_fill
         live.clear_bar_caches(bars)
     elapsed = time.monotonic() - started
     runner = captured["runner"]
@@ -179,10 +505,15 @@ def _evaluate(req):
     if len(captured["positions"]) != len(run["open_positions"]):
         raise WorkerError("OBSERVER_MISMATCH", "觀察到的持倉數與上游摘要不同")
     from fx.core.engine import fx_engine as fe
+    entries, entry_reason = captured["entries"]
     return {
         "through": through, "window": {k_: v.isoformat() for k_, v in window.items()},
         "trades": run["trades"], "columns": list(fe.TRADE_COLUMNS),
-        "positions": [_position(runner, p) for p in captured["positions"]],
+        "positions": [_position(runner, p, {"origin": origins.get(id(p), {"kind": "market"}),
+                                            "pyramid_next": captured["pyramid"].get(id(p)) or None})
+                      for p in captured["positions"]],
+        "entry_orders": entries, "entry_orders_unmappable": entry_reason, "plan_error": captured["error"],
+        "entry_type": str(runner.entry["type"]),
         "positions_summary": run["open_positions"],
         "pending": [_order(o) for o in list(getattr(runner, "pending", []) or [])],
         "pending_summary": run["pending_orders"],

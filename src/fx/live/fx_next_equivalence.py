@@ -6,7 +6,9 @@
 1. 交易：lane 記下的已平倉交易（trades.jsonl）＝ 離線結果中「入場不早於上線、在 lane 最後一次重跑之前出場」的
    交易，逐筆所有欄位字串相同（上游 trades.csv 同一欄位口徑）；
 2. 持倉：每一份目標持倉單（as_of_bar＝B、重跑到 m_B）裡的部位 ＝ 離線結果中「入場 ≤ m_B 且出場 > m_B」的交易，
-   逐筆比對入場時刻、方向、持倉編號、入場價、初始止損（由 entry_stop_distance_pips 還原）。
+   逐筆比對入場時刻、方向、持倉編號、入場價、初始止損（由 entry_stop_distance_pips 還原）。只比主倉：加倉腿
+   （".p<n>"，離線併在主倉那一筆）不另比；分批的各段（同一 tranche group）算一筆；待入場（state entering）不比；
+   掛單成交的主倉 leg_id 以 "-o" 結尾（落單時刻編號），不比持倉編號。
 
 離線後端平時只准調參段；這裡是對照 lane 自己的前向數據，傳入只供本次使用的分段設定（不寫任何策略目錄、不進篩選）。
 """
@@ -103,7 +105,14 @@ def compare_with_offline(spec, *, lane_dir: Path, targets_path: Path, settings: 
         expect = sorted((r for r in offline if pd.Timestamp(r["入場時間"]) <= m
                          and (_exit_time(r) is None or _exit_time(r) > m)),
                         key=lambda r: (r["入場時間"], r.get("持倉編號", "1")))
-        got = sorted(book["positions"], key=lambda leg: (leg["entry_time"], leg["leg_id"]))
+        seen_groups, got = set(), []
+        for leg in sorted(book["positions"], key=lambda leg: (leg["entry_time"] or "", leg["leg_id"])):
+            grp = (leg["risk_basis"].get("tranche") or {}).get("group")
+            if leg["state"] != "open" or ".p" in leg["leg_id"] or (grp is not None and grp in seen_groups):
+                continue
+            if grp is not None:
+                seen_groups.add(grp)
+            got.append(leg)
         # 數據結尾仍持有的部位：離線引擎同樣剔除（不出現在逐筆），只有診斷計數 end_of_data_dropped。
         # 這些 leg 只准出現在最後一份目標裡、在離線逐筆裡找不到入場，且總數等於離線的剔除數。
         known = {(r["入場時間"], r["方向"]) for r in offline}
@@ -129,7 +138,8 @@ def compare_with_offline(spec, *, lane_dir: Path, targets_path: Path, settings: 
                 * leg["risk_basis"]["entry_stop_distance_pips"] * pip
             ok = (pd.Timestamp(leg["entry_time"]) == pd.Timestamp(row["入場時間"])
                   and leg["side"] == row["方向"]
-                  and leg["leg_id"].endswith(f"-{row.get('持倉編號', '1')}")
+                  and (leg["leg_id"].split(":", 1)[0].endswith(f"-{row.get('持倉編號', '1')}")
+                       or leg["leg_id"].split(":", 1)[0].endswith("-o"))
                   and abs(leg["entry_price"] - float(entry_text)) <= 0.5 * 10 ** -entry_places + 1e-12
                   and abs(initial_lane - float(text)) <= tol + 1e-6 * pip)
             if not ok:

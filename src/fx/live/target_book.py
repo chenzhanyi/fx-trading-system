@@ -60,6 +60,16 @@ POSITION_RISK_KEYS = frozenset({"size_factor", "entry_lots", "remaining_fraction
 PENDING_KEYS = frozenset({"leg_id", "symbol", "side", "type", "price", "lots", "stop", "target", "expiry",
                           "order_ref", "risk_basis"})
 PENDING_RISK_KEYS = frozenset({"size_factor", "stop_distance_pips"})
+# 可選鍵（實盤並軌：掛單、分批止盈、加倉的表達；沒有用到這些能力的目標一個鍵都不多，意圖雜湊不變）：
+# - anchor {stop_distance, target_distance}：止損／止盈是相對「實際成交價」的價格距離（null ⟹ 該項用絕對價）；
+#   網關見到券商成交價後按同一距離重錨（風險距離不變）。
+# - tranche {group, fraction, index}：分批止盈的一段（同 group 的各段合起來是一個部位；fraction 佔初始倉；
+#   index＝規則裡的出場索引，餘段為 null）。
+# - parent：金字塔加倉腿所屬的主倉 leg_id。
+# - oco（掛單）：入場掛單互斥——同一份目標裡任一 oco 掛單成交，其他 oco 掛單作廢。
+# - active_from（掛單）：引擎在這個時刻才開始讓它成交（UTC ISO）；之前不掛。
+POSITION_OPTIONAL = frozenset({"anchor", "tranche", "parent"})
+PENDING_OPTIONAL = frozenset({"anchor", "tranche", "parent", "oco", "active_from"})
 EXPIRY_KEYS = frozenset({"expire_at", "bars_left"})
 RISK_KEYS = frozenset({"sizing", "initial_balance", "pip_size", "contract_size", "lot_step", "min_lot"})
 SIZING_KEYS = frozenset({"mode", "lots", "risk_pct"})
@@ -131,16 +141,41 @@ def _time(v) -> pd.Timestamp | None:
     return t
 
 
-def _keys(obj, expected, where, problems) -> bool:
+def _keys(obj, expected, where, problems, optional=frozenset()) -> bool:
     if not isinstance(obj, dict):
         problems.append(f"{where} 必須是物件")
         return False
-    missing, extra = expected - obj.keys(), obj.keys() - expected
+    missing, extra = expected - obj.keys(), obj.keys() - expected - optional
     if missing:
         problems.append(f"{where} 缺欄位 {sorted(missing)}")
     if extra:
         problems.append(f"{where} 有未知欄位 {sorted(extra)}")
     return not missing
+
+
+def _check_optional(rb, where, problems):
+    a = rb.get("anchor")
+    if "anchor" in rb and _keys(a, frozenset({"stop_distance", "target_distance"}), f"{where}.anchor", problems):
+        if all(a[k] is None for k in a):
+            problems.append(f"{where}.anchor 至少要有一項距離")
+        for k in ("stop_distance", "target_distance"):
+            if a[k] is not None and not _pos_num(a[k]):
+                problems.append(f"{where}.anchor.{k} 必須是正數或 null")
+    t = rb.get("tranche")
+    if "tranche" in rb and _keys(t, frozenset({"group", "fraction", "index"}), f"{where}.tranche", problems):
+        if not isinstance(t["group"], str) or not LEG_ID.fullmatch(t["group"]):
+            problems.append(f"{where}.tranche.group 不合法")
+        if not (_pos_num(t["fraction"]) and t["fraction"] <= 1):
+            problems.append(f"{where}.tranche.fraction 必須在 (0, 1]")
+        if t["index"] is not None and (isinstance(t["index"], bool) or not isinstance(t["index"], int)
+                                       or t["index"] < 0):
+            problems.append(f"{where}.tranche.index 必須是非負整數或 null")
+    if "parent" in rb and (not isinstance(rb["parent"], str) or not LEG_ID.fullmatch(rb["parent"])):
+        problems.append(f"{where}.parent 不合法")
+    if "oco" in rb and not isinstance(rb["oco"], bool):
+        problems.append(f"{where}.oco 必須是 true/false")
+    if "active_from" in rb and _time(rb["active_from"]) is None:
+        problems.append(f"{where}.active_from 必須是 UTC ISO 時刻")
 
 
 def _check_leg_common(leg, where, problems):
@@ -168,7 +203,8 @@ def _check_position(leg, where, problems, engine="native"):
         return
     _check_leg_common(leg, where, problems)
     rb = leg["risk_basis"]
-    if _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", problems):
+    if _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", problems, POSITION_OPTIONAL):
+        _check_optional(rb, f"{where}.risk_basis", problems)
         if not _size_factor_ok(rb["size_factor"], engine):
             problems.append(f"{where}.risk_basis.size_factor 不合法（我方 (0, 1]；fx-next 須為正數）")
         if not (_pos_num(rb["remaining_fraction"]) and rb["remaining_fraction"] <= 1):
@@ -184,7 +220,8 @@ def _check_position(leg, where, problems, engine="native"):
         if (leg["lots"] is None and engine != "fx_next") or not _pos_num(leg["entry_price"]) \
                 or _time(leg["entry_time"]) is None:
             problems.append(f"{where} 已持有的部位必須有手數（fx-next 可為 null）、入場價、入場時刻")
-        elif _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", []) and rb["entry_lots"] is not None \
+        elif _keys(rb, POSITION_RISK_KEYS, f"{where}.risk_basis", [], POSITION_OPTIONAL) \
+                and rb["entry_lots"] is not None \
                 and leg["lots"] is not None and leg["lots"] > rb["entry_lots"] + 1e-9:
             problems.append(f"{where}.lots 不能大於 entry_lots")
     elif state == "entering":
@@ -219,7 +256,8 @@ def _check_pending(leg, where, problems, engine="native"):
     if ref is not None and (isinstance(ref, bool) or not isinstance(ref, int) or ref < 1):
         problems.append(f"{where}.order_ref 必須是正整數或 null")
     rb = leg["risk_basis"]
-    if _keys(rb, PENDING_RISK_KEYS, f"{where}.risk_basis", problems):
+    if _keys(rb, PENDING_RISK_KEYS, f"{where}.risk_basis", problems, PENDING_OPTIONAL):
+        _check_optional(rb, f"{where}.risk_basis", problems)
         if not _size_factor_ok(rb["size_factor"], engine):
             problems.append(f"{where}.risk_basis.size_factor 不合法（我方 (0, 1]；fx-next 須為正數）")
         if rb["stop_distance_pips"] is not None and not _pos_num(rb["stop_distance_pips"]):

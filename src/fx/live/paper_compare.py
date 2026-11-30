@@ -1,7 +1,8 @@
 """紙上對照期的逐筆對照（實盤並軌 P5；設計草案第九節、第十三節第 5、8 項）。
 
 對照兩樣東西，逐筆：
-- **lane 這一邊**：由目標持倉單序列重建的交易（每個主倉 leg 一筆；``.p<n>`` 加倉腿計入加倉次數）——信號根＝第一份
+- **lane 這一邊**：由目標持倉單序列重建的交易（每個主倉 leg 一筆；``.p<n>`` 加倉腿計入加倉次數；分批止盈的
+  各段 ``:x<n>``／``:r`` 併回主倉一筆，某段消失＝一次分批平倉；掛單不算交易，成交後才算）——信號根＝第一份
   列出它的目標的判定根，止損、止盈每次改動都記下，出場根＝第一份不再列出它的有效目標；出場價取 lane 的已平倉交易
   記錄（trades.jsonl，上游 trades.csv 同欄同字串）。紙上帳（網關帳本 paper_fill）的成交另附在每一筆上，與信號價
   相減得出滑點（只列數字，不算不一致）。
@@ -10,7 +11,8 @@
 
 每一筆比對的項目（第九節）：信號根、方向、加倉次數、止損止盈改動（基準只有出場記錄：以止損出場的，lane 最後的
 止損價須與出場價相差在點差內；以止盈出場的同理看止盈價）、出場根、進出場價差在當時記錄的點差內（lane 分鐘的
-ask−bid）。另外每一份無效的目標持倉單（目標單表達不了，例如未成交掛單、分批止盈、未成交加倉）算一條「無法表達」。
+ask−bid）。另外每一份無效的目標持倉單（目標單仍表達不了的，例如結構類止損的掛單、附加條件的掛單入場）算一條
+「無法表達」；掛單、分批止盈、加倉掛單已能表達，不再算。
 
 不一致的分類（自動判，只是建議）：無法表達、缺資料、行情源不同（基準記錄自己寫明的報價來源與我方不同時才自動判，
 並視為已說明）、未解釋。說明由人填在 ``explanations.json``（重跑保留，只新增不刪）。
@@ -186,9 +188,25 @@ def read_reference_dir(ref_dir: Path, *, symbol: str, version: str | None) -> di
 
 # ── lane 這一邊：由目標持倉單序列重建交易 ──────────────────────
 def _main_of(lid: str) -> tuple[str, bool]:
-    if ".p" in lid:
-        return lid.split(".p", 1)[0], True
-    return lid, False
+    """(主倉 leg_id, 是否加倉腿)。分批的各段（":x<n>"／":r"）併回主倉；加倉腿 ".p<n>"（含其分批段）。"""
+    base = lid.split(":", 1)[0]
+    if ".p" in base:
+        return base.split(".p", 1)[0], True
+    return base, False
+
+
+def _merge_tranches(legs: list[dict]) -> dict:
+    """同一主倉的各段 → 一筆的意圖：止損（各段共用）、止盈（餘段的，沒有餘段取最遠一段）、餘下比例（各段合計）。"""
+    if len(legs) == 1 and not (legs[0].get("risk_basis") or {}).get("tranche"):
+        leg = legs[0]
+        return {"stop": leg.get("stop"), "target": leg.get("target"),
+                "fraction": (leg.get("risk_basis") or {}).get("remaining_fraction"), "leg": leg}
+    rest = [leg for leg in legs if leg["risk_basis"]["tranche"]["index"] is None]
+    side = legs[0]["side"]
+    tps = [leg.get("target") for leg in legs if leg.get("target") is not None]
+    far = (max(tps) if side == "long" else min(tps)) if tps else None
+    return {"stop": legs[0].get("stop"), "target": rest[0].get("target") if rest else far,
+            "fraction": round(sum(leg["risk_basis"]["tranche"]["fraction"] for leg in legs), 10), "leg": legs[0]}
 
 
 def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict], pd.Timestamp | None]:
@@ -211,14 +229,21 @@ def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict
         run = None
         last_ok = as_of
         present = set()
+        mains: dict[str, list] = {}
+        adds = []
         for leg in book.get("positions") or []:
             main, add = _main_of(leg["leg_id"])
+            if leg.get("state", "open") != "open":
+                continue                                   # 待入場（下一分鐘開市成交的加倉）：成交後才算
             present.add(main)
-            tr = trades.get(main)
             if add:
-                if tr is not None:
-                    tr["pyramid"].add(leg["leg_id"])
+                adds.append((main, leg["leg_id"].split(":", 1)[0]))
                 continue
+            mains.setdefault(main, []).append(leg)
+        for main, group in mains.items():
+            merged = _merge_tranches(group)
+            leg = merged["leg"]
+            tr = trades.get(main)
             if tr is None or tr.get("exit_bar") is not None:
                 entry = _utc(leg["entry_time"])
                 try:
@@ -229,13 +254,16 @@ def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict
                                      "entry_price": leg.get("entry_price"), "signal_bar": as_of, "pyramid": set(),
                                      "stops": [], "targets": [], "fractions": [], "exit_bar": None,
                                      "invalid_during": []}
-            if not tr["stops"] or tr["stops"][-1] != leg.get("stop"):
-                tr["stops"].append(leg.get("stop"))
-            if not tr["targets"] or tr["targets"][-1] != leg.get("target"):
-                tr["targets"].append(leg.get("target"))
-            frac = (leg.get("risk_basis") or {}).get("remaining_fraction")
+            if not tr["stops"] or tr["stops"][-1] != merged["stop"]:
+                tr["stops"].append(merged["stop"])
+            if not tr["targets"] or tr["targets"][-1] != merged["target"]:
+                tr["targets"].append(merged["target"])
+            frac = merged["fraction"]
             if not tr["fractions"] or tr["fractions"][-1] != frac:
                 tr["fractions"].append(frac)
+        for main, add_id in adds:
+            if trades.get(main) is not None:
+                trades[main]["pyramid"].add(add_id)
         for main, tr in trades.items():
             if tr["exit_bar"] is None and main not in present:
                 tr["exit_bar"] = as_of

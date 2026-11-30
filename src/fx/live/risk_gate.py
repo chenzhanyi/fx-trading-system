@@ -36,6 +36,12 @@
 - 每條策略單獨統計：已實現、浮動、權益（= 已實現 + 浮動）、峰值、回撤；策略最大回撤
   （預設 6%，登記表 max_drawdown_pct 可逐條覆寫）：峰值 − 權益 ≥ 上限% × 峰值記下時的帳戶淨值
   ⟹ 熔斷（只停新風險），``resume --strategy`` 手動恢復並把峰值重設為當下權益。
+
+分批止盈（一個部位拆成幾張票，各自一個止盈；票據／意圖帶 group = "策略/主 leg"）：
+- 倉位名額：同一 group 只算一個；開倉意圖的 group 已在持倉裡 ⟹ 不再 +1。風險、曝險照各段加總。
+- 手數：意圖手數＝未開各段合計；sizing 帶 tranche_fracs ⟹ 重算＝Σ 按步長取整(基準 × 各段比例)。
+- 連虧：同一 group 的各段（trade_closed 帶 group）併成一筆交易，按最後一段的平倉時刻排序。
+  記錄裡沒有 group 的（舊記錄、沒有分批的策略）一切如舊。
 """
 from __future__ import annotations
 
@@ -316,11 +322,16 @@ def aggregate(inp: dict) -> dict:
     norm = inp["cfg"]
     h = {"count": 0, "open_risk": 0.0, "usd_long": 0.0, "usd_short": 0.0, "colleague_risk": 0.0,
          "stopless": [], "unvalued": []}
+    groups = set()
     for it in inp["items"]:
         if it.get("replaced"):                         # 被改的那條 leg：持倉額度裡排除，浮動盈虧照算
             continue
         risk, ul, us, why = _item_values(it, inp, norm)
-        h["count"] += 1
+        g = it.get("group")
+        if g is None or g not in groups:               # 分批的各段：倉位名額只算一個
+            h["count"] += 1
+        if g is not None:
+            groups.add(g)
         if why:
             h["unvalued"].append(f"{it.get('ref')}：{why}")
             continue
@@ -333,6 +344,8 @@ def aggregate(inp: dict) -> dict:
             h["colleague_risk"] += risk
     for k in ("open_risk", "usd_long", "usd_short", "colleague_risk"):
         h[k] = round(h[k], 6)
+    if groups:
+        h["groups"] = sorted(groups)
     return h
 
 
@@ -385,7 +398,10 @@ def evaluate(inp: dict) -> dict:
     sz = inp.get("sizing")
     if sz is not None:
         base = size_base(sz)
-        want = floor_lots(base["lots"] * float(sz.get("frac", 1.0)), float(sz["lot_step"]))
+        if sz.get("tranche_fracs") is not None:        # 分批：整筆＝各段按步長取整後的合計
+            want = round(sum(floor_lots(base["lots"] * float(f), float(sz["lot_step"])) for f in sz["tranche_fracs"]), 8)
+        else:
+            want = floor_lots(base["lots"] * float(sz.get("frac", 1.0)), float(sz["lot_step"]))
         if base["reason"] or abs(want - float(it["lots"])) > 1e-9:
             reasons.append("sizing_mismatch")
     acct = inp["account"]
@@ -404,7 +420,8 @@ def evaluate(inp: dict) -> dict:
                         peak_equity=float(acct["drawdown_ref"] if legacy else acct["equity"]),
                         halted=bool(acct["halted"]),
                         daily_locked=bool(acct["daily_locked"]),
-                        holdings=R.Holding(h["count"], h["open_risk"], h["usd_long"], h["usd_short"]))
+                        holdings=R.Holding(h["count"] - (1 if it.get("group") in h.get("groups", ()) else 0),
+                                           h["open_risk"], h["usd_long"], h["usd_short"]))
     spec = (inp["specs"] or {}).get(it["symbol"]) or {}
     m = inp["market"]
     intent = R.Intent(kind="open", symbol=it["symbol"], direction=it["direction"], price=float(it["price"]),
@@ -500,8 +517,8 @@ class RiskBook:
                                           "reasons": data["decision"]["reasons"]}
 
     # 快照 → 該記的事件（由網關 _emit 落帳本後才生效）
-    def observe(self, book: dict, now: float, cfg, quotes: dict) -> list[tuple]:
-        """返回 [(kind, sid, data)]。quotes 已換成系統品種名。"""
+    def observe(self, book: dict, now: float, cfg, quotes: dict, groups: dict | None = None) -> list[tuple]:
+        """返回 [(kind, sid, data)]。quotes 已換成系統品種名。groups：票號 → 分批組（已平倉記錄自己帶的優先）。"""
         out = []
         for sym, q in quotes.items():
             old = self.quotes.get(sym)
@@ -554,6 +571,9 @@ class RiskBook:
                    "lots": h["lots"], "open_price": h["open_price"], "close_price": h["close_price"],
                    "close_time": h["close_time"], "offset_s": offset, "close_utc": close_utc,
                    "day": utc_day(close_utc), "comment": h["comment"], "pnl": pnl, "pnl_note": why}
+            grp = h.get("group") or (groups or {}).get(t)
+            if grp:
+                rec["group"] = grp
             new[t] = rec
             out.append(("trade_closed", sid, rec))
         trades = {**self.trades, **new}
@@ -690,8 +710,19 @@ def consecutive_losses(segments: list[dict], since=None) -> tuple[int, list | No
     """把部分平倉段（註釋 to #N）併回同一筆交易；從最近一筆往回數連續虧損（pnl < 0）。
     since：人工恢復時的排序鍵，之前的交易不計。返回 (連虧筆數, 最後一筆的排序鍵)。"""
     segs = sorted(segments, key=_key)
+    last_of, sum_of = {}, {}
+    for s in segs:                                    # 分批的各段併成一筆：在最後一段的位置記整筆盈虧
+        g = s.get("group")
+        if g:
+            last_of[g] = _key(s)
+            sum_of[g] = sum_of.get(g, 0.0) + (s["pnl"] or 0.0)
     carry, trades = {}, []
     for s in segs:
+        g = s.get("group")
+        if g:
+            if _key(s) == last_of[g]:
+                trades.append((last_of[g], sum_of[g]))
+            continue
         acc = carry.pop(int(s["ticket"]), 0.0) + (s["pnl"] or 0.0)
         c = str(s.get("comment") or "")
         if c.startswith("to #"):

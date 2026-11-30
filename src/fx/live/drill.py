@@ -13,8 +13,20 @@
 | 6 | a | 拿掉 P1 | 撤單 |
 | 7 | b | S1 空（與 a 的 L1 同品種反向） | 開倉（對沖） |
 | 8 | a、b | 全空 | 平倉、撤單 |
+| 9 | a | 掛 P3 買入停損（參考價 + 3 點），止損止盈相對成交價（anchor：止損 20 點、止盈 40 點） | 掛單；成交後按實際成交價重錨 |
+| 10 | a | P3（照舊）＋ L3 兩段分批：L3:x0 半倉、止盈成交價 + 3 點；L3:r 半倉、不設止盈；止損都相對成交價 20 點 | 分兩張票開倉（各 0.01）；L3:x0 在自己的券商止盈出場 |
+| 11 | a | 全空 | 平倉、撤單 |
 
 價位都相對於參考價（EURUSD 現價）。目標每份 valid_until = as_of + validity。
+
+第 9～11 步（掛單成交重錨、分批止盈）在 Demo02 的驗收：
+- 第 9 步：P3 觸發後（行情要先漲到參考價 + 3 點；等不到可用 --price 把參考價設得更貼近賣價），券商端 P3 的
+  止損＝實際成交價 − 20 點、止盈＝成交價 + 40 點。成交價與掛單價不同 ⟹ 帳本有 action=reanchor 的指令（op modify，
+  帶 reanchor{fill, stop_distance, target_distance, from_sl, from_tp}）；相同 ⟹ 只有 fill 事件（帶 order_price、anchor）。
+- 第 10 步：L3:x0、L3:r 各一張 0.01 手（drill-demo-a 基準 0.02 × 0.5），止損都是各自成交價 − 20 點；L3:x0 止盈
+  ＝成交價 + 3 點、L3:r 沒有止盈。L3:x0 觸及止盈由券商平倉（歷史註釋帶 [tp]），網關對賬記 leg_gone（退役，不重開），
+  L3:r 不受影響；兩張的 trade_closed 帶同一個 group（drill_demo_a:v1/L3）。
+- 第 11 步：P3、L3:r 平倉，未觸發的掛單撤單。
 """
 from __future__ import annotations
 
@@ -27,26 +39,36 @@ from .target_book import SCHEMA, SCHEMA_VERSION, intent_sha256, iso_utc, validat
 
 PIPELINES = {"drill-demo-a": "drill_demo_a:v1", "drill-demo-b": "drill_demo_b:v1"}
 PIP = 0.0001
-N_STEPS = 9
+N_STEPS = 9                 # P3 的基本演練（第 0～8 步）
+N_ALL = 12                  # 加上第 9～11 步（掛單成交重錨、分批止盈）
 
 
 def _h(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-def _pos(leg, side, stop, target, frac=1.0, symbol="EURUSD"):
-    return {"leg_id": leg, "symbol": symbol, "side": side, "state": "entering", "lots": None,
-            "stop": round(stop, 5), "target": None if target is None else round(target, 5),
-            "entry_time": None, "entry_price": None,
-            "risk_basis": {"size_factor": 1.0, "entry_lots": None, "remaining_fraction": frac,
-                           "entry_stop_distance_pips": None, "stop_distance_pips": None}}
+def _pos(leg, side, stop, target, frac=1.0, symbol="EURUSD", **extra):
+    out = {"leg_id": leg, "symbol": symbol, "side": side, "state": "entering", "lots": None,
+           "stop": round(stop, 5), "target": None if target is None else round(target, 5),
+           "entry_time": None, "entry_price": None,
+           "risk_basis": {"size_factor": 1.0, "entry_lots": None, "remaining_fraction": frac,
+                          "entry_stop_distance_pips": None, "stop_distance_pips": None}}
+    out["risk_basis"].update(extra)
+    return out
 
 
-def _pend(leg, side, typ, price, stop, target, symbol="EURUSD"):
-    return {"leg_id": leg, "symbol": symbol, "side": side, "type": typ, "price": round(price, 5), "lots": None,
-            "stop": round(stop, 5), "target": None if target is None else round(target, 5),
-            "expiry": {"expire_at": None, "bars_left": None}, "order_ref": None,
-            "risk_basis": {"size_factor": 1.0, "stop_distance_pips": round(abs(price - stop) / PIP, 6)}}
+def _pend(leg, side, typ, price, stop, target, symbol="EURUSD", **extra):
+    out = {"leg_id": leg, "symbol": symbol, "side": side, "type": typ, "price": round(price, 5), "lots": None,
+           "stop": round(stop, 5), "target": None if target is None else round(target, 5),
+           "expiry": {"expire_at": None, "bars_left": None}, "order_ref": None,
+           "risk_basis": {"size_factor": 1.0, "stop_distance_pips": round(abs(price - stop) / PIP, 6)}}
+    out["risk_basis"].update(extra)
+    return out
+
+
+def _anchor(stop_pips, target_pips):
+    return {"stop_distance": round(stop_pips * PIP, 10),
+            "target_distance": None if target_pips is None else round(target_pips * PIP, 10)}
 
 
 def script(p: float) -> list[dict]:
@@ -58,6 +80,14 @@ def script(p: float) -> list[dict]:
     P1 = _pend("P1", "long", "stop", p + 30 * PIP, p - 20 * PIP, p + 90 * PIP)
     P2 = _pend("P2", "short", "limit", p + 40 * PIP, p + 80 * PIP, p - 20 * PIP)
     S1 = _pos("S1", "short", p + 50 * PIP, p - 100 * PIP)
+    # 第 9～11 步：掛單成交重錨、分批止盈（止損止盈都相對成交價；L3 的兩段按整筆基準 0.02 各拆 0.5）
+    p3 = p + 3 * PIP
+    P3 = _pend("P3", "long", "stop", p3, p3 - 20 * PIP, p3 + 40 * PIP, anchor=_anchor(20, 40))
+    P3f = _pos("P3", "long", p3 - 20 * PIP, p3 + 40 * PIP, anchor=_anchor(20, 40))
+    L3a = _pos("L3:x0", "long", p - 20 * PIP, p + 3 * PIP, anchor=_anchor(20, 3),
+               tranche={"group": "L3", "fraction": 0.5, "index": 0})
+    L3r = _pos("L3:r", "long", p - 20 * PIP, None, anchor=_anchor(20, None),
+               tranche={"group": "L3", "fraction": 0.5, "index": None})
     a, b = "drill-demo-a", "drill-demo-b"
     return [
         {a: ([L1], [])},
@@ -69,6 +99,9 @@ def script(p: float) -> list[dict]:
         {a: ([L1h], [P2])},
         {b: ([S1], [])},
         {a: ([], []), b: ([], [])},
+        {a: ([], [P3])},
+        {a: ([P3f, L3a, L3r], [])},
+        {a: ([], [])},
     ]
 
 
@@ -93,8 +126,8 @@ def build_book(pipeline, seq, as_of, valid_until, positions, pending, recorded_a
 
 def emit(root, step: int, *, ref_price: float, now, validity=pd.Timedelta(hours=2)) -> list[dict]:
     """把第 step 步寫進目標檔（append_book：seq 緊接、判定根遞增）。返回寫下的目標。"""
-    if not 0 <= step < N_STEPS:
-        raise ValueError(f"步驟只能是 0–{N_STEPS - 1}")
+    if not 0 <= step < N_ALL:
+        raise ValueError(f"步驟只能是 0–{N_ALL - 1}")
     rec = TargetRecorder(root)
     now = pd.Timestamp(now)
     out = []
