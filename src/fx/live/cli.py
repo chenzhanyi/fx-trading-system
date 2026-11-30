@@ -2,6 +2,7 @@
 
 - fx live fxnext run|status：fx-next lane（只記不送，P2）
 - fx live gateway run|status|probe|unfreeze：下單網關（P3；總開關預設關）
+- fx live gateway resume|replay-decisions：P4 組合風控的人工恢復與決定重算
 - fx live drill emit --step N：演練目標生產者（P3）
 - fx live mt4order session|status：無介面下單 MT4 的 SSH 會話（服務 mt4-order-demo）
 """
@@ -34,6 +35,12 @@ def add_args(parser):
     gp.add_argument("--out", type=Path, help="結果檔（預設 config/broker_rules/<服務器>.json）")
     gu = ga.add_parser("unfreeze", help="解除某策略的凍結（寫控制檔，由運行中的網關讀取並記帳本）")
     gu.add_argument("strategy")
+    gr = ga.add_parser("resume", help="人工恢復：解除全帳戶全停（峰值回撤）或某策略的連虧熔斷（寫控制檔，網關記帳本）")
+    gr.add_argument("--reason", required=True, help="恢復原因（記進帳本）")
+    gr.add_argument("--strategy", help="只解除這條策略的連虧熔斷；不給 ⟹ 解除全帳戶全停")
+    gd = ga.add_parser("replay-decisions", help="用帳本裡記下的輸入重算每一次風控決定，比對是否一致（唯讀）")
+    gd.add_argument("--journal", type=Path, help="帳本路徑（預設網關目錄下的 journal.sqlite）")
+    gd.add_argument("--json", action="store_true")
 
     dr = sub.add_parser("drill", help="演練目標生產者")
     da = dr.add_subparsers(dest="drill_action", required=True)
@@ -100,12 +107,33 @@ def _gateway(args):
         if args.gateway_action == "unfreeze":
             if args.strategy not in cfg.by_strategy():
                 sys.exit(f"登記表裡沒有策略 {args.strategy}")
-            d = cfg.directory / "control"
-            d.mkdir(parents=True, exist_ok=True)
-            (d / f"unfreeze-{abs(hash(args.strategy))}.json").write_text(
-                json.dumps({"action": "unfreeze", "strategy": args.strategy}), encoding="utf-8")
+            write_control(cfg.directory, {"action": "unfreeze", "strategy": args.strategy})
             print(f"已寫解凍請求；網關下一輪（約 1 秒）處理：{args.strategy}")
             return
+        if args.gateway_action == "resume":
+            if args.strategy is not None and args.strategy not in cfg.by_strategy():
+                sys.exit(f"登記表裡沒有策略 {args.strategy}")
+            if not args.reason.strip():
+                sys.exit("--reason 不能是空白")
+            write_control(cfg.directory, {"action": "resume", "reason": args.reason.strip(),
+                                          "strategy": args.strategy})
+            print("已寫恢復請求；網關收到 EA 淨值後的下一輪處理，結果見 fx live gateway status 的告警與帳本："
+                  + (args.strategy or "全帳戶"))
+            return
+        if args.gateway_action == "replay-decisions":
+            from .gateway import JOURNAL_FILE
+            from .risk_gate import replay_decisions
+            path = args.journal or (cfg.directory / JOURNAL_FILE)
+            if not Path(path).is_file():
+                sys.exit(f"沒有帳本 {path}")
+            res = replay_decisions(path)
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=1))
+            else:
+                print(f"風控決定 {res['decisions']} 筆（擋下 {res['refused']} 筆）；重算不一致 {len(res['mismatches'])} 筆")
+                for m in res["mismatches"][:20]:
+                    print(f"  ! 事件 {m['id']} {m['strategy']}：記錄 {m['recorded']['reasons']} ／重算 {m['recomputed']['reasons']}")
+            sys.exit(0 if res["ok"] else 1)
         p = cfg.directory / "status.json"
         try:
             st = json.loads(p.read_text(encoding="utf-8"))
@@ -121,14 +149,39 @@ def _gateway(args):
         print("EA：" + ("無快照" if not ea else f"{ea['server']} #{ea['login']} {ea['trade_mode']}，快照 {ea['age_s']} 秒前，"
                                                f"{ea['orders']} 張票"))
         print(f"券商規則：{st['broker_rules']['mode']}（{st['broker_rules']['note']}）")
+        rk = st.get("risk") or {}
+        if rk:
+            h = rk.get("holding") or {}
+            print(f"組合風控：淨值 {rk.get('equity')}，今日（UTC {rk.get('day')}）起始 {rk.get('day_start_equity')}"
+                  f"（{rk.get('day_change_pct')}%），回撤 {rk.get('drawdown_pct')}%"
+                  + ("，全停中" if rk.get("halted") else "") + ("，今日虧損鎖" if rk.get("daily_locked") else ""))
+            if h:
+                print(f"  票據 {h.get('count')} 張；總止損風險 {h.get('open_risk_pct')}%；同事策略 {h.get('colleague_risk_pct')}%；"
+                      f"美元多 {h.get('usd_long_x')}×／空 {h.get('usd_short_x')}×")
         for sid, s in st["strategies"].items():
             print(f"- {sid}（magic {s['magic']}{'，停用' if not s['enabled'] else ''}）：目標 seq {s['target_seq']}，"
                   f"{len(s['legs'])} 條 leg" + (f"，凍結：{s['frozen']}" if s["frozen"] else "")
-                  + (f"，{s['hold']}" if s["hold"] else ""))
+                  + (f"，{s['hold']}" if s["hold"] else "")
+                  + (f"，熔斷：{'、'.join(sorted(s['breaker']))}" if s.get("breaker") else "")
+                  + (f"，最近被擋：{s['last_refusal']['leg_id']} {'、'.join(s['last_refusal']['reasons'])}"
+                     if s.get("last_refusal") else ""))
         for a in st["alerts"][:10]:
             print(f"  ! {a['at']} {a['strategy'] or ''} {a['msg']}")
     except (routing.RoutingError, GatewayLocked, OSError) as exc:
         sys.exit(f"下單網關：{exc}")
+
+
+def write_control(directory: Path, payload: dict) -> Path:
+    """寫一個控制檔給運行中的網關（每輪讀取、處理後刪除）。檔名唯一，原子寫入。"""
+    import os
+    import secrets
+    d = Path(directory) / "control"
+    d.mkdir(parents=True, exist_ok=True)
+    name = f"{payload['action']}-{secrets.token_hex(6)}.json"
+    tmp = d / f".{name}.tmp"
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, d / name)
+    return d / name
 
 
 def _drill(args):

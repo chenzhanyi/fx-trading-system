@@ -9,10 +9,13 @@
 | 實際有、目標沒有 | close 全平／delete 撤單 | reduce（永遠放行） |
 | 同一 leg 手數變小 | close 部分平倉 | reduce |
 | 止損收緊／止盈變動 | modify | tighten／neutral |
-| 止損放寬、掛單改價 | modify | widen／new_risk（P3 只記錄，P4 風控才擋；凍結時擋） |
+| 止損放寬、掛單改價 | modify | widen／new_risk（P4 由網關的組合風控判定；凍結時擋） |
 
-P3 手數政策：每條 leg 的手數 = 策略的 base_lots（預設 0.01）× 目標的 remaining_fraction，按券商手數步長取整；
-目標裡的 lots 一律不用（真正的手數計算是 P4）。部分平倉後剩餘或平掉的量低於最小手 ⟹ 跳過並記原因。
+手數政策：每條 leg 的手數 = 該 leg 的基準手數 × 目標的 remaining_fraction，按券商手數步長向下取整。
+- P3（不給 sizer）：基準手數 = 策略的 base_lots；
+- P4（給 sizer）：新 leg 的基準手數由 sizer 按真實淨值算（risk_gate.size_base），開倉後存在 leg 上（``base``），
+  之後的部分平倉照它算，不隨淨值變動重算；舊 leg 沒有存基準 ⟹ 退回 base_lots。
+目標裡的 lots 一律不用。部分平倉後剩餘或平掉的量低於最小手 ⟹ 跳過並記原因。
 已平倉退役的 leg（券商端止損止盈觸發或我方全平）不重開：目標還列著它只記一條說明，等策略下一份目標。
 每一輪只回傳**一個**動作（票據會因部分平倉換號，下一步必須等新快照再算）。
 """
@@ -49,8 +52,15 @@ def _sl_class(side, old, new, point):
 
 
 def plan(target: dict, legs: dict, retired: set, syminfo: dict, symbol_map: dict, base_lots: float,
-         frozen: bool) -> tuple[list[dict], list[str]]:
-    """返回 (全部候選動作（已排序、已按凍結過濾）, 說明)。調用方每輪只送第一個。"""
+         frozen: bool, sizer=None) -> tuple[list[dict], list[str]]:
+    """返回 (全部候選動作（已排序、已按凍結過濾）, 說明)。調用方每輪只送第一個。
+
+    sizer(leg, 券商品種, 品種限制, "position"|"pending") → (基準手數 | None, 原因, 手數輸入)；None ⟹ 固定 base_lots。"""
+
+    def new_base(leg, brk, si, kind):
+        if sizer is None:
+            return base_lots, None, None
+        return sizer(leg, brk, si, kind)
     actions, notes = [], []
     want_ids = set()
 
@@ -76,17 +86,31 @@ def plan(target: dict, legs: dict, retired: set, syminfo: dict, symbol_map: dict
             notes.append(f"{lid} 已在券商端平倉退役，不重開（等策略下一份目標拿掉它）")
             continue
         frac = float(leg["risk_basis"]["remaining_fraction"])
-        want = round_lots(base_lots * frac, si["lot_step"])
         sl, tp = _px(leg["stop"], d), _px(leg["target"], d)
         cur = legs.get(lid)
         if cur is None:
-            if want < si["lot_min"] - 1e-9:
-                notes.append(f"{lid} 手數 {base_lots}×{frac} 取整後 {want} 低於最小手 {si['lot_min']}，不開")
+            base, why, sizing = new_base(leg, brk, si, "position")
+            if base is None or why:
+                notes.append(f"{lid} 不開：{why}")
                 continue
-            actions.append({"action": "open", "leg_id": lid, "risk": "new_risk", "sym": brk,
-                            "type": SIDE_OPEN_TYPE[leg["side"]], "lots": want, "price": 0.0, "sl": sl, "tp": tp,
-                            "ticket": 0, "side": leg["side"]})
+            want = round_lots(base * frac, si["lot_step"])
+            if want < si["lot_min"] - 1e-9:
+                notes.append(f"{lid} 手數 {base}×{frac} 取整後 {want} 低於最小手 {si['lot_min']}，不開")
+                continue
+            a = {"action": "open", "leg_id": lid, "risk": "new_risk", "sym": brk,
+                 "type": SIDE_OPEN_TYPE[leg["side"]], "lots": want, "price": 0.0, "sl": sl, "tp": tp,
+                 "ticket": 0, "side": leg["side"]}
+            if sizer is not None:
+                a.update(base=base, sizing={**sizing, "frac": frac})
+            actions.append(a)
             continue
+        # 舊 leg 沒存基準手數：固定手數策略退回 base_lots；按風險算手數的策略（base_lots=None）不按比例調整手數
+        base = cur.get("base") or base_lots
+        if base:
+            want = round_lots(base * frac, si["lot_step"])
+        else:
+            want = cur["lots"]
+            notes.append(f"{lid} 沒有記下基準手數，不按比例調整手數")
         if cur["kind"] == "pending":
             notes.append(f"{lid} 目標是部位，券商端仍是掛單（未觸發）；不追價，等它觸發或目標改變")
             continue
@@ -123,13 +147,20 @@ def plan(target: dict, legs: dict, retired: set, syminfo: dict, symbol_map: dict
             notes.append(f"{lid} 已退役，不重掛")
             continue
         if cur is None:
-            want = round_lots(base_lots, si["lot_step"])
+            base, why, sizing = new_base(leg, brk, si, "pending")
+            if base is None or why:
+                notes.append(f"{lid} 不掛：{why}")
+                continue
+            want = round_lots(base, si["lot_step"])
             if want < si["lot_min"] - 1e-9:
                 notes.append(f"{lid} 掛單手數 {want} 低於最小手，不掛")
                 continue
-            actions.append({"action": "pending", "leg_id": lid, "risk": "new_risk", "sym": brk,
-                            "type": PENDING_TYPE[(leg["side"], leg["type"])], "lots": want, "price": price,
-                            "sl": sl, "tp": tp, "ticket": 0, "side": leg["side"]})
+            a = {"action": "pending", "leg_id": lid, "risk": "new_risk", "sym": brk,
+                 "type": PENDING_TYPE[(leg["side"], leg["type"])], "lots": want, "price": price,
+                 "sl": sl, "tp": tp, "ticket": 0, "side": leg["side"]}
+            if sizer is not None:
+                a.update(base=base, sizing={**sizing, "frac": 1.0})
+            actions.append(a)
             continue
         if cur["kind"] == "position":
             notes.append(f"{lid} 掛單已在券商端成交；等目標改成部位")
@@ -163,6 +194,6 @@ def plan(target: dict, legs: dict, retired: set, syminfo: dict, symbol_map: dict
         actions = kept
     for a in actions:
         if a["risk"] == "widen":
-            notes.append(f"{a['leg_id']} 放寬止損＝新增風險（P3 只記錄，P4 由風控判定）")
+            notes.append(f"{a['leg_id']} 放寬止損＝新增風險（由組合風控判定）")
     actions.sort(key=lambda a: ORDER[a["risk"]])
     return actions, notes

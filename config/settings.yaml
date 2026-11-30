@@ -301,6 +301,23 @@ live_gateway:
     redeliver_s: 5
     unknown_grace_s: 5
     max_attempts: 3
+  # 組合風控（實盤並軌 P4；數值照 11-20 裁定與 11-29 裁定第 4、7 項）。網關啟動時校驗，任何一處不合 ⟹ 拒絕啟動。
+  # 淨值一律取下單 EA 回報的真實帳戶淨值；日界為 UTC。
+  risk:
+    per_trade_risk_pct: 1.0      # 單筆風險（手數按此算；fx-next 取其目標 risk_pct 與此兩者較小）
+    max_open_risk_pct: 4.0       # 全帳戶總止損風險（持倉 + 掛單 + 在途指令）
+    daily_loss_pct: 3.0          # 當日（UTC）淨值虧損達此 ⟹ 今天不再新增風險
+    max_drawdown_pct: 15.0       # 峰值回撤達此 ⟹ 全停，需 fx live gateway resume --reason …
+    max_positions: 4             # 持倉 + 掛單 + 在途指令合計
+    max_usd_notional_x: 3.0      # 美元多、空名義各自不超過淨值的倍數（不互相抵銷）
+    stale_market_s: 180          # 報價超過這麼久沒跳 ⟹ 不開新倉
+    colleague_share: 0.5         # 同事（fx_next）策略合計風險上限 = 總止損風險額度 × 此比例
+    breaker:                     # 單策略熔斷：只停該策略的新增風險
+      daily_loss_pct: 1.5        #   當日已實現虧損達淨值此比例（下一個 UTC 日自動解除）
+      consecutive_losses: 6      #   連續虧損筆數（需人工恢復）
+    risk_buffer_pips:            # 計單筆風險時加在止損距離上的點差緩衝（與 risk_account 一致）
+      EURUSD: 1.6
+      XAUUSD: 53.0
   # 無介面下單 MT4（服務 mt4-order-demo；部署 scripts/deploy_order_mt4.py）
   order_mt4:
     # attached（預設）：下單 EA 掛在 Administer 桌面 session 1 原有的 MT4 上（模板 FxOrder），本機不管遠端程序，

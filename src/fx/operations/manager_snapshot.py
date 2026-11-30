@@ -520,9 +520,19 @@ def _enrich_order(row):
                                   + ("（總開關關）" if not st.get("send_enabled") else ""))
         if st.get("send_enabled") and st.get("gate_reasons"):
             problems.append("不送原因：" + "；".join(st["gate_reasons"][:3]))
+        rk = st.get("risk") or {}
+        if rk.get("halted"):
+            problems.append(f"組合風控全停（峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
+        elif rk.get("daily_locked"):
+            problems.append("帳戶當日虧損達上限：今天不再新增風險")
         for sid, s in (st.get("strategies") or {}).items():
             if s.get("frozen"):
                 problems.append(f"{sid} 已凍結：{s['frozen']}")
+            br = s.get("breaker") or {}
+            if "consecutive" in br:
+                problems.append(f"{sid} 連虧熔斷（{br['consecutive'].get('losses')} 筆），需人工恢復")
+            elif "daily" in br:
+                problems.append(f"{sid} 當日虧損熔斷，下一個 UTC 日自動解除")
         if st.get("orphans"):
             problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
         oe = order_ea_status(st)

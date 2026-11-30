@@ -16,7 +16,11 @@ symbol_map:
   EURUSD: EURUSD
   XAUUSD: XAUUSD
 
-# P3 手數政策：每條 leg 固定 base_lots × 目標的 remaining_fraction（按券商步長取整）；目標裡的手數不用（P4 再接風控算手數）。
+# 手數政策（P4）：每條策略的 sizing 預設 risk ⟹ 由網關按 EA 回報的真實淨值 × 單筆風險%（settings.yaml
+# live_gateway.risk）÷ 每手風險算基準手數；sizing: fixed ⟹ 固定 base_lots（演練管道用）。
+# 兩種都再 × 目標的 remaining_fraction（部分平倉）按券商步長向下取整；目標裡的手數不用。
+# priority：同一輪多策略要新增風險時的裁決序（小者先；同序按目標 recorded_at，再按管道名）。預設 100。
+# max_lots（可選）：單 leg 手數上限，在券商 lot_max 之外再收緊。
 lot_policy:
   base_lots: 0.01
 
@@ -33,8 +37,10 @@ strategies:
     pipeline: drill-demo-a
     magic: 20261001
     enabled: true
+    sizing: fixed
     base_lots: 0.02
   - strategy_id: drill_demo_b:v1
     pipeline: drill-demo-b
     magic: 20261002
     enabled: true
+    sizing: fixed

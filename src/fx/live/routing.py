@@ -1,9 +1,11 @@
-"""下單網關的設定（實盤並軌 P3）：總開關、帳戶白名單、路由登記表（策略 → magic、手數、開關）。
+"""下單網關的設定（實盤並軌 P3／P4）：總開關、帳戶白名單、路由登記表（策略 → magic、手數、開關、優先序）、組合風控。
 
 兩個來源：
 - ``config/settings.yaml`` 的 ``live_gateway:``：總開關 ``send_enabled``（預設 false = 只算不送）、端口、目錄、時限；
+  ``live_gateway.risk:``：P4 組合風控數值（見 risk_gate.parse_risk；不合即拒絕啟動）；
 - 登記表 ``config/live_routing.yaml``：交易帳戶（服務器、帳號；帳號未填 ⟹ 一律不送）、券商品種名、
-  每條策略的 magic 與開關、P3 手數政策、對沖探測用的兩個 magic。
+  每條策略的 magic 與開關、手數方式（P4：預設 risk＝按真實淨值算；演練管道用 fixed 固定手數）、
+  同一輪搶額度的優先序 priority（小者先）、對沖探測用的兩個 magic。
 
 任何一處不合 ⟹ ``RoutingError``，網關拒絕啟動（fail closed），不猜。
 """
@@ -36,6 +38,9 @@ class Strategy:
     magic: int
     enabled: bool
     base_lots: float
+    sizing: str = "risk"              # risk：真實淨值 × 單筆風險% 算手數（P4）；fixed：固定 base_lots（演練）
+    priority: int = 100               # 同一輪多策略要新增風險時的裁決序（小者先；同序按目標 recorded_at、再按管道名）
+    max_lots: float | None = None     # 可選：單 leg 手數上限（在券商 lot_max 之外再收緊）
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,8 @@ class GatewayConfig:
     port: int = 8791
     timing: Timing = field(default_factory=Timing)
     routing_path: Path | None = None
+    risk: object = None               # risk_gate.RiskConfig（P4）；None ⟹ 用裁定的預設數值
+    symbol_specs: dict = field(default_factory=dict)   # 系統品種 → config/symbols.yaml 的規格（合約、點值、計價幣）
 
     def by_magic(self) -> dict:
         return {s.magic: s for s in self.strategies.values()}
@@ -139,7 +146,8 @@ def parse_routing(doc: dict) -> tuple[Account, dict, dict, str, tuple, float]:
     sids = set()
     for i, row in enumerate(doc.get("strategies") or []):
         w = f"strategies[{i}]"
-        if not isinstance(row, dict) or set(row) - {"strategy_id", "pipeline", "magic", "enabled", "base_lots"}:
+        if not isinstance(row, dict) or set(row) - {"strategy_id", "pipeline", "magic", "enabled", "base_lots",
+                                                    "sizing", "priority", "max_lots"}:
             raise RoutingError(f"{w} 欄位不合法")
         sid, pipe, magic = row.get("strategy_id"), row.get("pipeline"), row.get("magic")
         if not isinstance(sid, str) or not STRATEGY_ID.fullmatch(sid):
@@ -158,9 +166,20 @@ def parse_routing(doc: dict) -> tuple[Account, dict, dict, str, tuple, float]:
         lots = row.get("base_lots", base)
         if not isinstance(lots, (int, float)) or isinstance(lots, bool) or not 0 < lots <= 0.1:
             raise RoutingError(f"{w}.base_lots 必須在 (0, 0.1]")
+        sizing = row.get("sizing", "risk")
+        if sizing not in ("risk", "fixed"):
+            raise RoutingError(f"{w}.sizing 只能是 risk／fixed")
+        prio = row.get("priority", 100)
+        if isinstance(prio, bool) or not isinstance(prio, int) or not 0 <= prio <= 10000:
+            raise RoutingError(f"{w}.priority 必須是 0–10000 的整數")
+        max_lots = row.get("max_lots")
+        if max_lots is not None and (isinstance(max_lots, bool) or not isinstance(max_lots, (int, float))
+                                     or not 0 < max_lots <= 100):
+            raise RoutingError(f"{w}.max_lots 必須是 (0, 100] 的數或省略")
         magics.add(magic)
         sids.add(sid)
-        strategies[pipe] = Strategy(sid, pipe, magic, enabled, float(lots))
+        strategies[pipe] = Strategy(sid, pipe, magic, enabled, float(lots), sizing, prio,
+                                    None if max_lots is None else float(max_lots))
     return account, strategies, dict(smap), probe_symbol, probe_magics, float(base)
 
 
@@ -181,9 +200,22 @@ def load(settings: dict | None = None, *, root=None, routing_path: Path | None =
         raise RoutingError("live_gateway.send_enabled 必須是 true/false")
     timing = Timing(**{k: v for k, v in (lg.get("timing") or {}).items() if k in Timing.__dataclass_fields__})
     port = int(lg.get("port", 8791))
+    from .risk_gate import RiskConfigError, parse_risk
+    try:
+        risk = parse_risk(lg.get("risk"))
+    except RiskConfigError as exc:
+        raise RoutingError(f"live_gateway.risk 不合法：{exc}") from exc
+    specs = {}
+    try:
+        all_specs = data_config.symbols()
+    except (OSError, ValueError):
+        all_specs = {}
+    for sym in smap:
+        if sym in all_specs:
+            specs[sym] = dict(all_specs[sym])
     return GatewayConfig(
         send_enabled=send, account=account, strategies=strategies, symbol_map=smap,
         probe_symbol=psym, probe_magics=pmagics, directory=gateway_dir(settings, root),
         rules_dir=_abs(lg.get("broker_rules_dir") or DEFAULT_RULES_DIR, root),
         targets_dir=targets_dir(settings, root), bind=str(lg.get("bind", "127.0.0.1")), port=port,
-        timing=timing, routing_path=Path(path))
+        timing=timing, routing_path=Path(path), risk=risk, symbol_specs=specs)

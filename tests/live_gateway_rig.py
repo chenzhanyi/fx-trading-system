@@ -25,19 +25,20 @@ def write_rules(rules_dir, mode="hedging", server=SERVER):
 
 class Rig:
     def __init__(self, tmp, *, hedging=True, fifo=False, send=True, login=LOGIN, rules="hedging",
-                 trade_mode="demo", broker_login=LOGIN, probe=False, stop_level=10, freeze_level=0):
+                 trade_mode="demo", broker_login=LOGIN, probe=False, stop_level=10, freeze_level=0, overrides=None):
         self.tmp = tmp
         self.clock = Clock()
         self.cfg = routing.load(data_config.settings())
         acct = dataclasses.replace(self.cfg.account, login=login)
         self.cfg = dataclasses.replace(self.cfg, account=acct, send_enabled=send, directory=tmp / "gw",
-                                       rules_dir=tmp / "rules", targets_dir=tmp / "targets")
+                                       rules_dir=tmp / "rules", targets_dir=tmp / "targets", **(overrides or {}))
         if rules:
             write_rules(self.cfg.rules_dir, rules)
         self.broker = SimBroker(self.clock, hedging=hedging, fifo=fifo, login=broker_login, trade_mode=trade_mode,
                                 stop_level=stop_level, freeze_level=freeze_level)
         self.terminal = SimTerminal(self.broker)
         self.probe = probe
+        self.ticking = True                   # 報價每秒在跳（組合風控以報價多久沒跳判行情陳舊）
         self._start_gateway()
         self.link = SimLink(self.port, self.clock, TOKEN)
         self.ea = SimOrderEA(self.terminal, self.link, self.clock)
@@ -73,6 +74,8 @@ class Rig:
     # ── 推進 ───────────────────────────────────────
     def run(self, seconds=1):
         for _ in range(int(seconds)):
+            if self.ticking:
+                self.broker.tick()
             self.ea.on_timer()
             self.gw.tick()
             self.clock.advance(1)

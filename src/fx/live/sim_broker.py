@@ -200,10 +200,19 @@ class SimBroker:
         return True, 0
 
     # ── 行情推動 ───────────────────────────────────────
+    def tick(self):
+        """模擬報價在跳：每次把各品種的賣價在 +0／+1／+2 個 point 之間輪轉（買價不動，不觸發止損止盈與掛單）。
+        網關的組合風控以「報價多久沒跳」判斷行情陳舊；測試台每秒調用一次，凍住行情就不調用。"""
+        j = (getattr(self, "_jit", 0) + 1) % 3
+        for si in self.symbols.values():
+            si["ask"] = round(si["ask"] + (j - getattr(self, "_jit", 0)) * si["point"], si["digits"])
+        self._jit = j
+
     def set_price(self, sym, bid, ask=None):
         si = self.symbols[sym]
         si["bid"] = round(bid, si["digits"])
         si["ask"] = round(ask if ask is not None else bid + 10 * si["point"], si["digits"])
+        self._jit = 0
         b, a = si["bid"], si["ask"]
         for o in list(self.orders.values()):
             if o["sym"] != sym:
