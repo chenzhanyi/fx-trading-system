@@ -25,9 +25,15 @@ P4 組合風控（risk_gate.py）：
   先放行的動作立刻成為在途指令，後面的策略把它當保留額度計入；
 - 每次決定的完整輸入（淨值、持倉與保留、報價與報價年齡、設定與雜湊）連同結果先寫帳本，再生效；
   ``fx live gateway replay-decisions`` 用同一函數重算。
+
+P5 紙上對照期（paper.py）：登記表 ``mode: paper`` 的策略照樣讀目標、補差、過風控（手數按真實淨值），但動作只成交在
+紙上帳（當下 EA 報價），記帳本 ``paper_fill``／``paper_decision``／``paper_risk``，**從不**產生交給 EA 的指令（與總開關
+無關）。紙上策略有自己的一本風控狀態：不佔、也不受真帳戶的額度、全停與日虧鎖；真帳戶的風控、對賬、票據歸屬只看
+真倉策略（帶紙上策略 magic 的真票據按孤兒處理：只報告、不動、不計額度）。
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -41,6 +47,7 @@ from ..bridge import protocol_v2 as P2
 from ..bridge.protocol import ProtocolError
 from .diff import ALLOWED_WHEN_FROZEN, plan as plan_diff
 from .journal import Journal, iso
+from .paper import PaperBook, triggered
 from .risk_gate import (INPUT_VERSION, NEW_RISK, RISK_EVENTS, RiskBook, aggregate, consecutive_losses, digest, evaluate,
                         floating_pnl, parse_risk, registered_positions, size_base, text as risk_text)
 from .routing import GatewayConfig
@@ -52,6 +59,7 @@ PROBE = "__probe__"
 STATUS_FILE = "status.json"
 JOURNAL_FILE = "journal.sqlite"
 MAX_ALERTS = 30
+MAX_PAPER_ACTIONS = 20                  # 紙上一輪最多連續成交幾個動作（每個成交立刻生效，再重算補差）
 ERR_TEXT = {149: "券商禁止對沖（ERR_TRADE_HEDGE_PROHIBITED）", 150: "券商要求先進先出（ERR_TRADE_PROHIBITED_BY_FIFO）"}
 
 
@@ -143,13 +151,24 @@ class Gateway:
         self.risk_norm = self.risk_cfg.normalized()
         self.risk_hash = digest(self.risk_norm)
         self.risk = RiskBook(self.risk_cfg)
+        self.paper = PaperBook(self.risk_cfg)         # 紙上策略另有一本帳與風控狀態（P5）
         self._replay()
         self.rules_mode, self.rules_note = load_broker_rules(cfg)
         self._emit("gateway_start", None, None, {
             "send_enabled": cfg.send_enabled, "probe": probe, "account": {
                 "server": cfg.account.server, "login": cfg.account.login},
             "rules": self.rules_mode, "strategies": {p: s.strategy_id for p, s in cfg.strategies.items()},
+            "paper": sorted(s.strategy_id for s in cfg.paper_strategies().values()),
             "risk": {"hash": self.risk_hash, "config": self.risk_norm}})
+
+    # 真帳戶只看真倉策略（每次現取：登記可在運行中調整）
+    @property
+    def live_cfg(self):
+        return dataclasses.replace(self.cfg, strategies=self.cfg.live_strategies())
+
+    @property
+    def paper_cfg(self):
+        return dataclasses.replace(self.cfg, strategies=self.cfg.paper_strategies())
 
     # ── 帳本 ───────────────────────────────────────────
     def _emit(self, kind, strategy, cid, data):
@@ -199,6 +218,12 @@ class Gateway:
             self.plan_hash[s] = d["hash"]
         elif k in RISK_EVENTS:
             self.risk.apply(k, s, d, ev["at"])
+        elif k == "paper_fill":
+            self.paper.apply(s, d, ev["at"])
+        elif k == "paper_risk":
+            self.paper.risk.apply(d["kind"], s, d["data"], ev["at"])
+        elif k == "paper_decision":
+            self.paper.risk.apply("risk_decision", s, d, ev["at"])
 
     def _apply_result(self, s, c, r, at):
         cmd = self.commands.get(c)
@@ -282,6 +307,7 @@ class Gateway:
                 "boot": obj["boot"], "reason": obj["reason"], "account": obj["account"],
                 "server": obj["source"]["server"], "funds": obj["funds"], "orders": obj["orders"]})
         self._observe_risk(obj, now)
+        self._paper_observe(obj, now)
         self._resolve_unknown()
         if reconnect or self.reconciled_boot != obj["boot"]:
             self.reconcile("ea_reconnect" if self.reconciled_boot is not None else "gateway_start")
@@ -469,6 +495,9 @@ class Gateway:
             sid = strat.strategy_id
             if not strat.enabled:
                 continue
+            if strat.paper:
+                self._paper_step(strat)               # 紙上：與發送閘門無關，從不產生指令
+                continue
             if any(c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
                 continue
             if self.last_effect.get(sid, 0) >= self.book_at:
@@ -499,16 +528,111 @@ class Gateway:
     def plan_for(self, strat):
         sid = strat.strategy_id
         syminfo = {s["sym"]: s for s in self.book["symbols"]}
-        return plan_diff(self.targets[sid], self.legs.get(sid, {}), self.retired.get(sid, set()), syminfo,
+        legs, retired = ((self.paper.legs.get(sid, {}), self.paper.retired.get(sid, set())) if strat.paper
+                         else (self.legs.get(sid, {}), self.retired.get(sid, set())))
+        return plan_diff(self.targets[sid], legs, retired, syminfo,
                          self.cfg.symbol_map, strat.base_lots if strat.sizing == "fixed" else None,
                          sid in self.frozen, sizer=self._sizer(strat))
 
-    def _log_plan(self, sid, actions, notes, dry):
+    def _log_plan(self, sid, actions, notes, dry, paper=False):
         seq = (self.targets.get(sid) or {}).get("seq")
         slim = [{k: v for k, v in a.items() if k != "sizing"} for a in actions]     # 手數輸入另記在風控決定裡
-        h = hashlib.sha256(json.dumps([seq, slim, notes, dry], sort_keys=True).encode()).hexdigest()[:16]
+        h = hashlib.sha256(json.dumps([seq, slim, notes, dry] + ([True] if paper else []), sort_keys=True).encode()).hexdigest()[:16]
         if self.plan_hash.get(sid) != h:
-            self._emit("plan", sid, None, {"seq": seq, "dry": dry, "actions": slim, "notes": notes, "hash": h})
+            data = {"seq": seq, "dry": dry, "actions": slim, "notes": notes, "hash": h}
+            if paper:
+                data["paper"] = True
+            self._emit("plan", sid, None, data)
+
+    # ── P5 紙上對照期 ───────────────────────────────────
+    def _paper_magic(self):
+        return {s.strategy_id: s.magic for s in self.cfg.strategies.values()}
+
+    def _paper_observe(self, book, now):
+        """每份 EA 快照：先按當下報價檢查紙上掛單觸發與止損止盈，再讓紙上風控狀態觀察紙上帳。"""
+        quotes = {s["sym"]: s for s in book["symbols"]}
+        magic = self._paper_magic()
+        for sid in sorted(self.paper.legs):
+            for lid, leg in sorted(list(self.paper.legs[sid].items())):
+                q = quotes.get(leg["sym"])
+                if q is None:
+                    continue
+                hit = triggered(leg, float(q["bid"]), float(q["ask"]))
+                if hit is None:
+                    continue
+                op, px = hit
+                data = {"op": op, "leg_id": lid, "ticket": leg["ticket"], "sym": leg["sym"], "side": leg["side"],
+                        "type": leg["otype"], "lots": leg["lots"], "price": px, "sl": leg["sl"], "tp": leg["tp"],
+                        "quote": {"bid": q["bid"], "ask": q["ask"]}, "server_time": book["times"]["server"],
+                        "gmt": book["times"]["gmt"], "magic": magic.get(sid, 0), "rest_ticket": 0}
+                self._emit("paper_fill", sid, None, data)
+        if not self.paper_cfg.strategies:
+            return
+        synth = self.paper.synthetic_book(book, magic)
+        for kind, sid, data in self.paper.risk.observe(synth, now, self.paper_cfg, self._quotes(book)):
+            self._emit("paper_risk", sid, None, {"kind": kind, "data": data})
+            if kind == "breaker_trip":
+                self.alert(f"紙上策略熔斷（{data.get('rule')}）：紙上帳只停新增風險", sid)
+
+    def _paper_step(self, strat):
+        """紙上策略一輪：補差 → 紙上風控 → 按當下 EA 報價成交在紙上帳；每成交一個動作立刻重算，直到收斂。"""
+        sid = strat.strategy_id
+        hold = self.target_hold(sid)
+        if hold:
+            self.notes[sid] = [hold]
+            if self.targets.get(sid) is not None:
+                self._log_plan(sid, [], [hold], dry=True, paper=True)
+            return
+        for _ in range(MAX_PAPER_ACTIONS):
+            actions, notes = self.plan_for(strat)
+            actions, notes = self._risk_filter(strat, actions, notes, live=True, paper=True)
+            seq = self.targets[sid]["seq"]
+            todo = []
+            for a in actions:
+                if (sid, seq, a["leg_id"], a["action"]) in self.paper.done:
+                    notes.append(f"{a['leg_id']} {a['action']} 這一版目標已在紙上成交過，不重做（等下一份目標）")
+                else:
+                    todo.append(a)
+            self.notes[sid] = notes
+            self._log_plan(sid, todo, notes, dry=False, paper=True)
+            if not todo:
+                return
+            self._paper_fill(strat, todo[0])
+
+    def _paper_fill(self, strat, a):
+        sid = strat.strategy_id
+        si = next((s for s in self.book["symbols"] if s["sym"] == a["sym"]), None)
+        if si is None:
+            return
+        bid, ask = float(si["bid"]), float(si["ask"])
+        t = self.targets[sid]
+        op = a["action"]
+        data = {"op": op, "action": op, "seq": t["seq"], "leg_id": a["leg_id"], "sym": a["sym"], "type": a["type"],
+                "lots": a["lots"], "sl": a["sl"], "tp": a["tp"], "quote": {"bid": si["bid"], "ask": si["ask"]},
+                "server_time": self.book["times"]["server"], "gmt": self.book["times"]["gmt"],
+                "magic": strat.magic, "base": a.get("base"), "risk_decision": a.get("risk_decision"),
+                "ticket": 0, "rest_ticket": 0}
+        leg = self.paper.legs.get(sid, {}).get(a["leg_id"])
+        want = next((x for x in (t.get("positions") or []) + (t.get("pending") or []) if x["leg_id"] == a["leg_id"]),
+                    None)
+        if want is not None and want.get("entry_price") is not None:
+            data["signal_price"] = want["entry_price"]
+        if op in ("open", "pending"):
+            data.update(side=a["side"], ticket=self.paper.new_ticket(),
+                        price=(ask if a["side"] == "long" else bid) if op == "open" else a["price"])
+        elif leg is None:
+            return
+        elif op == "close":
+            data.update(side=leg["side"], ticket=leg["ticket"], type=leg["otype"],
+                        price=bid if leg["side"] == "long" else ask)
+            if a.get("partial") and leg["lots"] - a["lots"] > 1e-9:
+                data["rest_ticket"] = self.paper.new_ticket()
+        elif op == "modify":
+            data.update(side=leg["side"], ticket=leg["ticket"], type=leg["otype"], price=leg["price"],
+                        order_price=a["price"])
+        elif op == "delete":
+            data.update(side=leg["side"], ticket=leg["ticket"], type=leg["otype"], price=leg["price"])
+        self._emit("paper_fill", sid, None, data)
 
     # ── P4 組合風控 ─────────────────────────────────────
     def _inv_map(self):
@@ -520,7 +644,7 @@ class Gateway:
         return {inv.get(s["sym"], s["sym"]): {"bid": s["bid"], "ask": s["ask"]} for s in book["symbols"]}
 
     def _observe_risk(self, book, now):
-        for kind, sid, data in self.risk.observe(book, now, self.cfg, self._quotes(book)):
+        for kind, sid, data in self.risk.observe(book, now, self.live_cfg, self._quotes(book)):
             self._emit(kind, sid, None, data)
             if kind == "risk_halt":
                 self.alert(f"全帳戶全停：峰值回撤 {data['drawdown_pct']}% 達上限，停止一切新增風險（減倉照常）；"
@@ -567,7 +691,7 @@ class Gateway:
         + 在途的開倉／掛單指令（保留額度）。人手單、孤兒單（含 magic 0）不計入（追加裁定）；
         unmanaged=True 只返回它們（供參考）。被改的那條 leg（exclude_ticket）標 replaced：額度裡排除、浮動照算。"""
         book, inv = self.book, self._inv_map()
-        owner = {s.magic: s.strategy_id for s in self.cfg.strategies.values()}
+        owner = {s.magic: s.strategy_id for s in self.live_cfg.strategies.values()}
         fxn = {sid for sid, t in self.targets.items() if t.get("engine") == "fx_next"}
         in_book = {o["ticket"] for o in book["orders"]}
         gone = {h["ticket"] for h in book["closed"]}
@@ -609,17 +733,38 @@ class Gateway:
                           "fx_next": c["strategy"] in fxn})
         return items
 
-    def _account_inputs(self):
-        r, book = self.risk, self.book
+    def _paper_items(self, exclude_ticket, quotes):
+        """紙上帳的全部風險（紙上策略之間互相計額度，與真帳戶無關）。"""
+        inv = self._inv_map()
+        fxn = {sid for sid, t in self.targets.items() if t.get("engine") == "fx_next"}
+        items = []
+        for sid in sorted(self.paper.legs):
+            for lid, leg in sorted(self.paper.legs[sid].items()):
+                sym = inv.get(leg["sym"], leg["sym"])
+                pos = leg["kind"] == "position"
+                q = quotes.get(sym)
+                it = {"ref": f"paper#{leg['ticket']}", "sym": sym, "side": leg["side"],
+                      "kind": "position" if pos else "pending", "lots": leg["lots"], "entry": leg["price"],
+                      "sl": leg["sl"], "mark": (q["bid"] + q["ask"]) / 2 if (pos and q) else leg["price"],
+                      "owner": sid, "fx_next": sid in fxn}
+                if leg["ticket"] == exclude_ticket:
+                    it["replaced"] = True
+                items.append(it)
+        return items
+
+    def _account_inputs(self, risk=None):
+        r, book = risk or self.risk, self.book
         eq = float(book["funds"]["equity"])
         return {"currency": book["account"]["currency"], "equity": eq, "balance": book["funds"]["balance"],
                 "day": r.day, "day_start_equity": r.day_start_equity if r.day_start_equity else eq,
                 "drawdown_ref": r.drawdown_ref if r.drawdown_ref else eq, "halted": r.halted is not None,
                 "daily_locked": r.daily_locked is not None and r.daily_locked == r.day}
 
-    def _risk_inputs(self, strat, a):
+    def _risk_inputs(self, strat, a, paper=False):
         sid = strat.strategy_id
         book, now = self.book, self.now()
+        risk = self.paper.risk if paper else self.risk
+        own_legs = self.paper.legs if paper else self.legs
         quotes = self._quotes()
         inv = self._inv_map()
         sym = inv.get(a["sym"], a["sym"])
@@ -630,7 +775,7 @@ class Gateway:
             price = a["price"] if a["action"] == "pending" else (
                 (si["ask"] if side == "long" else si["bid"]) if si else 0.0)
         else:
-            leg = self.legs.get(sid, {}).get(a["leg_id"])
+            leg = own_legs.get(sid, {}).get(a["leg_id"])
             if leg is None:
                 return None
             side, lots, stop, exclude = leg["side"], leg["lots"], a["sl"], leg["ticket"]
@@ -640,31 +785,35 @@ class Gateway:
                 entry = leg["price"]
                 loss_side = bool(stop) and (stop < entry if side == "long" else stop > entry)
                 price = entry if loss_side else ((si["bid"] if side == "long" else si["ask"]) if si else entry)
-        items = self._holding_items(exclude, quotes)
+        items = self._paper_items(exclude, quotes) if paper else self._holding_items(exclude, quotes)
         syms = sorted({sym} | {it["sym"] for it in items} | set(quotes))
         t = self.targets.get(sid) or {}
-        return {
+        out = {
             "v": INPUT_VERSION, "at": iso(now), "cfg": self.risk_norm, "cfg_hash": self.risk_hash,
             "action": {"strategy": sid, "seq": t.get("seq"), **{k: a.get(k) for k in (
                 "action", "leg_id", "risk", "sym", "lots", "price", "sl", "tp", "ticket")}},
             "intent": {"symbol": sym, "direction": side, "price": price, "stop": stop, "lots": lots},
             "sizing": a.get("sizing") if a["action"] in ("open", "pending") else None,
-            "account": self._account_inputs(), "items": items, "quotes": quotes,
+            "account": self._account_inputs(risk), "items": items, "quotes": quotes,
             "specs": {s: self.cfg.symbol_specs.get(s) for s in syms},
-            "market": {"decision_ns": int(round(now * 1e9)), "recv_ns": self.risk.quote_recv_ns(sym),
+            "market": {"decision_ns": int(round(now * 1e9)), "recv_ns": risk.quote_recv_ns(sym),
                        "book_age_s": round(now - self.book_at, 3)},
-            "strategy": {"id": sid, "engine": t.get("engine"), "breaker": self.risk.breaker_reason(sid),
+            "strategy": {"id": sid, "engine": t.get("engine"), "breaker": risk.breaker_reason(sid),
                          "priority": strat.priority, "sizing": strat.sizing,
-                         "stats": self.risk.strategy_inputs(strat)},
-            "system": self.risk.system_inputs(self._sids()),
+                         "stats": risk.strategy_inputs(strat)},
+            "system": risk.system_inputs(self._sids(paper)),
         }
+        if paper:
+            out["paper"] = True
+        return out
 
-    def _sids(self):
-        return [s.strategy_id for s in self.cfg.strategies.values()]
+    def _sids(self, paper=False):
+        c = self.paper_cfg if paper else self.live_cfg
+        return [s.strategy_id for s in c.strategies.values()]
 
     def _system_now(self):
         """(系統單盈虧, 各策略浮動)：帳本已實現 + 當前快照浮動。"""
-        flo, _ = floating_pnl(registered_positions(self.book, self.cfg), self._quotes(), self.cfg.symbol_specs,
+        flo, _ = floating_pnl(registered_positions(self.book, self.live_cfg), self._quotes(), self.cfg.symbol_specs,
                               self.book["account"]["currency"])
         realized = self.risk.realized(self._sids())
         return round(sum(realized.values()) + sum(flo.values()), 6), flo
@@ -677,32 +826,38 @@ class Gateway:
         tries = self._tries(sid, self.targets[sid]["seq"], a)
         return not any(c["state"] in ("done", "rejected") for c in tries) and len(tries) < self.cfg.timing.max_attempts
 
-    def _risk_filter(self, strat, actions, notes, *, live):
+    def _risk_filter(self, strat, actions, notes, *, live, paper=False):
         """新增風險動作逐一過組合閘門；減倉類原樣放行。只判「這一輪會送的第一個」新增風險動作，
-        其後的留到下一輪（屆時前一個已成在途保留額度）。"""
+        其後的留到下一輪（屆時前一個已成在途保留額度）。paper=True：用紙上帳與紙上風控狀態判。"""
         sid = strat.strategy_id
         out = []
         for a in actions:
             if a["risk"] not in NEW_RISK or out:
                 out.append(a)
                 continue
-            inp = self._risk_inputs(strat, a)
+            inp = self._risk_inputs(strat, a, paper=paper)
             if inp is None:
                 notes.append(f"{a['leg_id']} {a['action']} 不送：帳本裡找不到這條 leg，無法評估風險")
                 continue
             dec = evaluate(inp)
-            eid = self._log_decision(strat, a, inp, dec, live)
+            eid = self._log_decision(strat, a, inp, dec, live, paper=paper)
             if dec["accepted"]:
                 out.append({**a, "risk_decision": eid})
             else:
                 notes.append(f"{a['leg_id']} {a['action']} 被風控擋下：{risk_text(dec['reasons'])}")
         return out, notes
 
-    def _log_decision(self, strat, a, inp, dec, live):
+    def _log_decision(self, strat, a, inp, dec, live, paper=False):
         sid = strat.strategy_id
         key_of = [sid, a["leg_id"], a["action"]]
         key = digest([inp["action"]["seq"], a["lots"], a["sl"], a["price"], dec["accepted"], dec["reasons"],
                       live])[:16]
+        if paper:
+            must = dec["accepted"] and (sid, inp["action"]["seq"], a["leg_id"], a["action"]) not in self.paper.done
+            if not must and self.paper.risk.last_decision.get(tuple(key_of)) == key:
+                return None
+            return self._emit("paper_decision", sid, None, {"key_of": key_of, "key": key, "live": False,
+                                                            "paper": True, "inputs": inp, "decision": dec})
         must = live and dec["accepted"] and self._issuable(sid, a)
         if not must and self.risk.last_decision.get(tuple(key_of)) == key:
             return None
@@ -730,6 +885,8 @@ class Gateway:
             strat = self.cfg.by_strategy().get(strategy)
             if strat is None:
                 return False, f"登記表裡沒有策略 {strategy}"
+            if strat.paper:
+                return self._paper_resume(strat, reason.strip(), by)
             # 先取快照：_emit(risk_resume) 會就地清掉 breakers 裡的同一個 dict
             have = dict(self.risk.breakers.get(strategy) or {})
             if "consecutive" not in have and "drawdown" not in have:
@@ -745,6 +902,34 @@ class Gateway:
                                                        "equity": self.risk.last_equity,
                                                        "cleared": sorted(k for k in have if k != "daily")})
             return True, f"{strategy} 解除熔斷（{'、'.join(sorted(k for k in have if k != 'daily'))}），峰值重設為 {curve}"
+
+    def _paper_resume(self, strat, reason, by):
+        """紙上策略的連虧／最大回撤熔斷人工恢復：只動紙上風控狀態。"""
+        sid, pr = strat.strategy_id, self.paper.risk
+        have = dict(pr.breakers.get(sid) or {})
+        if "consecutive" not in have and "drawdown" not in have:
+            return False, f"{sid}（紙上）沒有需要人工恢復的熔斷"
+        if pr.last_equity is None or self.book is None:
+            return False, "尚未收到 EA 淨值"
+        _, last = consecutive_losses([r for r in pr.trades.values() if r["strategy"] == sid], pr.streak_since.get(sid))
+        curve = round(pr.realized([sid])[sid] + pr.last_floating.get(sid, 0.0), 6)
+        self._emit("paper_risk", sid, None, {"kind": "risk_resume", "data": {
+            "scope": sid, "reason": reason, "by": by, "since": last, "peak": curve, "equity": pr.last_equity,
+            "cleared": sorted(k for k in have if k != "daily")}})
+        return True, f"{sid}（紙上）解除熔斷，峰值重設為 {curve}"
+
+    def paper_status(self) -> dict:
+        """紙上帳總覽：各紙上策略的虛擬持倉、已平倉段數、統計與最近成交。"""
+        pr = self.paper.risk
+        out = {"strategies": {}, "fills": self.paper.fills[:20], "closed_segments": len(self.paper.closed),
+               "equity": pr.last_equity, "halted": pr.halted,
+               "daily_locked": pr.daily_locked is not None and pr.daily_locked == pr.day}
+        for s in self.paper_cfg.strategies.values():
+            sid = s.strategy_id
+            out["strategies"][sid] = {"legs": self.paper.legs.get(sid, {}),
+                                      "stats": pr.strategy_stats(s), "breaker": pr.breakers.get(sid) or None,
+                                      "last_refusal": pr.last_refusal.get(sid)}
+        return out
 
     def risk_status(self) -> dict:
         r = self.risk
@@ -801,6 +986,9 @@ class Gateway:
         return out
 
     def _issue(self, strat, a, *, seq=None, sid=None, magic=None):
+        if strat is not None and getattr(strat, "paper", False):
+            self.alert(f"紙上策略不得產生交給 EA 的指令（{a['action']} {a['leg_id']}）；已拒絕", strat.strategy_id)
+            return None
         sid = sid or strat.strategy_id
         seq = self.targets[sid]["seq"] if seq is None else seq
         tries = self._tries(sid, seq, a)
@@ -860,14 +1048,14 @@ class Gateway:
         now = self.now()
         orders = {o["ticket"]: o for o in book["orders"]}
         closed = {o["ticket"]: o for o in book["closed"]}
-        by_magic = self.cfg.by_magic()
-        known_magics = set(by_magic) | set(self.cfg.probe_magics)
+        by_magic = self.live_cfg.by_magic()
+        known_magics = set(by_magic) | set(self.cfg.probe_magics)   # 紙上策略的 magic 出現在真票據上 ⟹ 按孤兒只報告
         issues, orphans = [], []
         for o in book["orders"]:
             if o["magic"] not in known_magics:
                 orphans.append({"ticket": o["ticket"], "sym": o["sym"], "magic": o["magic"], "lots": o["lots"]})
         busy = {c["strategy"] for c in self.commands.values() if c["state"] in ("sent", "unknown")}
-        for strat in self.cfg.strategies.values():
+        for strat in self.live_cfg.strategies.values():
             sid = strat.strategy_id
             if sid in busy:
                 continue
@@ -950,14 +1138,16 @@ class Gateway:
         for pipe, s in self.cfg.strategies.items():
             sid = s.strategy_id
             t = self.targets.get(sid)
+            rb = self.paper.risk if s.paper else self.risk
             strategies[sid] = {
                 "pipeline": pipe, "magic": s.magic, "enabled": s.enabled, "base_lots": s.base_lots,
-                "sizing": s.sizing, "priority": s.priority, "engine": t and t.get("engine"),
-                "breaker": self.risk.breakers.get(sid) or None, "last_refusal": self.risk.last_refusal.get(sid),
-                "stats": self.risk.strategy_stats(s),
+                "mode": s.mode, "sizing": s.sizing, "priority": s.priority, "engine": t and t.get("engine"),
+                "breaker": rb.breakers.get(sid) or None, "last_refusal": rb.last_refusal.get(sid),
+                "stats": rb.strategy_stats(s),
                 "frozen": self.frozen.get(sid), "target_seq": t and t["seq"], "target_status": t and t["status"],
                 "valid_until": t and t["valid_until"], "hold": self.target_hold(sid),
-                "legs": self.legs.get(sid, {}), "retired": sorted(self.retired.get(sid, ())),
+                "legs": (self.paper.legs if s.paper else self.legs).get(sid, {}),
+                "retired": sorted((self.paper.retired if s.paper else self.retired).get(sid, ())),
                 "active_commands": [c["cid"] for c in self.commands.values()
                                     if c["strategy"] == sid and c["state"] in ACTIVE],
                 "notes": self.notes.get(sid, []),
@@ -979,6 +1169,7 @@ class Gateway:
                 "symbols": {s["sym"]: {"bid": s["bid"], "ask": s["ask"]} for s in book["symbols"]},
                 "orders": len(book["orders"])},
             "reconcile": self.last_reconcile_result, "orphans": self.orphans, "risk": self.risk_status(),
+            "paper": self.paper_status(),
             "strategies": strategies, "alerts": self.alerts,
             "probe": None if self.probe is None else self.probe.summary(),
         }

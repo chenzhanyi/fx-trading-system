@@ -24,6 +24,7 @@ symbol_map:
 # max_drawdown_pct（可選）：該策略允許最大回撤（帳戶淨值的 %；權益 = 已實現 + 浮動，從峰值回落達此 ⟹ 暫停它的
 #   新風險、減倉照放、需 fx live gateway resume --strategy … 手動恢復）。省略 ⟹ settings.yaml 的預設 6%。
 # 人手單、孤兒單（magic 不在這裡，含 magic 0）只報告不動，也不計入任何風控額度。
+# mode（可選，P5）：live（預設）真倉；paper 紙上對照期——只記不送，用自己的一本紙上風控狀態。
 lot_policy:
   base_lots: 0.01
 
@@ -47,3 +48,10 @@ strategies:
     magic: 20261002
     enabled: true
     sizing: fixed
+  # 紙上對照期（P5）：fx-next 測試管道。mode: paper ⟹ 照常補差、過風控（按真實淨值算手數），但只成交在紙上帳，
+  # 永不交給下單 EA（與總開關無關）；不佔、也不受真帳戶的風控額度。magic 仍須唯一。
+  - strategy_id: fxnext:golden_synth_h1_sma:386c5d793525
+    pipeline: test-fxnext-h1sma-eurusd
+    magic: 20262001
+    enabled: true
+    mode: paper

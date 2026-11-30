@@ -21,3 +21,7 @@ pipelines:
     upstream:
       revision: d99fd476a0365476f98c7979bb5faf2e268ac704
       lock_sha256: 644d073abe7ee25c8db5a76695c640b509faa681a1225c2a316cc31a237a55ee
+    # 紙上對照期（實盤並軌 P5）：自上線時刻起與同一段數據上的離線回測逐筆對照；結果在 data/live_compare/<管道>/。
+    compare:
+      start_utc: "2026-11-29T22:00:00+00:00"
+      reference: offline

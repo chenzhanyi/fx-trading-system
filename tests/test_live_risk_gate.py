@@ -120,7 +120,9 @@ def test_settings_risk_block_is_the_ruled_numbers_and_bad_config_fails_closed(tm
             r.breaker_consecutive_losses) == (1.0, 4.0, 3.0, 15.0, 4, 3.0, 180.0, 0.5, 1.5, 6)
     assert r == parse_risk(None)                                   # 寫進設定的數 = 裁定的預設
     assert cfg.send_enabled is False                               # 倉庫裡總開關保持關
-    assert {p: s.sizing for p, s in cfg.strategies.items()} == {A: "fixed", B: "fixed"}
+    assert {p: s.sizing for p, s in cfg.live_strategies().items()} == {A: "fixed", B: "fixed"}
+    assert {p: (s.sizing, s.mode) for p, s in cfg.paper_strategies().items()} == {
+        "test-fxnext-h1sma-eurusd": ("risk", "paper")}               # P5 紙上對照：按真實淨值算手數，只記不送
     for bad in ({"per_trade_risk_pct": 0}, {"max_open_risk_pct": -1}, {"daily_loss_pct": "3"},
                 {"max_drawdown_pct": 150}, {"max_positions": 4.5}, {"colleague_share": 1.5},
                 {"stale_market_s": float("nan")}, {"breaker": {"consecutive_losses": 0}},

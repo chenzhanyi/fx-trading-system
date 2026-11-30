@@ -42,19 +42,9 @@ def lane_bars(lane_dir: Path) -> pd.DataFrame:
     return pd.concat([warm, *live], ignore_index=True)
 
 
-def compare_with_offline(spec, *, lane_dir: Path, targets_path: Path, settings: dict | None = None) -> dict:
-    settings = config.settings() if settings is None else settings
-    bars = lane_bars(lane_dir)
-    books = [decode_book(line) for line in targets_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    trades = [json.loads(line) for line in (lane_dir / "trades.jsonl").read_text(encoding="utf-8").splitlines()
-              if line.strip()] if (lane_dir / "trades.jsonl").exists() else []
+def offline_run(spec, bars: pd.DataFrame, settings: dict) -> tuple[dict, dict]:
+    """用 lane 實際用過的分鐘（bars）在臨時目錄跑一次離線第二後端；返回 (該版本的 run, 整份結果)。"""
     minutes = _arrays(bars[["time", *PRICE_FIELDS]])[0]
-    go_min = int(spec.go_live.timestamp() // 60)
-    events = decision_events(minutes, spec.timeframe, go_min, None)
-    through_of = {pd.Timestamp(b * 60, unit="s", tz="UTC").isoformat(): m for b, m, _ in events}
-    if not books:
-        return {"ok": False, "reason": "lane 還沒有目標持倉單"}
-    last_through = max(through_of[b["as_of_bar"]] for b in books)
     local = spec.go_live.tz_convert("America/New_York")
     start = (local.normalize().tz_localize(None) + pd.Timedelta(days=1 if local.hour >= 17 else 0)).date()
     # 結束日放在數據之後（與上游 live.trading_window 同理）：離線引擎不在期內觸發「期末時間平倉」，
@@ -70,6 +60,23 @@ def compare_with_offline(spec, *, lane_dir: Path, targets_path: Path, settings: 
                                 end=str(end), tier="normal", version=spec.version, data_dir=data_dir,
                                 segments=OPEN_SEGMENTS, settings=run_settings)
     (run,) = res["runs"]
+    return run, res
+
+
+def compare_with_offline(spec, *, lane_dir: Path, targets_path: Path, settings: dict | None = None) -> dict:
+    settings = config.settings() if settings is None else settings
+    bars = lane_bars(lane_dir)
+    books = [decode_book(line) for line in targets_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    trades = [json.loads(line) for line in (lane_dir / "trades.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.strip()] if (lane_dir / "trades.jsonl").exists() else []
+    minutes = _arrays(bars[["time", *PRICE_FIELDS]])[0]
+    go_min = int(spec.go_live.timestamp() // 60)
+    events = decision_events(minutes, spec.timeframe, go_min, None)
+    through_of = {pd.Timestamp(b * 60, unit="s", tz="UTC").isoformat(): m for b, m, _ in events}
+    if not books:
+        return {"ok": False, "reason": "lane 還沒有目標持倉單"}
+    last_through = max(through_of[b["as_of_bar"]] for b in books)
+    run, res = offline_run(spec, bars, settings)
     offline = [dict(zip(run["columns"], t["row"])) for t in run["trades"]]
     offline = [r for r in offline if pd.Timestamp(r["入場時間"]) >= spec.go_live]
     cutoff = pd.Timestamp(last_through * 60, unit="s", tz="UTC")
@@ -149,4 +156,4 @@ def verify(pipeline: str, settings: dict | None = None, registry: Path | None = 
                                 settings=settings)
 
 
-__all__ = ["compare_with_offline", "verify", "lane_bars"]
+__all__ = ["compare_with_offline", "verify", "lane_bars", "offline_run"]

@@ -20,6 +20,10 @@
         warmup_days: 200                 # 可省，預設 settings.fx_next_backend.warmup_days
         risk_pct: 1.0                    # 只寫進 risk_basis 供 P4 算手數；本階段不下單
         upstream: {revision: <40 hex>, lock_sha256: <64 hex>}
+        compare:                         # 可省：紙上對照期（實盤並軌 P5；設計草案第九節）
+          start_utc: "2026-11-29T22:00:00+00:00"   # 對照起點（須帶時區、整分鐘、不早於上線時刻）
+          reference: offline             # offline＝同一段數據上的離線回測；colleague＝同事提供的記錄
+                                         # （放在 data/live_compare/<管道>/reference/）；auto＝有同事記錄就用，否則離線
 """
 from __future__ import annotations
 
@@ -44,7 +48,9 @@ STRATEGY_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 KEYS = {"id", "test", "strategy", "rule", "rule_sha256", "version", "symbol", "source", "decision_timeframe",
-        "go_live_utc", "warmup_days", "risk_pct", "upstream"}
+        "go_live_utc", "warmup_days", "risk_pct", "upstream", "compare"}
+COMPARE_KEYS = {"start_utc", "reference"}
+COMPARE_REFERENCES = ("offline", "colleague", "auto")
 
 
 class RegistryError(ValueError):
@@ -68,6 +74,7 @@ class FxNextPipelineSpec:
     upstream_revision: str
     lock_sha256: str
     problem: str | None = None        # 登記本身不合格 ⟹ 這條管道暫停（理由寫這裡）
+    compare: dict | None = None       # 紙上對照期：{start_utc: Timestamp(UTC), reference: offline|colleague|auto}
 
     @property
     def strategy_id(self) -> str:
@@ -145,8 +152,27 @@ def _parse(entry, index: int, default_warmup: int) -> FxNextPipelineSpec:
             or not isinstance(up["revision"], str) or not HEX40.fullmatch(up["revision"]) \
             or not isinstance(up["lock_sha256"], str) or not HEX64.fullmatch(up["lock_sha256"]):
         raise ValueError("upstream 須為 {revision: 40 位十六進位, lock_sha256: 64 位十六進位}")
+    compare = _parse_compare(entry.get("compare"), go_live) if "compare" in entry else None
     return FxNextPipelineSpec(pid, test, strategy, rule_path, rule_sha, version, symbol, source, tf,
-                              go_live.tz_convert("UTC"), warmup, float(risk), up["revision"], up["lock_sha256"])
+                              go_live.tz_convert("UTC"), warmup, float(risk), up["revision"], up["lock_sha256"],
+                              compare=compare)
+
+
+def _parse_compare(raw, go_live: pd.Timestamp) -> dict:
+    if not isinstance(raw, dict) or set(raw) - COMPARE_KEYS:
+        raise ValueError(f"compare 須為映射，只收 {sorted(COMPARE_KEYS)}")
+    try:
+        start = pd.Timestamp(raw.get("start_utc"))
+    except (TypeError, ValueError):
+        raise ValueError("compare.start_utc 格式無效") from None
+    if pd.isna(start) or start.tzinfo is None or start != start.floor("min"):
+        raise ValueError("compare.start_utc 須帶時區且為整分鐘")
+    if start < go_live:
+        raise ValueError("compare.start_utc 不得早於上線時刻")
+    ref = raw.get("reference", "auto")
+    if ref not in COMPARE_REFERENCES:
+        raise ValueError(f"compare.reference 只能是 {'/'.join(COMPARE_REFERENCES)}")
+    return {"start_utc": start.tz_convert("UTC"), "reference": ref}
 
 
 def load_registry(path: Path | None = None, settings: dict | None = None) -> list[FxNextPipelineSpec]:

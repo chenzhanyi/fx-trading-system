@@ -3,6 +3,7 @@
 - fx live fxnext run|status：fx-next lane（只記不送，P2）
 - fx live gateway run|status|probe|unfreeze：下單網關（P3；總開關預設關）
 - fx live gateway resume|replay-decisions：P4 組合風控的人工恢復與決定重算
+- fx live compare run|status|import|explain：紙上對照期逐筆對照（P5）
 - fx live drill emit --step N：演練目標生產者（P3）
 - fx live mt4order session|status：無介面下單 MT4 的 SSH 會話（服務 mt4-order-demo）
 """
@@ -42,6 +43,23 @@ def add_args(parser):
     gd.add_argument("--journal", type=Path, help="帳本路徑（預設網關目錄下的 journal.sqlite）")
     gd.add_argument("--json", action="store_true")
 
+    cp = sub.add_parser("compare", help="紙上對照期：lane 交易與同事記錄（或離線回測）逐筆對照")
+    ca = cp.add_subparsers(dest="compare_action", required=True)
+    cr = ca.add_parser("run", help="重跑對照（只寫 data/live_compare/<管道>/）")
+    cr.add_argument("--pipeline", help="只跑這條管道（預設：登記了 compare 的全部管道）")
+    cr.add_argument("--registry", type=Path)
+    cs = ca.add_parser("status", help="讀對照結果（不重跑）")
+    cs.add_argument("--pipeline")
+    cs.add_argument("--registry", type=Path)
+    cs.add_argument("--json", action="store_true")
+    ci = ca.add_parser("import", help="把同事提供的記錄（shadow_trades.jsonl 或 trades.csv）放進對照基準目錄")
+    ci.add_argument("--pipeline", required=True)
+    ci.add_argument("file", type=Path)
+    ce = ca.add_parser("explain", help="給一條不一致填說明（寫進 explanations.json，重跑保留）")
+    ce.add_argument("--pipeline", required=True)
+    ce.add_argument("id", help="不一致的編號（report.json 的 mismatches[].id）")
+    ce.add_argument("text", help="說明；空字串＝清除")
+
     dr = sub.add_parser("drill", help="演練目標生產者")
     da = dr.add_subparsers(dest="drill_action", required=True)
     de = da.add_parser("emit", help="寫出第 N 步的目標（0–8）")
@@ -60,6 +78,8 @@ def command(args):
         return _gateway(args)
     if args.live_action == "drill":
         return _drill(args)
+    if args.live_action == "compare":
+        return _compare(args)
     if args.live_action == "mt4order":
         from .order_mt4 import main_session
         sys.exit(main_session())
@@ -130,7 +150,8 @@ def _gateway(args):
             if args.json:
                 print(json.dumps(res, ensure_ascii=False, indent=1))
             else:
-                print(f"風控決定 {res['decisions']} 筆（擋下 {res['refused']} 筆）；重算不一致 {len(res['mismatches'])} 筆")
+                print(f"風控決定 {res['decisions']} 筆（其中紙上 {res.get('paper_decisions', 0)} 筆；擋下 {res['refused']} 筆）；"
+                      f"重算不一致 {len(res['mismatches'])} 筆")
                 for m in res["mismatches"][:20]:
                     print(f"  ! 事件 {m['id']} {m['strategy']}：記錄 {m['recorded']['reasons']} ／重算 {m['recomputed']['reasons']}")
             sys.exit(0 if res["ok"] else 1)
@@ -167,7 +188,8 @@ def _gateway(args):
                 print(f"  人手單／孤兒單 {um['count']} 張（不計入額度，只供參考）：止損風險 {um.get('open_risk_pct')}%，"
                       f"美元多 {um.get('usd_long_x')}×／空 {um.get('usd_short_x')}×，浮動 {um.get('floating')}")
         for sid, s in st["strategies"].items():
-            print(f"- {sid}（magic {s['magic']}{'，停用' if not s['enabled'] else ''}）：目標 seq {s['target_seq']}，"
+            print(f"- {sid}（magic {s['magic']}{'，紙上' if s.get('mode') == 'paper' else ''}"
+                  f"{'，停用' if not s['enabled'] else ''}）：目標 seq {s['target_seq']}，"
                   f"{len(s['legs'])} 條 leg" + (f"，凍結：{s['frozen']}" if s["frozen"] else "")
                   + (f"，{s['hold']}" if s["hold"] else "")
                   + (f"，熔斷：{'、'.join(sorted(s['breaker']))}" if s.get("breaker") else "")
@@ -178,10 +200,97 @@ def _gateway(args):
                 print(f"    已實現 {sts.get('realized')}／浮動 {sts.get('floating')}／權益 {sts.get('equity')}；"
                       f"峰值 {sts.get('peak')}，回撤 {sts.get('drawdown')}（{sts.get('drawdown_pct')}%，上限 "
                       f"{sts.get('max_drawdown_pct')}%）；已平倉 {sts.get('closed_segments')} 段")
+        pp = st.get("paper") or {}
+        if pp.get("strategies"):
+            print(f"紙上帳（只記不送，不佔真帳戶額度）：最近成交 {len(pp.get('fills') or [])} 筆，已平倉段 {pp.get('closed_segments')}")
+            for f in (pp.get("fills") or [])[:5]:
+                print(f"  {f['strategy']} {f['op']} {f['leg_id']} {f['side']} {f['lots']} 手 @ {f['price']}")
         for a in st["alerts"][:10]:
             print(f"  ! {a['at']} {a['strategy'] or ''} {a['msg']}")
     except (routing.RoutingError, GatewayLocked, OSError) as exc:
         sys.exit(f"下單網關：{exc}")
+
+
+def _compare(args):
+    import shutil
+    from ..data import config
+    from . import paper_compare as pc
+    from .fx_next_registry import RegistryError, load_registry
+
+    settings = config.settings()
+    try:
+        specs = [s for s in load_registry(args.registry if hasattr(args, "registry") else None, settings)]
+    except RegistryError as exc:
+        sys.exit(f"紙上對照：{exc}")
+    by_id = {s.id: s for s in specs}
+    if args.pipeline and args.pipeline not in by_id:
+        sys.exit(f"登記表沒有管道 {args.pipeline}")
+    if args.compare_action == "import":
+        src = args.file
+        if src.name not in ("shadow_trades.jsonl", "trades.csv"):
+            sys.exit("只收 shadow_trades.jsonl（上游影子帳本）或 trades.csv（上游逐筆）")
+        spec = by_id[args.pipeline]
+        dest = pc.compare_dir(spec.id, settings) / "reference"
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest / src.name)
+        got = pc.read_reference_dir(dest, symbol=spec.symbol, version=None)
+        print(f"已放入 {dest / src.name}：{spec.symbol} 共 {len(got['trades'] or [])} 筆可對照")
+        return
+    if args.compare_action == "explain":
+        p = pc.compare_dir(args.pipeline, settings) / "explanations.json"
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            sys.exit(f"沒有說明檔 {p}（先跑 fx live compare run）")
+        if args.id not in (doc.get("items") or {}):
+            sys.exit(f"沒有這條不一致：{args.id}")
+        doc["items"][args.id]["explanation"] = args.text.strip()
+        pc._atomic_text(p, json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+        print(f"已記下說明；下一次對照生效：{args.id}")
+        return
+    chosen = [by_id[args.pipeline]] if args.pipeline else [s for s in specs if s.compare]
+    if not chosen:
+        sys.exit("登記表裡沒有登記 compare 的管道")
+    fail = False
+    for spec in chosen:
+        if args.compare_action == "run":
+            try:
+                rep = pc.run_pipeline(spec, settings)
+            except Exception as exc:                     # noqa: BLE001 — 逐條報告，不中斷其他管道
+                print(f"- {spec.id}：對照失敗：{type(exc).__name__}: {exc}")
+                fail = True
+                continue
+        else:
+            rep = pc.read_report(spec.id, settings)
+            if getattr(args, "json", False):
+                print(json.dumps(rep, ensure_ascii=False, indent=1))
+                continue
+        _print_compare(spec.id, rep, pc.compare_dir(spec.id, settings))
+    if fail:
+        sys.exit(1)
+
+
+def _print_compare(pid, rep, where):
+    from . import paper_compare as pc
+    if not rep or not rep.get("summary"):
+        print(pc.summary_text(pid, rep))
+        return
+    s, ref = rep["summary"], rep.get("reference") or {}
+    print(f"- {pid}（{rep['strategy_id']}）：基準 {ref.get('kind')}；起點 {s['start_date']}，第 {s['days_elapsed']} 天；"
+          f"已對照到 {rep.get('through_utc')}")
+    print(f"  已比 {s['trades_compared']} 筆，一致 {s['matched']}，不一致 {s['mismatched_trades']} 筆"
+          f"（{s['mismatches']} 條，未說明 {s['unexplained']}；分類 "
+          + "、".join(f"{k} {v}" for k, v in s["by_category"].items() if v) + "）"
+          + f"；持倉中未比 {s['open_not_compared']}；無效目標 {s['invalid_books']} 份")
+    pp = s.get("paper") or {}
+    print(f"  紙上成交 {pp.get('fills')} 筆，平均滑點 {pp.get('avg_slippage_pips')} 點，最大 {pp.get('max_abs_slippage_pips')} 點")
+    print("  通過：" + ("是" if s["pass"] else "否（" + "；".join(s["pass_reasons"]) + "）"))
+    for m in rep.get("mismatches", [])[:20]:
+        if not m.get("explained"):
+            print(f"  ! [{m['category']}] {m['id']}：{m['detail']}")
+    if rep.get("last_error"):
+        print(f"  最近一次自動重跑失敗：{rep['last_error'].get('error')}")
+    print(f"  結果：{where}/report.json、trades.jsonl；說明填在 explanations.json")
 
 
 def write_control(directory: Path, payload: dict) -> Path:

@@ -714,22 +714,25 @@ def consecutive_losses(segments: list[dict], since=None) -> tuple[int, list | No
 
 # ── 重算 ───────────────────────────────────────────────
 def replay_decisions(journal_path: Path) -> dict:
-    """唯讀打開網關帳本，逐筆用記下的輸入重算風控決定，與當時記下的結果比對。"""
+    """唯讀打開網關帳本，逐筆用記下的輸入重算風控決定（真倉 risk_decision 與紙上 paper_decision），與當時記下的結果比對。"""
     uri = f"file:{Path(journal_path)}?mode=ro"
     db = sqlite3.connect(uri, uri=True)
     try:
-        rows = db.execute("SELECT id, strategy, data FROM events WHERE kind='risk_decision' ORDER BY id").fetchall()
+        rows = db.execute("SELECT id, strategy, data, kind FROM events WHERE kind IN ('risk_decision', 'paper_decision') "
+                          "ORDER BY id").fetchall()
     finally:
         db.close()
-    n, mismatches, refused = 0, [], 0
-    for i, sid, raw in rows:
+    n, mismatches, refused, paper = 0, [], 0, 0
+    for i, sid, raw, kind in rows:
         d = json.loads(raw)
         n += 1
+        paper += kind == "paper_decision"
         got = evaluate(d["inputs"])
         want = d["decision"]
         if not want["accepted"]:
             refused += 1
         if (got["accepted"], got["reasons"], got["lots"], got["risk"]) != \
                 (want["accepted"], want["reasons"], want["lots"], want["risk"]):
-            mismatches.append({"id": i, "strategy": sid, "recorded": want, "recomputed": got})
-    return {"decisions": n, "refused": refused, "mismatches": mismatches, "ok": not mismatches}
+            mismatches.append({"id": i, "strategy": sid, "paper": kind == "paper_decision", "recorded": want,
+                               "recomputed": got})
+    return {"decisions": n, "refused": refused, "paper_decisions": paper, "mismatches": mismatches, "ok": not mismatches}

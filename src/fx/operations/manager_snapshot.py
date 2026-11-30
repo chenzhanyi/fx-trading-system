@@ -464,6 +464,24 @@ def _enrich_fxnext(row):
         if st.get("state") in ("paused", "error", "gap", "warmup_incomplete"):
             problems.append(f"{pid}：{st.get('state')}（{st.get('reason')}）")
     row["error_summary"] = "；".join(problems) or None
+    # 紙上對照期（只讀對照結果；讀不到就不列）
+    compare = []
+    try:
+        from ..live import paper_compare as pc
+        from ..live.fx_next_registry import load_registry
+        for spec in load_registry():
+            if not spec.compare:
+                continue
+            rep = pc.read_report(spec.id)
+            s = (rep or {}).get("summary") or {}
+            compare.append({"pipeline": spec.id, "text": pc.summary_text(spec.id, rep), "pass": s.get("pass"),
+                            "days_elapsed": s.get("days_elapsed"), "trades_compared": s.get("trades_compared"),
+                            "unexplained": s.get("unexplained"), "generated_at": (rep or {}).get("generated_at")})
+    except Exception:
+        compare = []
+    row["paper_compare"] = compare
+    if compare:
+        row["detail"] = "；".join(x for x in (row.get("detail"), *(c["text"] for c in compare)) if x)
 
 
 ORDER_EA_ONLINE_S = 30

@@ -817,6 +817,8 @@ def run(*, once: bool = False, poll_seconds: float | None = None, now=None, regi
              for spec in load_registry(registry, settings)]
     poll = opts["poll_seconds"] if poll_seconds is None else float(poll_seconds)
     stop = lambda: stop_flag[0]  # noqa: E731
+    from .paper_compare import Scheduler
+    compare_sched = Scheduler()           # 紙上對照（P5）：登記了 compare 的管道，有新判定根、距上次滿一小時才重跑
     try:
         while not stop():
             pins = upstream_pins(backend["upstream_root"])
@@ -829,6 +831,15 @@ def run(*, once: bool = False, poll_seconds: float | None = None, now=None, regi
                 except Exception as exc:          # 一條管道出錯不影響其他管道
                     lane.fail(exc)
                 lane.write_status()
+            for lane in lanes:
+                if stop() or not lane.spec.compare or lane.spec.problem:
+                    continue
+                try:
+                    last = recorder.last(lane.spec.id)
+                    compare_sched.maybe_run(lane.spec, clock(), last_seq=None if last is None else last["seq"],
+                                            settings=settings)
+                except Exception as exc:          # 對照出錯只記日誌，不影響 lane
+                    lane.log(f"紙上對照排程出錯：{type(exc).__name__}: {exc}")
             _atomic_json(root / "lane.json", {"pid": os.getpid(), "heartbeat": clock().isoformat(),
                                               "wall_clock": pd.Timestamp.now(tz="UTC").isoformat(),
                                               "pipelines": [lane.spec.id for lane in lanes],
