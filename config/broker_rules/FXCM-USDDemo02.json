@@ -1,0 +1,96 @@
+{
+ "schema": "fx.broker_probe",
+ "schema_version": 1,
+ "server": "FXCM-USDDemo02",
+ "company": "Stratos Trading Pty. Limited",
+ "login": 52147990,
+ "trade_mode": "demo",
+ "ea": "2.00",
+ "symbol": "EURUSD",
+ "lots": 0.01,
+ "magics": [
+  20269901,
+  20269902
+ ],
+ "at": "2026-11-30T00:04:56.877+00:00",
+ "hedging_allowed": true,
+ "fifo_enforced": false,
+ "mode": "hedging",
+ "cleanup_ok": true,
+ "left_tickets": [],
+ "aborted": null,
+ "steps": [
+  {
+   "step": "h_long",
+   "action": "open",
+   "magic": 20269901,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759074
+  },
+  {
+   "step": "h_short",
+   "action": "open",
+   "magic": 20269902,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759076
+  },
+  {
+   "step": "h_close_new",
+   "action": "close",
+   "magic": 20269902,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759076
+  },
+  {
+   "step": "h_close_old",
+   "action": "close",
+   "magic": 20269901,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759074
+  },
+  {
+   "step": "f_old",
+   "action": "open",
+   "magic": 20269901,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759078
+  },
+  {
+   "step": "f_new",
+   "action": "open",
+   "magic": 20269902,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759080
+  },
+  {
+   "step": "f_close_new",
+   "action": "close",
+   "magic": 20269902,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759080
+  },
+  {
+   "step": "f_close_old",
+   "action": "close",
+   "magic": 20269901,
+   "state": "done",
+   "err": 0,
+   "msg": "",
+   "ticket": 305759078
+  }
+ ]
+}
