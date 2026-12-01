@@ -68,6 +68,65 @@
     "params_sha256": null,
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-01T14:19:47+00:00",
+   "finished": "2026-12-01T14:20:32+00:00",
+   "seconds": 45.0,
+   "outcome": "ok",
+   "message": "沒有產出規則單（或文件不是文本）",
+   "log": "02-sheet-20261201-141947",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
+     "archive_sha256": "931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 69932,
+      "cached_input_tokens": 55808,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1496,
+      "reasoning_output_tokens": 1120
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 45.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 69932,
+    "cached_input_tokens": 55808,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1496,
+    "reasoning_output_tokens": 1120
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 45.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": null,
@@ -87,7 +146,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -123,9 +182,9 @@
   "prepared_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
   "prepared_size_bytes": 5957
  },
- "updated": "2026-12-01T14:19:47+00:00",
+ "updated": "2026-12-01T14:20:32+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "sheet_failed",
+ "resume_note": "沒有產出規則單（或文件不是文本）",
  "running_step": null
 }
