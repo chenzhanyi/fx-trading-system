@@ -1,0 +1,67 @@
+{
+ "code": "yt_zocpme03svi_1ba1_i01",
+ "title": "三均线斜率+无影线K线穿越剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zocpme03svi_1ba1_i01.md",
+ "created": "2026-12-01T14:43:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ZoCpme03sVI:I01",
+  "path": "收件/視頻md/ZoCpme03sVI_v2.6.md.docx",
+  "fingerprint": "f6b11e6185b90f3b932b93c225644c33c8812a4caca086614e5651fc0f26ba49",
+  "plan": "p20261123-090635-200076",
+  "title": "三均线斜率+无影线K线穿越剥头皮策略",
+  "family_id": "main_zocpme03svi_i01_067139df01fa",
+  "source_archive": {
+   "sha256": "aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee",
+   "size_bytes": 14905,
+   "archive_ref": "aa/aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee.docx",
+   "filename": "ZoCpme03sVI_v2.6.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ZoCpme03sVI:I01",
+  "fingerprint": "f6b11e6185b90f3b932b93c225644c33c8812a4caca086614e5651fc0f26ba49",
+  "normalized_sha256": "5f47578ff974074291c58257f85a1af52e53221b2d9b9169130318ee4c8665dc",
+  "version": "2.6",
+  "raw_sha256": "aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee",
+  "archive": {
+   "sha256": "aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee",
+   "size_bytes": 14905,
+   "archive_ref": "aa/aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee.docx",
+   "filename": "ZoCpme03sVI_v2.6.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "1b6deff6b1daec45e348241d336f4c319a67e17f4ffdf0f1b25dda95c7f826cc",
+  "prepared_size_bytes": 7641
+ },
+ "updated": "2026-12-01T14:43:48+00:00"
+}
