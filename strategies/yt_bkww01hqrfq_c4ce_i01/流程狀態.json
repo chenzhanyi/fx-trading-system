@@ -1,0 +1,67 @@
+{
+ "code": "yt_bkww01hqrfq_c4ce_i01",
+ "title": "4小时/日线/周线图反转K线形态（吞没/Pin Bar/孕线/晨星暮星）高/低点突破叠加MACD转向/背离波段策略（Pr",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bkww01hqrfq_c4ce_i01.md",
+ "created": "2026-12-01T14:45:23+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Bkww01hqrfQ:I01",
+  "path": "收件/視頻md/待上传/Bkww01hqrfQ_v2.8.md.docx",
+  "fingerprint": "d6a09cdd7256c56e756ab8346e6407c4bead9140d404ecd9580ea66c316c4ed5",
+  "plan": "p20261123-090635-200076",
+  "title": "4小时/日线/周线图反转K线形态（吞没/Pin Bar/孕线/晨星暮星）高/低点突破叠加MACD转向/背离波段策略（Price Action + MACD）",
+  "family_id": "main_bkww01hqrfq_i01_a90c2e0b3d82",
+  "source_archive": {
+   "sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+   "size_bytes": 876253,
+   "archive_ref": "ba/ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8.docx",
+   "filename": "Bkww01hqrfQ_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Bkww01hqrfQ:I01",
+  "fingerprint": "d6a09cdd7256c56e756ab8346e6407c4bead9140d404ecd9580ea66c316c4ed5",
+  "normalized_sha256": "a6f16526b1982d9b75742dbc5581b035cdfd2ed9c4d2ba033fa2db5ae0d77dfd",
+  "version": "2.8",
+  "raw_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+  "archive": {
+   "sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+   "size_bytes": 876253,
+   "archive_ref": "ba/ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8.docx",
+   "filename": "Bkww01hqrfQ_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
+  "prepared_size_bytes": 12200
+ },
+ "updated": "2026-12-01T14:45:23+00:00"
+}
