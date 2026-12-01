@@ -36,6 +36,9 @@ class Rig:
             write_rules(self.cfg.rules_dir, rules)
         self.broker = SimBroker(self.clock, hedging=hedging, fifo=fifo, login=broker_login, trade_mode=trade_mode,
                                 stop_level=stop_level, freeze_level=freeze_level)
+        # 模擬券商的合約大小跟網關設定走（含 live_routing.yaml 的 broker_contract_size：FXCM XAUUSD 一手 = 1 盎司）
+        self.broker.contract.update({s: float(sp["contract_size"]) for s, sp in self.cfg.symbol_specs.items()
+                                     if s in self.broker.contract})
         self.terminal = SimTerminal(self.broker)
         self.probe = probe
         self.ticking = True                   # 報價每秒在跳（組合風控以報價多久沒跳判行情陳舊）

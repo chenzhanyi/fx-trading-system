@@ -235,6 +235,14 @@ def load(settings: dict | None = None, *, root=None, routing_path: Path | None =
     for sym in smap:
         if sym in all_specs:
             specs[sym] = dict(all_specs[sym])
+    # 券商實際合約大小（MODE_LOTSIZE）與研究端 config/symbols.yaml 不同時，在路由登記表覆寫：只影響網關的手數、
+    # 風險與合約核對，不動回測／影子盤口徑。例：FXCM 的 XAUUSD 一手 = 1 盎司（研究端按 100）。
+    for sym, size in ((doc or {}).get("broker_contract_size") or {}).items():
+        if sym not in specs:
+            raise RoutingError(f"broker_contract_size 的 {sym} 不在 symbol_map 裡")
+        if isinstance(size, bool) or not isinstance(size, (int, float)) or not size > 0:
+            raise RoutingError(f"broker_contract_size.{sym} 必須是正數")
+        specs[sym]["contract_size"] = float(size)
     return GatewayConfig(
         send_enabled=send, account=account, strategies=strategies, symbol_map=smap,
         probe_symbol=psym, probe_magics=pmagics, directory=gateway_dir(settings, root),

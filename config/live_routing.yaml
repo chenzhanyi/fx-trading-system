@@ -16,6 +16,12 @@ symbol_map:
   EURUSD: EURUSD
   XAUUSD: XAUUSD
 
+# 券商實際合約大小（EA 2.01 回報的 MODE_LOTSIZE）與研究端 config/symbols.yaml 不同的品種：網關的手數、風險、
+# 合約核對都用這裡的值（回測／影子盤不受影響）。FXCM：XAUUSD 一手 = 1 盎司（12-01 EA 回報 lot_size 1、
+# tick_size 0.01、tick_value 0.01；研究端按 100）。
+broker_contract_size:
+  XAUUSD: 1
+
 # 手數政策（P4）：每條策略的 sizing 預設 risk ⟹ 由網關按 EA 回報的真實淨值 × 單筆風險%（settings.yaml
 # live_gateway.risk）÷ 每手風險算基準手數；sizing: fixed ⟹ 固定 base_lots（演練管道用）。
 # 兩種都再 × 目標的 remaining_fraction（部分平倉）按券商步長向下取整；目標裡的手數不用。

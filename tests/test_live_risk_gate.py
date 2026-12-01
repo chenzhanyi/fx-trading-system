@@ -207,8 +207,9 @@ def test_risk_sized_open_uses_real_equity_and_partial_keeps_the_stored_base(tmp)
         assert len(decisions(rig, "drill_demo_a:v1")) == 1         # 部分平倉是減倉：不過閘門
         put(rig, A, [L("L1", 50, frac=0.5), L("X1", stop=1990.0, symbol="XAUUSD")])
         assert rig.settle()
-        # XAU：20000 × 1% ÷ ((2000.3x−1990+0.53)×100) ⟹ 0.18
-        assert sorted(o["lots"] for o in rig.mine(A) if o["sym"] == "XAUUSD") == [0.18]
+        # XAU（FXCM 一手 = 1 盎司，live_routing.yaml broker_contract_size）：20000 × 1% ÷ ((2000.3x−1990+0.53)×1)
+        # ⟹ 18.4x 手（＝研究口徑的 0.18 標準手）
+        assert sorted(o["lots"] for o in rig.mine(A) if o["sym"] == "XAUUSD") in ([18.46], [18.45], [18.44])
     finally:
         rig.close()
 
@@ -228,17 +229,17 @@ def test_min_lot_skip_is_logged_and_nothing_sent(tmp):
 
 # ── 每條限制單獨觸發 + 減倉照常 ───────────────────────────
 def test_per_trade_limit_and_widen_stop_are_gated_tighten_passes(tmp):
-    rig = make_rig(tmp, a_lots=0.1)
+    rig = make_rig(tmp, a_lots=10.0)                              # FXCM 黃金一手 = 1 盎司
     try:
         rig.run(3)
-        put(rig, A, [L("X1", stop=1980.0, symbol="XAUUSD")])       # 0.1 手 × (20.3+0.53) × 100 ≈ 208 > 100
+        put(rig, A, [L("X1", stop=1980.0, symbol="XAUUSD")])       # 10 手 × (20.3+0.53) × 1 ≈ 208 > 100
         rig.run(15)
         assert rig.broker.sends == []
         assert refused_reasons(rig, "drill_demo_a:v1", "X1") == ["single_trade_risk"]
-        rig.gw.cfg.strategies[A] = S("drill_demo_a:v1", A, 20261001, 0.04)
+        rig.gw.cfg.strategies[A] = S("drill_demo_a:v1", A, 20261001, 4.0)
         rig.run(10)                                                # 同一份目標，條件消失 ⟹ 照送
-        assert [o["lots"] for o in rig.mine(A)] == [0.04]
-        put(rig, A, [L("X1", stop=1970.0, symbol="XAUUSD")])       # 放寬到 30 美元：0.04 × 30.8 × 100 ≈ 123
+        assert [o["lots"] for o in rig.mine(A)] == [4.0]
+        put(rig, A, [L("X1", stop=1970.0, symbol="XAUUSD")])       # 放寬到 30 美元：4 × 30.8 × 1 ≈ 123
         rig.run(15)
         assert rig.mine(A)[0]["sl"] != 1970.0
         assert refused_reasons(rig, "drill_demo_a:v1", "X1") == ["single_trade_risk"]
