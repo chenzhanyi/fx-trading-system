@@ -1,0 +1,67 @@
+{
+ "code": "yt_s8ixj6njuc0_03fb_i02",
+ "title": "50 SMA与100 SMA金叉/死叉初期窄间距压缩（MA Compression）顺势入场与宽间距扩张（MA Expa",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_s8ixj6njuc0_03fb_i02.md",
+ "created": "2026-12-01T14:46:10+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "s8Ixj6NJUC0:I02",
+  "path": "收件/視頻md/待上传/s8Ixj6NJUC0_v2.8.md.docx",
+  "fingerprint": "40fced7bb16d8d2c3782aaf8a40e8b0dbdbf85ca6525712a95956d65a6af7a46",
+  "plan": "p20261123-090635-200076",
+  "title": "50 SMA与100 SMA金叉/死叉初期窄间距压缩（MA Compression）顺势入场与宽间距扩张（MA Expansion）后双均线重新收敛平仓策略",
+  "family_id": "main_s8ixj6njuc0_i02_60e912e87cbf",
+  "source_archive": {
+   "sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+   "size_bytes": 875083,
+   "archive_ref": "6e/6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560.docx",
+   "filename": "s8Ixj6NJUC0_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "s8Ixj6NJUC0:I02",
+  "fingerprint": "40fced7bb16d8d2c3782aaf8a40e8b0dbdbf85ca6525712a95956d65a6af7a46",
+  "normalized_sha256": "ff221872d5a68911e69b319c76390f907d89485535d33c4843ae5c353a0c18eb",
+  "version": "2.8",
+  "raw_sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+  "archive": {
+   "sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+   "size_bytes": 875083,
+   "archive_ref": "6e/6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560.docx",
+   "filename": "s8Ixj6NJUC0_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "7872de82308589e40d1d0e83bbee891e2c6d3327601377b24090187bfb094d08",
+  "prepared_size_bytes": 10449
+ },
+ "updated": "2026-12-01T14:46:10+00:00"
+}
