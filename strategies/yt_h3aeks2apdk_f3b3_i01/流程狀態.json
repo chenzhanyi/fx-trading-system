@@ -6,10 +6,70 @@
  "auto_freeze": true,
  "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
  "created": "2026-12-01T14:49:09+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
+ "state": "sheet_failed",
+ "state_note": "沒有產出規則單（或文件不是文本）",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-01T14:49:09+00:00",
+   "finished": "2026-12-01T14:49:50+00:00",
+   "seconds": 41.0,
+   "outcome": "ok",
+   "message": "沒有產出規則單（或文件不是文本）",
+   "log": "01-sheet-20261201-144909",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
+     "archive_sha256": "2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 68351,
+      "cached_input_tokens": 54784,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1482,
+      "reasoning_output_tokens": 1094
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 41.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 68351,
+    "cached_input_tokens": 54784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1482,
+    "reasoning_output_tokens": 1094
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 41.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
+  }
+ ],
  "lint": null,
  "verify": null,
  "blocked_issues": [],
@@ -63,5 +123,9 @@
   "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
   "prepared_size_bytes": 6076
  },
- "updated": "2026-12-01T14:49:09+00:00"
+ "updated": "2026-12-01T14:49:51+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null
 }
