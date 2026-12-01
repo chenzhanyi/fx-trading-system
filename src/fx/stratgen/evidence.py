@@ -58,6 +58,45 @@ def _base_lots(sizing, spec: dict, balance: float, entry: float, stop: float) ->
     return _floor_lots(float(balance) * float(sizing.risk_pct) / 100 / risk_per_lot, step)
 
 
+# 交易很多的策略（例如剝頭皮）逐筆資金表會撐破 manifest 上限：超過這個量就改存進同一份 npz（不刪任何一筆）。
+SIZING_TABLES_INLINE_MAX_BYTES = 256 * 1024
+
+
+def _move_large_sizing_tables(platform_context, arrays, npz_name):
+    """trade_entries／balance_timeline 太大時搬進 npz 陣列，manifest 只留欄位與陣列名；小的維持內嵌（舊格式不變）。"""
+    if not platform_context:
+        return platform_context
+    entries = platform_context.get("trade_entries")
+    timeline = platform_context.get("balance_timeline")
+    if not isinstance(entries, list) or not isinstance(timeline, list):
+        return platform_context
+    size = len(json.dumps(entries)) + len(json.dumps(timeline))
+    if size <= SIZING_TABLES_INLINE_MAX_BYTES:
+        return platform_context
+    out = dict(platform_context)
+    arrays["sizing_entries_trade_id"] = np.asarray([r[0] for r in entries], dtype=np.int64)
+    arrays["sizing_entries_time_ns"] = np.asarray([r[1] for r in entries], dtype=np.int64)
+    arrays["sizing_entries_balance"] = np.asarray([r[2] for r in entries], dtype=np.float64)
+    arrays["sizing_timeline_time_ns"] = np.asarray([r[0] for r in timeline], dtype=np.int64)
+    arrays["sizing_timeline_seq"] = np.asarray([r[1] for r in timeline], dtype=np.int64)
+    arrays["sizing_timeline_trade_id"] = np.asarray([-1 if r[2] is None else r[2] for r in timeline], dtype=np.int64)
+    arrays["sizing_timeline_type"] = np.asarray([str(r[3]) for r in timeline], dtype=str)
+    arrays["sizing_timeline_balance"] = np.asarray([r[4] for r in timeline], dtype=np.float64)
+    out["trade_entries"] = {
+        "stored_in_npz": npz_name, "rows": len(entries),
+        "arrays": ["sizing_entries_trade_id", "sizing_entries_time_ns", "sizing_entries_balance"],
+        "note": "Too many trades to inline; the same rows (same column order as trade_entries_columns) are in the npz.",
+    }
+    out["balance_timeline"] = {
+        "stored_in_npz": npz_name, "rows": len(timeline),
+        "arrays": ["sizing_timeline_time_ns", "sizing_timeline_seq", "sizing_timeline_trade_id",
+                   "sizing_timeline_type", "sizing_timeline_balance"],
+        "note": "Too many events to inline; same rows and column order as balance_timeline_columns; "
+                "trade_id -1 means no trade (initial balance).",
+    }
+    return out
+
+
 def build_platform_sizing_context(
     trades: list[dict], sampled: list[dict], *, spec: dict, cost, sizing, initial_balance: float,
     start_time, cutoff_time,
@@ -305,6 +344,7 @@ def write_ohlc_evidence(
                                     *([f"{tf}_volume"] if "volume" in optional_columns else []),
                                     *([f"{tf}_source"] if "source" in optional_columns else [])]
 
+    platform_context = _move_large_sizing_tables(platform_context, arrays, path.name)
     np.savez_compressed(path, **arrays)
     size_bytes = path.stat().st_size
     if size_bytes > max_bytes:

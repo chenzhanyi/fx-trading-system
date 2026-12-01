@@ -338,3 +338,26 @@ def test_trade_through_contract_documents_tolerance_for_configured_precision():
     assert contract["threshold"] == \
         "upper(level) = level + offset − epsilon; lower(level) = level − offset + epsilon"
     assert "epsilon = pip_size × 1e-6" in contract["comparison_tolerance"]
+
+
+def test_scalper_scale_sizing_tables_move_into_npz_and_manifest_stays_small(tmp_path):
+    """剝頭皮策略逐筆資金表撐破 1 MiB：改存進 npz，manifest 只留指向；一筆都不丟。"""
+    base = pd.Timestamp("2020-01-01T00:00Z")
+    trades = [{"trade_id": i, "entry_time": base + pd.Timedelta(minutes=i), "exit_time": base + pd.Timedelta(minutes=i, seconds=30),
+               "entry_price": 100.0, "initial_stop": 99.5, "size_factor": 1.0, "lots": 0.2, "pnl_usd": 1.0,
+               "partial_exits": []} for i in range(1, 20001)]
+    spec = {"quote_currency": "USD", "pip_size": 0.01, "contract_size": 1000, "min_lot": 0.1, "lot_step": 0.1, "digits": 2}
+    context = build_platform_sizing_context(
+        trades, trades[:5], spec=spec, cost=CostModel("data", None, 0.0), sizing=Sizing("risk", 0.1, 1.0),
+        initial_balance=10_000.0, start_time=base, cutoff_time=base + pd.Timedelta(days=30))
+    npz, manifest_path = write_ohlc_evidence(
+        _m1(), tmp_path / "s.npz", symbol="EURUSD", tuning_start="2020-01-01T00:00Z",
+        tuning_end="2020-02-01T00:00Z", warmup_start="2019-12-01T00:00Z",
+        cutoff_exclusive="2020-01-01T00:30Z", timeframes=("M15",), platform_context=context)
+    assert manifest_path.stat().st_size < 1024 * 1024
+    pc = json.loads(manifest_path.read_text())["platform_context"]
+    assert pc["trade_entries"]["rows"] == len(context["trade_entries"]) == 20000
+    with np.load(npz, allow_pickle=False) as z:
+        assert len(z["sizing_entries_trade_id"]) == 20000
+        assert len(z["sizing_timeline_type"]) == len(context["balance_timeline"])
+        assert z["sizing_entries_balance"][-1] == context["trade_entries"][-1][2]
