@@ -1,0 +1,67 @@
+{
+ "code": "yt_y12ufebqhf0_5cd9_i01",
+ "title": "内部到外部流动性(Turtle Soup)清扫与SMT策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_y12ufebqhf0_5cd9_i01.md",
+ "created": "2026-12-01T14:37:41+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "y12uFeBqHf0:I01",
+  "path": "收件/視頻md/y12uFeBqHf0_v2.7.md.docx",
+  "fingerprint": "ea7e00a707d3d2867ee5ba965945a604871f8e6b12f9aab81b16ee50f1b10248",
+  "plan": "p20261123-090635-200076",
+  "title": "内部到外部流动性(Turtle Soup)清扫与SMT策略",
+  "family_id": "main_y12ufebqhf0_i01_cea1cde5b801",
+  "source_archive": {
+   "sha256": "196f7dfd7ab3753f2f3e06362120bcfb5711d27e0eef9f5b88d26c69a21ef822",
+   "size_bytes": 657035,
+   "archive_ref": "19/196f7dfd7ab3753f2f3e06362120bcfb5711d27e0eef9f5b88d26c69a21ef822.docx",
+   "filename": "y12uFeBqHf0_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "y12uFeBqHf0:I01",
+  "fingerprint": "ea7e00a707d3d2867ee5ba965945a604871f8e6b12f9aab81b16ee50f1b10248",
+  "normalized_sha256": "f1242bd5cff43bf7e7b60af90a15e32311c7a6ab2749fc2aaf05437512ce9c9d",
+  "version": "2.7",
+  "raw_sha256": "196f7dfd7ab3753f2f3e06362120bcfb5711d27e0eef9f5b88d26c69a21ef822",
+  "archive": {
+   "sha256": "196f7dfd7ab3753f2f3e06362120bcfb5711d27e0eef9f5b88d26c69a21ef822",
+   "size_bytes": 657035,
+   "archive_ref": "19/196f7dfd7ab3753f2f3e06362120bcfb5711d27e0eef9f5b88d26c69a21ef822.docx",
+   "filename": "y12uFeBqHf0_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "d25dbdf84a2e630ff07fe20d7814e96d79a4acf8d14a759c25c29b16e0da79eb",
+  "prepared_size_bytes": 7544
+ },
+ "updated": "2026-12-01T14:37:41+00:00"
+}
