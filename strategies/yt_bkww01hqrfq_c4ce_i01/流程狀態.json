@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_bkww01hqrfq_c4ce_i01.md",
  "created": "2026-12-01T14:45:23+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：缺少文字檔讀取工具，且未提供獲准的讀檔命令，無法取得來源、模板及品種規格。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-01T14:45:23+00:00",
+   "finished": "2026-12-01T14:46:08+00:00",
+   "seconds": 45.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：缺少文字檔讀取工具，且未提供獲准的讀檔命令，無法取得來源、模板及品種規格。",
+   "log": "01-sheet-20261201-144523",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
+     "archive_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 91454,
+      "cached_input_tokens": 77440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1544,
+      "reasoning_output_tokens": 1125
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 44.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 91454,
+    "cached_input_tokens": 77440,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1544,
+    "reasoning_output_tokens": 1125
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 44.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "/Users/mac/Projects/外匯交易系統/strategies/yt_bkww01hqrfq_c4ce_i01：找不到 規則單.md"
+  ],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": null
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +134,12 @@
   "prepared_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
   "prepared_size_bytes": 12200
  },
- "updated": "2026-12-01T14:45:23+00:00"
+ "updated": "2026-12-01T14:46:08+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "running_step": null,
+ "gap_reasons": [
+  "缺少文字檔讀取工具，且未提供獲准的讀檔命令，無法取得來源、模板及品種規格。"
+ ]
 }
