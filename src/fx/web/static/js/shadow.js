@@ -156,24 +156,30 @@
     const labels = { offline: "離線", ssh_online: "SSH 已連線", ready: "就緒", incompatible: "不相容", checking: "檢查中", disabled: "停用" };
     function install(w) {
       const state = w.deployment?.state;
-      if (w.client) return h("span.small.muted", null, "已安裝桌面客戶端 · 從 Mac 原地更新");
-      if (!payload.deploy_supported || !w.enabled) return null;
-      if (state === "installing") return "安裝中";
-      const msg = h("span.small.muted", null, state === "failed" ? "上次安裝失敗" : null);
+      if (!w.enabled) return null;
+      if (state === "installing") return w.client ? "更新中…" : "安裝中";
+      if (w.client && !w.update_available && w.state !== "incompatible") {
+        return h("span.small.muted", null, state === "installed" ? "已更新到 Mac 目前的版本"
+          : state === "failed" ? "上次更新失敗：" + (w.deployment.error || "") : "已安裝桌面客戶端 · 版本與 Mac 一致");
+      }
+      if (!w.client && !payload.deploy_supported) return null;
+      const msg = h("span.small.muted", null, state === "failed"
+        ? (w.client ? "上次更新失敗：" + (w.deployment.error || "") : "上次安裝失敗") : null);
       const button = h("button.btn", { "data-focus-key": "deploy:" + w.id, onclick: async () => {
-        if (!window.confirm(`透過 SSH ${w.state === "ready" ? "更新" : "安裝"} ${w.id} 的影子工作程式？`)) return;
+        if (!window.confirm(w.client ? `把 ${w.id} 的工作程式原地更新到 Mac 目前的版本？約需一到兩分鐘；失敗會自動還原。`
+          : `透過 SSH ${w.state === "ready" ? "更新" : "安裝"} ${w.id} 的影子工作程式？`)) return;
         button.disabled = true;
         inFlight++;
         try {
           await FX.post("/api/shadow/deploy", { worker: w.id });
-          msg.textContent = "已開始安裝";
+          msg.textContent = w.client ? "已開始更新" : "已開始安裝";
         } catch (err) {
           msg.textContent = err.message;
         } finally {
           button.disabled = false;
           inFlight--;
         }
-      } }, w.state === "ready" ? "更新工作程式" : "安裝工作程式");
+      } }, w.client ? "遠程更新" : w.state === "ready" ? "更新工作程式" : "安裝工作程式");
       return h("span", null, button, msg);
     }
     function statusClass(state) {

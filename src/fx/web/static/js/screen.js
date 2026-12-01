@@ -332,6 +332,23 @@
     }
   }
 
+  // 工作站引擎版本與 Mac 不同（待更新）⟹ 一鍵遠程更新（原地更新後端代碼；失敗自動還原）
+  function updateButton(worker) {
+    const msg = h("span.small.muted", null);
+    const button = h("button.btn.small", { "data-focus-key": "ws-update:" + worker.id, onclick: async () => {
+      if (!window.confirm(`把 ${worker.label || worker.id} 的工作程式更新到 Mac 目前的版本？約需一到兩分鐘，期間它不接新任務。`)) return;
+      button.disabled = true;
+      try {
+        await FX.post("/api/shadow/deploy", { worker: worker.id });
+        msg.textContent = "更新中…完成後狀態會自動變回空閒";
+      } catch (err) {
+        msg.textContent = err.message;
+        button.disabled = false;
+      }
+    } }, "遠程更新");
+    return h("span", null, button, msg);
+  }
+
   function workerOccupancy(workers, jobs) {
     const stations = workers.filter((worker) => worker.id !== "auto");
     if (!stations.length) return null;
@@ -348,7 +365,7 @@
         : b.reason === "shadow" ? `影子管道 ${b.shadow_count} 條佔去預算` : null) : null;
       const tone = job || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
       return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
-        h("span.badge." + tone, null, label)), job
+        h("span.badge." + tone, null, label), !job && worker.state === "incompatible" ? updateButton(worker) : null), job
         ? h("a.small", { href: strategyLink(job.code) }, `${job.code} v${job.version}`)
         : blockedText ? h("span.small.muted", null, blockedText)
         : low && worker.admission_text ? h("span.small.muted", null, worker.admission_text) : null);
