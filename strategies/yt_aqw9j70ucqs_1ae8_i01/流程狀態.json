@@ -1,0 +1,67 @@
+{
+ "code": "yt_aqw9j70ucqs_1ae8_i01",
+ "title": "纽约杀戮区(New York Open)结构破坏与FVG/OB嵌套策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_aqw9j70ucqs_1ae8_i01.md",
+ "created": "2026-12-01T14:21:15+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "aQW9J70UCQs:I01",
+  "path": "收件/視頻md/aQW9J70UCQs_v2.7.md.docx",
+  "fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+  "plan": "p20261123-090635-200076",
+  "title": "纽约杀戮区(New York Open)结构破坏与FVG/OB嵌套策略",
+  "family_id": "main_aqw9j70ucqs_i01_71d341b0d762",
+  "source_archive": {
+   "sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+   "size_bytes": 656415,
+   "archive_ref": "fa/facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169.docx",
+   "filename": "aQW9J70UCQs_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "aQW9J70UCQs:I01",
+  "fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+  "normalized_sha256": "32c601663e92ea17ebeb17858f0b90d7297170f13ce2c36897b320c15bc2382e",
+  "version": "2.7",
+  "raw_sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+  "archive": {
+   "sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+   "size_bytes": 656415,
+   "archive_ref": "fa/facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169.docx",
+   "filename": "aQW9J70UCQs_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
+  "prepared_size_bytes": 7033
+ },
+ "updated": "2026-12-01T14:21:15+00:00"
+}
