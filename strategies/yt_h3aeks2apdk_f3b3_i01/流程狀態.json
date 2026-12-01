@@ -1,0 +1,67 @@
+{
+ "code": "yt_h3aeks2apdk_f3b3_i01",
+ "title": "斐波那契回撤与扩展顺势入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
+ "created": "2026-12-01T14:49:09+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "H3AeKS2APdk:I01",
+  "path": "收件/視頻md/H3AeKS2APdk_v2.7.md.docx",
+  "fingerprint": "3efa520c07ddde5f69fd4eda14e51570e321ea033e536c0f303aa6baa3073a60",
+  "plan": "p20261123-090635-200076",
+  "title": "斐波那契回撤与扩展顺势入场策略",
+  "family_id": "main_h3aeks2apdk_i01_1273a3a521ae",
+  "source_archive": {
+   "sha256": "2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b",
+   "size_bytes": 656471,
+   "archive_ref": "2b/2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b.docx",
+   "filename": "H3AeKS2APdk_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "H3AeKS2APdk:I01",
+  "fingerprint": "3efa520c07ddde5f69fd4eda14e51570e321ea033e536c0f303aa6baa3073a60",
+  "normalized_sha256": "c90ddd5a35f50d05c948c71552686b938d734f7df3da889ca05876b3291f233a",
+  "version": "2.7",
+  "raw_sha256": "2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b",
+  "archive": {
+   "sha256": "2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b",
+   "size_bytes": 656471,
+   "archive_ref": "2b/2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b.docx",
+   "filename": "H3AeKS2APdk_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
+  "prepared_size_bytes": 6076
+ },
+ "updated": "2026-12-01T14:49:09+00:00"
+}
