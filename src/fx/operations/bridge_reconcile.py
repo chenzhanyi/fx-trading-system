@@ -70,6 +70,29 @@ def _atomic_json(path: Path, value: dict):
         Path(name).unlink(missing_ok=True)
 
 
+def _all_closed(symbols: list[str]) -> list[str] | None:
+    """品種全部在休市時段 ⟹ 回傳該清單；任一開市、清單空或時段判定不了 ⟹ None（照原流程走）。"""
+    if not symbols:
+        try:
+            from ..data.config import symbols as load_symbols
+            symbols = sorted(load_symbols().keys())
+        except Exception:
+            return None
+    try:
+        from ..data.config import symbols as load_symbols
+        from ..data.quality import open_mask
+        import pandas as pd
+        conf = load_symbols()
+        now = pd.DatetimeIndex([pd.Timestamp.now(tz="UTC")])
+        for symbol in symbols:
+            session = (conf.get(symbol) or {}).get("session")
+            if not session or bool(open_mask(now, session)[0]):
+                return None
+    except Exception:
+        return None
+    return sorted(symbols)
+
+
 def request_for_source(state_path: Path, source_id: str, *, expected_server: str,
                        expected_instance: str | None = None, request_id: str | None = None) -> dict:
     """Create a signed, scoped intent only for current reported open gaps."""
@@ -100,6 +123,11 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
         return {"state": "unknown", "error_summary": f"bridge 未見精確來源 {source_id}"}
     if source.get("server") != expected_server or source.get("instance") != expected_instance:
         return {"state": "identity_mismatch", "error_summary": "實際 bridge source identity 與固定設定不符"}
+    # 先看時段：該來源的品種全部休市 ⟹ 本來就沒有可補的分鐘；週末 MT4 常自己斷線，不能因此記成故障。
+    closed_all = _all_closed(list((source.get("symbols") or {}).keys()))
+    if closed_all:
+        return {"state": "closed", "source_id": source_id, "closed_symbols": closed_all,
+                "checked_at_utc": _now(), "receipt": "市場時段目前關閉；未建立補缺請求"}
     if source.get("connected") is not True:
         return {"state": "offline", "error_summary": "來源 MT4 未連上券商"}
     heartbeat = _epoch(source.get("last_seen"))

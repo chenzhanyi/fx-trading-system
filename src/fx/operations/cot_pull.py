@@ -269,7 +269,8 @@ class PullCoordinator:
                 result = self.runners[row["id"]]()
                 row["result"] = result
                 row["state"] = result.get("state", "unknown") if isinstance(result, dict) else "unknown"
-                if row["state"] not in {"success", "completed"}:
+                # fresh / closed：來源已確認不需補數（新鮮或休市），不是失敗
+                if row["state"] not in {"success", "completed", "fresh", "closed"}:
                     failures.append(f"{row['id']}: {row['state']}")
                     row["error_summary"] = ((result.get("error_summary") or result.get("reason") or
                                               result.get("detail")) if isinstance(result, dict) else None)

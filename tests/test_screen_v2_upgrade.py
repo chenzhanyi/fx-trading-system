@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -69,7 +70,9 @@ def test_declare_before_cross_generation_freeze_binds_real_hashes(tmp_path, monk
 
     new = tmp_path / "strategies" / "alpha_i02"
     new.mkdir()
-    record = {"version": 1, "frozen_at": "2026-12-01T00:00:00.000000+00:00",
+    # 凍結時刻必須晚於上面申報的時刻；用「現在 + 1 天」，不寫死日期（寫死的 2026-12-01 一過就變紅）
+    frozen_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(timespec="microseconds")
+    record = {"version": 1, "frozen_at": frozen_at,
               "sheet_sha256": "3" * 64, "code_sha256": "4" * 64,
               "screen_v2": {"family_id": "alpha", "classification": "B",
                             "family_source_evidence": FAMILY_SOURCE,
@@ -120,7 +123,7 @@ def test_holdout_between_declaration_and_bind_blocks_family_upgrade(tmp_path, mo
     start = cfg["intervals"]["holdout"]["start"]
     db.reserve_holdout("EURUSD", "alpha", "alpha_i01:v1", "holdout", start,
                        "2026-11-19T00:00:00Z", snap.as_dict())
-    record = {"version": 2, "frozen_at": "2026-12-01T00:00:00+00:00",
+    record = {"version": 2, "frozen_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
               "sheet_sha256": "3" * 64, "code_sha256": "4" * 64,
               "screen_v2": {"family_id": "alpha", "classification": "B",
                             "family_source_evidence": FAMILY_SOURCE, "source_evidence": EVIDENCE}}

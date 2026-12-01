@@ -410,3 +410,17 @@ def test_bridge_reconcile_requires_every_symbol_contiguous_before_completed(tmp_
     complete = observe_backfill(receiver, "fxcm-usddemo02", "XAUUSD", 0, 1, [])[0]
     assert complete["state"] == "completed"
     assert all(row["contiguous_complete"] for row in complete["targets_accepted"])
+
+
+def test_bridge_reconcile_weekend_offline_source_is_closed_not_offline(tmp_path, monkeypatch):
+    """休市時 MT4 斷線是常態：品種全部休市 ⟹ 記「closed」（不需補數），不記 offline 故障；開市時照舊 offline。"""
+    from fx.data import quality
+    from fx.operations.bridge_reconcile import request_for_source
+    state_path, state = _bridge_status(tmp_path)
+    state["sources"]["fxcm-usddemo02"]["connected"] = False
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(quality, "open_mask", lambda times, session: [False] * len(times))
+    closed = request_for_source(state_path, "fxcm-usddemo02", expected_server="FXCM-USDDemo02")
+    assert closed["state"] == "closed" and closed["closed_symbols"] == ["EURUSD"]
+    monkeypatch.setattr(quality, "open_mask", lambda times, session: [True] * len(times))
+    assert request_for_source(state_path, "fxcm-usddemo02", expected_server="FXCM-USDDemo02")["state"] == "offline"
