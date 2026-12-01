@@ -27,16 +27,45 @@ class Workstations:
         return runtime, wheels
 
     def install(self, host, settings):
-        runtime, wheels = self.package(settings)
-        if not host.enabled or not runtime.is_file() or not wheels.is_dir():
-            raise ValueError("工作站未啟用或本機未準備 Windows 安裝包")
+        if not host.enabled:
+            raise ValueError("工作站未啟用")
         with self._lock:
-            if self._entries.get(host, ({},))[0].get("client"):
-                raise ValueError("工作站已安裝桌面客戶端，請使用 deploy_windows_client.py 原地更新")
+            client = bool(self._entries.get(host, ({},))[0].get("client"))
             if any(row["state"] == "installing" for row in self._deployments.values()):
-                raise ValueError("已有工作站正在安裝")
+                raise ValueError("已有工作站正在安裝或更新")
+            if client:
+                # 已裝桌面客戶端：原地「只更新後端」（整個 src/fx 代碼＋COT 就緒檢查，失敗自動還原）
+                self._deployments[host.id] = {"state": "installing", "mode": "update-backend",
+                                              "started_at": datetime.now(timezone.utc).isoformat()}
+                Thread(target=self._update_backend, args=(host,), daemon=True).start()
+                return
+            runtime, wheels = self.package(settings)
+            if not runtime.is_file() or not wheels.is_dir():
+                raise ValueError("本機未準備 Windows 安裝包")
             self._deployments[host.id] = {"state": "installing"}
             Thread(target=self._install, args=(host, runtime, wheels), daemon=True).start()
+
+    def _update_backend(self, host):
+        import subprocess
+        import sys
+        started = self._deployments.get(host.id, {}).get("started_at")
+        row = {"state": "installed", "mode": "update-backend", "started_at": started}
+        try:
+            r = subprocess.run([sys.executable, str(ROOT / "scripts" / "deploy_windows_client.py"),
+                                "update-backend", host.id], cwd=ROOT, capture_output=True, timeout=900)
+            if r.returncode != 0:
+                text = (r.stdout + r.stderr).decode("utf-8", "replace")
+                lines = [l for l in text.splitlines() if l.strip() and "post-quantum" not in l
+                         and "store now" not in l and "be upgraded" not in l]
+                row = {"state": "failed", "mode": "update-backend", "started_at": started,
+                       "error": "\n".join(lines[-6:])[-600:] or f"返回碼 {r.returncode}"}
+        except Exception as exc:  # noqa: BLE001
+            row = {"state": "failed", "mode": "update-backend", "started_at": started,
+                   "error": f"{type(exc).__name__}: {exc}"[:600]}
+        row["finished_at"] = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._deployments[host.id] = row
+            self._entries.pop(host, None)          # 下一次列表即重新探測，看指紋是否已一致
 
     def _install(self, host, runtime: Path, wheels: Path):
         row = {"state": "installed"}
@@ -60,9 +89,12 @@ class Workstations:
                 if not busy and monotonic() >= due:
                     self._entries[host] = previous, due, True
                     Thread(target=self._check, args=(host,), daemon=True).start()
-                rows.append({"id": name, "host": host.host, "enabled": True,
-                             "research_enabled": host.research_enabled, "state": "checking", **previous,
-                             "deployment": self._deployments.get(name)})
+                row = {"id": name, "host": host.host, "enabled": True,
+                       "research_enabled": host.research_enabled, "state": "checking", **previous,
+                       "deployment": self._deployments.get(name)}
+                # 檢查更新：探測到的引擎指紋與本機不同（incompatible）⟹ 可遠程更新
+                row["update_available"] = row.get("state") == "incompatible"
+                rows.append(row)
         return rows
 
     def cached(self, hosts) -> list[dict]:
