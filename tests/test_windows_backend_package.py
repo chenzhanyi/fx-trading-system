@@ -82,7 +82,8 @@ def test_backend_readiness_uses_pinned_import_and_cache_checks_without_status():
     assert "deps_sha256()" in code
     assert "$smokePath = Join-Path $stage 'backend-readiness.py'" in backend_branch
     assert "[IO.File]::WriteAllText($smokePath, $smokeCode" in backend_branch
-    assert "$backendReadiness = & $python -B $smokePath | ConvertFrom-Json" in execute_branch
+    assert "$readinessRaw = & $python -B $smokePath 2>&1 | Out-String" in execute_branch
+    assert "ConvertFrom-Json" in execute_branch and "Backend COT readiness check failed (exit" in execute_branch
     assert "$python -B -c $smokeCode" not in execute_branch
 
 
@@ -95,3 +96,15 @@ def test_backend_post_probe_is_informational_when_status_lock_is_busy(monkeypatc
     assert result["ok"] is False
     assert result["informational"] is True
     assert "status lock busy" in result["error"]
+
+
+def test_backend_package_ships_engine_dep_files():
+    """只更新後端也要帶上引擎本體（DEP_FILES）；否則工作站指紋停在舊版，永遠「待更新」。"""
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("dwc", root / "scripts" / "deploy_windows_client.py")
+    dwc = importlib.util.module_from_spec(spec); spec.loader.exec_module(dwc)
+    from fx.stratgen.freeze import DEP_FILES
+    shipped = {p.relative_to(root).as_posix() for p in dwc._backend_sources()}
+    assert set(DEP_FILES) <= shipped

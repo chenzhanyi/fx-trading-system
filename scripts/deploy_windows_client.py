@@ -268,6 +268,9 @@ def _backend_sources():
     })
     # These packages are loaded transitively by the COT source-binding verifier.
     sources.update((ROOT / "src" / "fx" / "data").glob("*.py"))
+    # 引擎本體（DEP_FILES 及其相依）也要一起更新：只送上面幾個檔時，工作站的回測引擎停在舊版，
+    # 依賴指紋（deps_sha256）與 Mac 不符 ⟹ 永遠「待更新」。整個 src/fx 的 .py 一起送（只有代碼，不含數據／快取／設定）。
+    sources.update(p for p in (ROOT / "src" / "fx").rglob("*.py") if "__pycache__" not in p.parts)
     sources.update((ROOT / "src" / "fx" / "inbox").glob("*.py"))
     sources.add(ROOT / "config" / "cot" / "eligibility-registry.json")
     return sorted(path for path in sources if path.is_file())
@@ -534,8 +537,14 @@ try {{
             $smokeCode = 'import fx.shadow.worker; from fx.stratgen.freeze import deps_sha256; print(deps_sha256()[''combined''])'
         }}
         if ($backendOnly) {{
-            $backendReadiness = & $python -B $smokePath | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or $backendReadiness.ok -ne $true -or $backendReadiness.deps -cne '{expected_deps}') {{ throw 'Backend COT readiness check failed' }}
+            $readinessRaw = & $python -B $smokePath 2>&1 | Out-String
+            $readinessExit = $LASTEXITCODE
+            $backendReadiness = $null
+            try {{ $backendReadiness = ($readinessRaw.Trim() -split "`n")[-1] | ConvertFrom-Json }} catch {{ }}
+            if ($readinessExit -ne 0 -or $null -eq $backendReadiness -or $backendReadiness.ok -ne $true -or $backendReadiness.deps -cne '{expected_deps}') {{
+                $tail = ($readinessRaw.Trim() -split "`n" | Select-Object -Last 12) -join "`n"
+                throw ('Backend COT readiness check failed (exit ' + $readinessExit + ', expected deps {expected_deps}):' + "`n" + $tail)
+            }}
         }} else {{
             $deps = & $python -B -c $smokeCode
             if ($LASTEXITCODE -ne 0 -or $deps -cne '{expected_deps}') {{ throw 'Worker dependency fingerprint mismatch' }}
