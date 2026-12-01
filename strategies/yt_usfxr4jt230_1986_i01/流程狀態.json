@@ -1,0 +1,67 @@
+{
+ "code": "yt_usfxr4jt230_1986_i01",
+ "title": "市场做市商(MMXM)买卖模型与SMT确认策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_usfxr4jt230_1986_i01.md",
+ "created": "2026-12-01T14:17:08+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "uSFxr4jT230:I01",
+  "path": "收件/視頻md/uSFxr4jT230_v2.7.md.docx",
+  "fingerprint": "f747988087a483ccc0d3417ff644fc9baef3feac8add2e725ea6151edfb95786",
+  "plan": "p20261123-090635-200076",
+  "title": "市场做市商(MMXM)买卖模型与SMT确认策略",
+  "family_id": "main_usfxr4jt230_i01_eef1ca15847d",
+  "source_archive": {
+   "sha256": "ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321",
+   "size_bytes": 656635,
+   "archive_ref": "ab/ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321.docx",
+   "filename": "uSFxr4jT230_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "uSFxr4jT230:I01",
+  "fingerprint": "f747988087a483ccc0d3417ff644fc9baef3feac8add2e725ea6151edfb95786",
+  "normalized_sha256": "f349cb47ba4c9d226ba6882d10141c0ef4b56059ff2783127ede161d1034fe72",
+  "version": "2.7",
+  "raw_sha256": "ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321",
+  "archive": {
+   "sha256": "ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321",
+   "size_bytes": 656635,
+   "archive_ref": "ab/ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321.docx",
+   "filename": "uSFxr4jT230_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6cc92d305796dafebc3aab1798b518d01abbf144a80baf2dc319c29b7094550d",
+  "prepared_size_bytes": 7484
+ },
+ "updated": "2026-12-01T14:17:08+00:00"
+}
