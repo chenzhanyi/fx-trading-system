@@ -121,7 +121,8 @@ def test_overdue_cot_and_main_batch_pause_reason_are_visible(tmp_path):
     assert "等待 Codex 額度" in view["batches"]["batches"][0]["status_detail"]
 
 
-def test_persisted_pull_receipt_normalizes_empty_gaps_and_keeps_sync_failure(tmp_path):
+def test_persisted_pull_receipt_normalizes_empty_gaps_and_keeps_sync_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(manager_snapshot, "_age_s", lambda *a, **k: 3600.0)   # 固定「剛拉完」，不隨日曆走舊
     raw = {"services": [{"id": "cot-poll", "name": "CFTC 持倉報告同步", "state": "ready"},
                          {"id": "cot-sync", "name": "COT 同步至 windows-mt4", "state": "ready"}],
            "cot_report": {"poll": {"state": "success"},

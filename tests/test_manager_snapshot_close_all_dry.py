@@ -20,7 +20,7 @@ DRY = {"close_all": {"last": {"id": 1, "dry": True}, "in_progress": []}}
 
 
 def test_dry_close_all_flagged_while_halted(tmp_path, monkeypatch):
-    row = _row(tmp_path, monkeypatch, {**DRY, "halt": {"reason": "選單列：全部平倉"}})
+    row = _row(tmp_path, monkeypatch, {**DRY, "halt": {"reason": "全部平倉：選單列", "source": "close_all"}})
     assert "只記下將平的票據" in _texts(row)
 
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import re
+import subprocess
 from pathlib import Path
 
 REASON = "B 類策略要先跑調優批次，由調優選出參數後自動送篩"
@@ -17,13 +17,33 @@ def _is_class_b(code_dir: Path) -> bool:
         return False
 
 
-def _retune_product(code_dir: Path, version) -> bool:
-    """規則單裡有調優升版登記「參數調優升版 vA→v<當前版本>」。"""
-    try:
-        text = (code_dir / "規則單.md").read_text(encoding="utf-8")
-    except OSError:
+def _committed(root: Path, rel) -> bool:
+    """批次清單是倉庫裡已提交的檔案（git ls-files 認得）；讀不到 git 一律當未提交。"""
+    if not isinstance(rel, str) or not rel:
         return False
-    return re.search(rf"參數調優升版 v\d+→v{int(version)}(?!\d)", text) is not None
+    try:
+        out = subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel],
+                             capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0
+
+
+def _retune_product(code_dir: Path, version) -> bool:
+    """這個版本是調優批次升版的產物：某份批次執行記錄裡該策略的 retune.to_version 等於它，
+    且該批次的清單檔已提交。人手 `fx strategy retune`（只在規則單留字樣）不算。"""
+    root = code_dir.parent.parent
+    for path in sorted((root / ".cache" / "tune-batch").glob("*/state.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            st = state["strategies"].get(code_dir.name) or {}
+            if (st.get("retune") or {}).get("to_version") != version:
+                continue
+            if _committed(root, state.get("manifest_path")):
+                return True
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            continue
+    return False
 
 
 def _tune_batch_selected(code_dir: Path, version) -> bool:

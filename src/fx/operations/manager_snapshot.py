@@ -443,6 +443,26 @@ def _shadow_summary(value):
                   lambda m: f"{weekdays[m.group(1)]} {m.group(2)} 時", summary)
 
 
+_SEVERITY = {"normal": 0, "waiting": 1, "attention": 2, "failure": 3}
+GATEWAY_CYCLE_S = 30          # 網關狀態檔的刷新週期（settings live_gateway.cycle_s 可覆蓋）；停更判據＝3 倍
+STALE_CYCLES = 3
+
+
+def _note(row, problems, level, text):
+    """記一條問題：文字進詳情，等級抬高這一行（只升不降），讓整體摘要跟著變色。"""
+    problems.append(text)
+    if _SEVERITY[level] > _SEVERITY.get(row.get("problem_level") or "normal", 0):
+        row["problem_level"] = level
+
+
+def _age_s(stamp, now=None):
+    try:
+        return ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+                ).total_seconds() if stamp else None
+    except (ValueError, TypeError):
+        return None
+
+
 def _enrich_fxnext(row):
     """fx-next lane（只記不送）：心跳取 lane.json，各管道狀態取 status.json；讀不到只留原狀態，不報錯。"""
     import json as _json
@@ -456,13 +476,23 @@ def _enrich_fxnext(row):
     row["last_success_utc"] = lane.get("wall_clock")
     row["success_meaning"] = "fx-next lane 最近一輪巡檢完成（只記不送）"
     problems = []
+    try:
+        from ..live.fx_next_lane import lane_settings
+        poll = lane_settings(system_settings())["poll_seconds"]
+    except Exception:
+        poll = 10.0
+    limit = max(STALE_CYCLES * poll, 120.0)       # 一輪含紙上對照可能較長，留底 2 分鐘
+    age = _age_s(lane.get("wall_clock"))
+    if age is not None and age > limit:
+        _note(row, problems, "failure", f"fx-next lane 停更：{int(age)} 秒沒有完成巡檢")
     for pid in lane.get("pipelines") or []:
         try:
             st = _json.loads((root / pid / "status.json").read_text(encoding="utf-8"))
         except Exception:
             continue
         if st.get("state") in ("paused", "error", "gap", "warmup_incomplete"):
-            problems.append(f"{pid}：{st.get('state')}（{st.get('reason')}）")
+            _note(row, problems, "failure" if st.get("state") == "error" else "attention",
+                  f"{pid}：{st.get('state')}（{st.get('reason')}）")
     row["error_summary"] = "；".join(problems) or None
     # 紙上對照期（只讀對照結果；讀不到就不列）
     compare = []
@@ -521,6 +551,15 @@ def order_ea_status(st: dict, now: datetime | None = None) -> dict:
     return out
 
 
+def _halt_from_close_all(halt, last) -> bool:
+    """目前的人工全停是不是那次全部平倉設下的：來源標記為 close_all（舊記錄看原因前綴），且不早於該次確認。"""
+    if not halt or not last:
+        return False
+    if (halt.get("source") or ("close_all" if str(halt.get("reason") or "").startswith("全部平倉") else None)) != "close_all":
+        return False
+    h, c = _age_s(halt.get("at")), _age_s(last.get("at"))
+    return h is None or c is None or h <= c      # 全停發生得比確認晚（年齡更小）＝之後另行手動全停
+
 def _enrich_order(row):
     """下單網關／無介面下單 MT4：都以網關狀態檔裡「下單 EA 經 v2 回報的快照」為成功依據；讀不到只留原狀態。"""
     import json as _json
@@ -534,45 +573,60 @@ def _enrich_order(row):
     problems = []
     if row.get("id") == "order-gateway":
         row["last_success_utc"] = st.get("updated_at")
+        try:
+            cycle = float((system_settings().get("live_gateway") or {}).get("cycle_s") or GATEWAY_CYCLE_S)
+        except (TypeError, ValueError):
+            cycle = float(GATEWAY_CYCLE_S)
+        gap = _age_s(st.get("updated_at"))
+        if gap is not None and gap > STALE_CYCLES * cycle:
+            _note(row, problems, "failure", f"網關巡檢停更：{int(gap)} 秒沒有刷新狀態（以下為停更前的舊狀態）")
         row["success_meaning"] = ("網關巡檢完成；" + ("可送單" if st.get("mode") == "live" else "只算不送")
                                   + ("（總開關關）" if not st.get("send_enabled") else ""))
         if st.get("send_enabled") and st.get("gate_reasons"):
-            problems.append("不送原因：" + "；".join(st["gate_reasons"][:3]))
+            _note(row, problems, "attention", "不送原因：" + "；".join(st["gate_reasons"][:3]))
         rk = st.get("risk") or {}
+        # 合約大小核對／帳戶身份：狀態檔只留在告警裡，取最近一條定論（較新的「已通過」會蓋掉舊的「未過」）
+        for al in st.get("alerts") or []:
+            msg = str((al or {}).get("msg") or "")
+            if msg.startswith("合約大小核對已通過"):
+                break
+            if msg.startswith("合約大小核對未過"):
+                _note(row, problems, "attention", msg)
+                break
         if st.get("halt"):
-            problems.append(f"人工全停新風險：{(st['halt'] or {}).get('reason')}（減倉照常；resume 解除）")
+            _note(row, problems, "attention", f"人工全停新風險：{(st['halt'] or {}).get('reason')}（減倉照常；resume 解除）")
         ca = st.get("close_all") or {}
         if ca.get("in_progress"):
-            problems.append("全部平倉進行中：" + "、".join(ca["in_progress"]))
-        elif (ca.get("last") or {}).get("dry") and st.get("halt"):
-            # 只在那次全部平倉帶來的全停仍生效時提示；resume 之後只是歷史，不算故障
-            problems.append("最近一次全部平倉在總開關關閉時確認：只記下將平的票據，未送出")
+            _note(row, problems, "attention", "全部平倉進行中：" + "、".join(ca["in_progress"]))
+        elif (ca.get("last") or {}).get("dry") and _halt_from_close_all(st.get("halt"), ca.get("last")):
+            # 只在「那一次」全部平倉帶來的全停仍生效時提示；resume 之後、或之後另行手動全停，都只是歷史
+            _note(row, problems, "attention", "最近一次全部平倉在總開關關閉時確認：只記下將平的票據，未送出")
         rd = st.get("ready") or {}
         if rd and rd.get("ready") is False and st.get("ea"):
-            problems.append(rd.get("note") or "重啟／重連後尚未就緒：只放行減倉")
+            _note(row, problems, "attention", rd.get("note") or "重啟／重連後尚未就緒：只放行減倉")
         if st.get("stopless"):
-            problems.append(f"系統票據沒有止損 {len(st['stopless'])} 張（已補送目標止損；風控按上限計）")
+            _note(row, problems, "failure", f"系統票據沒有止損 {len(st['stopless'])} 張（已補送目標止損；風控按上限計）")
         if rk.get("halted"):
-            problems.append(f"組合風控全停（系統單峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
+            _note(row, problems, "failure", f"組合風控全停（系統單峰值回撤 {(rk['halted'] or {}).get('drawdown_pct')}%），需人工恢復")
         elif rk.get("daily_locked"):
-            problems.append("系統單當日虧損達上限：今天不再新增風險")
+            _note(row, problems, "attention", "系統單當日虧損達上限：今天不再新增風險")
         stat_lines = []
         for sid, s in (st.get("strategies") or {}).items():
             if s.get("frozen"):
-                problems.append(f"{sid} 已凍結：{s['frozen']}")
+                _note(row, problems, "failure", f"{sid} 已凍結：{s['frozen']}")
             br = s.get("breaker") or {}
             sts = s.get("stats") or {}
             if sts:
                 stat_lines.append(f"{sid}：已實現 {sts.get('realized')}、浮動 {sts.get('floating')}、"
                                   f"回撤 {sts.get('drawdown_pct')}%（上限 {sts.get('max_drawdown_pct')}%）")
             if "drawdown" in br:
-                problems.append(f"{sid} 回撤熔斷（{br['drawdown'].get('drawdown_pct')}%），需人工恢復")
+                _note(row, problems, "attention", f"{sid} 回撤熔斷（{br['drawdown'].get('drawdown_pct')}%），需人工恢復")
             if "consecutive" in br:
-                problems.append(f"{sid} 連虧熔斷（{br['consecutive'].get('losses')} 筆），需人工恢復")
+                _note(row, problems, "attention", f"{sid} 連虧熔斷（{br['consecutive'].get('losses')} 筆），需人工恢復")
             elif "daily" in br:
-                problems.append(f"{sid} 當日虧損熔斷，下一個 UTC 日自動解除")
+                _note(row, problems, "attention", f"{sid} 當日虧損熔斷，下一個 UTC 日自動解除")
         if st.get("orphans"):
-            problems.append(f"孤兒票據 {len(st['orphans'])} 張（只報告）")
+            _note(row, problems, "attention", f"孤兒票據 {len(st['orphans'])} 張（只報告）")
         row["strategy_stats"] = stat_lines                    # 選單列逐條顯示每條策略的統計
         um = rk.get("unmanaged") or {}
         row["unmanaged"] = (f"人手單／孤兒單 {um['count']} 張（不計入風控額度，只供參考）" if um.get("count") else None)
@@ -580,7 +634,7 @@ def _enrich_order(row):
         row["order_ea"] = oe                                  # 附屬狀態：下單 EA 在線／離線
         row["detail"] = "；".join(x for x in (row.get("detail"), oe["text"], *stat_lines, row["unmanaged"]) if x)
         if st.get("send_enabled") and not oe["online"]:
-            problems.append(oe["text"])
+            _note(row, problems, "failure", oe["text"])
     else:
         row["last_success_utc"] = ea.get("last_book_at")
         row["success_meaning"] = "下單 EA 經 v2 回報持倉快照；會話保活 SSH 成功"
@@ -594,18 +648,18 @@ def _enrich_order(row):
         except ValueError:
             keep_age = None
         if keep_age is None:
-            problems.append("尚無成功的保活紀錄")
+            _note(row, problems, "attention", "尚無成功的保活紀錄")
         elif keep_age > 30:
-            problems.append(f"保活 SSH 已 {int(keep_age)} 秒未成功（{sess.get('last_error') or '原因不明'}）")
+            _note(row, problems, "failure", f"保活 SSH 已 {int(keep_age)} 秒未成功（{sess.get('last_error') or '原因不明'}）")
         if sess.get("state") in ("start_failed", "remote_down", "stop_failed"):
-            problems.append(f"會話狀態 {sess['state']}：{sess.get('last_error')}")
-        age = ea.get("age_s")
+            _note(row, problems, "failure", f"會話狀態 {sess['state']}：{sess.get('last_error')}")
+        age = _age_s(ea.get("last_book_at"))          # 由最後快照時刻現算；status.json 裡的 age_s 是凍結值
         if not ea:
-            problems.append("下單 EA 尚未回報")
-        elif age is not None and age > 30:
-            problems.append(f"下單 EA 已 {int(age)} 秒沒有回報")
+            _note(row, problems, "attention", "下單 EA 尚未回報")
+        elif age is not None and age > ORDER_EA_ONLINE_S:
+            _note(row, problems, "failure", f"下單 EA 已 {int(age)} 秒沒有回報")
         elif not (ea.get("terminal") or {}).get("connected", True):
-            problems.append("下單 MT4 未連上券商")
+            _note(row, problems, "failure", "下單 MT4 未連上券商")
     row["error_summary"] = "；".join(problems) or None
 
 
@@ -775,6 +829,9 @@ def localize_snapshot(snapshot, root=None):
                     "家裡持倉同步失敗" if sync_level == "failure" else
                     "家裡持倉同步部分完成" if sync_level == "attention" else
                     "家裡持倉同步狀態尚未確認")
+        if row.get("problem_level") in _SEVERITY and state != "stopped":
+            # 網關／EA／lane 自報的問題（全停、熔斷、凍結、無止損票、停更…）也要抬高這一行與整體
+            status_level = max((status_level, row["problem_level"]), key=lambda item: severity[item])
         row.update(status_label=_PRESENTATION[status_level][0], status_color=_PRESENTATION[status_level][1],
                    status_detail=detail, status_level=status_level)
         row["recent_at_local"] = _local_clock(row.get("last_success_utc"))
@@ -807,6 +864,15 @@ def localize_snapshot(snapshot, root=None):
         pull_level = "attention"
     else:
         pull_level = _level(pull_state, pending=pull_pending)
+    pull_finished_at = pull.get("finished_at_utc") or max(
+        (step.get("finished_at_utc") for step in pull.get("steps") or [] if step.get("finished_at_utc")),
+        default=None)
+    pull_age = _age_s(pull_finished_at)
+    pull_stale = False
+    if pull_level == "failure" and pull_age is not None and pull_age > 24 * 3600:
+        # 一次舊的失敗不該一直亮紅到下次拉取：超過 24 小時只提示「已過時」，下次拉取再重新判定
+        pull_level, pull_stale = "attention", True
+        pull_detail = f"上次拉取已過時（{int(pull_age // 3600)} 小時前）：{pull_detail}" if pull_detail else "上次拉取已過時"
     if pull_state not in {None, "idle"}:
         levels.append(pull_level)
     normalized_pull_state = ("completed" if complete_cycle else "failed" if pull_level == "failure" else
@@ -876,6 +942,7 @@ def localize_snapshot(snapshot, root=None):
             stamp = datetime.fromisoformat(str(pull_finished).replace("Z", "+00:00"))
             outcome = ("完成" if complete_cycle else
                        "失敗" if pull_level == "failure" else
+                       "失敗（已過時）" if pull_stale else
                        "部分完成" if pull_level == "attention" else
                        "等待中" if pull_level == "waiting" else "完成")
             completion_label = f"上次拉取：{stamp.astimezone(ZoneInfo('Asia/Singapore')).strftime('%m/%d %H:%M')} {outcome}"

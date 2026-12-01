@@ -51,10 +51,47 @@ def test_guard_allows_tune_batch_products(root):
     assert untuned_b_reason(root / "b_untuned", 1) == REASON       # 調優批次要送的是別的版本
     _tune_state(root, "b_untuned", 1)
     assert untuned_b_reason(root / "b_untuned", 1) is None         # 高原中心＝預設值、不升版
-    # 升版產物：規則單留有「參數調優升版 v1→v2」
+    # 人手 retune 只在規則單留字樣：不放行
     sheet = root / "b_untuned" / "規則單.md"
     sheet.write_text(sheet.read_text(encoding="utf-8") + "\n- Q9 參數調優升版 v1→v2：改預設值\n", encoding="utf-8")
-    assert untuned_b_reason(root / "b_untuned", 2) is None
+    assert untuned_b_reason(root / "b_untuned", 2) == REASON
+
+
+def _git_repo(top, files):
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
+    for rel in files:
+        subprocess.run(["git", "-C", str(top), "add", "--", rel], check=True)
+
+
+def _retune_state(root, code, to_version, manifest="docs/m.json"):
+    d = root.parent / ".cache" / "tune-batch" / "rt"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "state.json").write_text(json.dumps({"manifest_path": manifest, "strategies": {code: {
+        "phase": "done", "retune": {"to_version": to_version}}}}), encoding="utf-8")
+
+
+def test_retune_product_needs_committed_batch(root):
+    (root.parent / "docs").mkdir()
+    (root.parent / "docs" / "m.json").write_text(json.dumps({"strategies": []}))
+    _retune_state(root, "b_untuned", 2)
+    _git_repo(root.parent, [])
+    assert untuned_b_reason(root / "b_untuned", 2) == REASON       # 清單未提交
+    _git_repo(root.parent, ["docs/m.json"])
+    assert untuned_b_reason(root / "b_untuned", 2) is None         # 批次升版且清單已提交
+    assert untuned_b_reason(root / "b_untuned", 3) == REASON       # 別的版本不算
+
+
+def test_manual_retune_after_first_batch_fail_stays_excluded(root):
+    from fx.screen.tune_gate import EXCLUDED_REASON
+    (root.parent / "docs").mkdir()
+    (root.parent / "docs" / "m.json").write_text(json.dumps({"strategies": [{"code": "b_untuned", "version": 1}]}))
+    d = root.parent / ".cache" / "tune-batch" / "zz"
+    d.mkdir(parents=True)
+    (d / "state.json").write_text(json.dumps({"manifest_path": "docs/m.json", "strategies": {
+        "b_untuned": {"phase": "first_batch_fail"}}}), encoding="utf-8")
+    _git_repo(root.parent, ["docs/m.json"])
+    assert untuned_b_reason(root / "b_untuned", 1) == EXCLUDED_REASON
 
 
 def test_job_snapshot_refuses_untuned_b(root, tmp_path):

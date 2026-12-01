@@ -871,10 +871,16 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             let second = NSAlert(); second.messageText = "再次確認：全部平倉"
             second.informativeText = "確認碼 \(code)（\(obj["expires_local"]?.text ?? "60 秒內") 前有效）。\n確認後網關逐張平掉系統票據、撤掉系統掛單；人手單與孤兒單不動。\n同時全停新風險，直到 resume。"
             second.alertStyle = .critical; second.addButton(withTitle: "確認全部平倉"); second.addButton(withTitle: "取消")
-            guard second.runModal() == .alertFirstButtonReturn else { return }
+            guard second.runModal() == .alertFirstButtonReturn, self.mutationsAvailable else { return }
             self.gatewayCLI(["gateway", "close-all-confirm", code]) { [weak self] obj in
                 guard let self else { return }
-                self.alert(obj?["ok"]?.text == "true" ? "全部平倉已受理" : "全部平倉未執行", obj?["message"]?.text ?? "管理器回傳無法辨識的結果。")
+                if obj?["ok"]?.text == "true" {
+                    self.alert("全部平倉已受理", obj?["message"]?.text ?? "管理器回傳無法辨識的結果。")
+                } else {
+                    // 命令列只等幾秒；確認碼在有效期內網關仍可能收到並執行，所以這裡不能說「未執行」
+                    self.alert("全部平倉尚未確認", (obj?["message"]?.text ?? "管理器回傳無法辨識的結果。")
+                        + "\n\n網關若仍在運行，確認碼在有效期（60 秒）內仍可能執行；請看選單列狀態或網關狀態確認是否已進入全部平倉，不要假設沒有執行。")
+                }
                 self.refresh(force: true)
             }
         }
