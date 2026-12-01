@@ -1,0 +1,67 @@
+{
+ "code": "yt_raveshlnr9o_b73d_i01",
+ "title": "20周期唐奇安通道（Donchian Channel 20）突破叠加摆动极值外1倍ATR初始止损与中轨移动止损趋势策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_raveshlnr9o_b73d_i01.md",
+ "created": "2026-12-01T14:22:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "rAVEsHLnr9o:I01",
+  "path": "收件/視頻md/待上传/rAVEsHLnr9o_v2.8.md.docx",
+  "fingerprint": "85bbec7a3af46d3c173321fa3b2e830149196286bac728eac25376895d3a314e",
+  "plan": "p20261123-090635-200076",
+  "title": "20周期唐奇安通道（Donchian Channel 20）突破叠加摆动极值外1倍ATR初始止损与中轨移动止损趋势策略",
+  "family_id": "main_raveshlnr9o_i01_015ecf0da3f0",
+  "source_archive": {
+   "sha256": "b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4",
+   "size_bytes": 870699,
+   "archive_ref": "b4/b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4.docx",
+   "filename": "rAVEsHLnr9o_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "rAVEsHLnr9o:I01",
+  "fingerprint": "85bbec7a3af46d3c173321fa3b2e830149196286bac728eac25376895d3a314e",
+  "normalized_sha256": "45f7185d60bcfc72669b2cf8d633480112c2e5962f6f6e4c965d363b9f145aa8",
+  "version": "2.8",
+  "raw_sha256": "b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4",
+  "archive": {
+   "sha256": "b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4",
+   "size_bytes": 870699,
+   "archive_ref": "b4/b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4.docx",
+   "filename": "rAVEsHLnr9o_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
+  "prepared_size_bytes": 12611
+ },
+ "updated": "2026-12-01T14:22:48+00:00"
+}
