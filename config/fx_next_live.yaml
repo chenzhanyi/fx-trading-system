@@ -1,5 +1,6 @@
 # fx-next 原引擎實盤 lane 登記表（實盤並軌 P2：只記不送，不下任何單）。格式見 src/fx/live/fx_next_registry.py。
-# 每條管道釘死規則檔 sha256、上游 REVISION（<上游>/src/fx/REVISION）與鎖定檔 sha256（requirements.lock）；
+# 每條管道釘死規則檔 sha256、上游 REVISION（<上游>/src/fx/REVISION）、鎖定檔 sha256（requirements.lock）與
+# 工作端回報的引擎碼 sha256（另外工作端啟動時自查 venv 已裝套件對鎖定檔）；
 # 任一不符 ⟹ 只有那條管道暫停並寫明原因。只收 EURUSD / XAUUSD；改上線時刻或暖機天數須另開管道代號。
 schema_version: 1
 pipelines:
@@ -21,6 +22,8 @@ pipelines:
     upstream:
       revision: d99fd476a0365476f98c7979bb5faf2e268ac704
       lock_sha256: 644d073abe7ee25c8db5a76695c640b509faa681a1225c2a316cc31a237a55ee
+      # 工作端回報的引擎碼雜湊（fx_rules.module_sha256）：上游改引擎碼不改 REVISION 也會被擋下（暫停這條管道）
+      engine_code_sha256: 51c489a897df288d3e73ae1a3ddf30ddf146bb6da2429b663cbeb1134f1d094d
     # 紙上對照期（實盤並軌 P5）：自上線時刻起與同一段數據上的離線回測逐筆對照；結果在 data/live_compare/<管道>/。
     compare:
       start_utc: "2026-11-29T22:00:00+00:00"

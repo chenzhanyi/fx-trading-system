@@ -78,6 +78,18 @@ def decision_bars(times: pd.Series, timeframe: str, start, end):
     return None, None
 
 
+class PipelineCollision(ValueError):
+    """影子管道與 fx-next 管道同名（共用 live_targets 命名空間）：拒絕寫入。"""
+
+
+def _check_owner(pipeline: str, last: dict | None, engine: str):
+    """同一個 targets.jsonl 只能由一種引擎寫（我方影子 native／fx-next lane fx_next）。"""
+    if last is not None and last.get("engine") != engine:
+        raise PipelineCollision(
+            f"管道代號 {pipeline} 撞名：{FILE_NAME} 已由 {last.get('engine')} 寫入，這次是 {engine}；"
+            f"影子管道與 fx-next 管道共用目標單目錄，須改用不同代號")
+
+
 class TargetRecorder:
     """每條管道一個 targets.jsonl。調用方負責吞掉異常（目標是次要輸出，不能影響影子）。"""
 
@@ -135,6 +147,10 @@ class TargetRecorder:
             raise ValueError("影子已有判定但在行情中找不到判定根")
         pipeline = config["id"]
         last = self.last(pipeline)
+        _check_owner(pipeline, last, "native")
+        if last is not None and pd.Timestamp(as_of_bar) < pd.Timestamp(last["as_of_bar"]):
+            raise ValueError(f"{pipeline} 的判定根 {pd.Timestamp(as_of_bar).isoformat()} 早於上一份"
+                             f"（{last['as_of_bar']}），拒絕倒退")
         seq = 1 if last is None else last["seq"] + 1
         book = derive_native(execution, config, seq=seq, as_of_bar=as_of_bar, valid_until=valid_until,
                              recorded_at=self.clock(), shadow_as_of=status.get("as_of"))
@@ -156,6 +172,7 @@ class TargetRecorder:
         pipeline = book["pipeline"]
         line = encode_book(book)
         last = self.last(pipeline)
+        _check_owner(pipeline, last, book["engine"])
         expected = 1 if last is None else last["seq"] + 1
         if book["seq"] != expected:
             raise ValueError(f"{pipeline} 的 seq 應為 {expected}，收到 {book['seq']}")

@@ -11,7 +11,7 @@ PYTHONPATH 只含上游 ``<fx-next>/src``，所以這裡的 ``fx`` 是 fx-next �
 請求 {"op": ..., ...}；回覆 {"ok": true, ...} 或 {"ok": false, "code": ..., "error": ...}，出錯後照常等下一個請求。
 
 op：
-- hello：版本資訊（上游 REVISION、引擎代碼雜湊、Python）。
+- hello：版本資訊（上游 REVISION、引擎代碼雜湊、Python）與 venv 已裝套件對上游 requirements.lock 的自查 lock_check。
 - init：{pipeline, rule_path, version, symbol, npz_path} 載入規則與分鐘陣列（t_minutes + 9 個價格欄）。
 - append：{pipeline, t: [...], prices: {欄: [...]}} 追加分鐘（必須嚴格遞增）。
 - evaluate：{pipeline, through, go_live, load_start, expect_rows} 用 t ≤ through 的分鐘由上線日重跑。
@@ -61,7 +61,57 @@ def _hello(_req):
     code_sha, _ = fx_rules.module_sha256()
     return {"revision": rev.read_text(encoding="utf-8").strip() if rev.is_file() else None,
             "engine_code_sha256": code_sha, "engine_code": fx_rules.code_version_text(code_sha),
-            "python": sys.version.split()[0], "pid": os.getpid()}
+            "python": sys.version.split()[0], "pid": os.getpid(),
+            "lock_check": lock_check(pkg.parent.parent / "requirements.lock")}
+
+
+def _marker_true(marker: str):
+    """鎖定檔的環境條件：只認 ``python_version <比較> "x.y"``；其他條件 ⟹ None（判讀不了）。"""
+    import operator
+    import re
+    m = re.fullmatch(r'\s*python_version\s*(<=|>=|==|!=|<|>)\s*["\']([0-9.]+)["\']\s*', marker)
+    if not m:
+        return None
+    ops = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "==": operator.eq,
+           "!=": operator.ne}
+    want = tuple(int(x) for x in m.group(2).split("."))
+    return ops[m.group(1)](sys.version_info[:len(want)], want)
+
+
+def lock_check(path) -> dict:
+    """venv 已裝套件（importlib.metadata）逐項對 requirements.lock 的 name==version。缺檔、缺套件、版本不同、
+    條件判讀不了 ⟹ ok false 並列出原因（lane 據此暫停該管道）。"""
+    from importlib import metadata
+    path = Path(path)
+    if not path.is_file():
+        return {"ok": False, "checked": 0, "problems": [f"找不到 {path.name}"]}
+    problems, checked = [], 0
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        spec, _, marker = line.partition(";")
+        if marker.strip():
+            applies = _marker_true(marker)
+            if applies is None:
+                problems.append(f"判讀不了的條件：{line}")
+                continue
+            if not applies:
+                continue
+        name, sep, want = spec.strip().partition("==")
+        name, want = name.strip(), want.strip()
+        if not sep or not name or not want:
+            problems.append(f"不是精確版本：{line}")
+            continue
+        checked += 1
+        try:
+            got = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            problems.append(f"{name} 未安裝（鎖定 {want}）")
+            continue
+        if got != want:
+            problems.append(f"{name} 已裝 {got}，鎖定 {want}")
+    return {"ok": not problems, "checked": checked, "problems": problems}
 
 
 def _init(req):

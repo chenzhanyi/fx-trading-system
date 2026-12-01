@@ -51,6 +51,7 @@ BAR_COLS = ["time", *PRICE_FIELDS, "source", "backfill"]
 NY = "America/New_York"
 M1 = pd.Timedelta(minutes=1)
 RETRY_AFTER_S = 30.0
+PIN_RETRY_S = 300.0                       # 引擎碼／套件釘子不符：等人處理，5 分鐘才再起一次工作端核對
 
 
 # ── 路徑與設定 ─────────────────────────────────────────
@@ -299,6 +300,24 @@ class MarketFeed:
 
 
 # ── 長駐工作端 ─────────────────────────────────────────
+class PinMismatch(RuntimeError):
+    """工作端回報的引擎碼雜湊或已裝套件與登記的釘子不符：那條管道暫停（同其他釘子不符）。"""
+
+
+def worker_pin_problems(spec, info: dict) -> list[str]:
+    """工作端 hello 的版本資訊對登記：引擎碼 sha256（登記了才比）、venv 已裝套件對 requirements.lock（工作端有回報才比）。"""
+    out = []
+    want = getattr(spec, "engine_code_sha256", None)
+    if want is not None:
+        got = info.get("engine_code_sha256")
+        if got != want:
+            out.append(f"上游引擎碼 sha256 不符：登記 {want[:12]}，工作端回報 {str(got)[:12]}")
+    lock = info.get("lock_check")
+    if isinstance(lock, dict) and not lock.get("ok"):
+        out.append("工作端 venv 已裝套件與 requirements.lock 不符：" + "、".join(map(str, (lock.get("problems") or [])[:5])))
+    return out
+
+
 class WorkerFailed(RuntimeError):
     """工作端進程死亡、逾時或協議錯亂：要重啟。"""
 
@@ -525,6 +544,7 @@ class FxNextLane:
         self.trades = None
         self.retry_at = 0.0
         self.period_s = TIMEFRAME_MINUTES[spec.timeframe] * 60 if spec.timeframe in TIMEFRAME_MINUTES else 0
+        self.collision = None             # 與我方影子管道同名（共用目標單目錄）⟹ 暫停，見 run()
         self.status = {"pipeline": spec.id, "test": spec.test, "symbol": spec.symbol, "source": spec.source,
                        "decision_timeframe": spec.timeframe, "go_live_utc": spec.go_live.isoformat(),
                        "strategy_id": spec.strategy_id if spec.rule_sha256 else None, "state": "starting",
@@ -662,6 +682,10 @@ class FxNextLane:
             raise
         info = self.evaluator.info
         self.status.update(worker={k: info.get(k) for k in ("pid", "python", "revision", "engine_code")})
+        problems = worker_pin_problems(self.spec, info)
+        if problems:
+            self.close()
+            raise PinMismatch("；".join(problems))
 
     def _evaluate_once(self, through: int) -> dict:
         """重跑一次；工作端死掉（或逾時）就重啟、重新載入全部分鐘再試一次，仍失敗才往上拋。"""
@@ -751,6 +775,8 @@ class FxNextLane:
     def step(self, now: pd.Timestamp, pins: dict, stop=lambda: False) -> int:
         """一輪：查版本釘子 → 暖機快照 → 接收新分鐘 → 逐根判定根記目標。回傳本輪新增的分鐘＋目標數（0＝無進展）。"""
         problems = pin_problems(self.spec, pins)
+        if self.collision:
+            problems = [self.collision, *problems]
         if problems:
             self.close()
             self._set("paused", "；".join(problems))
@@ -765,6 +791,11 @@ class FxNextLane:
                 self.trades = TradeLog(self.dir / "trades.jsonl")
             admitted = self._admit(now)
             books = self._evaluate_pending(stop)
+        except PinMismatch as exc:
+            self.close()
+            self.retry_at = time.monotonic() + PIN_RETRY_S
+            self._set("paused", str(exc))
+            return 0
         except (WorkerFailed, WorkerRequestError, fnb.BackendUnavailable) as exc:
             self.close()
             self.retry_at = time.monotonic() + RETRY_AFTER_S
@@ -815,10 +846,11 @@ def run(*, once: bool = False, poll_seconds: float | None = None, now=None, regi
                                                                   timeout_s=opts["request_timeout_s"]))
     lanes = [FxNextLane(spec, root=root, recorder=recorder, feed=feed, evaluator_factory=factory, clock=clock)
              for spec in load_registry(registry, settings)]
+    _mark_collisions(lanes, settings)
     poll = opts["poll_seconds"] if poll_seconds is None else float(poll_seconds)
     stop = lambda: stop_flag[0]  # noqa: E731
     from .paper_compare import Scheduler
-    compare_sched = Scheduler()           # 紙上對照（P5）：登記了 compare 的管道，有新判定根、距上次滿一小時才重跑
+    compare_sched = Scheduler()           # 紙上對照（P5）：有新判定根、距上次滿一小時才重跑；在背景線程跑，不擋目標發布
     try:
         while not stop():
             pins = upstream_pins(backend["upstream_root"])
@@ -851,12 +883,27 @@ def run(*, once: bool = False, poll_seconds: float | None = None, now=None, regi
                 while not stop() and time.monotonic() < deadline:
                     time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
     finally:
+        compare_sched.wait(None if once else 5.0)   # 補跑模式等對照跑完；長駐模式不為它拖延關閉（寫入是原子的）
         for lane in lanes:
             lane.close()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
         lock.close()
     return {lane.spec.id: dict(lane.status) for lane in lanes}
+
+
+def _mark_collisions(lanes, settings: dict):
+    """fx-next 管道代號與我方影子管道撞名（兩者的目標單共用 live_targets 命名空間）⟹ 那條管道暫停並寫明原因。
+    寫入端（TargetRecorder）另按檔內已記的引擎把關；這裡是在第一份寫入之前就擋下。"""
+    from ..shadow.runner import journal_root
+    try:
+        shadow = journal_root(settings)
+    except Exception:                     # noqa: BLE001 — 讀不到影子根就只靠寫入端把關
+        return
+    for lane in lanes:
+        if lane.spec.problem is None and (shadow / lane.spec.id).is_dir():
+            lane.collision = (f"管道代號 {lane.spec.id} 與影子管道撞名（{shadow / lane.spec.id}）："
+                              "兩者共用目標單目錄，須另開管道代號")
 
 
 def threading_main() -> bool:

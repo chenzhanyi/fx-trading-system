@@ -413,3 +413,115 @@ def test_cli_status_runs_without_lane(tmp_path, capsys):
     main(["live", "fxnext", "status"])
     out = capsys.readouterr().out
     assert "test-fxnext-h1sma-eurusd［測試］" in out and "未運行" in out
+
+
+# ── 代碼審查 12-01 第 13 條與 fx-next 輕項 ─────────────────────
+def test_committed_registry_pins_full_engine_code_sha():
+    (spec,) = load_registry()
+    assert spec.engine_code_sha256 and len(spec.engine_code_sha256) == 64
+    books = config.ROOT / "data" / "live_targets" / spec.id / "targets.jsonl"
+    if books.is_file():                                   # 只讀：最近一份目標的引擎碼就是登記的那個
+        last = json.loads(books.read_bytes().rstrip(b"\n").rsplit(b"\n", 1)[-1])
+        assert last["strategy_fingerprint"]["code_sha256"] == spec.engine_code_sha256
+
+
+def test_registry_engine_code_pin_is_validated(tmp_path):
+    up = {"revision": "a" * 40, "lock_sha256": "b" * 64}
+    path = _write_registry(tmp_path, [
+        _entry(id="test-pinned", upstream=dict(up, engine_code_sha256="c" * 64)),
+        _entry(id="test-unpinned", upstream=up),
+        _entry(id="test-badpin", upstream=dict(up, engine_code_sha256="C" * 64)),
+        _entry(id="prod-unpinned", test=False, upstream=up),
+        _entry(id="prod-pinned", test=False, upstream=dict(up, engine_code_sha256="c" * 64))])
+    specs = {s.id: s for s in load_registry(path)}
+    assert specs["test-pinned"].problem is None and specs["test-pinned"].engine_code_sha256 == "c" * 64
+    assert specs["test-unpinned"].problem is None and specs["test-unpinned"].engine_code_sha256 is None
+    assert "engine_code_sha256" in specs["test-badpin"].problem
+    assert "正式管道須釘" in specs["prod-unpinned"].problem
+    assert specs["prod-pinned"].problem is None
+
+
+class _Info(FakeEvaluator):
+    extra: dict = {}
+
+    def __init__(self, spec):
+        super().__init__(spec)
+        self.info = dict(self.info, **self.extra)
+
+
+def _lane_with(tmp_path, fake_market, spec, factory):
+    return FxNextLane(spec, root=tmp_path / "lane", recorder=TargetRecorder(tmp_path / "targets"), feed=fake_market,
+                      evaluator_factory=factory, log=lambda m: None)
+
+
+def test_worker_engine_code_mismatch_pauses_the_pipeline_without_books(tmp_path, fake_market):
+    spec = _spec(engine_code_sha256="f" * 64)                         # FakeEvaluator 回報 "e" * 64
+    lane = _lane_with(tmp_path, fake_market, spec, FakeEvaluator)
+    pins = {"revision": spec.upstream_revision, "lock_sha256": spec.lock_sha256}
+    assert lane.step(pd.Timestamp("2025-12-10T00:00Z"), pins) == 0
+    assert lane.status["state"] == "paused" and "引擎碼" in lane.status["reason"]
+    assert lane.evaluator is None
+    assert not (tmp_path / "targets" / "test-unit" / "targets.jsonl").exists()
+    ok = _lane_with(tmp_path / "ok", fake_market, _spec(engine_code_sha256="e" * 64), FakeEvaluator)
+    assert ok.step(pd.Timestamp("2025-12-10T00:00Z"), pins) > 0 and ok.status["state"] == "current"
+
+
+def test_worker_venv_not_matching_lock_pauses_the_pipeline(tmp_path, fake_market):
+    class BadLock(_Info):
+        extra = {"lock_check": {"ok": False, "problems": ["numpy 已裝 2.1.0，鎖定 2.0.2"]}}
+    spec = _spec()
+    lane = _lane_with(tmp_path, fake_market, spec, BadLock)
+    assert lane.step(pd.Timestamp("2025-12-10T00:00Z"), {"revision": spec.upstream_revision,
+                                                          "lock_sha256": spec.lock_sha256}) == 0
+    assert lane.status["state"] == "paused" and "requirements.lock" in lane.status["reason"]
+    assert "numpy" in lane.status["reason"]
+
+
+def test_worker_lock_check_compares_installed_packages(tmp_path):
+    import importlib.util
+    from importlib import metadata
+    path = config.ROOT / "src" / "fx" / "external" / "fx_next_live_worker.py"
+    sp = importlib.util.spec_from_file_location("_fxn_live_worker_probe", path)
+    mod = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(mod)
+    lock = tmp_path / "requirements.lock"
+    lock.write_text(f"# 註解\npytest=={metadata.version('pytest')}\nold-only==1.0 ; python_version < \"3.0\"\n",
+                    encoding="utf-8")
+    assert mod.lock_check(lock) == {"ok": True, "checked": 1, "problems": []}
+    lock.write_text("pytest==0.0.1\nno-such-package-xyz==1.0\nweird==1 ; sys_platform == 'x'\n", encoding="utf-8")
+    got = mod.lock_check(lock)
+    assert not got["ok"] and len(got["problems"]) == 3
+    assert not mod.lock_check(tmp_path / "missing.lock")["ok"]
+
+
+def test_mapping_that_fails_book_validation_records_an_invalid_book(monkeypatch):
+    from fx.live import fx_next_map
+    monkeypatch.setattr(fx_next_map, "map_positions",
+                        lambda *a, **k: ([{"leg_id": "bad", "side": "long"}], [], 0))
+    book, _ = _book(_ev())                                             # 以前在這裡拋 TargetBookError
+    assert book["status"] == "invalid" and "校驗不合格" in book["invalid_reason"]
+    assert book["positions"] is None and book["pending"] is None
+    validate(book)
+
+
+def test_lane_keeps_going_when_a_mapping_fails_validation(tmp_path, fake_market, monkeypatch):
+    from fx.live import fx_next_map
+    real = fx_next_map.map_positions
+    monkeypatch.setattr(fx_next_map, "map_positions",
+                        lambda ev, **k: ([{"leg_id": "bad"}], [], 0) if ev["positions"] else real(ev, **k))
+    _run_lane(tmp_path, fake_market, "2025-12-10T00:00Z")
+    books = _books(tmp_path)
+    assert len(books) == 50 and any(b["status"] == "invalid" for b in books)   # 沒卡在同一根判定根
+    assert any(b["status"] == "ok" for b in books)
+
+
+def test_fx_next_pipeline_named_like_a_shadow_pipeline_is_paused(tmp_path, fake_market):
+    shadow = tmp_path / "shadow"
+    (shadow / "test-unit").mkdir(parents=True)
+    spec = _spec()
+    lane = _lane_with(tmp_path, fake_market, spec, FakeEvaluator)
+    lane_mod._mark_collisions([lane], {"shadow": {"directory": str(shadow)}})
+    assert lane.step(pd.Timestamp("2025-12-10T00:00Z"), {"revision": spec.upstream_revision,
+                                                          "lock_sha256": spec.lock_sha256}) == 0
+    assert lane.status["state"] == "paused" and "撞名" in lane.status["reason"]
+    assert not (tmp_path / "targets" / "test-unit" / "targets.jsonl").exists()

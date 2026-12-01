@@ -4,10 +4,22 @@
 - **lane 這一邊**：由目標持倉單序列重建的交易（每個主倉 leg 一筆；``.p<n>`` 加倉腿計入加倉次數；分批止盈的
   各段 ``:x<n>``／``:r`` 併回主倉一筆，某段消失＝一次分批平倉；掛單不算交易，成交後才算）——信號根＝第一份
   列出它的目標的判定根，止損、止盈每次改動都記下，出場根＝第一份不再列出它的有效目標；出場價取 lane 的已平倉交易
-  記錄（trades.jsonl，上游 trades.csv 同欄同字串）。紙上帳（網關帳本 paper_fill）的成交另附在每一筆上，與信號價
-  相減得出滑點（只列數字，不算不一致）。
+  記錄（trades.jsonl，上游 trades.csv 同欄同字串）。同一個主倉 leg_id 出場後又出現 ⟹ 另一筆（不覆寫前一筆）。
 - **基準**：同事提供的記錄（放在 ``data/live_compare/<管道>/reference/``：上游影子帳本 shadow_trades.jsonl 或
   trades.csv），沒有就用同一段數據（lane 實際用過的分鐘）上的 fx-next 離線回測（做法同 P2 逐筆一致）。
+- **紙上帳**（網關帳本 paper_fill）：有成交的那一筆，紙上進、出場價與 lane 的進、出場價相差不得超過「成交當時
+  記下的點差（報價 ask−bid）＋執行容差」（EXEC_ALLOW_PIPS：目標在引擎成交那分鐘之後才發布、紙上按下一份 EA 快照
+  成交，這段延遲的容差，暫定 EURUSD 2 點、XAUUSD 30 點），超過 ⟹「執行偏差」。
+
+執行路徑（第十三節第 5 項之外的必要條件）：lane 以止損（止盈）出場、出場價卻比最後一份目標的止損（止盈）有利超過
+當時點差 ⟹ 止損（止盈）是在兩份目標之間的盤中移動的，網關與券商端看不到 ⟹「執行偏差」（exit_path）。跳空越過止損
+（出場價較差）券商端同樣會發生，不算。
+
+離線基準能證明與不能證明的：
+- 能：信號根、方向、加倉次數、出場根（重跑的決定與一次跑完的決定相同）；目標單表達得了引擎的部位（無效份數）。
+- 不能：離線基準與 lane 是同一個引擎、同一段分鐘 ⟹ 進出場價、止損止盈改動兩邊必然相同，這幾項是自比；
+  券商端真實的執行（點差、滑點、盤中移動止損、掛單重錨）只能靠紙上成交（exec_entry／exec_exit）與 exit_path 看，
+  紙上成交仍是模擬（按 EA 報價成交，不經券商撮合），真正的執行要到小手數真倉才驗得到。
 
 每一筆比對的項目（第九節）：信號根、方向、加倉次數、止損止盈改動（基準只有出場記錄：以止損出場的，lane 最後的
 止損價須與出場價相差在點差內；以止盈出場的同理看止盈價）、出場根、進出場價差在當時記錄的點差內（lane 分鐘的
@@ -15,16 +27,28 @@ ask−bid）。另外每一份無效的目標持倉單（目標單仍表達不�
 「無法表達」；掛單、分批止盈、加倉掛單已能表達，不再算。
 
 不一致的分類（自動判，只是建議）：無法表達、缺資料、行情源不同（基準記錄自己寫明的報價來源與我方不同時才自動判，
-並視為已說明）、未解釋。說明由人填在 ``explanations.json``（重跑保留，只新增不刪）。
+並視為已說明）、執行偏差、未解釋。說明由人填在 ``explanations.json``（重跑保留，只新增不刪）。
 
-通過（第十三節第 5 項）：滿 4 週或比對滿 20 筆，且沒有未說明的不一致；另要求至少比到 1 筆（一筆都沒有不算逐筆一致）。
+說明只對寫下時的那條不一致有效：
+- 無效目標的連續段，代號帶起訖 seq（``book:seq<首>-<尾>``）。說明只蓋住寫下時已有的那一段；之後段落變長，延長的
+  部分是新的一條（``book:seq<尾+1>-<新尾>``），未說明。
+- 逐筆的不一致綁定兩邊的數值（values_sha256）：寫下說明時（或改了說明文字時）綁定當時檔案裡的數值；之後數值變了
+  ⟹ 說明不再算數（explanation_stale），要重新確認（改寫說明文字即重新綁定到最近一次對照的數值）。
+
+已對照區間＝上線起到最後一份有效目標（through_utc）。之後的基準交易不剔除：lane 在那段時間是無效目標或缺目標 ⟹
+算不一致；lane 還沒走到 ⟹「尚未比對」（after_horizon_pending）。
+
+通過（第十三節第 5 項）：已對照區間滿 4 週（days_compared，不看牆上時鐘）或比對滿 20 筆，且沒有未說明的不一致
+（包括每一段無效目標）；另要求至少比到 1 筆（一筆都沒有不算逐筆一致）。
 """
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -37,7 +61,10 @@ SCHEMA_VERSION = 1
 MIN_DAYS = 28
 MIN_TRADES = 20
 RUN_EVERY_S = 3600
-CATEGORIES = ("無法表達", "缺資料", "行情源不同", "未解釋")
+CATEGORIES = ("無法表達", "缺資料", "行情源不同", "執行偏差", "未解釋")
+#: 紙上成交對 lane 價格的執行容差（點，另加成交當時記下的點差）：目標發布與紙上成交都晚於引擎成交那一分鐘。
+EXEC_ALLOW_PIPS = {"EURUSD": 2.0, "XAUUSD": 30.0}
+DEFAULT_EXEC_ALLOW_PIPS = 2.0
 AUTO_EXPLAINED = ("行情源不同",)
 STOP_REASONS = ("止蝕", "保本止蝕", "移動止蝕")
 TARGET_REASONS = ("止盈",)
@@ -45,7 +72,9 @@ OUR_SOURCES = ("fxcm", "福匯")
 CHECK_TEXT = {"presence": "只有一邊有這筆交易", "signal_bar": "信號根", "direction": "方向",
               "pyramid_adds": "加倉次數", "entry_price": "入場價差", "exit_bar": "出場根", "exit_price": "出場價差",
               "stop_final": "止損改動（最後止損價對止損出場價）", "target_final": "止盈改動（最後止盈價對止盈出場價）",
-              "book": "目標持倉單無法表達"}
+              "book": "目標持倉單無法表達", "exec_entry": "紙上入場價對 lane 入場價（點差＋執行容差）",
+              "exec_exit": "紙上出場價對 lane 出場價（點差＋執行容差）",
+              "exit_path": "盤中移動的止損止盈（出場價對最後一份目標）"}
 PRICE_CHECKS = ("entry_price", "exit_price", "stop_final", "target_final")
 SIDE_MAP = {"long": "long", "short": "short", "buy": "long", "sell": "short", "多": "long", "空": "short"}
 # 上游 trades.csv 的欄位（i7 影子盤只有前 25 欄）：shadow_trades.jsonl 的 trade 若是列表，按這個次序對欄。
@@ -223,8 +252,9 @@ def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict
                 run.update(last_seq=book["seq"], last_bar=as_of.isoformat())
             else:
                 run = {"first_seq": book["seq"], "last_seq": book["seq"], "first_bar": as_of.isoformat(),
-                       "last_bar": as_of.isoformat(), "reason": book.get("invalid_reason")}
+                       "last_bar": as_of.isoformat(), "reason": book.get("invalid_reason"), "books": []}
                 invalid.append(run)
+            run["books"].append((book["seq"], as_of.isoformat()))
             continue
         run = None
         last_ok = as_of
@@ -245,6 +275,11 @@ def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict
             leg = merged["leg"]
             tr = trades.get(main)
             if tr is None or tr.get("exit_bar") is not None:
+                if tr is not None:                         # 同一 leg_id 出場後又出現：前一筆另存，不覆寫
+                    n = 2
+                    while f"{main}@{n}" in trades:
+                        n += 1
+                    trades[f"{main}@{n}"] = tr
                 entry = _utc(leg["entry_time"])
                 try:
                     seq = int(main.rsplit("-", 1)[1])
@@ -277,9 +312,10 @@ def lane_trades(books: list[dict], start: pd.Timestamp) -> tuple[dict, list[dict
 
 # ── 對照 ───────────────────────────────────────────────
 def pass_status(days: int, trades: int, unexplained: int) -> tuple[bool, list[str]]:
+    """days＝已對照區間的天數（到最後一份有效目標），不是牆上時鐘。"""
     reasons = []
     if days < MIN_DAYS and trades < MIN_TRADES:
-        reasons.append(f"未滿 4 週（第 {days} 天）且比對未滿 {MIN_TRADES} 筆（{trades} 筆）")
+        reasons.append(f"已對照區間未滿 4 週（{days} 天）且比對未滿 {MIN_TRADES} 筆（{trades} 筆）")
     if trades < 1:
         reasons.append("期內還沒有可比對的交易")
     if unexplained:
@@ -310,18 +346,49 @@ def _ours(source) -> bool | None:
     return any(x in s for x in OUR_SOURCES)
 
 
+def _values_sha(m: dict) -> str:
+    """一條不一致的兩邊數值（說明綁定用）。"""
+    doc = {"check": m["check"], "lane": m["lane"], "reference": m["reference"]}
+    return hashlib.sha256(json.dumps(doc, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _span_id(first_seq: int, last_seq: int) -> str:
+    return f"book:seq{int(first_seq)}-{int(last_seq)}"
+
+
+def _has_text(it) -> bool:
+    return isinstance(it, dict) and bool(str(it.get("explanation") or "").strip())
+
+
+def _invalid_segments(run: dict, items: dict) -> list[dict]:
+    """把一段連續的無效目標按已說明的起訖切開：從段首起，取已有說明、且尾 seq 不超過現尾的最長一段；其餘（延長的
+    部分）是新的一段。每段的代號都帶起訖 seq，說明只蓋住寫下時已有的那一段。"""
+    books = run["books"]
+    out, i = [], 0
+    while i < len(books):
+        first = books[i][0]
+        end = len(books) - 1
+        for j in range(len(books) - 1, i - 1, -1):
+            if _has_text(items.get(_span_id(first, books[j][0]))):
+                end = j
+                break
+        out.append({"first_seq": first, "last_seq": books[end][0], "first_bar": books[i][1],
+                    "last_bar": books[end][1], "reason": run["reason"]})
+        i = end + 1
+    return out
+
+
 def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, start, now, books: list[dict],
             lane_exits: dict, through_of: dict, spread_at, reference: list[dict] | None, reference_meta: dict,
-            paper_fills: list[dict], out_dir: Path) -> dict:
+            paper_fills: list[dict], out_dir: Path, exec_allow_pips: float = DEFAULT_EXEC_ALLOW_PIPS) -> dict:
     """逐筆對照，寫 report.json、trades.jsonl、explanations.json（保留人工說明），返回報告。"""
     start, now = _utc(start), _utc(now)
     through_of = {_utc(k): _utc(v) for k, v in through_of.items()}
     lane, invalid, last_ok = lane_trades(books, start)
-    horizon = max(through_of.values()) if through_of else None
-    if last_ok is not None and last_ok in through_of:
-        horizon = through_of[last_ok]
-    refs = [] if reference is None else [r for r in reference if r["entry_time"] >= start
-                                         and (horizon is None or r["entry_time"] <= horizon)]
+    # 已對照區間：到最後一份有效目標（重跑到的分鐘）；沒有有效目標 ⟹ 一筆都還沒對照
+    horizon = None if last_ok is None else through_of.get(last_ok, last_ok)
+    last_book_bar = max((_utc(b["as_of_bar"]) for b in books if _utc(b["as_of_bar"]) >= start), default=None)
+    refs = [] if reference is None else [r for r in reference if r["entry_time"] >= start]
     # 配對：同入場分鐘＋方向＋持倉編號 → 同分鐘同編號（方向不同）→ 同方向同編號、入場相差不超過一根判定 K 線
     from .fx_next_registry import TIMEFRAME_MINUTES
     period = pd.Timedelta(minutes=TIMEFRAME_MINUTES.get(timeframe, 60))
@@ -350,10 +417,24 @@ def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, star
     fills_by_leg: dict[str, list] = {}
     for f in paper_fills:
         fills_by_leg.setdefault(_main_of(str(f.get("leg_id")))[0], []).append(f)
+    trades_per_leg: dict[str, int] = {}
+    for tr in lane.values():
+        trades_per_leg[tr["leg_id"]] = trades_per_leg.get(tr["leg_id"], 0) + 1
     ok_books = {_utc(b["as_of_bar"]): b for b in books if b["status"] == "ok"}
+    allow = float(exec_allow_pips) * pip
+
+    # 人工說明：explanations.json（只新增不刪；重跑保留）——先讀，無效段要按已說明的起訖切開
+    out_dir = Path(out_dir)
+    exp_path = out_dir / "explanations.json"
+    try:
+        exp = json.loads(exp_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        exp = {}
+    items = exp.get("items") if isinstance(exp.get("items"), dict) else {}
 
     rows, mismatches = [], []
     slips = []
+    after_pending = after_mismatched = 0
     for tr, ref in pairs:
         base = tr or ref
         key = row_key(base["entry_time"], base["side"], base["seq"])
@@ -407,17 +488,28 @@ def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, star
                 flag(check, "未解釋", lv, rv, f"{what}相差 {diff / pip:.2f} 點，超過當時點差 {float(sp) / pip:.2f} 點")
 
         compared = True
+        after = ref is not None and (horizon is None or ref["entry_time"] > horizon)
         if tr is None or ref is None:
             only = "lane" if ref is None else "基準"
+            sig = tr["signal_bar"] if tr is not None else _signal_bar_of(ref["entry_time"], through_of, timeframe)
+            covered = any(_utc(r["first_bar"]) <= sig <= _utc(r["last_bar"]) for r in invalid)
             if tr is not None and tr["exit_bar"] is None:
                 compared = False                             # lane 仍持有、基準只記已平倉：還不能比
+            elif after and not covered and (last_book_bar is None or sig > last_book_bar):
+                compared = False                             # 在已對照區間之後、lane 還沒走到那根判定根
+                after_pending += 1
+                checks["presence"] = {"ok": None, "only": only,
+                                      "note": "在已對照區間之後，lane 還沒有那根判定根的目標：尚未比對"}
             else:
-                sig = tr["signal_bar"] if tr is not None else _signal_bar_of(ref["entry_time"], through_of, timeframe)
-                cat = "無法表達" if (tr is None and sig not in ok_books
-                                    and any(_utc(r["first_bar"]) <= sig <= _utc(r["last_bar"]) for r in invalid)) \
-                    else "未解釋"
+                cat = "無法表達" if (tr is None and sig not in ok_books and covered) else "未解釋"
                 checks["presence"] = {"ok": False, "only": only}
-                flag("presence", cat, lane_side, ref_side, f"只有{only}有這筆交易")
+                detail = f"只有{only}有這筆交易"
+                if after:
+                    compared = False                         # 不一致照記，但 lane 沒表達過，不計入已比筆數
+                    after_mismatched += 1
+                    detail += ("（在已對照區間之後：lane 那時是無效目標）" if covered
+                               else "（在已對照區間之後：lane 那時沒有目標）")
+                flag("presence", cat, lane_side, ref_side, detail)
         else:
             checks["signal_bar"] = {"ok": lane_side["signal_bar"] == ref_side["signal_bar"],
                                     "lane": lane_side["signal_bar"], "reference": ref_side["signal_bar"]}
@@ -447,10 +539,13 @@ def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, star
                     flag("exit_bar", "無法表達" if tr["invalid_during"] else "未解釋", lane_exit_bar, ref_exit_bar,
                          "出場根不同" if lane_exit_bar and ref_exit_bar else
                          ("lane 已出場、基準仍持有" if lane_exit_bar else "基準已出場、lane 仍持有"))
+                path_flagged = _exit_path_check(tr, lane_side, spread_at, pip, checks, flag)
                 if ref_closed and tr["exit_bar"] is not None:
                     price_check("exit_price", lane_side["exit_price"], ref.get("exit_price"), ref["exit_time"], "出場價")
                     last_reason = (ref.get("exit_reasons") or [""])[-1]
-                    if last_reason in STOP_REASONS:
+                    if path_flagged:
+                        pass                                 # 同一原因（盤中移動）已記一條，不重複
+                    elif last_reason in STOP_REASONS:
                         price_check("stop_final", tr["stops"][-1] if tr["stops"] else None, ref.get("exit_price"),
                                     ref["exit_time"], "最後止損價對止損出場價")
                     elif last_reason in TARGET_REASONS:
@@ -458,72 +553,87 @@ def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, star
                                     ref.get("exit_price"), ref["exit_time"], "最後止盈價對止盈出場價")
             else:
                 compared = False                             # 兩邊都還持有：入場已比，出場待之後
+        if tr is not None and ref is None and tr["exit_bar"] is not None:
+            _exit_path_check(tr, lane_side, spread_at, pip, checks, flag)
         paper_side = None
         if tr is not None and fills_by_leg.get(tr["leg_id"]):
-            fl = fills_by_leg[tr["leg_id"]]
-            d = 1 if tr["side"] == "long" else -1
-            opens = [f for f in fl if f["op"] in ("open", "trigger") and _main_of(f["leg_id"])[1] is False]
-            closes = [f for f in fl if f["op"] in ("close", "sl", "tp") and _main_of(f["leg_id"])[1] is False]
-            paper_side = {"fills": len(fl), "entry_price": opens[0]["price"] if opens else None,
-                          "exit_price": closes[-1]["price"] if closes else None,
-                          "entry_slippage_pips": None, "exit_slippage_pips": None}
-            if opens and tr["entry_price"] is not None:
-                paper_side["entry_slippage_pips"] = round((opens[0]["price"] - tr["entry_price"]) * d / pip, 3)
-                slips.append(paper_side["entry_slippage_pips"])
-            if closes and lane_side and lane_side.get("exit_price") is not None:
-                paper_side["exit_slippage_pips"] = round((lane_side["exit_price"] - closes[-1]["price"]) * d / pip, 3)
-                slips.append(paper_side["exit_slippage_pips"])
+            paper_side = _paper_check(tr, lane_side, fills_by_leg[tr["leg_id"]], trades_per_leg[tr["leg_id"]],
+                                      pip=pip, allow=allow, spread_at=spread_at, checks=checks, flag=flag, slips=slips)
         rows.append({"key": key, "compared": compared, "ok": not row_mm, "lane": lane_side, "reference": ref_side,
-                     "paper": paper_side, "checks": checks, "mismatches": row_mm})
+                     "paper": paper_side, "checks": checks, "mismatches": row_mm, "after_horizon": after})
+    segments = []
     for r in invalid:
-        mid = f"book:seq{r['first_seq']}"
-        rng = f"seq {r['first_seq']}–{r['last_seq']}（{r['first_bar']} 至 {r['last_bar']}）"
-        mismatches.append({"id": mid, "trade": None, "check": "book", "check_text": CHECK_TEXT["book"],
-                           "category": "無法表達", "lane": r, "reference": None,
-                           "detail": f"目標持倉單無效 {rng}：{r['reason']}"})
+        for seg in _invalid_segments(r, items):
+            segments.append(seg)
+            rng = f"seq {seg['first_seq']}–{seg['last_seq']}（{seg['first_bar']} 至 {seg['last_bar']}）"
+            mismatches.append({"id": _span_id(seg["first_seq"], seg["last_seq"]), "trade": None, "check": "book",
+                               "check_text": CHECK_TEXT["book"], "category": "無法表達", "lane": seg,
+                               "reference": None, "detail": f"目標持倉單無效 {rng}：{seg['reason']}"})
 
-    # 人工說明：explanations.json（只新增不刪；重跑保留）
-    out_dir = Path(out_dir)
-    exp_path = out_dir / "explanations.json"
-    try:
-        exp = json.loads(exp_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        exp = {}
-    items = exp.get("items") if isinstance(exp.get("items"), dict) else {}
     live_ids = set()
     for m in mismatches:
         live_ids.add(m["id"])
+        cur = _values_sha(m)
         it = items.get(m["id"])
-        if it is None:
+        if not isinstance(it, dict):
             it = items[m["id"]] = {"explanation": "", "first_seen": now.isoformat()}
-        it.update(category=m["category"], check=m["check_text"], trade=m["trade"], detail=m["detail"], present=True)
         text = str(it.get("explanation") or "").strip()
+        if text:
+            # 寫下（或改寫）說明時綁定當時檔案裡的數值（上一次對照寫下的 values_sha256）
+            if it.get("explained_text") != text or not it.get("explained_values_sha256"):
+                it["explained_values_sha256"] = it.get("values_sha256") or cur
+                it["explained_text"] = text
+            bound = it["explained_values_sha256"] == cur
+        else:
+            it.pop("explained_values_sha256", None)
+            it.pop("explained_text", None)
+            bound = False
+        it.update(category=m["category"], check=m["check_text"], trade=m["trade"], detail=m["detail"], present=True,
+                  values_sha256=cur)
         m["explanation"] = text
-        m["explained"] = bool(text) or m["category"] in AUTO_EXPLAINED
-    for mid, it in items.items():
+        m["explanation_stale"] = bool(text) and not bound
+        m["explained"] = (bool(text) and bound) or m["category"] in AUTO_EXPLAINED
+        if m["explanation_stale"]:
+            m["detail"] += "（說明寫於數值不同時，不再算數：確認仍適用請改寫說明）"
+    for mid, it in list(items.items()):
         if mid not in live_ids:
-            it["present"] = False
+            if mid.startswith("book:") and not _has_text(it):
+                del items[mid]                               # 沒說明的舊無效段（段已變長、換了代號）：不留殘骸
+            elif isinstance(it, dict):
+                it["present"] = False
     exp = {"schema": f"{SCHEMA}.explanations", "pipeline": pipeline,
-           "note": "逐條填 explanation（不一致的原因）；重跑對照會保留。present=false 表示最近一次對照已沒有這條。",
+           "note": ("逐條填 explanation（不一致的原因）；重跑對照會保留。present=false 表示最近一次對照已沒有這條。"
+                    "說明綁定寫下時的數值（explained_values_sha256）：數值變了就不再算數，改寫說明即重新綁定。"
+                    "無效目標的代號帶起訖 seq，說明只蓋住那一段。"),
            "items": dict(sorted(items.items()))}
     _atomic_text(exp_path, json.dumps(exp, ensure_ascii=False, indent=1) + "\n")
 
     compared_rows = [r for r in rows if r["compared"]]
     unexplained = sum(1 for m in mismatches if not m["explained"])
-    days = max(0, int((now - start) / pd.Timedelta(days=1)))
-    passed, why = pass_status(days, len(compared_rows), unexplained)
+    days_wall = max(0, int((now - start) / pd.Timedelta(days=1)))
+    days_compared = 0 if horizon is None else max(0, int((horizon - start) / pd.Timedelta(days=1)))
+    passed, why = pass_status(days_compared, len(compared_rows), unexplained)
     by_cat = {c: sum(1 for m in mismatches if m["category"] == c) for c in CATEGORIES}
-    summary = {"start_date": start.date().isoformat(), "start_utc": start.isoformat(), "days_elapsed": days,
+    n_books = sum(1 for b in books if _utc(b["as_of_bar"]) >= start)
+    n_invalid = sum(len(r["books"]) for r in invalid)
+    summary = {"start_date": start.date().isoformat(), "start_utc": start.isoformat(), "days_elapsed": days_wall,
+               "days_compared": days_compared,
                "trades_compared": len(compared_rows), "matched": sum(1 for r in compared_rows if r["ok"]),
                "mismatched_trades": sum(1 for r in compared_rows if not r["ok"]),
-               "open_not_compared": len(rows) - len(compared_rows), "mismatches": len(mismatches),
-               "unexplained": unexplained, "by_category": by_cat, "invalid_books": sum(
-                   r["last_seq"] - r["first_seq"] + 1 for r in invalid),
+               "open_not_compared": sum(1 for r in rows if not r["compared"] and not r["after_horizon"]),
+               "after_horizon_pending": after_pending, "after_horizon_mismatched": after_mismatched,
+               "mismatches": len(mismatches),
+               "unexplained": unexplained, "stale_explanations": sum(1 for m in mismatches if m["explanation_stale"]),
+               "by_category": by_cat, "invalid_books": n_invalid,
+               "invalid_share": round(n_invalid / n_books, 4) if n_books else None,
+               "invalid_spans": len(segments),
+               "invalid_spans_unexplained": sum(1 for m in mismatches if m["check"] == "book" and not m["explained"]),
                "paper": {"fills": len(paper_fills), "trades_with_fills": sum(1 for r in rows if r["paper"]),
                          "avg_slippage_pips": round(sum(slips) / len(slips), 3) if slips else None,
-                         "max_abs_slippage_pips": max((abs(x) for x in slips), default=None)},
+                         "max_abs_slippage_pips": max((abs(x) for x in slips), default=None),
+                         "exec_allow_pips": float(exec_allow_pips)},
                "pass": passed, "pass_reasons": why, "criteria": {"min_days": MIN_DAYS, "min_trades": MIN_TRADES,
-                                                                 "unexplained": 0}}
+                                                                 "unexplained": 0, "days_measured_to": "through_utc"}}
     report = {"schema": SCHEMA, "schema_version": SCHEMA_VERSION, "pipeline": pipeline, "strategy_id": strategy_id,
               "timeframe": timeframe, "generated_at": now.isoformat(), "start_utc": start.isoformat(),
               "through_utc": _iso(horizon), "last_book": _iso(last_ok),
@@ -534,6 +644,83 @@ def compare(*, pipeline: str, strategy_id: str, timeframe: str, pip: float, star
                  "".join(json.dumps(r, ensure_ascii=False, default=str) + "\n" for r in rows))
     _atomic_text(out_dir / "report.json", json.dumps(report, ensure_ascii=False, indent=1, default=str) + "\n")
     return report
+
+
+def _exit_path_check(tr, lane_side, spread_at, pip, checks, flag) -> bool:
+    """lane 以止損（止盈）出場、出場價比最後一份目標的止損（止盈）有利超過當時點差 ⟹ 盤中移動，網關看不到。"""
+    price, reasons = lane_side.get("exit_price"), lane_side.get("exit_reasons") or []
+    if tr["exit_bar"] is None or price is None or not reasons or lane_side.get("exit_time") is None:
+        return False
+    reason = reasons[-1]
+    d = 1 if tr["side"] == "long" else -1
+    if reason in STOP_REASONS:
+        level, what = (tr["stops"][-1] if tr["stops"] else None), "止損"
+        if level is None:
+            return False
+        beyond = (float(price) - float(level)) * d               # 正＝比目標的止損有利
+    elif reason in TARGET_REASONS:
+        level, what = (tr["targets"][-1] if tr["targets"] else None), "止盈"
+        beyond = None if level is None else (float(level) - float(price)) * d   # 正＝未到目標的止盈就出場
+    else:
+        return False
+    sp = spread_at(lane_side["exit_time"])
+    tol = (0.0 if sp is None else float(sp)) + 1e-9
+    if level is None:
+        ok, detail = False, f"引擎以{what}出場（{price}），但最後一份目標沒有{what}：券商端不會在那裡出場"
+    else:
+        ok = beyond <= tol
+        detail = (f"引擎以{what}在 {price} 出場，最後一份目標的{what}是 {level}（相差 {abs(beyond) / pip:.2f} 點）："
+                  f"{what}在兩份目標之間的盤中移動，網關與券商端看不到")
+    checks["exit_path"] = {"ok": ok, "lane": price, "book_level": level, "reason": reason}
+    if not ok:
+        flag("exit_path", "執行偏差", {"exit_price": price, "exit_reason": reason, "exit_time": lane_side["exit_time"]},
+             {"book_level": level}, detail)
+    return not ok
+
+
+def _paper_check(tr, lane_side, fl, n_trades, *, pip, allow, spread_at, checks, flag, slips) -> dict:
+    """紙上成交對 lane 進出場價：相差超過成交當時的點差＋執行容差 ⟹ 執行偏差。"""
+    d = 1 if tr["side"] == "long" else -1
+    if n_trades > 1:
+        return {"fills": len(fl), "note": "同一 leg 有多筆交易，紙上成交無法逐筆歸屬，不比"}
+    opens = [f for f in fl if f["op"] in ("open", "trigger") and _main_of(f["leg_id"])[1] is False]
+    closes = [f for f in fl if f["op"] in ("close", "sl", "tp") and _main_of(f["leg_id"])[1] is False]
+    paper_side = {"fills": len(fl), "entry_price": opens[0]["price"] if opens else None,
+                  "exit_price": closes[-1]["price"] if closes else None,
+                  "entry_slippage_pips": None, "exit_slippage_pips": None}
+
+    def quote_spread(f, at):
+        q = f.get("quote") or {}
+        try:
+            sp = float(q["ask"]) - float(q["bid"])
+            return sp if sp >= 0 else None
+        except (KeyError, TypeError, ValueError):
+            return spread_at(at) if at is not None else None
+
+    def exec_check(check, paper_px, lane_px, f, at, what):
+        sp = quote_spread(f, at)
+        diff = abs(float(paper_px) - float(lane_px))
+        if sp is None:
+            checks[check] = {"ok": None, "paper": paper_px, "lane": lane_px, "note": "沒有成交當時的點差"}
+            return
+        ok = diff <= sp + allow + 1e-9
+        checks[check] = {"ok": ok, "paper": paper_px, "lane": lane_px, "diff_pips": round(diff / pip, 3),
+                         "spread_pips": round(sp / pip, 3), "allow_pips": round(allow / pip, 3)}
+        if not ok:
+            flag(check, "執行偏差", {"price": lane_px}, {"paper_price": paper_px, "quote": f.get("quote")},
+                 f"{what}紙上 {paper_px}、lane {lane_px}，相差 {diff / pip:.2f} 點，超過成交時點差 {sp / pip:.2f} 點"
+                 f"＋執行容差 {allow / pip:.2f} 點")
+
+    if opens and tr["entry_price"] is not None:
+        paper_side["entry_slippage_pips"] = round((opens[0]["price"] - tr["entry_price"]) * d / pip, 3)
+        slips.append(paper_side["entry_slippage_pips"])
+        exec_check("exec_entry", opens[0]["price"], tr["entry_price"], opens[0], tr["entry_time"], "入場價")
+    if closes and lane_side and lane_side.get("exit_price") is not None and tr["exit_bar"] is not None:
+        paper_side["exit_slippage_pips"] = round((lane_side["exit_price"] - closes[-1]["price"]) * d / pip, 3)
+        slips.append(paper_side["exit_slippage_pips"])
+        exec_check("exec_exit", closes[-1]["price"], lane_side["exit_price"], closes[-1],
+                   lane_side.get("exit_time"), "出場價")
+    return paper_side
 
 
 # ── 真數據：一條管道 ─────────────────────────────────────
@@ -634,7 +821,8 @@ def run_pipeline(spec, settings: dict | None = None, *, now=None) -> dict:
     return compare(pipeline=spec.id, strategy_id=spec.strategy_id, timeframe=spec.timeframe, pip=pip,
                    start=spec.compare["start_utc"], now=now or pd.Timestamp.now(tz="UTC"), books=books,
                    lane_exits=_lane_exits(lane_dir / "trades.jsonl"), through_of=through_of, spread_at=spread_at,
-                   reference=refs, reference_meta=meta, paper_fills=fills, out_dir=out_dir)
+                   reference=refs, reference_meta=meta, paper_fills=fills, out_dir=out_dir,
+                   exec_allow_pips=EXEC_ALLOW_PIPS.get(spec.symbol, DEFAULT_EXEC_ALLOW_PIPS))
 
 
 def read_report(pipeline: str, settings: dict | None = None) -> dict | None:
@@ -662,7 +850,9 @@ def summary_text(pipeline: str, rep: dict | None) -> str:
     if not rep.get("summary"):
         return f"{pipeline} 紙上對照：最近一次執行失敗，尚無結果"
     s = rep["summary"]
-    text = (f"{pipeline} 紙上對照：第 {s['days_elapsed']} 天，已比 {s['trades_compared']} 筆、一致 {s['matched']} 筆、"
+    compared = s.get("days_compared")
+    span = "" if compared is None or compared == s["days_elapsed"] else f"（已對照 {compared} 天）"
+    text = (f"{pipeline} 紙上對照：第 {s['days_elapsed']} 天{span}，已比 {s['trades_compared']} 筆、一致 {s['matched']} 筆、"
             f"不一致未說明 {s['unexplained']} 條；" + ("已達通過標準" if s["pass"] else "未達通過標準（需滿 4 週或 20 筆，且每條不一致都有說明）"))
     if rep.get("last_error"):
         text += "；最近一次重跑失敗"
@@ -670,22 +860,36 @@ def summary_text(pipeline: str, rep: dict | None) -> str:
 
 
 class Scheduler:
-    """fx-next lane 的長駐循環裡調用：有 compare 登記的管道，有新判定根且距上次至少一小時才重跑對照。"""
+    """fx-next lane 的長駐循環裡調用：有 compare 登記的管道，有新判定根且距上次至少一小時才重跑對照。
 
-    def __init__(self):
+    對照（整段離線回測）在背景線程跑，lane 主循環只負責排程、立刻返回：目標發布永不等對照。同一時刻最多一個
+    對照在跑（一把鎖）；上一個還沒跑完，這一輪不排新的（不重疊），下一輪再看。"""
+
+    def __init__(self, runner=None):
         self.state: dict[str, dict] = {}
+        self._runner = runner
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
 
     def _load(self, pid, settings):
         rep = read_report(pid, settings) or {}
         at = rep.get("generated_at") or (rep.get("last_error") or {}).get("at")
         return {"at": None if not at else _utc(at), "seq": rep.get("last_seq")}
 
+    @property
+    def busy(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
     def maybe_run(self, spec, now, *, last_seq, settings) -> bool:
+        """返回 True＝這一次排了對照（在背景跑）。"""
         cmp_ = getattr(spec, "compare", None)
         if not cmp_ or spec.problem or last_seq is None:
             return False
         now = _utc(now)
         if now < _utc(cmp_["start_utc"]):
+            return False
+        if self.busy:
             return False
         st = self.state.get(spec.id)
         if st is None:
@@ -695,11 +899,31 @@ class Scheduler:
         if st["seq"] is not None and last_seq <= st["seq"]:
             return False
         st["at"], st["seq"] = now, last_seq
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            self._thread = threading.Thread(target=self._run_one, args=(spec, now, settings),
+                                            name=f"paper-compare-{spec.id}", daemon=True)
+            self._thread.start()
+        return True
+
+    def _run_one(self, spec, now, settings):
         started = time.monotonic()
         try:
-            run_pipeline(spec, settings)
+            (self._runner or run_pipeline)(spec, settings)
         except Exception as exc:                          # 對照失敗不影響 lane：記下原因，下一小時再試
-            _atomic_text(compare_dir(spec.id, settings) / "last_error.json", json.dumps(
-                {"at": now.isoformat(), "error": f"{type(exc).__name__}: {exc}",
-                 "elapsed_s": round(time.monotonic() - started, 3)}, ensure_ascii=False) + "\n")
+            try:
+                _atomic_text(compare_dir(spec.id, settings) / "last_error.json", json.dumps(
+                    {"at": now.isoformat(), "error": f"{type(exc).__name__}: {exc}",
+                     "elapsed_s": round(time.monotonic() - started, 3)}, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """等背景的對照跑完（測試、關閉時用）。返回 True＝沒有在跑的了。"""
+        with self._lock:
+            t = self._thread
+        if t is not None:
+            t.join(timeout)
+            return not t.is_alive()
         return True

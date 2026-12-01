@@ -270,8 +270,12 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                                                      incremental_bars_audit_every=incremental_bars_audit_every,
                                                      targets=targets)
                         elif targets is not None and getattr(workers[name], "targets", None) is None:
-                            # 接續重放建的 worker 不記目標；回到日常更新時接上（下一輪提交後補記）。
+                            # 接續重放建的 worker 不記目標；回到日常更新時接上，並立刻按已提交狀態補記一份
+                            # （與新建 Pipeline 時同一步：崩潰後那一份不必等到下一次提交）。
                             workers[name].targets = targets
+                            record = getattr(workers[name], "_record_targets", None)
+                            if callable(record):
+                                record()
                         with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
                                 _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
                             workers[name].tick()

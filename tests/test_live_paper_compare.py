@@ -288,11 +288,34 @@ def test_pass_rule_four_weeks_or_twenty_trades_and_zero_unexplained(days, trades
     assert got is ok and (ok or reasons)
 
 
-def test_compare_pass_after_four_weeks_with_one_matching_trade(tmp):
-    books, lane_rows, _, _ = _scenario()
+def _quiet_days(books, through, days):
+    """在情境之後每天補一份空倉的有效目標（判定根 06:00），已對照區間延到第 days 天。"""
+    books, through = list(books), dict(through)
+    for d in range(1, days + 1):
+        t = pd.Timestamp("2026-11-30T06:00Z") + pd.Timedelta(days=d)
+        books.append(_book(books[-1]["seq"] + 1, t, []))
+        through[t] = t + pd.Timedelta(minutes=1)
+    return books, through
+
+
+def _cmp(tmp, books, lane_rows, through, refs, now, paper=(), exec_allow_pips=2.0):
+    return pc.compare(pipeline=P, strategy_id=PSID, timeframe=TF, pip=0.0001, start=GO, now=pd.Timestamp(now),
+                      books=books, lane_exits=lane_rows, through_of=through, spread_at=lambda t: 0.00012,
+                      reference=refs, reference_meta={"kind": "offline"}, paper_fills=list(paper),
+                      out_dir=tmp / "cmp", exec_allow_pips=exec_allow_pips)
+
+
+def test_compare_pass_after_four_weeks_of_compared_period_with_one_matching_trade(tmp):
+    books, lane_rows, through, _ = _scenario()
     ref = _ref("2026-11-30T01:01:00Z", exit_price=1.0780, reason="移動止蝕")
+    # 牆上時鐘滿 4 週、但最後一份有效目標仍在第 0 天 ⟹ 已對照區間不足，不通過
     rep = _compare(tmp, books, lane_rows, [ref], now="2026-12-28T01:00:00Z")
-    assert rep["summary"]["days_elapsed"] >= 28 and rep["summary"]["pass"] is True
+    s = rep["summary"]
+    assert s["days_elapsed"] >= 28 and s["days_compared"] == 0 and s["pass"] is False
+    assert any("已對照區間" in r for r in s["pass_reasons"])
+    books2, through2 = _quiet_days(books, through, 28)
+    rep = _cmp(tmp, books2, lane_rows, through2, [ref], "2026-12-28T08:00:00Z")
+    assert rep["summary"]["days_compared"] >= 28 and rep["summary"]["pass"] is True
 
 
 def test_reference_readers_shadow_ledger_and_trades_csv(tmp):
@@ -356,8 +379,10 @@ def test_lane_runs_compare_at_most_hourly_after_new_books(tmp_path, monkeypatch)
     sched = pc.Scheduler()
     t0 = pd.Timestamp("2026-11-30T03:00:00Z")
     assert sched.maybe_run(spec, t0, last_seq=3, settings={}) is True
+    assert sched.wait(10)
     assert sched.maybe_run(spec, t0 + pd.Timedelta(minutes=30), last_seq=4, settings={}) is False   # 不到一小時
     assert sched.maybe_run(spec, t0 + pd.Timedelta(minutes=61), last_seq=4, settings={}) is True
+    assert sched.wait(10)
     assert sched.maybe_run(spec, t0 + pd.Timedelta(minutes=200), last_seq=4, settings={}) is False  # 沒有新判定根
     nocmp = type("Spec", (), {"id": "p2", "problem": None, "compare": None})()
     assert sched.maybe_run(nocmp, t0, last_seq=9, settings={}) is False
@@ -382,11 +407,16 @@ def test_real_ticket_with_paper_magic_is_only_reported_never_touched(tmp):
         rig.close()
 
 
+def _now_iso():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
 def test_menu_snapshot_shows_compare_status_in_plain_words(tmp_path, monkeypatch):
     from fx.operations import manager_snapshot as ms
     lane = tmp_path / "lane"
     (lane / "test-fxnext-h1sma-eurusd").mkdir(parents=True)
-    (lane / "lane.json").write_text(json.dumps({"wall_clock": "2026-11-30T12:00:00+00:00",
+    (lane / "lane.json").write_text(json.dumps({"wall_clock": _now_iso(),
                                                 "pipelines": ["test-fxnext-h1sma-eurusd"]}), encoding="utf-8")
     monkeypatch.setenv("FX_FXNEXT_LIVE_DIR", str(lane))
     monkeypatch.setenv("FX_LIVE_COMPARE_DIR", str(tmp_path / "cmp"))
@@ -406,3 +436,164 @@ def test_menu_snapshot_shows_compare_status_in_plain_words(tmp_path, monkeypatch
     text = ms._service_detail(dict(row, state="ready"))
     assert "紙上對照：第 0 天，已比 1 筆、一致 1 筆" in text
     assert "/" not in text and "§" not in text and "json" not in text.lower()
+
+
+# ── 代碼審查 12-01 第 2、14、15 條 ──────────────────────────
+def _invalid_run(first_seq, start, n, through):
+    out = []
+    for k in range(n):
+        t = pd.Timestamp(start) + pd.Timedelta(hours=k)
+        out.append(_book(first_seq + k, t, None, status="invalid", reason="重算結果與已記交易 X 不同"))
+        through[t] = t + pd.Timedelta(minutes=1)
+    return out
+
+
+def test_invalid_span_explanation_covers_only_the_span_it_was_written_for(tmp):
+    """審查探針：無效段說明一次後段落長到 700 份、基準在那期間還有 15 筆 ⟹ 以前會 pass=True。"""
+    books, lane_rows, through, _ = _scenario()
+    ref = [_ref("2026-11-30T01:01:00Z", exit_price=1.0780, reason="移動止蝕")]
+    r1 = _cmp(tmp, books + _invalid_run(7, "2026-11-30T07:00Z", 2, through), lane_rows, through, ref,
+              "2026-11-30T10:00:00Z")
+    (m,) = [m for m in r1["mismatches"] if m["check"] == "book"]
+    assert m["id"] == "book:seq7-8" and not m["explained"]
+    path = tmp / "cmp" / "explanations.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["items"]["book:seq7-8"]["explanation"] = "數據補洞一次"
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    again = _cmp(tmp, books + _invalid_run(7, "2026-11-30T07:00Z", 2, through), lane_rows, through, ref,
+                 "2026-11-30T11:00:00Z")
+    assert all(m["explained"] for m in again["mismatches"] if m["check"] == "book")
+    # 30 天後：無效段長到 700 份；基準在那期間又有 15 筆
+    refs2 = ref + [_ref(str(pd.Timestamp("2026-12-02T01:01Z") + pd.Timedelta(days=d)),
+                        exit_time=str(pd.Timestamp("2026-12-02T05:00Z") + pd.Timedelta(days=d))) for d in range(15)]
+    r2 = _cmp(tmp, books + _invalid_run(7, "2026-11-30T07:00Z", 700, through), lane_rows, through, refs2,
+              "2026-12-30T10:00:00Z")
+    s = r2["summary"]
+    spans = {m["id"]: m["explained"] for m in r2["mismatches"] if m["check"] == "book"}
+    assert spans == {"book:seq7-8": True, "book:seq9-706": False}         # 延長的部分是新的一條、未說明
+    assert s["after_horizon_mismatched"] == 15 and s["trades_compared"] == 1
+    assert s["days_compared"] == 0 and s["days_elapsed"] == 30
+    assert s["invalid_books"] == 700 and s["invalid_spans_unexplained"] == 1
+    assert s["unexplained"] == 16 and s["pass"] is False
+    # 說明了延長段之後，仍有 15 筆 lane 無效期間的基準交易未說明
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["items"]["book:seq9-706"]["explanation"] = "引擎改版重算不同"
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    r3 = _cmp(tmp, books + _invalid_run(7, "2026-11-30T07:00Z", 700, through), lane_rows, through, refs2,
+              "2026-12-30T11:00:00Z")
+    assert r3["summary"]["invalid_spans_unexplained"] == 0 and r3["summary"]["unexplained"] == 15
+    assert not r3["summary"]["pass"]
+
+
+def test_explanation_binds_to_the_values_it_was_written_for(tmp):
+    books, lane_rows, through, _ = _scenario()
+    ref = _ref("2026-11-30T01:01:00Z", entry_price=1.0810, exit_price=1.0780, reason="移動止蝕")
+    rep = _cmp(tmp, books, lane_rows, through, [ref], "2026-11-30T07:00:00Z")
+    (m,) = rep["mismatches"]
+    path = tmp / "cmp" / "explanations.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["items"][m["id"]]["explanation"] = "基準報價源不同，差 1 點"
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    ok = _cmp(tmp, books, lane_rows, through, [ref], "2026-11-30T08:00:00Z")
+    assert ok["mismatches"][0]["explained"] and ok["summary"]["unexplained"] == 0
+    # 基準數值變了（同一筆、同一檢查項）⟹ 舊說明不再算數
+    moved = dict(ref, entry_price=1.0850)
+    stale = _cmp(tmp, books, lane_rows, through, [moved], "2026-11-30T09:00:00Z")
+    (m2,) = stale["mismatches"]
+    assert m2["id"] == m["id"] and m2["explanation_stale"] and not m2["explained"]
+    assert stale["summary"]["unexplained"] == 1 and stale["summary"]["stale_explanations"] == 1
+    # 改寫說明 ⟹ 綁定最近一次對照的數值
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["items"][m["id"]]["explanation"] = "基準報價源不同，差 5 點（已核對）"
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    again = _cmp(tmp, books, lane_rows, through, [moved], "2026-11-30T10:00:00Z")
+    assert again["mismatches"][0]["explained"] and again["summary"]["unexplained"] == 0
+
+
+def test_reference_trades_after_last_valid_book_are_not_dropped(tmp):
+    books, lane_rows, through, _ = _scenario()
+    ref = _ref("2026-11-30T01:01:00Z", exit_price=1.0780, reason="移動止蝕")
+    inv = _invalid_run(7, "2026-11-30T07:00Z", 3, through)              # 07:00–09:00 無效
+    during = _ref("2026-11-30T08:01:00Z", exit_time="2026-11-30T08:30:00Z")
+    later = _ref("2026-11-30T12:01:00Z", exit_time="2026-11-30T12:30:00Z")   # lane 還沒走到
+    rep = _cmp(tmp, books + inv, lane_rows, through, [ref, during, later], "2026-11-30T13:00:00Z")
+    s = rep["summary"]
+    assert rep["through_utc"] == "2026-11-30T06:01:00+00:00"
+    pres = {m["trade"]: m for m in rep["mismatches"] if m["check"] == "presence"}
+    assert set(pres) == {pc.row_key(during["entry_time"], "long", 1)}
+    assert pres[pc.row_key(during["entry_time"], "long", 1)]["category"] == "無法表達"
+    assert s["after_horizon_mismatched"] == 1 and s["after_horizon_pending"] == 1
+    assert s["trades_compared"] == 1 and s["open_not_compared"] == 0
+    rows = [json.loads(x) for x in (tmp / "cmp" / "trades.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert {r["key"] for r in rows if r["after_horizon"]} == {pc.row_key(during["entry_time"], "long", 1),
+                                                                 pc.row_key(later["entry_time"], "long", 1)}
+
+
+def test_same_main_leg_reappearing_keeps_both_trades(tmp):
+    e = "2026-11-30T01:01:00Z"
+    books = [_book(1, "2026-11-30T01:00", [_leg(e)]), _book(2, "2026-11-30T02:00", []),
+             _book(3, "2026-11-30T03:00", [_leg(e, stop=1.0760)]), _book(4, "2026-11-30T04:00", [])]
+    lane, _, _ = pc.lane_trades(books, GO)
+    assert len(lane) == 2
+    exits = sorted(str(t["exit_bar"]) for t in lane.values())
+    assert exits == ["2026-11-30 02:00:00+00:00", "2026-11-30 04:00:00+00:00"]
+    assert sorted(t["stops"][-1] for t in lane.values()) == [1.0750, 1.0760]
+
+
+def test_paper_fill_outside_spread_plus_allowance_is_an_execution_mismatch(tmp):
+    books, lane_rows, through, _ = _scenario()
+    ref = _ref("2026-11-30T01:01:00Z", exit_price=1.0780, reason="移動止蝕")
+    lid = books[0]["positions"][0]["leg_id"]
+    q = {"bid": 1.0829, "ask": 1.0830}
+    paper = [{"op": "open", "leg_id": lid, "price": 1.0830, "side": "long", "quote": q, "signal_price": 1.0800},
+             {"op": "sl", "leg_id": lid, "price": 1.0781, "side": "long", "quote": {"bid": 1.0781, "ask": 1.0782}}]
+    rep = _cmp(tmp, books, lane_rows, through, [ref], "2026-11-30T07:00:00Z", paper=paper)
+    (m,) = rep["mismatches"]
+    assert m["check"] == "exec_entry" and m["category"] == "執行偏差" and not m["explained"]
+    assert rep["summary"]["by_category"]["執行偏差"] == 1 and rep["summary"]["unexplained"] == 1
+    row = json.loads((tmp / "cmp" / "trades.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert row["checks"]["exec_exit"]["ok"] is True                    # 出場差 1 點 ≤ 點差 1 點＋容差 2 點
+
+
+def test_stop_moved_intrabar_between_books_is_an_execution_path_mismatch(tmp):
+    """引擎在兩份目標之間把止損移到保本並在那裡出場；最後一份目標的止損仍是 1.0750（券商端看不到那次移動）。"""
+    e = "2026-11-30T01:01:00Z"
+    books = [_book(1, "2026-11-30T01:00", [_leg(e)]), _book(2, "2026-11-30T02:00", [_leg(e)]),
+             _book(3, "2026-11-30T03:00", [])]
+    lane_rows = {pc.row_key(pd.Timestamp(e), "long", 1): {"exit_time": pd.Timestamp("2026-11-30T02:40:00Z"),
+                                                            "exit_price": 1.0800, "exit_reasons": ["保本止蝕"]}}
+    _, _, through, _ = _scenario()
+    ref = _ref(e, exit_time="2026-11-30T02:40:00Z", exit_price=1.0800, reason="保本止蝕")
+    rep = _cmp(tmp, books, lane_rows, through, [ref], "2026-11-30T07:00:00Z")
+    (m,) = rep["mismatches"]
+    assert m["check"] == "exit_path" and m["category"] == "執行偏差" and "盤中移動" in m["detail"]
+    # 跳空越過止損（出場價較差）：券商端同樣會發生，不算
+    lane_rows[pc.row_key(pd.Timestamp(e), "long", 1)].update(exit_price=1.0740, exit_reasons=["止蝕"])
+    gap = _cmp(tmp, books, lane_rows, through, [dict(ref, exit_price=1.0740, exit_reasons=["止蝕"])],
+               "2026-11-30T08:00:00Z")
+    assert not [m for m in gap["mismatches"] if m["check"] == "exit_path"]
+
+
+def test_scheduler_runs_compare_in_background_without_overlap(tmp_path, monkeypatch):
+    import threading
+    gate, started, calls = threading.Event(), threading.Event(), []
+
+    def slow(spec, settings=None):
+        calls.append(spec.id)
+        started.set()
+        assert gate.wait(10)
+    monkeypatch.setattr(pc, "run_pipeline", slow)
+    monkeypatch.setattr(pc, "compare_dir", lambda pid, settings=None: tmp_path / pid)
+    mk = lambda pid: type("Spec", (), {"id": pid, "problem": None,                      # noqa: E731
+                                       "compare": {"start_utc": GO, "reference": "offline"}})()
+    sched = pc.Scheduler()
+    t0 = pd.Timestamp("2026-11-30T03:00:00Z")
+    assert sched.maybe_run(mk("p1"), t0, last_seq=3, settings={}) is True    # 立刻返回，對照仍在跑
+    assert started.wait(5) and sched.busy
+    # 上一個沒跑完：同一條、別條都不排（不重疊）
+    assert sched.maybe_run(mk("p1"), t0 + pd.Timedelta(hours=2), last_seq=9, settings={}) is False
+    assert sched.maybe_run(mk("p2"), t0, last_seq=9, settings={}) is False
+    gate.set()
+    assert sched.wait(10) and not sched.busy
+    assert sched.maybe_run(mk("p2"), t0, last_seq=9, settings={}) is True
+    assert sched.wait(10) and calls == ["p1", "p2"]

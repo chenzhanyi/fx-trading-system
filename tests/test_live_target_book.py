@@ -516,3 +516,109 @@ def test_remote_worker_snapshot_feeds_targets(tmp_path, monkeypatch):
                           valid_until=books[-1]["valid_until"], recorded_at=START,
                           shadow_as_of=journal.info()[1]["as_of"])
     assert again["intent_sha256"] == books[-1]["intent_sha256"] and again["status"] == "ok"
+
+
+# ── 代碼審查 12-01 輕項：撞名、判定根單調、接續重放後立刻補記 ───────────
+def _fx_next_book(seq=1, as_of="2026-11-30T01:00:00Z", pipeline="dup"):
+    from fx.live.fx_next_map import build_book
+    from fx.live.fx_next_registry import FxNextPipelineSpec
+    rule = data_config.ROOT / "config" / "fx_next_rules" / "golden_synth_h1_sma_eurusd.yaml"
+    spec = FxNextPipelineSpec(pipeline, True, "unit_rule", rule, "a" * 64, "V", "EURUSD", "src", "H1",
+                              pd.Timestamp("2026-11-29T22:00Z"), 3, 1.0, "a" * 40, "b" * 64)
+    book, _ = build_book(None, spec=spec, symbol_spec=data_config.symbols()["EURUSD"], seq=seq,
+                         as_of_bar=pd.Timestamp(as_of), valid_until=pd.Timestamp(as_of) + pd.Timedelta(hours=1),
+                         recorded_at=START, engine_version="fx-next@x", fingerprint=None, invalid_reason="測試")
+    return book
+
+
+def _shadow_inputs(pipeline="dup"):
+    t = pd.date_range("2026-11-30T00:00Z", "2026-11-30T03:00Z", freq="min", inclusive="left")
+    return ({"id": pipeline, "timeframe": "H1", "start": pd.Timestamp("2026-11-30T00:00Z")},
+            {"execution": {"n_decisions": 1}}, pd.DataFrame({"time": t}))
+
+
+def test_shadow_record_refuses_a_pipeline_written_by_fx_next(tmp_path):
+    from fx.live.recorder import PipelineCollision
+    rec = TargetRecorder(tmp_path / "targets", clock=lambda: START)
+    rec.append_book(_fx_next_book())
+    before = rec.path("dup").read_bytes()
+    with pytest.raises(PipelineCollision, match="撞名"):
+        rec.record(*_shadow_inputs())
+    assert rec.path("dup").read_bytes() == before
+
+
+def test_fx_next_append_refuses_a_pipeline_written_by_the_shadow(tmp_path):
+    from fx.live.recorder import PipelineCollision
+    rec = TargetRecorder(tmp_path / "targets", clock=lambda: START)
+    rec._last["dup"] = {"engine": "native", "seq": 4, "as_of_bar": "2026-11-29T00:00:00+00:00"}
+    with pytest.raises(PipelineCollision, match="native"):
+        rec.append_book(_fx_next_book(seq=5))
+    assert not rec.path("dup").exists()
+
+
+def test_shadow_record_refuses_a_decision_bar_earlier_than_the_last_book(tmp_path):
+    rec = TargetRecorder(tmp_path / "targets", clock=lambda: START)
+    rec._last["dup"] = {"engine": "native", "seq": 4, "as_of_bar": "2026-12-01T00:00:00+00:00",
+                        "shadow": None, "intent_sha256": "x"}
+    with pytest.raises(ValueError, match="倒退"):
+        rec.record(*_shadow_inputs())
+    assert not rec.path("dup").exists()
+
+
+def test_worker_built_by_gap_replay_backfills_targets_as_soon_as_they_are_attached(tmp_path, monkeypatch):
+    import contextlib
+    from fx.shadow import cli, continuation
+
+    recorded = []
+
+    class Worker:
+        host, targets = None, None
+
+        def _record_targets(self):
+            recorded.append(self.targets)
+
+        def tick(self):
+            pass
+
+        def close(self):
+            pass
+
+    class Release:
+        protected_symbols = ("XAUUSD",)
+        target_pipeline_ids = ("gold",)
+
+        def __init__(self, profile_sha, symbols=()):
+            self.profile_sha256, self.path = profile_sha, tmp_path / "receipt"
+
+        @staticmethod
+        def pipeline_ids_for_symbols(symbols):
+            return ("gold",)
+
+        def advance(self, root, live, workers, **kw):
+            workers.setdefault("gold", Worker())             # 接續重放建的 worker：不帶 targets
+            return {"state": "complete"}
+
+    class Gate:
+        protected_symbols = ("XAUUSD",)
+
+        @staticmethod
+        def evaluate():
+            return {"ready": True, "profile_sha256": "p" * 64}
+
+    class Journal:
+        directory = tmp_path / "gold"
+
+        @staticmethod
+        def info():
+            return {"id": "gold", "symbol": "XAUUSD", "source": "s"}, {}
+
+    monkeypatch.setattr(continuation, "GapReplayRelease", Release)
+    monkeypatch.setattr(cli, "journals", lambda root: [Journal()])
+    monkeypatch.setattr(cli, "_shadow_write_lease", lambda *a, **k: contextlib.nullcontext("lease"))
+    monkeypatch.setattr(cli, "_journaled", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(cli, "_record_shadow_pass", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "Pipeline", lambda *a, **k: pytest.fail("應沿用接續重放建的 worker"))
+    targets = object()
+    rc = cli._run(tmp_path / "shadow", object(), once=True, poll_seconds=1, closures={}, delay_s=0,
+                  gap_release_gate=Gate(), targets=targets)
+    assert rc == 0 and recorded == [targets]             # 接上目標當下就按已提交狀態補記一份

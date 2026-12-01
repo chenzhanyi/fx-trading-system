@@ -1,7 +1,8 @@
 """fx-next 實盤 lane 的登記表（實盤並軌 P2，只記不送）：config/fx_next_live.yaml。
 
 每條管道釘死：規則檔（倉庫內、附 sha256）、版本名、品種、判定週期、上線時刻、上游 REVISION 與鎖定檔 sha256
-（設計草案 §三.5）。釘子任一不符 ⟹ 只有那條管道暫停並寫明原因，其他管道照跑。
+（設計草案 §三.5），以及工作端回報的引擎碼 sha256（上游改引擎碼不改 REVISION 也照得出）、venv 已裝套件對
+鎖定檔（工作端啟動時自查）。釘子任一不符 ⟹ 只有那條管道暫停並寫明原因，其他管道照跑。
 
 格式（schema_version 1）::
 
@@ -19,7 +20,9 @@
         go_live_utc: "2026-11-29T22:00:00+00:00"
         warmup_days: 200                 # 可省，預設 settings.fx_next_backend.warmup_days
         risk_pct: 1.0                    # 只寫進 risk_basis 供 P4 算手數；本階段不下單
-        upstream: {revision: <40 hex>, lock_sha256: <64 hex>}
+        upstream: {revision: <40 hex>, lock_sha256: <64 hex>, engine_code_sha256: <64 hex>}
+                                         # engine_code_sha256＝工作端 hello 回報的引擎碼雜湊（上游改了引擎碼不改
+                                         # REVISION 也照得出）；正式管道必填，測試管道可省（省了就不比）
         compare:                         # 可省：紙上對照期（實盤並軌 P5；設計草案第九節）
           start_utc: "2026-11-29T22:00:00+00:00"   # 對照起點（須帶時區、整分鐘、不早於上線時刻）
           reference: offline             # offline＝同一段數據上的離線回測；colleague＝同事提供的記錄
@@ -75,6 +78,7 @@ class FxNextPipelineSpec:
     lock_sha256: str
     problem: str | None = None        # 登記本身不合格 ⟹ 這條管道暫停（理由寫這裡）
     compare: dict | None = None       # 紙上對照期：{start_utc: Timestamp(UTC), reference: offline|colleague|auto}
+    engine_code_sha256: str | None = None   # 上游引擎碼（工作端回報）的釘子；None＝不比（只限測試管道）
 
     @property
     def strategy_id(self) -> str:
@@ -148,14 +152,21 @@ def _parse(entry, index: int, default_warmup: int) -> FxNextPipelineSpec:
     if isinstance(risk, bool) or not isinstance(risk, (int, float)) or not 0 < float(risk) <= 5:
         raise ValueError("risk_pct 須在 (0, 5]")
     up = entry.get("upstream")
-    if not isinstance(up, dict) or set(up) != {"revision", "lock_sha256"} \
+    if not isinstance(up, dict) or not {"revision", "lock_sha256"} <= set(up) \
+            or set(up) - {"revision", "lock_sha256", "engine_code_sha256"} \
             or not isinstance(up["revision"], str) or not HEX40.fullmatch(up["revision"]) \
             or not isinstance(up["lock_sha256"], str) or not HEX64.fullmatch(up["lock_sha256"]):
-        raise ValueError("upstream 須為 {revision: 40 位十六進位, lock_sha256: 64 位十六進位}")
+        raise ValueError("upstream 須為 {revision: 40 位十六進位, lock_sha256: 64 位十六進位, "
+                         "engine_code_sha256: 64 位十六進位}")
+    code = up.get("engine_code_sha256")
+    if code is not None and (not isinstance(code, str) or not HEX64.fullmatch(code)):
+        raise ValueError("upstream.engine_code_sha256 須為 64 位小寫十六進位")
+    if code is None and not test:
+        raise ValueError("正式管道須釘 upstream.engine_code_sha256（工作端回報的引擎碼雜湊）")
     compare = _parse_compare(entry.get("compare"), go_live) if "compare" in entry else None
     return FxNextPipelineSpec(pid, test, strategy, rule_path, rule_sha, version, symbol, source, tf,
                               go_live.tz_convert("UTC"), warmup, float(risk), up["revision"], up["lock_sha256"],
-                              compare=compare)
+                              compare=compare, engine_code_sha256=code)
 
 
 def _parse_compare(raw, go_live: pd.Timestamp) -> dict:

@@ -411,5 +411,12 @@ def build_book(evaluation: dict | None, *, spec, symbol_spec: dict, seq: int, as
         "shadow": None, "recorded_at": iso_utc(recorded_at),
     }
     book["intent_sha256"] = intent_sha256(book)
+    if status == "ok":
+        try:
+            validate(book)
+        except Exception as exc:                 # 映射出了目標單收不下的值：記一份 invalid（寫明原因），不卡住重試
+            book.update(status="invalid", invalid_reason=f"目標持倉單校驗不合格：{type(exc).__name__}: {exc}"[:2000],
+                        positions=None, pending=None)
+            book["intent_sha256"] = intent_sha256(book)
     validate(book)
     return book, skipped
