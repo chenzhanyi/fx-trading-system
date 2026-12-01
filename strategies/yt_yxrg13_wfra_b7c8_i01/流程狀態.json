@@ -1,0 +1,67 @@
+{
+ "code": "yt_yxrg13_wfra_b7c8_i01",
+ "title": "大小周期Order Block嵌套(Nested OB)极速剥头皮策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_yxrg13_wfra_b7c8_i01.md",
+ "created": "2026-12-01T14:39:07+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "yxrG13_wfRA:I01",
+  "path": "收件/視頻md/yxrG13_wfRA_v2.7.md.docx",
+  "fingerprint": "89646bb894649ad59815b6454afcfd4c0628acd3b4badc9ac031234189dc315f",
+  "plan": "p20261123-090635-200076",
+  "title": "大小周期Order Block嵌套(Nested OB)极速剥头皮策略",
+  "family_id": "main_yxrg13_wfra_i01_e6b77d250af0",
+  "source_archive": {
+   "sha256": "1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467",
+   "size_bytes": 656478,
+   "archive_ref": "1f/1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467.docx",
+   "filename": "yxrG13_wfRA_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "yxrG13_wfRA:I01",
+  "fingerprint": "89646bb894649ad59815b6454afcfd4c0628acd3b4badc9ac031234189dc315f",
+  "normalized_sha256": "30fccbb624477e50db2bcfa38d41b905b4f54389636bb58e8de18bea99263c1d",
+  "version": "2.7",
+  "raw_sha256": "1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467",
+  "archive": {
+   "sha256": "1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467",
+   "size_bytes": 656478,
+   "archive_ref": "1f/1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467.docx",
+   "filename": "yxrG13_wfRA_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "1c00bb6e458d1e6ddfd7398b9f69d7e803221e55cfeb14d73a1445719a07a6b9",
+  "prepared_size_bytes": 6576
+ },
+ "updated": "2026-12-01T14:39:07+00:00"
+}
