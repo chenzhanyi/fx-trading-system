@@ -1,0 +1,67 @@
+{
+ "code": "yt_ewste5irxba_e3c8_i01",
+ "title": "高级别遇阻+打破分形（CHoCH）短线摸顶/摸底策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ewste5irxba_e3c8_i01.md",
+ "created": "2026-12-01T14:40:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ewStE5irXBA:I01",
+  "path": "收件/視頻md/ewStE5irXBA_v2.7.md.docx",
+  "fingerprint": "4d95ca1c56d4120fbc052f491ef3d33bba6b65ee97c366ca9e4ca2102007448d",
+  "plan": "p20261123-090635-200076",
+  "title": "高级别遇阻+打破分形（CHoCH）短线摸顶/摸底策略",
+  "family_id": "main_ewste5irxba_i01_371057e2c3ce",
+  "source_archive": {
+   "sha256": "47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64",
+   "size_bytes": 14026,
+   "archive_ref": "47/47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64.docx",
+   "filename": "ewStE5irXBA_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ewStE5irXBA:I01",
+  "fingerprint": "4d95ca1c56d4120fbc052f491ef3d33bba6b65ee97c366ca9e4ca2102007448d",
+  "normalized_sha256": "ef86565b6e35e1dc127523585080c7876a007e1adda8255c76a52b12944178df",
+  "version": "2.7",
+  "raw_sha256": "47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64",
+  "archive": {
+   "sha256": "47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64",
+   "size_bytes": 14026,
+   "archive_ref": "47/47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64.docx",
+   "filename": "ewStE5irXBA_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
+  "prepared_size_bytes": 6802
+ },
+ "updated": "2026-12-01T14:40:48+00:00"
+}
