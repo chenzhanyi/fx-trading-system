@@ -544,7 +544,8 @@ def _enrich_order(row):
         ca = st.get("close_all") or {}
         if ca.get("in_progress"):
             problems.append("全部平倉進行中：" + "、".join(ca["in_progress"]))
-        elif (ca.get("last") or {}).get("dry"):
+        elif (ca.get("last") or {}).get("dry") and st.get("halt"):
+            # 只在那次全部平倉帶來的全停仍生效時提示；resume 之後只是歷史，不算故障
             problems.append("最近一次全部平倉在總開關關閉時確認：只記下將平的票據，未送出")
         rd = st.get("ready") or {}
         if rd and rd.get("ready") is False and st.get("ea"):
