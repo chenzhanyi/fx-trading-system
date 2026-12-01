@@ -1,0 +1,67 @@
+{
+ "code": "yt_vb0aj5wcphi_f387_i01",
+ "title": "50 EMA + RSI(50) + MACD 趋势顺势策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_vb0aj5wcphi_f387_i01.md",
+ "created": "2026-12-01T14:47:47+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "vb0Aj5wcPhI:I01",
+  "path": "收件/視頻md/vb0Aj5wcPhI_v2.7.md.docx",
+  "fingerprint": "d2b4757cfc362d8ecdc323d3b4d513c020bb57c27e45640f0d201c709adbdf13",
+  "plan": "p20261123-090635-200076",
+  "title": "50 EMA + RSI(50) + MACD 趋势顺势策略",
+  "family_id": "main_vb0aj5wcphi_i01_e11a7751466d",
+  "source_archive": {
+   "sha256": "91bf60d4650e9b73bc462e36672b4775140c3c2a3ca07b22924f5dab092fd50d",
+   "size_bytes": 14136,
+   "archive_ref": "91/91bf60d4650e9b73bc462e36672b4775140c3c2a3ca07b22924f5dab092fd50d.docx",
+   "filename": "vb0Aj5wcPhI_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "vb0Aj5wcPhI:I01",
+  "fingerprint": "d2b4757cfc362d8ecdc323d3b4d513c020bb57c27e45640f0d201c709adbdf13",
+  "normalized_sha256": "a0942a11c1144466f2a95b8ae0453d977a96d7b0100fe4c0516a7b353b8dee3a",
+  "version": "2.7",
+  "raw_sha256": "91bf60d4650e9b73bc462e36672b4775140c3c2a3ca07b22924f5dab092fd50d",
+  "archive": {
+   "sha256": "91bf60d4650e9b73bc462e36672b4775140c3c2a3ca07b22924f5dab092fd50d",
+   "size_bytes": 14136,
+   "archive_ref": "91/91bf60d4650e9b73bc462e36672b4775140c3c2a3ca07b22924f5dab092fd50d.docx",
+   "filename": "vb0Aj5wcPhI_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "ad0ced83b51d839f279587f3021ce413d84be0833aecff7fbebf4d71515f814c",
+  "prepared_size_bytes": 6778
+ },
+ "updated": "2026-12-01T14:47:47+00:00"
+}
