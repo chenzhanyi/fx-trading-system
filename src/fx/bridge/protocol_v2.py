@@ -115,6 +115,9 @@ SCHEMA = {
         "lot_min": ("float", True, "MODE_MINLOT"),
         "lot_max": ("float", True, "MODE_MAXLOT"),
         "trade_allowed": ("bool", True, "MODE_TRADEALLOWED"),
+        "lot_size": ("float", False, "MODE_LOTSIZE：一手的合約大小（網關與 config/symbols.yaml 核對；舊 EA 沒有 ⟹ 當缺失）"),
+        "tick_size": ("float", False, "MODE_TICKSIZE：最小價格變動"),
+        "tick_value": ("float", False, "MODE_TICKVALUE：一手每 tick_size 價格變動的帳戶幣價值"),
     },
     "order": {
         "ticket": ("int", True, "OrderTicket()"),
@@ -138,6 +141,9 @@ SCHEMA = {
         "close_time": ("int", True, "OrderCloseTime()（服務器時間）"),
         "magic": ("int", True, "OrderMagicNumber()"),
         "comment": ("str", True, "OrderComment()（券商可能附 [sl]、[tp]）"),
+        "profit": ("float", False, "OrderProfit()：券商算的盈虧（帳戶幣，不含隔夜與佣金）"),
+        "swap": ("float", False, "OrderSwap()：隔夜利息（帳戶幣）"),
+        "commission": ("float", False, "OrderCommission()：佣金（帳戶幣，通常為負）"),
     },
     "done": {
         "cid": ("str", True, "已處理的 client_id"),
@@ -345,6 +351,9 @@ def validate(kind: str, obj: dict) -> dict:
                 raise ProtocolError(f"{w} stop_level / freeze_level 不能為負")
             if not (s["lot_step"] > 0 and s["lot_min"] > 0 and s["lot_max"] >= s["lot_min"]):
                 raise ProtocolError(f"{w} 手數限制不自洽")
+            for k in ("lot_size", "tick_size", "tick_value"):      # 可選（舊 EA 沒有）；0 = 終端沒給，網關當缺失
+                if k in s:
+                    _nonneg(s[k], f"{w}.{k}")
         for key, cap in (("orders", MAX_ORDERS), ("closed", MAX_CLOSED), ("done", MAX_DONE)):
             if len(obj[key]) > cap:
                 raise ProtocolError(f"{key} 最多 {cap} 條")

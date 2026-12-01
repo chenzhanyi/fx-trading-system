@@ -369,8 +369,9 @@ def request_close_all(directory: Path, reason: str, *, by: str = "cli", now: flo
             "expires_local": datetime.fromtimestamp(exp).strftime("%H:%M:%S")}
 
 
-def confirm_close_all(directory: Path, code: str, *, by: str = "cli", wait_s: float = 6.0) -> dict:
-    """全部平倉第二步：寫確認控制檔，等網關處理（看狀態檔的告警），返回結果。網關沒處理 ⟹ ok=False 說明原因。"""
+def confirm_close_all(directory: Path, code: str, *, by: str = "cli", wait_s: float = 20.0) -> dict:
+    """全部平倉第二步：寫確認控制檔，等網關處理（看狀態檔裡帶同一確認碼的告警），返回結果。
+    等不到 ⟹ ok=False；控制檔還在，網關之後讀到時只要確認碼未過期仍會執行（訊息照實說）。"""
     import time
     from datetime import datetime
     start = time.time()
@@ -388,11 +389,12 @@ def confirm_close_all(directory: Path, code: str, *, by: str = "cli", wait_s: fl
             except (KeyError, TypeError, ValueError):
                 continue
             msg = a.get("msg") or ""
-            if at >= start - 1 and msg.startswith("全部平倉"):
+            if at >= start - 1 and msg.startswith("全部平倉") and f"（確認碼 {code[:16]}）" in msg:
                 ok = msg.startswith("全部平倉：")
                 return {"ok": ok, "message": msg, "close_all": st.get("close_all"), "halt": st.get("halt")}
-    return {"ok": False, "message": "已寫確認，但網關在 {:.0f} 秒內沒有回應（沒在運行？）；確認碼過期就不會執行".format(wait_s)
-            + gateway_liveness(directory)}
+    return {"ok": False, "pending": True,
+            "message": "已寫確認，但網關在 {:.0f} 秒內未回報結果；確認檔仍在，網關讀到時仍可能在確認碼期限內執行"
+                       "（請看 fx live gateway status）".format(wait_s) + gateway_liveness(directory)}
 
 
 def write_control(directory: Path, payload: dict) -> Path:

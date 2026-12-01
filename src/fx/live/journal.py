@@ -2,10 +2,14 @@
 
 每一個會改變網關狀態的事件先寫進這裡（commit + fsync），再生效；網關重啟時按 id 順序重放全部事件即恢復狀態
 （目標→計劃→指令→送達→回執→成交／平倉→對賬→凍結）。
+
+meta 表另存 ``cid_salt``：每本帳本第一次打開時產生一次的隨機鹽，網關的指令 cid 把它算進去
+（帳本重置後新指令的 cid 不會與 EA 已處理清單裡的舊 cid 撞上）。已發出的指令的 cid 照記在帳本裡，不重算。
 """
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -43,6 +47,8 @@ class Journal:
             self.db.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
         elif int(row[0]) != SCHEMA_VERSION:
             raise RuntimeError(f"帳本版本 {row[0]} 與程式 {SCHEMA_VERSION} 不符")
+        self.db.execute("INSERT OR IGNORE INTO meta VALUES ('cid_salt', ?)", (secrets.token_hex(8),))
+        self.cid_salt = self.db.execute("SELECT v FROM meta WHERE k='cid_salt'").fetchone()[0]
 
     def append(self, at: float, kind: str, strategy: str | None, cid: str | None, data: dict) -> int:
         text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)

@@ -44,6 +44,18 @@ P5 紙上對照期（paper.py）：登記表 ``mode: paper`` 的策略照樣讀�
 - 券商端沒有止損的系統票據（P4 遺留 A）：風控按「單筆上限」與「入場到目標止損距離」兩者取大；下一份快照立刻對賬
   （不凍結）讓補差補送目標止損；超過一個對賬週期仍沒有止損 ⟹ 告警並記 ``stopless_ticket``。
 
+代碼審查 2026-12-01 的修正：
+- 補差與全部平倉：這一版目標已被券商拒絕的動作跳過，不擋住後面的動作；全部平倉被拒的票按 30、60、120…（≤600）秒
+  退避用新 cid（seq ``closeall-<id>-r<n>``）再試，最多 12 輪後告警等人工；快照說品種不允許交易 ⟹ 不送，記原因。
+- 指令交給 EA 前重查（新增風險類）：人工全停、回撤全停、日虧鎖、熔斷、凍結、未就緒、全部平倉中、合約核對 ⟹
+  排隊中的記 ``cancel``（不算一次嘗試），已送過的不再重送。
+- 分批同組其餘各段：每段重查全停、日虧鎖、熔斷、行情陳舊；手數照第一段放行時記下的 ``group_split``。
+- 策略層 resume 只重設真的觸發了的熔斷（risk_resume v2）。
+- EA 快照帳戶身份（服務器、帳號、模擬）不符 ⟹ ``book_rejected``：不對賬、不更新風控，停送。
+- 合約大小：快照的 lot_size 與 config/symbols.yaml 核對，不符或缺失（舊 EA）⟹ 真倉停新增風險（紙上照常）。
+- 補不上止損（改止損被券商拒）：價格已越過目標止損 ⟹ 平倉；否則凍結告警（``stop_unplaceable``）。
+- cid 帶帳本的鹽（journal.cid_salt）；控制檔不是 JSON 物件 ⟹ 移到 control/bad/；resume 等 EA 淨值最多 10 分鐘。
+
 掛單、分批止盈、加倉（diff.py 的 anchor／tranche／oco／parent；目標裡沒有這些鍵時一切如舊）：
 - 重錨：錨定的 leg 在券商端成交後，補差產生 ``reanchor``（送給 EA 的 op 是 modify）：止損止盈按實際成交價、
   同一距離重設。不過組合閘門（風險距離不變），凍結時也送；指令記錄裡帶 ``reanchor``（成交價、距離、原止損止盈），
@@ -76,7 +88,7 @@ from .routing import GatewayConfig
 from .target_book import TargetBookError, decode_book
 
 ACTIVE = ("queued", "sent", "unknown")
-TERMINAL = ("done", "rejected", "expired", "lost")
+TERMINAL = ("done", "rejected", "expired", "lost", "cancelled")
 PROBE = "__probe__"
 STATUS_FILE = "status.json"
 JOURNAL_FILE = "journal.sqlite"
@@ -85,8 +97,10 @@ MAX_PAPER_ACTIONS = 20                  # 紙上一輪最多連續成交幾個�
 ERR_TEXT = {149: "券商禁止對沖（ERR_TRADE_HEDGE_PROHIBITED）", 150: "券商要求先進先出（ERR_TRADE_PROHIBITED_BY_FIFO）"}
 
 
-def cid_for(strategy: str, seq: int, leg: str, action: str, attempt: int) -> str:
-    return hashlib.sha256(f"{strategy}|{seq}|{leg}|{action}|{attempt}".encode()).hexdigest()[:16]
+def cid_for(strategy: str, seq: int, leg: str, action: str, attempt: int, salt: str = "") -> str:
+    """salt：帳本的 cid 鹽（journal.cid_salt）。空 ⟹ 舊公式（只供核對舊記錄；網關新發的指令一律帶鹽）。"""
+    key = f"{strategy}|{seq}|{leg}|{action}|{attempt}"
+    return hashlib.sha256((f"{salt}|{key}" if salt else key).encode()).hexdigest()[:16]
 
 
 def leg8(strategy: str, leg: str) -> str:
@@ -135,6 +149,22 @@ def load_broker_rules(cfg: GatewayConfig) -> tuple[str | None, str]:
     return mode, f"探測結果不確定（{mode}），拒絕路由"
 
 
+def resume_payload(have: dict, since, curve: float, equity: float, old_peak) -> tuple[dict, str]:
+    """策略層人工恢復只重設真的觸發了的熔斷：連虧 ⟹ 之前的虧損不再計（since）；最大回撤 ⟹ 峰值重設為當下權益。
+    只解連虧不動峰值（否則回撤上限被放寬）；只解回撤不清連虧計數。返回 (帳本 risk_resume 的資料, 給人看的說明)。"""
+    cleared = sorted(k for k in have if k != "daily")
+    data, done = {"v": 2, "cleared": cleared, "equity": equity}, []
+    if "consecutive" in have:
+        data["since"] = since
+        done.append("連虧熔斷（之前的虧損不再計入）")
+    if "drawdown" in have:
+        data["peak"] = curve
+        data["previous_peak"] = old_peak
+        done.append(f"最大回撤熔斷（峰值重設為 {curve}）")
+    kept = [x for x, k in (("連虧計數", "consecutive"), ("峰值", "drawdown")) if k not in have]
+    return data, f"解除熔斷（{'、'.join(cleared)}）：" + "、".join(done) + (f"；{'、'.join(kept)}不動" if kept else "")
+
+
 class Gateway:
     def __init__(self, cfg: GatewayConfig, *, now=time.time, probe: bool = False):
         self.cfg = cfg
@@ -176,8 +206,13 @@ class Gateway:
         self.notes: dict[str, list] = {}
         self.probe = None
         self.ready = self._fresh_ready("gateway_start", None)   # 重啟／重連後的新增風險就緒（易失，每次重新等）
+        self.identity_block: str | None = None        # 最近一份 EA 快照的帳戶身份不符的原因（易失；不符 ⟹ 不對賬、停送）
+        self.contract_issues: dict[str, str] = {}     # 系統品種 → 合約大小核對未過的原因（易失，每份快照重算）
+        self.contract_seen: dict[str, dict] = {}      # 系統品種 → EA 回報的 lot_size／tick_size／tick_value（顯示用）
+        self._control_seen: dict[str, float] = {}     # 控制檔名 → 第一次看到的時刻（resume 等 EA 淨值的時限）
         self.stopless: dict[int, float] = {}          # 系統票據 → 首次見到「券商端沒有止損」的時刻（易失）
         self._stopless_alerted: set = set()
+        self._flatten_gave_up: set = set()
         self.risk_cfg = cfg.risk if cfg.risk is not None else parse_risk(None)
         self.risk_norm = self.risk_cfg.normalized()
         self.risk_hash = digest(self.risk_norm)
@@ -230,6 +265,9 @@ class Gateway:
         elif k == "lost":
             self.commands[c]["state"] = "lost"
             self.commands[c]["lost_reason"] = d.get("reason")
+        elif k == "cancel":                       # 送出前被取消（全停、熔斷、未就緒…）：確定沒送到 EA
+            self.commands[c]["state"] = "cancelled"
+            self.commands[c]["lost_reason"] = d.get("reason")
         elif k == "result":
             self._apply_result(s, c, d["result"], ev["at"])
         elif k == "leg_map":
@@ -280,7 +318,8 @@ class Gateway:
         if k in ("risk_decision", "paper_decision") and d["decision"]["accepted"] and (d.get("live") or d.get("paper")):
             grp = (d["inputs"].get("intent") or {}).get("group")
             if grp and d["inputs"]["action"].get("action") in ("open", "pending"):                              # 分批整筆已放行：同一版目標裡同組其餘各段沿用
-                self.group_ok[(s, d["inputs"]["action"]["seq"], grp, k == "paper_decision")] = ev.get("id")
+                self.group_ok[(s, d["inputs"]["action"]["seq"], grp, k == "paper_decision")] = {
+                    "id": ev.get("id"), "split": d.get("group_split")}          # split：放行時各段的手數（舊記錄沒有）
 
     def _apply_result(self, s, c, r, at):
         cmd = self.commands.get(c)
@@ -288,6 +327,7 @@ class Gateway:
             return
         cmd["state"] = r["status"]
         cmd["result"] = r
+        cmd["finished_at"] = at
         self.last_effect[s] = at
         if r["status"] != "done" or s == PROBE:
             return
@@ -308,9 +348,14 @@ class Gateway:
             if legs[lid]["kind"] == "pending":
                 legs[lid]["price"] = cmd["price"]
         elif a == "close" and lid in legs:
+            closed = r["lots"] or cmd["lots"]
             if r["rest_ticket"]:
                 legs[lid]["ticket"] = r["rest_ticket"]
-                legs[lid]["lots"] = round(legs[lid]["lots"] - (r["lots"] or cmd["lots"]), 8)
+                legs[lid]["lots"] = round(legs[lid]["lots"] - closed, 8)
+            elif legs[lid]["ticket"] == cmd["ticket"] and closed < legs[lid]["lots"] - 1e-9:
+                # 部分平倉成功但 EA 找不到剩餘票（券商註釋格式不同）：不退役，手數先扣，換票交給對賬認領
+                legs[lid]["lots"] = round(legs[lid]["lots"] - closed, 8)
+                legs[lid]["rest_of"] = cmd["ticket"]
             else:
                 legs.pop(lid)
                 self.retired.setdefault(s, set()).add(lid)
@@ -353,9 +398,34 @@ class Gateway:
             self.write_status()
             return 200, out
 
+    def _identity(self, obj) -> str | None:
+        """EA 快照的帳戶身份（服務器、帳號、模擬帳戶）與登記表不符 ⟹ 原因；帳號未填（佔位）只核服務器與模擬。"""
+        a, acc = self.cfg.account, obj["account"]
+        if obj["source"]["server"] != a.server:
+            return f"EA 的服務器 {obj['source']['server']} 不在白名單（{a.server}）"
+        if a.login is not None and acc["login"] != a.login:
+            return f"EA 的帳號 {acc['login']} 不在白名單"
+        if a.require_demo and acc["trade_mode"] != "demo":
+            return "EA 報告的不是模擬帳戶（只許模擬）"
+        return None
+
     def _on_book(self, obj):
         now = self.now()
-        reconnect = (self.boot != obj["boot"] or self.book_at is None
+        why = self._identity(obj)
+        if why is not None:
+            # 換登到別的帳戶：不拿它對賬、不更新風控與紙上帳，保留之前的狀態；停送直到身份對得上
+            if self.identity_block != why:
+                self.journal.append(now, "book_rejected", None, None, {
+                    "why": why, "server": obj["source"]["server"], "login": obj["account"]["login"],
+                    "trade_mode": obj["account"]["trade_mode"], "boot": obj["boot"]})
+                self.alert(f"EA 快照的帳戶身份不符（{why}）：不對賬、不更新風控，停止送單")
+            self.identity_block = why
+            return {"ok": True}
+        if self.identity_block is not None:
+            self.journal.append(now, "book_identity_ok", None, None, {"boot": obj["boot"]})
+            self.identity_block = None
+        self._contract_check(obj, now)
+        reconnect =(self.boot != obj["boot"] or self.book_at is None
                      or now - self.book_at > self.cfg.timing.stale_book_s)
         if self.boot is not None and self.boot != obj["boot"]:
             self.journal.append(now, "ea_restart", None, None, {"old": self.boot, "new": obj["boot"]})
@@ -425,6 +495,41 @@ class Gateway:
         return (f"{'重啟' if r['why'] == 'gateway_start' else 'EA 重連'}後尚未就緒：等連續兩份報價新鮮的 EA 快照"
                 f"（目前 {r['count']} 份）並完成對賬；只放行減倉")
 
+    # ── 合約大小核對（手數與風險全按 config/symbols.yaml 的 contract_size 算）────────
+    def _contract_check(self, book, now):
+        """每份快照：EA 回報的 MODE_LOTSIZE 與 config/symbols.yaml 的 contract_size 逐品種核對。不符或缺失（舊版 EA
+        沒有這欄）⟹ 真倉策略停一切新增風險並告警；紙上策略照常（只加說明）。減倉不受影響。"""
+        issues, seen = {}, {}
+        info = {s["sym"]: s for s in book["symbols"]}
+        for sym, brk in sorted(self.cfg.symbol_map.items()):
+            si = info.get(brk)
+            if si is None:
+                continue                                  # EA 不管這個品種：補差本來就略過它
+            seen[sym] = {k: si.get(k) for k in ("lot_size", "tick_size", "tick_value")}
+            try:
+                want = float((self.cfg.symbol_specs.get(sym) or {})["contract_size"])
+            except (KeyError, TypeError, ValueError):
+                issues[sym] = f"config/symbols.yaml 沒有 {sym} 的合約大小"
+                continue
+            got = si.get("lot_size")
+            if not got:
+                issues[sym] = f"EA 沒有回報 {brk} 的合約大小（舊版下單 EA？要 2.01 起）"
+            elif abs(float(got) - want) > 1e-6 * want:
+                issues[sym] = f"{brk} 券商合約大小 {got} 與 config/symbols.yaml 的 {want:g} 不符"
+        self.contract_seen = seen
+        if issues != self.contract_issues:
+            self.journal.append(now, "contract_check", None, None, {"issues": issues, "seen": seen})
+            if issues:
+                self.alert("合約大小核對未過：" + "；".join(issues.values()) + "；真倉策略停新增風險（紙上照常）")
+            elif self.contract_issues:
+                self.alert("合約大小核對已通過：真倉策略恢復按風控新增風險")
+        self.contract_issues = issues
+
+    def contract_block(self) -> str | None:
+        if not self.contract_issues:
+            return None
+        return "合約大小核對未過（" + "；".join(self.contract_issues.values()) + "）"
+
     # ── 券商端沒有止損的系統票據（P4 遺留 A）────────────────
     def _owner_by_magic(self):
         return {s.magic: s.strategy_id for s in self.live_cfg.strategies.values()}
@@ -478,8 +583,16 @@ class Gateway:
                 if cmd["state"] == "queued":
                     self._emit("lost", cmd["strategy"], cmd["cid"], {"reason": "期限前未送出"})
                 continue
+            block = self._delivery_block(cmd)
+            if block and cmd["state"] == "queued":
+                # 排隊期間出現全停／熔斷／日虧鎖／未就緒／全部平倉…：新增風險的指令不再交給 EA（確定沒送出）
+                self._emit("cancel", cmd["strategy"], cmd["cid"], {"reason": block})
+                self.alert(f"{cmd['action']} {cmd['leg_id']} 送出前取消：{block}", cmd["strategy"])
+                continue
             if cmd["state"] == "sent" and now - cmd["last_sent_at"] < self.cfg.timing.redeliver_s:
                 return {"ok": True, "commands": []}         # 一次只一條在途
+            if block:
+                return {"ok": True, "commands": []}         # 已送過一次：不再重送，等回執或期限後由快照判定
             payload = {k: cmd[k] for k in ("cid", "op", "sym", "type", "lots", "price", "sl", "tp", "magic",
                                            "comment", "ticket")}
             payload["not_after"] = int(cmd["deadline"] + self.skew)
@@ -504,13 +617,65 @@ class Gateway:
                 self.alert(f"已判定未執行的指令 {r['cid']} 收到回執（{r['status']}）；按回執更正並凍結", cmd["strategy"])
                 if cmd["strategy"] != PROBE:
                     self.freeze(cmd["strategy"], f"指令 {r['cid']} 判定與回執矛盾")
+            leg = dict(self.legs.get(cmd["strategy"], {}).get(cmd["leg_id"]) or {})    # 回執生效前的 leg
             self._emit("result", cmd["strategy"], r["cid"], {"result": r})
             if r["status"] != "done":
                 msg = ERR_TEXT.get(r["err"], r["msg"])
                 self.alert(f"{cmd['action']} {cmd['leg_id']} 被拒（{r['status']}，錯誤 {r['err']}：{msg}）",
                            cmd["strategy"])
+                self._stop_escalate(cmd, r, leg)
         self._step()
         return {"ok": True, "acked": acked}
+
+    def _delivery_block(self, cmd) -> str | None:
+        """交給 EA 前重查（只對新增風險的指令；減倉、收緊、重錨永遠放行）：人工全停、回撤全停、當日虧損鎖、
+        策略熔斷、凍結、重啟／重連後未就緒、全部平倉進行中、合約大小核對未過。"""
+        if cmd.get("risk") not in NEW_RISK or cmd["strategy"] == PROBE:
+            return None
+        sid = cmd["strategy"]
+        if self.manual_halt is not None:
+            return f"人工全停新風險中（{self.manual_halt.get('reason')}）"
+        if self.risk.halted is not None:
+            return "帳戶回撤全停"
+        if self.risk.daily_locked is not None and self.risk.daily_locked == self.risk.day:
+            return "當日虧損鎖"
+        br = self.risk.breaker_reason(sid)
+        if br:
+            return risk_text([br])
+        if sid in self.frozen:
+            return f"策略凍結（{self.frozen[sid]}）"
+        if self.flatten:
+            return "全部平倉進行中"
+        return self.ready_note() or self.contract_block()
+
+    def _stop_escalate(self, cmd, r, leg):
+        """補不上止損（券商拒絕改止損，例如價格已越過止損 130、凍結區間 145）：不讓持倉長時間沒有目標止損。
+        價格已越過目標止損 ⟹ 直接平倉（只減倉）；否則凍結該策略並告警。都記帳本 stop_unplaceable。"""
+        sid = cmd["strategy"]
+        if sid == PROBE or cmd["action"] not in ("modify", "reanchor") or r["status"] != "rejected" or r["err"] <= 0:
+            return
+        if not leg or leg.get("kind") != "position" or leg.get("ticket") != cmd["ticket"] or not cmd["sl"] \
+                or abs(float(cmd["sl"]) - float(leg.get("sl") or 0.0)) < 1e-12:
+            return                                         # 不是補／改止損（例如只改止盈），或 leg 已換票
+        si = next((x for x in (self.book or {}).get("symbols") or [] if x["sym"] == leg["sym"]), None)
+        long = leg["side"] == "long"
+        beyond = si is not None and (si["bid"] <= cmd["sl"] if long else si["ask"] >= cmd["sl"])
+        strat = self.cfg.by_strategy().get(sid)
+        data = {"leg_id": cmd["leg_id"], "ticket": cmd["ticket"], "target_sl": cmd["sl"], "broker_sl": leg.get("sl"),
+                "err": r["err"], "cid": cmd["cid"], "bid": si and si["bid"], "ask": si and si["ask"],
+                "beyond": bool(beyond)}
+        if beyond and strat is not None and not strat.paper and not self.send_gates():
+            data["escalation"] = "close"
+            self.journal.append(self.now(), "stop_unplaceable", sid, None, data)
+            self.alert(f"{cmd['leg_id']} 補不上止損 {cmd['sl']}（錯誤 {r['err']}），價格已越過目標止損：平倉 #{cmd['ticket']}", sid)
+            self._issue(strat, {"action": "close", "leg_id": cmd["leg_id"], "risk": "reduce", "sym": leg["sym"],
+                                "type": -1, "lots": leg["lots"], "price": 0.0, "sl": 0.0, "tp": 0.0,
+                                "ticket": cmd["ticket"], "partial": False}, seq=f"stopfail-{cmd['cid']}")
+            return
+        data["escalation"] = "freeze"
+        self.journal.append(self.now(), "stop_unplaceable", sid, None, data)
+        self.freeze(sid, f"{cmd['leg_id']} 補不上止損 {cmd['sl']}（錯誤 {r['err']}）")
+        self.alert(f"{cmd['leg_id']} 補不上止損 {cmd['sl']}（錯誤 {r['err']}）：已凍結策略新風險，請人工處理 #{cmd['ticket']}", sid)
 
     # ── 閘門 ───────────────────────────────────────────
     def _account_ok(self, obj) -> tuple[bool, str]:
@@ -543,6 +708,8 @@ class Gateway:
                 r.append("終端未連上券商")
         if not self.probe_mode and self.rules_mode != "hedging":
             r.append(self.rules_note)
+        if self.identity_block is not None:
+            r.append(f"最近一份 EA 快照帳戶身份不符：{self.identity_block}")
         if self.reconciled_boot is None or (self.book and self.reconciled_boot != self.book["boot"]):
             r.append("尚未完成對賬")
         if r != self._gate_logged:
@@ -581,20 +748,30 @@ class Gateway:
         for p in d.glob("*.json"):
             try:
                 req = json.loads(p.read_text(encoding="utf-8"))
-                files.append((p.stat().st_mtime_ns, self.CONTROL_ORDER.get(req.get("action"), 0), p.name, p, req))
-            except (OSError, ValueError):
-                files.append((0, 0, p.name, p, None))
+                mt = p.stat().st_mtime_ns
+            except (OSError, ValueError) as exc:
+                self._quarantine(p, f"讀不出或不是有效 JSON（{type(exc).__name__}）")
+                continue
+            if not isinstance(req, dict):
+                self._quarantine(p, f"內容不是 JSON 物件（{type(req).__name__}）")
+                continue
+            files.append((mt, self.CONTROL_ORDER.get(req.get("action"), 0), p.name, p, req))
         for _, _, _, p, req in sorted(files, key=lambda x: x[:3]):     # 寫入先後（同刻：請求先於確認）
             try:
-                act = (req or {}).get("action")
-                by = req.get("by") or "control-file" if req else "control-file"
+                act = req.get("action")
+                by = req.get("by") or "control-file"
                 if act == "unfreeze" and isinstance(req.get("strategy"), str):
                     self.unfreeze(req["strategy"], by="control-file")
                 elif act == "resume":
                     if self.risk.last_equity is None and (req.get("strategy") or self.manual_halt is None):
-                        continue                        # 還沒有 EA 淨值：留著控制檔，下一輪再處理
-                    ok, msg = self.resume(req.get("reason"), req.get("strategy"), by=by)
-                    self.alert(("已恢復：" if ok else "恢復請求未執行：") + msg, req.get("strategy"))
+                        first = self._control_seen.setdefault(p.name, self.now())
+                        if self.now() - first < self.RESUME_WAIT_S:
+                            continue                    # 還沒有 EA 淨值：留著控制檔，下一輪再處理
+                        self.alert(f"恢復請求過期：{round(self.RESUME_WAIT_S / 60)} 分鐘內沒收到 EA 淨值，未執行"
+                                   "（要恢復請重新下 resume）", req.get("strategy"))
+                    else:
+                        ok, msg = self.resume(req.get("reason"), req.get("strategy"), by=by)
+                        self.alert(("已恢復：" if ok else "恢復請求未執行：") + msg, req.get("strategy"))
                 elif act == "halt":
                     ok, msg = self.halt(req.get("reason"), by=by)
                     self.alert(("已全停新風險：" if ok else "全停請求未執行：") + msg)
@@ -604,13 +781,29 @@ class Gateway:
                         self.alert("全部平倉請求未受理：" + msg)
                 elif act == "close_all_confirm":
                     ok, msg = self.close_all_confirm(req.get("code"), by=by)
-                    self.alert(("全部平倉：" if ok else "全部平倉確認未執行：") + msg)
-            except (OSError, ValueError, TypeError, KeyError):
-                pass
+                    self.alert(("全部平倉：" if ok else "全部平倉確認未執行：") + msg + f"（確認碼 {str(req.get('code'))[:16]}）")
+            except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                self.alert(f"控制檔 {p.name} 處理失敗（{type(exc).__name__}）：已刪除")
+            self._control_seen.pop(p.name, None)
             try:
                 p.unlink()
             except OSError:
                 pass
+
+    RESUME_WAIT_S = 600.0               # resume 控制檔等 EA 淨值最多這麼久（之後作廢，免得很久以後才突然生效）
+
+    def _quarantine(self, p, why):
+        """壞控制檔：搬進 control/bad/（不重複處理、不讓週期工作每秒報錯），告警一次。"""
+        bad = p.parent / "bad"
+        try:
+            bad.mkdir(exist_ok=True)
+            os.replace(p, bad / f"{p.name}.{int(self.now())}")
+        except OSError:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        self.alert(f"控制檔 {p.name} {why}：已移到 control/bad/，未處理")
 
     # ── 全停新風險（人工）與全部平倉（設計草案第十節）──────────
     def halt(self, reason, by="cli", source="halt") -> tuple[bool, str]:
@@ -757,6 +950,7 @@ class Gateway:
                     self._log_plan(sid, [], [hold], dry=True)
                 continue
             actions, notes = self.plan_for(strat)
+            actions = self._drop_spent(sid, self.targets[sid]["seq"], actions, notes)
             actions, notes = self._risk_filter(strat, actions, notes, live=not gates)
             self.notes[sid] = notes
             if gates:
@@ -781,6 +975,46 @@ class Gateway:
                         "ticket": o["ticket"], **({"partial": False} if pos else {})})
         return out
 
+    def _drop_spent(self, sid, seq, actions, notes):
+        """補差的候選動作裡去掉：這一版目標已被券商拒絕或已執行過的（不重送，也不擋住排在後面的動作）、
+        品種此刻不允許交易的（快照 trade_allowed=false：休市或停牌，送了必被拒）。在組合閘門之前做，
+        所以真正送出的那一個新增風險動作一定經過評估。"""
+        tradeable = {s["sym"]: s["trade_allowed"] for s in self.book["symbols"]}
+        out = []
+        for a in actions:
+            tries = self._tries(sid, seq, a)
+            if any(c["state"] == "rejected" for c in tries):
+                notes.append(f"{a['leg_id']} {a['action']} 這一版目標已被券商拒絕：跳過，先做後面的動作，等下一份目標")
+                continue
+            if any(c["state"] == "done" for c in tries):
+                continue                                 # 已執行：等反映它的快照
+            if tradeable.get(a["sym"]) is False:
+                notes.append(f"{a['leg_id']} {a['action']} 不送：{a['sym']} 此刻不允許交易（休市或停牌），等恢復")
+                continue
+            out.append(a)
+        return out
+
+    CLOSE_ALL_BACKOFF_S = 30.0          # 全部平倉的某張票被券商拒絕：隔 30、60、120… 秒（最多 600 秒）用新 cid 再試
+    CLOSE_ALL_BACKOFF_MAX_S = 600.0
+    CLOSE_ALL_MAX_ROUNDS = 12           # 同一張票被拒這麼多輪仍平不掉 ⟹ 不再自動試，告警等人工
+
+    def _flatten_round(self, sid, fl, a):
+        """(這一輪用的 seq, 下次可試的時刻 | None（現在就可試）, 放棄的原因 | None)。被拒過 n 次 ⟹ seq 用 closeall-<id>-r<n>（新 cid）。"""
+        base = fl["seq"]
+        tries = [c for c in self.commands.values() if c["strategy"] == sid and c["leg_id"] == a["leg_id"]
+                 and c["action"] == a["action"] and (c["seq"] == base or str(c["seq"]).startswith(f"{base}-r"))]
+        rejected = [c for c in tries if c["state"] == "rejected"]
+        n = len(rejected)
+        if n >= self.CLOSE_ALL_MAX_ROUNDS:
+            return None, None, f"已被券商拒絕 {n} 次"
+        seq = base if n == 0 else f"{base}-r{n}"
+        if n:
+            last = max(c.get("finished_at") or c["issued_at"] for c in rejected)
+            wait = min(self.CLOSE_ALL_BACKOFF_S * 2 ** (n - 1), self.CLOSE_ALL_BACKOFF_MAX_S)
+            if self.now() < last + wait:
+                return seq, last + wait, None
+        return seq, None, None
+
     def _flatten_step(self, strat, gates):
         sid, fl = strat.strategy_id, self.flatten[strat.strategy_id]
         if any(c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
@@ -798,12 +1032,30 @@ class Gateway:
             self.notes[sid] = notes + gates
             self._log_plan(sid, actions, notes + gates, dry=True, close_all=fl["id"])
             return
-        tries = self._tries(sid, fl["seq"], actions[0])
-        if any(c["state"] == "rejected" for c in tries):
-            notes.append(f"{actions[0]['action']} #{actions[0]['ticket']} 已被券商拒絕；重新發起全部平倉才會再試")
+        tradeable = {s["sym"]: s["trade_allowed"] for s in self.book["symbols"]}
+        pick = None
+        for a in actions:                                # 一張被拒（休市、凍結距離…）不擋住其餘的票
+            name = f"{a['action']} #{a['ticket']}"
+            if tradeable.get(a["sym"]) is False:
+                notes.append(f"{name}：{a['sym']} 此刻不允許交易（休市或停牌），恢復後再平")
+                continue
+            seq, retry_at, gave_up = self._flatten_round(sid, fl, a)
+            if gave_up:
+                notes.append(f"{name} {gave_up}，不再自動重試；請人工處理")
+                key = (fl["id"], a["ticket"])
+                if key not in self._flatten_gave_up:
+                    self._flatten_gave_up.add(key)
+                    self.alert(f"全部平倉（#{fl['id']}）：{name} {gave_up}，不再自動重試；請人工處理", sid)
+                continue
+            if retry_at is not None:
+                notes.append(f"{name} 已被券商拒絕，{iso(retry_at)} 後用新指令再試")
+                continue
+            if pick is None:
+                pick = (a, seq)
         self.notes[sid] = notes
         self._log_plan(sid, actions, notes, dry=False, close_all=fl["id"])
-        self._issue(strat, actions[0], seq=fl["seq"])
+        if pick is not None:
+            self._issue(strat, pick[0], seq=pick[1])
 
     def _paper_flatten(self, strat):
         """紙上策略的全部平倉：按當下 EA 報價在紙上帳平掉每條 leg、撤掉每張紙上掛單（從不產生指令）。"""
@@ -899,14 +1151,14 @@ class Gateway:
             return
         for _ in range(MAX_PAPER_ACTIONS):
             actions, notes = self.plan_for(strat)
-            actions, notes = self._risk_filter(strat, actions, notes, live=True, paper=True)
             seq = self.targets[sid]["seq"]
             todo = []
-            for a in actions:
+            for a in actions:                    # 先去掉已成交的，再過風控：成交的 todo[0] 若是新增風險，一定判過
                 if (sid, seq, a["leg_id"], a["action"]) in self.paper.done:
                     notes.append(f"{a['leg_id']} {a['action']} 這一版目標已在紙上成交過，不重做（等下一份目標）")
                 else:
                     todo.append(a)
+            todo, notes = self._risk_filter(strat, todo, notes, live=True, paper=True)
             self.notes[sid] = notes
             self._log_plan(sid, todo, notes, dry=False, paper=True)
             if not todo:
@@ -1180,7 +1432,8 @@ class Gateway:
 
     def _issuable(self, sid, a):
         tries = self._tries(sid, self.targets[sid]["seq"], a)
-        return not any(c["state"] in ("done", "rejected") for c in tries) and len(tries) < self.cfg.timing.max_attempts
+        return not any(c["state"] in ("done", "rejected") for c in tries) \
+            and sum(c["state"] != "cancelled" for c in tries) < self.cfg.timing.max_attempts
 
     def _risk_filter(self, strat, actions, notes, *, live, paper=False):
         """新增風險動作逐一過組合閘門；減倉類原樣放行。只判「這一輪會送的第一個」新增風險動作，
@@ -1189,16 +1442,26 @@ class Gateway:
         out = []
         seq = (self.targets.get(sid) or {}).get("seq")
         block = self.new_risk_block()
+        if not paper:
+            block = block or self.contract_block()
+        elif self.contract_issues and any(a["risk"] in NEW_RISK for a in actions):
+            notes.append(f"{self.contract_block()}：紙上照常成交，真倉策略此刻會停新增風險")
         for a in actions:
             if a["risk"] in NEW_RISK and block:
                 notes.append(f"{a['leg_id']} {a['action']} 不送：{block}")
                 continue
+            # 每輪只送（紙上：只成交）第一個動作，排在後面的新增風險留到下一輪（屆時前一個已成交或在途）再判。
+            # 調用方先去掉不會做的動作（已拒、已成交、不可交易）再進這裡 ⟹ 真正做的那個新增風險一定判過
             if a["risk"] not in NEW_RISK or out:
                 out.append(a)
                 continue
-            covered = self.group_ok.get((sid, seq, f"{sid}/{a['group']}", paper)) if a.get("group") else None
-            if a.get("group") and (sid, seq, f"{sid}/{a['group']}", paper) in self.group_ok:
-                out.append({**a, "risk_decision": covered})     # 同組整筆已放行
+            gkey = (sid, seq, f"{sid}/{a['group']}", paper) if a.get("group") else None
+            if gkey is not None and gkey in self.group_ok:
+                a2, why = self._group_continue(strat, a, self.group_ok[gkey], paper)
+                if why:
+                    notes.append(f"{a['leg_id']} {a['action']} 不送：同組分批第一段已放行，但{why}；其餘各段不再開")
+                else:
+                    out.append(a2)                                # 同組整筆已放行：照放行時的手數
                 continue
             inp = self._risk_inputs(strat, a, paper=paper)
             if inp is None:
@@ -1211,6 +1474,31 @@ class Gateway:
             else:
                 notes.append(f"{a['leg_id']} {a['action']} 被風控擋下：{risk_text(dec['reasons'])}")
         return out, notes
+
+    def _group_continue(self, strat, a, ok, paper):
+        """分批同組其餘各段：沿用第一段的放行，但每段開倉前重查全停、日虧鎖、熔斷、行情陳舊（人工全停與就緒已由
+        new_risk_block 擋），手數照放行時記下的各段手數（不按當下淨值重算）。返回 (動作, None) 或 (None, 原因)。"""
+        sid = strat.strategy_id
+        risk = self.paper.risk if paper else self.risk
+        if risk.halted is not None:
+            return None, "帳戶回撤全停"
+        if risk.daily_locked is not None and risk.daily_locked == risk.day:
+            return None, "當日虧損鎖"
+        br = risk.breaker_reason(sid)
+        if br:
+            return None, risk_text([br])
+        sym = self._inv_map().get(a["sym"], a["sym"])
+        q = risk.quotes.get(sym)
+        if q is None or q["changed_at"] is None or self.now() - q["changed_at"] > self.risk_cfg.stale_market_s:
+            return None, "行情陳舊或未確認"
+        split = ok.get("split") if isinstance(ok, dict) else None
+        rid = ok.get("id") if isinstance(ok, dict) else ok
+        if not split:
+            return {**a, "risk_decision": rid}, None             # 舊記錄（沒記各段手數）：照舊沿用
+        if a["leg_id"] not in split:
+            return None, f"{a['leg_id']} 不在放行時的分批（{'、'.join(sorted(split))}）裡"
+        lots = float(split[a["leg_id"]])
+        return {**a, "lots": lots, "base": lots, "risk_decision": rid}, None
 
     def new_risk_block(self) -> str | None:
         """擋下一切新增風險的帳戶層狀態（真倉與紙上都擋；減倉照放）：人工全停、重啟／重連後尚未就緒。"""
@@ -1227,13 +1515,17 @@ class Gateway:
             must = dec["accepted"] and (sid, inp["action"]["seq"], a["leg_id"], a["action"]) not in self.paper.done
             if not must and self.paper.risk.last_decision.get(tuple(key_of)) == key:
                 return None
-            return self._emit("paper_decision", sid, None, {"key_of": key_of, "key": key, "live": False,
-                                                            "paper": True, "inputs": inp, "decision": dec})
+            data = {"key_of": key_of, "key": key, "live": False, "paper": True, "inputs": inp, "decision": dec}
+            if a.get("group_split"):
+                data["group_split"] = a["group_split"]
+            return self._emit("paper_decision", sid, None, data)
         must = live and dec["accepted"] and self._issuable(sid, a)
         if not must and self.risk.last_decision.get(tuple(key_of)) == key:
             return None
-        return self._emit("risk_decision", sid, None, {"key_of": key_of, "key": key, "live": live,
-                                                       "inputs": inp, "decision": dec})
+        data = {"key_of": key_of, "key": key, "live": live, "inputs": inp, "decision": dec}
+        if a.get("group_split"):
+            data["group_split"] = a["group_split"]
+        return self._emit("risk_decision", sid, None, data)
 
     def resume(self, reason, strategy=None, by="cli") -> tuple[bool, str]:
         """人工恢復：不給 strategy ⟹ 解除人工全停（halt／全部平倉設的；未完成的全部平倉一併中止）與全帳戶回撤全停
@@ -1274,11 +1566,9 @@ class Gateway:
             _, last = consecutive_losses(mine, self.risk.streak_since.get(strategy))
             _, flo = self._system_now()
             curve = round(self.risk.realized([strategy])[strategy] + flo.get(strategy, 0.0), 6)
-            self._emit("risk_resume", strategy, None, {"scope": strategy, "reason": reason.strip(), "by": by,
-                                                       "since": last, "peak": curve,
-                                                       "equity": self.risk.last_equity,
-                                                       "cleared": sorted(k for k in have if k != "daily")})
-            return True, f"{strategy} 解除熔斷（{'、'.join(sorted(k for k in have if k != 'daily'))}），峰值重設為 {curve}"
+            data, msg = resume_payload(have, last, curve, self.risk.last_equity, self.risk.strat_peak.get(strategy))
+            self._emit("risk_resume", strategy, None, {"scope": strategy, "reason": reason.strip(), "by": by, **data})
+            return True, f"{strategy} {msg}"
 
     def _paper_resume(self, strat, reason, by):
         """紙上策略的連虧／最大回撤熔斷人工恢復：只動紙上風控狀態。"""
@@ -1290,10 +1580,10 @@ class Gateway:
             return False, "尚未收到 EA 淨值"
         _, last = consecutive_losses([r for r in pr.trades.values() if r["strategy"] == sid], pr.streak_since.get(sid))
         curve = round(pr.realized([sid])[sid] + pr.last_floating.get(sid, 0.0), 6)
+        data, msg = resume_payload(have, last, curve, pr.last_equity, pr.strat_peak.get(sid))
         self._emit("paper_risk", sid, None, {"kind": "risk_resume", "data": {
-            "scope": sid, "reason": reason, "by": by, "since": last, "peak": curve, "equity": pr.last_equity,
-            "cleared": sorted(k for k in have if k != "daily")}})
-        return True, f"{sid}（紙上）解除熔斷，峰值重設為 {curve}"
+            "scope": sid, "reason": reason, "by": by, **data}})
+        return True, f"{sid}（紙上）{msg}"
 
     def paper_status(self) -> dict:
         """紙上帳總覽：各紙上策略的虛擬持倉、已平倉段數、統計與最近成交。"""
@@ -1372,12 +1662,16 @@ class Gateway:
         if any(c["state"] in ("done", "rejected") for c in tries):
             return None                       # 這一版目標已執行或已被拒：等下一份目標
         attempt = len(tries)
-        if attempt >= self.cfg.timing.max_attempts:
-            self.alert(f"{a['action']} {a['leg_id']} 已試 {attempt} 次仍未確認執行；停手等人工", sid)
+        counted = sum(c["state"] != "cancelled" for c in tries)      # 送出前被取消的（全停等）不算一次嘗試
+        if counted >= self.cfg.timing.max_attempts:
+            self.alert(f"{a['action']} {a['leg_id']} 已試 {counted} 次仍未確認執行；停手等人工", sid)
             if sid != PROBE:
                 self.freeze(sid, f"{a['leg_id']} 動作反覆未確認")
             return None
-        cid = cid_for(sid, seq, a["leg_id"], a["action"], attempt)
+        cid = cid_for(sid, seq, a["leg_id"], a["action"], attempt, self.journal.cid_salt)
+        while cid in self.commands:            # 極少見的撞號（例如取消後重發）：換下一個 attempt 號
+            attempt += 1
+            cid = cid_for(sid, seq, a["leg_id"], a["action"], attempt, self.journal.cid_salt)
         cmd = {"seq": seq, "leg_id": a["leg_id"], "action": a["action"], "op": a.get("op", a["action"]),
                "risk": a["risk"],
                "sym": a["sym"], "type": a["type"], "lots": a["lots"], "price": a["price"], "sl": a["sl"],
@@ -1449,9 +1743,18 @@ class Gateway:
                 if o is None:
                     rest = next((x for x in mine.values() if x["comment"] == f"from #{t}" and x["ticket"] not in mapped),
                                 None)
+                    if rest is None and leg.get("rest_of") == t:
+                        # 我方部分平倉後 EA 沒回報剩餘票、註釋也不是 from #…：按同品種、同方向、同開倉價、手數＝剩餘量認領
+                        pt = next((s["point"] for s in book["symbols"] if s["sym"] == leg["sym"]), 1e-5)
+                        cands = [x for x in mine.values() if x["ticket"] not in mapped and x["sym"] == leg["sym"]
+                                 and x["type"] == leg["otype"] and abs(x["open_price"] - leg["price"]) < pt / 2
+                                 and abs(x["lots"] - leg["lots"]) < 1e-9]
+                        if len(cands) == 1:
+                            rest = cands[0]
                     if rest is not None:
                         self._emit("leg_update", sid, None, {"leg_id": lid, "fields": {
-                            "ticket": rest["ticket"], "lots": rest["lots"]}, "why": f"部分平倉換票 #{t}→#{rest['ticket']}"})
+                            "ticket": rest["ticket"], "lots": rest["lots"], "rest_of": None},
+                            "why": f"部分平倉換票 #{t}→#{rest['ticket']}"})
                         mapped[rest["ticket"]] = lid
                         continue
                     h = closed.get(t)
@@ -1498,6 +1801,13 @@ class Gateway:
                     continue
                 cmd = next((c for c in self.commands.values() if c["strategy"] == sid and c["cid"] in o["comment"]),
                            None)
+                bound = legs.get(cmd["leg_id"]) if cmd is not None else None
+                if cmd is not None and cmd["action"] in ("open", "pending") and bound is not None \
+                        and bound["ticket"] != t and bound["ticket"] in mine:
+                    # 同一條 leg 在券商端有兩張帶 cid 註釋的活票：不來回改綁，凍結等人工
+                    issues.append(f"{sid} {cmd['leg_id']}：同一條 leg 有兩張活票 #{bound['ticket']}、#{t}")
+                    self.freeze(sid, f"{cmd['leg_id']} 同時對應兩張活票 #{bound['ticket']}、#{t}")
+                    continue
                 if cmd is not None and cmd["action"] in ("open", "pending"):
                     leg = {"ticket": t, "kind": "position" if o["type"] in (0, 1) else "pending", "sym": o["sym"],
                            "side": "long" if o["type"] in (0, 2, 4) else "short", "otype": o["type"],

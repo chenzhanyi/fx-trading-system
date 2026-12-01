@@ -27,7 +27,8 @@
 追加裁定（設計草案第十四節，2026-11-30）：
 - 人手單、孤兒單（magic 不屬於已登記策略，含 magic 0）不計入任何額度：不佔倉位名額、不計總止損、
   美元曝險、同事上限；只另列在狀態裡供參考。
-- 系統單盈虧 = 所有已登記策略的已實現盈虧（帳本裡的 trade_closed，自 closed_baseline 之後）
+- 系統單盈虧 = 所有已登記策略的已實現盈虧（帳本裡的 trade_closed，自 closed_baseline 之後；EA 回報券商盈虧三欄
+  ⟹ 用 profit + swap + commission，否則按開平倉價差估算）
   + 浮動盈虧（EA 快照裡帶已登記 magic 的持倉，按可平倉價：多單買價、空單賣價）。
   帳戶層日虧 3% 與回撤 15% 用它計：
     日虧 = 當日（UTC）起點的系統單盈虧 − 現值 ≥ 日虧% × 當日起點的帳戶淨值
@@ -495,7 +496,16 @@ class RiskBook:
                     self.drawdown_ref = float(data["equity"])
             else:
                 b = self.breakers.get(data["scope"], {})
-                b.pop("consecutive", None)
+                if int(data.get("v", 1)) >= 2:
+                    # v2：只重設真的觸發了的熔斷（鍵在才動）——解連虧不動峰值，解回撤不清連虧計數
+                    if "since" in data:
+                        b.pop("consecutive", None)
+                        self.streak_since[data["scope"]] = data["since"]
+                    if data.get("peak") is not None:
+                        b.pop("drawdown", None)
+                        self.strat_peak[data["scope"]] = {"peak": float(data["peak"]), "equity": float(data["equity"])}
+                    return
+                b.pop("consecutive", None)                  # v1（舊記錄）：照當時口徑重放
                 self.streak_since[data["scope"]] = data.get("since")
                 if data.get("peak") is not None:
                     b.pop("drawdown", None)
@@ -572,11 +582,15 @@ class RiskBook:
             vpu, why = value_per_unit(sym, cfg.symbol_specs.get(sym), book["account"]["currency"], quotes)
             side = 1 if h["type"] == 0 else -1
             pnl = None if vpu is None else round((h["close_price"] - h["open_price"]) * side * h["lots"] * vpu, 6)
+            broker = broker_pnl(h)
             close_utc = int(h["close_time"] - offset)
             rec = {"ticket": t, "strategy": sid, "sym": sym, "side": "long" if side > 0 else "short",
                    "lots": h["lots"], "open_price": h["open_price"], "close_price": h["close_price"],
                    "close_time": h["close_time"], "offset_s": offset, "close_utc": close_utc,
                    "day": utc_day(close_utc), "comment": h["comment"], "pnl": pnl, "pnl_note": why}
+            if broker is not None:                      # EA 2.01 起：券商實際盈虧（含隔夜、佣金）為準，價差估算留作參考
+                rec.update(pnl=broker, pnl_price=pnl, pnl_note=None, pnl_source="broker",
+                           **{k: h[k] for k in BROKER_PNL_KEYS})
             grp = h.get("group") or (groups or {}).get(t)
             if grp:
                 rec["group"] = grp
@@ -688,6 +702,20 @@ class RiskBook:
         if q is None or q["changed_at"] is None:
             return None
         return int(round(q["changed_at"] * 1e9))
+
+
+BROKER_PNL_KEYS = ("profit", "swap", "commission")
+
+
+def broker_pnl(h: dict) -> float | None:
+    """已平倉記錄帶券商盈虧三欄（EA 2.01 起）⟹ profit + swap + commission（帳戶幣）；缺任一欄（舊 EA）⟹ None，按價差估算。"""
+    if not all(k in h for k in BROKER_PNL_KEYS):
+        return None
+    try:
+        v = sum(float(h[k]) for k in BROKER_PNL_KEYS)
+    except (TypeError, ValueError):
+        return None
+    return round(v, 6) if math.isfinite(v) else None
 
 
 def _key(r):

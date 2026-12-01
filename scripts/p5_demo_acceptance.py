@@ -271,6 +271,7 @@ def main():
     risk = dataclasses.replace(base.risk, max_positions=2, per_trade_risk_pct=min(pct, base.risk.max_open_risk_pct))
     cfg = dataclasses.replace(base, send_enabled=True, strategies=strategies, risk=risk)
     srv, gw = start(cfg, token)
+    alive = True                                          # 第 4 步重啟失敗 ⟹ 舊網關已停：清倉要另起一個
     run = Run(gw, cfg)
     rc = 1
     try:
@@ -399,7 +400,9 @@ def main():
         tickets_before = sorted(o["ticket"] for o in run.tickets_all())
         n_cmd = run.n_commands_all()
         stop(srv, gw)
+        alive = False
         srv, gw = start(cfg, token)
+        alive = True
         run.gw = gw
         wait("重啟後對賬完成", lambda: gw.book is not None and gw.reconciled_boot == gw.book["boot"]
              and not gw.send_gates(), 120)
@@ -414,9 +417,22 @@ def main():
         print(f"驗收失敗：{e}", flush=True)
     except KeyboardInterrupt:
         print("中斷：清倉後退出", flush=True)
+    except Exception as e:                                # 例如第 4 步重啟時端口未釋放：照樣清倉
+        print(f"驗收出錯：{type(e).__name__}：{e}", flush=True)
     finally:
         print("5. 清倉", flush=True)
+        if not alive:
+            try:                                          # 舊網關已停、新的沒起來：用一個新的網關清倉，不空等死網關
+                srv, gw = start(cfg, token)
+                alive = True
+                run.gw = gw
+                wait("清倉用的網關對賬完成", lambda: gw.book is not None and gw.reconciled_boot == gw.book["boot"]
+                     and not gw.send_gates(), 120)
+            except (Fail, OSError, KeyboardInterrupt) as e:
+                print(f"  ✗ 起不了清倉用的網關（{e}）", flush=True)
         try:
+            if not alive:
+                raise Fail("沒有在運行的網關")
             emit(cfg, A, [])
             emit(cfg, B, [])
             wait("演練管道全部平掉", lambda: not run.tickets(A) and not run.tickets(B) and run.idle(), 180)
@@ -427,7 +443,8 @@ def main():
         except KeyboardInterrupt:
             rc = 1
             print("  ✗ 清倉被中斷：請在選單列啟動 order-gateway 後執行 fx live drill emit --step 8", flush=True)
-        stop(srv, gw, final=True)
+        if alive:
+            stop(srv, gw, final=True)
         lock.close()
     res = replay_decisions(cfg.directory / JOURNAL_FILE)
     print(f"帳本重算：風控決定 {res['decisions']} 筆、擋下 {res['refused']} 筆、不一致 {len(res['mismatches'])} 筆")

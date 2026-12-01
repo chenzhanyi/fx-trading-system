@@ -187,8 +187,8 @@ def _check_leg_common(leg, where, problems):
         problems.append(f"{where}.side 只能是 long/short")
     if leg["lots"] is not None and not _pos_num(leg["lots"]):
         problems.append(f"{where}.lots 必須是正數或 null（待定手數）")
-    if not _num(leg["stop"]):
-        problems.append(f"{where}.stop 必須是有限數（每個部位都必須有止損）")
+    if not _pos_num(leg["stop"]):
+        problems.append(f"{where}.stop 必須是正的有限數（每個部位與掛單都必須有止損；0 = 撤掉止損，不許）")
     if leg["target"] is not None and not _num(leg["target"]):
         problems.append(f"{where}.target 必須是有限數或 null")
 

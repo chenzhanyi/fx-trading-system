@@ -55,10 +55,15 @@ class SimBroker:
             "XAUUSD": {"digits": 2, "point": 0.01, "bid": 2000.00, "ask": 2000.30, "stop_level": 50,
                        "freeze_level": 0, "lot_step": 0.01, "lot_min": 0.01, "lot_max": 50.0, "trade_allowed": True},
         }
+        self.contract = {"EURUSD": 100000.0, "XAUUSD": 100.0}      # MODE_LOTSIZE
+        self.commission_per_lot = 0.0                                 # 每手每邊佣金（帳戶幣，記成負數）
+        self.swap = 0.0                                               # 每張平倉記錄的隔夜利息（測試注入）
         self.orders: dict[int, dict] = {}
         self.history: list[dict] = []
         self.next_ticket = 70000001
-        self.faults = {"requote": 0, "busy": 0}
+        self.faults = {"requote": 0, "busy": 0, "ghost": 0}   # ghost：單已下但回報伺服器忙（含糊錯誤）
+        self.reject_tickets: dict[int, int] = {}      # 票據 → 改單／平倉／撤單一律回這個錯誤碼（休市 132、凍結 145…）
+        self.rest_format = "from #{t}"                # 部分平倉後剩餘票的註釋（有的券商格式不同）
         self.balance = 10000.0
         self.sends = []                   # 每次成功的 OrderSend（測重複下單用）
 
@@ -117,6 +122,9 @@ class SimBroker:
                           "sl": sl, "tp": tp, "magic": magic, "comment": comment[:31], "open_time": self.server_time(),
                           "seq": t}
         self.sends.append(dict(self.orders[t]))
+        if self.faults["ghost"] > 0:
+            self.faults["ghost"] -= 1
+            return -1, ERR_SERVER_BUSY
         return t, 0
 
     def _frozen(self, o, si):
@@ -131,7 +139,7 @@ class SimBroker:
         if o is None:
             return False, ERR_INVALID_TICKET
         si = self.symbols[o["sym"]]
-        f = self._fault()
+        f = self._fault() or self.reject_tickets.get(ticket, 0)
         if f:
             return False, f
         p = price if o["type"] > 1 else o["open_price"]
@@ -151,7 +159,7 @@ class SimBroker:
         if o is None or o["type"] > 1:
             return False, ERR_INVALID_TICKET
         si = self.symbols[o["sym"]]
-        f = self._fault()
+        f = self._fault() or self.reject_tickets.get(ticket, 0)
         if f:
             return False, f
         mkt = si["bid"] if o["type"] == 0 else si["ask"]
@@ -178,17 +186,20 @@ class SimBroker:
         if rest > 1e-9:
             nt = self.next_ticket
             self.next_ticket += 1
-            self.orders[nt] = {**o, "ticket": nt, "lots": rest, "comment": f"from #{t}"}
+            self.orders[nt] = {**o, "ticket": nt, "lots": rest, "comment": self.rest_format.format(t=t)}
             comment = f"to #{nt}"
+        side = 1 if o["type"] == 0 else -1
+        profit = round((px - o["open_price"]) * side * lots * self.contract.get(o["sym"], 100000.0), 2)
         self.history.append({"ticket": t, "sym": o["sym"], "type": o["type"], "lots": round(lots, 2),
                              "open_price": o["open_price"], "close_price": px, "close_time": self.server_time(),
-                             "magic": o["magic"], "comment": (comment + tag)[:31]})
+                             "magic": o["magic"], "comment": (comment + tag)[:31], "profit": profit,
+                             "swap": self.swap, "commission": round(-2 * self.commission_per_lot * lots, 2)})
 
     def order_delete(self, ticket):
         o = self.orders.get(ticket)
         if o is None or o["type"] < 2:
             return False, ERR_INVALID_TICKET
-        f = self._fault()
+        f = self._fault() or self.reject_tickets.get(ticket, 0)
         if f:
             return False, f
         if self._frozen(o, self.symbols[o["sym"]]):
@@ -196,7 +207,8 @@ class SimBroker:
         del self.orders[ticket]
         self.history.append({"ticket": ticket, "sym": o["sym"], "type": o["type"], "lots": o["lots"],
                              "open_price": o["open_price"], "close_price": o["open_price"],
-                             "close_time": self.server_time(), "magic": o["magic"], "comment": o["comment"]})
+                             "close_time": self.server_time(), "magic": o["magic"], "comment": o["comment"],
+                             "profit": 0.0, "swap": 0.0, "commission": 0.0})
         return True, 0
 
     # ── 行情推動 ───────────────────────────────────────
@@ -309,7 +321,9 @@ class SimLink:
 class SimOrderEA:
     """Python 版 FxOrderEA（同一套規則；MQ4 源碼裡逐條對應的函數名寫在注釋）。"""
 
-    VERSION = "2.00-sim"
+    VERSION = "2.01-sim"
+    PNL_KEYS = ("profit", "swap", "commission")
+    CONTRACT_KEYS = ("lot_size", "tick_size", "tick_value")
     DONE_FILE = "FxOrderEA_done.csv"
 
     def __init__(self, terminal: SimTerminal, link: SimLink, clock: Clock, *, login=52147990,
@@ -323,6 +337,7 @@ class SimOrderEA:
         self.last_book = None
         self.need_book = "init"
         self.executions = 0
+        self.legacy = False               # True ⟹ 照 2.00 版 EA：品種沒有合約欄、已平倉記錄沒有券商盈虧三欄
         self._load_done()
 
     @property
@@ -359,12 +374,20 @@ class SimOrderEA:
                              "guard_ok": self.guard_ok()},
                 "funds": {"balance": b.balance, "equity": b.balance, "margin": 0.0, "free_margin": b.balance,
                           "leverage": 100},
-                "symbols": [{"sym": k, **v} for k, v in b.symbols.items()],
+                "symbols": [self._sym_info(k, v) for k, v in b.symbols.items()],
                 "orders": [{k: o[k] for k in ("ticket", "sym", "type", "lots", "open_price", "sl", "tp", "magic",
                                               "comment", "open_time")} for o in b.orders.values()],
-                "closed": [h for h in b.history if h["magic"] != 0][-200:],
+                "closed": [{k: v for k, v in h.items() if not (self.legacy and k in self.PNL_KEYS)}
+                           for h in b.history if h["magic"] != 0][-200:],
                 "done": [{"cid": d["cid"], "status": d["status"], "err": d["err"], "ticket": d["ticket"]}
                          for d in list(self.done.values())[-500:]]}
+
+    def _sym_info(self, k, v):
+        out = {"sym": k, **v}
+        if not self.legacy:               # MODE_LOTSIZE／MODE_TICKSIZE／MODE_TICKVALUE（計價幣 = 美元 ⟹ 合約 × 最小變動）
+            lot = self.b.contract.get(k, 0.0)
+            out.update(lot_size=lot, tick_size=v["point"], tick_value=round(lot * v["point"], 8))
+        return out
 
     def _post(self, kind, obj):
         try:
@@ -440,6 +463,11 @@ class SimOrderEA:
                 return self._result(cmd, "rejected", EA_VOLUME, "手數不合券商步長／上下限（EA 不擅自改量）")
         self.executions += 1
         for attempt in range(self.max_retries + 1):
+            if attempt and op in ("open", "pending"):         # 含糊錯誤後重試前重掃註釋（同 EA 2.01）
+                hit = next((o for o in list(b.orders.values()) + b.history if cid in o["comment"]), None)
+                if hit is not None:
+                    return self._result(cmd, "done", 0, "重試前發現訂單註釋已有此 cid", hit["ticket"], 0,
+                                        hit["open_price"], hit["lots"])
             if op == "open":
                 px = si["ask"] if cmd["type"] == 0 else si["bid"]
                 t, err = b.order_send(cmd["sym"], cmd["type"], cmd["lots"], px, self.slippage, cmd["sl"], cmd["tp"],

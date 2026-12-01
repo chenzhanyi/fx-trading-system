@@ -243,6 +243,9 @@ def main():
         except Fail as e:
             rc = 1
             print(f"  ✗ 清倉未完成（{e}）：請在選單列啟動 order-gateway 後執行 fx live drill emit --step 8", flush=True)
+        except KeyboardInterrupt:                        # 清倉中再按 Ctrl-C：照樣收尾（停網關、釋放鎖），提示人工清倉
+            rc = 1
+            print("  ✗ 清倉被中斷：請在選單列啟動 order-gateway 後執行 fx live drill emit --step 8", flush=True)
         srv.stop()
         srv.shutdown()
         srv.server_close()

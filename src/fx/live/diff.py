@@ -58,6 +58,8 @@ def _same(a, b, point):
 def _sl_class(side, old, new, point):
     if _same(old, new, point):
         return None
+    if not new or float(new) <= 0:
+        return "widen"              # 撤掉止損（改成 0）＝最大的放寬：多空都一樣，不能當收緊在全停／凍結／熔斷時照送
     if old == 0:
         return "tighten"            # 原本沒止損 ⟹ 加上止損是降風險
     better = new > old if side == "long" else new < old
@@ -193,7 +195,7 @@ def plan(target: dict, legs: dict, retired: set, syminfo: dict, symbol_map: dict
             want = lots[lid]
             a = {"action": action, "leg_id": lid, "risk": "new_risk", "sym": brk, "type": otype, "lots": want,
                  "price": price, "sl": sl, "tp": tp, "ticket": 0, "side": leg["side"], "group": _tranche(leg)["group"],
-                 "group_lots": total}
+                 "group_lots": total, "group_split": dict(lots)}      # 各段手數：風控放行時記下，後續各段照它開
             if sizer is not None:
                 a.update(base=want, sizing={**sizing, "frac": _tranche(leg)["fraction"], "tranche_fracs": fracs})
             else:

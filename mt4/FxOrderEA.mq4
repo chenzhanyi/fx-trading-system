@@ -12,13 +12,16 @@
 //| - 過了 not_after（EA 時鐘 TimeGMT()）的指令不執行，回報 expired。               |
 //| - 只對重報價、伺服器忙、價格變動、交易環境忙重試（RefreshRates 後用新價），        |
 //|   從不擅自改價、改量、改止損；券商錯誤碼原樣回報。                             |
+//| - 開倉／掛單在含糊錯誤後重試前，先重掃訂單與歷史的註釋：已有此 cid ⟹ 當成功，不再下。|
+//| - 2.01：品種回報 lot_size／tick_size／tick_value；已平倉記錄回報 profit／swap／   |
+//|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.00"
+#property version   "2.01"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.00"
+#define EA_VERSION   "2.01"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
@@ -207,7 +210,9 @@ string OrderJson(bool closed)
               + ",\"type\":" + IntegerToString(OrderType()) + ",\"lots\":" + D(OrderLots(), 2)
               + ",\"open_price\":" + D(OrderOpenPrice(), dg);
    if(closed)
-      s += ",\"close_price\":" + D(OrderClosePrice(), dg) + ",\"close_time\":" + IntegerToString((long)OrderCloseTime());
+      s += ",\"close_price\":" + D(OrderClosePrice(), dg) + ",\"close_time\":" + IntegerToString((long)OrderCloseTime())
+           + ",\"profit\":" + D(OrderProfit(), 2) + ",\"swap\":" + D(OrderSwap(), 2)
+           + ",\"commission\":" + D(OrderCommission(), 2);
    else
       s += ",\"sl\":" + D(OrderStopLoss(), dg) + ",\"tp\":" + D(OrderTakeProfit(), dg);
    s += ",\"magic\":" + IntegerToString(OrderMagicNumber()) + ",\"comment\":" + JS(OrderComment());
@@ -236,7 +241,9 @@ string BuildBook(const string reason)
            + ",\"freeze_level\":" + IntegerToString((int)MarketInfo(sym, MODE_FREEZELEVEL))
            + ",\"lot_step\":" + D(MarketInfo(sym, MODE_LOTSTEP), 2) + ",\"lot_min\":" + D(MarketInfo(sym, MODE_MINLOT), 2)
            + ",\"lot_max\":" + D(MarketInfo(sym, MODE_MAXLOT), 2)
-           + ",\"trade_allowed\":" + B(MarketInfo(sym, MODE_TRADEALLOWED) != 0) + "}";
+           + ",\"trade_allowed\":" + B(MarketInfo(sym, MODE_TRADEALLOWED) != 0)
+           + ",\"lot_size\":" + D(MarketInfo(sym, MODE_LOTSIZE), 2) + ",\"tick_size\":" + D(MarketInfo(sym, MODE_TICKSIZE), dg)
+           + ",\"tick_value\":" + D(MarketInfo(sym, MODE_TICKVALUE), 8) + "}";
      }
    s += "],\"orders\":[";
    int n = 0;
@@ -444,6 +451,16 @@ void Execute(const string c)
    int err = 0;
    for(int attempt = 0; attempt <= InpMaxRetries; attempt++)
      {
+      if(attempt > 0 && (op == "open" || op == "pending"))
+        {
+         // 含糊錯誤（伺服器忙、超時）時單可能其實已下：重試前再掃一遍註釋，已有此 cid 就當成功，不下第二張
+         int again = FindByComment(cid);
+         if(again > 0 && OrderSelect(again, SELECT_BY_TICKET))
+           {
+            Finish(cid, op, "done", 0, "重試前發現訂單註釋已有此 cid", again, 0, OrderOpenPrice(), OrderLots());
+            return;
+           }
+        }
       RefreshRates();
       ResetLastError();
       double bid = MarketInfo(sym, MODE_BID), ask = MarketInfo(sym, MODE_ASK);
