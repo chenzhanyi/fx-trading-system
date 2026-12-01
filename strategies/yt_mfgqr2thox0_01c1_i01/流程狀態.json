@@ -7,8 +7,8 @@
  "source_file": "yt_mfgqr2thox0_01c1_i01.md",
  "created": "2026-11-22T15:58:11+00:00",
  "state": "running",
- "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -342,6 +342,71 @@
     "params_sha256": "630c089057125f419e4bdbb3391cce104bddb36e19947f24e5ea85e1f8f9f6c0",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 7,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-01T14:10:17+00:00",
+   "finished": "2026-12-01T14:10:57+00:00",
+   "seconds": 40.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "07-ruling-20261201-141017",
+   "provider": "codex",
+   "model": "gpt-6.1-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
+     "archive_sha256": "6627f003303c0f1ec420a50883f9abd6b94cc30dd611a2bc2ee8c53192606c9c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261201-141017.md",
+     "staged_sha256": "eefe3a2f6e0eb46bfaf6f6cd4177dd52c844df20dc1e93ea74e3bb9ad6a9bac1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.1-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 68833,
+      "cached_input_tokens": 54784,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1258,
+      "reasoning_output_tokens": 881
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 68833,
+    "cached_input_tokens": 54784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1258,
+    "reasoning_output_tokens": 881
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 40.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "165439ef5ed6d98b73689d457c6eb29a5b03e97fbf02860d978a88bcc8336019",
+    "code_sha256": null,
+    "params_sha256": "630c089057125f419e4bdbb3391cce104bddb36e19947f24e5ea85e1f8f9f6c0",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -408,11 +473,11 @@
   "prepared_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
   "prepared_size_bytes": 6290
  },
- "updated": "2026-12-01T14:10:17+00:00",
+ "updated": "2026-12-01T14:10:57+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "抽樣失敗：抽樣沒有成功：        rs.m1, path.with_suffix(\".npz\"), symbol=rs.symbol,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<4 lines>...\n        last_exit_reason=max(allp, key=lambda t: (pd.Timestamp(t[\"exit_time\"]), t[\"trade_id\"]))[\"exit_reason\"],\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/evidence.py\", line 393, in write_ohlc_evidence\n    raise ValueError(f\"OHLC evidence manifest exceeds {MAX_MANIFEST_BYTES} bytes; refusing to omit history\")\nValueError: OHLC evidence manifest exceeds 1048576 bytes; refusing to omit history",
- "running_step": "ruling",
+ "running_step": "impl",
  "rerun_note": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
