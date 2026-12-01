@@ -1,0 +1,67 @@
+{
+ "code": "yt_psog5mibywe_bb67_i01",
+ "title": "日线50 EMA同侧1-2-3突破回踩+4小时图双K线形态组合（锤子/射击之星/吞没+顺向确认K线）波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_psog5mibywe_bb67_i01.md",
+ "created": "2026-12-01T14:36:17+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "pSog5mibYWE:I01",
+  "path": "收件/視頻md/待上传/pSog5mibYWE_v2.8.md.docx",
+  "fingerprint": "db055f04afedfcacc680d0fcb3621020976c7264e20544292e5319080e12e065",
+  "plan": "p20261123-090635-200076",
+  "title": "日线50 EMA同侧1-2-3突破回踩+4小时图双K线形态组合（锤子/射击之星/吞没+顺向确认K线）波段策略",
+  "family_id": "main_psog5mibywe_i01_bc252e2aac3e",
+  "source_archive": {
+   "sha256": "7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800",
+   "size_bytes": 872454,
+   "archive_ref": "7c/7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800.docx",
+   "filename": "pSog5mibYWE_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "pSog5mibYWE:I01",
+  "fingerprint": "db055f04afedfcacc680d0fcb3621020976c7264e20544292e5319080e12e065",
+  "normalized_sha256": "4f4de3c061853c67477067f4d34bfbeb842ccd646849403ae90dd158e93ff10c",
+  "version": "2.8",
+  "raw_sha256": "7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800",
+  "archive": {
+   "sha256": "7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800",
+   "size_bytes": 872454,
+   "archive_ref": "7c/7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800.docx",
+   "filename": "pSog5mibYWE_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "13ccc1f5acb47625758ab9d3450b2cb2fc49caba1cbc2ae65afe7bcf29c97a84",
+  "prepared_size_bytes": 16126
+ },
+ "updated": "2026-12-01T14:36:17+00:00"
+}
