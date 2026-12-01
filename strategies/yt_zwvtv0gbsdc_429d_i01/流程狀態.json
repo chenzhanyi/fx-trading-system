@@ -1,0 +1,67 @@
+{
+ "code": "yt_zwvtv0gbsdc_429d_i01",
+ "title": "FVG细分层级与CE(50%中线)确认入场策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zwvtv0gbsdc_429d_i01.md",
+ "created": "2026-12-01T14:11:50+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "zwvtv0gBSdc:I01",
+  "path": "收件/視頻md/zwvtv0gBSdc_v2.7.md.docx",
+  "fingerprint": "c911d73538bc437cadbb3514f82db872d58475978a04a12097b483e2109d82e0",
+  "plan": "p20261123-090635-200076",
+  "title": "FVG细分层级与CE(50%中线)确认入场策略",
+  "family_id": "main_zwvtv0gbsdc_i01_2b3f7aa0f05d",
+  "source_archive": {
+   "sha256": "bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98",
+   "size_bytes": 656204,
+   "archive_ref": "bd/bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98.docx",
+   "filename": "zwvtv0gBSdc_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "zwvtv0gBSdc:I01",
+  "fingerprint": "c911d73538bc437cadbb3514f82db872d58475978a04a12097b483e2109d82e0",
+  "normalized_sha256": "f62a526fd3c9f14e967efa8397a88eeeccbe07c4fae3aad7b11d00be75422d11",
+  "version": "2.7",
+  "raw_sha256": "bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98",
+  "archive": {
+   "sha256": "bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98",
+   "size_bytes": 656204,
+   "archive_ref": "bd/bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98.docx",
+   "filename": "zwvtv0gBSdc_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "fceea0f30eca10de45b084cda0adefef8c9d80edf2390ac487c39c445600fcfc",
+  "prepared_size_bytes": 6671
+ },
+ "updated": "2026-12-01T14:11:50+00:00"
+}
