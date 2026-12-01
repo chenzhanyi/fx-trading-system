@@ -1,0 +1,67 @@
+{
+ "code": "yt_r2hzlnh37fq_09a0_i01",
+ "title": "支撑阻力/趋势线共振与反转突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_r2hzlnh37fq_09a0_i01.md",
+ "created": "2026-12-01T14:19:02+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "R2hZlnh37fQ:I01",
+  "path": "收件/視頻md/R2hZlnh37fQ_v2.7.md.docx",
+  "fingerprint": "fd03ef256551888c73d8855069139646534af53d3806f8da893883dfd25501a8",
+  "plan": "p20261123-090635-200076",
+  "title": "支撑阻力/趋势线共振与反转突破策略",
+  "family_id": "main_r2hzlnh37fq_i01_6c311b2d4a6f",
+  "source_archive": {
+   "sha256": "931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46",
+   "size_bytes": 655713,
+   "archive_ref": "93/931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46.docx",
+   "filename": "R2hZlnh37fQ_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "R2hZlnh37fQ:I01",
+  "fingerprint": "fd03ef256551888c73d8855069139646534af53d3806f8da893883dfd25501a8",
+  "normalized_sha256": "980cb2c6535b6a511ead5b939af091318cab934609772780cd60dbcc4df7b454",
+  "version": "2.7",
+  "raw_sha256": "931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46",
+  "archive": {
+   "sha256": "931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46",
+   "size_bytes": 655713,
+   "archive_ref": "93/931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46.docx",
+   "filename": "R2hZlnh37fQ_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
+  "prepared_size_bytes": 5957
+ },
+ "updated": "2026-12-01T14:19:02+00:00"
+}
