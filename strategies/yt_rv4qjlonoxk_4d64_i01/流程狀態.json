@@ -1,0 +1,67 @@
+{
+ "code": "yt_rv4qjlonoxk_4d64_i01",
+ "title": "VWAP均值回归回调与供需共振策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rv4qjlonoxk_4d64_i01.md",
+ "created": "2026-12-01T14:24:36+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.1-sol"
+  },
+  "impl": {
+   "model": "gpt-6.1-sol"
+  },
+  "review": {
+   "model": "gpt-6.1-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RV4QjlOnoXk:I01",
+  "path": "收件/視頻md/RV4QjlOnoXk_v2.7.md.docx",
+  "fingerprint": "3bfa2b3dad4311813918b6b5eb84231bbd0e83315a23a176ea3ad2b14c62dfa8",
+  "plan": "p20261123-090635-200076",
+  "title": "VWAP均值回归回调与供需共振策略",
+  "family_id": "main_rv4qjlonoxk_i01_4fa11260b1d2",
+  "source_archive": {
+   "sha256": "7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1",
+   "size_bytes": 656562,
+   "archive_ref": "7c/7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1.docx",
+   "filename": "RV4QjlOnoXk_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RV4QjlOnoXk:I01",
+  "fingerprint": "3bfa2b3dad4311813918b6b5eb84231bbd0e83315a23a176ea3ad2b14c62dfa8",
+  "normalized_sha256": "028051fa55aabcaf8eb778d82409ea306c52d7a071ed8213989813b67a48707c",
+  "version": "2.7",
+  "raw_sha256": "7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1",
+  "archive": {
+   "sha256": "7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1",
+   "size_bytes": 656562,
+   "archive_ref": "7c/7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1.docx",
+   "filename": "RV4QjlOnoXk_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
+  "prepared_size_bytes": 5944
+ },
+ "updated": "2026-12-01T14:24:36+00:00"
+}
