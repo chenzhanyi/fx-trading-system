@@ -7,8 +7,8 @@
  "source_file": "yt_yxrg13_wfra_b7c8_i01.md",
  "created": "2026-12-01T14:39:07+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，12 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -355,6 +355,75 @@
     "verify_record_sha256": "2ccfdf5c4b8db3f958fbb53bd0ae3507cca474458b8bacbef2e917d459c2ada3",
     "result_sha256": "baabd942df8e30049f34c9c49fe55d704a28da2cfe9302a40a39d7a4f75ed3be"
    }
+  },
+  {
+   "n": 7,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T12:58:17+00:00",
+   "finished": "2026-12-02T13:22:03+00:00",
+   "seconds": 1426.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "07-review-20261202-125817",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1980584,
+      "cached_input_tokens": 1863424,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34881,
+      "reasoning_output_tokens": 7083
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 773.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1169021,
+      "cached_input_tokens": 1075840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12391,
+      "reasoning_output_tokens": 2054
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 288.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3149605,
+    "cached_input_tokens": 2939264,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 47272,
+    "reasoning_output_tokens": 9137
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1062.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b105a418382d9a47413c2e2c17724e2ebcae3312e1188bfe83656bd55b9f4400",
+    "code_sha256": "229fa399eff06bbb01b15ddb7f488f9a4033d21dd16fe77a68a35cc4dbd203cc",
+    "params_sha256": "09e1724f6579146509f5e54fd98eb0d45c874c02822ae3b95a13a89a5a2ae2e8",
+    "verify_record_sha256": "2ccfdf5c4b8db3f958fbb53bd0ae3507cca474458b8bacbef2e917d459c2ada3",
+    "result_sha256": "30944ddfd9a434bca2a6f49ed5e2457d1c455209f0852192f4513b226e18a57c"
+   }
   }
  ],
  "lint": {
@@ -406,7 +475,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-130416.md",
+  "sample": "抽查-v1-20261202-130355.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多單入場及止損價符合規則，首根持倉 M1 觸及 2R，因第二目標次序不合而於下一根開盤全平。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "確認收盤按五位取整等於 M5 區上界，仍符合入場，開倉根買價低位觸及原值止損。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空單的 M5 與 M1 突破及回踩成立，開倉根賣價高位觸及原值止損。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "空單確認時通過止損側檢查，成交根賣價開盤已越過止損，按 1.23580 平倉。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "確認根使用開盤時已知的 M5 狀態，多單入場後於同一根 M1 觸及原值止損。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "多方雙區回踩及止損側檢查成立，開倉根買價低位觸及原值止損。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "空單先依 2R 信號市價平掉 13.47 手，餘下 13.47 手沿用原止損並於 16:50 觸發。"
+   }
+  ],
+  "overall": "七筆樣本均符合規則單及引擎成交約定，入場、初始止損、手數與出場均和樣本一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "682e8a27bdc894d30ed44f30052a707d24780b9d3b872a1219bec6a704598968",
+   "returncode": 0,
+   "duration_s": 4.747,
+   "stdout_sha256": "13c5356796caf609cd556d031e06aa29e684fd7be5310c6eb1f8e80f33dc0687",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -456,11 +574,11 @@
   "prepared_sha256": "1c00bb6e458d1e6ddfd7398b9f69d7e803221e55cfeb14d73a1445719a07a6b9",
   "prepared_size_bytes": 6576
  },
- "updated": "2026-12-02T12:58:16+00:00",
+ "updated": "2026-12-02T13:22:03+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-120646.md",
  "pending_extra": "- X4「若拆分無法得到兩筆各達最小手數的數量，第一目標送全平」需要在發單前知道最小手數和手數步長，但策略介面未提供這兩項。請裁定是由引擎提供拆分判定以保留首次觸價即送全平的要求，還是修改規則，允許先送分批指令，遭拒後於下一根收盤再送全平。",
