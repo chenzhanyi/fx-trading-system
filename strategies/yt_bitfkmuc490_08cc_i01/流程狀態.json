@@ -1,0 +1,67 @@
+{
+ "code": "yt_bitfkmuc490_08cc_i01",
+ "title": "CHoCH与BOS双重确认防假突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bitfkmuc490_08cc_i01.md",
+ "created": "2026-12-02T20:22:41+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "bItfkMUC490:I01",
+  "path": "收件/視頻md/bItfkMUC490_v2.7.md.docx",
+  "fingerprint": "c243f4de7184c3b840026e8a8d7cdca18cd9a7c1a3b2c2f734fa71b1bcc4c21e",
+  "plan": "p20261201-235735-745919",
+  "title": "CHoCH与BOS双重确认防假突破策略",
+  "family_id": "main_bitfkmuc490_i01_1446f19995e8",
+  "source_archive": {
+   "sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+   "size_bytes": 657080,
+   "archive_ref": "9a/9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e.docx",
+   "filename": "bItfkMUC490_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "bItfkMUC490:I01",
+  "fingerprint": "c243f4de7184c3b840026e8a8d7cdca18cd9a7c1a3b2c2f734fa71b1bcc4c21e",
+  "normalized_sha256": "f2a3f3021bbade57f3b617f2cb3e37d6dba53651da3a135af6493602599f2a9a",
+  "version": "2.7",
+  "raw_sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+  "archive": {
+   "sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+   "size_bytes": 657080,
+   "archive_ref": "9a/9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e.docx",
+   "filename": "bItfkMUC490_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
+  "prepared_size_bytes": 7408
+ },
+ "updated": "2026-12-02T20:22:41+00:00"
+}
