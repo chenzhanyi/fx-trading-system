@@ -1,0 +1,67 @@
+{
+ "code": "yt_v4qwe618tuw_20b4_i01",
+ "title": "SMC 5步法（15m顺势+清扫+1m确认+5m进场）日内策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_v4qwe618tuw_20b4_i01.md",
+ "created": "2026-12-02T19:29:15+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "v4qwe618tuw:I01",
+  "path": "收件/視頻md/v4qwe618tuw_v2.7.md(1).docx",
+  "fingerprint": "5e961309f536fda8a50daef862add408b397ffdd80daf74cdf4308938cddb3db",
+  "plan": "p20261201-235735-745919",
+  "title": "SMC 5步法（15m顺势+清扫+1m确认+5m进场）日内策略",
+  "family_id": "main_v4qwe618tuw_i01_bd1959aba5aa",
+  "source_archive": {
+   "sha256": "f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217",
+   "size_bytes": 14735,
+   "archive_ref": "f3/f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217.docx",
+   "filename": "v4qwe618tuw_v2.7.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "v4qwe618tuw:I01",
+  "fingerprint": "5e961309f536fda8a50daef862add408b397ffdd80daf74cdf4308938cddb3db",
+  "normalized_sha256": "6a68bf44298d7fd806da2fe84f410ff8d5889b457a72eff51ac5f3ab9f5536e2",
+  "version": "2.7",
+  "raw_sha256": "f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217",
+  "archive": {
+   "sha256": "f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217",
+   "size_bytes": 14735,
+   "archive_ref": "f3/f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217.docx",
+   "filename": "v4qwe618tuw_v2.7.md(1).docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "870fa7cde76d044db6da9a9b31114056ed53088855621d2d0a291d1910720869",
+  "prepared_size_bytes": 8041
+ },
+ "updated": "2026-12-02T19:29:15+00:00"
+}
