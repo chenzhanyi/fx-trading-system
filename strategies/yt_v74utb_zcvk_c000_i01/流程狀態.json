@@ -1,0 +1,67 @@
+{
+ "code": "yt_v74utb_zcvk_c000_i01",
+ "title": "日线关键支阻位结合4小时图双底/双顶与吞没K线波段策略（含顺势与逆势半仓分支）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_v74utb_zcvk_c000_i01.md",
+ "created": "2026-12-02T15:09:43+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "V74UTB-zcvk:I01",
+  "path": "收件/視頻md/V74UTB-zcvk_v2.8.md.docx",
+  "fingerprint": "2a7c548de202b362444786b5d807b9eb8b168abd75e0fa8188c10301bd2f7b50",
+  "plan": "p20261201-235735-745919",
+  "title": "日线关键支阻位结合4小时图双底/双顶与吞没K线波段策略（含顺势与逆势半仓分支）",
+  "family_id": "main_v74utb-zcvk_i01_1455265527c4",
+  "source_archive": {
+   "sha256": "097860949584d707fd5d126a6520cc2e3efcf948290d870a16ca06d93747ce39",
+   "size_bytes": 660964,
+   "archive_ref": "09/097860949584d707fd5d126a6520cc2e3efcf948290d870a16ca06d93747ce39.docx",
+   "filename": "V74UTB-zcvk_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "V74UTB-zcvk:I01",
+  "fingerprint": "2a7c548de202b362444786b5d807b9eb8b168abd75e0fa8188c10301bd2f7b50",
+  "normalized_sha256": "33e45f982bf1920b15f14ef525e0cb72b0938a15e62484c9a6b03e89258b6e2a",
+  "version": "2.8",
+  "raw_sha256": "097860949584d707fd5d126a6520cc2e3efcf948290d870a16ca06d93747ce39",
+  "archive": {
+   "sha256": "097860949584d707fd5d126a6520cc2e3efcf948290d870a16ca06d93747ce39",
+   "size_bytes": 660964,
+   "archive_ref": "09/097860949584d707fd5d126a6520cc2e3efcf948290d870a16ca06d93747ce39.docx",
+   "filename": "V74UTB-zcvk_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "c332a3777bd3b6e528f194376fec72cbad0b97ac28fd2c544f390e27ecde46b8",
+  "prepared_size_bytes": 18075
+ },
+ "updated": "2026-12-02T15:09:43+00:00"
+}
