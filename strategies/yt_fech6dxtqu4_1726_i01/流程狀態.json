@@ -1,0 +1,67 @@
+{
+ "code": "yt_fech6dxtqu4_1726_i01",
+ "title": "50均线与前高/前低支阻转换共振叠加至少2根K线回调波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_fech6dxtqu4_1726_i01.md",
+ "created": "2026-12-02T20:23:03+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "FECH6DxTQu4:I01",
+  "path": "收件/視頻md/待上传/FECH6DxTQu4_v2.8.md.docx",
+  "fingerprint": "030f4dc0a5e560f9ca875b773770e3e7f584518a7721b9879b19c82d05a404db",
+  "plan": "p20261201-235735-745919",
+  "title": "50均线与前高/前低支阻转换共振叠加至少2根K线回调波段策略",
+  "family_id": "main_fech6dxtqu4_i01_70f7811aa37d",
+  "source_archive": {
+   "sha256": "d02d5eb30298c85cec6e296e970941c5f3d9090fb0af1944a8e231b1c5cb400a",
+   "size_bytes": 658905,
+   "archive_ref": "d0/d02d5eb30298c85cec6e296e970941c5f3d9090fb0af1944a8e231b1c5cb400a.docx",
+   "filename": "FECH6DxTQu4_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "FECH6DxTQu4:I01",
+  "fingerprint": "030f4dc0a5e560f9ca875b773770e3e7f584518a7721b9879b19c82d05a404db",
+  "normalized_sha256": "13e72ffe926b30f928c4e2804691c02dcb6251747e416c1b8b08d39bdedac434",
+  "version": "2.8",
+  "raw_sha256": "d02d5eb30298c85cec6e296e970941c5f3d9090fb0af1944a8e231b1c5cb400a",
+  "archive": {
+   "sha256": "d02d5eb30298c85cec6e296e970941c5f3d9090fb0af1944a8e231b1c5cb400a",
+   "size_bytes": 658905,
+   "archive_ref": "d0/d02d5eb30298c85cec6e296e970941c5f3d9090fb0af1944a8e231b1c5cb400a.docx",
+   "filename": "FECH6DxTQu4_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9c38e924f6f3623eb0a20ebd805cbade1abb4136d25537af4491e136cbc7cba1",
+  "prepared_size_bytes": 13729
+ },
+ "updated": "2026-12-02T20:23:03+00:00"
+}
