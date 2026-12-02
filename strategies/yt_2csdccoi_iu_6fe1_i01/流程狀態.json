@@ -1,0 +1,67 @@
+{
+ "code": "yt_2csdccoi_iu_6fe1_i01",
+ "title": "MACD双重背离+趋势线突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_2csdccoi_iu_6fe1_i01.md",
+ "created": "2026-12-02T00:08:50+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "2CSDcCoi_IU:I01",
+  "path": "收件/視頻md/2CSDcCoi_IU_v2.7.md.docx",
+  "fingerprint": "933d5395561a1ed0671fbaace1801d64151756622fbcae873518d3782923f473",
+  "plan": "p20261201-235735-745919",
+  "title": "MACD双重背离+趋势线突破策略",
+  "family_id": "main_2csdccoi_iu_i01_8ee4b7e5a9b4",
+  "source_archive": {
+   "sha256": "9e9b99f534c3e9ca9dce0c2ea12d47da48dbf163f6fbb9e950fd18fe43ced5d0",
+   "size_bytes": 656392,
+   "archive_ref": "9e/9e9b99f534c3e9ca9dce0c2ea12d47da48dbf163f6fbb9e950fd18fe43ced5d0.docx",
+   "filename": "2CSDcCoi_IU_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "2CSDcCoi_IU:I01",
+  "fingerprint": "933d5395561a1ed0671fbaace1801d64151756622fbcae873518d3782923f473",
+  "normalized_sha256": "da375a2593a79699579a20a7871607df7fd0808764137d3fe6b202d6e7b5178d",
+  "version": "2.7",
+  "raw_sha256": "9e9b99f534c3e9ca9dce0c2ea12d47da48dbf163f6fbb9e950fd18fe43ced5d0",
+  "archive": {
+   "sha256": "9e9b99f534c3e9ca9dce0c2ea12d47da48dbf163f6fbb9e950fd18fe43ced5d0",
+   "size_bytes": 656392,
+   "archive_ref": "9e/9e9b99f534c3e9ca9dce0c2ea12d47da48dbf163f6fbb9e950fd18fe43ced5d0.docx",
+   "filename": "2CSDcCoi_IU_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "4ed9c820024386b04040c6d6fcad8095cc33ffaabd1ee380b426b6b621091a06",
+  "prepared_size_bytes": 6450
+ },
+ "updated": "2026-12-02T00:08:50+00:00"
+}
