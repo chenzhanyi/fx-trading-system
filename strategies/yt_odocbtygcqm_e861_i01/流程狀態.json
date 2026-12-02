@@ -1,0 +1,67 @@
+{
+ "code": "yt_odocbtygcqm_e861_i01",
+ "title": "5分钟 200平滑均线与三兵吞没回撤（Three Line Strike）顺势策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_odocbtygcqm_e861_i01.md",
+ "created": "2026-12-02T20:23:46+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "oDOCBTYgCQM:I01",
+  "path": "收件/視頻md/oDOCBTYgCQM_v2.7.md.docx",
+  "fingerprint": "b8dbc1aba4a4f62864f67a57e1631e57be7500b14434b0b0616e41ee32dae134",
+  "plan": "p20261201-235735-745919",
+  "title": "5分钟 200平滑均线与三兵吞没回撤（Three Line Strike）顺势策略",
+  "family_id": "main_odocbtygcqm_i01_753f162d7c56",
+  "source_archive": {
+   "sha256": "8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f",
+   "size_bytes": 15334,
+   "archive_ref": "8d/8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f.docx",
+   "filename": "oDOCBTYgCQM_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "oDOCBTYgCQM:I01",
+  "fingerprint": "b8dbc1aba4a4f62864f67a57e1631e57be7500b14434b0b0616e41ee32dae134",
+  "normalized_sha256": "7479c7ada7d3b9977398e71d1ea34353640b7c1ee6b42d74a5894e63f081d41f",
+  "version": "2.7",
+  "raw_sha256": "8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f",
+  "archive": {
+   "sha256": "8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f",
+   "size_bytes": 15334,
+   "archive_ref": "8d/8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f.docx",
+   "filename": "oDOCBTYgCQM_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6a6f9f15e324b55c1adbd155a138caf3c8d915b7c4431d0d48086aa68d8d59f6",
+  "prepared_size_bytes": 8403
+ },
+ "updated": "2026-12-02T20:23:46+00:00"
+}
