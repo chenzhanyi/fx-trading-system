@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_zwvtv0gbsdc_429d_i01.md",
  "created": "2026-12-01T14:11:50+00:00",
- "state": "skipped",
- "state_note": "引擎做不到，已跳過：執行環境缺少符合任務限制的檔案讀取途徑，無法完成規則單；尚未判定交易引擎是否存在缺口。",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -126,20 +126,86 @@
     "code_sha256": null,
     "params_sha256": null,
     "verify_record_sha256": null
+   },
+   "failure_kind": "tool_blocked"
+  },
+  {
+   "n": 3,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T14:01:01+00:00",
+   "finished": "2026-12-02T14:07:29+00:00",
+   "seconds": 388.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-sheet-20261202-140101",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "fceea0f30eca10de45b084cda0adefef8c9d80edf2390ac487c39c445600fcfc",
+     "archive_sha256": "bd0f4e988beb3a87dfc33be48ac20ddff22676e507f5f295648d9da06438aa98",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 370071,
+      "cached_input_tokens": 321152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16850,
+      "reasoning_output_tokens": 7680
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 388.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 370071,
+    "cached_input_tokens": 321152,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16850,
+    "reasoning_output_tokens": 7680
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 388.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "8029d6f66501b63da46a85fc3daec3314ee19868dbc9df7e6663cb6c28fcfd67",
+    "code_sha256": null,
+    "params_sha256": "370532f00b3fb838f70a0a3ea7172b4c77b3563c98d6ca848b6931a20cdac5a1",
+    "verify_record_sha256": null
    }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "/Users/mac/Projects/外匯交易系統/strategies/yt_zwvtv0gbsdc_429d_i01：找不到 規則單.md"
+  "ok": true,
+  "errors": [],
+  "n_warnings": 7,
+  "warnings": [
+   "規則單第 26 行（D1）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D3）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（S1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（S1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
-  "n_warnings": 0,
-  "warnings": [],
   "open_questions": [],
   "question_levels": {},
   "has_code": false,
-  "version": null
+  "version": 1
  },
  "verify": null,
  "blocked_issues": [],
@@ -193,12 +259,10 @@
   "prepared_sha256": "fceea0f30eca10de45b084cda0adefef8c9d80edf2390ac487c39c445600fcfc",
   "prepared_size_bytes": 6671
  },
- "updated": "2026-12-01T14:13:29+00:00",
+ "updated": "2026-12-02T14:07:29+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "沒有產出規則單（或文件不是文本）",
- "running_step": null,
- "gap_reasons": [
-  "執行環境缺少符合任務限制的檔案讀取途徑，無法完成規則單；尚未判定交易引擎是否存在缺口。"
- ]
+ "resume_state": "error",
+ "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "running_step": "impl",
+ "gap_reasons": []
 }
