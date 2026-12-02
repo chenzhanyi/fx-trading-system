@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "doc_b7cf_i01.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "error",
- "state_note": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
+ "state": "review_mismatch",
+ "state_note": "5 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -209,6 +209,75 @@
    "ai_seconds": 0.0,
    "denials": 0,
    "claude_seconds": 0.0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T05:15:35+00:00",
+   "finished": "2026-12-02T05:31:58+00:00",
+   "seconds": 983.0,
+   "outcome": "ok",
+   "message": "5 筆不符合規則單",
+   "log": "05-review-20261202-051535",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1337956,
+      "cached_input_tokens": 1248640,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30481,
+      "reasoning_output_tokens": 10093
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 669.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 544428,
+      "cached_input_tokens": 473344,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11322,
+      "reasoning_output_tokens": 1963
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 255.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1882384,
+    "cached_input_tokens": 1721984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41803,
+    "reasoning_output_tokens": 12056
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 925.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "70c75190ee39cd1995fa48710b3a665a2955f774b3796903905a4c1b2597159a",
+    "code_sha256": "f327af3de69c6bccb145da3f9360011e38573c6016059c0e21a05b743135b2b4",
+    "params_sha256": "84320ea692c166852957623606fe521f1fa359b29e2cfd1f96edfe68302c1771",
+    "verify_record_sha256": "a360e23cb1508574b74ad123276cf7665a8ddb763a1bfed85a129ae9d1ca6fa2",
+    "result_sha256": "bed0614a8ec8b9b1bc7b65da81964a879766accc4b95c2a6c2e137acfc00b00c"
+   }
   }
  ],
  "lint": {
@@ -260,7 +329,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-051631.md",
+  "sample": "抽查-v1-20261202-051549.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "D2、D3 指標原值有差，S1 初始止損應為 1158.76232457，實錄為 1158.76347435，差異延續至 S3、S4 追蹤止損及 X1 出場價。"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "D2、D3 指標原值有差，S1 初始止損應為 1200.88780426，實錄為 1200.88783705，差異延續至 S3、S4 追蹤止損及 X1 出場價。"
+   },
+   {
+    "trade": "12",
+    "verdict": "不符合",
+    "reason": "D2 的 EMA100 原值重算為 1240.75292446，快照為 1240.7528783336936，F1 取整後仍通過。"
+   },
+   {
+    "trade": "14",
+    "verdict": "不符合",
+    "reason": "D2 的 EMA100 原值重算為 1267.73922376，快照為 1267.7392202678484，F1 取整後仍通過。"
+   },
+   {
+    "trade": "17",
+    "verdict": "不符合",
+    "reason": "D2 的 EMA100 原值重算為 1230.45968398，快照為 1230.4596836962348，F1 取整後仍通過。"
+   },
+   {
+    "trade": "69",
+    "verdict": "符合",
+    "reason": "空單入場條件及手數一致，追蹤止損無需改單，按 1241.14269077 首次觸價出場。"
+   },
+   {
+    "trade": "105",
+    "verdict": "符合",
+    "reason": "多單入場條件及手數一致，下一根 H4 收盤前按初始止損 1473.6345578 首次觸價出場。"
+   }
+  ],
+  "overall": "7 筆中 2 筆符合、5 筆不符合。第 1、2 筆的 ATR 差異傳到止損及出場價，第 12、14、17 筆的 EMA 原值差異未改變取整後的入場判定。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "afbea01f246339f09832c0452f1aa4e22042da741f17e7f15d985a77c5511d89",
+   "returncode": 0,
+   "duration_s": 1.52,
+   "stdout_sha256": "85d2ef228b6a5f987e614e1fde1d85bbdd5aa18bca15a4b2c6af1b9e1b8ff303",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -274,10 +392,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-11-16T10:15:43+00:00",
+ "updated": "2026-12-02T05:31:58+00:00",
  "queued_step": null,
  "resume_state": "error",
- "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "resume_note": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：D2、D3 指標原值有差，S1 初始止損應為 1158.76232457，實錄為 1158.76347435，差異延續至 S3、S4 追蹤止損及 X1 出場價。\n- 第 2 筆：D2、D3 指標原值有差，S1 初始止損應為 1200.88780426，實錄為 1200.88783705，差異延續至 S3、S4 追蹤止損及 X1 出場價。\n- 第 12 筆：D2 的 EMA100 原值重算為 1240.75292446，快照為 1240.7528783336936，F1 取整後仍通過。\n- 第 14 筆：D2 的 EMA100 原值重算為 1267.73922376，快照為 1267.7392202678484，F1 取整後仍通過。\n- 第 17 筆：D2 的 EMA100 原值重算為 1230.45968398，快照為 1230.4596836962348，F1 取整後仍通過。"
 }
