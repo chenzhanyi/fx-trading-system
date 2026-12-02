@@ -1,0 +1,67 @@
+{
+ "code": "yt_dspoxf3ll3m_f99a_i01",
+ "title": "高级别支阻与 Fib 38.2 共振顺势头皮策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_dspoxf3ll3m_f99a_i01.md",
+ "created": "2026-12-02T02:22:35+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "DspOXf3Ll3M:I01",
+  "path": "收件/視頻md/DspOXf3Ll3M_v2.7.md.docx",
+  "fingerprint": "ba681f84838580885727f2eb86a8db7fd52c4e0f45d0f7b34b34e8c70cf5ce95",
+  "plan": "p20261201-235735-745919",
+  "title": "高级别支阻与 Fib 38.2 共振顺势头皮策略",
+  "family_id": "main_dspoxf3ll3m_i01_05e123ef1bc3",
+  "source_archive": {
+   "sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+   "size_bytes": 14548,
+   "archive_ref": "5c/5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7.docx",
+   "filename": "DspOXf3Ll3M_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "DspOXf3Ll3M:I01",
+  "fingerprint": "ba681f84838580885727f2eb86a8db7fd52c4e0f45d0f7b34b34e8c70cf5ce95",
+  "normalized_sha256": "46733f154e68dd61741dcce4f931d9f52deb21a7dea730b1440fc64e8525cade",
+  "version": "2.7",
+  "raw_sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+  "archive": {
+   "sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+   "size_bytes": 14548,
+   "archive_ref": "5c/5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7.docx",
+   "filename": "DspOXf3Ll3M_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
+  "prepared_size_bytes": 7273
+ },
+ "updated": "2026-12-02T02:22:35+00:00"
+}
