@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_rv4qjlonoxk_4d64_i01.md",
  "created": "2026-12-01T14:24:36+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，131 筆成交",
+ "state": "review_mismatch",
+ "state_note": "1 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -239,6 +239,75 @@
     "verify_record_sha256": "8d22562eeac790b30731a16b5a6f4edc7d9b3ec509d5ec423703a0c29a6da93f",
     "result_sha256": "6d7d97368e6884ce27e574a4b021d09a6f3dd21b534d86cd03db666cd5d781f2"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T11:07:15+00:00",
+   "finished": "2026-12-02T11:24:40+00:00",
+   "seconds": 1045.0,
+   "outcome": "ok",
+   "message": "1 筆不符合規則單",
+   "log": "05-review-20261202-110715",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1458498,
+      "cached_input_tokens": 1361024,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28441,
+      "reasoning_output_tokens": 7653
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 628.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 649522,
+      "cached_input_tokens": 567552,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13369,
+      "reasoning_output_tokens": 2744
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 299.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2108020,
+    "cached_input_tokens": 1928576,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41810,
+    "reasoning_output_tokens": 10397
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 928.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "388798a7ee3decd38b37af9d0d88fc119346d460fe50a1528864d25a76bbbdc2",
+    "code_sha256": "b8979b8ffd2aba6d1f0a885a47bea9244193abd0fe5d6b8adb3522e0a015f2ba",
+    "params_sha256": "630657389e001e2dd06be226cbcf6864eb8001574b34604f99c934cb489e90e1",
+    "verify_record_sha256": "8d22562eeac790b30731a16b5a6f4edc7d9b3ec509d5ec423703a0c29a6da93f",
+    "result_sha256": "9e419b172c145619f798b4330f45c8882503e1c39a982b5df8e8e2beeda60443"
+   }
   }
  ],
  "lint": {
@@ -292,7 +361,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-110908.md",
+  "sample": "抽查-v1-20261202-110833.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "本筆交易的條件相符，E4 重放首筆為 2017-01-10 14:45 做空，記錄首筆為 2017-01-12 18:15 做多。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "上方首觸命中需求區並通過時窗，按賣價開盤做多 7.27 手，同一 M1 按原止損 1.08000387 出場。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "上方首觸以空間門檻達標並命中需求區，做多 13.46 手後於入場 M1 按原止損 1.13940659 出場。"
+   },
+   {
+    "trade": "70",
+    "verdict": "符合",
+    "reason": "下方首觸以空間門檻達標並命中供應區，做空 70.65 手時賣方報價開盤已越過止損，按 1.14017 出場。"
+   },
+   {
+    "trade": "76",
+    "verdict": "符合",
+    "reason": "上方首觸以空間門檻達標並命中需求區，做多 1.59 手且未觸止損，於 21:55 按買價開盤 1.13447 全平。"
+   },
+   {
+    "trade": "92",
+    "verdict": "符合",
+    "reason": "取整後最高價和供應區上緣均等於 VWAP，首觸做空 2.61 手後於 20:55 按賣價開盤 1.11926 全平。"
+   },
+   {
+    "trade": "113",
+    "verdict": "符合",
+    "reason": "上方首觸以空間門檻達標並命中需求區，做多 0.44 手且未觸止損，於 20:55 按買價開盤 1.10348 全平。"
+   }
+  ],
+  "overall": "七筆各自的入場、倉位、止損與出場均和計算相符。首筆成交序列與 E4 重放不同，因此逐筆結論為六筆符合、一筆不符合，輸出未列較早候選的平台下單或拒單結果。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "91e3e730a4122e87b71b681d88eb55611d7fb4e862ad35ef598a267b0d6ec608",
+   "returncode": 0,
+   "duration_s": 2.856,
+   "stdout_sha256": "d25a2e20f7d3754d512413724c6dbf574ad3cb518e12c0950336753f9ebedb54",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -342,10 +460,10 @@
   "prepared_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
   "prepared_size_bytes": 5944
  },
- "updated": "2026-12-02T11:07:15+00:00",
+ "updated": "2026-12-02T11:24:40+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：本筆交易的條件相符，E4 重放首筆為 2017-01-10 14:45 做空，記錄首筆為 2017-01-12 18:15 做多。"
 }
