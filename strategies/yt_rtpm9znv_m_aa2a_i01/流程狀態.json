@@ -1,0 +1,67 @@
+{
+ "code": "yt_rtpm9znv_m_aa2a_i01",
+ "title": "八重过滤的高质量机构供需区(S&D)策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
+ "created": "2026-12-02T20:24:50+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "-RTpm9ZNV-M:I01",
+  "path": "收件/視頻md/-RTpm9ZNV-M_v2.7.md.docx",
+  "fingerprint": "af76fb1e22c580b906e3edfcf05b7f931ac46862c6340778d5af53578356bbb9",
+  "plan": "p20261201-235735-745919",
+  "title": "八重过滤的高质量机构供需区(S&D)策略",
+  "family_id": "main_-rtpm9znv-m_i01_2408a9b8c11d",
+  "source_archive": {
+   "sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+   "size_bytes": 656977,
+   "archive_ref": "2a/2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce.docx",
+   "filename": "-RTpm9ZNV-M_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "-RTpm9ZNV-M:I01",
+  "fingerprint": "af76fb1e22c580b906e3edfcf05b7f931ac46862c6340778d5af53578356bbb9",
+  "normalized_sha256": "f2c4aba6536fad0fe1cf24ae10c3aea50aac716f9d582d1ea68f8fd1cbb8b895",
+  "version": "2.7",
+  "raw_sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+  "archive": {
+   "sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+   "size_bytes": 656977,
+   "archive_ref": "2a/2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce.docx",
+   "filename": "-RTpm9ZNV-M_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
+  "prepared_size_bytes": 7449
+ },
+ "updated": "2026-12-02T20:24:50+00:00"
+}
