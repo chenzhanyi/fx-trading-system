@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_macxr4jojjq_8023_i01.md",
  "created": "2026-11-12T11:05:27+00:00",
- "state": "impl_failed",
- "state_note": "校驗沒有通過",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -124,6 +124,57 @@
    "num_turns": null,
    "ai_seconds": 59.0,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-02T09:01:41+00:00",
+   "finished": "2026-12-02T09:02:27+00:00",
+   "seconds": 46.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "06-impl-20261202-090141",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 200676,
+      "cached_input_tokens": 155520,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1555,
+      "reasoning_output_tokens": 676
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 46.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 200676,
+    "cached_input_tokens": 155520,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1555,
+    "reasoning_output_tokens": 676
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 46.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "6ab38490c94a383ca6f423dd6f0101f93adbcd3f3442f8b2d9d5d04226c7a056",
+    "code_sha256": "9c41dd8590aaceea75934b27a8ebbe741da8111d6eab621819f2b7dd5e4e1a6e",
+    "params_sha256": "2a6d7bd777b21d5bfd6663a65b9523dfad47182f8f30bab3cf16ade29c2fa48d",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -143,7 +194,9 @@
   "text": "校驗 yt_macxr4jojjq_8023_i01：EURUSD M1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 4311 筆成交、26612 條被拒指令\n\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 203, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 236, in verify\n    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 116, in cut_points\n    ct = resample(inside, tf)[\"close_time\"]\n         ~~~~~~~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/data/resample.py\", line 62, in resample\n    raise ValueError(f\"未知週期 {timeframe}，可選 {TIMEFRAMES}\")\nValueError: 未知週期 M1，可選 ['M5', 'M15', 'H1', 'H4', 'D1']",
   "checks": []
  },
- "blocked_issues": [],
+ "blocked_issues": [
+  "D1「每次判定使用最近 history_bars 根已收盤 M1」與 E2「每根 M1 收盤」固定使用 M1。平台能完成 M1 回測，但截斷校驗在選取截斷點時拒絕 M1。修正需由平台處理，超出本次僅可編輯 strategy.py 的範圍。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -158,10 +211,13 @@
   "plan": "p20261112-105922-627391",
   "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略"
  },
- "updated": "2026-11-13T03:03:10+00:00",
+ "updated": "2026-12-02T09:02:27+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "校驗沒有通過",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 校驗沒有通過：\n- 校驗 yt_macxr4jojjq_8023_i01：EURUSD M1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 4311 筆成交、26612 條被拒指令\n\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 203, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 236, in verify\n    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 116, in cut_points\n    ct = resample(inside, tf)[\"close_time\"]\n         ~~~~~~~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/data/resample.py\", line 62, in resample\n    raise ValueError(f\"未知週期 {timeframe}，可選 {TIMEFRAMES}\")\nValueError: 未知週期 M1，可選 ['M5', 'M15', 'H1', 'H4', 'D1']"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261202-090227.md",
+ "pending_extra": "- D1「每次判定使用最近 history_bars 根已收盤 M1」與 E2「每根 M1 收盤」固定使用 M1。平台能完成 M1 回測，但截斷校驗在選取截斷點時拒絕 M1。修正需由平台處理，超出本次僅可編輯 strategy.py 的範圍。",
+ "impl_fill_used": true
 }
