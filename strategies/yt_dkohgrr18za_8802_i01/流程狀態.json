@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_dkohgrr18za_8802_i01.md",
  "created": "2026-12-02T00:40:02+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "error",
+ "state_note": "超過時限（45 分鐘），已停止",
  "last_step": "review",
  "steps": [
   {
@@ -288,6 +288,45 @@
     "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
     "result_sha256": "610fee27c1f528f8804256c808c4d6e05252e9598857a2086611450d2ac462c5"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T06:18:27+00:00",
+   "finished": "2026-12-02T07:13:38+00:00",
+   "seconds": 3311.0,
+   "outcome": "timeout",
+   "message": "超過時限（45 分鐘），已停止",
+   "log": "06-review-20261202-061827",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "timeout",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 2700.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 2700.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "28e68e29d74f145854b79bebc979056bbd0a297ebd2ad3d75f8bb0903f84e417",
+    "code_sha256": "5dd43bfbb1ec37478ff1d9f49c12cf153247a6a041855847f55da3398ce1f279",
+    "params_sha256": "7edf077e1ad51e3af4c41c247eb60e82c86ff3d60aa22ecf84ba921bf13d4d81",
+    "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799"
+   }
   }
  ],
  "lint": {
@@ -402,11 +441,11 @@
   "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
   "prepared_size_bytes": 6753
  },
- "updated": "2026-12-02T01:37:19+00:00",
+ "updated": "2026-12-02T07:13:38+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗",
+ "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-004700.md",
