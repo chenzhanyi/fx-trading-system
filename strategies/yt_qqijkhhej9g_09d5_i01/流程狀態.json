@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_qqijkhhej9g_09d5_i01.md",
  "created": "2026-12-02T16:32:52+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T16:32:52+00:00",
+   "finished": "2026-12-02T16:37:02+00:00",
+   "seconds": 250.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "01-sheet-20261202-163252",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "f95fa2a4ad6c88d7d17b4773d2d6dfad37835f5c86b0887a7dad6446e2bb20b2",
+     "archive_sha256": "c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 303664,
+      "cached_input_tokens": 247808,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11731,
+      "reasoning_output_tokens": 5941
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 249.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 303664,
+    "cached_input_tokens": 247808,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11731,
+    "reasoning_output_tokens": 5941
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 249.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "448edefd1013786439383c44307bfe0ca43f61d4f2723c64588c4f06e2e58672",
+    "code_sha256": null,
+    "params_sha256": "da7732447ac6f759d89c5e3b7c274cf866363874ee613ecd113b3d6df2bc6cd0",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 40 行（E6）：E6 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +134,10 @@
   "prepared_sha256": "f95fa2a4ad6c88d7d17b4773d2d6dfad37835f5c86b0887a7dad6446e2bb20b2",
   "prepared_size_bytes": 6119
  },
- "updated": "2026-12-02T16:32:52+00:00"
+ "updated": "2026-12-02T16:37:02+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": "impl"
 }
