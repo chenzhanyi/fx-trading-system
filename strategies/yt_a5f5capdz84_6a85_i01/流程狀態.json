@@ -1,0 +1,67 @@
+{
+ "code": "yt_a5f5capdz84_6a85_i01",
+ "title": "高概率订单块过滤与多时间框架入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_a5f5capdz84_6a85_i01.md",
+ "created": "2026-12-02T01:42:44+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "a5f5capdZ84:I01",
+  "path": "收件/視頻md/a5f5capdZ84_v2.7.md.docx",
+  "fingerprint": "60296587b02c5e527dd1ab12a18cbf008f6b0365dd28bd33579d69108b90dd33",
+  "plan": "p20261201-235735-745919",
+  "title": "高概率订单块过滤与多时间框架入场策略",
+  "family_id": "main_a5f5capdz84_i01_02b50511621a",
+  "source_archive": {
+   "sha256": "32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4",
+   "size_bytes": 657037,
+   "archive_ref": "32/32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4.docx",
+   "filename": "a5f5capdZ84_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "a5f5capdZ84:I01",
+  "fingerprint": "60296587b02c5e527dd1ab12a18cbf008f6b0365dd28bd33579d69108b90dd33",
+  "normalized_sha256": "b97fd8035420c628cb2562fb9d3d017234a304e9f9274af6ca87b71ec42561af",
+  "version": "2.7",
+  "raw_sha256": "32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4",
+  "archive": {
+   "sha256": "32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4",
+   "size_bytes": 657037,
+   "archive_ref": "32/32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4.docx",
+   "filename": "a5f5capdZ84_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e18fc699d08abbca140069fce5967318f1f5bc6e26226314be1cbfc38b08ee8f",
+  "prepared_size_bytes": 7342
+ },
+ "updated": "2026-12-02T01:42:44+00:00"
+}
