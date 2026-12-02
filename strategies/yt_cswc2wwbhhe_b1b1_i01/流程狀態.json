@@ -1,0 +1,67 @@
+{
+ "code": "yt_cswc2wwbhhe_b1b1_i01",
+ "title": "日线/4小时图200 MA与50 MA价值区回踩结合价格拒绝与均线（20/50/200 MA）收盘越界移动止损策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_cswc2wwbhhe_b1b1_i01.md",
+ "created": "2026-12-02T01:49:34+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "cSWC2WwbhHE:I01",
+  "path": "收件/視頻md/待上传/cSWC2WwbhHE_v2.8.md.docx",
+  "fingerprint": "31cddc7e0ccaac7ffcd8af04462f4b70c62963165d0baf4ebd8473a23b1b587a",
+  "plan": "p20261201-235735-745919",
+  "title": "日线/4小时图200 MA与50 MA价值区回踩结合价格拒绝与均线（20/50/200 MA）收盘越界移动止损策略",
+  "family_id": "main_cswc2wwbhhe_i01_a8deee055126",
+  "source_archive": {
+   "sha256": "cbb7fec193985d0796244a7f5160d392e6b9f5d64b2ea68f8eb590fae9d38ad7",
+   "size_bytes": 872102,
+   "archive_ref": "cb/cbb7fec193985d0796244a7f5160d392e6b9f5d64b2ea68f8eb590fae9d38ad7.docx",
+   "filename": "cSWC2WwbhHE_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "cSWC2WwbhHE:I01",
+  "fingerprint": "31cddc7e0ccaac7ffcd8af04462f4b70c62963165d0baf4ebd8473a23b1b587a",
+  "normalized_sha256": "4e4243b4310ee062db78cb3be53801fb70703c1753e11757b7a95aeea9a5de50",
+  "version": "2.8",
+  "raw_sha256": "cbb7fec193985d0796244a7f5160d392e6b9f5d64b2ea68f8eb590fae9d38ad7",
+  "archive": {
+   "sha256": "cbb7fec193985d0796244a7f5160d392e6b9f5d64b2ea68f8eb590fae9d38ad7",
+   "size_bytes": 872102,
+   "archive_ref": "cb/cbb7fec193985d0796244a7f5160d392e6b9f5d64b2ea68f8eb590fae9d38ad7.docx",
+   "filename": "cSWC2WwbhHE_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "53fb9963ad9a1002d0df94732af30ae6d34fad51b3616579c7a66b5f9fb63abe",
+  "prepared_size_bytes": 15654
+ },
+ "updated": "2026-12-02T01:49:34+00:00"
+}
