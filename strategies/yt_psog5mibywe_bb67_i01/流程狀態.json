@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_psog5mibywe_bb67_i01.md",
  "created": "2026-12-01T14:36:17+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -308,6 +308,17 @@
     "verify_record_sha256": "5b46fc26a7783159e40f6560f0c2751efa1ac95f2b67eccf122eda424620aa2e",
     "result_sha256": "634d8094303749ab53d50f19e6b8ec503305090c8d5c5640e1697df4ce40e44c"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T10:13:48+00:00",
+   "finished": "2026-12-02T10:13:48+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261202-101348"
   }
  ],
  "lint": {
@@ -465,6 +476,6 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
