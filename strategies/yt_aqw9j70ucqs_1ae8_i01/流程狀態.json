@@ -8,7 +8,7 @@
  "created": "2026-12-01T14:21:15+00:00",
  "state": "running",
  "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "review",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -239,6 +239,24 @@
     "verify_record_sha256": "65e5e98193dc7083dcb0b790a25d9c789301ff2feca1be2baa6cd82a72057327",
     "result_sha256": "e28b96843015c9a4b733930c18c21dba1101a31e19d397f58d5c9a7dbd0a113d"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T06:08:51+00:00",
+   "finished": "2026-12-02T06:08:51+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "校驗區間零成交，已跳過成交抽查",
+   "log": "05-review-20261202-060851",
+   "artifact_fingerprints": {
+    "sheet_sha256": "c7e99420428aa8773d7a92a0b6940240fb1853980b7ebe21f8ee89c3f677ea96",
+    "code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+    "params_sha256": "be78cd7b932eabea461c599d4a8be19f97d25a967d0498082778168ba1fc9f4f",
+    "verify_record_sha256": "65e5e98193dc7083dcb0b790a25d9c789301ff2feca1be2baa6cd82a72057327",
+    "result_sha256": "93c3c8732558d1d132d5cb15b2157be63d056e9d6c72295512d135ee44af3347"
+   }
   }
  ],
  "lint": {
@@ -292,7 +310,11 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "skipped": true,
+  "overall": "校驗區間零成交，已跳過成交抽查",
+  "verdicts": []
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -346,7 +368,7 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
+ "running_step": "freeze",
  "gap_reasons": [],
  "rerun_note": null
 }
