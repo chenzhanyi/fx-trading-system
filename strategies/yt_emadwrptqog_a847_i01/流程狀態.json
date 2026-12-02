@@ -1,0 +1,67 @@
+{
+ "code": "yt_emadwrptqog_a847_i01",
+ "title": "极简版Wyckoff (威科夫) 流动性清扫+结构突破策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_emadwrptqog_a847_i01.md",
+ "created": "2026-12-02T04:39:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "EmaDWRpTQOg:I01",
+  "path": "收件/視頻md/EmaDWRpTQOg_v2.7.md.docx",
+  "fingerprint": "82a5954ba3b399d0efd6728ab2fa172ba262da4eace30e90b3b7a51d840dc925",
+  "plan": "p20261201-235735-745919",
+  "title": "极简版Wyckoff (威科夫) 流动性清扫+结构突破策略",
+  "family_id": "main_emadwrptqog_i01_a5fe0a3afd0b",
+  "source_archive": {
+   "sha256": "c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea",
+   "size_bytes": 657056,
+   "archive_ref": "c9/c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea.docx",
+   "filename": "EmaDWRpTQOg_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "EmaDWRpTQOg:I01",
+  "fingerprint": "82a5954ba3b399d0efd6728ab2fa172ba262da4eace30e90b3b7a51d840dc925",
+  "normalized_sha256": "0f9c0fd3696490f7c6558d4324f8c5bc55d0def760de0807eed53430a139badc",
+  "version": "2.7",
+  "raw_sha256": "c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea",
+  "archive": {
+   "sha256": "c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea",
+   "size_bytes": 657056,
+   "archive_ref": "c9/c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea.docx",
+   "filename": "EmaDWRpTQOg_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "057b05fc3672c2feb1cd0157277a4d95557c26ae9fcbef942e97fad35ed5c060",
+  "prepared_size_bytes": 6363
+ },
+ "updated": "2026-12-02T04:39:22+00:00"
+}
