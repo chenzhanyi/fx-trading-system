@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T17:50:52+00:00",
+   "finished": "2026-12-02T17:57:33+00:00",
+   "seconds": 401.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "01-sheet-20261202-175052",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
+     "archive_sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 336135,
+      "cached_input_tokens": 273920,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18635,
+      "reasoning_output_tokens": 9878
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 401.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 336135,
+    "cached_input_tokens": 273920,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 18635,
+    "reasoning_output_tokens": 9878
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 401.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "35eeca4f9fd1edb7c15087b72cdad9be1d6b15e88d3ab9431862db5034f84251",
+    "code_sha256": null,
+    "params_sha256": "e25cd7faa5496a4cf97efe1db23a03ed64cc9f6306f563f2dacaea45ff8fa4dc",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 67 行（P2）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +134,10 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-02T17:50:51+00:00"
+ "updated": "2026-12-02T17:57:33+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": "impl"
 }
