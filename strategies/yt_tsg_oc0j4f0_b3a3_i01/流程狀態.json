@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_tsg_oc0j4f0_b3a3_i01.md",
  "created": "2026-11-22T15:11:09+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -302,6 +302,17 @@
     "verify_record_sha256": "f228d3ee4d77a6778f8ff8bb291c81c3b6ea14391f57dbae48386aa221eaa5f4",
     "result_sha256": "10ee661256033d3f33cb7f14ba6c9b4e54b740f7ede51c28f13e7433641b26cd"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T11:59:36+00:00",
+   "finished": "2026-12-02T11:59:37+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261202-115936"
   }
  ],
  "lint": {
@@ -452,10 +463,10 @@
   "prepared_sha256": "137594f3169dc6c1ff83dfc0d7ddb0786958781266d85bd7b59b5f7a06363a44",
   "prepared_size_bytes": 6461
  },
- "updated": "2026-12-02T11:59:36+00:00",
+ "updated": "2026-12-02T11:59:37+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "超過時限（45 分鐘），已停止",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
