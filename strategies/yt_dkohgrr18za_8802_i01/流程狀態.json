@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_dkohgrr18za_8802_i01.md",
  "created": "2026-12-02T00:40:02+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，506 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -236,6 +236,58 @@
     "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
     "result_sha256": "6d70ab9be716e763ca58b1e23b55ec0fdd774996d6f1775adb0ee96b7d367db7"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T01:23:03+00:00",
+   "finished": "2026-12-02T01:37:19+00:00",
+   "seconds": 856.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "05-review-20261202-012303",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2642196,
+      "cached_input_tokens": 2529536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 32188,
+      "reasoning_output_tokens": 6536
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 690.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2642196,
+    "cached_input_tokens": 2529536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 32188,
+    "reasoning_output_tokens": 6536
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 690.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "28e68e29d74f145854b79bebc979056bbd0a297ebd2ad3d75f8bb0903f84e417",
+    "code_sha256": "5dd43bfbb1ec37478ff1d9f49c12cf153247a6a041855847f55da3398ce1f279",
+    "params_sha256": "7edf077e1ad51e3af4c41c247eb60e82c86ff3d60aa22ecf84ba921bf13d4d81",
+    "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
+    "result_sha256": "610fee27c1f528f8804256c808c4d6e05252e9598857a2086611450d2ac462c5"
+   }
   }
  ],
  "lint": {
@@ -287,7 +339,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261202-012540.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "12a832d7c23c11556d6d04c13fa060248b093d09e979974a79abb41ff52a3a48",
+   "returncode": 1,
+   "duration_s": 0.252,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "1d9c0a839a531064bb9ca3c44333ac21f6dcc6d7ce22e4d45192a40ca4237e0d"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -337,12 +402,12 @@
   "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
   "prepared_size_bytes": 6753
  },
- "updated": "2026-12-02T01:23:03+00:00",
+ "updated": "2026-12-02T01:37:19+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261201-235735-745919",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-004700.md",
  "pending_extra": "- X3「按品種手數步長向下取整後應平手數不足最小手，改發全平指令」缺少判定所需的手數規格。規則單可以補列 EURUSD 的固定手數步長與最小手數，或由引擎提供本次回測的手數規格或不足最小手時自動全平的指令。",
