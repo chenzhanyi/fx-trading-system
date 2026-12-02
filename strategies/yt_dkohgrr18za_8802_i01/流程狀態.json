@@ -7,8 +7,8 @@
  "source_file": "yt_dkohgrr18za_8802_i01.md",
  "created": "2026-12-02T00:40:02+00:00",
  "state": "running",
- "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -119,6 +119,71 @@
     "params_sha256": "0422e926769e2782a087f09a7defb7688268badf59338ca8d1b3452ffbe0baa1",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-02T00:47:00+00:00",
+   "finished": "2026-12-02T00:48:55+00:00",
+   "seconds": 115.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-ruling-20261202-004700",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
+     "archive_sha256": "0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261202-004700.md",
+     "staged_sha256": "0c24788b6a8300db050c2a3520767adc838bd484121891d3dbd0f92f909e9c72",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 203035,
+      "cached_input_tokens": 163968,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4955,
+      "reasoning_output_tokens": 2030
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 114.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 203035,
+    "cached_input_tokens": 163968,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4955,
+    "reasoning_output_tokens": 2030
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 114.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "28e68e29d74f145854b79bebc979056bbd0a297ebd2ad3d75f8bb0903f84e417",
+    "code_sha256": null,
+    "params_sha256": "7edf077e1ad51e3af4c41c247eb60e82c86ff3d60aa22ecf84ba921bf13d4d81",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -185,12 +250,12 @@
   "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
   "prepared_size_bytes": 6753
  },
- "updated": "2026-12-02T00:47:00+00:00",
+ "updated": "2026-12-02T00:48:55+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261201-235735-745919",
- "running_step": "ruling",
+ "running_step": "impl",
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-004700.md",
  "pending_extra": "- X3「按品種手數步長向下取整後應平手數不足最小手，改發全平指令」缺少判定所需的手數規格。規則單可以補列 EURUSD 的固定手數步長與最小手數，或由引擎提供本次回測的手數規格或不足最小手時自動全平的指令。",
