@@ -1,0 +1,67 @@
+{
+ "code": "yt_z2ujrbkb2pa_750f_i01",
+ "title": "VWAP区间边缘拒绝回归策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_z2ujrbkb2pa_750f_i01.md",
+ "created": "2026-12-02T01:37:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Z2uJRbkb2pA:I01",
+  "path": "收件/視頻md/Z2uJRbkb2pA_v2.7.md.docx",
+  "fingerprint": "67ec2c3b08d8cc5bc8bbe59f0533746672a3f2be4cd77dde40ddb1d8fdf34a7f",
+  "plan": "p20261201-235735-745919",
+  "title": "VWAP区间边缘拒绝回归策略",
+  "family_id": "main_z2ujrbkb2pa_i01_62f8c74f55da",
+  "source_archive": {
+   "sha256": "7f4385be69e3f4c8c1c8979c7c694875565f77ade3cd38940276cf4aff210618",
+   "size_bytes": 655458,
+   "archive_ref": "7f/7f4385be69e3f4c8c1c8979c7c694875565f77ade3cd38940276cf4aff210618.docx",
+   "filename": "Z2uJRbkb2pA_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Z2uJRbkb2pA:I01",
+  "fingerprint": "67ec2c3b08d8cc5bc8bbe59f0533746672a3f2be4cd77dde40ddb1d8fdf34a7f",
+  "normalized_sha256": "95c425bc0aa262ba34e5b56b0c5f070b4c5a4d7282da1fe3b48d1bfe4fbeac3a",
+  "version": "2.7",
+  "raw_sha256": "7f4385be69e3f4c8c1c8979c7c694875565f77ade3cd38940276cf4aff210618",
+  "archive": {
+   "sha256": "7f4385be69e3f4c8c1c8979c7c694875565f77ade3cd38940276cf4aff210618",
+   "size_bytes": 655458,
+   "archive_ref": "7f/7f4385be69e3f4c8c1c8979c7c694875565f77ade3cd38940276cf4aff210618.docx",
+   "filename": "Z2uJRbkb2pA_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "06a17699dc2571cff38a34ccae04539199171d0502fdd708e49db385e9875cba",
+  "prepared_size_bytes": 5505
+ },
+ "updated": "2026-12-02T01:37:20+00:00"
+}
