@@ -6,11 +6,80 @@
  "auto_freeze": true,
  "source_file": "yt_dspoxf3ll3m_f99a_i01.md",
  "created": "2026-12-02T02:22:35+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T02:22:35+00:00",
+   "finished": "2026-12-02T02:27:44+00:00",
+   "seconds": 309.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "01-sheet-20261202-022235",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
+     "archive_sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 314374,
+      "cached_input_tokens": 268800,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13882,
+      "reasoning_output_tokens": 7309
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 308.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 314374,
+    "cached_input_tokens": 268800,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13882,
+    "reasoning_output_tokens": 7309
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 308.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "bc27301c7d70e769a100ea29868a0c68e0fd335dc1e5e85b73aff7b9eded76c4",
+    "code_sha256": null,
+    "params_sha256": "5004a01b7d98a868a83961f175e5439db1604ccf790f6be6fda33b8669c714af",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +132,10 @@
   "prepared_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
   "prepared_size_bytes": 7273
  },
- "updated": "2026-12-02T02:22:35+00:00"
+ "updated": "2026-12-02T02:27:44+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": "impl"
 }
