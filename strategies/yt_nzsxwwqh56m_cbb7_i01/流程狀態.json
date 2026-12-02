@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_nzsxwwqh56m_cbb7_i01.md",
  "created": "2026-12-01T14:27:23+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，174 筆成交",
+ "state": "review_mismatch",
+ "state_note": "7 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -239,6 +239,75 @@
     "verify_record_sha256": "8471b58a55d8dca38f65dd24ca2b8bc06ec6a0713dcc7bf2553aa829a77e3b82",
     "result_sha256": "1f9617c856056c704741700935245daf507ad27de592fbd305988ea51d7a62bd"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T09:25:23+00:00",
+   "finished": "2026-12-02T09:44:42+00:00",
+   "seconds": 1159.0,
+   "outcome": "ok",
+   "message": "7 筆不符合規則單",
+   "log": "05-review-20261202-092523",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1929435,
+      "cached_input_tokens": 1825152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 39006,
+      "reasoning_output_tokens": 9193
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 827.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 772041,
+      "cached_input_tokens": 689664,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13387,
+      "reasoning_output_tokens": 2297
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 292.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2701476,
+    "cached_input_tokens": 2514816,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 52393,
+    "reasoning_output_tokens": 11490
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1119.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "69ee95f872a055718b3f5ea97dae8962ae4741c9f3e7afe05dad37159096fa1f",
+    "code_sha256": "91d16d35e2b9aed4443df43281907e32660f4eef406ff09bb4d8068030f28ad1",
+    "params_sha256": "a0aea6ea1c7e3a07cfb81dfd5edc2602af7e6eca215e97182b6704f856900c57",
+    "verify_record_sha256": "8471b58a55d8dca38f65dd24ca2b8bc06ec6a0713dcc7bf2553aa829a77e3b82",
+    "result_sha256": "cf96c5bf4100fc89403d60cd933168615ea129fd33874b62105b40078f8bf979"
+   }
   }
  ],
  "lint": {
@@ -290,7 +359,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-092600.md",
+  "sample": "抽查-v1-20261202-092536.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 0.96 手，記錄按 1% 成交 0.48 手。"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 1.66 手，記錄按 1% 成交 0.83 手。"
+   },
+   {
+    "trade": "30",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 0.69 手，記錄按 1% 成交 0.34 手。"
+   },
+   {
+    "trade": "33",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 1.89 手，記錄按 1% 成交 0.94 手。"
+   },
+   {
+    "trade": "66",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 0.71 手，記錄按 1% 成交 0.35 手。"
+   },
+   {
+    "trade": "95",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 3.80 手，記錄按 1% 成交 1.90 手。"
+   },
+   {
+    "trade": "145",
+    "verdict": "不符合",
+    "reason": "P1 按 2% 風險核算為 2.93 手，記錄按 1% 成交 1.46 手。"
+   }
+  ],
+  "overall": "七筆的入場判定、過濾、止損、止盈及首次出場觸發均與規則和記錄一致。平台使用 1% 倉位風險，與 P1 固定的 2% 不符，因此七筆均不符合。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "bdaf8b2625bc6edc021710e43ed97408d69ce656f3b7a47d00e0199740c7df04",
+   "returncode": 0,
+   "duration_s": 1.378,
+   "stdout_sha256": "ef16df82a2341096cb1b2bb631e19eabdcb8cd177969b97b7c0c44bbde228069",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -340,10 +458,10 @@
   "prepared_sha256": "4260c6b2ebc3fba8fba9dc21b3792bf68fec0b7bf349f33ed4f068796fbb978c",
   "prepared_size_bytes": 16068
  },
- "updated": "2026-12-02T09:25:23+00:00",
+ "updated": "2026-12-02T09:44:42+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P1 按 2% 風險核算為 0.96 手，記錄按 1% 成交 0.48 手。\n- 第 2 筆：P1 按 2% 風險核算為 1.66 手，記錄按 1% 成交 0.83 手。\n- 第 30 筆：P1 按 2% 風險核算為 0.69 手，記錄按 1% 成交 0.34 手。\n- 第 33 筆：P1 按 2% 風險核算為 1.89 手，記錄按 1% 成交 0.94 手。\n- 第 66 筆：P1 按 2% 風險核算為 0.71 手，記錄按 1% 成交 0.35 手。\n- 第 95 筆：P1 按 2% 風險核算為 3.80 手，記錄按 1% 成交 1.90 手。\n- 第 145 筆：P1 按 2% 風險核算為 2.93 手，記錄按 1% 成交 1.46 手。"
 }
