@@ -7,7 +7,7 @@
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
  "state": "review_failed",
- "state_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
+ "state_note": "1 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -341,6 +341,75 @@
    "num_turns": null,
    "ai_seconds": 980.4,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T13:22:04+00:00",
+   "finished": "2026-12-02T13:50:23+00:00",
+   "seconds": 1699.0,
+   "outcome": "ok",
+   "message": "1 筆成交算不出來，需完成核實後才能凍結",
+   "log": "08-review-20261202-132204",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 3658507,
+      "cached_input_tokens": 3525632,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 52491,
+      "reasoning_output_tokens": 7725
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1146.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1422699,
+      "cached_input_tokens": 1318528,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18072,
+      "reasoning_output_tokens": 3727
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 407.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 5081206,
+    "cached_input_tokens": 4844160,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 70563,
+    "reasoning_output_tokens": 11452
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1553.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "72fb74ce323dee06c497baa6e8598b5ed8f92efe5482a64e7d90c7195d74814e",
+    "code_sha256": "12759e75d7571ccfc50c9b5cb6bfb863f9817fe6d9c32e8572d97c64f4ac4edd",
+    "params_sha256": "efce17a0ca780094498ebe5b75beefa2f54db0d3fd20b93efc51e7c408cb449e",
+    "verify_record_sha256": "9d0c79ec3f9f94ae86e46901efe354f85a8e04e2f62cf173a0c0008c505e88be",
+    "result_sha256": "0e05c1e11614a4e84b8f5cc13494b7e486bec8a453b6633f3b0a4d0d0703a453"
+   }
   }
  ],
  "lint": {
@@ -406,15 +475,58 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261118-161955.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261202-132427.md",
+  "sample": "抽查-v1-20261202-132351.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "觸區、CHoCH、回撤掛單及手數均相符，06:48 買價低點恰觸 1.13586 初始止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "入場條件相符，10:00 分批 2.41 手，10:05 改保本後於 10:06 以 1.145705 止損。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "觸區當次先確認 M5 前高，後續 CHoCH、掛單及 13:09 止損 1.163775 均相符。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "空單信號、回撤入場及手數相符，06:05 先以固定目標 1.179815 全平。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "空單入場相符，08:20 平 2.16 手，08:25 改保本後同根於 1.18527 止損餘下 2.17 手。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "空頭父區及前低按收盤順序確認，掛單、手數和 12:22 止損 1.22397 均相符。"
+   },
+   {
+    "trade": "19",
+    "verdict": "符合",
+    "reason": "多單回撤入場及手數相符，11:00 先以固定目標 1.1467 全平。"
+   },
+   {
+    "trade": "23",
+    "verdict": "算不出來",
+    "reason": "逐筆重算相符，惟先前第 21 筆的成交序列分歧缺少核對實際狀態接續的資料，D5、D6、D8、D9 無法完整核實。"
+   }
+  ],
+  "overall": "八筆中七筆符合、一筆算不出來。第 23 筆的成交數值與樣本相符，前序狀態分歧仍待釐清。",
   "calculation": {
-   "state": "invalid",
-   "sha256": null,
-   "returncode": null,
-   "duration_s": 0.0,
-   "error": "計算腳本超過 65536 bytes 上限"
+   "state": "ok",
+   "sha256": "d24614964ffabe1de237ae1c85871ee30060e4cbb827ffaeab75bba1b88b31be",
+   "returncode": 0,
+   "duration_s": 2.08,
+   "stdout_sha256": "d8ce4e37c611c7c4e6fe5ea311da277ec035d89f58d905b4a9ee196c31854b6f",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -430,7 +542,7 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-11-18T16:36:45+00:00",
+ "updated": "2026-12-02T13:50:23+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算腳本超過 65536 bytes 上限",
