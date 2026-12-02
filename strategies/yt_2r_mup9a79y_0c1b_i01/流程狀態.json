@@ -1,0 +1,67 @@
+{
+ "code": "yt_2r_mup9a79y_0c1b_i01",
+ "title": "四步SMC流动性清扫与CHoCH确认策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
+ "created": "2026-12-02T02:59:13+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "2R-mUP9a79Y:I01",
+  "path": "收件/視頻md/2R-mUP9a79Y_v2.7.md.docx",
+  "fingerprint": "7fb8c59a0dbbea2d11d8eb5f0afc4448730c0f0062a16d92f48e5bd11f257d4d",
+  "plan": "p20261201-235735-745919",
+  "title": "四步SMC流动性清扫与CHoCH确认策略",
+  "family_id": "main_2r-mup9a79y_i01_e0463d7cfd7c",
+  "source_archive": {
+   "sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+   "size_bytes": 656246,
+   "archive_ref": "23/23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec.docx",
+   "filename": "2R-mUP9a79Y_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "2R-mUP9a79Y:I01",
+  "fingerprint": "7fb8c59a0dbbea2d11d8eb5f0afc4448730c0f0062a16d92f48e5bd11f257d4d",
+  "normalized_sha256": "1c79a72bc23ebdffad2641c31ae53d16ecb7d8af86de95819626b2c8d5ef2693",
+  "version": "2.7",
+  "raw_sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+  "archive": {
+   "sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+   "size_bytes": 656246,
+   "archive_ref": "23/23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec.docx",
+   "filename": "2R-mUP9a79Y_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
+  "prepared_size_bytes": 6848
+ },
+ "updated": "2026-12-02T02:59:13+00:00"
+}
