@@ -1,0 +1,67 @@
+{
+ "code": "yt_rg4qemp2xcu_c4fd_i01",
+ "title": "日线趋势与季开盘/年开盘/上年高低点多重价值叠加区+锤子/吞没K线波段策略（ATR 20 SMA止损与前极值内侧止盈基准",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rg4qemp2xcu_c4fd_i01.md",
+ "created": "2026-12-02T20:24:07+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RG4qEMp2XcU:I01",
+  "path": "收件/視頻md/待上传/RG4qEMp2XcU_v2.8.md.docx",
+  "fingerprint": "f9d9c4a8f499cbf7259abf4447dbe37cbee4a3e080e1f62b2f691c56f859d755",
+  "plan": "p20261201-235735-745919",
+  "title": "日线趋势与季开盘/年开盘/上年高低点多重价值叠加区+锤子/吞没K线波段策略（ATR 20 SMA止损与前极值内侧止盈基准版）",
+  "family_id": "main_rg4qemp2xcu_i01_a2eba21c42ab",
+  "source_archive": {
+   "sha256": "384f76b14da1307ff2cf50666db2186d81ad874fc230deac5b3d9bd8f9dd7bc1",
+   "size_bytes": 877187,
+   "archive_ref": "38/384f76b14da1307ff2cf50666db2186d81ad874fc230deac5b3d9bd8f9dd7bc1.docx",
+   "filename": "RG4qEMp2XcU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RG4qEMp2XcU:I01",
+  "fingerprint": "f9d9c4a8f499cbf7259abf4447dbe37cbee4a3e080e1f62b2f691c56f859d755",
+  "normalized_sha256": "60d1d32a4f908437432e5cdf0326e5024065e04b9595d343e029285b59d2eb40",
+  "version": "2.8",
+  "raw_sha256": "384f76b14da1307ff2cf50666db2186d81ad874fc230deac5b3d9bd8f9dd7bc1",
+  "archive": {
+   "sha256": "384f76b14da1307ff2cf50666db2186d81ad874fc230deac5b3d9bd8f9dd7bc1",
+   "size_bytes": 877187,
+   "archive_ref": "38/384f76b14da1307ff2cf50666db2186d81ad874fc230deac5b3d9bd8f9dd7bc1.docx",
+   "filename": "RG4qEMp2XcU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f67ef384cf3d6394fc66e079bdfadf3a2c151468273c99072773f2d5cb694cc8",
+  "prepared_size_bytes": 15924
+ },
+ "updated": "2026-12-02T20:24:07+00:00"
+}
