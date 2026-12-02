@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_usfxr4jt230_1986_i01.md",
  "created": "2026-12-01T14:17:08+00:00",
- "state": "sheet_failed",
- "state_note": "沒有產出規則單（或文件不是文本）",
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：原文要求跨品種 SMT 背離確認，並依比較結果優先選擇交易品種。現行引擎只能讀取 EURUSD，無法取得相關品種的同步行情，單品種資料無法替代。",
  "last_step": "sheet",
  "steps": [
   {
@@ -126,10 +126,81 @@
     "code_sha256": null,
     "params_sha256": null,
     "verify_record_sha256": null
+   },
+   "failure_kind": "tool_blocked"
+  },
+  {
+   "n": 3,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T11:24:40+00:00",
+   "finished": "2026-12-02T11:30:11+00:00",
+   "seconds": 331.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：原文要求跨品種 SMT 背離確認，並依比較結果優先選擇交易品種。現行引擎只能讀取 EURUSD，無法取得相關品種的同步行情，單品種資料無法替代。",
+   "log": "03-sheet-20261202-112440",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "6cc92d305796dafebc3aab1798b518d01abbf144a80baf2dc319c29b7094550d",
+     "archive_sha256": "ab2fc0d78e4bb0af311e5289d2113d31148e0aaf8f49b7e2a4dd2b68791a8321",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 269388,
+      "cached_input_tokens": 207488,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15789,
+      "reasoning_output_tokens": 7315
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 330.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 269388,
+    "cached_input_tokens": 207488,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 15789,
+    "reasoning_output_tokens": 7315
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 330.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b6e867cc836ad80989fd97e10d01f1971819f16297e3af3174b5082c3aa4e0d9",
+    "code_sha256": null,
+    "params_sha256": "f8fbeb50a75e6dd26e4d8f518f0a6627bfb085f5cb48f88b54f153f499d7bff4",
+    "verify_record_sha256": null
    }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 67 行（F2）：F2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -182,9 +253,12 @@
   "prepared_sha256": "6cc92d305796dafebc3aab1798b518d01abbf144a80baf2dc319c29b7094550d",
   "prepared_size_bytes": 7484
  },
- "updated": "2026-12-01T14:18:29+00:00",
+ "updated": "2026-12-02T11:30:11+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "沒有產出規則單（或文件不是文本）",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "running_step": null,
+ "gap_reasons": [
+  "原文要求跨品種 SMT 背離確認，並依比較結果優先選擇交易品種。現行引擎只能讀取 EURUSD，無法取得相關品種的同步行情，單品種資料無法替代。"
+ ]
 }
