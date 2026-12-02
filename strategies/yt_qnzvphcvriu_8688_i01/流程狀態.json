@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
- "state": "running",
- "state_note": "3 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -483,6 +483,17 @@
     "verify_record_sha256": "41437bd0c33c38009a48ba27f1c6ad11a4515907a8939fa197dfc0c80964a3b2",
     "result_sha256": "156091b54769ecbb0eb563c61726be70d718594965b3a2231b684bfdceff1e23"
    }
+  },
+  {
+   "n": 11,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T10:25:52+00:00",
+   "finished": "2026-12-02T10:25:52+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "11-freeze-20261202-102552"
   }
  ],
  "lint": {
@@ -589,11 +600,11 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-12-02T10:25:51+00:00",
+ "updated": "2026-12-02T10:25:52+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261115-160935.md",
  "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
