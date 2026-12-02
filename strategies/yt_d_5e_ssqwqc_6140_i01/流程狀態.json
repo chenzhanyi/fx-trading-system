@@ -7,8 +7,8 @@
  "source_file": "yt_d_5e_ssqwqc_6140_i01.md",
  "created": "2026-12-01T14:42:20+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，1600 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -239,6 +239,92 @@
     "verify_record_sha256": "88f585dc0852ab2b69c511a88cbebff9b38866097e72660ebae5f4a8de5ea7d6",
     "result_sha256": "7b2e3d508833df0e7a82d11db88050e40c7ffcbd886fc17512c57a9de30a4efe"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T07:00:52+00:00",
+   "finished": "2026-12-02T07:20:21+00:00",
+   "seconds": 1169.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261202-070052",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1094381,
+      "cached_input_tokens": 998144,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 27480,
+      "reasoning_output_tokens": 6979
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 593.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 544312,
+      "cached_input_tokens": 461952,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2778,
+      "reasoning_output_tokens": 906
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 78.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 905790,
+      "cached_input_tokens": 805120,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15373,
+      "reasoning_output_tokens": 2770
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 334.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2544483,
+    "cached_input_tokens": 2265216,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 45631,
+    "reasoning_output_tokens": 10655
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1007.3000000000001,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "47b40ffef30d4c3343a4873bbf0c64d8381f09e21f446884a571103d06e29087",
+    "code_sha256": "b4de408c3643d4fb30627f4122d6fe53faf09000ec8e25b1e8d3a317faf8c501",
+    "params_sha256": "d07f1d77a36b3a0b9502dd603c0052a544116b65c856286fa8187048482e220e",
+    "verify_record_sha256": "88f585dc0852ab2b69c511a88cbebff9b38866097e72660ebae5f4a8de5ea7d6",
+    "result_sha256": "f71cd3ac624e87eb81e5dd0b922cc8edca8e70a4ef12fdc372c747b303d7f077"
+   }
   }
  ],
  "lint": {
@@ -300,7 +386,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-070331.md",
+  "sample": "抽查-v1-20261202-070328.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空頭回踩及確認成立，四次追蹤下移與 07:16 以 1.04633 止損均吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "回踩根雖穿線但多頭結構維持，兩次追蹤上移與 05:53 以 1.04052 止損均吻合。"
+   },
+   {
+    "trade": "26",
+    "verdict": "符合",
+    "reason": "取整後回踩根低點等於參考線，兩次評估均沿用初始止損並於 19:56 以 1.07361 出場。"
+   },
+   {
+    "trade": "397",
+    "verdict": "符合",
+    "reason": "本筆多頭條件、四次改單及 08:46 以 1.17370 止損均吻合。"
+   },
+   {
+    "trade": "814",
+    "verdict": "符合",
+    "reason": "取整後回踩觸線成立，21:50 開盤套用 1.16588，該根買價低點觸發止損。"
+   },
+   {
+    "trade": "1108",
+    "verdict": "符合",
+    "reason": "取整後回踩根高點等於參考線，19:00 賣價高點恰觸 1.14608 止損。"
+   },
+   {
+    "trade": "1333",
+    "verdict": "符合",
+    "reason": "回踩根穿線時空頭結構維持，08:36 開盤套用 1.13585 後由該根賣價高點觸發止損。"
+   }
+  ],
+  "overall": "七筆樣本的適用規則均核對一致。平台另列出未抽樣成交 #69 的重放止損比記錄結算早一分鐘。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "02cb02eb6a627b6ed4c277a1fb63b6c1b313ddf102a6e181516b0f05bd591405",
+   "returncode": 0,
+   "duration_s": 2.237,
+   "stdout_sha256": "06ca2f93ed39d456f7bc4ac38ae9b246a44044b232992eb852066002878e1b67",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -350,10 +485,10 @@
   "prepared_sha256": "95dbeeee2d71ac9f92f25eb47938ddc51c841543290a5df6deb18198f1ee57c7",
   "prepared_size_bytes": 5931
  },
- "updated": "2026-12-02T07:00:51+00:00",
+ "updated": "2026-12-02T07:20:21+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
