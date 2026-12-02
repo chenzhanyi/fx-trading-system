@@ -6,11 +6,83 @@
  "auto_freeze": true,
  "source_file": "yt_lvn9p3crlgy_2637_i01.md",
  "created": "2026-12-02T23:53:51+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：原文要求依經濟日曆避開高影響力新聞。引擎缺少事件時刻與影響級別，K 線和點差無法重現這項過濾。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T23:53:52+00:00",
+   "finished": "2026-12-02T23:58:36+00:00",
+   "seconds": 284.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：原文要求依經濟日曆避開高影響力新聞。引擎缺少事件時刻與影響級別，K 線和點差無法重現這項過濾。",
+   "log": "01-sheet-20261202-235352",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "be0332d4b81ff5c06be762baacd3ca64522b205fe08cf0bf11e60cfef46bd695",
+     "archive_sha256": "41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 349024,
+      "cached_input_tokens": 302848,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12988,
+      "reasoning_output_tokens": 5528
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 284.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 349024,
+    "cached_input_tokens": 302848,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 12988,
+    "reasoning_output_tokens": 5528
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 284.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "54c68b1e3a74a9a13c1c38cebf284a0936b75933089902bf78fb84973bea470d",
+    "code_sha256": null,
+    "params_sha256": "1c0cc533cdfcb322c61f91d1bbc646e51c6aa1b7587327cabc61fd690fe501b0",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 2,
+  "warnings": [
+   "規則單第 30 行（D5）：正文直接寫了數字「50」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 30 行（D5）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +135,13 @@
   "prepared_sha256": "be0332d4b81ff5c06be762baacd3ca64522b205fe08cf0bf11e60cfef46bd695",
   "prepared_size_bytes": 7733
  },
- "updated": "2026-12-02T23:53:51+00:00"
+ "updated": "2026-12-02T23:58:36+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261202-235351-886543",
+ "running_step": null,
+ "gap_reasons": [
+  "原文要求依經濟日曆避開高影響力新聞。引擎缺少事件時刻與影響級別，K 線和點差無法重現這項過濾。"
+ ]
 }
