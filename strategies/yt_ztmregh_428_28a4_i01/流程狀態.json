@@ -7,7 +7,7 @@
  "source_file": "yt_ztmregh_428_28a4_i01.md",
  "created": "2026-11-15T13:55:20+00:00",
  "state": "review_failed",
- "state_note": "5 筆成交算不出來，需完成核實後才能凍結",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -206,6 +206,58 @@
    "num_turns": null,
    "ai_seconds": 840.9,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T13:50:23+00:00",
+   "finished": "2026-12-02T14:04:57+00:00",
+   "seconds": 874.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "05-review-20261202-135023",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 880801,
+      "cached_input_tokens": 783360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 27032,
+      "reasoning_output_tokens": 7774
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 598.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 880801,
+    "cached_input_tokens": 783360,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 27032,
+    "reasoning_output_tokens": 7774
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 598.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "368d360e4e79be803b13dd94544448088e85a7182396ff481b6b0130553edc4c",
+    "code_sha256": "e5ab58c4dd3a86a67a3d616b17a2615016b6bfddd3c8433d2199280d0d37f3c4",
+    "params_sha256": "cd35a369128050baf0a57f2b9e0e63cbf4f2de2a85cb7136bc035fe73261d092",
+    "verify_record_sha256": "bfd36793e08dced460d58f6739ca7bf4d6f59d155fefd35f577b6ec39e7107e7",
+    "result_sha256": "f1ea116f807578ed3f30fe548d457b8fb2f401d947a1f49cb49670e56df6ab17"
+   }
   }
  ],
  "lint": {
@@ -272,53 +324,17 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261115-180808.md",
-  "sample": "抽查-v1-20261115-180753.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "符合",
-    "reason": "全部適用條件、歷史重放、倉位與止損出場均有一致計算證據。"
-   },
-   {
-    "trade": "2",
-    "verdict": "符合",
-    "reason": "全部適用條件、歷史重放、倉位與止損出場均有一致計算證據。"
-   },
-   {
-    "trade": "19",
-    "verdict": "算不出來",
-    "reason": "局部條件通過，但此前實際與重放入場為18/17且首差未釐清，缺完整狀態對接結果。"
-   },
-   {
-    "trade": "22",
-    "verdict": "算不出來",
-    "reason": "跳空止損符合引擎慣例，但此前實際與重放入場為21/20且首差未釐清，缺完整狀態對接結果。"
-   },
-   {
-    "trade": "23",
-    "verdict": "算不出來",
-    "reason": "歷史重放22/21未對接，且D6收盤1.06085與樣本及E2的1.06125不一致，缺一致的當次失效核算。"
-   },
-   {
-    "trade": "111",
-    "verdict": "算不出來",
-    "reason": "局部條件通過，但此前實際與重放入場為110/104且首差未釐清，缺完整狀態對接結果。"
-   },
-   {
-    "trade": "244",
-    "verdict": "算不出來",
-    "reason": "局部條件及止盈吻合，但此前實際與重放入場為243/233且首差未釐清，缺完整狀態對接結果。"
-   }
-  ],
-  "overall": "七筆中2筆符合、5筆算不出來；平台執行成功不等於全部規則核對通過。其餘五筆需要釐清歷史重放首差，成交23另缺一致的D6計算結果。",
+  "sample": "抽查-v1-20261202-135438.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
   "calculation": {
-   "state": "ok",
-   "sha256": "d9c8ff8b29a950cd1499560a775a325bb6acfd282f05273f2de1fd1a2add60ff",
-   "returncode": 0,
-   "duration_s": 3.201,
-   "stdout_sha256": "3d1b9a8b24dfc380192dda21a4532f06bdade44c09a77326983174256e1feacf",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   "state": "error",
+   "sha256": "dc8edd6c33d30c70c1b04d6f246063c9a208987c5254c40c44dde7a4fdd65d52",
+   "returncode": 1,
+   "duration_s": 0.439,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "c3b8c9b784e20f6df988a59237213ba395b05cb7c2c22448ac91d262765c174e"
   }
  },
  "ruling_mode": "ai",
@@ -334,10 +350,10 @@
   "plan": "p20261115-133917-184769",
   "title": "六步高胜率公允价值缺口(FVG)综合过滤策略"
  },
- "updated": "2026-11-15T18:22:12+00:00",
+ "updated": "2026-12-02T14:04:57+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 2 個錯誤",
+ "resume_state": "review_failed",
+ "resume_note": "5 筆成交算不出來，需完成核實後才能凍結",
  "running_step": null,
  "rerun_note": null
 }
