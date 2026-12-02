@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_y12ufebqhf0_5cd9_i01.md",
  "created": "2026-12-01T14:37:41+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -308,6 +308,17 @@
     "verify_record_sha256": "88810175666f1da6be032f8a0a86fd92fa2c99a799f50417660029db970cac12",
     "result_sha256": "4500e74e58429e91679e4cebf59db0f52d7cb63db745cbdc7682744dfa7b1713"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T12:52:58+00:00",
+   "finished": "2026-12-02T12:52:58+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261202-125258"
   }
  ],
  "lint": {
@@ -462,10 +473,10 @@
   "prepared_sha256": "d25dbdf84a2e630ff07fe20d7814e96d79a4acf8d14a759c25c29b16e0da79eb",
   "prepared_size_bytes": 7544
  },
- "updated": "2026-12-02T12:52:57+00:00",
+ "updated": "2026-12-02T12:52:58+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
