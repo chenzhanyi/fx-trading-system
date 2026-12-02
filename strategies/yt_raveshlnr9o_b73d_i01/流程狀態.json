@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，29 筆成交",
+ "state": "review_mismatch",
+ "state_note": "2 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -239,6 +239,75 @@
     "verify_record_sha256": "e6415fdeff99e6695b365997f5d82c785d833f175fefa26a596fe4d71a852f06",
     "result_sha256": "1daa703ab2249e988d841368a5a8e51571d64414d2d9a9f96f69237d5babacc3"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T10:36:39+00:00",
+   "finished": "2026-12-02T10:52:52+00:00",
+   "seconds": 973.0,
+   "outcome": "ok",
+   "message": "2 筆不符合規則單",
+   "log": "05-review-20261202-103639",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1523165,
+      "cached_input_tokens": 1417472,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 29503,
+      "reasoning_output_tokens": 8453
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 663.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 458972,
+      "cached_input_tokens": 391808,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12156,
+      "reasoning_output_tokens": 2126
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 274.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1982137,
+    "cached_input_tokens": 1809280,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41659,
+    "reasoning_output_tokens": 10579
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 938.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0848a4e7a0db8d86ff0899ee9b91877ac49e492c8d150dd7d962de35e1b8dd0d",
+    "code_sha256": "dfe81d78abd092664928e8dc7e7aa803c023d3b56bca8df48b2f6477b3e5bc94",
+    "params_sha256": "7dc3b74e7e73893f15d60a1b32e3ac8da8f3fd25ed7507b19f548f2d87b2c32c",
+    "verify_record_sha256": "e6415fdeff99e6695b365997f5d82c785d833f175fefa26a596fe4d71a852f06",
+    "result_sha256": "82cbb6d377033d322c90d6de73cc2f4fd0e9acf2e50f55b7f6584f633b441fd2"
+   }
   }
  ],
  "lint": {
@@ -290,7 +359,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-103713.md",
+  "sample": "抽查-v1-20261202-103645.md",
+  "verdicts": [
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。"
+   },
+   {
+    "trade": "3",
+    "verdict": "不符合",
+    "reason": "D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "入場、初始止損與手數一致，首個持倉 D1 收盤符合 X2，於週末後首根 M1 市價全平。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "入場、初始止損、手數與一次改損一致，首根觸發 M1 以 1.12981 止損。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "入場、初始止損、手數與一次改損一致，首根觸發 M1 以 1.122745 止損。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "入場、初始止損、手數與四次改損一致，首根觸發 M1 以 1.1286125 止損。"
+   },
+   {
+    "trade": "27",
+    "verdict": "符合",
+    "reason": "入場、初始止損、手數與三次改損一致，最後一根附件 M1 首次觸發止損，成交價為 1.099435。"
+   }
+  ],
+  "overall": "7 筆中 5 筆符合、2 筆不符合。成交 2、3 的初始止損偏差帶入第一次改單的舊止損欄位，兩筆最終出場均與重算一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "e0877ac69125b51b6e4a2c613e419ac837b7b5c77c142784b672faf63424d949",
+   "returncode": 0,
+   "duration_s": 0.574,
+   "stdout_sha256": "c5112ed8034748f47c53d9aa0fa44d17075ccbf02a9aa3603bb20c95431ab7f2",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -340,10 +458,10 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-02T10:36:38+00:00",
+ "updated": "2026-12-02T10:52:52+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。\n- 第 3 筆：D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。"
 }
