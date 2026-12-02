@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
  "created": "2026-12-02T02:59:13+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -258,6 +258,17 @@
     "verify_record_sha256": "b2e34a919797d544f6a12fed02e24ca8c03fb350f24288cc32049055ed9de247",
     "result_sha256": "dec93ebb82f4074a2826eb87864adfa337363f21d06ab8e684f407ca569f38c0"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T05:55:41+00:00",
+   "finished": "2026-12-02T05:55:42+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261202-055541"
   }
  ],
  "lint": {
@@ -417,11 +428,11 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-02T05:55:41+00:00",
+ "updated": "2026-12-02T05:55:42+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "3 筆成交算不出來，需完成核實後才能凍結",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
