@@ -1,0 +1,67 @@
+{
+ "code": "yt_y8dknyhq0x0_199e_i01",
+ "title": "OB强弱分级与Mean Threshold精准挂单策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_y8dknyhq0x0_199e_i01.md",
+ "created": "2026-12-02T20:22:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Y8DkNYhq0X0:I01",
+  "path": "收件/視頻md/Y8DkNYhq0X0_v2.7.md.docx",
+  "fingerprint": "b4a49eb181e1a10cdbab47b34950e5d6caf0478b82efa42bfb137628d80cbbc9",
+  "plan": "p20261201-235735-745919",
+  "title": "OB强弱分级与Mean Threshold精准挂单策略",
+  "family_id": "main_y8dknyhq0x0_i01_cd2180615677",
+  "source_archive": {
+   "sha256": "891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5",
+   "size_bytes": 656377,
+   "archive_ref": "89/891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5.docx",
+   "filename": "Y8DkNYhq0X0_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Y8DkNYhq0X0:I01",
+  "fingerprint": "b4a49eb181e1a10cdbab47b34950e5d6caf0478b82efa42bfb137628d80cbbc9",
+  "normalized_sha256": "e191704f9639fd3431ab37be0cace7265e211bef557106d8bbf5184941d5a622",
+  "version": "2.7",
+  "raw_sha256": "891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5",
+  "archive": {
+   "sha256": "891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5",
+   "size_bytes": 656377,
+   "archive_ref": "89/891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5.docx",
+   "filename": "Y8DkNYhq0X0_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "dee87bb599a5247951808158267e0c02c4012a958adb487e1b0f321681ab9566",
+  "prepared_size_bytes": 6733
+ },
+ "updated": "2026-12-02T20:22:20+00:00"
+}
