@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_a5f5capdz84_6a85_i01.md",
  "created": "2026-12-02T01:42:44+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "sheet_failed",
+ "state_note": "規則單有 1 個錯誤",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T01:42:44+00:00",
+   "finished": "2026-12-02T01:49:32+00:00",
+   "seconds": 408.0,
+   "outcome": "ok",
+   "message": "規則單有 1 個錯誤",
+   "log": "01-sheet-20261202-014244",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "e18fc699d08abbca140069fce5967318f1f5bc6e26226314be1cbfc38b08ee8f",
+     "archive_sha256": "32a9574d2ebd87f45c6199d6615f1ce12969ec4439ac0d6e0d153237294b8cc4",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 507007,
+      "cached_input_tokens": 440960,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 19246,
+      "reasoning_output_tokens": 8895
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 408.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 507007,
+    "cached_input_tokens": 440960,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 19246,
+    "reasoning_output_tokens": 8895
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 408.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5fe53a3ebc46e39cf5625d602f66d049af1d83916e55ac0e43c0c55464a142fd",
+    "code_sha256": null,
+    "params_sha256": "92762537d79286f4662628fbf01aac59618034abfe46661640ffeadcf8861b74",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": false,
+  "errors": [
+   "規則單第 87 行（small_extra_pts）：small_extra_pts 的預設值是整數，允許範圍兩端也要寫整數"
+  ],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +134,10 @@
   "prepared_sha256": "e18fc699d08abbca140069fce5967318f1f5bc6e26226314be1cbfc38b08ee8f",
   "prepared_size_bytes": 7342
  },
- "updated": "2026-12-02T01:42:44+00:00"
+ "updated": "2026-12-02T01:49:32+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": null
 }
