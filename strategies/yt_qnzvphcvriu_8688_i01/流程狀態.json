@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
- "last_step": "review",
+ "state": "running",
+ "state_note": "3 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -414,6 +414,75 @@
    "num_turns": null,
    "ai_seconds": 537.2,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T10:07:44+00:00",
+   "finished": "2026-12-02T10:25:51+00:00",
+   "seconds": 1087.0,
+   "outcome": "ok",
+   "message": "3 筆抽查均符合規則單",
+   "log": "10-review-20261202-100744",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1313086,
+      "cached_input_tokens": 1202048,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30311,
+      "reasoning_output_tokens": 10374
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 652.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 455667,
+      "cached_input_tokens": 395136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10435,
+      "reasoning_output_tokens": 2323
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 225.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1768753,
+    "cached_input_tokens": 1597184,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 40746,
+    "reasoning_output_tokens": 12697
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 877.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f4cdb17bf37e57b16b9e855952358c190b80f398d7b603f2a524602301a0117f",
+    "code_sha256": "fb3ddbbf93849410ce44beb160e444e8d2c587dc4f230fa25cd43bedc80c9cc1",
+    "params_sha256": "8edcadfab8299914a6cac69fb63f6c9dfef8ad3ecc822cdf8fb532bfc6dddc7b",
+    "verify_record_sha256": "41437bd0c33c38009a48ba27f1c6ad11a4515907a8939fa197dfc0c80964a3b2",
+    "result_sha256": "156091b54769ecbb0eb563c61726be70d718594965b3a2231b684bfdceff1e23"
+   }
   }
  ],
  "lint": {
@@ -478,17 +547,33 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261115-201113.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261202-101110.md",
+  "sample": "抽查-v1-20261202-101019.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多頭首觸、CHoCH 與未回補 FVG 成立，1335.518 限價入場及 1333.78171429 止損出場均與紀錄相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空頭設定及掛單存續條件成立，1320.203 限價入場後跨時段持倉，按 1323.48492857 止損出場。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空頭供給區達推進門檻，1459.835 限價入場後在附件最後一根 M1 觸發 1463.51916071 止損。"
+   }
+  ],
+  "overall": "三筆均符合規則單與引擎慣例，限價入場、固定止損止盈及倉位均與樣本相符。",
   "calculation": {
-   "state": "error",
-   "sha256": "a27f16636e8c8df18191ab1d83108256ddb09fd5e87679a7e9a7dd14d752b74f",
-   "returncode": 1,
-   "duration_s": 0.334,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "1fd3d56c25758811d34c236280036e7faa51f7cb343b27fded12d4d967a610a9"
+   "state": "ok",
+   "sha256": "b3604af962cea63ab5336aa5c4df02afa026f17e58ba83331fee8552498d8d46",
+   "returncode": 0,
+   "duration_s": 3.28,
+   "stdout_sha256": "87931c5c4873dda266c212ad12b0666bf4189460b726ea5c2229674bb787566b",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -504,11 +589,11 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-11-15T20:20:47+00:00",
+ "updated": "2026-12-02T10:25:51+00:00",
  "queued_step": null,
- "resume_state": "impl_failed",
- "resume_note": "格式檢查有 3 個錯誤",
- "running_step": null,
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261115-160935.md",
  "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
