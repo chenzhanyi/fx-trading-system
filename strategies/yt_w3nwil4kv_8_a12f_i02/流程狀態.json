@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery failed",
  "last_step": "review",
  "steps": [
   {
@@ -172,6 +172,45 @@
     "verify_record_sha256": "014e9a13137fb833fe8f3fea21bbf4f36522aec85bba4ff25f923ce1a33227be",
     "result_sha256": "973917facfd1bcb121540be32f04728d1c7ab24d2613c108fa47849b8c7ad5d1"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T20:27:09+00:00",
+   "finished": "2026-12-02T20:27:58+00:00",
+   "seconds": 49.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery failed",
+   "log": "04-review-20261202-202709",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 19.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 19.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "35eeca4f9fd1edb7c15087b72cdad9be1d6b15e88d3ab9431862db5034f84251",
+    "code_sha256": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
+    "params_sha256": "e25cd7faa5496a4cf97efe1db23a03ed64cc9f6306f563f2dacaea45ff8fa4dc",
+    "verify_record_sha256": "014e9a13137fb833fe8f3fea21bbf4f36522aec85bba4ff25f923ce1a33227be"
+   }
   }
  ],
  "lint": {
@@ -252,7 +291,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -288,10 +327,10 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-02T18:14:31+00:00",
+ "updated": "2026-12-02T20:27:58+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": "p20261201-235735-745919",
  "running_step": null,
  "rerun_note": null
