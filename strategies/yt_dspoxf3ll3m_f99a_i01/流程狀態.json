@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dspoxf3ll3m_f99a_i01.md",
  "created": "2026-12-02T02:22:35+00:00",
- "state": "running",
- "state_note": "8 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -293,6 +293,17 @@
     "verify_record_sha256": "7caa56f30b3eb6b4caf6eed4d8a7c0ddcec90a78d7877bca6b5b30b81b889698",
     "result_sha256": "a26097bdf34e67445466ec466c0ac6028b0542800f45470d7a74424ac0ae8394"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T15:08:38+00:00",
+   "finished": "2026-12-02T15:08:38+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261202-150838"
   }
  ],
  "lint": {
@@ -453,6 +464,6 @@
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
