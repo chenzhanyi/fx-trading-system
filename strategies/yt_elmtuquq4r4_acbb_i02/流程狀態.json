@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_elmtuquq4r4_acbb_i02.md",
  "created": "2026-12-01T23:57:35+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -184,6 +184,57 @@
     "params_sha256": "231e1d61a71b0ced457d21d1b21f7062cb9ef9cfea84f0a0e68cb05dcea7249a",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-02T00:07:25+00:00",
+   "finished": "2026-12-02T00:08:48+00:00",
+   "seconds": 83.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "04-impl-20261202-000725",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 191779,
+      "cached_input_tokens": 147840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3504,
+      "reasoning_output_tokens": 2822
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 82.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 191779,
+    "cached_input_tokens": 147840,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3504,
+    "reasoning_output_tokens": 2822
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 82.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3fb62ba874e28407d143c43895f5476ff2550d31d529b742cf04fc38fa4250a0",
+    "code_sha256": null,
+    "params_sha256": "231e1d61a71b0ced457d21d1b21f7062cb9ef9cfea84f0a0e68cb05dcea7249a",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -205,7 +256,7 @@
  },
  "verify": null,
  "blocked_issues": [
-  "D8「用截至當前收盤的 signal_lookback 根可用 H4 辨識雙底及雙頂」未說明回看窗是否也限制 D3 的擺點確認。若一個已確認擺點的中心恰好是窗內最早一根，且不早於觸區根，但確認時所用的左側兩根在窗外，應按中心時間保留這個擺點，還是要求中心及左右確認 K 線全部在窗內才納入？兩種做法會改變最近兩個擺點的選取及頸線穿越訊號。"
+  "D4 的「用其前 daily_lookback 根可用 D1 中、截至上一根收盤已確認的擺點」及 D5 的「用 D4 同一歷史窗及確認時點」未說明：若某個日線擺點的中心根在窗內，但 D3 所需的左側確認根有一部分已滑出窗外，應保留先前已確認的擺點，還是只有中心根與全部確認根都在窗內才納入？D8 已明定 H4 可用窗外左側根，D4、D5 的日線窗未明定這一點。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -257,12 +308,12 @@
   "prepared_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
   "prepared_size_bytes": 12960
  },
- "updated": "2026-12-02T00:07:25+00:00",
+ "updated": "2026-12-02T00:08:48+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261201-235735-745919",
- "running_step": "impl",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-000504.md",
  "pending_extra": "- D8「用截至當前收盤的 signal_lookback 根可用 H4 辨識雙底及雙頂」未說明回看窗是否也限制 D3 的擺點確認。若一個已確認擺點的中心恰好是窗內最早一根，且不早於觸區根，但確認時所用的左側兩根在窗外，應按中心時間保留這個擺點，還是要求中心及左右確認 K 線全部在窗內才納入？兩種做法會改變最近兩個擺點的選取及頸線穿越訊號。",
