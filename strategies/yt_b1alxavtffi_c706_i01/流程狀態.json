@@ -1,0 +1,67 @@
+{
+ "code": "yt_b1alxavtffi_c706_i01",
+ "title": "M15/M1 高盈亏比反转 SMC 策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_b1alxavtffi_c706_i01.md",
+ "created": "2026-12-02T20:21:37+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "B1ALxAVtFfI:I01",
+  "path": "收件/視頻md/B1ALxAVtFfI_v2.7.md.docx",
+  "fingerprint": "bb26cb56aceb05c034d55f3c3cabac783b312d81855fc396eb57da2b5630b455",
+  "plan": "p20261201-235735-745919",
+  "title": "M15/M1 高盈亏比反转 SMC 策略",
+  "family_id": "main_b1alxavtffi_i01_78e94469923d",
+  "source_archive": {
+   "sha256": "7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b",
+   "size_bytes": 656859,
+   "archive_ref": "78/7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b.docx",
+   "filename": "B1ALxAVtFfI_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "B1ALxAVtFfI:I01",
+  "fingerprint": "bb26cb56aceb05c034d55f3c3cabac783b312d81855fc396eb57da2b5630b455",
+  "normalized_sha256": "802701ab4744c4c0712320fb292c1ea081e3ac7ad1e45431441e37dd647c30c2",
+  "version": "2.7",
+  "raw_sha256": "7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b",
+  "archive": {
+   "sha256": "7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b",
+   "size_bytes": 656859,
+   "archive_ref": "78/7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b.docx",
+   "filename": "B1ALxAVtFfI_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
+  "prepared_size_bytes": 7455
+ },
+ "updated": "2026-12-02T20:21:37+00:00"
+}
