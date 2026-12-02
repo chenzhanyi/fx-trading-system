@@ -1,0 +1,17 @@
+{
+ "reason": "「併入裁定」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+ "step": "ruling",
+ "step_n": 7,
+ "time": "2026-12-02T09:05:49+00:00",
+ "files": [
+  "strategy.py"
+ ],
+ "verify_before": {
+  "passed": false,
+  "n_trades": null,
+  "zero_trades": false,
+  "text": "校驗 yt_macxr4jojjq_8023_i01：EURUSD M1，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 4311 筆成交、26612 條被拒指令\n\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 203, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/__main__.py\", line 4, in <module>\n    main()\n    ~~~~^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 352, in main\n    args.func(args)\n    ~~~~~~~~~^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/cli.py\", line 178, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 236, in verify\n    cuts = cut_points(rs.m1, rs.timeframe, rs.start, rs.end, trades=res_a.trades, orders=res_a.orders)\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/stratgen/verify.py\", line 116, in cut_points\n    ct = resample(inside, tf)[\"close_time\"]\n         ~~~~~~~~^^^^^^^^^^^^\n  File \"/Users/mac/Documents/外匯交易系統/src/fx/data/resample.py\", line 62, in resample\n    raise ValueError(f\"未知週期 {timeframe}，可選 {TIMEFRAMES}\")\nValueError: 未知週期 M1，可選 ['M5', 'M15', 'H1', 'H4', 'D1']",
+  "checks": []
+ },
+ "review_before": null
+}
