@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ey5mwff108s_e35c_i01.md",
  "created": "2026-11-16T08:45:06+00:00",
- "state": "running",
- "state_note": "5 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -222,6 +222,17 @@
     "verify_record_sha256": "66960f95a65c4df31a4343a546d91f768aaf8ce93b9a432df4d710766cd0b6aa",
     "result_sha256": "6209527ce6a84c9be4bb94693d0ea76f993527b65840d2e3beae9998db341c56"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T07:44:45+00:00",
+   "finished": "2026-12-02T07:44:45+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261202-074445"
   }
  ],
  "lint": {
@@ -330,6 +341,6 @@
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
