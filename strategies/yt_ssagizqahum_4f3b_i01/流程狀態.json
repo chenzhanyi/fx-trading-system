@@ -1,0 +1,67 @@
+{
+ "code": "yt_ssagizqahum_4f3b_i01",
+ "title": "高级别POI与双重供需区突破的CHoCH过滤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ssagizqahum_4f3b_i01.md",
+ "created": "2026-12-02T18:14:33+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "sSAGIzQAhuM:I01",
+  "path": "收件/視頻md/sSAGIzQAhuM_v2.7.md.docx",
+  "fingerprint": "72041df9c437496370a8195856d0c3f8d8cba0da38bb2ed2f5a77aef2d8c917a",
+  "plan": "p20261201-235735-745919",
+  "title": "高级别POI与双重供需区突破的CHoCH过滤策略",
+  "family_id": "main_ssagizqahum_i01_2f198c034a85",
+  "source_archive": {
+   "sha256": "dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6",
+   "size_bytes": 657302,
+   "archive_ref": "da/dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6.docx",
+   "filename": "sSAGIzQAhuM_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "sSAGIzQAhuM:I01",
+  "fingerprint": "72041df9c437496370a8195856d0c3f8d8cba0da38bb2ed2f5a77aef2d8c917a",
+  "normalized_sha256": "dbcdd5203543f71c3d19f3735317397e139b8d35a33f652064984efa977e6b1b",
+  "version": "2.7",
+  "raw_sha256": "dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6",
+  "archive": {
+   "sha256": "dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6",
+   "size_bytes": 657302,
+   "archive_ref": "da/dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6.docx",
+   "filename": "sSAGIzQAhuM_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917",
+  "prepared_size_bytes": 7981
+ },
+ "updated": "2026-12-02T18:14:33+00:00"
+}
