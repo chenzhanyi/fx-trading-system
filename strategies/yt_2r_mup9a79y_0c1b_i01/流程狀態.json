@@ -6,11 +6,89 @@
  "auto_freeze": true,
  "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
  "created": "2026-12-02T02:59:13+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T02:59:14+00:00",
+   "finished": "2026-12-02T03:05:59+00:00",
+   "seconds": 405.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "01-sheet-20261202-025914",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
+     "archive_sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 375133,
+      "cached_input_tokens": 314112,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16645,
+      "reasoning_output_tokens": 7894
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 405.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 375133,
+    "cached_input_tokens": 314112,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16645,
+    "reasoning_output_tokens": 7894
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 405.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "8c373c148df08f2ecbaf40ad1be79bca39bf225246238c68a6a619d641c25605",
+    "code_sha256": null,
+    "params_sha256": "6f4992142971bf9a337e0a29437794d2168b6962d77ae9a4374a5cf3b7ddf7d4",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 8,
+  "warnings": [
+   "規則單第 29 行（D4）：正文直接寫了數字「34」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 31 行（D6）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 31 行（D6）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 41 行（E3）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 41 行（E3）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（F1）：正文直接寫了數字「52」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 62 行（X1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 62 行（X1）：正文直接寫了數字「40」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +141,10 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-02T02:59:13+00:00"
+ "updated": "2026-12-02T03:05:59+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": "impl"
 }
