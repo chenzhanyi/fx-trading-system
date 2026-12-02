@@ -6,11 +6,82 @@
  "auto_freeze": true,
  "source_file": "yt_hfztcztdfwk_1de6_i01.md",
  "created": "2026-12-02T02:53:33+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：現有引擎無事件日曆，無法辨識 FOMC 等重大事件的發佈時刻並在事件前禁開倉，現有行情資料無法提供合理替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T02:53:34+00:00",
+   "finished": "2026-12-02T02:59:11+00:00",
+   "seconds": 337.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：現有引擎無事件日曆，無法辨識 FOMC 等重大事件的發佈時刻並在事件前禁開倉，現有行情資料無法提供合理替代。",
+   "log": "01-sheet-20261202-025334",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "43889d4e7eaf8caee10b8d5d51e0ef33edd3878a771cd92d11b1838ff5b0b06f",
+     "archive_sha256": "b1d24eb000bae8f7733f9180ca1d88990ebdd839d1263ebbd967508592150031",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 315287,
+      "cached_input_tokens": 255360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14106,
+      "reasoning_output_tokens": 7495
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 337.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 315287,
+    "cached_input_tokens": 255360,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14106,
+    "reasoning_output_tokens": 7495
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 337.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5f3926227ece41b8e371bac5fc6188f546e4532a043a61d2e31f8017f8598295",
+    "code_sha256": null,
+    "params_sha256": "09df5c0ab16cc6f083ecc3c3a3ebd17fd902dd13dc2b3b532ec5e3c3cf42b32b",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 48 行（F3）：正文直接寫了數字「17」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +134,13 @@
   "prepared_sha256": "43889d4e7eaf8caee10b8d5d51e0ef33edd3878a771cd92d11b1838ff5b0b06f",
   "prepared_size_bytes": 14129
  },
- "updated": "2026-12-02T02:53:33+00:00"
+ "updated": "2026-12-02T02:59:11+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261201-235735-745919",
+ "running_step": null,
+ "gap_reasons": [
+  "現有引擎無事件日曆，無法辨識 FOMC 等重大事件的發佈時刻並在事件前禁開倉，現有行情資料無法提供合理替代。"
+ ]
 }
