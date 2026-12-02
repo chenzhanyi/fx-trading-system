@@ -1,0 +1,67 @@
+{
+ "code": "yt_qufaaww3ku0_35df_i03",
+ "title": "摆动高/低点长距离奔袭后假突破吞没K线逆势快进快出波段策略（Fade the Move）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qufaaww3ku0_35df_i03.md",
+ "created": "2026-12-02T15:43:50+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "QUFAaWw3kU0:I03",
+  "path": "收件/視頻md/待上传/QUFAaWw3kU0_v2.8.md.docx",
+  "fingerprint": "860e4a7c38bf3078e1d8fbab5cac2e70cb450225cd4c053c2d4e154290ec1728",
+  "plan": "p20261201-235735-745919",
+  "title": "摆动高/低点长距离奔袭后假突破吞没K线逆势快进快出波段策略（Fade the Move）",
+  "family_id": "main_qufaaww3ku0_i03_618158fb5f3c",
+  "source_archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "QUFAaWw3kU0:I03",
+  "fingerprint": "860e4a7c38bf3078e1d8fbab5cac2e70cb450225cd4c053c2d4e154290ec1728",
+  "normalized_sha256": "d3b0b604be3171b10b5cf9df948a242c35565f11b73e2492bb3b9212e8ef5211",
+  "version": "2.8",
+  "raw_sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+  "archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "3d2295466708f5618f15946a2154c7c6438a5a032a1b8d7b4860d4667614e7a4",
+  "prepared_size_bytes": 11043
+ },
+ "updated": "2026-12-02T15:43:50+00:00"
+}
