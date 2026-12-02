@@ -7,8 +7,8 @@
  "source_file": "yt_d_5e_ssqwqc_6140_i01.md",
  "created": "2026-12-01T14:42:20+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，1600 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -187,6 +187,58 @@
     "params_sha256": "d07f1d77a36b3a0b9502dd603c0052a544116b65c856286fa8187048482e220e",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-02T06:13:49+00:00",
+   "finished": "2026-12-02T07:00:51+00:00",
+   "seconds": 2822.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，1600 筆成交",
+   "log": "04-impl-20261202-061349",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 510889,
+      "cached_input_tokens": 438016,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14352,
+      "reasoning_output_tokens": 8432
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 417.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 510889,
+    "cached_input_tokens": 438016,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14352,
+    "reasoning_output_tokens": 8432
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 417.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "47b40ffef30d4c3343a4873bbf0c64d8381f09e21f446884a571103d06e29087",
+    "code_sha256": "b4de408c3643d4fb30627f4122d6fe53faf09000ec8e25b1e8d3a317faf8c501",
+    "params_sha256": "d07f1d77a36b3a0b9502dd603c0052a544116b65c856286fa8187048482e220e",
+    "verify_record_sha256": "88f585dc0852ab2b69c511a88cbebff9b38866097e72660ebae5f4a8de5ea7d6",
+    "result_sha256": "7b2e3d508833df0e7a82d11db88050e40c7ffcbd886fc17512c57a9de30a4efe"
+   }
   }
  ],
  "lint": {
@@ -206,10 +258,47 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 1600,
+  "zero_trades": false,
+  "text": "Ignoring invalid stop modification for long position: stop=1.11495 reference=1.11495; preserving 1.11494\nIgnoring invalid stop modification for long position: stop=1.11753 reference=1.11753; preserving 1.11752\nIgnoring invalid stop modification for long position: stop=1.11883 reference=1.11883; preserving 1.11877\nIgnoring invalid stop modification for long position: stop=1.12292 reference=1.12292; preserving 1.12289\nIgnoring invalid stop modification for short position: stop=1.12061 reference=1.12061; preserving 1.12076\nIgnoring invalid stop modification for short position: stop=1.11603 reference=1.11603; preserving 1.11618\nIgnoring invalid stop modification for long position: stop=1.11365 reference=1.11365; preserving 1.1135\nIgnoring invalid stop modification for long position: stop=1.11425 reference=1.11425; preserving 1.11424\nIgnoring invalid stop modification for short position: stop=1.10384 reference=1.10384; preserving 1.10389\nIgnoring invalid stop modification for short position: stop=1.10309 reference=1.10309; preserving 1.10311\nIgnoring invalid stop modification for short position: stop=1.08983 reference=1.08983; preserving 1.08984\nIgnoring invalid stop modification for short position: stop=1.09645 reference=1.09645; preserving 1.0965\nIgnoring invalid stop modification for short position: stop=1.11254 reference=1.11254; preserving 1.11259\nIgnoring invalid stop modification for long position: stop=1.11662 reference=1.11662; preserving 1.11656\nIgnoring invalid stop modification for long position: stop=1.11661 reference=1.11661; preserving 1.11656\nIgnoring invalid stop modification for short position: stop=1.10782 reference=1.10782; preserving 1.10783\nPROGRESS phase=truncation cut_index=10 cut_total=10 cut_time=2019-12-13T02:21:00+00:00 event=end elapsed_seconds=152.926 passed=true\n  通過：截斷測試——10 個截斷點全部一致（其中 3 個切在持倉中、2 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=1466.378\n  通過：試跑成交數——1600 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 1600 筆成交（多 796、空 804），出場原因：止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_d_5e_ssqwqc_6140_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 4 個參數、4 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 1600 筆成交、1 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "10 個截斷點全部一致（其中 3 個切在持倉中、2 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "1600 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -261,9 +350,10 @@
   "prepared_sha256": "95dbeeee2d71ac9f92f25eb47938ddc51c841543290a5df6deb18198f1ee57c7",
   "prepared_size_bytes": 5931
  },
- "updated": "2026-12-02T06:13:48+00:00",
+ "updated": "2026-12-02T07:00:51+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "impl"
+ "running_step": "review",
+ "rerun_note": null
 }
