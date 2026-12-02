@@ -7,8 +7,8 @@
  "source_file": "yt_macxr4jojjq_8023_i01.md",
  "created": "2026-11-12T11:05:27+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，4311 筆成交",
- "last_step": "review",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -298,6 +298,75 @@
     "verify_record_sha256": "f2f235615e6d87795fa482111ef622c2c634e1a65fdbc38add0b3f0e486b14e9",
     "result_sha256": "c3d570f682ce4441e6d2d1faf9716da5fd588eecc24b77cf5d92ca4a17af8843"
    }
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T09:27:47+00:00",
+   "finished": "2026-12-02T09:46:05+00:00",
+   "seconds": 1098.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "09-review-20261202-092747",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1000263,
+      "cached_input_tokens": 916224,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 27262,
+      "reasoning_output_tokens": 6145
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 582.2,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 977676,
+      "cached_input_tokens": 882816,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15440,
+      "reasoning_output_tokens": 2575
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 340.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1977939,
+    "cached_input_tokens": 1799040,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42702,
+    "reasoning_output_tokens": 8720
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 922.8000000000001,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "1211a3f232cab7938a5d2060c718979029a77efe5410ff2c83b0dab9ee9458a5",
+    "code_sha256": "7f6378aac7f6fbd91d399c49a4eb14335d542fe867ee35a11e148a50f626ae00",
+    "params_sha256": "710257440b22936b6d8b07ceac1c652334cd673d3171a6e8666a2fe9f497ef22",
+    "verify_record_sha256": "f2f235615e6d87795fa482111ef622c2c634e1a65fdbc38add0b3f0e486b14e9",
+    "result_sha256": "4ede64e6f1cede2be0d8481924735201821b49dfe3f2c4e1bbf61f99f1d92718"
+   }
   }
  ],
  "lint": {
@@ -349,7 +418,61 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-093040.md",
+  "sample": "抽查-v1-20261202-093039.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "做多確認成立，首個可用開盤以賣價成交，入場根首次觸及固定止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "做空形態和兩根均線排列成立，賣價於 06:34 首次觸及固定止損。"
+   },
+   {
+    "trade": "126",
+    "verdict": "符合",
+    "reason": "做空確認收盤嚴格低於快線，賣價於 05:44 首次觸及固定止盈。"
+   },
+   {
+    "trade": "597",
+    "verdict": "符合",
+    "reason": "做空入場及保護價一致，13:30 賣價同根觸及止損和止盈，依引擎以止損價成交。"
+   },
+   {
+    "trade": "2156",
+    "verdict": "符合",
+    "reason": "做空入場與 0.06 手一致，賣價於 13:01 首次觸及固定止損。"
+   },
+   {
+    "trade": "2249",
+    "verdict": "符合",
+    "reason": "做多形態、保護價及手數一致，買價於 12:34 首次觸及固定止盈。"
+   },
+   {
+    "trade": "2660",
+    "verdict": "符合",
+    "reason": "回踩低價取整後等於快線而符合含等號條件，21:33 買價同根雙觸及依引擎以止損價成交。"
+   },
+   {
+    "trade": "3128",
+    "verdict": "符合",
+    "reason": "做多形態與最小手數 0.01 一致，12:53 買價首次觸及固定止損。"
+   }
+  ],
+  "overall": "8 筆的入場、過濾、保護價、倉位及出場均符合規則單與引擎行為。597 和 2660 同根雙觸及，均按引擎規定以止損價成交。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "001a89935e271698f056fca9cf94a75ec2de984c906b8762775f2683ac1471c8",
+   "returncode": 0,
+   "duration_s": 2.234,
+   "stdout_sha256": "8f4a4fda7ee1602742fef703f00289dddefff1a34c289ecf774e5bc2331cf7be",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -363,11 +486,11 @@
   "plan": "p20261112-105922-627391",
   "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略"
  },
- "updated": "2026-12-02T09:27:46+00:00",
+ "updated": "2026-12-02T09:46:05+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "校驗沒有通過",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-090227.md",
  "pending_extra": "- D1「每次判定使用最近 history_bars 根已收盤 M1」與 E2「每根 M1 收盤」固定使用 M1。平台能完成 M1 回測，但截斷校驗在選取截斷點時拒絕 M1。修正需由平台處理，超出本次僅可編輯 strategy.py 的範圍。",
