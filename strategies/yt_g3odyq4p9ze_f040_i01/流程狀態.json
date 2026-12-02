@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
- "state": "error",
- "state_note": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
+ "state": "review_mismatch",
+ "state_note": "2 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -209,6 +209,75 @@
    "ai_seconds": 0.0,
    "denials": 0,
    "claude_seconds": 0.0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T07:44:46+00:00",
+   "finished": "2026-12-02T08:02:04+00:00",
+   "seconds": 1038.0,
+   "outcome": "ok",
+   "message": "2 筆不符合規則單",
+   "log": "05-review-20261202-074446",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 938509,
+      "cached_input_tokens": 813568,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28716,
+      "reasoning_output_tokens": 7058
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 618.4,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1106770,
+      "cached_input_tokens": 1006464,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16101,
+      "reasoning_output_tokens": 3066
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 359.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2045279,
+    "cached_input_tokens": 1820032,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 44817,
+    "reasoning_output_tokens": 10124
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 977.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "4b7000b6b007ee418ea2143befd25d88fdf71a49b3b31c274c33e9c3a848b688",
+    "code_sha256": "24fc466df31b8efd09185df71762d5af6254bcc7a874ef37658c82d04cd12c9c",
+    "params_sha256": "d25edb4e302e5773e6732359a7ab1274243848c55639806959c59f390652adc9",
+    "verify_record_sha256": "118ea2c8153be35ad6d9467e415e91fed46c72be9582eee72745516292410515",
+    "result_sha256": "21c2d5ca2170b051972ee7652e3fd248e986ff208a7c8a96e3689f152374fa57"
+   }
   }
  ],
  "lint": {
@@ -260,7 +329,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-074545.md",
+  "sample": "抽查-v1-20261202-074518.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "已收盤 H1 的延續多訊號成立，日線擺點目標、限價成交、0.24 手及 1.052785 止損均與記錄相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "X2 兩個日線候選均已觸及，記錄的前週低點 1.03404 因規定窗口未覆蓋必要區間而須排除，F4 因無合格目標不應掛單。"
+   },
+   {
+    "trade": "15",
+    "verdict": "不符合",
+    "reason": "X2 排除記錄所用的前週低點 1.117905，應採未觸及的日線擺點 1.111895 作固定止盈。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "延續空訊號、兩次掛單存續檢查、0.10 手及 1.18381 固定止盈均與記錄相符。"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "反轉多訊號成立，開盤達觸發條件後按掛價 1.17631 成交，0.55 手及 1.174655 止損均相符。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "延續多訊號成立，19:00 的 H1 判定保留掛單，首觸成交、0.57 手及 1.181835 止損均相符。"
+   },
+   {
+    "trade": "60",
+    "verdict": "符合",
+    "reason": "反轉多訊號、限價成交及 0.35 手均相符，最後一根抽查 M1 首次觸發固定止盈 1.14295。"
+   }
+  ],
+  "overall": "7 筆中 5 筆符合、2 筆不符合、0 筆算不出來。兩處差異均涉及 X2 前週候選的覆蓋要求，第 2 筆因此不應掛單，第 15 筆應使用日線目標。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "d148f6857326c7fa5a2e4e1b3206e47d3bc159e2b39fa182c6106c610788cca9",
+   "returncode": 0,
+   "duration_s": 0.602,
+   "stdout_sha256": "d4d6c6b8916d84d4afceb37914c0b5cb38c96841fac4a0e80d42c02b517826ca",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -274,10 +392,10 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-11-16T10:16:30+00:00",
+ "updated": "2026-12-02T08:02:04+00:00",
  "queued_step": null,
  "resume_state": "error",
- "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "resume_note": "找不到 Claude Code CLI（設置裡是 /opt/homebrew/bin/claude）",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：X2 兩個日線候選均已觸及，記錄的前週低點 1.03404 因規定窗口未覆蓋必要區間而須排除，F4 因無合格目標不應掛單。\n- 第 15 筆：X2 排除記錄所用的前週低點 1.117905，應採未觸及的日線擺點 1.111895 作固定止盈。"
 }
