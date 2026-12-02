@@ -1,0 +1,67 @@
+{
+ "code": "yt_qqijkhhej9g_09d5_i01",
+ "title": "ICT PO3(AMD)假突破反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qqijkhhej9g_09d5_i01.md",
+ "created": "2026-12-02T16:32:52+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "QQijkhheJ9g:I01",
+  "path": "收件/視頻md/QQijkhheJ9g_v2.7.md.docx",
+  "fingerprint": "83620392f5b72abba22ac8e732a0b6d19e2ebb1bbc8cd5bab2d1c63c76e8577b",
+  "plan": "p20261201-235735-745919",
+  "title": "ICT PO3(AMD)假突破反转策略",
+  "family_id": "main_qqijkhhej9g_i01_d42100ba9623",
+  "source_archive": {
+   "sha256": "c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7",
+   "size_bytes": 655825,
+   "archive_ref": "c5/c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7.docx",
+   "filename": "QQijkhheJ9g_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "QQijkhheJ9g:I01",
+  "fingerprint": "83620392f5b72abba22ac8e732a0b6d19e2ebb1bbc8cd5bab2d1c63c76e8577b",
+  "normalized_sha256": "39266e508bdfb00b22b45a2d5b1d0d1636ce24aa1b42d1fcbe127bd51b73085d",
+  "version": "2.7",
+  "raw_sha256": "c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7",
+  "archive": {
+   "sha256": "c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7",
+   "size_bytes": 655825,
+   "archive_ref": "c5/c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7.docx",
+   "filename": "QQijkhheJ9g_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f95fa2a4ad6c88d7d17b4773d2d6dfad37835f5c86b0887a7dad6446e2bb20b2",
+  "prepared_size_bytes": 6119
+ },
+ "updated": "2026-12-02T16:32:52+00:00"
+}
