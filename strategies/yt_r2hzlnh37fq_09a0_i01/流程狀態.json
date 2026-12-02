@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_r2hzlnh37fq_09a0_i01.md",
  "created": "2026-12-01T14:19:02+00:00",
- "state": "sheet_failed",
- "state_note": "沒有產出規則單（或文件不是文本）",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -126,10 +126,90 @@
     "code_sha256": null,
     "params_sha256": null,
     "verify_record_sha256": null
+   },
+   "failure_kind": "tool_blocked"
+  },
+  {
+   "n": 3,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T10:13:48+00:00",
+   "finished": "2026-12-02T10:20:19+00:00",
+   "seconds": 391.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-sheet-20261202-101348",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
+     "archive_sha256": "931abb6dc707eac1b2b93b43fd70e49966c2d090edbe599f855b6435e8b6da46",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 251310,
+      "cached_input_tokens": 202752,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16824,
+      "reasoning_output_tokens": 9692
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 390.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 251310,
+    "cached_input_tokens": 202752,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16824,
+    "reasoning_output_tokens": 9692
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 390.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "ec37731b62bb2676361b985535475b5c4c801330e404f09fe6e7c2af176ee715",
+    "code_sha256": null,
+    "params_sha256": "17282f31fcd068278f908abc2628a7c57f620dd81828ef966dc01ad6154b3a1e",
+    "verify_record_sha256": null
    }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 10,
+  "warnings": [
+   "規則單第 35 行（E1）：E1 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 36 行（E2）：E2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 35 行（E1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 35 行（E1）：正文直接寫了數字「19」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 36 行（E2）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 56 行（S1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 56 行（S1）：正文直接寫了數字「32」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 62 行（X1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 62 行（X1）：正文直接寫了數字「39」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 68 行（P1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -182,9 +262,9 @@
   "prepared_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
   "prepared_size_bytes": 5957
  },
- "updated": "2026-12-01T14:20:32+00:00",
+ "updated": "2026-12-02T10:20:19+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "沒有產出規則單（或文件不是文本）",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "running_step": "impl"
 }
