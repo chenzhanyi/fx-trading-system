@@ -7,8 +7,8 @@
  "source_file": "yt_s8ixj6njuc0_03fb_i02.md",
  "created": "2026-12-01T14:46:10+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，3 筆成交",
- "last_step": "review",
+ "state_note": "3 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -239,6 +239,75 @@
     "verify_record_sha256": "659b97b3ee1f8da153ac7eed04cf997c4c1ee861065bdec6f6a82e97996b1ee7",
     "result_sha256": "fb0ae88b5af268cf9ca265c26e9ebc8feee7e724decfe6df7ee08712c517ec5b"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T11:03:12+00:00",
+   "finished": "2026-12-02T11:18:58+00:00",
+   "seconds": 946.0,
+   "outcome": "ok",
+   "message": "3 筆抽查均符合規則單",
+   "log": "05-review-20261202-110312",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1002887,
+      "cached_input_tokens": 919936,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 31484,
+      "reasoning_output_tokens": 10079
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 680.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 673657,
+      "cached_input_tokens": 612224,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9347,
+      "reasoning_output_tokens": 1749
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 232.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1676544,
+    "cached_input_tokens": 1532160,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 40831,
+    "reasoning_output_tokens": 11828
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 913.6999999999999,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "427b6023abcd85a7ea078566fccf2f7ebca8592a0e27003f6485ed5b6e3bbf7e",
+    "code_sha256": "e2fd82cf35908293eff40acf7a32e533ea41877416b3c5e8b6213f95ceca0d2b",
+    "params_sha256": "8c40c62f08e55215fd857ef6e48dee18fe40c9e73bd47375b86da4f31e75f308",
+    "verify_record_sha256": "659b97b3ee1f8da153ac7eed04cf997c4c1ee861065bdec6f6a82e97996b1ee7",
+    "result_sha256": "ffcd9eba8005c716c45b5e26240a44407528869e7fc69921541217b4308f177e"
+   }
   }
  ],
  "lint": {
@@ -292,7 +361,36 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-110343.md",
+  "sample": "抽查-v1-20261202-110320.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "下穿、雙線下斜、壓縮及價距條件均成立，空倉市價成交與手數相符，並於首根觸及原止損價的 M1 平倉。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "上穿、雙線上斜、壓縮及價距條件均成立，空倉市價成交與手數相符，持倉未達擴張門檻並於首根觸及原止損價的 M1 平倉。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "多單入場、手數與初始止損均相符，持倉先達同向擴張，後於首次收斂訊號按首根 M1 買價開盤全平。"
+   }
+  ],
+  "overall": "三筆樣本均完整核實並符合規則單與引擎行為，出場為兩筆止損及一筆擴張後收斂全平。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "129ce03f760ed42eaa662d9e4c6200a824fd901746bae219b91ca38c1113140d",
+   "returncode": 0,
+   "duration_s": 0.469,
+   "stdout_sha256": "face2fd373c92b1eb59841fef654b68c4f2295cd889220c06d5f984eb5d100bc",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -342,10 +440,10 @@
   "prepared_sha256": "7872de82308589e40d1d0e83bbee891e2c6d3327601377b24090187bfb094d08",
   "prepared_size_bytes": 10449
  },
- "updated": "2026-12-02T11:03:12+00:00",
+ "updated": "2026-12-02T11:18:58+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
