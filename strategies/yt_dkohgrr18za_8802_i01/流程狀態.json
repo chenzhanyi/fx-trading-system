@@ -1,0 +1,67 @@
+{
+ "code": "yt_dkohgrr18za_8802_i01",
+ "title": "趋势线动量突破策略（分批离场）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_dkohgrr18za_8802_i01.md",
+ "created": "2026-12-02T00:40:02+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "DKohGRr18ZA:I01",
+  "path": "收件/視頻md/DKohGRr18ZA_v2.6.md.docx",
+  "fingerprint": "b3ce9bbc52b2eb8dd86e24cb9cb4cf7f674537a813a644a690a0c925f187a3b7",
+  "plan": "p20261201-235735-745919",
+  "title": "趋势线动量突破策略（分批离场）",
+  "family_id": "main_dkohgrr18za_i01_638a52774bc5",
+  "source_archive": {
+   "sha256": "0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb",
+   "size_bytes": 14019,
+   "archive_ref": "0d/0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb.docx",
+   "filename": "DKohGRr18ZA_v2.6.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "DKohGRr18ZA:I01",
+  "fingerprint": "b3ce9bbc52b2eb8dd86e24cb9cb4cf7f674537a813a644a690a0c925f187a3b7",
+  "normalized_sha256": "712eb3b9d52775c2e4cabcc5075c739c5f5443a9da24b8c7ad8750ba100a6f03",
+  "version": "2.6",
+  "raw_sha256": "0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb",
+  "archive": {
+   "sha256": "0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb",
+   "size_bytes": 14019,
+   "archive_ref": "0d/0d4343dc9e1b21d0ae5e89f5eced5ca586179d20ea4084d00aa65584fd132bcb.docx",
+   "filename": "DKohGRr18ZA_v2.6.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
+  "prepared_size_bytes": 6753
+ },
+ "updated": "2026-12-02T00:40:02+00:00"
+}
