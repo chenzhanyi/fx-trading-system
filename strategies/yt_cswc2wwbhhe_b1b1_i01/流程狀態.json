@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_cswc2wwbhhe_b1b1_i01.md",
  "created": "2026-12-02T01:49:34+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，56 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -120,6 +120,58 @@
     "verify_record_sha256": "477aede5b230c9a0410c693f740af5641cb1c9edb650b962aa11e280b8a07c2e",
     "result_sha256": "c5ea502b936c5e172d588b3106f023d058258e533b99853ee862da70023cb446"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T02:08:27+00:00",
+   "finished": "2026-12-02T02:22:34+00:00",
+   "seconds": 847.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "03-review-20261202-020827",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1936059,
+      "cached_input_tokens": 1827968,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 37142,
+      "reasoning_output_tokens": 7717
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 799.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1936059,
+    "cached_input_tokens": 1827968,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 37142,
+    "reasoning_output_tokens": 7717
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 799.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "6c35b8e8496a5beaabe0e6e9d1fd9b5e6cbdb04c9d0aa4f94b7ee3840d41179c",
+    "code_sha256": "38c3438b06da05c639be357d2c6c01e8c36d6ae437214f3d1e85c3e39fea0d7f",
+    "params_sha256": "bc2dd31f6c715d32612fdee8ebb20aca455586ae0ce90539352870ab51e2995a",
+    "verify_record_sha256": "477aede5b230c9a0410c693f740af5641cb1c9edb650b962aa11e280b8a07c2e",
+    "result_sha256": "e30ac2aba9019ccaa2a7d21a105f4b676bf24ddf4f07b0a895565c1b4d7634e2"
+   }
   }
  ],
  "lint": {
@@ -171,7 +223,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261202-020838.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "56c9b60323a837bb03eeba5f4f7bafe62577eaab81d79481b27a4666ccff2348",
+   "returncode": 1,
+   "duration_s": 0.401,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "12221738d2602fd5c6959ff0dd660b3e7fedde522f19ee1360a4021eb3529b19"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -221,11 +286,11 @@
   "prepared_sha256": "53fb9963ad9a1002d0df94732af30ae6d34fad51b3616579c7a66b5f9fb63abe",
   "prepared_size_bytes": 15654
  },
- "updated": "2026-12-02T02:08:27+00:00",
+ "updated": "2026-12-02T02:22:34+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261201-235735-745919",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
