@@ -7,8 +7,8 @@
  "source_file": "yt_dkohgrr18za_8802_i01.md",
  "created": "2026-12-02T00:40:02+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -68,6 +68,57 @@
     "params_sha256": "0422e926769e2782a087f09a7defb7688268badf59338ca8d1b3452ffbe0baa1",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-02T00:46:23+00:00",
+   "finished": "2026-12-02T00:47:00+00:00",
+   "seconds": 37.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261202-004623",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 159311,
+      "cached_input_tokens": 112896,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1225,
+      "reasoning_output_tokens": 434
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 36.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 159311,
+    "cached_input_tokens": 112896,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1225,
+    "reasoning_output_tokens": 434
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 36.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "05af37a51305d31d151f4acf5513ab95ceeb35e71fb9c63293b910862e77ee37",
+    "code_sha256": null,
+    "params_sha256": "0422e926769e2782a087f09a7defb7688268badf59338ca8d1b3452ffbe0baa1",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -81,7 +132,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "X3「按品種手數步長向下取整後應平手數不足最小手，改發全平指令」缺少判定所需的手數規格。規則單可以補列 EURUSD 的固定手數步長與最小手數，或由引擎提供本次回測的手數規格或不足最小手時自動全平的指令。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -132,10 +185,14 @@
   "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
   "prepared_size_bytes": 6753
  },
- "updated": "2026-12-02T00:46:23+00:00",
+ "updated": "2026-12-02T00:47:00+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261201-235735-745919",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261202-004700.md",
+ "pending_extra": "- X3「按品種手數步長向下取整後應平手數不足最小手，改發全平指令」缺少判定所需的手數規格。規則單可以補列 EURUSD 的固定手數步長與最小手數，或由引擎提供本次回測的手數規格或不足最小手時自動全平的指令。",
+ "impl_fill_used": true
 }
