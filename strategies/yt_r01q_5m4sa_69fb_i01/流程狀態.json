@@ -1,0 +1,67 @@
+{
+ "code": "yt_r01q_5m4sa_69fb_i01",
+ "title": "高周期（1D/1W）支阻区结合次级周期（4H/8H）顺向波段K线缩小、回调波段K线放大与结构破坏（BOS）四要素趋势反转",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_r01q_5m4sa_69fb_i01.md",
+ "created": "2026-12-02T17:20:51+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "R01q--5M4SA:I01",
+  "path": "收件/視頻md/待上传/R01q--5M4SA_v2.8.md.docx",
+  "fingerprint": "d15aa2fddb7f619809251fab4ab02cfa12c8a247d54f8b3a8125f2c1fda749a8",
+  "plan": "p20261201-235735-745919",
+  "title": "高周期（1D/1W）支阻区结合次级周期（4H/8H）顺向波段K线缩小、回调波段K线放大与结构破坏（BOS）四要素趋势反转策略",
+  "family_id": "main_r01q--5m4sa_i01_caf11446933a",
+  "source_archive": {
+   "sha256": "2bf61098f8cfaf17c29cfb7cfd6b6e75bc93f3110598836a914d98b5f8a44a61",
+   "size_bytes": 868241,
+   "archive_ref": "2b/2bf61098f8cfaf17c29cfb7cfd6b6e75bc93f3110598836a914d98b5f8a44a61.docx",
+   "filename": "R01q--5M4SA_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "R01q--5M4SA:I01",
+  "fingerprint": "d15aa2fddb7f619809251fab4ab02cfa12c8a247d54f8b3a8125f2c1fda749a8",
+  "normalized_sha256": "25c5c8ea01af0d28f68e8507ce0785b6b0d15661eb8acb69d9a324330c372b31",
+  "version": "2.8",
+  "raw_sha256": "2bf61098f8cfaf17c29cfb7cfd6b6e75bc93f3110598836a914d98b5f8a44a61",
+  "archive": {
+   "sha256": "2bf61098f8cfaf17c29cfb7cfd6b6e75bc93f3110598836a914d98b5f8a44a61",
+   "size_bytes": 868241,
+   "archive_ref": "2b/2bf61098f8cfaf17c29cfb7cfd6b6e75bc93f3110598836a914d98b5f8a44a61.docx",
+   "filename": "R01q--5M4SA_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "2c0add4e1acfe845378f94a198f8ad7be8d3fd874819c27085504fd1d80878c9",
+  "prepared_size_bytes": 15063
+ },
+ "updated": "2026-12-02T17:20:51+00:00"
+}
