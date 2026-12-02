@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_a5f5capdz84_6a85_i01.md",
  "created": "2026-12-02T01:42:44+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 11 個錯誤",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，4 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -178,23 +178,63 @@
     "params_sha256": "bdd95da67663d76cdf1eea52f8d887a917b28884700edd676583b6100613b122",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-02T14:21:26+00:00",
+   "finished": "2026-12-02T14:29:13+00:00",
+   "seconds": 467.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，4 筆成交",
+   "log": "04-impl-20261202-142126",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 280653,
+      "cached_input_tokens": 230656,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2230,
+      "reasoning_output_tokens": 1028
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 63.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 280653,
+    "cached_input_tokens": 230656,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2230,
+    "reasoning_output_tokens": 1028
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 63.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "ecdae37f9d60262ffe38c349d44d24682961fa9439973ee041792f563dbc9ded",
+    "code_sha256": "783c205575e331ae72e455a7985d06f8fac440d31e7bb5838c20a27bda7847b4",
+    "params_sha256": "bdd95da67663d76cdf1eea52f8d887a917b28884700edd676583b6100613b122",
+    "verify_record_sha256": "5665ba6e29e4d1f3335d33d77055929d8b2d143a50f09888aa0378cff9d416fd",
+    "result_sha256": "170df56bdce73c614fde09826be34911e406854285c895b71b55588c3386474e"
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "strategy.py 第 25 行：RANGES['fresh_bars'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['h4_lookback'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['m15_lookback'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['neighbor_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['pool_match_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['pool_offset_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['reward_risk'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['small_extra_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['small_ob_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['stop_buffer_pts'] 應寫成 (最小, 最大)",
-   "strategy.py 第 25 行：RANGES['swing_side'] 應寫成 (最小, 最大)"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [],
@@ -202,7 +242,44 @@
   "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 4,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2017-12-26T19:15:00+00:00 event=end elapsed_seconds=15.068 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=end elapsed_seconds=19.907 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-05-17T10:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-05-17T10:46:00+00:00 event=end elapsed_seconds=21.691 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2018-05-17T12:15:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2018-05-17T12:15:00+00:00 event=end elapsed_seconds=21.756 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2018-05-28T12:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2018-05-28T12:46:00+00:00 event=end elapsed_seconds=22.283 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2018-06-11T13:30:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2018-06-11T13:30:00+00:00 event=end elapsed_seconds=22.601 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=26.597 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=end elapsed_seconds=33.757 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=40.180 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=303.435\n  通過：試跑成交數——4 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 4 筆成交（多 2、空 2），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_a5f5capdz84_6a85_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 14 個參數、25 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 4 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "4 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -218,7 +295,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -254,11 +331,11 @@
   "prepared_sha256": "e18fc699d08abbca140069fce5967318f1f5bc6e26226314be1cbfc38b08ee8f",
   "prepared_size_bytes": 7342
  },
- "updated": "2026-12-02T05:49:14+00:00",
+ "updated": "2026-12-02T14:29:13+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
+ "resume_state": "impl_failed",
+ "resume_note": "格式檢查有 11 個錯誤",
  "retry_plan_id": null,
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 25 行：RANGES['fresh_bars'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['h4_lookback'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['m15_lookback'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['neighbor_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['pool_match_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['pool_offset_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['reward_risk'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['small_extra_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['small_ob_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['stop_buffer_pts'] 應寫成 (最小, 最大)\n- strategy.py 第 25 行：RANGES['swing_side'] 應寫成 (最小, 最大)"
+ "running_step": "review",
+ "rerun_note": null
 }

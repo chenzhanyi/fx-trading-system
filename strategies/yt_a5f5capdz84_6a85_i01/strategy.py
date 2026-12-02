@@ -23,17 +23,17 @@ DEFAULTS = {
 }
 
 RANGES = {
-    "h4_lookback": ("24", "60"),
-    "m15_lookback": ("16", "60"),
-    "swing_side": ("1", "3"),
-    "fresh_bars": ("3", "12"),
-    "neighbor_pts": ("1", "10"),
-    "pool_match_pts": ("0", "3"),
-    "pool_offset_pts": ("1", "10"),
-    "small_ob_pts": ("1", "6"),
-    "stop_buffer_pts": ("0.1", "1"),
-    "small_extra_pts": ("1", "3"),
-    "reward_risk": ("1", "3"),
+    "h4_lookback": (24, 60),
+    "m15_lookback": (16, 60),
+    "swing_side": (1, 3),
+    "fresh_bars": (3, 12),
+    "neighbor_pts": (1, 10),
+    "pool_match_pts": (0, 3),
+    "pool_offset_pts": (1, 10),
+    "small_ob_pts": (1, 6),
+    "stop_buffer_pts": (0.1, 1),
+    "small_extra_pts": (1, 3),
+    "reward_risk": (1, 3),
 }
 INTEGER_PARAMS = {"h4_lookback", "m15_lookback", "swing_side", "fresh_bars",
                   "session_start_hour", "session_end_hour"}
@@ -233,7 +233,7 @@ class Strategy:
             if isinstance(value, bool) or not isinstance(value, numeric_types):
                 raise ValueError(f"{name} 必須為數值")
             if name in RANGES:
-                lower, upper = map(float, RANGES[name])
+                lower, upper = RANGES[name]
                 if not lower <= value <= upper:
                     raise ValueError(f"{name} 須介於 {lower:g} 和 {upper:g} 之間")
             elif value != DEFAULTS[name]:
