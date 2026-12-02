@@ -11,6 +11,7 @@
   解析不了就按間隔（默認 30 分鐘）重試。恢復後還沒有任何一步成功就又額度用盡，算一次「恢復即失敗」，
   下一次等待時間按 2 的次方加倍（最長 12 小時）；連續 max_failures 次就停止自動恢復，頁面提示用戶手動處理。
 - 被額度打斷、被重啟打斷的任務，恢復後由計劃重新排上（不算重試，也不算新任務）。
+- 單筆生成失敗會留下原因並讓出名額。開啟自動重試時，先啟動其他可排入的新策略，再從失敗步驟重試一次。
 """
 from __future__ import annotations
 
@@ -301,10 +302,15 @@ class PlanManager:
             if set(fingerprints) - set(keys):
                 raise PlanError(400, "source_fingerprints 只能包含本次計劃的收件庫 key")
             blocked = []
+            source_errors = {}
             # Validate the full submitted batch before applying the max-item cap;
             # a blocked key must not be silently hidden among dropped selections.
             for key in keys:
-                dep = self._dependency(key)
+                try:
+                    dep = self._dependency(self.source(key))
+                except Exception as exc:
+                    source_errors[key] = f"讀取策略來源失敗：{exc}"
+                    continue
                 if dep.get("blocked"):
                     blocked.append(key)
             if blocked:
@@ -313,13 +319,16 @@ class PlanManager:
             plan = {"id": "p" + now.strftime("%Y%m%d-%H%M%S-%f"), "created": _iso(now), "state": "running", "settings": s,
                     "items": [], "starts": [], "quota": None, "finished": None, "note": "", "last_error": None}
             self._append_items(plan, keys[: s["max_items"]])
+            for it in plan["items"]:
+                if it["status"] == "pending" and it["key"] in source_errors:
+                    self._dispatch_failed(it, source_errors[it["key"]])
             dropped = max(0, len(keys) - s["max_items"])
             if dropped:
                 plan["note"] = f"選了 {len(keys)} 個，按「這一批最多轉幾個」只取前 {s['max_items']} 個"
             self.data["active"] = plan
             self._save()
-        self.tick()
-        return {"ok": True, "plan": self.status()["plan"], "dropped": dropped}
+            self.tick()
+            return {"ok": True, "plan": self._view(plan), "dropped": dropped}
 
     def _append_items(self, plan, keys):
         rec = self.store.read()["ideas"]
@@ -363,7 +372,8 @@ class PlanManager:
             codes = []
             for it in p["items"]:
                 if it["status"] == "pending":
-                    it.update(status="cancelled", note="計劃取消時還沒開始", finished=_iso(self.clock()))
+                    note = "計劃取消時正在等候重試" if it.get("started") else "計劃取消時還沒開始"
+                    it.update(status="cancelled", note=note, finished=_iso(self.clock()))
                 elif it["status"] == "running" and it.get("code"):
                     codes.append(it["code"])
             if codes:
@@ -409,28 +419,37 @@ class PlanManager:
             self._thread.join()
 
     def _flow_state(self, code) -> dict:
-        return gst.read(self.flow.root / code) or {} if code else {}
+        st = gst.read(self.flow.root / code) if code else None
+        if not st or not isinstance(st.get("state"), str):
+            return {}
+        return st
 
     def _ok_steps(self, p) -> int:
         n = 0
         for it in p["items"]:
             if it.get("code"):
-                n += sum(1 for s in self._flow_state(it["code"]).get("steps") or [] if s.get("outcome") == "ok")
+                steps = self._flow_state(it["code"]).get("steps")
+                if isinstance(steps, list):
+                    n += sum(1 for s in steps if isinstance(s, dict) and s.get("outcome") == "ok")
         return n
 
     def _sync(self, p):
         auto_freeze = p["settings"]["auto_freeze"]
         for it in p["items"]:
-            if it["status"] in ("pending", "cancelled", "done", "skipped") or not it.get("code"):
+            if (it["status"] in ("cancelled", "done", "skipped") or it.get("dispatch_blocked") or not it.get("code")
+                    or (it["status"] == "pending" and not it.get("started"))):
                 continue
             active = self.flow.is_active(it["code"])
             st = self._flow_state(it["code"])
             s = st.get("state")
             lab = gst.label(st) if st else "—"
+            state_note = str(st.get("state_note") or "")
             new, note = it["status"], it.get("note", "")
             review_issue = gst.review_freeze_issue(st) if s == "freezable" else None
-            if active or s in gst.ACTIVE:
+            if active:
                 new, note = "running", lab
+            elif s == "cancelled" or state_note.endswith("已取消排隊"):
+                new, note = "cancelled", "在策略生成頁被取消"
             elif review_issue:
                 new, note = "waiting", "抽查待核實：" + review_issue
             elif s == "frozen" or (s == "freezable" and not auto_freeze):
@@ -438,43 +457,34 @@ class PlanManager:
                 if s == "frozen" and p["settings"]["add_to_screen"]:
                     self.store.add_screen(it["code"])
             elif s == "freezable":
-                new, note = "waiting", "可凍結（自動凍結沒成功：" + (st.get("state_note") or "") + "）"
+                new, note = "waiting", f"可凍結（自動凍結沒成功：{state_note}）"
             elif s == "skipped":
-                new, note = "skipped", st.get("state_note") or lab
+                new, note = "skipped", state_note or lab
             elif s in WAITING_STATES:
-                new, note = "waiting", lab + ("：" + st["state_note"] if st.get("state_note") else "")
+                new, note = "waiting", lab + ("：" + state_note if state_note else "")
             elif s in FAILED_STATES:
-                new, note = "failed", lab + ("：" + st["state_note"] if st.get("state_note") else "")
-            elif s == "cancelled" or (not active and (st.get("state_note") or "").endswith("已取消排隊")):
-                new, note = "cancelled", "在策略生成頁被取消"
+                new, note = "failed", lab + ("：" + state_note if state_note else "")
+                if st.get("retry_plan_id") and st["retry_plan_id"] == p["id"] and self.flow.can_auto_retry(st):
+                    new, note = "pending", "等待隊尾重試，上次" + note
             elif s in RESTART_STATES:
-                new, note = "running", lab + "（等重新排上）"
+                if new not in TERMINAL:
+                    new, note = "running", lab + "（等重新排上）"
+            elif not s:
+                new, note = "failed", "找不到這筆策略的流程狀態，無法繼續生成"
+            elif s in gst.ACTIVE:
+                # The state may have been read just after a concurrent manual start.
+                if self.flow.is_active(it["code"]):
+                    new, note = "running", lab
+                else:
+                    new, note = "failed", "策略流程仍記為執行中，但生成隊列已沒有這筆任務"
+            else:
+                new, note = "waiting", f"策略流程狀態待核實（{s}）"
             if new != it["status"] or note != it.get("note"):
                 it["status"], it["note"] = new, note[:600]
                 if new in TERMINAL and not it.get("finished"):
                     it["finished"] = _iso(self.clock())
                 elif new not in TERMINAL:
                     it["finished"] = None
-        self._fast_fail_guard(p)
-
-    FAST_FAIL_N, FAST_FAIL_S = 3, 30
-
-    def _fast_fail_guard(self, p):
-        """連續 3 條都在開始後 30 秒內失敗 ⟹ 暫停計劃（2026-11-22：未識別的額度錯誤曾讓計劃連燒 18 條）。"""
-        if p.get("state") != "running":
-            return
-        done = sorted((it for it in p["items"] if it.get("finished") and it.get("status") in TERMINAL),
-                      key=lambda it: it["finished"])
-        tail = done[-self.FAST_FAIL_N:]
-        if len(tail) < self.FAST_FAIL_N:
-            return
-        def fast(it):
-            a, b = _parse_iso(it.get("started")), _parse_iso(it.get("finished"))
-            return it.get("status") == "failed" and a and b and (b - a).total_seconds() <= self.FAST_FAIL_S
-        if all(fast(it) for it in tail):
-            p["state"] = "paused"
-            p["note"] = (f"連續 {self.FAST_FAIL_N} 條在 {self.FAST_FAIL_S} 秒內失敗，已自動暫停；"
-                         "最後一條：" + str(tail[-1].get("note") or "")[:200])
 
     def _quota(self, p, now):
         s = p["settings"]
@@ -541,22 +551,32 @@ class PlanManager:
                 active = sum(1 for it in p["items"] if it.get("code") and self.flow.is_active(it["code"]))
                 cap = p["settings"]["parallel"] - active
                 for it in p["items"]:
-                    if cap <= 0:
+                    if cap <= 0 or self.flow.paused:
                         break
-                    if it["status"] == "running" and it.get("code") and \
-                            not self.flow.is_active(it["code"]) and \
-                            self._flow_state(it["code"]).get("state") in RESTART_STATES:
+                    if it["status"] == "running" and it.get("code") and not self.flow.is_active(it["code"]):
+                        state = self._flow_state(it["code"]).get("state")
+                        if state not in RESTART_STATES:
+                            continue
                         if self._start(it):
                             cap -= 1
+                        elif state == "imported" and it.get("started") in p["starts"]:
+                            # Recovered an intent saved before enqueue. A rejection refunds that launch.
+                            p["starts"].remove(it["started"])
+                            it["started"] = None
                 g = self.gate(p, now)
                 p["gate"] = g
                 if not g:
                     for it in p["items"]:
-                        if cap <= 0 or self.gate(p, now):
+                        if cap <= 0 or self.flow.paused or self.gate(p, now):
                             break
-                        if it["status"] == "pending":
+                        if it["status"] == "pending" and not it.get("started"):
                             if self._import_and_start(p, it, now):
                                 cap -= 1
+                for it in p["items"]:
+                    if cap <= 0 or self.flow.paused:
+                        break
+                    if it["status"] == "pending" and it.get("started") and self._start(it, retry=True):
+                        cap -= 1
             if all(it["status"] in TERMINAL for it in p["items"]) and p["state"] in ("running", "paused"):
                 p["state"] = "done"
                 p["finished"] = _iso(now)
@@ -566,41 +586,48 @@ class PlanManager:
             if json.dumps(p, sort_keys=True, ensure_ascii=False) != before:
                 self._save()
 
-    def _start(self, it) -> bool:
-        if self._block_if_dependency(it):
+    def _dispatch_failed(self, it, note):
+        it.update(status="failed", dispatch_blocked=True, note=note[:600], finished=_iso(self.clock()))
+        return False
+
+    def _start(self, it, *, retry=False) -> bool:
+        if self._dispatch_source(it) is None:
             return False
+        plan_id = self.data["active"]["id"]
         try:
-            r = self.flow.start([it["code"]])
-        except FlowError as e:
-            it["note"] = e.message
-            return False
-        res = r["results"].get(it["code"]) or {}
-        if not res.get("ok"):
-            it["note"] = res.get("error") or "沒能排上"
-            return False
-        it["status"] = "running"
+            if retry:
+                if not self.flow.retry_plan_item(it["code"], plan_id):
+                    return False  # Another dispatch, cancellation or quota pause won the race. Sync on next tick.
+            else:
+                res = self.flow.start([it["code"]], plan_id=plan_id)["results"][it["code"]]
+                if not res.get("ok") and not self.flow.is_active(it["code"]):
+                    return self._dispatch_failed(it, res.get("error") or "生成任務沒能排上")
+        except Exception as exc:  # One strategy can fail to enqueue without losing the remaining plan.
+            if not self.flow.is_active(it["code"]):
+                return self._dispatch_failed(it, f"生成任務未能排入隊列：{exc}")
+        it.update(status="running", note="已排入生成隊列", finished=None)
         return True
 
     def _import_and_start(self, p, it, now) -> bool:
         key = it["key"]
-        if self._block_if_dependency(it, now=now):
+        src = self._dispatch_source(it)
+        if src is None:
             return False
         saved = self.store.read()["ideas"].get(key) or {}
         code = saved.get("code")
         existing_state = self._flow_state(code)
         if not existing_state:
-            try:
-                src = self.source(key)
-            except KeyError:
-                it.update(status="failed", note="收件庫裡找不到這個想法（可能重新掃描後消失了）", finished=_iso(now))
-                return False
+            if not src.get("symbol") or not src.get("fingerprint"):
+                return self._dispatch_failed(it, "策略來源缺少品種或指紋")
             expected_fingerprint = (p["settings"].get("source_fingerprints") or {}).get(key)
             if expected_fingerprint and src.get("fingerprint") != expected_fingerprint:
-                it.update(status="failed", note="收件庫來源指紋已變更；未導入策略", finished=_iso(now))
-                return False
+                return self._dispatch_failed(it, "收件庫來源指紋已變更，未導入策略")
             if not code:
                 existing = {x.name for x in self.flow.root.iterdir()} if self.flow.root.is_dir() else set()
-                code = self.store.assign_code(key, existing | set(self.flow.reserved))
+                try:
+                    code = self.store.assign_code(key, existing | set(self.flow.reserved))
+                except ValueError as exc:
+                    return self._dispatch_failed(it, f"分配策略代號失敗：{exc}")
             it["code"] = code
             s = p["settings"]
             import_item = {
@@ -609,7 +636,7 @@ class PlanManager:
                 "auto_freeze": s["auto_freeze"], "ruling_mode": s["ruling_mode"], "models": s["models"],
                 "auto_retry": s["auto_retry"],
                 "origin": {"kind": "收件庫", "key": key, "path": src.get("path"), "fingerprint": src["fingerprint"],
-                           "plan": p["id"], "title": (src.get("title") or "")[:300]}
+                           "plan": p["id"], "title": str(src.get("title") or "")[:300]}
             }
             family_id = (s.get("origin_family_ids") or {}).get(key)
             if family_id:
@@ -625,19 +652,20 @@ class PlanManager:
                 # don't stamp one that Flow correctly requires a source_ref for.
                 import_item["origin"] = {"kind": "plan_callback", "plan": p["id"],
                                          "title": (src.get("title") or "")[:300]}
-            r = self.flow.import_items([import_item])
+            try:
+                r = self.flow.import_items([import_item])
+            except Exception as exc:
+                return self._dispatch_failed(it, f"導入失敗：{exc}")
             res = r["results"][0]
             if not res.get("ok"):
-                it.update(status="failed", note="導入失敗：" + str(res.get("error")), finished=_iso(now))
-                return False
+                return self._dispatch_failed(it, "導入失敗：" + str(res.get("error")))
             self.store.record_import(key, code=code, fingerprint=src["fingerprint"], plan=p["id"],
                                      source_path=src.get("path") or "")
         else:
             it["code"] = code
-            origin = existing_state.get("origin") or {}
-            if origin.get("key") != key:
-                it.update(status="failed", note=f"策略代號 {code} 已被其他任務使用", finished=_iso(now))
-                return False
+            origin = existing_state.get("origin")
+            if not isinstance(origin, dict) or origin.get("key") != key:
+                return self._dispatch_failed(it, f"策略代號 {code} 已被其他任務使用")
             if not saved.get("imported_at"):
                 self.store.record_import(key, code=code, fingerprint=origin.get("fingerprint"),
                                          plan=origin.get("plan"), source_path=origin.get("path") or "")
@@ -656,30 +684,34 @@ class PlanManager:
             raise
         if self._start(it):
             return True
-        st = self._flow_state(code).get("state")
-        if st and st not in RESTART_STATES:
-            self._sync(p)
+        # No worker accepted this launch. It must not spend a slot in the quota window.
+        p["starts"] = starts
+        it["started"] = None
         return False
 
-    def _dependency(self, key):
-        """Read the current authoritative source before first submission or retry."""
-        source = self.source(key)
-        result = source.get("dependency") if isinstance(source, dict) else None
+    @staticmethod
+    def _dependency(source):
+        result = source.get("dependency")
         if isinstance(result, dict) and type(result.get("blocked")) is bool:
             return result
-        return dependencies.classify_manual((source or {}).get("text", ""))
+        return dependencies.classify_manual(source.get("text", ""))
 
-    def _block_if_dependency(self, item, *, now=None) -> bool:
-        """Fail closed on pending/restarted plan work if its source now needs COT."""
+    def _dispatch_source(self, item):
+        """Recheck the authoritative source, including its dependencies, before dispatch."""
         try:
-            result = self._dependency(item["key"])
+            source = self.source(item["key"])
+            result = self._dependency(source)
         except KeyError:
-            return False  # The ordinary source-missing path reports this below.
+            self._dispatch_failed(item, "收件庫裡找不到這個想法或對應的來源資料")
+            return None
+        except Exception as exc:
+            self._dispatch_failed(item, f"讀取策略來源失敗：{exc}")
+            return None
         if not result.get("blocked"):
-            return False
-        item.update(status="waiting", note=f"{result.get('label') or dependencies.COT_LABEL}：{result.get('reason') or '來源條件依賴 COT'}",
-                    finished=_iso(now or self.clock()))
-        return True
+            return source
+        note = f"{result.get('label') or dependencies.COT_LABEL}：{result.get('reason') or '來源條件依賴 COT'}"
+        item.update(status="waiting", dispatch_blocked=True, note=note, finished=_iso(self.clock()))
+        return None
 
     # ── 讀 ──────────────────────────────────────────────
     def status(self) -> dict:
@@ -709,12 +741,14 @@ class PlanManager:
                         issue = gst.review_freeze_issue(state) if state.get("state") == "freezable" else None
                         label = "抽查待核實" if issue else gst.label(state)
                         verify = state.get("verify") or {}
-                        if state.get("state") in ("freezable", "frozen") and verify.get("passed") is True and verify.get("n_trades") == 0:
+                        if (state.get("state") in ("freezable", "frozen") and isinstance(verify, dict)
+                                and verify.get("passed") is True and verify.get("n_trades") == 0):
                             label += " · 待優化"
                         labels[it["code"]] = label
                         if it["status"] == "running":
                             steps[it["code"]] = gst.label(state)
-            out["items"] = [{**it, "status_label": ITEM_LABEL.get(it["status"], it["status"]),
+            out["items"] = [{**it, "status_label": ("等待重試" if it["status"] == "pending" and it.get("started")
+                                                    else ITEM_LABEL.get(it["status"], it["status"])),
                              "strategy_label": labels.get(it.get("code")),
                              "step_label": steps.get(it.get("code"))} for it in p["items"]]
             done = [it for it in p["items"] if it["status"] in TERMINAL and it.get("finished")]

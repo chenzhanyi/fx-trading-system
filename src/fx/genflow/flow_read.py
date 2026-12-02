@@ -336,6 +336,7 @@ class FlowReadMixin:
             lint = self.tools.lint(d)
             # A manual correction always requires the user to decide whether to freeze.
             st["auto_freeze"] = False
+            st.pop("retry_plan_id", None)
             st["lint"] = lint
             old_ver = st.get("verify") or {}
             old_range = old_ver.get("range")
@@ -361,11 +362,7 @@ class FlowReadMixin:
                     st["repair_pending_verify"] = has_code
                     st["repair_pending_impl"] = not has_code
                     facade_global("stt").write(d, st)
-                    facade_global("stt").update(d, state="queued", queued_step=next_step, resume_state=st.get("state"),
-                               resume_note=st.get("state_note") or "", state_note="")
-                    self._active.add(code)
-                    self._queue.append((code, next_step))
-                    self._cv.notify_all()
+                    self._enqueue_locked(d, next_step, st)
                     queued = True
             else:
                 st["repair_pending_verify"] = False

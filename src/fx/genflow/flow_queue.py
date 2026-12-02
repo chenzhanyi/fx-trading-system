@@ -1,6 +1,7 @@
 """Queue lifecycle operations for generation tasks."""
 from __future__ import annotations
 
+import logging
 import pathlib
 
 from .flow_support import facade_global
@@ -16,19 +17,28 @@ class FlowQueueMixin:
         with self._lock:
             return code in self._active
 
-    def _enqueue(self, d: pathlib.Path, step: str):
-        code = d.name
-        with self._cv:
-            if code in self._active:
-                raise _flow_error()(409, f"{code} 已經在排隊或運行中")
-            st = facade_global('stt').read(d) or {}
-            facade_global('stt').update(d, state="queued", queued_step=step, resume_state=st.get("state"),
-                       resume_note=st.get("state_note") or "", state_note="")
-            self._active.add(code)
-            self._queue.append((code, step))
-            self._cv.notify_all()
+    def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False):
+        """Persist the dispatch before making it visible to another worker."""
+        note = st.get("state_note") or ""
+        fields = {}
+        if plan_id is not None or st.get("retry_plan_id") is not None:
+            fields["retry_plan_id"] = plan_id
+        if retry:
+            fields["auto_retries"] = int(st.get("auto_retries") or 0) + 1
+        facade_global('stt').update(
+            d, state="queued", queued_step=step, resume_state=st.get("state"), resume_note=note,
+            state_note=f"自動重試一次（上次：{note or facade_global('stt').label(st)}）" if retry else "", **fields)
+        self._active.add(d.name)
+        self._queue.append((d.name, step))
+        self._cv.notify_all()
 
-    def start(self, codes) -> dict:
+    def _enqueue(self, d: pathlib.Path, step: str, *, plan_id=None):
+        with self._cv:
+            if d.name in self._active:
+                raise _flow_error()(409, f"{d.name} 已經在排隊或運行中")
+            self._enqueue_locked(d, step, facade_global('stt').read(d) or {}, plan_id=plan_id)
+
+    def start(self, codes, *, plan_id=None) -> dict:
         if not isinstance(codes, list) or not codes:
             raise _flow_error()(400, "沒有選擇任務")
         out = {}
@@ -44,10 +54,12 @@ class FlowQueueMixin:
                 if step is None:
                     out[c] = {"ok": False, "error": f"「{facade_global('stt').label(st)}」狀態不能直接繼續"}
                     continue
-                self._enqueue(d, step)
+                self._enqueue(d, step, plan_id=plan_id)
                 out[c] = {"ok": True, "step": step}
             except _flow_error() as e:
                 out[c] = {"ok": False, "error": e.message}
+            except Exception as e:  # A per-strategy failure must not abort the rest of a bulk start.
+                out[c] = {"ok": False, "error": f"生成任務未能排入隊列：{e}"}
         return {"results": out}
 
     def rerun(self, code: str, step: str) -> dict:
@@ -145,45 +157,66 @@ class FlowQueueMixin:
                 self._running[code] = {"step": step, "cancel": False, "proc": None, "log_dir": None,
                                        "since": facade_global('stt').now_iso(), "provider": self.provider,
                                        "agent_roles": dict(self.agent_roles)}
-            retry = False
+            d = self.root / code
+            error = None
+            finished = False
             try:
                 self._run_chain(code, step)
-                retry = self._auto_retry_due(code)
-            except Exception as e:                                  # noqa: BLE001 - 一條任務出錯不影響隊列
-                try:
-                    facade_global('stt').update(self.root / code, state="error", running_step=None,
-                               state_note=f"內部錯誤：{type(e).__name__}: {e}")
-                except OSError:
-                    pass
+                finished = True
+            except Exception as exc:                                # noqa: BLE001 - isolate this strategy
+                error = exc
             finally:
                 with self._cv:
-                    cancelled = bool((self._running.get(code) or {}).get("cancel"))
-                    self._running.pop(code, None)
-                    if retry and not cancelled and not self._stopping:
-                        # 自動重試排到隊尾：失敗的任務不擋住後面的
-                        d = self.root / code
-                        st = facade_global('stt').read(d) or {}
-                        nxt = self.next_step(st)
-                        if nxt:
-                            facade_global('stt').update(d, state="queued", queued_step=nxt, resume_state=st.get("state"),
-                                                        resume_note=st.get("state_note") or "",
-                                                        auto_retries=int(st.get("auto_retries") or 0) + 1,
-                                                        state_note=f"自動重試一次（上次：{st.get('state_note') or facade_global('stt').label(st)}）")
-                            self._queue.append((code, nxt))
-                        else:
-                            self._active.discard(code)
-                    else:
-                        self._active.discard(code)
+                    run = self._running.pop(code)
+                    self._active.discard(code)
+                    if finished and not run["cancel"]:
+                        try:
+                            self._retry_locked(d, plan_id=None)
+                        except Exception as exc:                    # retry persistence can fail too
+                            error = exc
+                    if error is not None:
+                        try:
+                            facade_global('stt').update(d, state="error", running_step=None, queued_step=None,
+                                last_step=run["step"], state_note=f"內部錯誤：{type(error).__name__}: {error}")
+                        except Exception:
+                            logging.getLogger(__name__).exception("無法記錄 %s 的生成錯誤 %s", code, error)
                     self._cv.notify_all()
 
-    def _auto_retry_due(self, code: str) -> bool:
-        st = facade_global('stt').read(self.root / code) or {}
-        if st.get("repair_pending_verify"):
+    @staticmethod
+    def can_auto_retry(st: dict) -> bool:
+        if not st.get("auto_retry") or st.get("state") not in facade_global("AUTO_RETRY_STATES"):
             return False
-        if st.get("state") == "sheet_failed" and (st.get("lint") or {}).get("ok"):
-            return False                    # 格式沒錯、只是補完後仍有未決問題：重寫一遍也多半一樣，留給用戶
-        return bool(st.get("auto_retry")) and st.get("state") in facade_global("AUTO_RETRY_STATES") and int(st.get("auto_retries") or 0) < 1 \
-            and not self.paused
+        lint = st.get("lint") or {}
+        if st.get("repair_pending_verify") or (st["state"] == "sheet_failed" and
+                                               (not isinstance(lint, dict) or lint.get("ok"))):
+            return False
+        try:
+            return int(st.get("auto_retries") or 0) == 0
+        except (TypeError, ValueError):
+            return False
+
+    def _auto_retry_due(self, code: str, *, state=None) -> bool:
+        if self.paused:
+            return False
+        st = state if state is not None else facade_global('stt').read(self.root / code) or {}
+        return self.can_auto_retry(st)
+
+    def _retry_locked(self, d, *, plan_id):
+        if self._stopping or d.name in self._active:
+            return False
+        st = facade_global('stt').read(d) or {}
+        if st.get("retry_plan_id") != plan_id or not self._auto_retry_due(d.name, state=st):
+            return False
+        step = self.next_step(st)
+        if not step:
+            return False
+        self._enqueue_locked(d, step, st, plan_id=plan_id, retry=True)
+        return True
+
+    def retry_plan_item(self, code: str, plan_id: str) -> bool:
+        d = self.code_dir(code)
+        with self._cv:
+            return self._retry_locked(d, plan_id=plan_id)
 
     def wait_idle(self, timeout: float = 60) -> bool:
         """測試用：等隊列與運行都清空。"""

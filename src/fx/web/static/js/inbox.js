@@ -3,7 +3,7 @@
   const FX = window.FX, h = FX.h;
   const PAGE_SIZE = 30;
   const TYPES = { main: "主策略", variant: "變體", sub: "子策略", unknown: "未分類" };
-  const PLAN_COUNTS = { pending: "未開始", running: "轉換中", done: "完成", waiting: "待處理",
+  const PLAN_COUNTS = { pending: "排隊中", running: "轉換中", done: "完成", waiting: "待處理",
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
 
   const CONVERSION = { incomplete: "未完成轉換（未轉換＋失敗）", none: "未轉換", failed: "轉換失敗",

@@ -171,7 +171,8 @@
   const BATCH_CAP = 50;
   const STATUS_FILTERS = [
     ["all", "全部", () => true],
-    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required],
+    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required && r.eligible !== false],
+    ["legacy", "舊版缺少兩輪制資料", (r) => Boolean(r.legacy_screen)],
     ["tune", "待調優（B 類，先跑調優批次）", (r) => Boolean(r.tune_required) && !r.tune_excluded],
     ["excluded", "已排除（調優第一批不合格）", (r) => Boolean(r.tune_excluded)],
     ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
@@ -258,6 +259,25 @@
   const workerState = (worker) => WORKER_STATE[worker.state] || (worker.available ? "可用" : "待確認");
   const lowMemory = (worker) => worker.admission?.ok === false;
   const jobCancelPath = (job) => QUEUE_PATH + "/" + encodeURIComponent(job.id) + "/cancel";
+  const jobPathFor = (code) => "/api/screen/" + encodeURIComponent(code) + "/job";
+  const recoveryLabel = (strategy) => strategy.recovery?.kind === "new_version"
+    ? `送篩新版 v${strategy.version}` : `重試篩選 v${strategy.version}`;
+
+  // Earlier consoles only expose the v2 refusal in the worker's completed attempt.
+  function applyLegacyRefusal(strategy, latest) {
+    if (strategy.legacy_screen !== undefined || strategy.record_state === "current" || !latest || activeJob(strategy)) return strategy;
+    if (latest.version === strategy.version && latest.state === "error" &&
+        latest.message?.includes("凍結版本沒有兩輪制家族、分類與來源證據")) {
+      return { ...strategy, legacy_screen: true, eligible: false, reasons: [latest.message] };
+    }
+    return strategy;
+  }
+
+  function submitScreenJob(strategy, worker) {
+    const body = { version: strategy.version, worker: worker || "auto" };
+    if (strategy.recovery?.kind === "retry") body.retry_of = strategy.recovery.job_id;
+    return FX.post(jobPathFor(strategy.code), body);
+  }
 
   function secondsText(value) {
     const seconds = Math.max(0, Math.round(value));
@@ -301,6 +321,7 @@
     const started = FX.toSec(job.started);
     return h("div.screen-job-indicator", null,
       h("div.screen-job-line", null, h("span.badge." + tone, null, label),
+        job.source === "automatic" ? h("span.small.muted", null, job.retry_of ? "自動重試" : "自動派單") : null,
         worker ? h("span.small.muted", null, (job.worker || job.progress_detail?.worker ? "執行工作站：" : "工作站偏好：") + worker) : null,
         job.state === "running" && started !== null ? h("span.small.muted.screen-elapsed", { "data-started": started }, elapsedText(started)) : null),
       job.state === "running" ? h("div.screen-job-progress", null,
@@ -576,9 +597,14 @@
     const strategyReadNotice = h("div");
     const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
     const taskFeedback = h("div.screen-batch-feedback");
+    const autoSwitch = h("input", { type: "checkbox", role: "switch", "aria-describedby": "auto-screen-status",
+      onchange: changeAutoDispatch });
+    const autoStatus = h("span.small.muted#auto-screen-status");
+    const autoControl = h("div.screen-auto-control", { hidden: true },
+      h("label", null, autoSwitch, "空閒時自動篩選"), autoStatus);
     const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading,
       h("p.small.muted", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。"),
-      jobsError, queueReadNotice, taskFeedback, jobsBox);
+      autoControl, jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
@@ -593,6 +619,7 @@
 
     const selected = new Map();
     const eligibility = new Map();
+    const recovering = new Set();
     const checks = new Map();
     const count = h("span.small.muted.screen-selected", { role: "status" });
     const worker = h("select", { "aria-label": "執行工作站" });
@@ -604,7 +631,8 @@
       h("p.small.muted", null, "在下方勾選要篩選的凍結策略。" + WORKER_HELP),
       h("div.toolbar.screen-dispatch", null, h("label", null, "執行工作站", worker), count, submit, clear), removed, result);
     let destroyed = false, timer = null, queueReady = false, queueSnapshotLoaded = false, submitting = false;
-    let jobsKey = "", terminalKey = null, tableKey = null;
+    let autoEnabled = null, autoSaving = false;
+    let jobsKey = "", terminalKey = null, tableKey = null, eligibilityKey = "";
     let table = null, data = null, capNote = "";
     const view = loadView();
     let sort = view.sort;
@@ -693,7 +721,6 @@
         return;
       }
       if (strategyView.parentNode !== box) FX.fill(box, strategyView);
-      refreshFilterOptions();
       draw();
     }
 
@@ -706,8 +733,14 @@
       sel.value = value;
     }
 
-    function refreshFilterOptions() {
-      const rows = data.strategies;
+    function tableRows() {
+      return data.strategies.map((row) => {
+        const s = eligibility.get(row.code);
+        return s && s.version === row.freeze?.version ? { ...row, eligible: s.eligible, legacy_screen: s.legacy_screen } : row;
+      });
+    }
+
+    function refreshFilterOptions(rows = tableRows()) {
       const uniq = (k) => Array.from(new Set(rows.map((r) => r[k]).filter(Boolean))).sort();
       const symbols = uniq("symbol"), tfs = uniq("timeframe");
       if (filter.symbol && !symbols.includes(filter.symbol)) filter.symbol = "";
@@ -722,11 +755,12 @@
 
     function draw() {
       if (!data) return;
-      refreshFilterOptions();
+      const allRows = tableRows();
+      refreshFilterOptions(allRows);
       const scroll = table?.scrollLeft || 0;
       const focus = document.activeElement?.dataset?.screenCode;
       checks.clear();
-      const rows = filterRows(data.strategies, filter);
+      const rows = filterRows(allRows, filter);
       const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。",
         data.summary_time ? ["相關性比較於 ", FX.timeNode(data.summary_time), "。"] : "還沒有做過全部策略一起的相關性比較。"),
       h("p.small.muted", null, "篩選條件依各策略記錄中的規則版本顯示；不同版本可能採用不同條件。")];
@@ -766,7 +800,7 @@
               `${id} `, stCell(gate.status)))) },
         { key: "stop_reason", label: "結果", title: "停下的門與數值（控制台計劃 P1-3）",
           get: (r) => r.stop_reason || "",
-          fmt: (v, r) => r.tune_required ? h("span", null, h("span.badge", { title: r.tune_required }, r.tune_excluded ? "已排除" : "待調優"),
+          fmt: (v, r) => r.legacy_screen ? h("span.badge", null, "舊版缺少兩輪制資料") : r.tune_required ? h("span", null, h("span.badge", { title: r.tune_required }, r.tune_excluded ? "已排除" : "待調優"),
             v ? h("span.small", { title: "未經調優、用預設參數跑出的舊篩選數字，僅供參考" }, " ", v) : null) :
             v ? h("span", null, r.ruleset_label ? h("span.badge", { title: "篩選規則版本" }, r.ruleset_label) : null, " ", v) : "—" },
         { key: "passed_gates", label: "已過", title: "目前規則版本中已通過的條件數", num: true, get: passedGates, fmt: (v, r) => `${v}/${shownStatuses(r).length}` },
@@ -810,26 +844,95 @@
       }
     }
 
+    function showAutoDispatch(auto) {
+      if (autoSaving) return;
+      autoEnabled = typeof auto?.enabled === "boolean" ? auto.enabled : null;
+      autoControl.hidden = autoEnabled === null;
+      autoSwitch.disabled = !queueReady || autoEnabled === null;
+      autoSwitch.checked = autoEnabled === true;
+      if (autoControl.hidden) return;
+      const modes = { enabled: "已開啟，每 30 秒檢查合格策略與可用算力。", maintenance: "維護排空中，恢復接單後繼續。",
+        starting: "已開啟，正在檢查可用算力。", disabled: "已關閉，已排入的任務會繼續執行。", error: auto.message };
+      FX.fill(autoStatus, modes[auto.state] || "", auto.last_checked ? FX.timeNode(auto.last_checked, "sec", " 上次檢查 ") : null);
+    }
+
+    async function changeAutoDispatch() {
+      if (destroyed || !queueReady || autoEnabled === null || autoSaving) return;
+      const enabled = autoSwitch.checked;
+      autoSaving = true;
+      autoSwitch.disabled = true;
+      FX.clear(taskFeedback);
+      try {
+        const status = await FX.post("/api/screen/auto-dispatch", { enabled });
+        autoSaving = false;
+        if (!destroyed) showAutoDispatch(status);
+      } catch (e) {
+        if (!destroyed) {
+          autoSwitch.checked = autoEnabled;
+          FX.fill(taskFeedback, h("p.small.neg", { role: "alert" }, "自動派單設定未能確認：" + e.message));
+        }
+      } finally {
+        autoSaving = false;
+        if (!destroyed) loadQueue();
+      }
+    }
+
     function renderJobs(jobs, summary, workers) {
-      const key = JSON.stringify([jobs, summary, workers]);
+      const strategies = Array.from(eligibility.values());
+      const key = JSON.stringify([jobs, summary, workers, strategies, Array.from(recovering)]);
       if (jobsKey === key) { updateElapsed(jobsBox); return; }
       jobsKey = key;
       const scroll = jobsBox.querySelector(".screen-task-list")?.scrollTop || 0;
       const active = jobs.filter(activeJob);
       const recent = jobs.filter((job) => !activeJob(job));
+      const attention = strategies.filter((s) => s.recovery || (s.recovery === undefined &&
+        !s.legacy_screen && s.record_state !== "current" && ["error", "interrupted"].includes(s.state)));
       const row = (job) => h("li.screen-task", { "data-job": job.id },
         h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id, "data-focus-key": `screen-task-${job.id}-link` }, job.code),
           h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
         jobIndicator(job, workers, cancelQueued),
           h("span.small.muted.screen-task-time", null, FX.timeNode(job.finished || job.started || job.created, "min", "", "time")));
-      const counts = Object.entries(JOB_STATE).filter(([state]) => !["interrupted", "cancelled", "skipped"].includes(state) || summary[state])
-        .map(([state, [label, tone]]) => h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, summary[state] || 0)));
+      const counts = [["運行中", "run", summary.running], ["排隊中", "idle", summary.queued],
+        ["待處理", attention.length ? "warn" : "idle", attention.length]].map(([label, tone, value]) =>
+        h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, value || 0)));
+      const groups = new Map();
+      for (const job of recent) {
+        const groupKey = job.code + ":" + job.version;
+        if (!groups.has(groupKey)) groups.set(groupKey, []);
+        groups.get(groupKey).push(job);
+      }
+      const history = Array.from(groups.values(), (attempts) => {
+        const latest = attempts[0];
+        const strategy = eligibility.get(latest.code);
+        const failed = attempts.some((j) => j.state === "error" || j.state === "interrupted");
+        let label = JOB_STATE[latest.state]?.[0] || latest.state;
+        if (failed && (latest.state === "done" || (strategy?.record_state === "current" && strategy.record_version === latest.version))) label = "已恢復";
+        else if (strategy?.legacy_screen && strategy.version === latest.version) label = "舊版缺少兩輪制資料";
+        else if (latest.version < strategy?.version) label = "舊版";
+        return h("details.screen-attempt-group", { "data-refresh-key": `screen-history-${latest.code}-v${latest.version}` },
+          h("summary", null, `${latest.name || latest.code} · v${latest.version} · ${label}（${attempts.length} 筆）`),
+          strategy?.legacy_screen && strategy.version === latest.version
+            ? h("a.btn.ghost", { href: strategyLink(strategy.code) }, "查看這個舊版的處理方式") : null,
+          h("ul.screen-task-rows", null, attempts.map(row)));
+      });
       const list = h("div.screen-task-list", null,
         active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
-        recent.length ? h("div.screen-task-recent", null, h("h4", null, "最近任務"),
-          h("ul.screen-task-rows", null, recent.map(row))) : null);
+        attention.length ? h("div.screen-task-recent", null, h("h4", null, "待處理"),
+          h("ul.screen-task-rows", null, attention.map((s) => {
+            const action = s.recovery || { kind: "review", reason: s.reasons?.join("、") || "上次篩選未完成。" };
+            const last = jobs.find((j) => j.id === action.job_id);
+            return h("li.screen-task", null, h("div.screen-task-name", null,
+              h("a", { href: strategyLink(s.code) }, s.name || s.code), h("span.small.muted", null, `v${s.version}`)),
+              h("div.small", null, action.reason || (action.kind === "new_version"
+                ? `前次篩選為 v${action.from_version}。新版已凍結。` : last?.message || "上次篩選未完成。")),
+              action.kind === "review" ? h("a.btn.ghost", { href: strategyLink(s.code) }, "查看原因") :
+                h("button.btn", { type: "button", "data-screen-recovery": s.code, "data-focus-key": "screen-recover-" + s.code,
+                  disabled: !queueReady || recovering.has(s.code), onclick: (event) => recover(s, event.currentTarget) }, recoveryLabel(s)));
+          }))) : h("p.small.muted.screen-task-empty", null, "目前沒有待處理的篩選任務。"),
+        recent.length ? h("details.screen-task-history", { "data-refresh-key": "screen-job-history" },
+          h("summary", null, `歷史紀錄（${recent.length} 筆）`), history) : null);
       FX.refreshDetails(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
-        jobs.length ? list : h("p.small.muted.screen-task-empty", null, "目前沒有篩選任務。"));
+        list);
       list.scrollTop = scroll;
     }
 
@@ -846,7 +949,8 @@
         FX.clear(queueReadNotice);
         FX.clear(jobsError);
         eligibility.clear();
-        for (const s of d.strategies) eligibility.set(s.code, s);
+        for (const s of d.strategies) eligibility.set(s.code,
+          s.legacy_screen === undefined ? applyLegacyRefusal(s, d.jobs.find((j) => j.code === s.code)) : s);
         const changed = [];
         for (const [code, version] of selected) {
           const strategy = eligibility.get(code);
@@ -859,7 +963,11 @@
         batch.hidden = false;
         syncWorkers(worker, d.workers);
         historical.setWorkers(d.workers);
-        updateSelection();
+        const nextEligibility = JSON.stringify(Array.from(eligibility.values(), (s) => [s.code, s.version, s.eligible, s.legacy_screen]));
+        if (eligibilityKey !== nextEligibility && data?.strategies.length) draw();
+        else updateSelection();
+        eligibilityKey = nextEligibility;
+        showAutoDispatch(d.auto_dispatch);
         renderJobs(d.jobs, d.summary, d.workers);
         const finished = JSON.stringify([
           d.jobs.filter((j) => !activeJob(j)).map((j) => j.id),
@@ -870,6 +978,7 @@
       } catch (e) {
         if (destroyed || generation !== queueReadGeneration || submitting) return;
         queueReady = false;
+        autoSwitch.disabled = true;
         updateSelection();
         if (e.status === 404) {
           if (queueSnapshotLoaded) {
@@ -885,6 +994,9 @@
         if (jobsKey) FX.sourceFailure(queueReadNotice, queueReadAt, "篩選任務", e);
         else FX.fill(jobsError, FX.errorBox("暫時無法讀取篩選任務：" + e.message, loadQueue));
       } finally {
+        jobsBox.querySelectorAll("button[data-screen-recovery]").forEach((button) => {
+          button.disabled = !queueReady || recovering.has(button.dataset.screenRecovery);
+        });
         if (!destroyed && generation === queueReadGeneration) {
           timer = setTimeout(loadQueue, center.hidden ? 15000 : 2500);
           if (queueReady && center.hidden) {
@@ -892,6 +1004,28 @@
             box.classList.remove("screen-no-batch");
           }
         }
+      }
+    }
+
+    async function recover(strategy, button) {
+      if (destroyed || !queueReady || recovering.has(strategy.code)) return;
+      const action = strategy.recovery;
+      const destination = action.worker === "local" ? "本機" : "自動選擇工作站";
+      if (!window.confirm(`${recoveryLabel(strategy)}？\n${strategy.name || strategy.code} · ${destination}`)) return;
+      recovering.add(strategy.code);
+      button.disabled = true;
+      try {
+        await submitScreenJob(strategy, action.worker);
+        if (!destroyed) FX.fill(taskFeedback, h("p.small", { role: "status" }, `${strategy.code} v${strategy.version} 已排入篩選隊列。`));
+        FX.refreshStatus();
+      } catch (e) {
+        if (!destroyed) FX.fill(taskFeedback, h("p.small.neg", { role: "alert" }, e.message));
+      } finally {
+        if (!destroyed) await loadQueue();
+        recovering.delete(strategy.code);
+        if (!destroyed) jobsBox.querySelectorAll("button[data-screen-recovery]").forEach((b) => {
+          if (b.dataset.screenRecovery === strategy.code) b.disabled = !queueReady;
+        });
       }
     }
 
@@ -1223,10 +1357,10 @@
       "aria-label": "篩選任務；只定位至清單，不提交任務或執行調優／重跑，也不消耗保留段或正式資料" }, "篩選任務");
     main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, box);
     box.classList.add("screen-detail-body");
-    const jobPath = "/api/screen/" + encodeURIComponent(code) + "/job";
+    const jobPath = jobPathFor(code);
     let timer = null, destroyed = false, submitting = false, detailReadGeneration = 0;
     let flash = "", flashError = "";
-    let lastDetail = null, lastJob = null, detailReadAt = null, jobReadAt = null, workers = [], workersLoaded = false, workerChoice = "auto", detailKey = "";
+    let lastDetail = null, lastJob = null, detailReadAt = null, jobReadAt = null, workers = [], workersLoaded = false, workerChoice = "", detailKey = "";
     let historyKey = "", historyData = null, historyError = "";
     let historyCleanups = [];
     function clearHistoryCharts() {
@@ -1243,7 +1377,10 @@
           workersLoaded ? Promise.resolve(null) : FX.get(QUEUE_PATH),
         ]);
         if (destroyed || generation !== detailReadGeneration) return;
-        if (jobResult.status === "fulfilled") { job = jobResult.value; lastJob = job; jobReadAt = new Date().toISOString(); }
+        if (jobResult.status === "fulfilled") {
+          job = applyLegacyRefusal(jobResult.value, jobResult.value);
+          lastJob = job; jobReadAt = new Date().toISOString();
+        }
         else { jobError = jobResult.reason.message; job = lastJob; }
         const detailSucceeded = detailResult.status === "fulfilled";
         let detail = detailSucceeded ? detailResult.value : lastDetail;
@@ -1330,7 +1467,8 @@
       const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略篩選"));
       const current = Boolean(d.record && d.record_state === "current");
       const active = activeJob(job);
-      const canRun = Boolean(job?.eligible) && !current && !active;
+      const recovery = job?.recovery;
+      const canRun = Boolean(job?.eligible) && !current && !active && recovery?.kind !== "review";
       if (active || job?.state === "done" || job?.state === "skipped" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
       panel.appendChild(h("p.small.muted", null,
         "會依提交時固定的規則版本篩選。需要使用驗證段的流程會先檢查資格與既有使用記錄。"));
@@ -1343,6 +1481,13 @@
         panel.appendChild(jobIndicator(job, workers, jobError ? null : cancel));
       } else if (current) {
         panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
+      } else if (job.legacy_screen) {
+        panel.append(h("p.small", null, `v${job.version} 缺少兩輪制家族、分類與來源證據。新版凍結並通過送篩檢查後，這裡會顯示「送篩新版」。`),
+          h("a.btn.ghost", { href: "#/strategies/" + encodeURIComponent(code) }, "查看策略與來源"));
+      } else if (recovery?.kind === "review") {
+        panel.appendChild(jobMessage({ ...job, message: recovery.reason }, { role: "status" }));
+      } else if (recovery?.kind === "new_version") {
+        panel.appendChild(h("p.small", null, `先前送篩的是 v${recovery.from_version}，目前可送篩的是 v${job.version}。`));
       } else if (job.state === "done" && job.record_state === "stale") {
         panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
       } else if (job.state === "skipped") {
@@ -1367,9 +1512,11 @@
       } else if (canRun) {
         const help = h("p.small.muted", { id: "screen-job-help" }, `本次會篩選凍結版本 v${job.version}；完成後結果會顯示在本頁。`);
         const worker = h("select", { "aria-label": "執行工作站", "data-focus-key": "screen-detail-worker", onchange: () => { workerChoice = worker.value; } });
-        syncWorkers(worker, workers);
-        if (workers.some((w) => w.id === workerChoice && w.enabled !== false)) worker.value = workerChoice;
-        const button = h("button.btn.primary", { type: "button", "data-focus-key": "screen-detail-run", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, "開始篩選");
+        syncWorkers(worker, job.local_screen ? workers.filter((w) => w.id === "local") : workers);
+        const preferred = job.local_screen ? "local" : workerChoice || recovery?.worker || "auto";
+        if (workers.some((w) => w.id === preferred && w.enabled !== false)) worker.value = preferred;
+        const retry = recovery || ["error", "interrupted"].includes(job.state);
+        const button = h("button.btn.primary", { type: "button", "data-focus-key": "screen-detail-run", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, retry ? recoveryLabel(job) : "開始篩選");
         panel.append(help, h("div.toolbar.screen-dispatch", null, workers.length ? h("label", null, "執行工作站", worker) : null, button));
         if (workers.length) panel.appendChild(h("p.small.muted", null, WORKER_HELP));
       } else if (!active && !job.eligible && !current && !job.reasons?.length) {
@@ -1396,13 +1543,13 @@
     }
     async function run(job, worker, button) {
       if (submitting || destroyed) return;
-      const target = worker.value;
+      const target = job.local_screen ? "local" : worker.value;
       const destination = worker.selectedOptions[0]?.textContent;
       if (!window.confirm(`開始篩選 ${code} v${job.version}${destination ? "，由「" + destination + "」執行" : ""}？前四道門通過後才會檢查驗證段，符合條件的既有計算可能重用。`)) return;
       submitting = true; button.disabled = true; worker.disabled = true; button.setAttribute("aria-busy", "true");
       flash = "已送出篩選請求；正在確認隊列狀態。"; flashError = "";
       try {
-        await FX.post(jobPath, target ? { version: job.version, worker: target } : { version: job.version });
+        await submitScreenJob({ ...job, code }, target);
         flash = "已排入篩選隊列。結果完成後會自動更新。";
         FX.refreshStatus();
       } catch (e) {

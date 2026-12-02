@@ -50,6 +50,7 @@ INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations
 MANAGEMENT_DRAIN_CAP = 1024 * 1024
 MANAGEMENT_DRAIN_DEADLINE_S = 2.0
 BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
+BATCH_LEDGER_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/ledger-review")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -69,7 +70,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
-                 screen_runner=None, workstation_checks=False, auto_enroll=False,
+                 screen_runner=None, workstation_checks=False, auto_enroll=False, auto_screen=False,
                  batch_manager=None, operations_snapshot=None, operations_pull=None,
                  operations_quiesce=None, operations_release=None, external_intake_root: Path | None = None):
         self.app = app
@@ -108,6 +109,7 @@ class Server(ThreadingHTTPServer):
         try:
             self.screen_jobs = ScreenJobManager(
                 app.strategies_dir, app.data_dir, state_dir=app.runs_dir / "_screen",
+                auto_enabled=auto_screen,
                 worker_inventory=self.screen_worker_inventory, worker_slots=worker_slots,
                 dispatch_inventory=self.screen_dispatch_inventory if workstation_checks else None,
                 **({"runner": screen_runner} if screen_runner is not None else {}),
@@ -121,12 +123,13 @@ class Server(ThreadingHTTPServer):
                 super().server_close()
             raise
         self._workstation_stop = Event()
+        self._workstation_wake = Event()
+        self._auto_screen_status = {"state": "starting", "last_checked": None}
         self._workstation_thread = None
         self._cancel_reconcile_thread = None
+        if workstation_checks or self.screen_jobs.auto_enabled:
+            self._start_heartbeat()
         if workstation_checks:
-            self._workstation_thread = Thread(target=self._workstation_heartbeat, daemon=True,
-                                              name="workstation-heartbeat")
-            self._workstation_thread.start()
             # 遠端取消未確認的紀錄：定期重新確認並清掉已確認的（同一個停止信號）
             self._cancel_reconcile_thread = Thread(target=self._cancel_reconcile_loop, daemon=True,
                                                    name="remote-cancel-reconcile")
@@ -198,13 +201,68 @@ class Server(ThreadingHTTPServer):
             assignments = {}
         return [j.directory.name for j in journals(root)], assignments, hosts
 
+    def _start_heartbeat(self):
+        if self._workstation_thread is None:
+            self._workstation_thread = Thread(target=self._workstation_heartbeat, daemon=True,
+                                              name="workstation-heartbeat")
+            self._workstation_thread.start()
+
+    def auto_screen_status(self):
+        enabled = self.screen_jobs.auto_enabled
+        status = dict(self._auto_screen_status, enabled=enabled)
+        if not enabled:
+            status["state"] = "disabled"
+        elif self._admission_closed:
+            status["state"] = "maintenance"
+        return status
+
+    def set_auto_screen(self, enabled):
+        if self.screen_jobs.auto_enabled != enabled:
+            self.screen_jobs.set_auto_enabled(enabled)
+            self._auto_screen_status = {"state": "starting", "last_checked": None}
+            if enabled:
+                self._workstation_wake.set()
+                self._start_heartbeat()
+        return self.auto_screen_status()
+
     def _workstation_heartbeat(self):
+        next_scan = 0.0
         while not self._workstation_stop.is_set():
+            if self._workstation_wake.is_set():
+                self._workstation_wake.clear()
+                next_scan = 0.0
             try:
-                self.screen_worker_inventory()
-            except (OSError, ValueError):
-                pass
-            self._workstation_stop.wait(10)
+                hosts = self.screen_worker_inventory()
+                if self.screen_jobs.auto_enabled and time.monotonic() >= next_scan:
+                    next_scan = time.monotonic() + 30
+                    self._auto_screen_scan(hosts)
+            except Exception as exc:
+                if self.screen_jobs.auto_enabled:
+                    self._auto_screen_status = {"state": "error", "last_checked": int(time.time()),
+                                                "message": f"自動送篩檢查失敗（{type(exc).__name__}）"}
+                    print(f"自動送篩檢查失敗：{type(exc).__name__}: {exc}", file=sys.stderr)
+            self._workstation_wake.wait(10)
+
+    def _auto_screen_scan(self, hosts):
+        from ..operations.admission import AdmissionClosed
+        from ..operations.batches import BatchOperations
+        if not self.screen_jobs.auto_enabled:
+            return []
+        if self._admission_closed:
+            self._auto_screen_status = {"state": "maintenance", "last_checked": int(time.time())}
+            return []
+        try:
+            with self.admission_gate.work_lease("screen-auto-dispatch"):
+                reserved = BatchOperations.pending_screen_codes(self.app.strategies_dir.parent / ".cache")
+                generating = getattr(self.gen, "is_active", None)
+                candidates = (d for d in api._strategy_dirs(self.app) if d.name not in reserved
+                              and not (generating and generating(d.name)))
+                jobs = self.screen_jobs.submit_available(candidates, hosts)
+        except AdmissionClosed:
+            self._auto_screen_status = {"state": "maintenance", "last_checked": int(time.time())}
+            return []
+        self._auto_screen_status = {"state": "enabled", "last_checked": int(time.time())}
+        return jobs
 
     def _active_optimize_tags(self):
         """Tags of tuning cases currently marked running (read from batch files, no lock held)."""
@@ -284,6 +342,7 @@ class Server(ThreadingHTTPServer):
         if getattr(self, "auto_enroller", None) is not None:
             self.auto_enroller.stop()
         self._workstation_stop.set()
+        self._workstation_wake.set()
         if self._workstation_thread is not None:
             self._workstation_thread.join()
         if getattr(self, "_cancel_reconcile_thread", None) is not None:
@@ -386,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
                     path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
-            elif method == "POST" and path == EXTERNAL_VALIDATION_PATH:
+            elif method == "POST" and (path == EXTERNAL_VALIDATION_PATH or BATCH_LEDGER_REVIEW_PATH.fullmatch(path)):
                 from ..operations.admission import AdmissionClosed
                 try:
                     # Admit under the server lock, then run backtest work without
@@ -452,7 +511,8 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
         return (path in INDEPENDENT_OPERATIONS_POSTS
-                or path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel"}
+                or path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel",
+                            "/api/screen/auto-dispatch"}
                 or bool(re.fullmatch(r"/api/screen/jobs/[0-9a-f]{12}/cancel", path))
                 or bool(re.fullmatch(r"/api/batches/[^/]+/(pause|cancel)", path)))
 
@@ -597,6 +657,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
             return 200, self.server.batch_manager.detail(match.group(1))
+        match = BATCH_LEDGER_REVIEW_PATH.fullmatch(path)
+        if match and method == "POST":
+            self._check_token()
+            if self.server.batch_manager is None:
+                raise ApiError(503, "批次管理尚未啟用")
+            body = self._read_json(4096)
+            if not isinstance(body, dict) or set(body) - {"review_id"}:
+                raise ApiError(400, "覆核請求格式不符")
+            try:
+                return 200, self.server.batch_manager.review_ledgers(match.group(1), body.get("review_id"))
+            except (ValueError, RuntimeError) as exc:
+                raise ApiError(409, str(exc)) from None
         match = BATCH_CONTROL_PATH.fullmatch(path)
         if match and method == "POST":
             if self.server.batch_manager is None:
@@ -704,6 +776,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(409, str(exc)) from None
                 self.server._admission_closed = False
                 self.server._quiesce_token = None
+                if self.server.screen_jobs.auto_enabled:
+                    self.server._workstation_wake.set()
                 return 202, {"ok": True, "state": "released", "snapshot": result,
                              "admission": gate_result}
         if method == "POST":
@@ -1018,6 +1092,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_token()
                 return 202, self.server.market_prewarm.submit(self._read_json(8192))
             raise ApiError(405, "不支持的請求")
+        if path == "/api/screen/auto-dispatch":
+            if method == "GET":
+                return 200, self.server.auto_screen_status()
+            if method != "POST":
+                raise ApiError(405, "不支持的請求")
+            self._check_token()
+            body = self._read_json(1024)
+            if not isinstance(body, dict) or set(body) != {"enabled"} or type(body["enabled"]) is not bool:
+                raise ApiError(400, "請指定開啟或關閉自動派單")
+            return 200, self.server.set_auto_screen(body["enabled"])
         if path == "/api/screen/jobs":
             if method == "GET":
                 return 200, self._screen_jobs()
@@ -1044,9 +1128,13 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 self._check_token()
                 body = self._read_json(4096)
-                if not isinstance(body, dict) or "version" not in body or set(body) - {"version", "worker"}:
+                if not isinstance(body, dict) or "version" not in body or set(body) - {"version", "worker", "retry_of"}:
                     raise ApiError(400, "請提供當前凍結版本")
-                return 202, self.server.screen_jobs.submit(code, body["version"], body.get("worker", "auto"))
+                if "retry_of" in body and (not isinstance(body["retry_of"], str)
+                                           or not re.fullmatch(r"[0-9a-f]{12}", body["retry_of"])):
+                    raise ApiError(400, "原篩選任務編號格式不符")
+                return 202, self.server.screen_jobs.submit(code, body["version"], body.get("worker", "auto"),
+                                                           retry_of=body.get("retry_of"))
             raise ApiError(405, "不支持的請求")
         opt = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"(?:/([0-9a-f]{12}))?", path)
         if opt:
@@ -1314,13 +1402,14 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError) as e:
             raise ApiError(409, f"指派未變更，請重新預覽：{e}") from None
 
-    def _screen_job_detail(self, code: str, *, snapshot=None) -> dict:
-        from ..screen.core import validation_log_path
+    def _screen_job_detail(self, code: str, *, snapshot=None, submission=None) -> dict:
+        from ..screen.core import submission_snapshot, validation_log_path
         from .screen_jobs import strategy_snapshot
 
         manager = self.server.screen_jobs
+        submission = submission or submission_snapshot()
         name, fz, record, reasons = snapshot or strategy_snapshot(
-            self.server.app.strategies_dir, code, validation_log=validation_log_path())
+            self.server.app.strategies_dir, code, validation_log=validation_log_path(), rules=submission["rules"])
         version = fz.get("version")
         job = manager.get(code, version)
         if manager.active_for(code):
@@ -1332,28 +1421,32 @@ class Handler(BaseHTTPRequestHandler):
                    **dict.fromkeys(("progress", "progress_detail", "worker_requested", "worker", "worker_label",
                                     "created", "updated", "started", "finished"))}
         return {**job, "name": name, "code": code, "eligible": not reasons, "reasons": reasons, "version": version,
+                "legacy_screen": bool(fz.get("legacy_screen")), "local_screen": bool(fz.get("local_screen")),
+                "recovery": manager.recovery(code, fz, record, reasons, submission),
                 "record_state": record_state, "record_version": record.get("version") if record else None,
                 "record_sheet_sha256": record.get("sheet_sha256") if record else None,
                 "record_code_sha256": record.get("code_sha256") if record else None}
 
     def _screen_jobs(self) -> dict:
-        from ..screen.core import validation_log_path
+        from ..screen.core import submission_snapshot, validation_log_path
         from .screen_jobs import RECENT, strategy_snapshot
 
         manager = self.server.screen_jobs
         result = manager.listing()
         strategies, history = [], []
         validation_log = validation_log_path()
+        submission = submission_snapshot()
         for d in api._strategy_dirs(self.server.app):
             try:
-                snapshot = strategy_snapshot(self.server.app.strategies_dir, d.name, validation_log=validation_log)
-                detail = self._screen_job_detail(d.name, snapshot=snapshot)
+                snapshot = strategy_snapshot(self.server.app.strategies_dir, d.name, validation_log=validation_log,
+                                             rules=submission["rules"])
+                detail = self._screen_job_detail(d.name, snapshot=snapshot, submission=submission)
             except ApiError as exc:
                 strategies.append({"code": d.name, "name": d.name, "version": None, "eligible": False,
                                    "reasons": [exc.message], "state": "idle", "record_state": "none"})
                 continue
             strategies.append({k: detail[k] for k in ("code", "name", "version", "eligible", "reasons",
-                                                       "state", "record_state")})
+                                                       "state", "record_state", "record_version", "legacy_screen", "recovery")})
             record = snapshot[2]
             if detail["record_version"] is None or manager.get(d.name, detail["record_version"]):
                 continue
@@ -1370,7 +1463,9 @@ class Handler(BaseHTTPRequestHandler):
         result["jobs"] = active + sorted(recent + history, key=lambda row: row["finished"] or "", reverse=True)[:RECENT]
         result["summary"]["done"] += len(history)
         result["summary"]["total"] += len(history)
-        return {**result, "workers": manager.workers(), "strategies": strategies}
+        return {**result, "workers": manager.workers(), "strategies": strategies,
+                "auto_dispatch": self.server.auto_screen_status()}
+
     def _static(self, path: str):
         if path in ("/", "/index.html"):
             rel = "index.html"
@@ -1391,7 +1486,7 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, screen_runner=None, env=None, strategies_dir=None, gen=None,
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
-                workstation_checks=False, auto_enroll=False, batch_manager=None,
+                workstation_checks=False, auto_enroll=False, auto_screen=False, batch_manager=None,
                 operations_snapshot=None, operations_pull=None, operations_quiesce=None,
                 operations_release=None, external_intake_root: Path | None = None) -> Server:
     from ..data import config
@@ -1412,7 +1507,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
     server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
-                    workstation_checks=workstation_checks, auto_enroll=auto_enroll,
+                    workstation_checks=workstation_checks, auto_enroll=auto_enroll, auto_screen=auto_screen,
                     batch_manager=batch_manager, operations_snapshot=operations_snapshot,
                     operations_pull=operations_pull, operations_quiesce=operations_quiesce,
                     operations_release=operations_release, external_intake_root=external_intake_root)
@@ -1484,7 +1579,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
     from ..data import config
     ROOT = config.ROOT
 
-    srv = make_server(port, workstation_checks=True, auto_enroll=True, inbox_opts={"directory": ROOT / "收件",
+    auto_screen = (config.settings().get("console") or {}).get("auto_screen") is True
+    srv = make_server(port, workstation_checks=True, auto_enroll=True, auto_screen=auto_screen, inbox_opts={"directory": ROOT / "收件",
                                       "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
     from ..operations.batches import BatchOperations, ConsoleBatchScheduler
     scripts_dir = str(ROOT / "scripts")
@@ -1518,7 +1614,7 @@ def serve(port: int = DEFAULT_PORT) -> None:
         running = set((queue.get("running") or {}).keys()) - own_codes
         jobs_view = srv.screen_jobs.listing()
         screen_busy = {row.get("code") for row in jobs_view.get("jobs", [])
-                       if row.get("state") in ("queued", "running") and row.get("code") not in own_codes}
+                       if batch_coordinator.is_development_screen(row) and row.get("code") not in own_codes}
         return {"development_busy": bool(queued or running or screen_busy),
                 "model_ok": batch_coordinator.model_policy_ok(gen)}
 

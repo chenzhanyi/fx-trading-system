@@ -487,6 +487,33 @@ def test_resume_fails_closed_on_unknown_quota_or_development_guard(tmp_path):
         ops.control(row["id"], "resume", _body(paused))
 
 
+def test_operator_quota_decision_is_scoped_and_preserves_manual_pause(tmp_path, monkeypatch):
+    import json
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import main_batch_coordinator as coordinator
+
+    ops = _ops(tmp_path, quota=None)
+    row = ops.listing()["batches"][0]
+    ops.control(row["id"], "pause", _body(row))
+    paused = ops.detail(row["id"])
+    state_dir = tmp_path / "state/main-batch-coordinator"
+    monkeypatch.setattr(coordinator, "STATE_DIR", state_dir)
+    monkeypatch.setattr(coordinator, "read_quota", lambda: None)
+    batch = {"number": row["batch_number"], "sha256": row["batch_sha256"]}
+    marker = coordinator.cohort_control_dir(batch) / "manual-quota.json"
+    marker.write_text(json.dumps({"policy": "operator_managed", "batch_sha256": "different"}))
+    with pytest.raises(RuntimeError, match="quota is unknown"):
+        ops.control(row["id"], "resume", _body(paused))
+    marker.write_text(json.dumps({"policy": "operator_managed", "batch_sha256": batch["sha256"]}))
+    quota = coordinator.batch_quota(batch)
+    assert coordinator.quota_has_capacity(quota)
+    assert not coordinator.quota_has_capacity(coordinator.batch_quota({**batch, "number": 2}))
+    assert coordinator.coordinator_pause_reason(manual_pause=True, development_busy=False,
+                                                model_ok=True, quota=quota) == "manual_pause"
+    assert ops.detail(row["id"])["state"] == "paused"
+    assert ops.control(row["id"], "resume", _body(paused))["ok"]
+
+
 def test_batch_control_rejects_wrong_native_plan_id(tmp_path):
     import time
     ops = _ops(tmp_path, native={"id": "native-plan-1", "state": "running"})

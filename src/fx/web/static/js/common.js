@@ -255,6 +255,10 @@
     if (panel.summary && typeof panel.summary === "object") {
       const metricLabels = { total: "任務總數", running: "執行中", queued: "排隊中", awaiting_human: "待你處理", needs_you: "需要你決定", freezable: "可凍結", failed: "失敗／中斷", frozen: "已凍結", current: "當前結果", passed: "通過", historical: "歷史結果", not_screened: "未篩選" };
       const metricHints = { running: "查看目前執行步驟與開始時間。", queued: "查看隊列並確認受理狀態。", awaiting_human: "打開待你裁定的任務。", needs_you: "檢查阻塞項並決定下一步。", failed: "查看錯誤後決定是否重跑。", passed: "通過當前凍結版本的篩選。", historical: "歷史結果不代表目前版本狀態。", current: "只統計當前凍結版本結果。" };
+      if (cards.some((card) => card.entity_id === "screen")) {
+        metricLabels.failed = "未通過篩選條件";
+        metricHints.failed = "打開策略可查看未通過的條件與數值。";
+      }
       const metrics = Object.entries(panel.summary).filter(([, v]) => typeof v === "number").map(([key, value]) =>
         FX.h("div.projection-metric", { title: metricHints[key] || "此數字來自目前投影快照" },
           FX.h("b", null, String(value)), FX.h("span", { title: key }, Object.hasOwn(metricLabels, key) ? metricLabels[key] : key)));

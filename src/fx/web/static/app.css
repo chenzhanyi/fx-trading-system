@@ -188,6 +188,13 @@ dl.kv.screen-detail-meta { margin-bottom: 16px; }
 .screen-gate-reasons { margin: 0; padding-inline-start: 1.25rem; color: var(--muted); }
 .screen-gate-reasons li + li { margin-top: 4px; }
 .screen-task-figures, .screen-job-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.screen-auto-control:not([hidden]), .screen-auto-control label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.screen-auto-control label { min-height: 28px; cursor: pointer; font-weight: 600; }
+.screen-auto-control input[role=switch] { appearance: none; width: 32px; height: 18px; margin: 0; border: 1px solid var(--muted); border-radius: 10px; background: var(--panel-3); cursor: pointer; }
+.screen-auto-control input[role=switch]::before { content: ""; display: block; width: 12px; height: 12px; margin: 2px; border-radius: 50%; background: var(--muted); }
+.screen-auto-control input[role=switch]:checked { background: var(--accent); border-color: var(--accent); }
+.screen-auto-control input[role=switch]:checked::before { transform: translateX(14px); background: var(--accent-ink); }
+@media (forced-colors: active) { .screen-auto-control input[role=switch] { appearance: auto; } }
 .screen-task-figure { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-sm); }
 .screen-task-figure b { color: var(--text); font-family: var(--font-mono); }
 .screen-worker-slots, .screen-cache-jobs { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
@@ -212,6 +219,9 @@ dl.kv.screen-detail-meta { margin-bottom: 16px; }
 .screen-task-name a { font-weight: 650; }
 .screen-task-name > span:nth-child(3) { flex-basis: 100%; }
 .screen-task-recent h4 { color: var(--muted); margin: 10px 0 5px; font-size: var(--fs-sm); }
+.screen-task-history { margin-top: 12px; border-top: 1px solid var(--line); }
+.screen-task-history summary { cursor: pointer; padding: 7px 0; }
+.screen-attempt-group { margin-inline-start: 16px; color: var(--muted); font-size: var(--fs-sm); }
 p.screen-task-empty { margin-top: 10px; }
 .screen-job-indicator { display: grid; gap: 5px; }
 .screen-timings { display: grid; gap: 2px; }

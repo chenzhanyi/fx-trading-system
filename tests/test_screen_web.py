@@ -213,9 +213,12 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
   out.candidateGateCount = T.passedGates({ gate_statuses: ["pass", "pass", "pass", "pass", "pass", "candidate"] });
   out.gateStatusLabels = [T.statusText("candidate"), T.statusText("statistical_fail")];
   out.correlationGateName = T.v2GateName("correlation");
+  const old = { ...ROWS[0], eligible: false, legacy_screen: true };
+  out.legacyFilter = ["todo", "legacy"].map((status) => T.filterRows([old], { status }).length);
 """, rows=MIXED)
     assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1,
-                             "pending": 0, "redundant": 0, "tune": 0, "excluded": 0}
+                             "pending": 0, "redundant": 0, "tune": 0, "excluded": 0, "legacy": 0}
+    assert out["legacyFilter"] == [0, 1]
     assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
     assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
     assert out["byStatus"]["failed"] == ["d_fail"] and out["byStatus"]["passed"] == ["e_pass"]

@@ -77,6 +77,26 @@ def _classification_evidence(classification: str, value: dict) -> None:
         raise LineageError("ambiguous classification cannot enter v2; use A or B with evidence")
 
 
+def frozen_metadata(code: str, current: dict | None, *, check_sources=False) -> dict:
+    """Read the v2 declaration. Execution validates sources at registration after pregate."""
+    metadata = current.get("screen_v2") if isinstance(current, dict) else None
+    if not isinstance(metadata, dict):
+        raise LineageError(f"{code}：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩")
+    family, classification = metadata.get("family_id"), metadata.get("classification")
+    if not isinstance(family, str) or not family.strip() or classification not in ("A", "B"):
+        raise LineageError(f"{code}：凍結版本的家族或 A/B 分類無效")
+    if check_sources:
+        _validated_evidence(classification, metadata.get("family_source_evidence"), metadata.get("source_evidence"))
+    return metadata
+
+
+def _validated_evidence(classification, family_source, version_source):
+    family = _evidence(family_source)
+    version = _evidence(version_source or family_source)
+    _classification_evidence(classification, version)
+    return family, version
+
+
 class LineageLedger:
     """SQLite ledger. The database path is injectable for isolated testing/deployment."""
 
@@ -142,9 +162,7 @@ class LineageLedger:
                         source_evidence: dict, *, version_evidence: dict | None = None,
                         strategy_code: str | None = None,
                         version_id: str | None = None, freeze_fingerprints: dict | None = None) -> dict:
-        family_evidence = _evidence(source_evidence)
-        version_proof = _evidence(version_evidence or source_evidence)
-        _classification_evidence(classification, version_proof)
+        family_evidence, version_proof = _validated_evidence(classification, source_evidence, version_evidence)
         if not symbol or not family_id:
             raise LineageError("symbol and family_id are required")
         code = strategy_code or family_id

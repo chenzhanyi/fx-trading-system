@@ -1,32 +1,65 @@
-"""2026-11-22：Claude 5 小時上限訊息未被識別為額度用盡，計劃連燒 18 條；快速連續失敗須自動暫停計劃。"""
+"""Single-strategy dispatch failures and operator controls on conversion plans."""
 import threading
 
 import pytest
 
 from fx.inbox.plan import PlanError, PlanManager
+from fx.inbox.store import Store, code_for
+from test_inbox_ingest import _flow
 
 
-def _item(i, status, secs):
-    return {"key": f"k{i}", "status": status, "started": f"2026-11-22T16:4{i}:00+00:00",
-            "finished": f"2026-11-22T16:4{i}:{secs:02d}+00:00", "note": "出錯：AI 運行出錯"}
+@pytest.mark.parametrize("fault", ["preflight", "source", "import", "enqueue"])
+def test_rejected_item_frees_window_for_next_and_stays_failed_after_reload(tmp_path, monkeypatch, fault):
+    flow = _flow(tmp_path)
+    store = Store(flow.root / "_收件庫.json")
+    keys = ["doc-0123456789:I01", "doc-0123456789:I02"]
+    bad_code, good_code = map(code_for, keys)
+    path = tmp_path / "plan.json"
+    first_read = True
+
+    def source(key):
+        nonlocal first_read
+        if key == keys[0] and fault in ("preflight", "source"):
+            if fault == "preflight" or not first_read:
+                raise ValueError("來源已損壞")
+            first_read = False
+        return {"text": "快線上穿慢線做多。", "symbol": "EURUSD", "fingerprint": key}
+
+    if fault == "import":
+        original = flow.import_items
+        def fail_import(items):
+            if items[0]["code"] == bad_code:
+                raise OSError("無法建立策略檔案")
+            return original(items)
+        monkeypatch.setattr(flow, "import_items", fail_import)
+    if fault == "enqueue":
+        original = flow._enqueue
+        def fail_enqueue(directory, *args, **kwargs):
+            if directory.name == bad_code:
+                raise OSError("無法寫入這筆任務的狀態")
+            return original(directory, *args, **kwargs)
+        monkeypatch.setattr(flow, "_enqueue", fail_enqueue)
+
+    manager = PlanManager(flow, store, path, source, start_thread=False)
+    manager.create(keys, {"parallel": 1, "window_limit": 1})
+    manager = PlanManager(flow, store, path, source, start_thread=False)
+    manager.tick()
+    plan = manager.status()["plan"]
+    bad, good = plan["items"]
+    assert plan["state"] == "running" and plan["counts"] == {"failed": 1, "running": 1}
+    assert bad["note"] and bad["finished"] and bad["started"] is None
+    assert good["code"] == good_code and flow.list()["queue"]["queued"] == [good_code]
+    assert manager.data["active"]["starts"] == [good["started"]]
 
 
-def _run(items):
-    p = {"state": "running", "items": items}
-    PlanManager._fast_fail_guard(PlanManager.__new__(PlanManager), p)
-    return p
-
-
-def test_three_fast_failures_pause_plan():
-    p = _run([_item(1, "done", 50), _item(2, "failed", 2), _item(3, "failed", 3), _item(4, "failed", 2)])
-    assert p["state"] == "paused" and "自動暫停" in p["note"]
-
-
-def test_slow_failure_or_success_in_tail_keeps_running():
-    assert _run([_item(1, "failed", 2), _item(2, "failed", 2), _item(3, "done", 5)])["state"] == "running"
-    slow = _item(3, "failed", 0); slow["finished"] = "2026-11-22T16:55:00+00:00"
-    assert _run([_item(1, "failed", 2), _item(2, "failed", 2), slow])["state"] == "running"
-    assert _run([_item(1, "failed", 2), _item(2, "failed", 2)])["state"] == "running"
+def test_unreadable_plan_returns_its_terminal_receipt(tmp_path):
+    flow = _flow(tmp_path)
+    def missing(key):
+        raise KeyError(key)
+    manager = PlanManager(flow, Store(flow.root / "_收件庫.json"), tmp_path / "plan.json", missing, start_thread=False)
+    receipt = manager.create(["doc-0123456789:I01"], {})["plan"]
+    assert receipt["state"] == "done" and receipt["counts"] == {"failed": 1}
+    assert manager.status()["last"]["id"] == receipt["id"] and manager.status()["plan"] is None
 
 
 @pytest.mark.parametrize(("action", "state"), [("pause", "running"), ("resume", "paused"), ("cancel", "running")])

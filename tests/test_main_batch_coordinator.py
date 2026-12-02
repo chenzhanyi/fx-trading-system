@@ -105,6 +105,21 @@ def test_terminal_reason_categories_require_evidence_and_ignore_duration():
     assert coordinator.generation_failure_category({"status": "pending"}) == "未執行/仍在運行"
 
 
+def test_idle_screens_do_not_pause_generation_and_operator_screens_still_take_priority(monkeypatch):
+    gen = {"queue": {"paused": False, "queued": [], "running": {}}}
+    jobs = [{"code": "idle", "state": "running", "source": "automatic"}]
+    replies = {"/api/gen": gen, "/api/screen/jobs": {"jobs": jobs}, "/api/inbox/plan": {"plan": None}}
+    monkeypatch.setattr(coordinator, "json_request", lambda path: replies[path])
+    monkeypatch.setattr(coordinator, "model_policy_ok", lambda _: True)
+    monkeypatch.setattr(coordinator, "batch_quota", lambda _: {"used_percent": 5})
+    assert coordinator.active_development_work() == []
+    assert coordinator.wait_for_dispatch_window({"number": 1}) == {"used_percent": 5}
+    assert coordinator._managed_dispatch_guard({"number": 1}) == ({"used_percent": 5}, None)
+    jobs.append({"code": "manual", "state": "queued"})
+    assert coordinator.active_development_work() == ["manual"]
+    assert coordinator._managed_dispatch_guard({"number": 1}) == (None, "development_work")
+
+
 def test_quota_pause_and_resume_guards_and_dispatch_policy():
     assert coordinator.coordinator_pause_reason(manual_pause=False, development_busy=False,
         model_ok=True, quota={"used_percent": 75}) == "quota_unknown_or_below_25_percent_reserve"
@@ -437,7 +452,7 @@ def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(mo
     manifest = {"plan_settings": {"auto_freeze": True}}
     candidate = {"id": "p-existing", "created": "2026-11-20T00:00:01+00:00",
                  "items": [{"key": "k1", "code": "A1"}],
-                 "settings": coordinator.expected_plan_settings(manifest, batch)}
+                 "settings": coordinator.expected_plan_settings(manifest, batch, model="gpt-6.1-sol")}
     responses = {"/api/inbox/plan": {"plan": None, "last": candidate},
                  "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
     calls = []
@@ -447,6 +462,9 @@ def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(mo
     assert found["id"] == "p-existing"
     assert checkpoint["active_batch"]["plan_id"] == "p-existing"
     assert calls == ["/api/inbox/plan", "/api/gen/A1"]
+    current = {"active_batch": {"started_at": "2026-11-20T00:00:00+00:00", "plan_model": "gpt-6.2-sol"}}
+    with pytest.raises(RuntimeError, match="no matching API receipt"):
+        coordinator.reconcile_uncertain_submission(manifest, batch, current)
 
 
 def test_managed_tick_takes_over_checkpoint_without_posting_new_plan(monkeypatch, tmp_path):
@@ -488,7 +506,7 @@ def test_reconcile_uncertain_post_before_validating_imported_keys(monkeypatch, t
     manifest = {"manifest_sha256": "fixture-sha", "batches": [batch]}
     checkpoint = {"manifest_sha256": "fixture-sha", "next_batch": 1,
         "active_batch": {"number": 1, "batch_sha256": "batch-sha", "state": "submission_uncertain",
-            "started_at": "2026-11-20T00:00:00+00:00", "keys": ["k1"],
+            "started_at": "2026-11-20T00:00:00+00:00", "keys": ["k1"], "plan_model": "gpt-6.2-sol",
             "origin_family_ids": {"k1": "f1"}, "fingerprints": {"k1": "fp1"}}, "completed": {}}
     manifest["plan_settings"] = {"auto_freeze": True}
     candidate = {"id": "p-reconciled", "created": "2026-11-20T00:00:01+00:00",
@@ -595,7 +613,7 @@ def test_preflight_matches_live_api_fixture_schema(monkeypatch):
         "/api/gen": {"queue": {"queued": [], "running": {}, "paused": False},
                       "settings": {"provider": "codex", "agent_roles": {
                           "sheet": "codex-sol", "impl": "codex-sol", "review": "codex-sol"},
-                          "agents": {"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol",
+                          "agents": {"codex-sol": {"provider": "codex", "model": "gpt-6.2-sol",
                                                       "available": True}}}},
         "/api/screen/jobs": {"summary": {"running": 0}, "jobs": [], "workers": []},
     }
@@ -616,15 +634,30 @@ def test_quota_app_server_read_failure_is_unknown(monkeypatch):
     assert not coordinator.quota_has_capacity(None)
 
 
+def test_project_codex_profile_and_new_batch_stages_use_the_same_model():
+    from fx.data.config import settings
+
+    generation = settings()["gen"]
+    model = generation["agent_profiles"]["codex-sol"]["model"]
+    batch = {"keys": [], "family_ids": {}, "idea_snapshots": {}}
+    planned = coordinator.expected_plan_settings({"plan_settings": {}}, batch)
+    assert generation["provider"] == "codex"
+    assert model == generation["codex_model"] == "gpt-6.2-sol"
+    assert planned["models"] == {role: {"model": model} for role in ("sheet", "impl", "review")}
+    assert coordinator.APPROVED_GENERATION_AGENTS["codex-sol"] == ("codex", model)
+
+
 def test_model_policy_accepts_only_uniform_approved_agents():
     """2026-11-22：主批核准 codex-sol 或 claude-sonnet-high，三階段必須一致且 CLI 可用。"""
-    agents = {"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol", "available": True},
+    agents = {"codex-sol": {"provider": "codex", "model": "gpt-6.2-sol", "available": True},
               "claude-sonnet-high": {"provider": "claude", "model": "sonnet", "available": True},
               "claude-opus": {"provider": "claude", "model": "opus", "available": True}}
     def gen(provider, roles, **over):
         return {"settings": {"provider": provider, "agents": {**agents, **over},
                              "agent_roles": dict(zip(("sheet", "impl", "review"), roles))}}
     assert coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3))
+    assert not coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3,
+        **{"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol", "available": True}}))
     assert coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high"] * 3))
     assert not coordinator.model_policy_ok(gen("claude", ["claude-opus"] * 3))
     assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high", "claude-sonnet-high", "codex-sol"]))

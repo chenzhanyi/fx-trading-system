@@ -233,12 +233,16 @@ def _file_lock(path: Path, *, shared: bool = False):
 
 
 def _log_uses(path: Path, t: Target) -> int:
+    return validation_use_count(path, t.code, t.sheet_sha256, t.code_sha256)
+
+
+def validation_use_count(path: Path, code: str, sheet_sha256: str, code_sha256: str) -> int:
     with _file_lock(_validation_lock_dir(path) / "ledger.lock", shared=True):
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     n = 0
     for line in lines:
         f = line.split("\t")
-        if len(f) >= 5 and f[1] == t.code and f[3] == t.sheet_sha256 and f[4] == t.code_sha256:
+        if len(f) >= 5 and (f[1], f[3], f[4]) == (code, sheet_sha256, code_sha256):
             n += 1
     return n
 
@@ -944,7 +948,7 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     """Reserve lineage N before invoking the isolated v2 scorer; fail closed without provenance."""
     from ..data import config
     from dataclasses import replace
-    from .v2_lineage import LineageError, LineageLedger
+    from .v2_lineage import LineageError, LineageLedger, frozen_metadata
 
     ledger_path = config.settings().get("screen_v2", {}).get("family_ledger")
     if not ledger_path:
@@ -1035,14 +1039,10 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
                 continue
             freeze = json.loads((target.dir / "凍結.json").read_text(encoding="utf-8"))
             current = freeze.get("current") if isinstance(freeze, dict) else None
-            metadata = current.get("screen_v2") if isinstance(current, dict) else None
-            if not isinstance(metadata, dict):
-                raise ScreenRefused(f"{target.code}：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩")
-            family_id = metadata.get("family_id")
-            classification = metadata.get("classification")
+            metadata = frozen_metadata(target.code, current)
+            family_id = metadata["family_id"]
+            classification = metadata["classification"]
             evidence = metadata.get("source_evidence")
-            if not isinstance(family_id, str) or classification not in ("A", "B"):
-                raise ScreenRefused(f"{target.code}：凍結版本的家族或 A/B 分類無效")
             uses_validation = classification == "B" or a_validation_gate(rules["config"]) is not None
             if uses_validation and (_log_uses(log, target) or validation_pending_path(
                     log, target.code, target.sheet_sha256, target.code_sha256).exists()):

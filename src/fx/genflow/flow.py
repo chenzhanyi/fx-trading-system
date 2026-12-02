@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import collections
+import filecmp
 import hashlib
 import json
 import math
@@ -754,7 +755,10 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             writable = [rule[5:-1].removesuffix("/**") for rule in allow if rule.startswith("Edit(")]
             argv = cx.build_argv(binary, instructions=system_prompt, task=task, writable=writable,
                                  model=model, effort=effort, role=role)
-            env, normalize = cx.role_env(), cx.Events()
+            task = argv[-1]  # Log the task actually delivered, including Codex's file tools.
+            wd = ws / "strategies" / code
+            materials = [wd / "規則單.md", *(wd / stt.SOURCE_DIR).glob("*")] if role == "sheet" else []
+            env, normalize = cx.role_env(), cx.Events(ws, materials)
         else:
             bin_dir.mkdir(exist_ok=True)
             node = sandbox.find_node()
@@ -787,9 +791,12 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 r = self._running.get(code)
                 return self._stopping or bool(r and r["cancel"])
 
-        return cl.run(argv, cwd=ws, env=env, log_dir=log_dir, timeout_s=float(self.cfg.timeout_minutes) * 60,
-                      max_output_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024), on_start=on_start,
-                      cancelled=cancelled, normalize=normalize)
+        result = cl.run(argv, cwd=ws, env=env, log_dir=log_dir, timeout_s=float(self.cfg.timeout_minutes) * 60,
+                        max_output_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024), on_start=on_start,
+                        cancelled=cancelled, normalize=normalize)
+        if normalize is not None and role == "sheet":
+            result.material_read = normalize.material_read
+        return result
 
     def _execution(self, d: Path, role: str, run: dict | None):
         selection = run if run is not None else {"provider": self.provider, "agent_roles": self.agent_roles}
@@ -985,7 +992,25 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             ai = (stt.read(d) or {}).get("ruling_mode") == "ai"
             block = prompts.parse_result_block(res.result_text) or {}
             engine_gap = ai and block.get("status") == "engine_gap"
-            wrote_sheet = _safe_copy_text(wd / "規則單.md", d / "規則單.md")
+            staged_sheet = wd / "規則單.md"
+            stored_sheet = d / "規則單.md"
+            # Codex receives paths. Only a successful read of the staged strategy
+            # material can support an engine-gap decision, even on a sheet rerun.
+            tool_blocked = block.get("status") == "tool_blocked"
+            if res.material_read is False:
+                no_new_sheet = (staged_sheet.is_symlink() or not staged_sheet.is_file()
+                                or (stored_sheet.is_file() and filecmp.cmp(staged_sheet, stored_sheet, shallow=False)))
+                tool_blocked = tool_blocked or no_new_sheet or engine_gap or block.get("status") == "blocked"
+            if tool_blocked:
+                reasons = block.get("reasons")
+                why = [r.strip()[:300] for r in reasons if isinstance(r, str) and r.strip()] if isinstance(reasons, list) else []
+                note = "。".join(why[:3]) or "生成工具未能讀取本步的工作材料，請查看步驟日誌。"
+                if engine_gap:
+                    note = "生成工具未成功讀取工作材料，無法核實交易引擎限制。"
+                rec["failure_kind"] = "tool_blocked"
+                self._finish_step(d, rec, state="error", note=note, last_step=step, gap_reasons=[])
+                return None
+            wrote_sheet = _safe_copy_text(staged_sheet, stored_sheet)
             if not wrote_sheet and not engine_gap:
                 self._finish_step(d, rec, state="sheet_failed", note="沒有產出規則單（或文件不是文本）",
                                   last_step="sheet" if step == "sheet" else step)

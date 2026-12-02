@@ -69,6 +69,72 @@ def test_protected_sets_agree():
     assert lw.PROTECTED_PIPELINES == tuple(coordinator.OLD_SHADOWS) == GapReplayRelease.target_pipeline_ids
 
 
+def test_rebuild_review_requires_the_archive_and_exact_new_genesis(tmp_path):
+    import hashlib
+    from fx.shadow.journal import Journal
+    from main_batch_rebuild_review import verify_rebuild
+
+    def at(day):
+        return f"2026-11-{day:02d}T00:00:00+00:00"
+
+    archive = tmp_path / "_archive/rebuild-november"
+    strategy = b"frozen strategy"
+    config = {"id": P, "code_sha256": hashlib.sha256(strategy).hexdigest(),
+              "deps_sha256": "old", "source": "demo", "start": at(1)}
+    old = Journal(archive / P)
+    old.create(config, strategy)
+    original = lw.ledger_state(old.directory)
+    old.set_status({"state": "old last tick"})
+    archived = lw.ledger_state(old.directory)
+    receipt = {"name": P, "ledger_sha256": archived["db"], "wal_sha256": archived["wal"]}
+    (archive / "archive.json").write_text(json.dumps({"reason": "approved rebuild", "archived_at": at(3),
+                                                      "pipelines": [receipt]}))
+    fresh = Journal(tmp_path / P)
+    fresh.create({**config, "deps_sha256": "new", "source": "real", "start": at(3)}, strategy)
+    genesis = lw.ledger_state(fresh.directory)
+    fresh.set_status({"state": "new first tick"})
+    latest = lw.ledger_state(fresh.directory)
+    rows = [{"pipeline": P, "seq": 1, "utc": at(2), "before": original, "after": archived},
+            {"pipeline": P, "seq": 2, "utc": at(4), "before": genesis, "after": latest}]
+    before, after = {"at_utc": at(1), P: original}, {"at_utc": at(5), P: latest}
+
+    def review():
+        return verify_rebuild(tmp_path, [P], before, after, after, rows, lambda snapshot: {P: snapshot[P]})
+
+    assert review()["pipelines"][P]["first_new_seq"] == 2
+    rows[1]["before"] = original
+    with pytest.raises(ValueError, match="新帳第一筆"):
+        review()
+    rows[1]["before"] = genesis
+    old.set_status({"state": "foreign archive change"})
+    with pytest.raises(ValueError, match="封存檔"):
+        review()
+
+
+def test_rebuild_halt_requires_fresh_confirmation_and_preserves_other_holds(project, monkeypatch):
+    import main_batch_rebuild_review as rebuild
+    base = {"at_utc": coordinator.now(), "sha256": {}}
+    path = _halted_fixture(project, monkeypatch, base)
+    cp = coordinator.load_checkpoint()
+    cp["halted"]["reason"] = coordinator.FOREIGN_LEDGER_WRITE
+    coordinator.save_checkpoint(cp)
+    report = json.loads(path.read_bytes())
+    report["stopped_at"] = coordinator.FOREIGN_LEDGER_WRITE
+    report["screen"] = {"k1": {"state": "held"}}
+    coordinator.write_report(report)
+    proof = {"archive": "verified manifest", "pipelines": {P: {}}, "reason": "documented replacement"}
+    updates = {}
+    monkeypatch.setattr(rebuild, "inspect", lambda *a, **kw: (base, [], proof, dict(updates), "review-hash"))
+    apply = {"apply": True, "manual_ruling": "認列本次", "expected_batch": 1, "review_id": "review-hash"}
+    assert coordinator.reconcile_ledger_halt(**apply)["state"] == "unproven"
+    updates["k1"] = {"state": "skipped", "category": "released_before_screen"}
+    assert coordinator.reconcile_ledger_halt(**{**apply, "review_id": "older"})["state"] == "unproven"
+    assert coordinator.load_checkpoint()["halted"] and json.loads(path.read_bytes())["screen"]["k1"]["state"] == "held"
+    assert coordinator.reconcile_ledger_halt(**apply)["applied"]
+    assert coordinator.load_checkpoint()["next_batch"] == 2
+    assert json.loads(path.read_bytes())["screen_category_counts"] == {"released_before_screen": 1}
+
+
 def test_missing_and_empty_wal_are_one_state(tmp_path):
     (tmp_path / "ledger.sqlite3").write_bytes(b"x")
     missing = lw.ledger_state(tmp_path)

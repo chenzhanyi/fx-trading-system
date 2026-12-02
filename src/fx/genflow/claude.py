@@ -26,8 +26,15 @@ DISALLOWED = ["WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Glob", 
               "KillShell", "BashOutput", "SlashCommand", "Skill", "ExitPlanMode", "mcp__*"]
 SYS_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # 額度用盡、限流：結果事件標錯誤、或非零退出時，在結果文字與 stderr 裡找這些說法
-QUOTA_RE = re.compile(r"usage limit|rate[ _-]?limit|\b429\b|hit your (?:[\w-]+ )?limit|(?:5|five)[ -]hour limit|weekly limit|limit reached|reached your|"
-                      r"limit will reset|resets? (at|in|\d)|overloaded_error|out of (extra )?usage|quota", re.I)
+QUOTA_RE = re.compile(
+    r"usage[ _-]limit|rate[ _-]?limit|overloaded_error|too many requests|insufficient_quota|"
+    r"\b(?:http(?:/\d(?:\.\d)?)?|(?:api )?error(?: code)?|status(?: code)?)\s*[:=]?\s*429\b|^\s*429\s*$|"
+    r"(?:hit|reached) your (?:(?:plan|daily|weekly|message) )?limit\b|(?:5|five)[ -]hour limit|weekly limit|"
+    r"out of (?:extra )?usage|"
+    r"(?:exceeded|exhausted) (?:your |the )?(?:current |api |usage )?quota|"
+    r"(?<!disk )(?<!storage )\bquota(?: (?:has been|is|was))?[ _-](?:exceeded|exhausted|reached)|"
+    r"\bout of (?:api )?quota|^\s*quota\s*$",
+    re.I | re.M)
 
 
 @dataclass
@@ -96,6 +103,7 @@ class RunResult:
     denials: list = field(default_factory=list)
     message: str = ""
     stderr_tail: str = ""
+    material_read: bool | None = None  # Source read observed in a Codex rule-sheet workspace.
 
 
 def _short(s: str, n: int = 120) -> str:

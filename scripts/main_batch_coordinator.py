@@ -51,6 +51,7 @@ COALESCED_COT_PARENTS = (
     (4, "cot-main-batch-004-942711fd0d7c.json", "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"),
 )
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
+GENERATION_CODEX_MODEL = "gpt-6.2-sol"
 POLL_SECONDS = 5
 SHADOW_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 CASE_ANNOTATIONS = {
@@ -495,7 +496,7 @@ def configured_shadow_root():
 
 LEDGER_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
 LEDGER_REVIEW_RULING = "2026-11-23"
-FOREIGN_LEDGER_WRITE = "四本保護賬本被非影子服務改動"
+from fx.operations.batches import FOREIGN_LEDGER_WRITE, operator_manages_batch_quota
 
 
 def snapshot_old_ledgers():
@@ -587,6 +588,11 @@ def check_old_ledger_integrity(before, after, *, journal_entries=None):
 _active_gen = _policy.active_gen
 
 
+def is_development_screen(job):
+    """Operator research takes priority over generation. Idle-capacity screens share the research pool."""
+    return job.get("state") in ("queued", "running") and job.get("source") != "automatic"
+
+
 def preflight(manifest):
     inbox = json_request("/api/inbox")
     plan = json_request("/api/inbox/plan")
@@ -639,18 +645,20 @@ def verify_batch_still_eligible(batch, *, allow_imported_plan_id=None):
             "index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest()}
 
 
-def expected_plan_settings(manifest, batch):
+def expected_plan_settings(manifest, batch, *, model=GENERATION_CODEX_MODEL):
     settings = dict(manifest["plan_settings"])
     settings["max_items"] = len(batch["keys"])
     settings["parallel"] = 1
     settings["origin_family_ids"] = batch["family_ids"]
     settings["source_fingerprints"] = {key: row["fingerprint"]
                                         for key, row in batch["idea_snapshots"].items()}
-    settings["models"] = {role: {"model": "gpt-6.1-sol"} for role in ("sheet", "impl", "review")}
+    settings["models"] = {role: {"model": model} for role in ("sheet", "impl", "review")}
     return settings
 
 
 def quota_has_capacity(quota):
+    if quota and quota.get("policy") == "operator_managed":
+        return True
     return _policy.quota_has_capacity(quota, _g)
 
 
@@ -687,9 +695,7 @@ def terminal_hold_reason(final, batch, screen):
 
 # 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
 # claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
-# 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
-# claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
-APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", "gpt-6.1-sol"),
+APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", GENERATION_CODEX_MODEL),
                               "claude-sonnet-high": ("claude", "sonnet")}
 
 
@@ -715,12 +721,12 @@ def wait_for_dispatch_window(batch=None):
         plan = json_request("/api/inbox/plan")
         gen = json_request("/api/gen")
         screen = json_request("/api/screen/jobs")
-        quota = read_quota()
+        quota = batch_quota(batch)
         if plan.get("plan"):
             time.sleep(15)
             continue
         if (gen.get("queue") or {}).get("paused") or _active_gen(gen) or any(
-                row.get("state") in ("queued", "running") for row in screen.get("jobs", [])):
+                is_development_screen(row) for row in screen.get("jobs", [])):
             time.sleep(15)
             continue
         if not model_policy_ok(gen):
@@ -739,6 +745,12 @@ def cohort_control_dir(batch):
     return STATE_DIR / "cohorts" / f"batch-{number:03d}" / "first-round"
 
 
+def batch_quota(batch):
+    if batch and operator_manages_batch_quota(cohort_control_dir(batch), batch.get("sha256")):
+        return {"policy": "operator_managed", "batch_sha256": batch["sha256"]}
+    return read_quota()
+
+
 def start_batch(manifest, batch, checkpoint, *, quota=None):
     verify_cot_registration_not_superseded(manifest)
     cohort = cohort_control_dir(batch)
@@ -752,15 +764,16 @@ def start_batch(manifest, batch, checkpoint, *, quota=None):
     verify_cot_registration_not_superseded(manifest)
     verify_batch_still_eligible(batch)
     ledgers_before = snapshot_old_ledgers()
+    settings = expected_plan_settings(manifest, batch)
     checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
     checkpoint["active_batch"] = {"number": batch["number"], "batch_sha256": batch["sha256"],
                                    "state": "submitting", "started_at": now(),
+                                   "plan_model": settings["models"]["sheet"]["model"],
                                    "quota_before": quota, "old_ledgers_before": ledgers_before,
                                    "keys": list(batch["keys"]), "origin_family_ids": batch["family_ids"],
                                    "fingerprints": {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}}
     save_checkpoint(checkpoint)
     try:
-        settings = expected_plan_settings(manifest, batch)
         result = json_request("/api/inbox/plan", {"keys": batch["keys"],
                                                   "settings": settings})
     except Exception:
@@ -787,7 +800,7 @@ def active_development_work(own_codes=()):
     queued = {code for code in queue.get("queued", []) if code not in own_codes}
     running = set((queue.get("running") or {}).keys()) - own_codes
     screening = {job.get("code") for job in screen.get("jobs", [])
-                if job.get("state") in ("queued", "running") and job.get("code") not in own_codes}
+                 if is_development_screen(job) and job.get("code") not in own_codes}
     return sorted(queued | running | screening)
 
 
@@ -891,7 +904,7 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
                 codes = [row.get("code") for row in plan.get("items", []) if row.get("code")]
                 busy = bool(active_development_work(codes))
                 model_ok = model_policy_ok(json_request("/api/gen"))
-                quota = read_quota()
+                quota = batch_quota(batch)
                 cohort_pause = cohort_control_dir(batch) / "PAUSE"
                 operator_pause = PAUSE_FILE.exists() or cohort_pause.exists()
                 pause_reason = coordinator_pause_reason(manual_pause=operator_pause,
@@ -1019,7 +1032,9 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
     candidates = [x for x in (response.get("plan"), response.get("last")) if isinstance(x, dict)]
     expected_map = batch.get("family_ids", {})
     expected_keys = batch["keys"]
-    expected_settings = expected_plan_settings(manifest, batch)
+    # Check the model submitted with this POST. Older checkpoints predate the
+    # model field and were submitted with the fixed 6.1 Sol plan settings.
+    expected_settings = expected_plan_settings(manifest, batch, model=active.get("plan_model", "gpt-6.1-sol"))
     for candidate in candidates:
         if [row.get("key") for row in candidate.get("items", [])] != expected_keys:
             continue
@@ -1052,14 +1067,11 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
 LEDGER_HALT_REASONS = ("四本保護賬本 SHA 有變化", "影子管道出現時四本保護賬本 SHA 已變")
 
 
-def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries=None, manual_ruling=None):
-    """Re-judge a protected-ledger halt under the 2026-11-23 rule; idempotent.
-
-    Clears the halt only when (a) the halt was caused by the old SHA-unchanged
-    rule alone, and (b) the batch baseline now chains to the live ledgers
-    through the shadow service's write journal. Dry-run unless ``apply``.
-    """
+def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries=None,
+                          manual_ruling=None, expected_batch=None, review_id=None):
+    """Review a SHA-rule halt or a documented ledger replacement. Preview by default."""
     import fcntl
+    import main_batch_rebuild_review as rebuild
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with (STATE_DIR / "coordinator.lock").open("a+") as local_lock:
         try:
@@ -1074,7 +1086,10 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
             return {"state": "already_reconciled" if done else "not_halted", "applied": False,
                     "reconciled_batches": sorted(done)}
         number = int(halted.get("batch"))
-        if halted.get("reason") not in LEDGER_HALT_REASONS:
+        replacement = halted.get("reason") == FOREIGN_LEDGER_WRITE
+        if expected_batch is not None and (number != expected_batch or not replacement):
+            return {"state": "refused", "applied": False, "reason": "停批項目已變更，請重新整理。"}
+        if not replacement and halted.get("reason") not in LEDGER_HALT_REASONS:
             return {"state": "refused", "applied": False, "batch": number,
                     "reason": f"halt reason is not the old ledger-SHA rule: {halted.get('reason')}"}
         report_path = pathlib.Path(halted.get("report") or "")
@@ -1082,6 +1097,13 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
             return {"state": "refused", "applied": False, "batch": number,
                     "reason": f"halt report missing or outside the report directory: {report_path}"}
         report = json.loads(report_path.read_text(encoding="utf-8"))
+        previous_backup = None
+        if replacement and not report.get("stopped_at") and report.get("ledger_halt_review"):
+            # A restart between writing the reviewed report and advancing the checkpoint.
+            previous_backup = pathlib.Path(report["ledger_halt_review"].get("backup", "")).resolve()
+            if previous_backup.parent != (STATE_DIR / "halt-review-backups").resolve():
+                return {"state": "refused", "applied": False, "reason": "原始報告備份路徑不符。"}
+            report = json.loads((previous_backup / report_path.name).read_bytes())
         problems = []
         if report.get("batch") != number:
             problems.append("report batch number differs from the halt")
@@ -1096,6 +1118,21 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
             problems.append("manifest hash differs")
         if not (1 <= number <= len(batches)) or batches[number - 1].get("sha256") != report.get("batch_sha256"):
             problems.append("batch hash differs from the fixed manifest")
+        proof, updates, digest = None, {}, None
+        if replacement:
+            if problems:
+                return {"state": "refused", "applied": False, "problems": problems}
+            try:
+                current_snapshot, journal_entries, proof, updates, digest = rebuild.inspect(
+                    report, batches[number - 1], root=FORMAL_ROOT, ledger_root=LEDGER_ROOT,
+                    names=OLD_SHADOWS, snapshot=_snapshot_old_ledgers_unlocked, states=_ledger_states)
+            except (OSError, ValueError, KeyError, RuntimeError, TypeError, rebuild.sqlite3.Error) as exc:
+                return {"state": "unproven", "applied": False, "reason": str(exc)}
+            report["screen"].update(updates)
+            report["screen_category_counts"] = dict(collections.Counter(
+                row.get("category", row.get("state", "未送篩")) for row in report["screen"].values()))
+            if apply and (not manual_ruling or review_id != digest):
+                problems.append("須確認本次覆核，或證據已變更，請重新覆核。")
         other_reason, _ = terminal_hold_reason(
             {"items": report.get("items") or [], "state": report.get("generation_state")},
             {"keys": report.get("keys") or []}, report.get("screen") or {})
@@ -1108,23 +1145,27 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
                   "baseline_at": (baseline or {}).get("at_utc"), "current_at": current.get("at_utc"),
                   "integrity": integrity, "problems": problems}
         manual = bool(manual_ruling) and not integrity["ok"]
-        if problems or (not integrity["ok"] and not manual_ruling):
+        if proof:
+            result.update(review_id=digest, archive=proof["archive"], pipelines=sorted(proof["pipelines"]),
+                          archive_reason=proof["reason"], released_keys=sorted(updates))
+        if problems or (not integrity["ok"] and not manual_ruling and not proof):
             result.update(state="unproven", applied=False)
             return result
         if manual:
             result["manual_ruling"] = manual_ruling      # 鏈證不出：只在沒有其他問題時，按用戶人工裁定放行
         if not apply:
-            result.update(state="manual_dry_run" if manual else "proven_dry_run", applied=False)
+            result.update(state="rebuilt_dry_run" if proof else "manual_dry_run" if manual else "proven_dry_run", applied=False)
             return result
-        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        backup = STATE_DIR / "halt-review-backups" / f"batch-{number:02d}-{stamp}"
-        backup.mkdir(parents=True, exist_ok=False)
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup = previous_backup or STATE_DIR / "halt-review-backups" / f"batch-{number:02d}-{stamp}"
         import shutil
-        shutil.copy2(CHECKPOINT, backup / "checkpoint.json")
-        shutil.copy2(report_path, backup / report_path.name)
-        md_path = report_path.with_suffix(".md")
-        if md_path.is_file():
-            shutil.copy2(md_path, backup / md_path.name)
+        if previous_backup is None:
+            backup.mkdir(parents=True, exist_ok=False)
+            shutil.copy2(CHECKPOINT, backup / "checkpoint.json")
+            shutil.copy2(report_path, backup / report_path.name)
+            md_path = report_path.with_suffix(".md")
+            if md_path.is_file():
+                shutil.copy2(md_path, backup / md_path.name)
         review = {"original_reason": halted.get("reason"),
                   "original_changed_ledger_files": report.get("changed_ledger_files"),
                   "original_integrity": report.get("old_ledger_integrity"),
@@ -1135,15 +1176,22 @@ def reconcile_ledger_halt(*, apply=False, current_snapshot=None, journal_entries
                   "manual_ruling": manual_ruling if manual else None,
                   "current_snapshot": current, "integrity": integrity,
                   "evidence_paths": [integrity["journal"], str(backup)]}
+        if proof:
+            review.update(rule="逐本核對封存舊帳與重建新帳，人工認列本批次的更換",
+                          ruling_date=dt.date.today().isoformat(), manual_ruling=manual_ruling, review_id=digest,
+                          backup=str(backup), rebuild=proof, released_keys=sorted(updates),
+                          verdict=f"操作者認列四本影子帳本重建及 {len(updates)} 筆已退回策略，批次結案。")
+            review["evidence_paths"].append(proof["archive"])
         report["ledger_halt_review"] = review
-        report["old_ledger_integrity"] = integrity
+        if not proof:
+            report["old_ledger_integrity"] = integrity
         report["stopped_at"] = None
         report.pop("changed_ledger_files", None)
         path = write_report(report)
         checkpoint.setdefault("completed", {})[str(number)] = {
             "plan_id": report.get("plan_id"), "report": str(path),
             "batch_sha256": report.get("batch_sha256"),
-            "ledger_halt_review": {"ruling_date": LEDGER_REVIEW_RULING, "reviewed_at": review["reviewed_at"],
+            "ledger_halt_review": {"ruling_date": review["ruling_date"], "reviewed_at": review["reviewed_at"],
                                    "backup": str(backup)}}
         checkpoint["next_batch"] = number + 1
         checkpoint["active_batch"] = None
@@ -1166,11 +1214,11 @@ def _managed_dispatch_guard(batch):
     screen = json_request("/api/screen/jobs")
     if ((gen.get("queue") or {}).get("paused") or _active_gen(gen)
             or active_development_work()
-            or any(row.get("state") in ("queued", "running") for row in screen.get("jobs", []))):
+            or any(is_development_screen(row) for row in screen.get("jobs", []))):
         return None, "development_work"
     if not model_policy_ok(gen):
         return None, "model_policy_changed"
-    quota = read_quota()
+    quota = batch_quota(batch)
     if not quota_has_capacity(quota):
         return None, "quota_unknown_or_below_25_percent_reserve"
     return quota, None
@@ -1290,7 +1338,7 @@ def resume_entrypoint():
     try:
         active = load_checkpoint().get("active_batch") or {}
         plan = json_request("/api/inbox/plan").get("plan")
-        quota = read_quota()
+        quota = batch_quota({"number": active.get("number"), "sha256": active.get("batch_sha256")})
         own_codes = ([row.get("code") for row in plan.get("items", []) if row.get("code")]
                      if checkpoint_owns_plan(active, plan) else [])
         model_ok = model_policy_ok(json_request("/api/gen"))
@@ -1340,15 +1388,20 @@ def main():
                         help="re-judge a protected-ledger halt under the 2026-11-23 shadow-only rule (dry-run)")
     parser.add_argument("--apply", action="store_true", help="with --reconcile-halt: write the reconciliation")
     parser.add_argument("--manual-ruling", help="with --reconcile-halt: user's manual ruling text when the chain is unprovable")
+    parser.add_argument("--review-batch", type=int, help="only review this main batch's documented ledger replacement")
+    parser.add_argument("--review-id", help="confirm the exact replacement evidence shown in the preview")
     args = parser.parse_args()
     if args.apply and not args.reconcile_halt:
         parser.error("--apply only applies to --reconcile-halt")
     if args.reconcile_halt:
         if args.namespace != "main" or args.manifest_path:
             configure_namespace(args.namespace, args.manifest_path)
-        result = reconcile_ledger_halt(apply=args.apply, manual_ruling=args.manual_ruling)
+        if args.review_batch is not None and (ROOT != FORMAL_ROOT or NAMESPACE != "main"):
+            parser.error("帳本重建覆核只接受正式主批。")
+        result = reconcile_ledger_halt(apply=args.apply, manual_ruling=args.manual_ruling,
+                                      expected_batch=args.review_batch, review_id=args.review_id)
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 0 if result.get("state") in ("proven_dry_run", "reconciled", "already_reconciled", "not_halted") else 1
+        return 0 if result.get("state") in ("proven_dry_run", "rebuilt_dry_run", "reconciled", "already_reconciled", "not_halted") else 1
     if args.run:
         parser.error("批次派工與續跑由控制台 scheduler 管理；請使用控制台批次操作")
     if args.namespace != "main" or args.manifest_path:

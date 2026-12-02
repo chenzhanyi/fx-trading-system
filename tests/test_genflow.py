@@ -414,6 +414,46 @@ def test_codex_sheet_and_impl_prompts_defer_python_checks_to_platform():
     assert all("平台收回文件後會執行 lint 和 verify" in part for part in impl)
 
 
+@pytest.mark.parametrize(("role", "task"), [
+    ("sheet", prompts.task_sheet("alpha", "EURUSD", None, ["原始材料.md"])),
+    ("sheet", prompts.task_ruling("alpha", "裁定.md")),
+    ("sheet", prompts.task_ruling("alpha", "裁定.md", ai_fill=True)),
+    ("impl", prompts.task_impl("alpha", "2017-01-01", "2020-01-01")),
+    ("review", prompts.task_review("alpha", "sample.md", "report.md")),
+])
+def test_codex_role_can_read_staged_files(role, task):
+    from fx.genflow import codex
+
+    assert "看文件用讀文件工具" in task  # Claude has a dedicated Read tool.
+    argv = codex.build_argv("codex", instructions=prompts.system_prompt(role), task=task,
+                            writable=[], model=None, effort="medium", role=role)
+    delivered = argv[-1]
+    assert "cat '相對檔案路徑'" in delivered and "apply_patch" in delivered
+    assert "看文件用讀文件工具" not in delivered
+    assert "python -m fx strategy lint" not in delivered
+    assert 'permissions.fx-role.network.enabled=false' in argv and 'mcp_servers={}' in argv
+
+
+def test_codex_source_read_evidence_uses_the_staged_material(tmp_path):
+    from fx.genflow.codex import Events
+
+    source = tmp_path / "來源" / "第一 份.md"
+    source.parent.mkdir()
+    source.write_text("原始素材")
+    events = Events(tmp_path, [source])
+
+    def completed(command, exit_code):
+        events({"type": "item.completed", "item": {"type": "command_execution",
+               "command": command, "exit_code": exit_code}})
+
+    completed("ls '來源'", 0)
+    completed("cat 'docs/策略生成/規則單模板.md'", 0)
+    completed("cat '來源/第一 份.md'", 1)
+    assert not events.material_read
+    completed('''/bin/zsh -lc "sed -n '1,160p' './來源/第一 份.md'"''', 0)
+    assert events.material_read
+
+
 def test_codex_review_prompt_does_not_claim_python_execution():
     from fx.genflow import codex as cx
 
@@ -832,6 +872,52 @@ def test_ai_engine_gap_without_sheet_skips_without_retry(env):
     assert len(env.calls("sheet")) == 1 and not (d / "規則單.md").exists()
 
 
+@pytest.mark.parametrize(("status", "command_exit", "expected"), [
+    ("engine_gap", None, "error"),
+    ("engine_gap", 1, "error"),
+    ("engine_gap", 0, "skipped"),
+    ("tool_blocked", 0, "error"),
+    ("blocked", None, "error"),
+    (None, None, "error"),
+])
+def test_codex_missing_sheet_distinguishes_tool_failure_from_engine_gap(env, status, command_exit, expected):
+    _fake_codex(env, command_exit=command_exit)
+    env.flow.select_provider("codex")
+    reason = "引擎缺少逐筆成交資料" if status == "engine_gap" else "無法讀取原文"
+    block = {"status": status, "reasons": [reason]}
+    result = "```結論JSON\n" + json.dumps(block, ensure_ascii=False) + "\n```" if status else reason
+    env.plan({"sheet": [{"result": result}]})
+    d = env.imp("codex_access", ruling_mode="ai", auto_retry=True)
+    st = env.run(d.name)
+    assert st["state"] == expected and len(env.calls("sheet")) == 1
+    step = st["steps"][-1]
+    detail = env.flow.detail(d.name)
+    log = env.flow.log_root / d.name / step["log"]
+    assert (log / "task.md").read_text() == json.loads((log / "argv.json").read_text())["argv"][-1]
+    if expected == "error":
+        assert step["failure_kind"] == "tool_blocked" and not st.get("gap_reasons")
+        assert detail["state_label"] == "生成工具受阻" and detail["actions"]["start"] == "sheet"
+        if status == "engine_gap":
+            assert reason not in detail["state_note"]
+    else:
+        assert st["gap_reasons"] == [reason]
+
+
+def test_codex_unread_sheet_rerun_preserves_implementation(env):
+    env.plan(OK)
+    d = env.imp("keep_impl")
+    assert env.run(d.name)["state"] == "freezable"
+    sheet = (d / "規則單.md").read_bytes()
+    code = (d / "strategy.py").read_bytes()
+    _fake_codex(env)
+    env.flow.select_provider("codex")
+    env.plan({"sheet": [{"result": "無法讀取材料"}]})
+    env.flow.rerun(d.name, "sheet")
+    assert env.flow.wait_idle(15)
+    assert env.flow.detail(d.name)["state_label"] == "生成工具受阻"
+    assert (d / "規則單.md").read_bytes() == sheet and (d / "strategy.py").read_bytes() == code
+
+
 def test_timeout_kills(tmp_path):
     e = Env(tmp_path, timeout_minutes=0.03)
     try:
@@ -843,6 +929,34 @@ def test_timeout_kills(tmp_path):
         assert st["state"] == "error" and "超過時限" in st["state_note"] and st["steps"][-1]["outcome"] == "timeout"
     finally:
         e.flow.shutdown()
+
+
+@pytest.mark.parametrize("write_failure", [False, True])
+def test_direct_queue_runs_next_before_retry_and_survives_retry_write_error(tmp_path, monkeypatch, write_failure):
+    e = Env(tmp_path, max_parallel=1, git_commit=False)
+    try:
+        e.plan({**OK, "sheet": [{"write": {SHEET: "sheet_bad"}}, *OK["sheet"]]})
+        first = e.imp("first", auto_retry=True)
+        second = e.imp("second")
+        if write_failure:
+            update = stt.update
+            def fail_retry(d, **fields):
+                if d == first and fields.get("auto_retries") == 1:
+                    raise OSError("模擬重試記錄寫入失敗")
+                return update(d, **fields)
+            monkeypatch.setattr(stt, "update", fail_retry)
+        e.flow.start([first.name, second.name])
+        assert e.flow.wait_idle(30) and e.flow._threads[0].is_alive()
+        assert not e.flow.is_active(first.name) and stt.read(second)["state"] == "freezable"
+        state = stt.read(first)
+        if write_failure:
+            assert state["state"] == "error" and "重試記錄寫入失敗" in state["state_note"]
+        else:
+            assert state["state"] == "freezable" and state["auto_retries"] == 1
+            assert ["（策略代號 first）" in c["argv"][c["argv"].index("-p") + 1]
+                    for c in e.calls("sheet")] == [True, False, True]
+    finally:
+        e.flow.shutdown(timeout=8)
 
 
 def test_quota_pauses_queue(tmp_path):
@@ -1015,10 +1129,13 @@ def test_result_block_parsing():
 
 def test_quota_text_detection():
     from fx.genflow.claude import QUOTA_RE
-    for t in ("Claude AI usage limit reached|1762900000", "API Error: 429 rate_limit_error", "You've hit your limit · resets 3pm",
+    for t in ("Claude AI usage limit reached|1762900000", "API Error: 429 rate_limit_error", "HTTP 429", "usage_limit_reached",
+              "insufficient_quota", "You exceeded your current quota", "You've hit your limit · resets 3pm",
               "You've hit your 5-hour limit · resets 3am (Asia/Singapore)", "You've hit your weekly limit"):
         assert QUOTA_RE.search(t)
-    assert not QUOTA_RE.search("寫完了，規則單有 5 條規則")
+    for t in ("context length limit reached", "reached your maximum turns", "error at line 429",
+              "workspace disk quota exceeded", "寫完了，規則單有 5 條規則"):
+        assert not QUOTA_RE.search(t)
 
 
 # ── 沙盒（只在 macOS 上真跑）────────────────────────────
@@ -1138,6 +1255,46 @@ def _req(srv, method, path, body=None, headers=None):
         return r.status, json.loads(raw)
     except ValueError:
         return r.status, raw.decode()
+
+
+def test_web_inbox_moves_past_three_fast_failures_before_retry(server, env):
+    from test_inbox_ingest import _packet_text
+
+    first_failure = {"write": {SHEET: "sheet_bad"}}
+    context_error = {"is_error": True, "rc": 1, "result": "context length limit reached"}
+    env.plan({**OK, "sheet": [first_failure, context_error, context_error, context_error,
+                              *OK["sheet"], first_failure]})
+    inbox = server.inbox.directory
+    inbox.mkdir(exist_ok=True)
+    for i in range(5):
+        (inbox / f"sample-{i}.md").write_text(_packet_text().replace("多周期趋势示例", f"趋势示例 {i}"))
+    headers = {"X-FX-Token": "T0KEN"}
+    assert _req(server, "POST", "/api/inbox/scan", {}, headers)[0] == 200
+    keys = [row["key"] for row in _req(server, "GET", "/api/inbox")[1]["ideas"]]
+    assert len(keys) == 5
+    status, submitted = _req(server, "POST", "/api/inbox/plan", {
+        "keys": keys, "settings": {"parallel": 1, "auto_freeze": False}}, headers)
+    assert status == 200 and submitted["ok"]
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        status, view = _req(server, "GET", "/api/inbox/plan")
+        assert status == 200
+        if view["last"]:
+            break
+        assert view["plan"]["state"] == "running" and not view["plan"].get("quota")
+        time.sleep(0.2)
+    last = view["last"]
+    assert last and last["state"] == "done" and last["counts"] == {"failed": 4, "done": 1}, view
+    items = last["items"]
+    assert [it["key"] for it in items] == keys
+    assert all(it["finished"] and it["note"] for it in items)
+    assert stt.read(env.root / items[0]["code"])["auto_retries"] == 1
+    assert all("context length" in it["note"] for it in items[1:4])
+    expected = [it["code"] for it in items] + [items[0]["code"]]
+    calls = env.calls("sheet")
+    assert len(calls) == len(expected)
+    assert all(f"（策略代號 {code}）" in call["argv"][call["argv"].index("-p") + 1]
+               for code, call in zip(expected, calls, strict=True))
 
 
 def test_web_manual_repair_validates_and_rechecks_without_rewriting(server, env):
@@ -1582,9 +1739,9 @@ def test_inbox_restart_preserves_launch_and_window(env, tmp_path, monkeypatch, a
     plan = PlanManager(env.flow, store, path, source, clock=lambda: now, start_thread=False)
     start = env.flow.start
 
-    def stop(codes):
+    def stop(codes, **kwargs):
         if after_enqueue:
-            assert start(codes)["results"][codes[0]]["ok"]
+            assert start(codes, **kwargs)["results"][codes[0]]["ok"]
         raise ProcessStopped
 
     monkeypatch.setattr(env.flow, "start", stop)
@@ -1606,6 +1763,50 @@ def test_inbox_restart_preserves_launch_and_window(env, tmp_path, monkeypatch, a
     assert len(stt.list_dirs(env.root)) == 1
 
 
+def test_plan_retry_survives_restart_and_waits_for_manual_and_quota_resume(env, tmp_path):
+    from fx.inbox.plan import PlanManager
+    from fx.inbox.store import Store
+
+    path = tmp_path / "retry-plan.json"
+    store = Store(env.root / "_收件庫.json")
+    def source(key):
+        return {"text": "快線上穿慢線做多。", "symbol": "EURUSD", "fingerprint": key}
+    def load_plan():
+        return PlanManager(env.flow, store, path, source, start_thread=False)
+
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_bad"}}, *OK["sheet"]]})
+    manager = load_plan()
+    keys = ["doc-0123456789:I01", "doc-0123456789:I02"]
+    manager.create(keys, {"parallel": 1, "auto_freeze": False, "window_limit": 2})
+    assert env.flow.wait_idle(15)
+    manager.pause()
+    manager.tick()
+    first = manager.status()["plan"]["items"][0]
+    assert first["status_label"] == "等待重試" and not first["finished"]
+    env.flow.shutdown(timeout=8)
+    env.start_flow()
+    manager = load_plan()
+    manager.tick()
+    assert manager.status()["plan"]["state"] == "paused" and len(env.calls("sheet")) == 1
+    manager.resume()
+    assert env.flow.wait_idle(15)
+    assert stt.read(env.root / first["code"])["auto_retries"] == 0
+
+    env.flow.pause("weekly limit")
+    manager.tick()
+    assert manager.status()["plan"]["quota"]["active"] and len(env.calls("sheet")) == 2
+    env.flow.shutdown(timeout=8)
+    env.start_flow()
+    manager = load_plan()
+    assert env.flow.paused
+    manager.resume()
+    assert env.flow.wait_idle(15)
+    manager.tick()
+    assert manager.status()["last"]["counts"] == {"done": 2}
+    assert len(manager.data["history"][0]["starts"]) == 2 and len(env.calls("sheet")) == 3
+    assert stt.read(env.root / first["code"])["auto_retries"] == 1
+
+
 def test_import_can_retry_after_interrupted_initial_write(env, monkeypatch):
     write = stt.write
 
@@ -1621,7 +1822,7 @@ def test_import_can_retry_after_interrupted_initial_write(env, monkeypatch):
 
 
 # ── 核算腳本語法預檢：沙盒執行前只編譯，語法錯誤給一次修正機會 ─────────────
-def _fake_codex(env):
+def _fake_codex(env, command_exit=None):
     codex_bin = env.bin.with_name("codex")
     codex_bin.write_text(f"""#!{sys.executable}
 import json
@@ -1630,9 +1831,13 @@ sys.path.insert(0, {str(FIXTURES)!r})
 import fake_claude
 
 emit = fake_claude.emit
+command_exit = {command_exit!r}
 def codex_event(event):
     if event["type"] == "system":
         emit({{"type": "thread.started"}})
+        if command_exit is not None:
+            emit({{"type": "item.completed", "item": {{"type": "command_execution",
+                  "command": "cat 'strategies/codex_access/來源/01-原始說明.md'", "exit_code": command_exit}}}})
     if event["type"] == "result":
         emit({{"type": "item.completed", "item": {{"type": "agent_message", "text": event["result"]}}}})
         emit({{"type": "turn.completed", "usage": event["usage"]}})

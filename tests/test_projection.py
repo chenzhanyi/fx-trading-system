@@ -285,6 +285,21 @@ def test_gen_rows_follow_api_gen_derived_states(tmp_path, monkeypatch):
     assert (s["total"], s["failed"], s["frozen"], s["needs_you"]) == (2, 1, 1, 0)
 
 
+def test_gen_card_shows_workspace_tool_failure(tmp_path):
+    app = _app(tmp_path)
+    task = Path(app.strategies_dir) / "alpha"
+    task.mkdir()
+    note = "生成工具未成功讀取工作材料，無法核實交易引擎限制。"
+    (task / "流程狀態.json").write_text(json.dumps({
+        "state": "error", "state_note": note, "updated": "2026-12-01T15:00:00+00:00",
+        "steps": [{"step": "sheet", "failure_kind": "tool_blocked", "finished": "2026-12-01T15:00:00+00:00"}],
+    }), encoding="utf-8")
+    panel = loaders(app, "gen", datetime(2026, 12, 2, tzinfo=timezone.utc))["gen"]()
+    card, = panel["cards"]
+    assert (card["state"], card["state_label"], card["display_message"]) == ("fault", "生成工具受阻", note)
+    assert panel["summary"]["failed"] == 1
+
+
 def test_screen_jobs_current_excludes_stale_and_missing_timestamps():
     class ScreenJobs:
         def listing(self):

@@ -36,6 +36,20 @@
     }
    ]
   },
+  "2CSDcCoi_IU:I01": {
+   "code": "yt_2csdccoi_iu_6fe1_i01",
+   "fingerprint": "933d5395561a1ed0671fbaace1801d64151756622fbcae873518d3782923f473",
+   "imported_at": "2026-12-02T00:08:50+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/2CSDcCoi_IU_v2.7.md.docx"
+  },
+  "2R-mUP9a79Y:I01": {
+   "code": "yt_2r_mup9a79y_0c1b_i01",
+   "fingerprint": "7fb8c59a0dbbea2d11d8eb5f0afc4448730c0f0062a16d92f48e5bd11f257d4d",
+   "imported_at": "2026-12-02T02:59:13+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/2R-mUP9a79Y_v2.7.md.docx"
+  },
   "3Q78D4qexCA:I01": {
    "code": "yt_3q78d4qexca_b888_i01",
    "fingerprint": "8e14c97319427b26a95ce4e405020ddfec6ffcec1e61150a1af9b25ab1d1f209",
@@ -83,12 +97,26 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/待上传/B60b_zN-3nE_v2.8.md.docx"
   },
+  "Bkww01hqrfQ:I01": {
+   "code": "yt_bkww01hqrfq_c4ce_i01",
+   "fingerprint": "d6a09cdd7256c56e756ab8346e6407c4bead9140d404ecd9580ea66c316c4ed5",
+   "imported_at": "2026-12-01T14:45:23+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/Bkww01hqrfQ_v2.8.md.docx"
+  },
   "C3KRwfj9F8Q:I01": {
    "code": "yt_c3krwfj9f8q_5aab_i01",
    "fingerprint": "52b97daf7475614659dcaaf49a2a974c835aab9db3aaf20eabe9abafff53e51b",
    "imported_at": "2026-11-24T09:01:29+00:00",
    "plan": "p20261123-090635-200076",
    "source_file": "收件/視頻md/待上传/C3KRwfj9F8Q_v2.8.md.docx"
+  },
+  "D-5e_sSQwqc:I01": {
+   "code": "yt_d_5e_ssqwqc_6140_i01",
+   "fingerprint": "b8a5bc6969ade12327dc1ef20a9aab5691492ee56bdb40b22a41bd7f754c97ff",
+   "imported_at": "2026-12-01T14:42:20+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/D-5e_sSQwqc_v2.7.md.docx"
   },
   "D2P-0xh6aEM:I01": {
    "released": [
@@ -101,6 +129,13 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "DKohGRr18ZA:I01": {
+   "code": "yt_dkohgrr18za_8802_i01",
+   "fingerprint": "b3ce9bbc52b2eb8dd86e24cb9cb4cf7f674537a813a644a690a0c925f187a3b7",
+   "imported_at": "2026-12-02T00:40:02+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/DKohGRr18ZA_v2.6.md.docx"
   },
   "DVWlbwGFlR4:I01": {
    "code": "yt_dvwlbwgflr4_22ce_i01",
@@ -116,6 +151,13 @@
    "plan": "p20261115-133917-184769",
    "source_file": "收件/視頻md/待上传/D_Q-7_6oQ3g_v2.8.md.docx"
   },
+  "DspOXf3Ll3M:I01": {
+   "code": "yt_dspoxf3ll3m_f99a_i01",
+   "fingerprint": "ba681f84838580885727f2eb86a8db7fd52c4e0f45d0f7b34b34e8c70cf5ce95",
+   "imported_at": "2026-12-02T02:22:35+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/DspOXf3Ll3M_v2.7.md.docx"
+  },
   "E9lxz6H-m54:I01": {
    "released": [
     {
@@ -127,6 +169,20 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "ELMtUQuQ4R4:I02": {
+   "code": "yt_elmtuquq4r4_acbb_i02",
+   "fingerprint": "da064c828c04de0d86760b89ffc5ec9d06663ae1bb8b3d732b07d078c637b993",
+   "imported_at": "2026-12-01T23:57:36+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/待上传/ELMtUQuQ4R4_v2.8.md.docx"
+  },
+  "EmaDWRpTQOg:I01": {
+   "code": "yt_emadwrptqog_a847_i01",
+   "fingerprint": "82a5954ba3b399d0efd6728ab2fa172ba262da4eace30e90b3b7a51d840dc925",
+   "imported_at": "2026-12-02T04:39:22+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/EmaDWRpTQOg_v2.7.md.docx"
   },
   "Ey5MWff108s:I01": {
    "code": "yt_ey5mwff108s_e35c_i01",
@@ -153,6 +209,13 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "FRHE-ft4dVo:I03": {
+   "code": "yt_frhe_ft4dvo_6614_i03",
+   "fingerprint": "aa32a84cef0f9405c21f1f9d33741cfdccc67daa6ad1675e7f215cf364b7c0c1",
+   "imported_at": "2026-12-02T04:13:52+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/待上传/FRHE-ft4dVo_v2.8.md.docx"
   },
   "FRHE-ft4dVo:I04": {
    "released": [
@@ -196,6 +259,20 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "H3AeKS2APdk:I01": {
+   "code": "yt_h3aeks2apdk_f3b3_i01",
+   "fingerprint": "3efa520c07ddde5f69fd4eda14e51570e321ea033e536c0f303aa6baa3073a60",
+   "imported_at": "2026-12-01T14:49:09+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/H3AeKS2APdk_v2.7.md.docx"
+  },
+  "HfZTCZTDfWk:I01": {
+   "code": "yt_hfztcztdfwk_1de6_i01",
+   "fingerprint": "9a84f2f9ccd85121a622c2a18b3c03a1b986dea9f1f4061857340ffc08a0dd68",
+   "imported_at": "2026-12-02T02:53:34+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/HfZTCZTDfWk_v2.8.md.docx"
   },
   "IAmobSNn_OA:I01": {
    "released": [
@@ -271,6 +348,13 @@
     }
    ]
   },
+  "NzsXWwqH56M:I01": {
+   "code": "yt_nzsxwwqh56m_cbb7_i01",
+   "fingerprint": "b3d3482049a33e060b374b8121911e0b34b8ba9581a1d3d630f9a6b28a72cd9f",
+   "imported_at": "2026-12-01T14:27:23+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/NzsXWwqH56M_v2.8.md.docx"
+  },
   "O9czLS8lv4U:I01": {
    "released": [
     {
@@ -333,6 +417,13 @@
     }
    ]
   },
+  "QUFAaWw3kU0:I03": {
+   "code": "yt_qufaaww3ku0_35df_i03",
+   "fingerprint": "860e4a7c38bf3078e1d8fbab5cac2e70cb450225cd4c053c2d4e154290ec1728",
+   "imported_at": "2026-12-02T15:43:51+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/待上传/QUFAaWw3kU0_v2.8.md.docx"
+  },
   "Qfz5TqUOb9o:I02": {
    "released": [
     {
@@ -363,6 +454,20 @@
      "released_at": "2026-11-23T13:58:21+00:00"
     }
    ]
+  },
+  "R2hZlnh37fQ:I01": {
+   "code": "yt_r2hzlnh37fq_09a0_i01",
+   "fingerprint": "fd03ef256551888c73d8855069139646534af53d3806f8da893883dfd25501a8",
+   "imported_at": "2026-12-01T14:19:02+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/R2hZlnh37fQ_v2.7.md.docx"
+  },
+  "RV4QjlOnoXk:I01": {
+   "code": "yt_rv4qjlonoxk_4d64_i01",
+   "fingerprint": "3bfa2b3dad4311813918b6b5eb84231bbd0e83315a23a176ea3ad2b14c62dfa8",
+   "imported_at": "2026-12-01T14:24:36+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/RV4QjlOnoXk_v2.7.md.docx"
   },
   "RjR2kTErlq4:I01": {
    "released": [
@@ -432,6 +537,13 @@
      "released_at": "2026-11-23T13:31:43+00:00"
     }
    ]
+  },
+  "V74UTB-zcvk:I01": {
+   "code": "yt_v74utb_zcvk_c000_i01",
+   "fingerprint": "2a7c548de202b362444786b5d807b9eb8b168abd75e0fa8188c10301bd2f7b50",
+   "imported_at": "2026-12-02T15:09:43+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/V74UTB-zcvk_v2.8.md.docx"
   },
   "VayX0BEdAoQ:I01": {
    "released": [
@@ -521,6 +633,13 @@
    "plan": "p20261116-063416-037343",
    "source_file": "收件/視頻md/待上传/YuRWewO-c_o_v2.8.md.docx"
   },
+  "Z2uJRbkb2pA:I01": {
+   "code": "yt_z2ujrbkb2pa_750f_i01",
+   "fingerprint": "67ec2c3b08d8cc5bc8bbe59f0533746672a3f2be4cd77dde40ddb1d8fdf34a7f",
+   "imported_at": "2026-12-02T01:37:21+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/Z2uJRbkb2pA_v2.7.md.docx"
+  },
   "Z9y8X7w6V5u:I01": {
    "code": "yt_z9y8x7w6v5u_5c8c_i01",
    "fingerprint": "b84e73997d3ac4d236e72cfa9c5d960bed214ec0ff11c45721b083aa38c4e3c7",
@@ -547,12 +666,26 @@
     }
    ]
   },
+  "ZoCpme03sVI:I01": {
+   "code": "yt_zocpme03svi_1ba1_i01",
+   "fingerprint": "f6b11e6185b90f3b932b93c225644c33c8812a4caca086614e5651fc0f26ba49",
+   "imported_at": "2026-12-01T14:43:49+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/ZoCpme03sVI_v2.6.md.docx"
+  },
   "Zp8J6r7yuyU:I01": {
    "code": "yt_zp8j6r7yuyu_b771_i01",
    "fingerprint": "a6b558d706dc3d85455607b08b0ee206fc169d03fdff67e99d3e339d8588a800",
    "imported_at": "2026-11-16T09:50:10+00:00",
    "plan": "p20261116-063416-037343",
    "source_file": "收件/視頻md/待上传/Zp8J6r7yuyU_v2.8.md.docx"
+  },
+  "a5f5capdZ84:I01": {
+   "code": "yt_a5f5capdz84_6a85_i01",
+   "fingerprint": "60296587b02c5e527dd1ab12a18cbf008f6b0365dd28bd33579d69108b90dd33",
+   "imported_at": "2026-12-02T01:42:44+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/a5f5capdZ84_v2.7.md.docx"
   },
   "a8IXjTPIWQ0:I01": {
    "released": [
@@ -565,6 +698,13 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "aQW9J70UCQs:I01": {
+   "code": "yt_aqw9j70ucqs_1ae8_i01",
+   "fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+   "imported_at": "2026-12-01T14:21:15+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/aQW9J70UCQs_v2.7.md.docx"
   },
   "bQp37aD1JLE:I01": {
    "released": [
@@ -608,6 +748,13 @@
      "released_at": "2026-11-23T13:58:20+00:00"
     }
    ]
+  },
+  "cSWC2WwbhHE:I01": {
+   "code": "yt_cswc2wwbhhe_b1b1_i01",
+   "fingerprint": "31cddc7e0ccaac7ffcd8af04462f4b70c62963165d0baf4ebd8473a23b1b587a",
+   "imported_at": "2026-12-02T01:49:34+00:00",
+   "plan": "p20261201-235735-745919",
+   "source_file": "收件/視頻md/待上传/cSWC2WwbhHE_v2.8.md.docx"
   },
   "dRFLAWHhy1s:I01": {
    "code": "yt_drflawhhy1s_beeb_i01",
@@ -740,6 +887,13 @@
      "released_at": "2026-11-23T13:31:43+00:00"
     }
    ]
+  },
+  "ewStE5irXBA:I01": {
+   "code": "yt_ewste5irxba_e3c8_i01",
+   "fingerprint": "4d95ca1c56d4120fbc052f491ef3d33bba6b65ee97c366ca9e4ca2102007448d",
+   "imported_at": "2026-12-01T14:40:48+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/ewStE5irXBA_v2.7.md.docx"
   },
   "fPSQ_NnmqWI:I01": {
    "released": [
@@ -930,6 +1084,13 @@
    "plan": "p20261123-090635-200076",
    "source_file": "收件/視頻md/待上传/lI9ORz0M5fA_v2.8.md.docx"
   },
+  "lRMFcsqhYBU:I01": {
+   "code": "yt_lrmfcsqhybu_2474_i01",
+   "fingerprint": "989c3862d569b69e47e7d8a22fbc7aefa2f0920eaa1b62ce306773dffe11a046",
+   "imported_at": "2026-12-01T14:33:47+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/lRMFcsqhYBU_v2.8.md.docx"
+  },
   "mfGQr2tHoX0:I01": {
    "code": "yt_mfgqr2thox0_01c1_i01",
    "fingerprint": "4d0b8967cd4c9c3cffcc08ff37a6258396eaf01ecf5bbc6302f5d54f07d1a238",
@@ -985,6 +1146,13 @@
     }
    ]
   },
+  "pSog5mibYWE:I01": {
+   "code": "yt_psog5mibywe_bb67_i01",
+   "fingerprint": "db055f04afedfcacc680d0fcb3621020976c7264e20544292e5319080e12e065",
+   "imported_at": "2026-12-01T14:36:17+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/pSog5mibYWE_v2.8.md.docx"
+  },
   "pZ3xV9Lq_wY:I01": {
    "released": [
     {
@@ -1016,6 +1184,13 @@
    "plan": "p20261123-090635-200076",
    "source_file": "收件/視頻md/qlQM7EUyKlo_v2.7.md.docx"
   },
+  "rAVEsHLnr9o:I01": {
+   "code": "yt_raveshlnr9o_b73d_i01",
+   "fingerprint": "85bbec7a3af46d3c173321fa3b2e830149196286bac728eac25376895d3a314e",
+   "imported_at": "2026-12-01T14:22:48+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/rAVEsHLnr9o_v2.8.md.docx"
+  },
   "s8Ixj6NJUC0:I01": {
    "released": [
     {
@@ -1027,6 +1202,13 @@
      "released_at": "2026-11-23T13:58:21+00:00"
     }
    ]
+  },
+  "s8Ixj6NJUC0:I02": {
+   "code": "yt_s8ixj6njuc0_03fb_i02",
+   "fingerprint": "40fced7bb16d8d2c3782aaf8a40e8b0dbdbf85ca6525712a95956d65a6af7a46",
+   "imported_at": "2026-12-01T14:46:11+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/待上传/s8Ixj6NJUC0_v2.8.md.docx"
   },
   "sQlk0wTiuW4:I01": {
    "released": [
@@ -1078,6 +1260,20 @@
    "plan": "p20261116-063416-037343",
    "source_file": "收件/視頻md/待上传/td5TjsqDCKw_v2.8.md.docx"
   },
+  "uSFxr4jT230:I01": {
+   "code": "yt_usfxr4jt230_1986_i01",
+   "fingerprint": "f747988087a483ccc0d3417ff644fc9baef3feac8add2e725ea6151edfb95786",
+   "imported_at": "2026-12-01T14:17:08+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/uSFxr4jT230_v2.7.md.docx"
+  },
+  "vb0Aj5wcPhI:I01": {
+   "code": "yt_vb0aj5wcphi_f387_i01",
+   "fingerprint": "d2b4757cfc362d8ecdc323d3b4d513c020bb57c27e45640f0d201c709adbdf13",
+   "imported_at": "2026-12-01T14:47:48+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/vb0Aj5wcPhI_v2.7.md.docx"
+  },
   "vbM2R2CM96Q:I01": {
    "code": "yt_vbm2r2cm96q_a077_i01",
    "fingerprint": "eb4d4878d7c199cf9346261b102fa737bf53db37d46c501b83c184b9de4fd936",
@@ -1092,6 +1288,20 @@
    "plan": "p20261116-063416-037343",
    "source_file": "收件/視頻md/xXy2CBssQQA_v2.7.md.docx"
   },
+  "y12uFeBqHf0:I01": {
+   "code": "yt_y12ufebqhf0_5cd9_i01",
+   "fingerprint": "ea7e00a707d3d2867ee5ba965945a604871f8e6b12f9aab81b16ee50f1b10248",
+   "imported_at": "2026-12-01T14:37:41+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/y12uFeBqHf0_v2.7.md.docx"
+  },
+  "yxrG13_wfRA:I01": {
+   "code": "yt_yxrg13_wfra_b7c8_i01",
+   "fingerprint": "89646bb894649ad59815b6454afcfd4c0628acd3b4badc9ac031234189dc315f",
+   "imported_at": "2026-12-01T14:39:07+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/yxrG13_wfRA_v2.7.md.docx"
+  },
   "zjH5WB4qXpk:I01": {
    "code": "yt_zjh5wb4qxpk_4f4f_i01",
    "fingerprint": "a5f03f06c77b842a0f7db502f57fd514cd375cfc4acdc8a434352ee386f1361b",
@@ -1105,6 +1315,13 @@
    "imported_at": "2026-11-16T14:44:19+00:00",
    "plan": "p20261116-063416-037343",
    "source_file": "收件/視頻md/zm2CyPrD5Uk_v2.7.md.docx"
+  },
+  "zwvtv0gBSdc:I01": {
+   "code": "yt_zwvtv0gbsdc_429d_i01",
+   "fingerprint": "c911d73538bc437cadbb3514f82db872d58475978a04a12097b483e2109d82e0",
+   "imported_at": "2026-12-01T14:11:50+00:00",
+   "plan": "p20261123-090635-200076",
+   "source_file": "收件/視頻md/zwvtv0gBSdc_v2.7.md.docx"
   }
  },
  "screen_list": [
@@ -1125,7 +1342,15 @@
   "yt_s6l3nz3ykww_dc14_i01",
   "yt_pf4xugxinkw_e05c_i01",
   "yt_bd1oipq2ywk_bf6e_i01",
-  "yt_a4djmwtefve_2348_i01"
+  "yt_a4djmwtefve_2348_i01",
+  "yt_2csdccoi_iu_6fe1_i01",
+  "yt_frhe_ft4dvo_6614_i03",
+  "yt_emadwrptqog_a847_i01",
+  "yt_2r_mup9a79y_0c1b_i01",
+  "yt_cswc2wwbhhe_b1b1_i01",
+  "yt_a5f5capdz84_6a85_i01",
+  "yt_dspoxf3ll3m_f99a_i01",
+  "yt_v74utb_zcvk_c000_i01"
  ],
  "version": 1
 }

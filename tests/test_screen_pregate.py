@@ -293,7 +293,7 @@ def test_web_queue_consumes_identity_bound_pregate_skip(tmp_path, monkeypatch):
     jid = "c" * 12
     job = {"id": jid, "request_id": jid, "code": "sample", "version": 1,
            **fz, "worker": "local", "state": "running", "admission_requeues": 0,
-           "rules_submission": {}}
+           "rules_submission": core.submission_snapshot()}
 
     def runner(_argv, _env, _cwd, *, on_start, on_progress):
         on_progress("SCREEN_PREGATE_SKIPPED " + json.dumps({

@@ -203,10 +203,12 @@ class _Requeue(Exception):
 
 
 def strategy_snapshot(strategies_dir: Path, code: str, *,
-                      validation_log: Path) -> tuple[str, dict, dict | None, list[str]]:
+                      validation_log: Path, rules=None) -> tuple[str, dict, dict | None, list[str]]:
     """Read the freeze and record without importing or executing strategy code."""
-    from ..screen.core import RECORD_NAME, read_record, validation_pending_path
-    from ..stratgen.freeze import freeze_status
+    from ..screen.core import RECORD_NAME, read_record, validation_pending_path, validation_use_count
+    from ..screen.v2_lineage import LineageError, frozen_metadata
+    from ..screen.v2_rules import a_validation_gate, snapshot_for_submission
+    from ..stratgen.freeze import freeze_status, read_freeze
 
     if not isinstance(code, str) or not CODE_RE.fullmatch(code):
         raise ApiError(400, "策略代號格式不對")
@@ -220,8 +222,9 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
     try:
         fz = freeze_status(d)
         record = read_record(d)
-        name = _sheet_info(d)["name"] or code
-    except (OSError, ValueError, AttributeError):
+        sheet = _sheet_info(d)
+        name = sheet["name"] or code
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
         raise ApiError(409, "策略凍結資料無法讀取") from None
     record = record if isinstance(record, dict) else None
     reasons = []
@@ -231,15 +234,33 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
         reasons.append("還沒有 strategy.py")
     if fz["status"] != "frozen":
         reasons.append(fz["label"])
+    elif type(fz.get("version")) is not int or fz["version"] < 1:
+        reasons.append("凍結版本須為正整數")
     if fz.get("deps_changed"):
         reasons.append("凍結後系統代碼改過，請先 verify 確認成交一致")
     if not reasons and fz.get("version"):
         from ..screen.tune_gate import untuned_b_reason
         if (why := untuned_b_reason(d, fz["version"])):
             reasons.append(why)
+    rules = rules if rules is not None else snapshot_for_submission().as_dict()
     if _record_state(record, fz) == "current":
         reasons.append("目前凍結版本已有篩選記錄")
-    elif not reasons and validation_pending_path(
+    elif fz["status"] == "frozen" and rules["mode"] == "v2":
+        document = read_freeze(d)
+        current = document.get("current") if isinstance(document, dict) else None
+        fz["legacy_screen"] = isinstance(current, dict) and current.get("screen_v2") is None
+        try:
+            meta = frozen_metadata(code, current, check_sources=True)
+        except LineageError as exc:
+            reasons.append(str(exc))
+        else:
+            fz["screen_classification"] = meta["classification"]
+            fz["local_screen"] = meta["classification"] == "A" and sheet.get("timeframe") == "M1"
+            uses_validation = meta["classification"] == "B" or a_validation_gate(rules["config"]) is not None
+            if not reasons and uses_validation and validation_use_count(
+                    validation_log, code, fz["sheet_sha256"], fz["code_sha256"]):
+                reasons.append("此凍結版本已使用驗證段，請核對既有結果。")
+    if not reasons and validation_pending_path(
             validation_log, code, fz["sheet_sha256"], fz["code_sha256"]).is_file():
         reasons.append("上一次工作站驗證已開始，結果未確認，請先確認工作站狀態")
     return name, fz, record, reasons
@@ -272,7 +293,7 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
 class ScreenJobManager:
     def __init__(self, strategies_dir: Path, data_dir: Path, *, state_dir: Path | None = None,
                  worker_inventory=None, dispatch_inventory=None, worker_slots=None, runner=_run_screen, python=sys.executable,
-                 cwd: Path | None = None, probe_interval: float | None = None):
+                 cwd: Path | None = None, probe_interval: float | None = None, auto_enabled: bool = False):
         self.strategies_dir, self.data_dir = Path(strategies_dir), Path(data_dir)
         self.state_path = Path(state_dir) / "jobs.json" if state_dir is not None else None
         self.worker_inventory = worker_inventory or list
@@ -291,6 +312,8 @@ class ScreenJobManager:
         self._condition = threading.Condition()
         self._jobs: dict[str, dict] = {}
         self._latest: dict[str, list[str]] = {}
+        self._pruned_versions: dict[str, int] = {}
+        self.auto_enabled = auto_enabled
         self._procs: dict[str, subprocess.Popen] = {}
         self._workers: dict[str, threading.Thread] = {}
         self._stopping = False
@@ -318,6 +341,15 @@ class ScreenJobManager:
                 payload = json.loads(self.state_path.read_text(encoding="utf-8"))
                 if payload.get("schema") != 1 or not isinstance(payload.get("jobs"), list):
                     raise ValueError("篩選佇列檔案格式錯誤")
+                if "auto_enabled" in payload:
+                    if type(payload["auto_enabled"]) is not bool:
+                        raise ValueError("自動派單開關格式錯誤")
+                    self.auto_enabled = payload["auto_enabled"]
+                pruned = payload.get("pruned_versions", {})
+                if not isinstance(pruned, dict) or any(not CODE_RE.fullmatch(c) or type(v) is not int or v < 1
+                                                       for c, v in pruned.items()):
+                    raise ValueError("篩選歷史版本格式錯誤")
+                self._pruned_versions = pruned
                 interrupted = False
                 migrated = False
                 for job in payload["jobs"]:
@@ -375,6 +407,9 @@ class ScreenJobManager:
         finished.sort(key=lambda job: job.get("finished") or job.get("updated") or job.get("created") or "")
         for job in finished[:len(finished) - KEEP_FINISHED]:
             jid = job["id"]
+            code, version = job["code"], job.get("version")
+            if type(version) is int and version >= 1:
+                self._pruned_versions[code] = max(self._pruned_versions.get(code, 0), version)
             self._delete_diagnostic(job)
             self._jobs.pop(jid, None)
             ids = self._latest.get(job["code"], [])
@@ -393,7 +428,9 @@ class ScreenJobManager:
         fd, temp_path = tempfile.mkstemp(prefix=".jobs-", suffix=".json", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump({"schema": 1, "jobs": list(self._jobs.values())}, stream, ensure_ascii=False)
+                json.dump({"schema": 1, "jobs": list(self._jobs.values()), "pruned_versions": self._pruned_versions,
+                           "auto_enabled": self.auto_enabled},
+                          stream, ensure_ascii=False)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -602,8 +639,8 @@ class ScreenJobManager:
                          "admission_text": admission_text(admission)})
         return rows
 
-    def submit(self, code: str, version: int, worker="auto") -> dict:
-        jobs, rejected = self._submit([{"code": code, "version": version}], worker)
+    def submit(self, code: str, version: int, worker="auto", *, retry_of=None) -> dict:
+        jobs, rejected = self._submit([{"code": code, "version": version}], worker, retry_of=retry_of)
         if rejected:
             item = rejected[0]
             raise ApiError(item["http_status"], item["reason"])
@@ -617,7 +654,112 @@ class ScreenJobManager:
             {k: v for k, v in item.items() if k != "http_status"} for item in rejected
         ]}
 
-    def _submit(self, items, worker):
+    def set_auto_enabled(self, enabled: bool):
+        with self._condition:
+            if self.auto_enabled == enabled:
+                return
+            previous = self.auto_enabled
+            self.auto_enabled = enabled
+            try:
+                self._save()
+            except OSError:
+                self.auto_enabled = previous
+                raise ApiError(503, "無法儲存自動派單設定，請檢查平台儲存空間") from None
+
+    def _idle_slots(self, hosts):
+        """Leave capacity for previously queued jobs before considering new work."""
+        candidates, _ = self._worker_options("auto", hosts)
+        stations = {"local", *(wid for wid, _ in candidates)}
+        idle = {wid for wid in stations if self.worker_slots.can_start(wid, "screen")}
+        occupied = set(self.worker_slots.owners())
+        for job in self._jobs.values():
+            if not idle:
+                break
+            if job["state"] != "queued":
+                continue
+            choices, _, home = self._dispatch_options(job, hosts)
+            slot = next((wid for wid, _ in choices if wid in idle), None)
+            if slot is None and home and home not in occupied and any(wid == home for wid, _ in choices):
+                slot = "local"
+            if slot in idle:
+                idle.remove(slot)
+                occupied.add(slot)
+        return idle
+
+    def _auto_attempt(self, code, frozen, record, submission):
+        """Return (eligible, original job ID). An operational failure gets one automatic retry."""
+        if self._active_for(code):
+            return False, None
+        version = frozen["version"]
+        ids = self._latest.get(code, ())
+        last = self._jobs[ids[-1]] if ids else {}
+        if (record and type(record.get("version")) is not int) or (last and type(last.get("version")) is not int):
+            return False, None
+        previous = self._last_version(code, record)
+        if version > previous:
+            return True, None
+        if version < previous or last.get("version") != version or last.get("retry_of"):
+            return False, None
+        if last.get("state") not in ("error", "interrupted"):
+            return False, None
+        message = str(last.get("message") or "").lower()
+        temporary = last.get("state") == "interrupted" or any(word in message for word in (
+            "逾時", "超時", "記憶體不足", "通訊", "連線中斷", "connection", "timeout", "timed out", "指定本機派工"))
+        if not temporary:
+            return False, None
+        recovery = self.recovery(code, frozen, record, [], submission)
+        return (True, last["id"]) if recovery and recovery["kind"] == "retry" else (False, None)
+
+    def submit_available(self, directories, hosts):
+        """Fill currently idle research slots. Normal submission and live worker admission stay authoritative."""
+        from ..screen.core import submission_snapshot, validation_log_path
+
+        with self._condition:
+            if not self.auto_enabled or self._stopping or not self._idle_slots(hosts):
+                return []
+        submission = submission_snapshot()
+        log = validation_log_path()
+        candidates = []
+        for directory in directories:
+            try:
+                _, frozen, record, reasons = strategy_snapshot(self.strategies_dir, directory.name,
+                    validation_log=log, rules=submission["rules"])
+            except (ApiError, OSError, ValueError):
+                continue
+            if not reasons and type(frozen.get("version")) is int and frozen["version"] > 0:
+                candidates.append((directory.name, frozen, record))
+        with self._condition:
+            if not self.auto_enabled or self._stopping:
+                return []
+            idle = self._idle_slots(hosts)
+            planned = []
+            for code, frozen, record in candidates:
+                allowed, retry_of = self._auto_attempt(code, frozen, record, submission)
+                if allowed:
+                    planned.append((retry_of, code, frozen))
+            accepted = []
+            # Fresh work first, then give restricted strategies first choice of the local or trusted slot.
+            planned.sort(key=lambda row: (row[0] is not None, not row[2].get("local_screen"),
+                                           row[2].get("screen_classification") != "A"))
+            for retry_of, code, frozen in planned:
+                if not idle:
+                    break
+                version = frozen["version"]
+                job = {"code": code, "version": version, "worker_requested": "auto", "rules_submission": submission,
+                       "auto_classification": frozen.get("screen_classification"),
+                       **{key: frozen[key] for key in FINGERPRINT}}
+                choices, _, _ = self._dispatch_options(job, hosts)
+                slot = next((wid for wid, _ in choices if wid in idle), "local" if "local" in idle else None)
+                if slot is None:
+                    continue
+                jobs, _ = self._submit([{"code": code, "version": version}], "local" if slot == "local" else "auto",
+                                       retry_of=retry_of, auto_snapshot=job)
+                if jobs:
+                    idle.remove(slot)
+                    accepted.extend(jobs)
+            return accepted
+
+    def _submit(self, items, worker, *, retry_of=None, auto_snapshot=None):
         from ..screen.core import submission_snapshot, validation_log_path
 
         if not isinstance(worker, str):
@@ -648,9 +790,15 @@ class ScreenJobManager:
                         raise ApiError(400, "請提供策略代號和當前凍結版本")
                     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                         raise ApiError(400, "凍結版本須為正整數")
-                    name, fz, record, reasons = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
+                    name, fz, record, reasons = strategy_snapshot(
+                        self.strategies_dir, code, validation_log=validation_log, rules=rules_submission["rules"])
                     if version != fz.get("version"):
                         raise ApiError(409, "策略凍結版本已改變，請刷新後重試")
+                    if auto_snapshot is not None and (
+                            any(fz.get(k) != auto_snapshot[k] for k in FINGERPRINT)
+                            or fz.get("screen_classification") != auto_snapshot["auto_classification"]
+                            or rules_submission["snapshot_sha256"] != auto_snapshot["rules_submission"]["snapshot_sha256"]):
+                        raise ApiError(409, "凍結內容或篩選規則已改變，等待下次自動檢查")
                     if code in accepted_codes or self._active_for(code):
                         status = "skipped"
                         raise ApiError(409, "這條策略已有篩選任務在排隊或運行")
@@ -658,6 +806,12 @@ class ScreenJobManager:
                         if _record_state(record, fz) == "current":
                             status = "skipped"
                         raise ApiError(409, "；".join(reasons))
+                    if fz.get("local_screen") and worker not in ("auto", "local"):
+                        raise ApiError(409, "A 類 M1 策略須在本機篩選，請選擇本機或自動。")
+                    if retry_of is not None:
+                        recovery = self.recovery(code, fz, record, reasons, rules_submission)
+                        if not recovery or recovery["kind"] != "retry" or recovery["job_id"] != retry_of:
+                            raise ApiError(409, "這筆失敗已處理，或版本、規則已改變。請刷新後再操作。")
                     if active_count + len(accepted) >= MAX_ACTIVE:
                         raise ApiError(429, f"篩選佇列最多可容納 {MAX_ACTIVE} 個進行中的任務")
                 except ApiError as error:
@@ -668,12 +822,18 @@ class ScreenJobManager:
                 now = _now()
                 job = {"id": uuid.uuid4().hex[:12], "code": code, "name": name, "version": version,
                        "state": "queued", "message": "已排入策略篩選", "progress": "等待啟動",
-                       "progress_detail": None, "worker_requested": worker, "worker": None, "worker_label": None,
+                       "progress_detail": None, "worker_requested": "local" if fz.get("local_screen") else worker,
+                       "worker": None, "worker_label": None,
                        "created": now, "updated": now, "started": None, "finished": None,
                        "timings": {}, "timings_by_gate": [], "admission_requeues": 0,
                        "request_id": None, "rules_submission": copy.deepcopy(rules_submission),
                        **{k: fz[k] for k in FINGERPRINT}}
                 job["request_id"] = job["id"]
+                if auto_snapshot is not None:
+                    job["source"] = "automatic"
+                    job["auto_classification"] = fz.get("screen_classification")
+                if retry_of is not None:
+                    job["retry_of"] = retry_of
                 accepted.append(job)
                 accepted_codes.add(code)
             if accepted:
@@ -725,6 +885,38 @@ class ScreenJobManager:
     def active_for(self, code: str) -> bool:
         with self._condition:
             return self._active_for(code)
+
+    def _last_version(self, code, record):
+        versions = [self._pruned_versions.get(code), (record or {}).get("version")]
+        versions.extend(self._jobs[jid].get("version") for jid in self._latest.get(code, ()))
+        return max((v for v in versions if type(v) is int), default=0)
+
+    def recovery(self, code, frozen, record, reasons, submission):
+        """One recovery decision per strategy, using the latest attempt even outside recent history."""
+        version = frozen.get("version")
+        with self._condition:
+            ids = self._latest.get(code)
+            prior = self._jobs[ids[-1]] if ids else {}
+            if type(version) is not int or version < 1 or self._active_for(code) or _record_state(record, frozen) == "current":
+                return None
+            previous = self._last_version(code, record)
+            if not previous or previous > version or frozen.get("legacy_screen"):
+                return None
+            worker = "local" if frozen.get("local_screen") else "auto"
+            if previous < version and not reasons:
+                return {"kind": "new_version", "from_version": previous, "worker": worker}
+            if prior.get("state") not in ("error", "interrupted"):
+                return None
+            result = {"kind": "review", "job_id": prior["id"], "from_version": previous}
+            if reasons:
+                return {**result, "reason": "；".join(reasons)}
+            if (prior.get("version") != version or any(prior.get(k) != frozen.get(k) for k in FINGERPRINT)
+                    or (prior.get("rules_submission") or {}).get("snapshot_sha256") != submission["snapshot_sha256"]):
+                return {**result, "reason": "凍結內容或篩選規則已變更，請核對策略版本。"}
+            message = prior.get("message") or ""
+            if message.startswith("拒絕篩選") and not (worker == "local" and "指定本機派工" in message):
+                return {**result, "reason": message}
+            return {**result, "kind": "retry", "worker": worker}
 
     def listing(self):
         with self._condition:
@@ -838,7 +1030,7 @@ class ScreenJobManager:
             if submission["rules"].get("mode") != "v2" or submission["rules"].get("enabled") is not True:
                 return None
             _name, frozen, _record, _reasons = strategy_snapshot(
-                self.strategies_dir, job.get("code"), validation_log=validation_log_path())
+                self.strategies_dir, job.get("code"), validation_log=validation_log_path(), rules=submission["rules"])
             if (frozen.get("status") != "frozen" or frozen.get("deps_changed")
                     or frozen.get("version") != job.get("version")
                     or frozen.get("sheet_sha256") != job.get("sheet_sha256")
@@ -880,30 +1072,24 @@ class ScreenJobManager:
             # leaves the existing automatic path unchanged.
             return None
 
+    def _dispatch_options(self, job, hosts):
+        candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
+        home = self._a9_auto_home_worker(job)
+        if job.get("auto_classification") == "A" and home is None:
+            return [("local", "本機")], "等待本機空出運算位置", None
+        if home is not None:
+            trusted = [item for item in candidates if item[0] == home]
+            candidates = trusted or [item for item in candidates if item[0] == "local"]
+            if not candidates:
+                waiting = f"等待家中 A9 工作站 {home} 就緒"
+        return candidates, waiting, home
+
     def _dispatch_jobs(self, hosts, *, include_remote=True):
         waiting_changed = False
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
                 continue
-            candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
-            a9_home = self._a9_auto_home_worker(job)
-            if a9_home is not None:
-                home_row = next((row for row in hosts or [] if row.get("id") == a9_home), None)
-                home_candidate = next((item for item in candidates if item[0] == a9_home), None)
-                if home_candidate is not None:
-                    if home_row is not None:
-                        # A9 auto work is pinned to the known home research cache first;
-                        # it must never spill to an office or a different research host.
-                        candidates = [home_candidate]
-                    else:
-                        candidates = []
-                        waiting = f"家中 A9 工作站 {a9_home} 不是市場快取唯讀接收端"
-                else:
-                    # Keep the existing automatic local path when no remote worker is
-                    # ready; filter out any other remote so A9 cannot spill to an office.
-                    candidates = [item for item in candidates if item[0] == "local"]
-                    if not candidates:
-                        waiting = f"等待家中 A9 工作站 {a9_home} 就緒"
+            candidates, waiting, a9_home = self._dispatch_options(job, hosts)
             home_pool_refused = False
             for wid, label in candidates:
                 if not self.worker_slots.acquire(wid, "screen"):
@@ -959,7 +1145,7 @@ class ScreenJobManager:
         for job in self._jobs.values():
             if job["state"] != "queued" or job["worker_requested"] == "local":
                 continue
-            _, waiting = self._waiting_options(job["worker_requested"], hosts)
+            _, waiting, _ = self._dispatch_options(job, hosts)
             if job["message"] != waiting:
                 self._change(job, message=waiting, progress=waiting)
                 changed = True
@@ -973,7 +1159,7 @@ class ScreenJobManager:
         for job in self._jobs.values():
             if job["state"] != "queued" or job["worker_requested"] == "local":
                 continue
-            candidates, _ = self._worker_options(job["worker_requested"], self._hosts)
+            candidates, _, home = self._dispatch_options(job, self._hosts)
             # Probe again only when some candidate could take the job now (not held by another
             # burst job and not filled by shadow pipelines).
             if not candidates or any(self.worker_slots.can_start(wid, "screen") for wid, _ in candidates):
@@ -981,10 +1167,8 @@ class ScreenJobManager:
             # A9 auto jobs normally prefer their ready home worker. If that worker's compute
             # pool refused for capacity, a newly free Mac slot must wake dispatch so the same
             # job can retry through the ordinary local pool admission path.
-            if job["worker_requested"] == "auto" and self.worker_slots.can_start("local", "screen"):
-                home = self._a9_auto_home_worker(job)
-                if home is not None and any(wid == home for wid, _ in candidates):
-                    return True
+            if home and any(wid == home for wid, _ in candidates) and self.worker_slots.can_start("local", "screen"):
+                return True
         return False
 
     def _work(self):
@@ -1072,12 +1256,15 @@ class ScreenJobManager:
         result = None
         try:
             validation_log = validation_log_path()
-            _, fz, record, reasons = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
+            _, fz, record, reasons = strategy_snapshot(
+                self.strategies_dir, code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
             if job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT):
                 raise ApiError(409, "排隊後凍結版本或策略文件已改變，請刷新後重新提交")
             if reasons and _record_state(record, fz) != "current":
                 raise ApiError(409, "；".join(reasons))
             if _record_state(record, fz) != "current":
+                if job.get("source") == "automatic" and job.get("auto_classification") != fz.get("screen_classification"):
+                    raise ApiError(409, "排隊後凍結策略的篩選分類已改變，請核對版本後再送篩")
                 with self._condition:
                     if self._stopping:
                         return
@@ -1100,7 +1287,8 @@ class ScreenJobManager:
                     if refused and job["worker"] != "local":
                         raise _Requeue(refused)
                     raise _ScreenFailure(output or f"篩選失敗（返回碼 {rc}）")
-                _, fz, record, _ = strategy_snapshot(self.strategies_dir, code, validation_log=validation_log)
+                _, fz, record, _ = strategy_snapshot(
+                    self.strategies_dir, code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
                 pre_gate = (self._runinfo.get(jid) or {}).get("pregate_skipped")
                 if pre_gate is not None:
                     if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)

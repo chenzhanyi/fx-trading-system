@@ -12,11 +12,15 @@
 
 ## 安裝
 
+在解壓後含有 `pyproject.toml` 的目錄執行。安裝 `requirements.txt` 的鎖定版本需要 Python 3.12 或以上。
+
 ```sh
-python3 -m venv .venv            # 需 Python ≥ 3.10
+python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -e .
-echo 'OANDA_API_KEY=...' > .env   # 或設環境變量；.env 不入庫
+.venv/bin/python -m fx serve
 ```
+
+在瀏覽器開啟 `http://127.0.0.1:8801/`。要跑回測或篩選，先依下節準備行情。使用 OANDA 補行情時，在自己的環境變量或本機 `.env` 設定 `OANDA_API_KEY`。
 
 ## 使用
 

@@ -19,7 +19,7 @@ from fx.web.screen_jobs import ScreenJobManager
 from fx.web.server import Server, make_server
 from fx.web.worker_slots import WorkerSlots
 
-from screen_util import freeze_now, make_strategy
+from screen_util import freeze_now, make_strategy, mark_tuned
 
 
 def test_research_auto_and_explicit_selection_never_use_shadow_only_office():
@@ -202,7 +202,8 @@ def screen_site(tmp_path, monkeypatch):
         on_progress('@screen-progress {"completed":0,"total":1,"worker":"local"}')
         started.set()
         release.wait(5)
-        result = {"code": "sample", "version": 1, "sheet_sha256": sh, "code_sha256": cs,
+        frozen = json.loads((d / "凍結.json").read_text())["current"]
+        result = {"code": "sample", **{key: frozen[key] for key in ("version", "sheet_sha256", "code_sha256")},
                   "screened_at": "2026-11-14T00:00:00+00:00", "passed": False, "stopped_at": 1,
                   "gates": {"1": {"status": "fail"}}}
         (d / "篩選記錄.json").write_text(json.dumps(result))
@@ -259,6 +260,374 @@ def test_screen_job_rejects_wrong_version_and_bad_json(screen_site):
     assert _request(server, "POST", path, {"version": 2}, "screen-token")[0] == 409
     assert _request(server, "POST", path, {"version": True}, "screen-token")[0] == 400
     assert _request(server, "POST", path, {"version": 1, "rerun": True}, "screen-token")[0] == 400
+
+
+def _failed_attempt(server):
+    path = "/api/screen/sample/job"
+    original = server.screen_jobs.runner
+    server.screen_jobs.runner = lambda *_args, **_kwargs: (1, "worker timed out")
+    try:
+        status, job = _request(server, "POST", path, {"version": 1}, "screen-token")
+        assert status == 202
+        for _ in range(100):
+            if server.screen_jobs.get("sample")["state"] == "error":
+                return job["id"]
+            time.sleep(0.02)
+        pytest.fail("the isolated screen did not finish")
+    finally:
+        server.screen_jobs.runner = original
+
+
+def test_auto_switch_obeys_maintenance_then_dispatches_without_manual_submission(screen_site):
+    from fx.web.server import _active_managed_work
+
+    server, started, release = screen_site
+    path, token = "/api/screen/auto-dispatch", "screen-token"
+    assert _request(server, "GET", path)[1]["enabled"] is False
+    assert _request(server, "POST", path, {"enabled": True})[0] == 403
+    for bad in ({"enabled": "true"}, {"enabled": 1}, {"enabled": True, "worker": "local"}):
+        assert _request(server, "POST", path, bad, token)[0] == 400
+    server.operations_quiesce = lambda _: {}
+    server.operations_release = lambda _: {}
+    operations = "/api/operations/quiesce"
+    status, closed = _request(server, "POST", operations, {}, token)
+    assert status == 202
+    assert _request(server, "POST", path, {"enabled": True}, token)[1]["state"] == "maintenance"
+    assert _wait(lambda: _request(server, "GET", path)[1]["last_checked"] is not None)
+    assert not started.is_set() and not server.screen_jobs.listing()["jobs"]
+    assert _request(server, "POST", operations + "/release", {"token": closed["token"]}, token)[0] == 202
+    assert started.wait(4)
+    assert _request(server, "GET", "/api/screen/jobs")[1]["jobs"][0]["source"] == "automatic"
+    assert any(j.get("kind") == "screen" and j.get("code") == "sample" for j in _active_managed_work(server))
+    assert _request(server, "POST", path, {"enabled": False}, token)[1]["state"] == "disabled"
+    assert server.screen_jobs.get("sample")["state"] == "running"
+    release.set()
+    assert _wait(lambda: server.screen_jobs.get("sample")["state"] == "done")
+    assert _request(server, "GET", "/api/screen/sample/job")[1]["record_state"] == "current"
+    make_strategy(server.app.strategies_dir, "another")
+    assert server._auto_screen_scan([]) == []
+    assert len(server.screen_jobs.listing()["jobs"]) == 1
+
+
+def test_auto_leaves_batch_owned_and_in_generation_strategies_to_their_existing_workflows(screen_site, monkeypatch):
+    server, started, release = screen_site
+    root = server.app.strategies_dir
+    for code in ("batch_owned", "generating"):
+        make_strategy(root, code)
+    state_root = root.parent / ".cache"
+    checkpoint = state_root / "main-batch-coordinator/checkpoint.json"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_text(json.dumps({"active_batch": {"keys": ["locked"], "plan_id": "managed"}}))
+    ledger = state_root / "inbox/轉換計劃.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps({"history": [{"id": "managed", "items": [{"key": "locked", "code": "batch_owned"}]}]}))
+    monkeypatch.setattr(server.gen, "is_active", lambda code: code == "generating")
+    _request(server, "POST", "/api/screen/auto-dispatch", {"enabled": True}, "screen-token")
+    assert started.wait(4)
+    release.set()
+    assert _wait(lambda: (server.screen_jobs.get("sample") or {}).get("state") == "done")
+    assert server._auto_screen_scan([]) == []
+    assert not server.screen_jobs.get("batch_owned") and not server.screen_jobs.get("generating")
+
+
+@pytest.fixture
+def idle_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(ScreenJobManager, "_work", lambda self: None)
+    hosts = [{"id": "research", "state": "ready"}, {"id": "paused", "state": "paused"},
+             {"id": "offline", "state": "offline"}, {"id": "shadow", "state": "ready", "research_enabled": False},
+             {"id": "low", "state": "ready", "admission": {"ok": False}}]
+    slots = WorkerSlots(inventory=lambda: hosts, local_total=32768, local_free=lambda: 24576)
+    manager = ScreenJobManager(tmp_path / "strategies", tmp_path / "data", state_dir=tmp_path / "_screen",
+                               worker_slots=slots, worker_inventory=lambda: hosts, auto_enabled=True, cwd=tmp_path)
+    yield manager, hosts
+    manager.shutdown()
+
+
+def test_auto_admits_only_idle_research_slots_and_leaves_capacity_for_manual_queue(idle_queue):
+    manager, hosts = idle_queue
+    root, slots = manager.strategies_dir, manager.worker_slots
+    first, second, third = [make_strategy(root, code) for code in ("first", "second", "third")]
+    assert slots.acquire("local", "optimize") and slots.acquire("research", "optimize")
+    assert manager.submit_available([first, second], hosts) == []
+    manual = manager.submit(first.name, 1, "research")
+    slots.release("research", "optimize")
+    assert manager.submit_available([first, second], hosts) == []
+    slots.release("local", "optimize")
+    receipt, = manager.submit_available([first, second, third], hosts)
+    assert (receipt["code"], receipt["source"], receipt["worker_requested"]) == ("second", "automatic", "local")
+    assert manager.submit_available([first, second, third], hosts) == []
+    manager.cancel(manual["id"])
+    receipt, = manager.submit_available([first, second, third], hosts)
+    assert (receipt["code"], receipt["worker_requested"]) == ("third", "auto")
+    assert manager.get("first")["state"] == "cancelled"
+
+
+def test_auto_prioritizes_new_work_and_bounds_retry_across_restart_and_pruning(idle_queue, tmp_path, monkeypatch):
+    manager, _ = idle_queue
+    root = manager.strategies_dir
+    old, new = (make_strategy(root, code) for code in ("old", "new"))
+    first = manager.submit("old", 1)
+    manager._finish(manager._jobs[first["id"]], "error", "工作站連線中斷", "失敗")
+    fresh, = manager.submit_available([old, new], [])
+    assert fresh["code"] == "new" and "retry_of" not in fresh
+    manager.cancel(fresh["id"])
+    retry, = manager.submit_available([old, new], [])
+    assert retry["code"] == "old" and retry["retry_of"] == first["id"]
+    manager._finish(manager._jobs[retry["id"]], "error", "篩選執行逾時", "失敗")
+    assert manager.submit_available([old, new], []) == []
+    monkeypatch.setattr("fx.web.screen_jobs.KEEP_FINISHED", 0)
+    manager.set_auto_enabled(False)
+    manager.shutdown()
+    restored = ScreenJobManager(root, tmp_path / "data", state_dir=tmp_path / "_screen", auto_enabled=True)
+    try:
+        assert restored.auto_enabled is False and not restored.listing()["jobs"]
+        restored.set_auto_enabled(True)
+        assert restored.submit_available([old, new], []) == []
+        frozen = new / "凍結.json"
+        document = json.loads(frozen.read_text())
+        sheet = new / "規則單.md"
+        sheet.write_text(sheet.read_text() + "\n候選新版\n")
+        document["current"].update(version=2, sheet_sha256=sheet_sha256(sheet))
+        frozen.write_text(json.dumps(document))
+        newer, = restored.submit_available([old, new], [])
+        assert (newer["code"], newer["version"], newer["source"]) == ("new", 2, "automatic")
+    finally:
+        restored.shutdown()
+
+
+def test_auto_respects_v2_evidence_tuning_validation_and_worker_constraints(idle_queue, monkeypatch):
+    import yaml
+    from fx.screen import core, v2_rules
+    from test_screen_v2_core_cohort import _freeze_v2
+
+    manager, _ = idle_queue
+    rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
+    rules["enabled"] = True
+    v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules, allow_unicode=True))
+    cfg = config.settings()
+    cfg["screen_v2"]["remote_a9_enabled"] = True
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    home = cfg["shadow"]["home_network"]["worker_id"]
+    hosts = [{"id": "another_research", "state": "ready"}, {"id": home, "state": "ready"}]
+    dirs = {code: make_strategy(manager.strategies_dir, code) for code in
+            ("legacy", "malformed", "unverified", "untuned", "spent", "pending", "minute", "hourly")}
+    (dirs["malformed"] / "凍結.json").write_text('["broken"]')
+    for code in ("unverified", "untuned", "spent", "pending", "minute", "hourly"):
+        _freeze_v2(dirs[code], code, "B" if code in ("untuned", "spent", "pending") else "A")
+    for code in ("untuned", "spent", "pending"):
+        path = dirs[code] / "凍結.json"
+        payload = json.loads(path.read_text())
+        payload["current"]["screen_v2"]["source_evidence"]["tunable_parameters"] = True
+        path.write_text(json.dumps(payload))
+    tuning = manager.strategies_dir.parent / ".cache/tune-batch/t/state.json"
+    state = json.loads(tuning.read_text())
+    state["strategies"].pop("untuned")
+    tuning.write_text(json.dumps(state))
+    broken = dirs["unverified"] / "凍結.json"
+    metadata = json.loads(broken.read_text())
+    metadata["current"]["screen_v2"]["source_evidence"] = {}
+    broken.write_text(json.dumps(metadata))
+    log = core.validation_log_path()
+    for code in ("spent", "pending"):
+        frozen = json.loads((dirs[code] / "凍結.json").read_text())["current"]
+        sheet_hash, code_hash = frozen["sheet_sha256"], frozen["code_sha256"]
+        if code == "spent":
+            log.write_text(f"time\t{code}\tv1\t{sheet_hash}\t{code_hash}\n")
+        else:
+            flag = core.validation_pending_path(log, code, sheet_hash, code_hash)
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.touch()
+    sheet = dirs["minute"] / "規則單.md"
+    sheet.write_text(sheet.read_text().replace("| 判定週期 | H1 |", "| 判定週期 | M1 |"))
+    freeze_now(dirs["minute"])
+    _freeze_v2(dirs["minute"], "minute", "A")
+    assert manager.worker_slots.acquire("local", "optimize")
+    job, = manager.submit_available(dirs.values(), hosts)
+    assert job["code"] == "hourly" and job["worker_requested"] == "auto"
+    queued = manager._jobs[job["id"]]
+    assert manager._dispatch_options(queued, hosts)[0] == [(home, home)]
+    cfg["screen_v2"]["remote_a9_enabled"] = False
+    assert manager._dispatch_options(queued, hosts)[0] == [("local", "本機")]
+    assert manager.submit_available(dirs.values(), hosts) == []
+    manager.cancel(job["id"])
+    manager.worker_slots.release("local", "optimize")
+    minute, = manager.submit_available(dirs.values(), hosts)
+    assert minute["code"] == "minute" and minute["worker_requested"] == "local"
+
+    # A queued worker must not execute under a new classification on the same sheet and code.
+    changed = dirs["minute"] / "凍結.json"
+    payload = json.loads(changed.read_text())
+    meta = payload["current"]["screen_v2"]
+    meta["classification"] = "B"
+    meta["source_evidence"]["tunable_parameters"] = True
+    changed.write_text(json.dumps(payload))
+    mark_tuned(dirs["minute"])
+    queued = manager._jobs[minute["id"]]
+    queued.update(state="running", worker="local")
+    manager.runner = lambda *a, **kw: pytest.fail("worker ran after classification changed")
+    manager._execute(queued)
+    assert queued["state"] == "error" and "篩選分類已改變" in queued["message"]
+
+
+@pytest.mark.parametrize("intervention", ["disable", "manual_submit"])
+def test_operator_action_during_strategy_scan_prevents_automatic_admission(idle_queue, monkeypatch, intervention):
+    from fx.web import screen_jobs
+
+    manager, _ = idle_queue
+    directory = make_strategy(manager.strategies_dir, "sample")
+    entered, resume = threading.Event(), threading.Event()
+    original = screen_jobs.strategy_snapshot
+    def snapshot(*args, **kwargs):
+        if threading.current_thread() is scan:
+            entered.set()
+            assert resume.wait(3)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(screen_jobs, "strategy_snapshot", snapshot)
+    result = []
+    scan = threading.Thread(target=lambda: result.extend(manager.submit_available([directory], [])))
+    scan.start()
+    try:
+        assert entered.wait(2)
+        if intervention == "disable":
+            manager.set_auto_enabled(False)
+        else:
+            manager.submit(directory.name, 1, "local")
+    finally:
+        resume.set()
+        scan.join(3)
+    assert not scan.is_alive() and result == []
+    jobs = manager.listing()["jobs"]
+    assert len(jobs) == int(intervention == "manual_submit") and not any(j.get("source") == "automatic" for j in jobs)
+
+
+def test_switch_save_error_restores_the_previous_preference(idle_queue, monkeypatch):
+    from fx.web.api import ApiError
+    manager, _ = idle_queue
+    def no_space():
+        raise OSError("disk full")
+    with monkeypatch.context() as patch:
+        patch.setattr(manager, "_save", no_space)
+        with pytest.raises(ApiError) as refused:
+            manager.set_auto_enabled(False)
+    assert refused.value.status == 503 and manager.auto_enabled is True
+
+
+def test_auto_skips_restored_older_freeze_and_deterministic_error(idle_queue):
+    manager, _ = idle_queue
+    d = make_strategy(manager.strategies_dir, "restored")
+    freeze = d / "凍結.json"
+    document = json.loads(freeze.read_text())
+    for version in (3, 1):
+        document["current"]["version"] = version
+        freeze.write_text(json.dumps(document))
+        job = manager.submit(d.name, version)
+        manager._finish(manager._jobs[job["id"]], "error", "篩選執行逾時", "失敗")
+    assert manager.submit_available([d], []) == []
+    document["current"]["version"] = 2
+    freeze.write_text(json.dumps(document))
+    assert manager.submit_available([d], []) == []
+    new = make_strategy(manager.strategies_dir, "deterministic")
+    failed = manager.submit(new.name, 1)
+    manager._finish(manager._jobs[failed["id"]], "error", "拒絕篩選：家族證據衝突", "失敗")
+    assert manager.submit_available([d, new], []) == []
+
+
+def test_failed_attempt_can_be_retried_once_and_completed_result_retires_action(screen_site):
+    server, started, release = screen_site
+    path = "/api/screen/sample/job"
+    original = _failed_attempt(server)
+    action = _request(server, "GET", path)[1]["recovery"]
+    assert action == {"kind": "retry", "from_version": 1, "job_id": original, "worker": "auto"}
+    assert _request(server, "POST", path, {"version": 1, "retry_of": "0" * 12}, "screen-token")[0] == 409
+    request = {"version": 1, "retry_of": original, "worker": "local"}
+    status, retry = _request(server, "POST", path, request, "screen-token")
+    assert status == 202 and retry["id"] != original and retry["retry_of"] == original
+    assert started.wait(3)
+    assert _request(server, "POST", path, request, "screen-token")[0] == 409
+    release.set()
+    for _ in range(100):
+        if server.screen_jobs.get("sample")["state"] == "done":
+            break
+        time.sleep(0.02)
+    detail = _request(server, "GET", path)[1]
+    assert detail["record_state"] == "current" and detail["recovery"] is None
+    assert _request(server, "POST", path, request, "screen-token")[0] == 409
+    jobs = _request(server, "GET", "/api/screen/jobs")[1]["jobs"]
+    assert {(j["id"], j["state"]) for j in jobs} == {(original, "error"), (retry["id"], "done")}
+
+
+def test_legacy_freeze_refused_before_queue_and_only_an_eligible_new_version_can_run(screen_site):
+    import yaml
+    from fx.screen import v2_rules
+    from test_screen_v2_core_cohort import _freeze_v2
+
+    server, started, release = screen_site
+    path, listing = "/api/screen/sample/job", "/api/screen/jobs"
+    original = _failed_attempt(server)
+    rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
+    rules["enabled"] = True
+    v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules, allow_unicode=True))
+    detail = _request(server, "GET", path)[1]
+    assert detail["legacy_screen"] and not detail["eligible"] and detail["recovery"] is None
+    assert "兩輪制" in " ".join(detail["reasons"])
+    assert _request(server, "POST", path, {"version": 1}, "screen-token")[0] == 409
+    status, batch = _request(server, "POST", listing, {"items": [{"code": "sample", "version": 1}]}, "screen-token")
+    assert status == 202 and not batch["jobs"] and "兩輪制" in batch["rejected"][0]["reason"]
+    assert _request(server, "GET", listing)[1]["summary"]["total"] == 1
+
+    directory = server.app.strategies_dir / "sample"
+    _freeze_v2(directory, "sample-family", "A")
+    assert _request(server, "GET", path)[1]["recovery"]["kind"] == "review"
+    assert _request(server, "POST", path, {"version": 1, "retry_of": original}, "screen-token")[0] == 409
+    sheet = directory / "規則單.md"
+    sheet.write_text(sheet.read_text() + "\n## v2 修訂\n使用另一組固定參數。\n")
+    frozen = directory / "凍結.json"
+    doc = json.loads(frozen.read_text())
+    doc["current"].update(version=2, sheet_sha256=sheet_sha256(sheet))
+    frozen.write_text(json.dumps(doc))
+    row = _request(server, "GET", listing)[1]["strategies"][0]
+    assert row["version"] == 2 and row["eligible"] and not row["legacy_screen"]
+    assert row["recovery"] == {"kind": "new_version", "from_version": 1, "worker": "local"}
+    assert _request(server, "POST", path, {"version": 1}, "screen-token")[0] == 409
+    assert _request(server, "POST", path, {"version": 2, "retry_of": original}, "screen-token")[0] == 409
+    status, submitted = _request(server, "POST", path, {"version": 2, "worker": "auto"}, "screen-token")
+    assert status == 202 and submitted["version"] == 2 and submitted["worker_requested"] == "local"
+    assert started.wait(3)
+    release.set()
+    for _ in range(100):
+        if server.screen_jobs.get("sample")["state"] == "done":
+            break
+        time.sleep(0.02)
+    detail = _request(server, "GET", path)[1]
+    assert detail["record_state"] == "current" and detail["record_version"] == 2 and detail["recovery"] is None
+
+
+@pytest.mark.parametrize("used", [False, True], ids=["unconfirmed-validation", "used-validation"])
+def test_validation_usage_blocks_retry_even_if_failure_button_was_already_displayed(screen_site, used):
+    import yaml
+    from fx.screen import core, v2_rules
+    from test_screen_v2_core_cohort import _freeze_v2
+
+    server, _, _ = screen_site
+    rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
+    rules["enabled"] = True
+    v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules, allow_unicode=True))
+    frozen = _freeze_v2(server.app.strategies_dir / "sample", "validation-family", "A")
+    original = _failed_attempt(server)
+    path = "/api/screen/sample/job"
+    assert _request(server, "GET", path)[1]["recovery"]["kind"] == "retry"
+    log = core.validation_log_path()
+    if used:
+        log.write_text("\t".join(["UTC", "sample", "v1", frozen["sheet_sha256"], frozen["code_sha256"]]) + "\n")
+    else:
+        pending = core.validation_pending_path(log, "sample", frozen["sheet_sha256"], frozen["code_sha256"])
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        pending.write_text("{}")
+    detail = _request(server, "GET", path)[1]
+    assert not detail["eligible"] and detail["recovery"]["kind"] == "review"
+    assert "驗證" in detail["recovery"]["reason"]
+    assert _request(server, "POST", path, {"version": 1, "retry_of": original}, "screen-token")[0] == 409
+    assert server.screen_jobs.listing()["summary"]["total"] == 1
 
 
 def test_screen_batch_partial_results_and_existing_record(screen_site):
@@ -1184,7 +1553,8 @@ def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_pa
 
     strategies = tmp_path / "strategies"
     make_strategy(strategies, "legacy_job")
-    make_strategy(strategies, "v2_job")
+    from test_screen_v2_core_cohort import _freeze_v2
+    _freeze_v2(make_strategy(strategies, "v2_job"), "switch-family", "A")
     v2_config_path = tmp_path / "screen_v2.yaml"
     rules_config = yaml.safe_load((config.ROOT / "config" / "screen_v2.yaml").read_text(encoding="utf-8"))
     rules_config["enabled"] = False

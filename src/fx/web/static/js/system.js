@@ -18,6 +18,38 @@
     batchRefreshFailed || batchSourceFault || batchControlFaults.has(String(key));
   const batchDataStale = (batch) => batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
   const batchActionAllowlist = new Set(["pause", "resume", "cancel"]);
+  const ledgerReviews = new Map();
+
+  function ledgerReviewControls(batch, reload) {
+    const id = batch.id;
+    const view = ledgerReviews.get(id) || {};
+    const status = h("div.small", { role: "status" }, view.message || "");
+    const button = h("button.btn.ghost", { type: "button", disabled: !!view.busy,
+      onclick: async () => {
+        if (ledgerReviews.get(id)?.busy) return;
+        const preview = view.preview;
+        const pending = preview ? "正在保存本批裁定…" : "正在核對封存帳本、寫入紀錄與退回收據…";
+        ledgerReviews.set(id, { busy: true, message: pending });
+        button.disabled = true;
+        status.textContent = pending;
+        try {
+          const result = await FX.post(`/api/batches/${encodeURIComponent(id)}/ledger-review`,
+            preview ? { review_id: preview.review_id } : {});
+          if (preview) {
+            ledgerReviews.delete(id);
+          } else {
+            const releases = result.released_keys.length ? result.released_keys.join("、") : "無";
+            const message = `${result.pipelines.length} 本舊帳與封存相符，新帳已核對至結案及目前狀態。已封存退回的策略為 ${releases}。封存紀錄為 ${result.archive}。確認後會結束本批並交給排程器接續。`;
+            ledgerReviews.set(id, { preview: result, message });
+          }
+        } catch (error) {
+          ledgerReviews.set(id, { message: error.message || "覆核未完成，請重新核對。" });
+        } finally {
+          await reload();
+        }
+      } }, view.preview ? "認列本次並續跑" : "覆核帳本");
+    return h("div", null, status, button);
+  }
   let batchControlGeneration = 0;
   const singleOperations = new Map();
   const singleOperationNotices = new Map();
@@ -425,6 +457,7 @@
         batch.control_reason && !available.length && !dataStale && !refreshRequired ? h("div.small.muted", null, operationText(batch.control_reason)) : null,
         notice ? h("div.small.warn", { role: "status" }, `${operationText(notice.message)}${notice.receipt ? `；已完成：${(notice.receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${notice.receipt.failed_step ? batchStepLabel(notice.receipt.failed_step) : "—"}；待處理：${(notice.receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}` : ""}`) : null,
         batch.error_summary ? h("div.small.badge.fault", null, operationText(batch.error_summary)) : null,
+        batch.ledger_review_available && !batchSourceFault ? ledgerReviewControls(batch, reload) : null,
         inlineReceipt ? batchReceiptCard(inlineReceipt[0], inlineReceipt[1], reload, retryUnavailableReason) : h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));
 

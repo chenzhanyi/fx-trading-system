@@ -111,6 +111,10 @@ def label(st: dict) -> str:
     s = st.get("state")
     if s == "running":
         return RUNNING_LABEL.get(st.get("running_step"), "運行中")
+    if s == "error":
+        steps = st.get("steps")
+        if isinstance(steps, list) and steps and isinstance(steps[-1], dict) and steps[-1].get("failure_kind") == "tool_blocked":
+            return "生成工具受阻"
     return STATE_LABEL.get(s, s or "—")
 
 

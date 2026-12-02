@@ -21,6 +21,19 @@ from pathlib import Path
 
 MAIN_MANIFEST = "main-batch-manifest-2026-11-20.json"
 CONTROL_MAX_AGE_SECONDS = 24 * 60 * 60
+FOREIGN_LEDGER_WRITE = "四本保護賬本被非影子服務改動"
+
+
+def operator_manages_batch_quota(directory, batch_sha256):
+    """An operator decision applies only to this immutable first-round cohort."""
+    marker = Path(directory) / "manual-quota.json"
+    try:
+        decision = json.loads(marker.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return bool(batch_sha256 and isinstance(decision, dict)
+                and decision.get("batch_sha256") == batch_sha256
+                and decision.get("policy") == "operator_managed")
 
 
 def _canonical_sha(data):
@@ -115,6 +128,28 @@ class BatchOperations:
             return default, False
         except (OSError, ValueError, UnicodeError):
             return default, True
+
+    @classmethod
+    def pending_screen_codes(cls, state_root: Path) -> set[str]:
+        """Strategies whose registered batch still owns first-round verification and dispatch."""
+        plan_ids, keys = set(), set()
+        for path in state_root.glob("*-coordinator/checkpoint.json"):
+            cp, fault = cls._read_checked(path, {})
+            if fault or not isinstance(cp, dict):
+                raise ValueError("無法核對批次的篩選範圍")
+            active = cp.get("active_batch") or {}
+            if active.get("plan_id"):
+                plan_ids.add(active["plan_id"])
+            keys.update(active.get("keys") or [])
+        if not plan_ids and not keys:
+            return set()
+        book, fault = cls._read_checked(state_root / "inbox" / "轉換計劃.json", {})
+        if fault or not isinstance(book, dict):
+            raise ValueError("無法核對批次的策略清單")
+        plans = [book.get("active"), *(book.get("history") or [])]
+        return {item["code"] for plan in plans if plan
+                for item in plan.get("items", []) if item.get("code")
+                and (plan.get("id") in plan_ids or item.get("key") in keys)}
 
     def _native_control_dir(self, plan_id):
         digest = hashlib.sha256(str(plan_id).encode("utf-8")).hexdigest()[:24]
@@ -327,7 +362,7 @@ class BatchOperations:
                     latest_receipt["retry_eligible"] = bool(pending_receipt and not stale and not terminal and linked_available)
                 batches.append({"id": identity["id"], "kind": "main" if namespace == "main" else "cot",
                     "namespace": namespace, "manifest_sha256": manifest["manifest_sha256"],
-                    "manifest_path": str(manifest_path), "batch_number": number,
+                    "manifest_path": str(manifest_path), "batch_number": number, "batch_sha256": batch.get("sha256"),
                     "batch_count": batch_count, "state": state, "phase": phase,
                     "round": round_name,
                     "completed": number_done, "total": len(batch.get("keys") or []),
@@ -342,6 +377,8 @@ class BatchOperations:
                     "freshness": freshness, "age_seconds": age_seconds,
                     "freshness_threshold_seconds": CONTROL_MAX_AGE_SECONDS,
                     "available_actions": available_actions,
+                    "ledger_review_available": namespace == "main" and state == "halted"
+                        and halted.get("reason") == FOREIGN_LEDGER_WRITE and not cp_fault and not report_fault,
                     "control_reason": self._control_reason(state, stale, terminal, available_actions),
                     "error_summary": halted.get("reason") if state == "halted" else None,
                     "pause_reason": (halted.get("reason") if state == "halted" else
@@ -523,6 +560,30 @@ class BatchOperations:
         with self._directory_lock():
             return self._control_locked(batch_id, action, body, admission_context_factory)
 
+    def review_ledgers(self, batch_id, review_id=None):
+        batch = self.detail(batch_id)
+        if not batch.get("ledger_review_available"):
+            raise ValueError("批次狀態已變更，請重新整理。")
+        # The scheduler shares mutable namespace paths in-process. Run this main-only
+        # review in its own process under the same durable coordinator lock.
+        args = [sys.executable, str(self.repo_root / "scripts/main_batch_coordinator.py"),
+                "--reconcile-halt", "--review-batch", str(batch["batch_number"])]
+        if review_id is not None:
+            if not isinstance(review_id, str) or not re.fullmatch("[0-9a-f]{64}", review_id):
+                raise ValueError("請先覆核這個批次的帳本。")
+            args.extend(["--apply", "--review-id", review_id, "--manual-ruling", "操作者在系統管理面板確認本批次的帳本重建與已封存退回項目"])
+        try:
+            process = subprocess.run(args, cwd=self.repo_root, capture_output=True, text=True, timeout=120)
+            result = json.loads(process.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("無法取得本次覆核結果，請刷新批次狀態。") from exc
+        if result.get("state") not in ("rebuilt_dry_run", "reconciled"):
+            reason = result.get("reason") or "、".join(result.get("problems") or []) or "批次狀態已變更。"
+            raise ValueError(reason)
+        if result.get("applied"):
+            self.wake_callback()
+        return {key: result[key] for key in ("batch", "state", "review_id", "pipelines", "released_keys", "archive", "archive_reason")}
+
     def _atomic_control_write(self, path, data):
         tmp = path.with_suffix(".tmp")
         try:
@@ -696,8 +757,9 @@ class BatchOperations:
         if action == "resume" and not retry_candidate and self.native_control_available and not batch_id.startswith("native:"):
             guards = self.guard_reader()
             if initial["round"] == "first":
-                quota = self.quota_reader()
-                if not quota or float(quota.get("remaining_percent", -1)) < 25:
+                manual_quota = operator_manages_batch_quota(control_dir, initial.get("batch_sha256"))
+                quota = None if manual_quota else self.quota_reader()
+                if not manual_quota and (not quota or float(quota.get("remaining_percent", -1)) < 25):
                     raise RuntimeError("quota is unknown or below the reserved 25 percent")
                 if not guards.get("model_ok"):
                     raise RuntimeError("model guard blocks resume")
@@ -721,8 +783,9 @@ class BatchOperations:
         needs_native_resume = (batch_id.startswith("native:") and not retry_candidate) or (
             retry_candidate and "native_resume" in (saved_receipt.get("pending_steps") or []))
         if action == "resume" and self.native_control_available and needs_native_resume:
-            quota, guards = self.quota_reader(), self.guard_reader()
-            if not quota or float(quota.get("remaining_percent", -1)) < 25:
+            manual_quota = operator_manages_batch_quota(control_dir, initial.get("batch_sha256"))
+            quota, guards = None if manual_quota else self.quota_reader(), self.guard_reader()
+            if not manual_quota and (not quota or float(quota.get("remaining_percent", -1)) < 25):
                 raise RuntimeError("quota is unknown or below the reserved 25 percent")
             if not guards.get("model_ok") or guards.get("development_busy"):
                 raise RuntimeError("quota/model/development guard blocks resume")

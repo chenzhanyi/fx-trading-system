@@ -324,6 +324,92 @@ view.destroy();
 ''')
 
 
+def test_screen_history_is_folded_and_recovery_buttons_send_the_visible_version_only():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+FX.refreshStatus = () => {};
+const retry = { code: "timeout", version: 1, eligible: true, recovery: { kind: "retry", job_id: "b001", worker: "local" } };
+const newer = { code: "remade", version: 2, eligible: true, recovery: { kind: "new_version", from_version: 1, worker: "auto" } };
+const strategies = [retry, newer, { code: "legacy", version: 1, state: "error", eligible: true },
+  { code: "fixed", version: 1, record_state: "current", record_version: 1, eligible: false }];
+const job = (id, code, state) => ({ id, code, state, version: 1, message: "診斷 " + id });
+const jobs = [job("b001", "timeout", "error"), job("c001", "remade", "error"),
+  job("d001", "legacy", "error"), job("d002", "legacy", "error"),
+  job("e002", "fixed", "done"), job("e001", "fixed", "error")];
+jobs[2].message = "拒絕篩選 legacy：凍結版本沒有兩輪制家族、分類與來源證據，拒絕 v2 送篩";
+const posts = [], pending = deferred();
+FX.get = async (path) => {
+  if (path === "/api/screen/jobs") return { jobs, strategies, summary: {}, workers: [] };
+  if (path === "/api/screen") return { strategies: [] };
+  if (path === "/api/screen/cache") return { jobs: [], symbols: [] };
+  throw new Error("unexpected GET " + path);
+};
+FX.post = async (path, body) => {
+  posts.push([path, body]);
+  if (body.retry_of) { await pending.promise; retry.recovery = null; }
+  else newer.recovery = null;
+  return { state: "queued" };
+};
+const view = FX.views.screenList(main, new URLSearchParams("view=tasks"));
+await flush();
+const history = main.querySelector(".screen-task-history");
+assert.ok(history && !history.open);
+assert.equal(history.querySelectorAll("details.screen-attempt-group").length, 4);
+assert.ok(text(history).includes("舊版缺少兩輪制資料（2 筆）"));
+assert.ok(text(history).includes("已恢復（2 筆）"));
+assert.equal(main.querySelectorAll("button[data-screen-recovery]").length, 2);
+const sameVersion = findText(main, "button", "重試篩選 v1");
+sameVersion.click();
+sameVersion.click();
+assert.equal(sameVersion.disabled, true);
+assert.deepEqual(posts, [["/api/screen/timeout/job", { version: 1, worker: "local", retry_of: "b001" }]]);
+pending.resolve(); await flush();
+findText(main, "button", "送篩新版 v2").click(); await flush();
+assert.deepEqual(posts[1], ["/api/screen/remade/job", { version: 2, worker: "auto" }]);
+assert.equal(main.querySelectorAll("button[data-screen-recovery]").length, 0);
+view.destroy();
+''')
+
+
+def test_auto_screen_switch_confirms_server_preference_across_polls_and_reverts_failed_write():
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+let auto = { enabled: false, state: "disabled" }, fail = false;
+const pending = deferred(), posts = [];
+FX.get = async (path) => {
+  if (path === "/api/screen/jobs") return { jobs: [], summary: {}, workers: [], strategies: [], auto_dispatch: auto };
+  if (path === "/api/screen") return { strategies: [] };
+  if (path === "/api/screen/cache") return { jobs: [], symbols: [] };
+  throw new Error("unexpected GET " + path);
+};
+FX.post = async (path, body) => {
+  posts.push([path, body]);
+  if (fail) throw new Error("無法儲存");
+  await pending.promise;
+  return auto = { enabled: body.enabled, state: "maintenance" };
+};
+const view = FX.views.screenList(main, new URLSearchParams("view=tasks"));
+await flush();
+const control = main.querySelector('input[role="switch"]');
+assert.ok(!control.checked && !control.disabled);
+control.checked = true; control.dispatchEvent(new Event("change"));
+assert.ok(control.disabled);
+await advance(2500);
+assert.ok(control.checked && control.disabled);
+pending.resolve(); await flush();
+assert.ok(control.checked && !control.disabled);
+assert.ok(text(main).includes("維護排空中"));
+fail = true;
+control.checked = false; control.dispatchEvent(new Event("change")); await flush();
+assert.ok(control.checked && !control.disabled);
+assert.ok(text(main).includes("自動派單設定未能確認"));
+assert.deepEqual(posts, [["/api/screen/auto-dispatch", { enabled: true }], ["/api/screen/auto-dispatch", { enabled: false }]]);
+view.destroy();
+''')
+
+
 def test_screen_sync_poll_prunes_removed_choices_before_submission():
     run_dom("common.js", "screen.js", code=r'''
 FX.setTitle = () => {};

@@ -2278,7 +2278,7 @@
   },
   "A4": {
    "status": "not_reached",
-   "cohort_id": "1247c2b221cc5b89513965f54999d7ee7e7e1e5d540770f9fffd006d0255300e",
+   "cohort_id": "30ebfc802634fcd756b3fc68dbf857b0521aa36334f921bfe9a7abb81f1a3ba4",
    "candidate": false,
    "reason": "統計門未通過",
    "selected_by": null,
@@ -2292,7 +2292,7 @@
  "statistical_passed": false,
  "candidate_passed": false,
  "cohort": {
-  "cohort_id": "1247c2b221cc5b89513965f54999d7ee7e7e1e5d540770f9fffd006d0255300e",
+  "cohort_id": "30ebfc802634fcd756b3fc68dbf857b0521aa36334f921bfe9a7abb81f1a3ba4",
   "rules_hash": "0108b7269e8cb83aa8cf84f484c3adbd8129231416f022510ae05d76ec01e8ac",
   "symbol": "XAUUSD",
   "classification": "A",

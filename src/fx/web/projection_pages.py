@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .projection_status import panel, status_card, timestamp
-from ..genflow.state import STATE_LABEL
+from ..genflow.state import STATE_LABEL, label as generation_label
 
 GEN_STALE_SECONDS = 24 * 60 * 60
 SCREEN_STALE_SECONDS = 7 * 24 * 60 * 60
@@ -54,6 +54,8 @@ def _task_rows(app, server=None):
                          "queued_step": None, "awaiting_human": False, "questions": 0, "required": 0})
             continue
         eff_state, review_invalid, replaced = Flow.effective_state(state, directory.name)
+        stored_state = state.get("state")
+        state_label = generation_label(state) if stored_state == "error" else STATE_LABEL.get(stored_state, "未知")
         qs = open_questions(directory) if state.get("state") in {"awaiting_ruling", "engine_gap"} else []
         steps = state.get("steps") if isinstance(state.get("steps"), list) else []
         active_step = next((step for step in reversed(steps) if isinstance(step, dict) and not step.get("finished")), None)
@@ -62,8 +64,8 @@ def _task_rows(app, server=None):
         finished_at = max((_iso(step.get("finished")) or "" for step in finished_steps), default="") or None
         rows.append({"code": directory.name, "title": state.get("title") or directory.name,
                      "state": eff_state or "unknown",
-                     "state_label": ("已被取代" if replaced else "抽查待核實" if review_invalid
-                                     else STATE_LABEL.get(state.get("state"), "未知")),
+                     "state_label": "已被取代" if replaced else "抽查待核實" if review_invalid else state_label,
+                     "state_note": state.get("state_note") if eff_state == stored_state else None,
                      "updated": _iso(state.get("updated")),
                      "started_at": _iso(runtime.get("since")) or (_iso(active_step.get("started")) if active_step else None),
                      "finished_at": finished_at,
@@ -91,8 +93,12 @@ def _gen_state(row, now):
         state, reason, action = "normal", f"GEN_{s.upper()}", "檢視生成工作"
     else:
         state, reason, action = ("fault", "GEN_STATE_MISSING", "檢查生成工作流程狀態檔") if s == "state_corrupt" else ("unknown", "GEN_STATE_UNKNOWN", "確認生成工作狀態")
+    detail = row.get("state_note") if state == "fault" else None
+    if isinstance(detail, str) and len(detail) > 160:
+        detail = detail[:159] + "…"
     return status_card(f"gen:{row['code']}", state=state, reason_code=reason, next_action=action,
                        at=row.get("updated"), now=now,
+                       display_message=detail,
                        stale_after=GEN_STALE_SECONDS if s in {"running", "queued"} else None,
                        **{k: row.get(k) for k in ("code", "title", "state_label", "running_step", "queued_step",
                                                    "started_at", "questions", "required")})
