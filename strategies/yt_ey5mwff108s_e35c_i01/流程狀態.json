@@ -7,8 +7,8 @@
  "source_file": "yt_ey5mwff108s_e35c_i01.md",
  "created": "2026-11-16T08:45:06+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，7 筆成交",
- "last_step": "review",
+ "state_note": "5 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -153,6 +153,75 @@
     "verify_record_sha256": "66960f95a65c4df31a4343a546d91f768aaf8ce93b9a432df4d710766cd0b6aa",
     "result_sha256": "25ee79b6cfefbeb78a042396124d3c2f6c5f633bc4b9b8590c1861c44a9e30f9"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T07:31:24+00:00",
+   "finished": "2026-12-02T07:44:45+00:00",
+   "seconds": 801.0,
+   "outcome": "ok",
+   "message": "5 筆抽查均符合規則單",
+   "log": "04-review-20261202-073124",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 958827,
+      "cached_input_tokens": 881920,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 26864,
+      "reasoning_output_tokens": 7937
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 577.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 363625,
+      "cached_input_tokens": 308224,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8920,
+      "reasoning_output_tokens": 933
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 195.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1322452,
+    "cached_input_tokens": 1190144,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 35784,
+    "reasoning_output_tokens": 8870
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 772.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "1704a4302b13c23f360a4141e1a3828e2eb8abd84d6193ffdeb444de16e8f775",
+    "code_sha256": "31b0401ec89c5c425e157afb5a0a9a217db824017601439d9106f741285c8c24",
+    "params_sha256": "10ae6171b3a35c05a502cb2a66defb63b58b37d40d3c622992d6410097029d3a",
+    "verify_record_sha256": "66960f95a65c4df31a4343a546d91f768aaf8ce93b9a432df4d710766cd0b6aa",
+    "result_sha256": "6209527ce6a84c9be4bb94693d0ea76f993527b65840d2e3beae9998db341c56"
+   }
   }
  ],
  "lint": {
@@ -204,7 +273,46 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-073151.md",
+  "sample": "抽查-v1-20261202-073129.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "上穿、次根確認及趨勢過濾成立，市價入場、手數與首次止盈全平均吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多單條件成立，週末後首根 M1 入場，手數、固定保護價與首次止損全平均吻合。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "多單條件、入場及手數均吻合，買價高點首次恰達固定止盈價並全平。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "下穿、次根確認及趨勢過濾成立，市價入場、手數與首次止損全平均吻合。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "空單入場及保護價均吻合，全程未觸發止損或止盈，按最後一根 M1 的賣價收盤強平。"
+   }
+  ],
+  "overall": "5 筆樣本均符合適用規則。4 筆按固定止損或止盈出場，1 筆依引擎的數據結束規則強平。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "f493eb9e2af03a592b8d23a84ef526eeeeb4fd930c2b0ed504cf3acb8bcfb3a5",
+   "returncode": 0,
+   "duration_s": 0.7,
+   "stdout_sha256": "b6a01bbafa45536a4da9f21d42b85f3790365993688c7b7b4d71f71baabf4631",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -218,10 +326,10 @@
   "plan": "p20261116-063416-037343",
   "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
  },
- "updated": "2026-12-02T07:31:24+00:00",
+ "updated": "2026-12-02T07:44:45+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
