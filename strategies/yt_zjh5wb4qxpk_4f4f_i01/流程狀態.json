@@ -7,8 +7,8 @@
  "source_file": "yt_zjh5wb4qxpk_4f4f_i01.md",
  "created": "2026-11-16T08:19:22+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，365 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -151,6 +151,75 @@
     "verify_record_sha256": "131032b7195febf6c30da4a6984f8295801dfa00e1ac22a93c78ba2f138389fd",
     "result_sha256": "2326ad142efece438562117e14024783933db962e66f878b2522de1ba9991ed4"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T13:15:01+00:00",
+   "finished": "2026-12-02T13:34:35+00:00",
+   "seconds": 1174.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "04-review-20261202-131501",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1345024,
+      "cached_input_tokens": 1247872,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30065,
+      "reasoning_output_tokens": 7248
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 666.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 655751,
+      "cached_input_tokens": 559360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14038,
+      "reasoning_output_tokens": 2225
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 313.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2000775,
+    "cached_input_tokens": 1807232,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 44103,
+    "reasoning_output_tokens": 9473
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 979.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "12c568ecee55b1569780e75509e11bc6d85a78b4f1c2d2a5ad2271eb87273379",
+    "code_sha256": "192ca690720e778860bb7e029fdfdb1a8c77df00a116b599bef874e925cfc905",
+    "params_sha256": "4feb7cdca6bc965ced9f9c26e1d906de681bdbcad20a438917033df79773cbfd",
+    "verify_record_sha256": "131032b7195febf6c30da4a6984f8295801dfa00e1ac22a93c78ba2f138389fd",
+    "result_sha256": "78d42f402ffa2c7bb9cfafd2f5edfa2961bf9b7296bba9e302eb20295962381d"
+   }
   }
  ],
  "lint": {
@@ -207,7 +276,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261202-131813.md",
+  "sample": "抽查-v1-20261202-131709.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "M15 需求區與首次多向 CHoCH 成立，回撤價 1157.59325、手數 0.40 與止損出場 1155.1195 均吻合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "H4 需求區與首次多向 CHoCH 成立，回撤價 1150.257、手數 0.17 與跨日止盈 1167.5025 均吻合。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "M15 需求區、首次多向 CHoCH 與缺口在同根收盤成立，回撤價 1256.434、手數 0.72 與止損 1255.055 均吻合。"
+   },
+   {
+    "trade": "104",
+    "verdict": "符合",
+    "reason": "M15 需求區與首次多向 CHoCH 成立，回撤價 1299.81225、手數 0.79 與跨週末止盈 1303.8525 均吻合。"
+   },
+   {
+    "trade": "232",
+    "verdict": "符合",
+    "reason": "M15 供給區與首次空向 CHoCH 成立，回撤價 1221.90925、手數 1.91 與納入影線的止損 1222.4795 均吻合。"
+   },
+   {
+    "trade": "332",
+    "verdict": "符合",
+    "reason": "M15 供給區與首次空向 CHoCH 成立，回撤價 1489.8885、手數 0.17 與止盈 1475.9865 均吻合。"
+   },
+   {
+    "trade": "336",
+    "verdict": "符合",
+    "reason": "M15 需求區與首次多向 CHoCH 成立，回撤價 1503.19、手數 0.11 與 13:11 觸價止損 1495.8725 均吻合。"
+   }
+  ],
+  "overall": "7 筆樣本均符合。入場、過濾、保護價、手數與逐 M1 出場皆有完整核算，結果與成交記錄一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "52165bd74a9042cc48a23df6da068176a1ca7f6dc393fa8b42034b0260e955ff",
+   "returncode": 0,
+   "duration_s": 2.42,
+   "stdout_sha256": "dbefa140955f4811a5499cf9fa6778097fae45f88b885991c18ed94f92027660",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -221,10 +339,10 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 大级别流动性清扫与 M5 CHoCH 机械 1:3 策略"
  },
- "updated": "2026-12-02T13:15:01+00:00",
+ "updated": "2026-12-02T13:34:35+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2706 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.2 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）441.4 秒；選截斷點（cut_points）4.3 秒；第二次完整回測（兼截斷基線）（full_run_2）448.3 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 441 秒，約為上限的 12%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=1 cut_total=15 cut_time=2017-03-30T09:36:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=15 cut_time=2017-03-30T09:36:00+00:00 event=end elapsed_seconds=36.531 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=15 cut_time=2017-06-07T08:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=15 cut_time=2017-06-07T08:00:00+00:00 event=end elapsed_seconds=65.146 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-08-14T02:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-08-14T02:25:00+00:00 event=end elapsed_seconds=92.815 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-08-14T04:15:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-08-14T04:15:00+00:00 event=end elapsed_seconds=92.792 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2017-11-08T10:17:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=135.051 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-03-26T11:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-03-26T11:16:00+00:00 event=end elapsed_seconds=185.912 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-04-17T02:29:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-04-17T02:29:00+00:00 event=end elapsed_seconds=195.753 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-30T00:45:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-05-30T00:45:00+00:00 event=end elapsed_seconds=213.702 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=261.295 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-22T06:06:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-22T06:06:00+00:00 event=end elapsed_seconds=329.247 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=399.865 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-08-16T14:06:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-08-16T14:06:00+00:00 event=end elapsed_seconds=404.145 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-12-11T05:45:00+00:00 event=start",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
