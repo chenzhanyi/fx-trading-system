@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_lrmfcsqhybu_2474_i01.md",
  "created": "2026-12-01T14:33:47+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -308,6 +308,17 @@
     "verify_record_sha256": "895216ed745a8cb8dead30888d3750f1c31f27025c019b2c30d5631d357ea9c4",
     "result_sha256": "81b1bd2aa1c7ff38ef4845230ca1056cea8098a12d6bde9190bc2bc8aae0512c"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-02T09:08:29+00:00",
+   "finished": "2026-12-02T09:08:29+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261202-090829"
   }
  ],
  "lint": {
@@ -458,10 +469,10 @@
   "prepared_sha256": "5ccfb94582e3f0b939db37b9edc193f025cb89d15b4f80257b2feca4442ae7b9",
   "prepared_size_bytes": 19061
  },
- "updated": "2026-12-02T09:08:28+00:00",
+ "updated": "2026-12-02T09:08:29+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
