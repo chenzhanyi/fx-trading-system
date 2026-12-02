@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_rv4qjlonoxk_4d64_i01.md",
  "created": "2026-12-01T14:24:36+00:00",
- "state": "sheet_failed",
- "state_note": "沒有產出規則單（或文件不是文本）",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -126,10 +126,81 @@
     "code_sha256": null,
     "params_sha256": null,
     "verify_record_sha256": null
+   },
+   "failure_kind": "tool_blocked"
+  },
+  {
+   "n": 3,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T10:45:26+00:00",
+   "finished": "2026-12-02T10:50:43+00:00",
+   "seconds": 317.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-sheet-20261202-104526",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
+     "archive_sha256": "7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 324397,
+      "cached_input_tokens": 271232,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15068,
+      "reasoning_output_tokens": 7051
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 316.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 324397,
+    "cached_input_tokens": 271232,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 15068,
+    "reasoning_output_tokens": 7051
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 316.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "388798a7ee3decd38b37af9d0d88fc119346d460fe50a1528864d25a76bbbdc2",
+    "code_sha256": null,
+    "params_sha256": "630657389e001e2dd06be226cbcf6864eb8001574b34604f99c934cb489e90e1",
+    "verify_record_sha256": null
    }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 43 行（E4）：E4 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -182,9 +253,9 @@
   "prepared_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
   "prepared_size_bytes": 5944
  },
- "updated": "2026-12-01T14:27:22+00:00",
+ "updated": "2026-12-02T10:50:43+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "沒有產出規則單（或文件不是文本）",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "running_step": "impl"
 }
