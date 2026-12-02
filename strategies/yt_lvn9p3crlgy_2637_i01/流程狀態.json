@@ -1,0 +1,67 @@
+{
+ "code": "yt_lvn9p3crlgy_2637_i01",
+ "title": "Momentum Flow 多指标共振剥头皮系统",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_lvn9p3crlgy_2637_i01.md",
+ "created": "2026-12-02T23:53:51+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Lvn9p3crlGY:I01",
+  "path": "收件/視頻md/Lvn9p3crlGY_v2.6.md.docx",
+  "fingerprint": "8e354fe9ac16d9ea33ca7ecf87fbd04fca0e78043a2106b871b5225eaf0b9e9b",
+  "plan": "p20261202-235351-886543",
+  "title": "Momentum Flow 多指标共振剥头皮系统",
+  "family_id": "main_lvn9p3crlgy_i01_9d8936daa8ea",
+  "source_archive": {
+   "sha256": "41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535",
+   "size_bytes": 15032,
+   "archive_ref": "41/41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535.docx",
+   "filename": "Lvn9p3crlGY_v2.6.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Lvn9p3crlGY:I01",
+  "fingerprint": "8e354fe9ac16d9ea33ca7ecf87fbd04fca0e78043a2106b871b5225eaf0b9e9b",
+  "normalized_sha256": "a80fa46c0d05f67e11b03fbe0268ce7abdf0c397b9fb11587c05cbe222220a9e",
+  "version": "2.6",
+  "raw_sha256": "41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535",
+  "archive": {
+   "sha256": "41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535",
+   "size_bytes": 15032,
+   "archive_ref": "41/41abe117b1bfe3b0861960b83080a83b76deb523db8d3e2c8ccce5ba39c40535.docx",
+   "filename": "Lvn9p3crlGY_v2.6.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "be0332d4b81ff5c06be762baacd3ca64522b205fe08cf0bf11e60cfef46bd695",
+  "prepared_size_bytes": 7733
+ },
+ "updated": "2026-12-02T23:53:51+00:00"
+}
