@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pbwbkaulmsg_597b_i01.md",
  "created": "2026-11-15T13:48:42+00:00",
- "state": "review_failed",
- "state_note": "2 筆成交算不出來，需完成核實後才能凍結",
- "last_step": "review",
+ "state": "running",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -206,6 +206,75 @@
    "num_turns": null,
    "ai_seconds": 786.3,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T09:44:42+00:00",
+   "finished": "2026-12-02T10:07:44+00:00",
+   "seconds": 1382.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "05-review-20261202-094442",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1498130,
+      "cached_input_tokens": 1400192,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 33026,
+      "reasoning_output_tokens": 11455
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 715.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1258424,
+      "cached_input_tokens": 1158144,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15754,
+      "reasoning_output_tokens": 2829
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 345.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2756554,
+    "cached_input_tokens": 2558336,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 48780,
+    "reasoning_output_tokens": 14284
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1061.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "40553b29b521e2e03d82fcee497a5a266712df3fde8714f9831f83efc6bf2e8e",
+    "code_sha256": "5860da76bf2481adda19e590cf95d2fe94277344a7c8e2580c62dc8342a79bf3",
+    "params_sha256": "e56ed70cda4f6f6b89deb18c4662ebc54c7612c74d3b842120e41b77a08ec7dc",
+    "verify_record_sha256": "2b42d495239bedbf02dbe391cde9f12a98494c88174d79c55506ca93237b0dd3",
+    "result_sha256": "320be478acfba8da36618bc75d3f24192fae37cd574298ec843d8733896a6c28"
+   }
   }
  ],
  "lint": {
@@ -277,57 +346,57 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261115-160329.md",
-  "sample": "抽查-v1-20261115-160307.md",
+  "report": "抽查報告-20261202-095001.md",
+  "sample": "抽查-v1-20261202-094938.md",
   "verdicts": [
    {
     "trade": "1",
     "verdict": "符合",
-    "reason": "全部適用入場、過濾、止損止盈、倉位及出場檢查吻合。"
+    "reason": "日線上升、先清掃後吞沒突破，市價入場、保護價、0.51 手及 01:21 首觸止損均相符。"
    },
    {
     "trade": "2",
     "verdict": "符合",
-    "reason": "同日重入符合規則，全部適用檢查及成交數字吻合。"
+    "reason": "同日清掃仍有效，新確認棒通過吞沒與突破，市價入場、保護價、0.91 手及 05:57 首觸止損均相符。"
    },
    {
     "trade": "10",
     "verdict": "符合",
-    "reason": "全部適用檢查吻合，同一M1雙觸依引擎按止損。"
+    "reason": "多頭入場與倉位均符合，13:30 同根 M1 雙觸依引擎規則以 1177.11 止損。"
    },
    {
     "trade": "43",
     "verdict": "符合",
-    "reason": "休市後首根日開盤及全部適用檢查吻合，止盈正確。"
+    "reason": "休市後首根 M5 的日開、做多條件、保護價及 0.68 手均相符，11:55 首觸止盈 1202.013。"
    },
    {
     "trade": "78",
     "verdict": "符合",
-    "reason": "空頭入場、過濾、固定止損止盈、倉位及止損出場均吻合。"
+    "reason": "空頭清掃、吞沒、突破與趨勢一致，市價入場、保護價、0.94 手及 09:50 首觸止損均相符。"
    },
    {
     "trade": "82",
     "verdict": "符合",
-    "reason": "全部適用檢查吻合，空單雙觸依引擎按止損。"
+    "reason": "空頭入場與倉位均符合，13:15 同根 M1 雙觸依引擎規則以 1213.9785 止損。"
    },
    {
     "trade": "227",
-    "verdict": "算不出來",
-    "reason": "當筆核算吻合，但歷史重放227筆對記錄226筆，缺少釐清分歧的計算結果。"
+    "verdict": "符合",
+    "reason": "夏令日界、空頭條件、保護價及 0.50 手均相符，13:00 首觸止盈 1242.6325。"
    },
    {
     "trade": "910",
-    "verdict": "算不出來",
-    "reason": "當筆核算吻合，但歷史重放910筆對記錄909筆，缺少釐清分歧的計算結果。"
+    "verdict": "符合",
+    "reason": "多頭入場、保護價及 0.15 手均相符，05:19 在附件末根 M1 正常止損 1215.5485。"
    }
   ],
-  "overall": "6筆符合、2筆算不出來；平台執行完成，但兩筆歷史分歧未釐清，不能宣告全部符合。",
+  "overall": "8 筆樣本的適用規則均核對一致。全段重放在 2017-03-26 22:00 多出一筆跨週末市價入場並同根止損，首差成因仍缺原回測指令紀錄。",
   "calculation": {
    "state": "ok",
-   "sha256": "1e030f00e86e79cc782bf8c55b90e98f3831e32bb286a66e6bdc28cf3d17dbb1",
+   "sha256": "3d92a19b1242641bef725c1196f84e5fa7839cba85bb11e90b87160586e1155d",
    "returncode": 0,
-   "duration_s": 5.666,
-   "stdout_sha256": "e7c610c80d686791a0c2a5e7699e5ae9cf1691b8e3d31553a87cff57efe656bb",
+   "duration_s": 1.407,
+   "stdout_sha256": "4ca42f57976fb59d2a0fe24cab684a1a5237e67f3bae9047fb4071d0e0aafe61",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -344,10 +413,10 @@
   "plan": "p20261115-133917-184769",
   "title": "日线开盘清扫与吞没突破机械策略"
  },
- "updated": "2026-11-15T16:16:41+00:00",
+ "updated": "2026-12-02T10:07:44+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
- "running_step": null,
+ "resume_state": "review_failed",
+ "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
+ "running_step": "freeze",
  "rerun_note": null
 }
