@@ -1,0 +1,67 @@
+{
+ "code": "yt_kozesvbkkg4_c30b_i02",
+ "title": "VWAP KISS Pivot (触碰反转) 策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_kozesvbkkg4_c30b_i02.md",
+ "created": "2026-12-02T16:58:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "kozesVBKkg4:I02",
+  "path": "收件/視頻md/kozesVBKkg4_v2.7.md.docx",
+  "fingerprint": "c5f0d87385d544320af7fcc7a368ccca4f87ed6f6178dfa4a7e8674ff566fb8a",
+  "plan": "p20261201-235735-745919",
+  "title": "VWAP KISS Pivot (触碰反转) 策略",
+  "family_id": "main_kozesvbkkg4_i02_5abe086cc258",
+  "source_archive": {
+   "sha256": "d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b",
+   "size_bytes": 658259,
+   "archive_ref": "d7/d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b.docx",
+   "filename": "kozesVBKkg4_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "kozesVBKkg4:I02",
+  "fingerprint": "c5f0d87385d544320af7fcc7a368ccca4f87ed6f6178dfa4a7e8674ff566fb8a",
+  "normalized_sha256": "afc367b6055daf9ce58b4bf82c12f513e2b948634c21693c6dabeee72e80db4c",
+  "version": "2.7",
+  "raw_sha256": "d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b",
+  "archive": {
+   "sha256": "d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b",
+   "size_bytes": 658259,
+   "archive_ref": "d7/d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b.docx",
+   "filename": "kozesVBKkg4_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "d1062f51cf8e6eabd93d8ec35b82b333e82472130c3f90ab0ca22714fac3e9c6",
+  "prepared_size_bytes": 4648
+ },
+ "updated": "2026-12-02T16:58:20+00:00"
+}
