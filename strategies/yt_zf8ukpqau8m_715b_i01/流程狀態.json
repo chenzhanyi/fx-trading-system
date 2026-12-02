@@ -1,0 +1,67 @@
+{
+ "code": "yt_zf8ukpqau8m_715b_i01",
+ "title": "15分钟纽约开盘突破与回踩继续策略（ORB Pullback）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_zf8ukpqau8m_715b_i01.md",
+ "created": "2026-12-02T16:07:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ZF8uKPqAu8M:I01",
+  "path": "收件/視頻md/ZF8uKPqAu8M_v2.7.md(1).docx",
+  "fingerprint": "c02025baa4208c6ed9f50e2a82eeed7b8d976629b8a9e761b11dbe67201ccaf9",
+  "plan": "p20261201-235735-745919",
+  "title": "15分钟纽约开盘突破与回踩继续策略（ORB Pullback）",
+  "family_id": "main_zf8ukpqau8m_i01_beca0679ea35",
+  "source_archive": {
+   "sha256": "813cefee19b9a325b39e7a6fe0a5a2fc5f08021fe5273baa587e92d4ff1638bc",
+   "size_bytes": 16694,
+   "archive_ref": "81/813cefee19b9a325b39e7a6fe0a5a2fc5f08021fe5273baa587e92d4ff1638bc.docx",
+   "filename": "ZF8uKPqAu8M_v2.7.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ZF8uKPqAu8M:I01",
+  "fingerprint": "c02025baa4208c6ed9f50e2a82eeed7b8d976629b8a9e761b11dbe67201ccaf9",
+  "normalized_sha256": "00b032a11c6cfd7e7d10334674175fcec3b640b6f3138eefcbc3dab5666080bd",
+  "version": "2.7",
+  "raw_sha256": "813cefee19b9a325b39e7a6fe0a5a2fc5f08021fe5273baa587e92d4ff1638bc",
+  "archive": {
+   "sha256": "813cefee19b9a325b39e7a6fe0a5a2fc5f08021fe5273baa587e92d4ff1638bc",
+   "size_bytes": 16694,
+   "archive_ref": "81/813cefee19b9a325b39e7a6fe0a5a2fc5f08021fe5273baa587e92d4ff1638bc.docx",
+   "filename": "ZF8uKPqAu8M_v2.7.md(1).docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "2478932efb194eb7224ee88157bed1856889a0112f8b1b2d63baf5caf11e5a4c",
+  "prepared_size_bytes": 7240
+ },
+ "updated": "2026-12-02T16:07:22+00:00"
+}
