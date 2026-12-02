@@ -6,9 +6,9 @@
  "auto_freeze": false,
  "source_file": "（粘貼的文本）",
  "created": "2026-11-11T14:22:01+00:00",
- "state": "freezable",
- "state_note": "8 筆抽查沒有不符合（8 筆算不出來）",
- "last_step": "freeze",
+ "state": "review_mismatch",
+ "state_note": "1 筆不符合規則單",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -211,6 +211,75 @@
    "num_turns": null,
    "ai_seconds": 261.9,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-02T14:04:58+00:00",
+   "finished": "2026-12-02T14:21:26+00:00",
+   "seconds": 988.0,
+   "outcome": "ok",
+   "message": "1 筆不符合規則單",
+   "log": "08-review-20261202-140458",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1253288,
+      "cached_input_tokens": 1162240,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28656,
+      "reasoning_output_tokens": 8561
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 624.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 674105,
+      "cached_input_tokens": 595584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13041,
+      "reasoning_output_tokens": 2718
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 287.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1927393,
+    "cached_input_tokens": 1757824,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41697,
+    "reasoning_output_tokens": 11279
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 911.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0ff00b6050d9e456aa2ddd82e74c25e57a81367fbebcefb04fde42acfa7ac211",
+    "code_sha256": "98017c9ddfdde4a4af1d7f7b63ee8abfdcb41efdae66bc957b89bc8d64b73f88",
+    "params_sha256": "7d775318d5ac2f4cada7b70cc7ff324c8f7b213050494fbf0de075fd9f9daffa",
+    "verify_record_sha256": "eaba0598c92e1cfcd4a201b9ac1d6537cc7c0ea710dafe929480cc6490ff1f19",
+    "result_sha256": "9b37444ba27ef9af975f5d71263911edf9e74a3093ba9c59b1079d1f11170197"
+   }
   }
  ],
  "lint": {
@@ -265,61 +334,69 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261113-034948.md",
-  "sample": "抽查-v1-20261113-034924.md",
+  "report": "抽查報告-20261202-140613.md",
+  "sample": "抽查-v1-20261202-140537.md",
   "verdicts": [
    {
     "trade": "2",
-    "verdict": "算不出來",
-    "reason": "依快照入場及出場通過，但規則未明確 RSI 初始化與歷史延續口徑。"
+    "verdict": "符合",
+    "reason": "E1、F1 和 P1 通過，首個止損成交與樣本一致。"
    },
    {
     "trade": "4",
-    "verdict": "算不出來",
-    "reason": "標準差分母 20 與 19 會使入場結果翻轉，且 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "M15 收盤取整後低於下軌一個最小報價單位，四次中軌更新及止損成交均相符。"
    },
    {
     "trade": "235",
-    "verdict": "算不出來",
-    "reason": "價格、止損與紐約 23 時平倉相符，但 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "本筆 E1、F1 和 P1 通過，紐約 23:30 首次持倉判定按 X2 市價平倉。"
    },
    {
     "trade": "1027",
-    "verdict": "算不出來",
-    "reason": "價格、止損與紐約 21 時平倉相符，但 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "E2、F1 和 P1 通過，紐約 21:00 首次持倉判定按 X2 市價平倉。"
    },
    {
     "trade": "1120",
-    "verdict": "算不出來",
-    "reason": "依快照入場及逐 M1 止損通過，但 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "E2、F1 和 P1 通過，12:36 首次觸及止損且按原止損價成交。"
    },
    {
     "trade": "1498",
-    "verdict": "算不出來",
-    "reason": "動態中軌止盈及成交價格相符，但 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "入場條件和手數相符，七次中軌更新後於 09:18 按當時目標止盈。"
    },
    {
     "trade": "2008",
-    "verdict": "算不出來",
-    "reason": "快照 RSI 僅高於 70 約 0.010815，缺少初始化口徑無法確認入場。"
+    "verdict": "不符合",
+    "reason": "E2 要求 RSI 嚴格大於 70，平台重算為 67.358294302，樣本快照記為 70.0108152826587 並做空。"
    },
    {
     "trade": "2357",
-    "verdict": "算不出來",
-    "reason": "動態中軌、止損及成交價格相符，但 RSI 初始化口徑未明確。"
+    "verdict": "符合",
+    "reason": "E1、F1 和 P1 通過，一次中軌更新後於 15:18 首次觸及止損。"
    }
   ],
-  "overall": "8 筆均因指標定義缺口無法完整裁定，已核對的價格與出場未發現明確違規。Python 計算遭環境拒絕，H1 均線與 RSI 未獨立重算，實際權益風險亦缺少驗證資料。"
+  "overall": "八筆中七筆符合，一筆因 E2 的 RSI 門檻不符合。平台亦在非抽樣成交 #40 找到較早的入場時間分歧。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "92d2a272d408c3e406b6e0144f637b685de48a78855008c91dd7add558ee42a5",
+   "returncode": 0,
+   "duration_s": 1.14,
+   "stdout_sha256": "15f798825ca21b3030b8597c536474bccb273587b330bc5bf23d4d384bcda356",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
  },
- "updated": "2026-11-13T03:54:10+00:00",
+ "updated": "2026-12-02T14:21:26+00:00",
  "queued_step": null,
  "resume_state": "freezable",
- "resume_note": "8 筆抽查沒有不符合",
+ "resume_note": "8 筆抽查沒有不符合（8 筆算不出來）",
  "running_step": null,
  "pending_ruling": "裁定-20261111-143306.md",
  "pending_extra": null,
  "gap_questions": [],
- "rerun_note": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2008 筆：E2 要求 RSI 嚴格大於 70，平台重算為 67.358294302，樣本快照記為 70.0108152826587 並做空。",
  "repair_verify_range": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false
