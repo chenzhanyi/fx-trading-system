@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bkww01hqrfq_c4ce_i01.md",
  "created": "2026-12-01T14:45:23+00:00",
- "state": "skipped",
- "state_note": "引擎做不到，已跳過：缺少文字檔讀取工具，且未提供獲准的讀檔命令，無法取得來源、模板及品種規格。",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -67,20 +67,99 @@
     "code_sha256": null,
     "params_sha256": null,
     "verify_record_sha256": null
+   },
+   "failure_kind": "tool_blocked"
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-02T05:08:16+00:00",
+   "finished": "2026-12-02T05:15:23+00:00",
+   "seconds": 427.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261202-050816",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
+     "archive_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 332050,
+      "cached_input_tokens": 278144,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 19593,
+      "reasoning_output_tokens": 9231
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 427.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 332050,
+    "cached_input_tokens": 278144,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 19593,
+    "reasoning_output_tokens": 9231
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 427.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0b023a0b1ec6beccd0d614b04b299ea61f41bd748afef6c546740a48f4cec926",
+    "code_sha256": null,
+    "params_sha256": "b3968f2892e3aa4103c87cf4da0f8be1dc351e192eaec44bced16852f2af3f8d",
+    "verify_record_sha256": null
    }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "/Users/mac/Projects/外匯交易系統/strategies/yt_bkww01hqrfq_c4ce_i01：找不到 規則單.md"
+  "ok": true,
+  "errors": [],
+  "n_warnings": 20,
+  "warnings": [
+   "規則單第 26 行（D1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D3）：正文直接寫了數字「55」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D3）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D3）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「37」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 43 行（E1）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「37」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 44 行（E2）：正文直接寫了數字「12」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
-  "n_warnings": 0,
-  "warnings": [],
   "open_questions": [],
   "question_levels": {},
   "has_code": false,
-  "version": null
+  "version": 1
  },
  "verify": null,
  "blocked_issues": [],
@@ -134,12 +213,10 @@
   "prepared_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
   "prepared_size_bytes": 12200
  },
- "updated": "2026-12-01T14:46:08+00:00",
+ "updated": "2026-12-02T05:15:23+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "running_step": null,
- "gap_reasons": [
-  "缺少文字檔讀取工具，且未提供獲准的讀檔命令，無法取得來源、模板及品種規格。"
- ]
+ "resume_state": "error",
+ "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "running_step": "impl",
+ "gap_reasons": []
 }
