@@ -1,0 +1,67 @@
+{
+ "code": "yt_rtbvzfrirrw_e972_i01",
+ "title": "〔成績宣稱已裁掉〕",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rtbvzfrirrw_e972_i01.md",
+ "created": "2026-12-03T03:11:03+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RTbVZfriRrw:I01",
+  "path": "收件/視頻md/RTbVZfriRrw_v2.7.md.docx",
+  "fingerprint": "27a1c757ecb6747ae13c798df0a44aa0cdca0238786f908b03cd4e16f09efafc",
+  "plan": "p20261202-235351-886543",
+  "title": "订单块(Order Block) 50%中线高胜率回踩策略",
+  "family_id": "main_rtbvzfrirrw_i01_5a9ee0422d0c",
+  "source_archive": {
+   "sha256": "a60c9c7c16b10f344fecf11ee9cecc2c8e18c0c1e744d140e1dc716f2a6fba62",
+   "size_bytes": 656856,
+   "archive_ref": "a6/a60c9c7c16b10f344fecf11ee9cecc2c8e18c0c1e744d140e1dc716f2a6fba62.docx",
+   "filename": "RTbVZfriRrw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RTbVZfriRrw:I01",
+  "fingerprint": "27a1c757ecb6747ae13c798df0a44aa0cdca0238786f908b03cd4e16f09efafc",
+  "normalized_sha256": "58d5a7746399554634cb217be822fbf304a64d256aae6ab28b118a3f1f5ae416",
+  "version": "2.7",
+  "raw_sha256": "a60c9c7c16b10f344fecf11ee9cecc2c8e18c0c1e744d140e1dc716f2a6fba62",
+  "archive": {
+   "sha256": "a60c9c7c16b10f344fecf11ee9cecc2c8e18c0c1e744d140e1dc716f2a6fba62",
+   "size_bytes": 656856,
+   "archive_ref": "a6/a60c9c7c16b10f344fecf11ee9cecc2c8e18c0c1e744d140e1dc716f2a6fba62.docx",
+   "filename": "RTbVZfriRrw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "5ae777a7295c52406ba34c9dbf4b92f9eeabd86247f2e9ecf7453a01399f2188",
+  "prepared_size_bytes": 7996
+ },
+ "updated": "2026-12-03T03:11:03+00:00"
+}
