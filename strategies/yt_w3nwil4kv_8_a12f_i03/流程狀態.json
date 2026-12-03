@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i03.md",
  "created": "2026-12-03T10:16:29+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，60 筆成交",
+ "state": "review_mismatch",
+ "state_note": "7 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -171,6 +171,75 @@
     "verify_record_sha256": "3c31af151c14786adfb0ad60df0fa89d17a2e811436945297b7ee58e501dc94a",
     "result_sha256": "99da3c676202afe338884a52c548f5e91d5d3f622000fda4fb1010d74f9cb6b5"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T19:31:05+00:00",
+   "finished": "2026-12-03T19:47:41+00:00",
+   "seconds": 996.0,
+   "outcome": "ok",
+   "message": "7 筆不符合規則單",
+   "log": "04-review-20261203-193105",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1368084,
+      "cached_input_tokens": 1273984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30316,
+      "reasoning_output_tokens": 9229
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 635.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 854055,
+      "cached_input_tokens": 770304,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15051,
+      "reasoning_output_tokens": 1880
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 329.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2222139,
+    "cached_input_tokens": 2044288,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 45367,
+    "reasoning_output_tokens": 11109
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 965.0999999999999,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3ac5456c7296df087a5b86e2853ac604291702fcaf54455e4694d50525efcafb",
+    "code_sha256": "776c66c279a599c2357e107171bae62106bb2dd8db4a6a3a4825a65009637516",
+    "params_sha256": "429158784c77d1928ab87238d8f0c14a78b718340478ef31a852c49c5d33b19b",
+    "verify_record_sha256": "3c31af151c14786adfb0ad60df0fa89d17a2e811436945297b7ee58e501dc94a",
+    "result_sha256": "f32ce4bb78409ce7bffcbe6aed672e25144cfccb57ec84ca603046ea4cfe699c"
+   }
   }
  ],
  "lint": {
@@ -224,7 +293,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-193135.md",
+  "sample": "抽查-v1-20261203-193111.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
+   },
+   {
+    "trade": "2",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.20 手，與樣本相同。"
+   },
+   {
+    "trade": "12",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.07 手，與樣本相同。"
+   },
+   {
+    "trade": "22",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.10 手，與樣本相同。"
+   },
+   {
+    "trade": "33",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.24 手，與樣本相同。"
+   },
+   {
+    "trade": "34",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.12 手，與樣本相同。"
+   },
+   {
+    "trade": "60",
+    "verdict": "不符合",
+    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
+   }
+  ],
+  "overall": "7 筆均因 P2 的倉位風險比率不符。逐筆的訊號、過濾、成交、止損與止盈設定均與平台重算一致，成交 60 的出場符合引擎的數據結束強平慣例。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "5eac77838dc9092a90504a8328d0dc53ba10f5de158943440d2c4c205bc6cd18",
+   "returncode": 0,
+   "duration_s": 0.585,
+   "stdout_sha256": "e1e21fb4ab1eb186c50156b98a8a3b9dec8498e25a27165a83bd046ec0f43946",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -274,11 +392,11 @@
   "prepared_sha256": "5ed37da3243601bc742bf2ae3faf41b3fd24d5883970d63af5edb7ebad9d7299",
   "prepared_size_bytes": 12690
  },
- "updated": "2026-12-03T19:31:05+00:00",
+ "updated": "2026-12-03T19:47:41+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 1 個錯誤",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。\n- 第 2 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.20 手，與樣本相同。\n- 第 12 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.07 手，與樣本相同。\n- 第 22 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.10 手，與樣本相同。\n- 第 33 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.24 手，與樣本相同。\n- 第 34 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.12 手，與樣本相同。\n- 第 60 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
 }
