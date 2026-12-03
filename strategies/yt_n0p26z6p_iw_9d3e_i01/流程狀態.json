@@ -6,11 +6,94 @@
  "auto_freeze": true,
  "source_file": "yt_n0p26z6p_iw_9d3e_i01.md",
  "created": "2026-12-03T01:18:29+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：E4、S3、X1 需要按成交價位、數量與方向核對的逐筆成交資料。平台現有來源別 K 線 volume 無法辨識水平外成交及方向性跟進，因此無合理替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T01:18:29+00:00",
+   "finished": "2026-12-03T01:23:30+00:00",
+   "seconds": 301.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：E4、S3、X1 需要按成交價位、數量與方向核對的逐筆成交資料。平台現有來源別 K 線 volume 無法辨識水平外成交及方向性跟進，因此無合理替代。",
+   "log": "01-sheet-20261203-011829",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "e7f5ae2a4ddd0f394851b9a52f412030b576c991c6f37cb78404fa0b6ec975ec",
+     "archive_sha256": "f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 269745,
+      "cached_input_tokens": 226816,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13506,
+      "reasoning_output_tokens": 6924
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 301.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 269745,
+    "cached_input_tokens": 226816,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13506,
+    "reasoning_output_tokens": 6924
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 301.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "67991177bfb4945c7fc923ff940b6aeed25cf68d21f65ad04c47fdb60e707507",
+    "code_sha256": null,
+    "params_sha256": "a1ca31ec61b5c43edb20c2bfc86c3365dee7b6697e9e6d5923e4be73c9e14c86",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 13,
+  "warnings": [
+   "規則單第 36 行（E5）：E5 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 26 行（D1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 32 行（E1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 35 行（E4）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 35 行（E4）：正文直接寫了數字「19」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 46 行（S1）：正文直接寫了數字「03」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 46 行（S1）：正文直接寫了數字「25」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（S3）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（S3）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（S3）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（S3）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 55 行（X1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 55 行（X1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +146,13 @@
   "prepared_sha256": "e7f5ae2a4ddd0f394851b9a52f412030b576c991c6f37cb78404fa0b6ec975ec",
   "prepared_size_bytes": 6394
  },
- "updated": "2026-12-03T01:18:29+00:00"
+ "updated": "2026-12-03T01:23:30+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261202-235351-886543",
+ "running_step": null,
+ "gap_reasons": [
+  "E4、S3、X1 需要按成交價位、數量與方向核對的逐筆成交資料。平台現有來源別 K 線 volume 無法辨識水平外成交及方向性跟進，因此無合理替代。"
+ ]
 }
