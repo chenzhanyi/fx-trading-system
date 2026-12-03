@@ -7,8 +7,8 @@
  "source_file": "yt_xwlqq62ornk_413c_i01.md",
  "created": "2026-12-03T09:40:55+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，6 筆成交",
- "last_step": "review",
+ "state_note": "6 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -236,6 +236,75 @@
     "verify_record_sha256": "57b634dc6646cdb463f3a5c4ea958222c4a609c9f1876820e71091e0ec33f2a0",
     "result_sha256": "c30a2674a02d8cd5131786668f7c9e9fb19228a975268a4da6adc540d0a6fb1c"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T09:58:27+00:00",
+   "finished": "2026-12-03T10:15:06+00:00",
+   "seconds": 999.0,
+   "outcome": "ok",
+   "message": "6 筆抽查均符合規則單",
+   "log": "05-review-20261203-095827",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1173308,
+      "cached_input_tokens": 1116288,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 29013,
+      "reasoning_output_tokens": 8451
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 659.2,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 597067,
+      "cached_input_tokens": 526080,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13078,
+      "reasoning_output_tokens": 2291
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 290.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1770375,
+    "cached_input_tokens": 1642368,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42091,
+    "reasoning_output_tokens": 10742
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 950.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "c79130cbc751c590c84db1fba4c36be53897b2e99f30165089594dee7dab5f1e",
+    "code_sha256": "9d4c8d1f45fdebe1c44d648bb6d7d265229bb7172f105cc03146791e960e95c8",
+    "params_sha256": "c71c46de06dca8d0260f4b129101bd0e2cad136ca45ccbf33bc020a28c4db883",
+    "verify_record_sha256": "57b634dc6646cdb463f3a5c4ea958222c4a609c9f1876820e71091e0ec33f2a0",
+    "result_sha256": "7bedbc4891b1a413fcb3dfe6d558d1a8de970dd510393c112072f929b7140901"
+   }
   }
  ],
  "lint": {
@@ -287,7 +356,51 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-095914.md",
+  "sample": "抽查-v1-20261203-095846.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "做多回踩與吞沒成立，入場、手數及首觸止損均與記錄相合。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "做空回踩與吞沒成立，賣價高點首觸原止損，入出場及手數與記錄相合。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "做多入場各條件成立，持倉未達突破門檻，首觸止損與記錄相合。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "候選跨週末保留並在帶內形成多頭吞沒，入場及首觸止損均與記錄相合。"
+   },
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "做多入場各條件成立，首次突破平 0.69 手，餘下 0.08 手按原止損平倉。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "做多入場各條件成立，首次突破平 0.59 手，餘下 0.07 手按資料末根 M1 收盤強平。"
+   }
+  ],
+  "overall": "六筆均符合適用的策略規則及引擎成交慣例，包含兩筆首次突破分批及一筆數據結束強平。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "1c9bfdcad566514d1989259a0bcfcdb3119ed5fae526dfd443a415710a4d5fb6",
+   "returncode": 0,
+   "duration_s": 0.805,
+   "stdout_sha256": "cc93826d871c8e420cd0fed069cc741d75caea175180c56f2a062ae2e6673e40",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -337,12 +450,12 @@
   "prepared_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
   "prepared_size_bytes": 6149
  },
- "updated": "2026-12-03T09:58:26+00:00",
+ "updated": "2026-12-03T10:15:06+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-094815.md",
  "pending_extra": "- X4「若當前手數不低於品種最小手數的兩倍」：策略協議提供當前手數，但缺少品種最小手數。門檻應由引擎提供給策略，還是在規則單明訂適用的固定手數？\n- X4「按當前手數的 exit_fraction 發出市價分批平倉指令」及「餘倉沿用 S3」：若按九成平倉會使餘倉低於最小手數，引擎會整筆平倉。此時應跳過分批並保留原倉，還是允許減少平倉比例以留下餘倉？",
