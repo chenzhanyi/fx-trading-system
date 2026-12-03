@@ -7,8 +7,8 @@
  "source_file": "yt_wehmadjarqo_8824_i01.md",
  "created": "2026-12-03T02:01:27+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -68,6 +68,57 @@
     "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T02:09:00+00:00",
+   "finished": "2026-12-03T02:11:29+00:00",
+   "seconds": 149.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261203-020900",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 195716,
+      "cached_input_tokens": 154496,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5984,
+      "reasoning_output_tokens": 5277
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 148.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 195716,
+    "cached_input_tokens": 154496,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5984,
+    "reasoning_output_tokens": 5277
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 148.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "9b1afbfad41cce6174bc2d1a3a7c4de36a688e720a536178c0ad06902353c872",
+    "code_sha256": null,
+    "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -81,7 +132,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -132,10 +185,14 @@
   "prepared_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
   "prepared_size_bytes": 6623
  },
- "updated": "2026-12-03T02:09:00+00:00",
+ "updated": "2026-12-03T02:11:29+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-021129.md",
+ "pending_extra": "- E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。",
+ "impl_fill_used": true
 }
