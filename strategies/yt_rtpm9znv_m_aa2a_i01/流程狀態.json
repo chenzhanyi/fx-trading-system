@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery failed",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -56,9 +56,83 @@
     "params_sha256": null,
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T06:24:15+00:00",
+   "finished": "2026-12-03T06:33:02+00:00",
+   "seconds": 527.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261203-062415",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
+     "archive_sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 547070,
+      "cached_input_tokens": 450048,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 23006,
+      "reasoning_output_tokens": 10764
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 527.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 547070,
+    "cached_input_tokens": 450048,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 23006,
+    "reasoning_output_tokens": 10764
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 527.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "786e14cdeb1be657e83a41fbb464e775880650c7bc8dc2b6e60b0d5dc5004296",
+    "code_sha256": null,
+    "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
+    "verify_record_sha256": null
+   }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 5,
+  "warnings": [
+   "規則單第 48 行（F2）：F2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 50 行（F4）：F4 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 52 行（F6）：F6 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 54 行（F8）：F8 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 58 行（F12）：F12 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -111,10 +185,10 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-02T20:25:09+00:00",
+ "updated": "2026-12-03T06:33:02+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "retry_plan_id": null,
+ "running_step": "impl"
 }
