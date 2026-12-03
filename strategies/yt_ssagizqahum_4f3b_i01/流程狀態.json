@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ssagizqahum_4f3b_i01.md",
  "created": "2026-12-02T18:14:33+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -241,6 +241,17 @@
     "verify_record_sha256": "d5a62b92421e4cd7e854fb432179e78a71e16f0864b265471651b90608852258",
     "result_sha256": "a0aceff4af9b4602120953455effd659cfe34f301e5bf3313f504b4f171ae2d4"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T07:46:36+00:00",
+   "finished": "2026-12-03T07:46:36+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261203-074636"
   }
  ],
  "lint": {
@@ -400,11 +411,11 @@
   "prepared_sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917",
   "prepared_size_bytes": 7981
  },
- "updated": "2026-12-03T07:46:35+00:00",
+ "updated": "2026-12-03T07:46:36+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
