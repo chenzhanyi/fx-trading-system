@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>核心指揮台 · FX Operations</title><link rel="stylesheet" href="cockpit.css"><script defer src="cockpit-model.js"></script><script defer src="cockpit.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">◈</span><div><div class="eyebrow">FX OPERATIONS / CONSOLE 01</div><h1>核心指揮台</h1></div></div>
+  <div class="toptools"><span class="badge" id="connection" role="status">等待遙測</span><span class="badge demo" id="source">唯讀 · 系統</span><button id="refresh" type="button" title="重新讀取">↻ 更新</button><button id="fullscreen" type="button">⛶ 全螢幕</button><a class="button" href="/#/core">返回經典版</a></div>
+</header>
+<nav aria-label="指揮台視圖" class="nav">
+  <button type="button" data-page="overview" aria-current="page">01 / 總覽</button><button type="button" data-page="services">02 / 服務拓撲</button><button type="button" data-page="events">03 / 事件紀錄</button><button type="button" data-page="settings">04 / 深入設定</button>
+</nav>
+<main>
+<section id="overview" class="overview" aria-label="總覽">
+  <aside class="panel telemetry"><div class="panel-head"><div class="eyebrow">01 / TELEMETRY</div><h2>作業遙測</h2></div><div id="metrics"></div><div class="panel-head inset"><div class="eyebrow">COMPUTE POOL</div><h3>工作站</h3></div><div id="workers"></div></aside>
+  <section class="panel reactor" id="reactor" data-phase="idle" aria-label="語音核心">
+    <div class="panel-head stage-head"><div class="eyebrow">02 / VOICE REACTOR</div><div id="phase" class="phase" role="status">● 待命</div></div>
+    <div class="stage">
+      <svg class="scope" viewBox="0 0 600 600" aria-hidden="true">
+        <defs><radialGradient id="halo"><stop stop-color="#4bfff0" stop-opacity=".17"/><stop offset="1" stop-color="#4bfff0" stop-opacity="0"/></radialGradient><linearGradient id="gem" x2="0" y2="1"><stop stop-color="#82fff2" stop-opacity=".58"/><stop offset="1" stop-color="#087a8d" stop-opacity=".05"/></linearGradient></defs>
+        <circle cx="300" cy="300" r="264" fill="url(#halo)"/>
+        <path class="axis" d="M300 27v546M27 300h546M108 108l384 384m0-384L108 492"/>
+        <circle class="ring frame" cx="300" cy="300" r="247"/><circle class="ring ticks" cx="300" cy="300" r="234"/><circle class="ring inner" cx="300" cy="300" r="200"/><circle class="ring orbit" cx="300" cy="300" r="218"/><circle class="ring orbit reverse" cx="300" cy="300" r="186"/>
+        <circle class="ring ping" cx="300" cy="300" r="176"/>
+        <g class="reticle"><path d="M300 42l-6 12h12zm0 516-6-12h12zM42 300l12-6v12zm516 0-12-6v12z"/><text x="310" y="80">N / 00</text><text x="310" y="530">S / 18</text></g>
+      </svg>
+      <button id="core" type="button" aria-label="開啟核心助手" aria-controls="assistant">
+        <svg viewBox="0 0 220 270" aria-hidden="true"><path class="gem-fill" d="M110 11 211 133 110 259 9 133Z"/><path class="gem-grid" d="m110 11 56 122-56 126-56-126zm0 0v248M9 133h202m-101-79 67 79-67 81-67-81z"/><circle cx="110" cy="133" r="5" fill="currentColor"/></svg>
+      </button>
+      <span class="stage-marker first">LINK / <b id="linkCount">—</b></span><span class="stage-marker last">INPUT<br><b id="signal">STANDBY</b></span>
+    </div>
+    <div class="comms" id="assistant"><div class="eyebrow">CORE COMMS / 指揮通訊</div><p id="answer" aria-live="polite">點擊中央核心，或試問「現在有什麼異常？」</p>
+      <form id="ask"><label class="sr" for="question">輸入問題</label><input id="question" maxlength="160" placeholder="問狀態、橋接、佇列或工作站…" autocomplete="off"><button class="primary" type="submit">送出 ↗</button></form>
+      <div class="actions"><button id="mic" type="button" aria-pressed="false">麥克風電平</button><button id="voice" type="button">試聽核心</button><button id="stop" type="button" hidden>停止語音</button></div>
+    </div>
+  </section>
+  <aside class="panel services"><div class="panel-head"><div class="eyebrow">03 / SYSTEM LINKS</div><h2>系統連線</h2></div><div id="quickServices"></div><button class="wide" data-page="services" type="button">打開完整拓撲 ↗</button><div class="panel-head inset"><div class="eyebrow">CORE RULES</div><h3>操作邊界</h3></div><p class="muted pad">只讀取現有接口。此頁不能下單、改策略、重啟服務或改風控。</p></aside>
+</section>
+<section id="services" class="panel screen" hidden><div class="panel-head"><div class="eyebrow">02 / SYSTEM TOPOLOGY</div><h2>服務拓撲</h2><p class="muted">點一個節點查看當前狀態、來源與最近成功更新時間。</p><label for="filter">顯示</label> <select id="filter"><option value="all">全部節點</option><option value="issue">只看非正常</option></select></div><div id="topology" class="topology"></div></section>
+<section id="events" class="panel screen" hidden><div class="panel-head"><div class="eyebrow">03 / SESSION EVENTS</div><h2>事件紀錄</h2><p class="muted">只記錄本頁開啟後觀察到的變化，不是後端歷史日誌。</p></div><ol id="eventList" class="events"></ol></section>
+<section id="settings" class="panel screen" hidden><div class="panel-head"><div class="eyebrow">04 / LOCAL CONFIGURATION</div><h2>深入設定</h2><p class="muted">只保存在這個瀏覽器，不會改動交易系統。</p></div><div class="prefs">
+<label>動畫強度<select id="motion"><option value="system">跟隨系統</option><option value="full">完整動畫</option><option value="reduced">降低動態</option></select></label>
+<label>核心形態<select id="shape"><option value="diamond">菱形</option><option value="orbit">軌道</option><option value="wave">聲紋</option></select></label>
+<label>輪詢間隔<select id="interval"><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option></select></label>
+<label class="toggle"><input type="checkbox" id="autoVoice">詢問後自動朗讀</label>
+<label class="toggle"><input type="checkbox" id="demoMode">查看獨立示範資料</label>
+<button id="reset" type="button">還原本機偏好</button></div><p class="muted pad" id="settingsStatus" role="status"></p></section>
+</main>
+<footer><span>FX CONTROL / <b>READ ONLY</b></span><span id="updated">尚未取得資料</span><span>介面預覽 · 無模型連線</span></footer>
+<dialog id="details" aria-labelledby="detailTitle"><div class="panel-head"><div class="eyebrow">NODE INSPECTION</div><h2 id="detailTitle"></h2></div><div id="detailBody" class="detail"></div><form method="dialog" class="detail"><button class="primary">關閉</button></form></dialog>
+</body></html>
