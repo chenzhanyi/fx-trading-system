@@ -1,0 +1,67 @@
+{
+ "code": "yt_6k2lzixueto_bb7d_i01",
+ "title": "ICT Unicorn 破坏块与FVG重叠策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_6k2lzixueto_bb7d_i01.md",
+ "created": "2026-12-03T16:12:36+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "6K2lZiXUEto:I01",
+  "path": "收件/視頻md/6K2lZiXUEto_v2.7.md.docx",
+  "fingerprint": "32b96a479fb361951f7d4f581584b3a98bc7376aa25833beacff766b2b67e40f",
+  "plan": "p20261202-235351-886543",
+  "title": "ICT Unicorn 破坏块与FVG重叠策略",
+  "family_id": "main_6k2lzixueto_i01_52502fcc4865",
+  "source_archive": {
+   "sha256": "584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae",
+   "size_bytes": 655598,
+   "archive_ref": "58/584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae.docx",
+   "filename": "6K2lZiXUEto_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "6K2lZiXUEto:I01",
+  "fingerprint": "32b96a479fb361951f7d4f581584b3a98bc7376aa25833beacff766b2b67e40f",
+  "normalized_sha256": "1fc31424230662d1baaa1263d7e062682b0b0833213116e94d8e47511c5234bb",
+  "version": "2.7",
+  "raw_sha256": "584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae",
+  "archive": {
+   "sha256": "584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae",
+   "size_bytes": 655598,
+   "archive_ref": "58/584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae.docx",
+   "filename": "6K2lZiXUEto_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
+  "prepared_size_bytes": 5679
+ },
+ "updated": "2026-12-03T16:12:36+00:00"
+}
