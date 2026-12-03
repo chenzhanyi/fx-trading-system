@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，44 筆成交",
+ "state": "review_failed",
+ "state_note": "7 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -283,6 +283,75 @@
     "verify_record_sha256": "75d94f14a265e71e707c71a05e680953af186709027a3d38f8a23453e59d8779",
     "result_sha256": "4c04b94eb082bd25f7692a876417abe1b44b5fdf1181089755de3031f114226d"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T06:51:18+00:00",
+   "finished": "2026-12-03T07:11:53+00:00",
+   "seconds": 1235.0,
+   "outcome": "ok",
+   "message": "7 筆成交算不出來，需完成核實後才能凍結",
+   "log": "06-review-20261203-065118",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1640920,
+      "cached_input_tokens": 1565056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 36069,
+      "reasoning_output_tokens": 8083
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 806.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 923598,
+      "cached_input_tokens": 837376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15306,
+      "reasoning_output_tokens": 3047
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 346.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2564518,
+    "cached_input_tokens": 2402432,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 51375,
+    "reasoning_output_tokens": 11130
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1153.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "389c7120267ff75163c6b62705b6068ce2a326643d2be594b55a45f748591d13",
+    "code_sha256": "98196f7bed0137272b0fea483cf39685cbf1d9b6dd756cc02adf47c70e75df53",
+    "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
+    "verify_record_sha256": "75d94f14a265e71e707c71a05e680953af186709027a3d38f8a23453e59d8779",
+    "result_sha256": "d44fb46dd5a5767dfb69cd4f55c421cb8c2a49c9963e2edc90862fee36717d08"
+   }
   }
  ],
  "lint": {
@@ -340,7 +409,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-065232.md",
+  "sample": "抽查-v1-20261203-065142.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "空單買價高點穿過掛價 1.25 點，平台只重放零穿價分支，實際入場門檻缺失。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "入場賣價低點僅越過掛價 0.05 點，入場與止盈首觸均缺實際穿價設定。"
+   },
+   {
+    "trade": "4",
+    "verdict": "算不出來",
+    "reason": "入場與止盈的首觸重放均採零穿價，實際門檻缺失。"
+   },
+   {
+    "trade": "29",
+    "verdict": "算不出來",
+    "reason": "觸發根賣價低點與掛價同為 1.13733，實際穿價門檻缺失，無法核實等價回踩是否成交。"
+   },
+   {
+    "trade": "30",
+    "verdict": "算不出來",
+    "reason": "入場與止盈均受未提供的穿價設定影響，止盈根賣價低點為 1.12484，目標為 1.124845。"
+   },
+   {
+    "trade": "31",
+    "verdict": "算不出來",
+    "reason": "做多賣價低點穿過掛價 0.7 點，平台未輸出實際穿價門檻，入場未能核實。"
+   },
+   {
+    "trade": "40",
+    "verdict": "算不出來",
+    "reason": "做空買價高點穿過掛價 0.3 點，平台未輸出實際穿價門檻，入場未能核實。"
+   }
+  ],
+  "overall": "7 筆在零穿價重放下均與成交記錄一致。實際穿價設定缺失，7 筆均無法完成成交合規核實。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "123d69ef60d87020fa54edaf8e930b84ad18b38ed94cdb0e2ca5adcd7ec37645",
+   "returncode": 0,
+   "duration_s": 6.799,
+   "stdout_sha256": "fdacec21ecf7a3e9a328ceacd5a2e69ad7164d5bfbc47e46f5448d3e70e17f87",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -390,12 +508,12 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-03T06:51:18+00:00",
+ "updated": "2026-12-03T07:11:53+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-063603.md",
  "pending_extra": "- F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？",
