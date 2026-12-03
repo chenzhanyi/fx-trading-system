@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_bitfkmuc490_08cc_i01.md",
  "created": "2026-12-02T20:22:41+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，31 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -167,6 +167,58 @@
     "verify_record_sha256": "42f22cba3b0836db75509b7f957910f93cd0fdcb5f7b7e8fa84760e77c49207f",
     "result_sha256": "54b1f817a9794d4cca6485a6426f9765aa4ef517c72f5baa33901de1646c4759"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T04:40:13+00:00",
+   "finished": "2026-12-03T04:51:06+00:00",
+   "seconds": 653.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "04-review-20261203-044013",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 832136,
+      "cached_input_tokens": 787200,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 29614,
+      "reasoning_output_tokens": 6471
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 619.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 832136,
+    "cached_input_tokens": 787200,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 29614,
+    "reasoning_output_tokens": 6471
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 619.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "8b268482046b72ccbe1a33fa0a9ca8845de7b201de5779749e6fbd864e6550b8",
+    "code_sha256": "931f3ce100ae1684845e53c6040e9f05258ec086f9c46244cc13f0491533ad27",
+    "params_sha256": "cc951d33e91ab95db2ff1f4a283df5a24a3718714f268f5f53199d6d762ba59f",
+    "verify_record_sha256": "42f22cba3b0836db75509b7f957910f93cd0fdcb5f7b7e8fa84760e77c49207f",
+    "result_sha256": "0747f8a1a3c9e21f8f302ac01ffa9f2d7b1f7d4e3524c2cacbb774c38b55d4bf"
+   }
   }
  ],
  "lint": {
@@ -222,7 +274,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261203-044025.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "de92e8dfcfa8e64ae87b830454a3559c3527a6260a22b81d84d615f855551f3e",
+   "returncode": 1,
+   "duration_s": 0.316,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "00652fddbbaeaeb627fdaea1d7c84db08231eb2dfb6a5853f69fec6494483eff"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -272,11 +337,11 @@
   "prepared_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
   "prepared_size_bytes": 7408
  },
- "updated": "2026-12-03T04:40:13+00:00",
+ "updated": "2026-12-03T04:51:06+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null
 }
