@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_qltq73btpba_a2c0_i03.md",
  "created": "2026-12-03T01:23:31+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，65 筆成交",
+ "state": "review_mismatch",
+ "state_note": "7 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -236,6 +236,75 @@
     "verify_record_sha256": "a79e09841f61b755aeffe7045a94b719e3096eba527633bb8387407c79bc8cd1",
     "result_sha256": "04c7f1d73841fe159cd0915fbcb4853258e61c4b18cfdcae711e17b6207744a0"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T01:41:35+00:00",
+   "finished": "2026-12-03T02:01:25+00:00",
+   "seconds": 1190.0,
+   "outcome": "ok",
+   "message": "7 筆不符合規則單",
+   "log": "05-review-20261203-014135",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1575188,
+      "cached_input_tokens": 1480704,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 38801,
+      "reasoning_output_tokens": 9037
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 817.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 783144,
+      "cached_input_tokens": 705536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15574,
+      "reasoning_output_tokens": 2570
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 335.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2358332,
+    "cached_input_tokens": 2186240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 54375,
+    "reasoning_output_tokens": 11607
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1153.3000000000002,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f53afa3a819a90ad6efb8bb9a408b15dd3863712144d88863912bcf2ce218aaa",
+    "code_sha256": "57a088963c1192628d7b13f0a0cba39988c4fd15924168997242a47882836b23",
+    "params_sha256": "724af1e9b5e1ff79f1aa13325ef4095d65c82a17cc2f1c4d49277c3439fc05e1",
+    "verify_record_sha256": "a79e09841f61b755aeffe7045a94b719e3096eba527633bb8387407c79bc8cd1",
+    "result_sha256": "44eb509592bd13e5078fc6fd38af3517162b90e1e5ade91562ecf15272ae1d70"
+   }
   }
  ],
  "lint": {
@@ -294,7 +363,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-014208.md",
+  "sample": "抽查-v1-20261203-014144.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.25 手，按 2% 核算應為 0.51 手。"
+   },
+   {
+    "trade": "3",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.13 手，按 2% 核算應為 0.27 手。"
+   },
+   {
+    "trade": "16",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.21 手，按 2% 核算應為 0.43 手。"
+   },
+   {
+    "trade": "34",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.27 手，按 2% 核算應為 0.54 手。"
+   },
+   {
+    "trade": "36",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.26 手，按 2% 核算應為 0.52 手。"
+   },
+   {
+    "trade": "37",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.19 手，按 2% 核算應為 0.39 手。"
+   },
+   {
+    "trade": "57",
+    "verdict": "不符合",
+    "reason": "P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.53 手，按 2% 核算應為 1.07 手。"
+   }
+  ],
+  "overall": "7 筆均因 P2 的回測風險設定及手數不符而判為不符合。各筆入場、止損更新與出場均與平台核算一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "a7707552da4b9d479358e518e8ebdcf91c7479590a8080307999a2cb653e1f36",
+   "returncode": 0,
+   "duration_s": 3.665,
+   "stdout_sha256": "078bcfcadb76a06edb38ad09e38eea3b0d39e210a7b447e486be8ea9e821dc63",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -344,13 +462,13 @@
   "prepared_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
   "prepared_size_bytes": 8251
  },
- "updated": "2026-12-03T01:41:34+00:00",
+ "updated": "2026-12-03T02:01:25+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
- "rerun_note": null,
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.25 手，按 2% 核算應為 0.51 手。\n- 第 3 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.13 手，按 2% 核算應為 0.27 手。\n- 第 16 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.21 手，按 2% 核算應為 0.43 手。\n- 第 34 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.27 手，按 2% 核算應為 0.54 手。\n- 第 36 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.26 手，按 2% 核算應為 0.52 手。\n- 第 37 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.19 手，按 2% 核算應為 0.39 手。\n- 第 57 筆：P2 要求 2% 基礎風險，回測設定為 1%，樣本 0.53 手，按 2% 核算應為 1.07 手。",
  "pending_ruling": "裁定-20261203-013058.md",
  "pending_extra": "- S1 要求初始止損嚴格位於安全線背面，S2 指定以原價計算止損，E5 要求訊號成立時發開倉指令。當止損原價在安全線背面、但取整後與安全線相等時，須裁定是按原價判定 S1 並開倉，還是按取整值判定 S1 並略過該筆訊號。",
  "impl_fill_used": true
