@@ -1,0 +1,67 @@
+{
+ "code": "yt_f7zcalnf25k_e09b_i01",
+ "title": "多周期MACD背离与EMA跌破共振策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_f7zcalnf25k_e09b_i01.md",
+ "created": "2026-12-03T00:25:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "F7zCaLnf25k:I01",
+  "path": "收件/視頻md/F7zCaLnf25k_v2.7.md.docx",
+  "fingerprint": "fb370f819fe6ff4edc0aefe8e51d563fe27a7d17b234f4c2ab95cb2713d9900e",
+  "plan": "p20261202-235351-886543",
+  "title": "多周期MACD背离与EMA跌破共振策略",
+  "family_id": "main_f7zcalnf25k_i01_99da27dc4066",
+  "source_archive": {
+   "sha256": "db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880",
+   "size_bytes": 655661,
+   "archive_ref": "db/db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880.docx",
+   "filename": "F7zCaLnf25k_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "F7zCaLnf25k:I01",
+  "fingerprint": "fb370f819fe6ff4edc0aefe8e51d563fe27a7d17b234f4c2ab95cb2713d9900e",
+  "normalized_sha256": "95128d01433267ca0c5b14838de61c3d6a8c223455024d809e1b4431c78dbb99",
+  "version": "2.7",
+  "raw_sha256": "db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880",
+  "archive": {
+   "sha256": "db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880",
+   "size_bytes": 655661,
+   "archive_ref": "db/db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880.docx",
+   "filename": "F7zCaLnf25k_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f9003e4bc3eb31fba724a4dce57876fc5340d886580e29804f45e70b9a06420f",
+  "prepared_size_bytes": 5304
+ },
+ "updated": "2026-12-03T00:25:48+00:00"
+}
