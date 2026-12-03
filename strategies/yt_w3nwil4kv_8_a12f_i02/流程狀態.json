@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -280,6 +280,17 @@
     "verify_record_sha256": "014e9a13137fb833fe8f3fea21bbf4f36522aec85bba4ff25f923ce1a33227be",
     "result_sha256": "2f83715a2b57b6e9011eb99ea957da2b95cf7faed4eb810b96787ffa9949ad61"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T08:02:17+00:00",
+   "finished": "2026-12-03T08:02:17+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261203-080217"
   }
  ],
  "lint": {
@@ -437,6 +448,6 @@
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
