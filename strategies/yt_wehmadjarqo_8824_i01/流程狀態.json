@@ -7,8 +7,8 @@
  "source_file": "yt_wehmadjarqo_8824_i01.md",
  "created": "2026-12-03T02:01:27+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，193 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -184,6 +184,58 @@
     "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T02:14:23+00:00",
+   "finished": "2026-12-03T02:23:31+00:00",
+   "seconds": 548.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，193 筆成交",
+   "log": "04-impl-20261203-021423",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 384074,
+      "cached_input_tokens": 342272,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17447,
+      "reasoning_output_tokens": 9280
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 407.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 384074,
+    "cached_input_tokens": 342272,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 17447,
+    "reasoning_output_tokens": 9280
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 407.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5332f1a2b6d1396f8b3eb1fdc8d03ab7e87f8b2def3fe4c2a17b17e11b9cad3f",
+    "code_sha256": "cd9d2c3e625551963692ee5d7b14c353ec0c5fa5c22510426e90d247025747dc",
+    "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
+    "verify_record_sha256": "8a1e79de8b40d1bffc2508d06a7e6ab6b81d0e91ca24d2ae5c190b2533ce7694",
+    "result_sha256": "76404252a4b602b8c880a7ac7dc2399c0fee059d1852fb120eb0356f9f1cfbf2"
+   }
   }
  ],
  "lint": {
@@ -193,13 +245,48 @@
   "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 193,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=1 cut_total=9 cut_time=2017-06-06T03:57:00+00:00 event=end elapsed_seconds=2.923 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=9 cut_time=2017-09-28T13:40:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=9 cut_time=2017-09-28T13:40:00+00:00 event=end elapsed_seconds=5.129 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=9 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=9 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=5.826 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=9 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=9 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=8.690 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=9 cut_time=2018-06-28T13:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=9 cut_time=2018-06-28T13:49:00+00:00 event=end elapsed_seconds=10.234 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=9 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=9 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=11.526 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=9 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=9 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=14.726 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=9 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=9 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=17.399 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=9 cut_time=2019-12-10T14:51:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=9 cut_time=2019-12-10T14:51:00+00:00 event=end elapsed_seconds=20.008 passed=true\n  通過：截斷測試——9 個截斷點全部一致（其中 2 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=96.472\n  通過：試跑成交數——193 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 193 筆成交（多 98、空 95），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_wehmadjarqo_8824_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 8 個參數、9 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 193 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "9 個截斷點全部一致（其中 2 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "193 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -250,12 +337,12 @@
   "prepared_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
   "prepared_size_bytes": 6623
  },
- "updated": "2026-12-03T02:14:22+00:00",
+ "updated": "2026-12-03T02:23:31+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-021129.md",
  "pending_extra": "- E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。",
