@@ -1,0 +1,67 @@
+{
+ "code": "yt_bkww01hqrfq_c4ce_i03",
+ "title": "晚间预设供需区反转限价单（Limit）与二次测试突破止损单（Stop）挂单策略（OPOS: Only Pending O",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bkww01hqrfq_c4ce_i03.md",
+ "created": "2026-12-03T18:08:52+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Bkww01hqrfQ:I03",
+  "path": "收件/視頻md/待上传/Bkww01hqrfQ_v2.8.md.docx",
+  "fingerprint": "f097f0e2a1a77093844134a5fc88d9adcf3bb76692d73a7515c227dd6c1525c3",
+  "plan": "p20261202-235351-886543",
+  "title": "晚间预设供需区反转限价单（Limit）与二次测试突破止损单（Stop）挂单策略（OPOS: Only Pending Order Strategy）",
+  "family_id": "main_bkww01hqrfq_i03_4f59575af4ab",
+  "source_archive": {
+   "sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+   "size_bytes": 876253,
+   "archive_ref": "ba/ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8.docx",
+   "filename": "Bkww01hqrfQ_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Bkww01hqrfQ:I03",
+  "fingerprint": "f097f0e2a1a77093844134a5fc88d9adcf3bb76692d73a7515c227dd6c1525c3",
+  "normalized_sha256": "a6f16526b1982d9b75742dbc5581b035cdfd2ed9c4d2ba033fa2db5ae0d77dfd",
+  "version": "2.8",
+  "raw_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+  "archive": {
+   "sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+   "size_bytes": 876253,
+   "archive_ref": "ba/ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8.docx",
+   "filename": "Bkww01hqrfQ_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "14e162fe888e3f10280739e50915b6caa9bb03c71d375c672706c18b4f53de2a",
+  "prepared_size_bytes": 10533
+ },
+ "updated": "2026-12-03T18:08:52+00:00"
+}
