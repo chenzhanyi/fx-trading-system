@@ -427,9 +427,10 @@
     const ringInner = h("div.core-ring-inner.booting", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2"),
       ...[0, 90, 180, 270].map((a) => h("b.core-tri", { style: { transform: `rotate(${a}deg)` } })));
     bootT = setTimeout(() => { if (!dead) ringInner.classList.remove("booting"); }, 750);
+    // The dial and projected body are one instrument; only its wrapper docks.
+    const instrument = h("div.core-instrument", null, h("div.core-ring-outer"), ringInner, canvas, menuBtn);
     const stage = h("div.core-stage", null,
-      h("div.core-ring-outer"), ringInner,
-      canvas, menuBtn, eq, inspector,
+      instrument, eq, inspector,
       h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl)));
     const root = h("div.core-hud", { "data-mode": "normal" },
       h("div.core-scan"),

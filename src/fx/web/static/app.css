@@ -962,20 +962,20 @@ a.projection-id, .projection-pipeline-head a, .shadow-pipeline-link, .worker-pip
 .projection-work-row time{color:var(--muted)}
 @media(max-width:600px){.projection-cards{grid-template-columns:1fr 1fr}.projection-card{padding:9px}.projection-asof{text-align:left}}
 
-/* 系統核心延伸：只在展開選單時停靠現有模型，不移動背景、刻度或外框。 */
+/* 系統核心延伸：刻度環與模型一起停靠，畫面底色及其他面板不動。 */
 .core-stage { container-type: inline-size; }
-.core-stage .core-canvas { transition: transform 420ms cubic-bezier(.22,.74,.22,1); pointer-events: none; }
+.core-instrument { position: absolute; inset: 0; z-index: 20; transition: transform 420ms cubic-bezier(.22,.74,.22,1); pointer-events: none; }
 .core-reactor-menu, .core-worker-inspect { position: absolute; background: transparent; border: 0; padding: 0; border-radius: 5px; cursor: pointer; }
 .core-reactor-menu { width: 43%; height: 54%; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 24;
-  transition: left 420ms cubic-bezier(.22,.74,.22,1), top 420ms cubic-bezier(.22,.74,.22,1), transform 420ms cubic-bezier(.22,.74,.22,1); }
+  pointer-events: auto; }
 .core-wk-inspectable { position: relative; }
 .core-worker-inspect { inset: 0; width: 100%; height: 100%; }
 .core-reactor-menu:hover, .core-worker-inspect:hover { background: transparent; }
 .core-reactor-menu:focus-visible, .core-worker-inspect:focus-visible, .core-inspect :focus-visible { outline: 2px solid var(--em300); outline-offset: 3px; }
 .core-hud[data-core-dock=right] .core-stage { --dock-x: 34%; --dock-y: 33%; }
 .core-hud[data-core-dock=left] .core-stage { --dock-x: -34%; --dock-y: 33%; }
-.core-hud[data-core-dock] .core-canvas { transform: translate(var(--dock-x),var(--dock-y)) scale(.40); }
-.core-hud[data-core-dock] .core-reactor-menu { left: calc(50% + var(--dock-x)); top: calc(50% + var(--dock-y)); transform: translate(-50%,-50%) scale(.56); }
+.core-hud[data-core-dock] .core-instrument { transform: translate(var(--dock-x),var(--dock-y)) scale(.30); }
+.core-hud[data-core-dock] .core-reactor-menu { width: 90%; height: 90%; }
 .core-inspect[hidden] { display: none; }
 .core-inspect { position: absolute; z-index: 34; top: 14%; left: 10%; right: 7%; max-height: 53%; overflow: auto;
   padding: clamp(9px,2.5cqw,16px); border: 1px solid var(--em500); border-radius: 6px; background: #041510f7;
@@ -1000,5 +1000,5 @@ a.projection-id, .projection-pipeline-head a, .shadow-pipeline-link, .worker-pip
   .core-inspect-signal .core-inspect-data { grid-template-columns: 1fr; gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .core-stage .core-canvas, .core-reactor-menu { transition: none; }
+  .core-instrument { transition: none; }
 }
