@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
- "state": "running",
- "state_note": "3 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -305,6 +305,17 @@
     "verify_record_sha256": "cd0e031571b124f6d1c53a4b126adb874c5dd40ded4dcca87802583dddf0051f",
     "result_sha256": "4808e70cb917a5445a2fb8db93f1bb736b8683d4cd9b3d00b8f2fe64ad61172a"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T16:08:19+00:00",
+   "finished": "2026-12-03T16:08:19+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261203-160819"
   }
  ],
  "lint": {
@@ -443,7 +454,7 @@
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-154315.md",
  "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
