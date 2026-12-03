@@ -1,0 +1,67 @@
+{
+ "code": "yt_nojfyk31_xi_3f53_i01",
+ "title": "Fabian 三大指数39周均线共振择时模型",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_nojfyk31_xi_3f53_i01.md",
+ "created": "2026-12-03T16:08:21+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "NojfYk31_xI:I01",
+  "path": "收件/視頻md/NojfYk31_xI_v2.7.md.docx",
+  "fingerprint": "b6e5fbd28935c05c1a5877ebcb1330c7d444398091366ae3d425289c8a8d1594",
+  "plan": "p20261202-235351-886543",
+  "title": "Fabian 三大指数39周均线共振择时模型",
+  "family_id": "main_nojfyk31_xi_i01_302d0d84f28c",
+  "source_archive": {
+   "sha256": "88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5",
+   "size_bytes": 13757,
+   "archive_ref": "88/88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5.docx",
+   "filename": "NojfYk31_xI_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "NojfYk31_xI:I01",
+  "fingerprint": "b6e5fbd28935c05c1a5877ebcb1330c7d444398091366ae3d425289c8a8d1594",
+  "normalized_sha256": "5c7dceaf1d99733d239e97a769a3708e4f2b1d758733ed9ea6029c056a81ecd5",
+  "version": "2.7",
+  "raw_sha256": "88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5",
+  "archive": {
+   "sha256": "88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5",
+   "size_bytes": 13757,
+   "archive_ref": "88/88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5.docx",
+   "filename": "NojfYk31_xI_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "216c1ac4502335c6fcc6aa2aee5167ea6fa42b5b9074ce6ff1ba3a8c9ba1c98e",
+  "prepared_size_bytes": 6576
+ },
+ "updated": "2026-12-03T16:08:21+00:00"
+}
