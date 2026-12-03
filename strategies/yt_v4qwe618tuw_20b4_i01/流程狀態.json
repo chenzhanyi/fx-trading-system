@@ -7,8 +7,8 @@
  "source_file": "yt_v4qwe618tuw_20b4_i01.md",
  "created": "2026-12-02T19:29:15+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，316 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -275,6 +275,75 @@
     "verify_record_sha256": "bf06f7f01d98035bfb93f9813d527af327223fa75eb7b9e7b6c3298af3c8ae0a",
     "result_sha256": "a3872c3021144ea2836e7acecbd3f2e2856191aef5e030d728a24d9a0613d988"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T08:38:51+00:00",
+   "finished": "2026-12-03T09:06:05+00:00",
+   "seconds": 1634.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "06-review-20261203-083851",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2709809,
+      "cached_input_tokens": 2614272,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 44035,
+      "reasoning_output_tokens": 9520
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1067.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 715389,
+      "cached_input_tokens": 634496,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13046,
+      "reasoning_output_tokens": 2333
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 294.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3425198,
+    "cached_input_tokens": 3248768,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 57081,
+    "reasoning_output_tokens": 11853
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1361.1999999999998,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a4c52c20ee35c03b9c74ba489841ce2ee71b62af27a6c9359bf79750e53350f4",
+    "code_sha256": "5176df3da35a46b6198db78a47407db535589610e6b4cbc128974a6fde6b2080",
+    "params_sha256": "d8ab1cdf4598bc4fc140d889e4e79450a47776338cbe21a923764489df38c62d",
+    "verify_record_sha256": "bf06f7f01d98035bfb93f9813d527af327223fa75eb7b9e7b6c3298af3c8ae0a",
+    "result_sha256": "54ffb04ea55f31c4c9b4d25f572e14a81323b5c5a427b3ec23277cd8244d203d"
+   }
   }
  ],
  "lint": {
@@ -326,7 +395,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-084319.md",
+  "sample": "抽查-v1-20261203-084258.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "清掃、轉多與反轉缺口掛單均成立，08:08 盤中成交後同根依引擎規則止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "掃高後轉空，掛在有效反轉缺口下界，14:37 首次觸價成交，14:45 按原止損出場。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "08:31 轉多確認延續至 08:40 選區送單，首根盤中成交，08:42 按原止損出場。"
+   },
+   {
+    "trade": "25",
+    "verdict": "符合",
+    "reason": "轉多後掛在反轉缺口上界，賣價低點等於掛單價而成交，13:44 按原止損出場。"
+   },
+   {
+    "trade": "32",
+    "verdict": "符合",
+    "reason": "掃高後轉空，07:10 盤中首次觸及掛單價並依引擎規則同根止損。"
+   },
+   {
+    "trade": "221",
+    "verdict": "符合",
+    "reason": "使用同窗口較新的未用清掃，14:32 首次觸價成交，14:35 按 M15 波段低點止盈。"
+   },
+   {
+    "trade": "258",
+    "verdict": "符合",
+    "reason": "紐約窗口內掛單成交，持倉跨過窗口終點後於 18:01 觸及 M15 波段高點止盈。"
+   }
+  ],
+  "overall": "7 筆樣本的適用規則均核實，掛單、成交、倉位與出場結果均與樣本一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "f9c4c07a864f652047b8053306d96e2ef35cd140d655e46fec806691debc2177",
+   "returncode": 0,
+   "duration_s": 4.639,
+   "stdout_sha256": "48486ada9665c2d57c45f5cb0c5478d0d0536df5d04b48a0dfbea4e5455aa828",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -376,12 +494,12 @@
   "prepared_sha256": "870fa7cde76d044db6da9a9b31114056ed53088855621d2d0a291d1910720869",
   "prepared_size_bytes": 8041
  },
- "updated": "2026-12-03T08:38:51+00:00",
+ "updated": "2026-12-03T09:06:05+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "超過時限（45 分鐘），已停止",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-074731.md",
  "pending_extra": "- D4「若首次可觀察的 M1 開盤晚於該區間起點」中的首根 M1，應按整段回測可見歷史，還是按每個亞洲區間判定？例如回測已運行多日，某晚缺少 20:00 的 M1 但 20:01 起有資料，該日應使用現有 K 線建立亞洲參考值，還是視為無亞洲參考值？",
