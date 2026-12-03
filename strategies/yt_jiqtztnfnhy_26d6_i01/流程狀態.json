@@ -1,0 +1,67 @@
+{
+ "code": "yt_jiqtztnfnhy_26d6_i01",
+ "title": "\"突破前主摆动低点/高点（Swing Point Preceding Breakout）\"趋势有效性判定叠加最近2个支阻",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jiqtztnfnhy_26d6_i01.md",
+ "created": "2026-12-03T11:03:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "jIqtzTnfNHY:I01",
+  "path": "收件/視頻md/待上传/jIqtzTnfNHY_v2.8.md.docx",
+  "fingerprint": "5740521e3ea1e37fd368fb0c49970553521f8371044cb5f5b324d3508f996dbc",
+  "plan": "p20261202-235351-886543",
+  "title": "\"突破前主摆动低点/高点（Swing Point Preceding Breakout）\"趋势有效性判定叠加最近2个支阻转换区锤子/吞没次日开盘入场与ATR(20, SMA)止损策略",
+  "family_id": "main_jiqtztnfnhy_i01_23f022dc7048",
+  "source_archive": {
+   "sha256": "a90822b55c0e44722ffd06b06c408a4f9b9e37bad99f5e673fa28ae4d5c3d7d2",
+   "size_bytes": 1015189,
+   "archive_ref": "a9/a90822b55c0e44722ffd06b06c408a4f9b9e37bad99f5e673fa28ae4d5c3d7d2.docx",
+   "filename": "jIqtzTnfNHY_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "jIqtzTnfNHY:I01",
+  "fingerprint": "5740521e3ea1e37fd368fb0c49970553521f8371044cb5f5b324d3508f996dbc",
+  "normalized_sha256": "7709d1b635ab56952a154fe33643e43654d059869b9b4fcea4d0014a8802c899",
+  "version": "2.8",
+  "raw_sha256": "a90822b55c0e44722ffd06b06c408a4f9b9e37bad99f5e673fa28ae4d5c3d7d2",
+  "archive": {
+   "sha256": "a90822b55c0e44722ffd06b06c408a4f9b9e37bad99f5e673fa28ae4d5c3d7d2",
+   "size_bytes": 1015189,
+   "archive_ref": "a9/a90822b55c0e44722ffd06b06c408a4f9b9e37bad99f5e673fa28ae4d5c3d7d2.docx",
+   "filename": "jIqtzTnfNHY_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "c08ed6dfd11d7a7e78df5f51e0f458aba4dcabe8c92c1ed78106c69def50ca15",
+  "prepared_size_bytes": 13573
+ },
+ "updated": "2026-12-03T11:03:01+00:00"
+}
