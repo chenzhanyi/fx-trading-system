@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_td5tjsqdckw_e2d9_i03.md",
  "created": "2026-12-03T15:20:23+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -184,6 +184,57 @@
     "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T15:30:47+00:00",
+   "finished": "2026-12-03T15:33:08+00:00",
+   "seconds": 141.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "04-impl-20261203-153047",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 201793,
+      "cached_input_tokens": 149376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5043,
+      "reasoning_output_tokens": 4297
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 141.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 201793,
+    "cached_input_tokens": 149376,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5043,
+    "reasoning_output_tokens": 4297
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 141.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "de974076584c2bbc254dcca486aa67771c3ff8b2cf96d05f166478fc26b0222e",
+    "code_sha256": null,
+    "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -198,7 +249,7 @@
  },
  "verify": null,
  "blocked_issues": [
-  "D9「首觸後，做多收盤嚴格高於推進界限、做空收盤嚴格低於推進界限」的終止條件，應從首觸根收盤起檢查，還是從首觸根的下一根 H4 起檢查？前者會在首觸根收越界限時，判定完當根信號就終止候選；後者仍容許下一根出現入場信號。"
+  "D13 規定終止區的收盤失效檢查持續到「買壓或賣壓確認根為止」，E5 則規定送出開倉指令才消耗候選。若雙底首次出現合格買壓時仍有持倉，之後在同一次回踩內已空倉，又出現一根合格買壓，應採哪一種做法？（A）同一組雙底只在首次買壓根發出保守型訊號，錯過即結束該型態的判定。（B）後續合格買壓可以重新觸發保守型訊號，期間持續逐根檢查終止區是否失效。雙頂同理。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -250,12 +301,12 @@
   "prepared_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
   "prepared_size_bytes": 14637
  },
- "updated": "2026-12-03T15:30:46+00:00",
+ "updated": "2026-12-03T15:33:08+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-152852.md",
  "pending_extra": "- D9「首觸後，做多收盤嚴格高於推進界限、做空收盤嚴格低於推進界限」的終止條件，應從首觸根收盤起檢查，還是從首觸根的下一根 H4 起檢查？前者會在首觸根收越界限時，判定完當根信號就終止候選；後者仍容許下一根出現入場信號。",
