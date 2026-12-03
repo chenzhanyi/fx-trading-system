@@ -168,7 +168,7 @@
       h("header.core-inspect-head", null, panelTitle, closeDetailBtn), panelBody);
     inspector.hidden = true;
     const menuBtn = h("button.core-reactor-menu", { type: "button", "aria-label": "開啟核心選單", "aria-controls": coreId, "aria-expanded": "false",
-      title: "核心選單", onclick: () => openDetail("menu", "", "right") });
+      title: "核心選單", onclick: () => openDetail("menu", "") });
     menuBtn.dataset.inspectKey = "menu:";
     const findTrigger = key => [...root.querySelectorAll("[data-inspect-key]")].find(el => el.dataset.inspectKey === key);
     function syncTrigger() {
@@ -178,11 +178,32 @@
     function restoreRowFocus(before) {
       if (before) findTrigger(before)?.focus({ preventScroll: true });
     }
-    function openDetail(kind, id, side) {
+    function measureDock() {
+      if (!activeDetail) return;
+      const area = grid.getBoundingClientRect(), face = stage.getBoundingClientRect(), bottom = statusStrip.getBoundingClientRect();
+      const wide = window.matchMedia("(min-width: 1100px)").matches;
+      // Keep the original stage in the grid. Move only the instrument into the exposed workspace.
+      const contentX = Math.max(0, center.getBoundingClientRect().left - area.left);
+      const top = wide ? 0 : face.top - area.top + Math.min(36, face.height * 0.075);
+      const gap = wide ? 16 : 8, scale = .30, size = Math.min(face.width, face.height) * scale;
+      const targetX = (wide ? area.right : face.right) - size / 2 - gap;
+      const targetY = bottom.top - size / 2 - gap;
+      const props = {
+        "--dock-x": targetX - (face.left + face.width / 2),
+        "--dock-y": targetY - (face.top + face.height / 2),
+        "--core-content-x": contentX,
+        "--core-content-y": top,
+        "--core-content-width": area.width - contentX,
+        "--core-content-h": Math.max(100, targetY - size / 2 - area.top - top - gap),
+      };
+      Object.entries(props).forEach(([k,v]) => grid.style.setProperty(k, Math.round(v) + "px"));
+    }
+    function openDetail(kind, id) {
       if (activeDetail?.kind === kind && activeDetail.id === id) { closeDetail(true); return; }
       activeDetail = { kind, id };
-      root.dataset.coreDock = side;
+      root.dataset.coreDock = "right";
       inspector.hidden = false;
+      measureDock();
       syncTrigger();
       renderDetail();
       closeDetailBtn.focus({ preventScroll: true });
@@ -279,7 +300,7 @@
           (w.resource_limits ? `・CPU 上限 ${w.resource_limits.cpu_percent}%` : "")));
         const trigger = h("button.core-worker-inspect", { type: "button", "aria-label": "查看 " + (WK_NAME[p.id] || p.id),
           "aria-controls": coreId, "aria-expanded": "false", title: "查看工作站詳細狀態",
-          onclick: () => openDetail("worker", String(p.id), "right") });
+          onclick: () => openDetail("worker", String(p.id)) });
         trigger.dataset.inspectKey = "worker:" + p.id;
         wkBox.appendChild(h("div.core-wk.core-wk-inspectable", null, ...kids, trigger));
       });
@@ -430,27 +451,31 @@
     // The dial and projected body are one instrument; only its wrapper docks.
     const instrument = h("div.core-instrument", null, h("div.core-ring-outer"), ringInner, canvas, menuBtn);
     const stage = h("div.core-stage", null,
-      instrument, eq, inspector,
+      instrument, eq,
       h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl)));
+    const statusStrip = h("div.core-subbox", null, h("p.core-subhead", null, "系統訊息解析"), sub,
+      h("a.core-fs.core-comms-entry", { href: extra + "?chat=1", title: "開啟唯讀系統通訊" }, "◈ 通訊"));
+    const center = h("section.core-center", null, stage, statusStrip);
+    const grid = h("div.core-grid");
     const root = h("div.core-hud", { "data-mode": "normal" },
       h("div.core-scan"),
       h("header.core-head", null,
         h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "研究與影子運行狀態監視・即時診斷"))),
         h("div.core-head-r", null, clockEl, h("div.core-head-row", null, modeEl,
-          h("button.core-fs", { type: "button", "aria-controls": coreId, onclick: () => openDetail("menu", "", "right") }, "◈ 核心選單"), fsBtn))),
-      h("div.core-grid", null,
-        panel("", h("div", null, plate("遙測"),
+          h("button.core-fs", { type: "button", "aria-controls": coreId, onclick: () => openDetail("menu", "") }, "◈ 核心選單"), fsBtn))),
+      grid,
+      h("footer.core-foot", null, h("span", null, "外匯研究系統・後台核心監視"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("span", null, "實盤下單：關閉"))));
+    grid.append(
+        panel(".core-telemetry-panel", h("div", null, plate("遙測"),
           barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("tune", "策略調優", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
           h("div.core-sec", null, h("div.core-sec-t", null, "影子運行"), h("div.core-shadow", null, shadowVal)),
           h("div.core-sec", null, h("div.core-sec-t", null, "系統狀態"), h("div.core-status", null, h("i.core-ping"), statusText)),
-          h("div.core-sec", null, plate("工作站算力"), wkBox)),
-        h("section.core-center", null, stage,
-          h("div.core-subbox", null, h("p.core-subhead", null, "系統訊息解析"), sub)),
-        panel("", h("div", null, plate("幾何形態（自動）"), h("div.core-forms", null, formBtns), formWhyEl,
+          h("div.core-sec.core-telemetry-workers", null, plate("工作站算力"), wkBox)),
+        center,
+        panel(".core-service-panel", h("div", null, plate("幾何形態（自動）"), h("div.core-forms", null, formBtns), formWhyEl,
           plate("服務"), svcBox),
           h("div.core-sec.core-sfx", null, h("span", null, "音效"), soundBtn),
-          legend)),
-      h("footer.core-foot", null, h("span", null, "外匯研究系統・後台核心監視"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("span", null, "實盤下單：關閉"))));
+          legend), inspector);
     main.appendChild(root);
     paintForms();
 
@@ -506,7 +531,7 @@
           "aria-controls": coreId, "aria-expanded": "false", onclick: e => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || s.id == null) return;
             e.preventDefault();
-            openDetail("service", String(s.id), "left");
+            openDetail("service", String(s.id));
           } }, h("i", { class: "core-dot " + lv }), h("span", null, s.name));
         service.dataset.inspectKey = "service:" + s.id;
         svcBox.appendChild(service);
@@ -560,6 +585,9 @@
     };
     const ro = window.ResizeObserver ? new ResizeObserver(resize) : null;
     if (ro) ro.observe(canvas); else window.addEventListener("resize", resize);
+    const dockRO = window.ResizeObserver ? new ResizeObserver(measureDock) : null;
+    if (dockRO) { dockRO.observe(grid); dockRO.observe(stage); }
+    window.addEventListener("resize", measureDock);
     resize();
 
     const V = [{ x: 0, y: -1.6, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1.6, z: 0 }];   // 頂、底比參考稍長
@@ -681,6 +709,7 @@
       if (fsEl() === root) exitFs();
       document.removeEventListener("fx-status", onStatus); document.removeEventListener("fx-tz", tick);
       if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
+      if (dockRO) dockRO.disconnect(); window.removeEventListener("resize", measureDock);
       return audioClose;
     } };
   };

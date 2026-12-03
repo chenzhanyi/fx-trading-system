@@ -245,7 +245,8 @@
   document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(timer);askTicket++;releaseTalk(true);cancelMic();stopSound();}else{refresh();}});
   window.addEventListener("pagehide",()=>{epoch++;controller?.abort();controller=null;busy=false;$("refresh").disabled=false;clearTimeout(timer);askTicket++;releaseTalk(true);cancelMic();stopSound();});
   window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
-  const initialView=new URLSearchParams(location.search).get('view');
+  const query=new URLSearchParams(location.search), initialView=query.get('view');
   if(initialView && roots.includes(initialView))show(initialView);
+  if(query.get('chat')==='1'&&!$('overview').hidden)chat(true);
   applySettings();render();refresh();
 })();
