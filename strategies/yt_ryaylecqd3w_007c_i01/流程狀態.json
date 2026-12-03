@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ryaylecqd3w_007c_i01.md",
  "created": "2026-12-03T17:09:30+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
- "last_step": "review",
+ "state": "running",
+ "state_note": "1 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -172,6 +172,75 @@
     "verify_record_sha256": "0a08de0e6f1fc1c033d1b25dc53fdc4ff54e2d7a2d7dfe6da6dd1fa36b0b45b9",
     "result_sha256": "f53a17afa744c4d785433eddc0ca4ee726f03eeb6c6de14c1b924f5f09d0674a"
    }
+  },
+  {
+   "n": 4,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T21:21:36+00:00",
+   "finished": "2026-12-03T21:33:56+00:00",
+   "seconds": 740.0,
+   "outcome": "ok",
+   "message": "1 筆抽查均符合規則單",
+   "log": "04-review-20261203-212136",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 809898,
+      "cached_input_tokens": 742528,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 25747,
+      "reasoning_output_tokens": 6305
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 541.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 448619,
+      "cached_input_tokens": 389760,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7244,
+      "reasoning_output_tokens": 2144
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 168.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1258517,
+    "cached_input_tokens": 1132288,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 32991,
+    "reasoning_output_tokens": 8449
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 709.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "bb93a36cf2de03dc55c00189e2b3df7d3646065ea6247aeb71bb0b39b36aaad3",
+    "code_sha256": "84a7a15b749220acc25c102e6233a3c8ae08b07fdb856a5570fc5594702a7396",
+    "params_sha256": "56bc6c3956bf53f8e63cc2a9110effa85fd2c4a5c30c157c0612d2dabf74ccdd",
+    "verify_record_sha256": "0a08de0e6f1fc1c033d1b25dc53fdc4ff54e2d7a2d7dfe6da6dd1fa36b0b45b9",
+    "result_sha256": "63105c8f95b307e0683cfe2254d81c15e9345e67e4c6d5d607e95aae8c42672d"
+   }
   }
  ],
  "lint": {
@@ -224,17 +293,23 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261203-172450.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261203-212206.md",
+  "sample": "抽查-v1-20261203-212146.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "做多訊號及各項過濾均通過，市價入場、0.26 手、固定止損止盈與首個 M1 止損成交皆與紀錄一致。"
+   }
+  ],
+  "overall": "唯一抽樣成交已逐條核實，判定符合。F8 在 E3 成立時必然通過。",
   "calculation": {
-   "state": "error",
-   "sha256": "44eb876230bf237f76b6b26f3f70df0b6f1cd09d1c7108d093a285900e7f80ac",
-   "returncode": 1,
-   "duration_s": 0.314,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "e7007a6bed1dc2ead0ca330f1e07f17917c5695b7083677540d34a3e0cb290ea"
+   "state": "ok",
+   "sha256": "05a25a5f03c50dc0d319158ac8781828dbf82cc639628cba790ac059884db6b0",
+   "returncode": 0,
+   "duration_s": 0.685,
+   "stdout_sha256": "71089189c97726847d5af20ed40ad6f277635d125fcac2342b9a074da080f566",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -250,7 +325,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -286,11 +361,11 @@
   "prepared_sha256": "03f8f9ca8e851c4874d078b122abed52604b349fd097b29799e74adfbf7e7625",
   "prepared_size_bytes": 17427
  },
- "updated": "2026-12-03T17:37:16+00:00",
+ "updated": "2026-12-03T21:33:56+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": null,
+ "running_step": "freeze",
  "rerun_note": null
 }
