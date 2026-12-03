@@ -1,0 +1,67 @@
+{
+ "code": "yt_isilta0rtgk_d8d4_i01",
+ "title": "日线趋势突破回踩主支阻转换区叠加4小时/1小时图次级逆势RSI超买/超卖（70/30）背离与双底/双顶买盘确认顺势波段策",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_isilta0rtgk_d8d4_i01.md",
+ "created": "2026-12-03T17:37:17+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "isilta0rtgk:I01",
+  "path": "收件/視頻md/待上传/isilta0rtgk_v2.8.md.docx",
+  "fingerprint": "6d5806226167fa158a333280d1f1a7e302f5a1efb4e49f9f086ce1a3e2217d75",
+  "plan": "p20261202-235351-886543",
+  "title": "日线趋势突破回踩主支阻转换区叠加4小时/1小时图次级逆势RSI超买/超卖（70/30）背离与双底/双顶买盘确认顺势波段策略（Bonus顺大势反转法）",
+  "family_id": "main_isilta0rtgk_i01_4f9d26077bf9",
+  "source_archive": {
+   "sha256": "c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac",
+   "size_bytes": 874850,
+   "archive_ref": "c2/c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac.docx",
+   "filename": "isilta0rtgk_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "isilta0rtgk:I01",
+  "fingerprint": "6d5806226167fa158a333280d1f1a7e302f5a1efb4e49f9f086ce1a3e2217d75",
+  "normalized_sha256": "446d005018a4e2e0e1484ed32900dc206f1eeb10e877c2f079d74fa425b0a6a4",
+  "version": "2.8",
+  "raw_sha256": "c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac",
+  "archive": {
+   "sha256": "c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac",
+   "size_bytes": 874850,
+   "archive_ref": "c2/c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac.docx",
+   "filename": "isilta0rtgk_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "d06ddf960ba0d97f22d4c5efaa2a0c6e87d8ce0aa048750f5ae47aff0f5da0d5",
+  "prepared_size_bytes": 14024
+ },
+ "updated": "2026-12-03T17:37:17+00:00"
+}
