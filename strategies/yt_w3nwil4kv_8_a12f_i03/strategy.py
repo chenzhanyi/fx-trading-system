@@ -20,11 +20,16 @@ DEFAULTS = {
     "risk_pct": 2,
 }
 
-RANGES = {name: (value, value) for name, value in DEFAULTS.items()}
-trend_min = DEFAULTS["trend_bars"]
-# 觀察窗上限為預設下限的一倍半。
-RANGES["trend_bars"] = (trend_min, trend_min + trend_min // 2)
-RANGES["risk_pct"] = (1, 2)  # [P1] [P2] 基礎風險百分比由回測設定套用。
+RANGES = {
+    "trend_bars": (100, 150),
+    "ema_period": (50, 50),
+    "pivot_side": (2, 2),
+    "confirm_bars": (2, 2),
+    "atr_period": (14, 14),
+    "atr_mult": (1, 1),
+    "reward_risk": (1.4, 1.4),
+    "risk_pct": (1, 2),  # [P1] [P2] 基礎風險百分比由回測設定套用。
+}
 
 
 @dataclass(frozen=True)

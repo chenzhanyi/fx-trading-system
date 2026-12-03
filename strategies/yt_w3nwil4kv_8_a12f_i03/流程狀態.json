@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i03.md",
  "created": "2026-12-03T10:16:29+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 1 個錯誤",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，60 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -119,13 +119,63 @@
     "params_sha256": "429158784c77d1928ab87238d8f0c14a78b718340478ef31a852c49c5d33b19b",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T19:29:03+00:00",
+   "finished": "2026-12-03T19:31:05+00:00",
+   "seconds": 122.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，60 筆成交",
+   "log": "03-impl-20261203-192903",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 585434,
+      "cached_input_tokens": 536832,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1718,
+      "reasoning_output_tokens": 612
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 75.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 585434,
+    "cached_input_tokens": 536832,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1718,
+    "reasoning_output_tokens": 612
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 75.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3ac5456c7296df087a5b86e2853ac604291702fcaf54455e4694d50525efcafb",
+    "code_sha256": "776c66c279a599c2357e107171bae62106bb2dd8db4a6a3a4825a65009637516",
+    "params_sha256": "429158784c77d1928ab87238d8f0c14a78b718340478ef31a852c49c5d33b19b",
+    "verify_record_sha256": "3c31af151c14786adfb0ad60df0fa89d17a2e811436945297b7ee58e501dc94a",
+    "result_sha256": "99da3c676202afe338884a52c548f5e91d5d3f622000fda4fb1010d74f9cb6b5"
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "strategy.py 第 23 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 1,
   "warnings": [
    "規則單第 42 行（E9）：E9 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用"
@@ -135,7 +185,44 @@
   "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 60,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-07-28T13:00:00+00:00 event=end elapsed_seconds=1.058 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.535 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=2.320 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=end elapsed_seconds=2.724 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.956 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.665 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=4.494 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=end elapsed_seconds=4.923 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=end elapsed_seconds=5.227 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=30.763\n  通過：試跑成交數——60 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 60 筆成交（多 30、空 30），出場原因：數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w3nwil4kv_8_a12f_i03/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 8 個參數、10 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 60 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "60 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -151,7 +238,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -187,11 +274,11 @@
   "prepared_sha256": "5ed37da3243601bc742bf2ae3faf41b3fd24d5883970d63af5edb7ebad9d7299",
   "prepared_size_bytes": 12690
  },
- "updated": "2026-12-03T10:29:08+00:00",
+ "updated": "2026-12-03T19:31:05+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "impl_failed",
+ "resume_note": "格式檢查有 1 個錯誤",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 23 行：RANGES 必須是直接寫出的字典（只含名稱和數字）"
+ "running_step": "review",
+ "rerun_note": null
 }
