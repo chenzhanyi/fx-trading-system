@@ -1,0 +1,67 @@
+{
+ "code": "yt_xd1n7eb4pes_89ad_i02",
+ "title": "强动量急跌/急涨刺穿关键支撑/阻力位后大实体K线收盘反包假突破逆势波段策略（Fade the Move）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xd1n7eb4pes_89ad_i02.md",
+ "created": "2026-12-03T18:44:28+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "xd1N7Eb4PEs:I02",
+  "path": "收件/視頻md/待上传/xd1N7Eb4PEs_v2.8.md.docx",
+  "fingerprint": "e79f46caa04bf15b52a94263d907610f19b3fbae97350fd5619452ef3cddae9a",
+  "plan": "p20261202-235351-886543",
+  "title": "强动量急跌/急涨刺穿关键支撑/阻力位后大实体K线收盘反包假突破逆势波段策略（Fade the Move）",
+  "family_id": "main_xd1n7eb4pes_i02_fd5ddfea20f3",
+  "source_archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "xd1N7Eb4PEs:I02",
+  "fingerprint": "e79f46caa04bf15b52a94263d907610f19b3fbae97350fd5619452ef3cddae9a",
+  "normalized_sha256": "fbaf8a8f9194e03336dbb9c2d15fea8c3f15e53f35ed68eaf00d0a7d93c870ba",
+  "version": "2.8",
+  "raw_sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+  "archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e8a74fa110cc220c26d6a8414eb933dbcfd550e52b22129c1f563be23eb1bcdd",
+  "prepared_size_bytes": 9024
+ },
+ "updated": "2026-12-03T18:44:28+00:00"
+}
