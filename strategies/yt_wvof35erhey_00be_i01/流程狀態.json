@@ -1,0 +1,67 @@
+{
+ "code": "yt_wvof35erhey_00be_i01",
+ "title": "多时间框架VWAP与关键区域顺势反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_wvof35erhey_00be_i01.md",
+ "created": "2026-12-03T12:33:40+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "wVof35ErhEY:I01",
+  "path": "收件/視頻md/wVof35ErhEY_v2.7.md.docx",
+  "fingerprint": "ac220e43d6b7e1fcd4963551c9a875a8805e05e68cacdea7bcfe91aa8fa2ce85",
+  "plan": "p20261202-235351-886543",
+  "title": "多时间框架VWAP与关键区域顺势反转策略",
+  "family_id": "main_wvof35erhey_i01_44f2cde67f22",
+  "source_archive": {
+   "sha256": "beb6c63fd65ee8ad8d957f8cf4abae4820c388c31144eaa2aa02732c5fdbc50f",
+   "size_bytes": 656492,
+   "archive_ref": "be/beb6c63fd65ee8ad8d957f8cf4abae4820c388c31144eaa2aa02732c5fdbc50f.docx",
+   "filename": "wVof35ErhEY_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "wVof35ErhEY:I01",
+  "fingerprint": "ac220e43d6b7e1fcd4963551c9a875a8805e05e68cacdea7bcfe91aa8fa2ce85",
+  "normalized_sha256": "4a9755f452d36f923cc536c796581ad430594171bf22e096f42d10db89074880",
+  "version": "2.7",
+  "raw_sha256": "beb6c63fd65ee8ad8d957f8cf4abae4820c388c31144eaa2aa02732c5fdbc50f",
+  "archive": {
+   "sha256": "beb6c63fd65ee8ad8d957f8cf4abae4820c388c31144eaa2aa02732c5fdbc50f",
+   "size_bytes": 656492,
+   "archive_ref": "be/beb6c63fd65ee8ad8d957f8cf4abae4820c388c31144eaa2aa02732c5fdbc50f.docx",
+   "filename": "wVof35ErhEY_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f3773b7de065ff2eaf1704aa09d867d532fbc12bb483a7f09e67b93334c3b084",
+  "prepared_size_bytes": 5961
+ },
+ "updated": "2026-12-03T12:33:40+00:00"
+}
