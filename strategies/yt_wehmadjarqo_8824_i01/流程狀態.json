@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_wehmadjarqo_8824_i01.md",
  "created": "2026-12-03T02:01:27+00:00",
- "state": "review_failed",
- "state_note": "2 筆成交算不出來，需完成核實後才能凍結",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -305,6 +305,75 @@
     "verify_record_sha256": "8a1e79de8b40d1bffc2508d06a7e6ab6b81d0e91ca24d2ae5c190b2533ce7694",
     "result_sha256": "bda5c303b21deef35e01e83089d4e3fdf51ebebb6d8b57f4ccacb441b19e2cc5"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T19:13:24+00:00",
+   "finished": "2026-12-03T19:29:02+00:00",
+   "seconds": 938.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "06-review-20261203-191324",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1272458,
+      "cached_input_tokens": 1179392,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 31347,
+      "reasoning_output_tokens": 10274
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 651.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 670048,
+      "cached_input_tokens": 584064,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11411,
+      "reasoning_output_tokens": 1526
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 246.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1942506,
+    "cached_input_tokens": 1763456,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42758,
+    "reasoning_output_tokens": 11800
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 898.4000000000001,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5332f1a2b6d1396f8b3eb1fdc8d03ab7e87f8b2def3fe4c2a17b17e11b9cad3f",
+    "code_sha256": "cd9d2c3e625551963692ee5d7b14c353ec0c5fa5c22510426e90d247025747dc",
+    "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
+    "verify_record_sha256": "8a1e79de8b40d1bffc2508d06a7e6ab6b81d0e91ca24d2ae5c190b2533ce7694",
+    "result_sha256": "1e7ff3851d424d60ab706adc282b3f5de819a83ad172c94adb109bb4c602f01d"
+   }
   }
  ],
  "lint": {
@@ -357,52 +426,52 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261203-022411.md",
-  "sample": "抽查-v1-20261203-022352.md",
+  "report": "抽查報告-20261203-191402.md",
+  "sample": "抽查-v1-20261203-191344.md",
   "verdicts": [
    {
     "trade": "1",
     "verdict": "符合",
-    "reason": "空頭回踩吞沒、市價入場、固定止損止盈與手數均吻合，15:47 首次止損。"
+    "reason": "空頭 FVG、回踩吞沒及倉位均成立，15:47 首次觸及止損 1.04698。"
    },
    {
     "trade": "2",
     "verdict": "符合",
-    "reason": "空頭訊號與手數吻合，14:42 市價入場的 M1 觸及 1.05370 止損。"
+    "reason": "第二根 FVG 開盤恰等於區間收盤，入場當根 M1 盤中觸及止損 1.05370。"
    },
    {
     "trade": "24",
     "verdict": "符合",
-    "reason": "多頭吞沒成立，含確認根的回踩極值推出 1.127485 止損，14:07 出場與手數吻合。"
+    "reason": "多頭 FVG 與吞沒成立，14:07 買價低點觸及未取整的止損 1.127485。"
    },
    {
     "trade": "25",
     "verdict": "符合",
-    "reason": "E5 允許離開缺口的確認根先判吞沒，入場、1.115875 止損出場與手數吻合。"
+    "reason": "確認根離開缺口時依 E5 先判吞沒，13:57 止損 1.115875 與樣本相符。"
    },
    {
     "trade": "91",
-    "verdict": "算不出來",
-    "reason": "14:02 賣價低點 1.16557 通過零穿價核算，缺實際 trade_through_pips 設定，無法核實 X1 止盈觸發。"
+    "verdict": "符合",
+    "reason": "空頭回踩與吞沒成立，14:02 賣價低點首次觸及止盈 1.16564。"
    },
    {
     "trade": "118",
     "verdict": "符合",
-    "reason": "第二段空頭回踩符合 E5，入場、15:15 的 1.12707 止損出場與手數吻合。"
+    "reason": "確認根離開缺口時依 E5 先判吞沒，15:15 賣價高點觸及止損 1.12707。"
    },
    {
     "trade": "141",
-    "verdict": "算不出來",
-    "reason": "13:54 買價高點 1.13125 通過零穿價核算，缺實際 trade_through_pips 設定，無法核實 X1 止盈觸發。"
+    "verdict": "符合",
+    "reason": "三根連續回踩後確認多頭吞沒，13:54 買價高點首次觸及止盈 1.131215。"
    }
   ],
-  "overall": "5 筆符合，2 筆算不出來。兩筆止盈缺少實際穿價門檻，無法核實 X1 的出場觸發。",
+  "overall": "7 筆模式 A 樣本全部符合規則單與引擎慣例，入場、風控價格、手數及出場均與樣本相符。",
   "calculation": {
    "state": "ok",
-   "sha256": "88e31ed8b07a91e6a9a01b1e28da5089aeddfca4b5fe166db07389a575f1c618",
+   "sha256": "9226e46e6859dcd49a78212c586963999d7d720e0302324a02e39019a65e5c2d",
    "returncode": 0,
-   "duration_s": 0.864,
-   "stdout_sha256": "5a96b8e1d0be1890b4a3efd8568d65a0af212fc1cabc48432008559bf543039e",
+   "duration_s": 1.1,
+   "stdout_sha256": "c0ccc6ec7681b5438542a3dd96243b1998cfe9fe266cafd963062a5fa5e45bc2",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -419,7 +488,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -455,12 +524,12 @@
   "prepared_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
   "prepared_size_bytes": 6623
  },
- "updated": "2026-12-03T02:39:30+00:00",
+ "updated": "2026-12-03T19:29:02+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "review_failed",
+ "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": null,
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-021129.md",
  "pending_extra": "- E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。",
