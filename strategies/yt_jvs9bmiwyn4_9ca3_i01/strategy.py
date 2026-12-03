@@ -16,7 +16,7 @@ DEFAULTS = {
     "target_r": 3,
     "size_fraction": 1,
 }
-RANGES = {"target_r": (DEFAULTS["target_r"], float("4"))}
+RANGES = {"target_r": (3, 4)}
 EURUSD_POINT = float("0.0001")
 NY_ZONE = "America/New_York"
 UTC_TIME_DTYPE = "datetime64[ns]"
