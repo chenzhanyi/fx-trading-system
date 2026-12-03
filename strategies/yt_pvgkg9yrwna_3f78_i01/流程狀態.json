@@ -7,8 +7,8 @@
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，65 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -236,6 +236,75 @@
     "verify_record_sha256": "aa55abc1189b22205bb966260052cfbcedad13687fd8861c51770f5b1b80b572",
     "result_sha256": "1474701642ef6a6d4b2ea4a428c3e3dd0b35e6da32b9bb52d1a0753622c6b989"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T00:59:19+00:00",
+   "finished": "2026-12-03T01:18:28+00:00",
+   "seconds": 1149.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "05-review-20261203-005919",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1804814,
+      "cached_input_tokens": 1714432,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 36686,
+      "reasoning_output_tokens": 8753
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 771.4,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 784211,
+      "cached_input_tokens": 675200,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15124,
+      "reasoning_output_tokens": 2666
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 329.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2589025,
+    "cached_input_tokens": 2389632,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 51810,
+    "reasoning_output_tokens": 11419
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1101.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "984c8cfbe3206a5a277f16e8234c14c88d190796c7d793d930392ab8eba7dd23",
+    "code_sha256": "02c9cb5e6ab5bf8ea9cae2e790dac28dfc536b2892f3467c08c0d36ba07709c2",
+    "params_sha256": "9a0426bd1cc5268e08dec8be4d2919705d7ae54813798926b7461c0f1585826d",
+    "verify_record_sha256": "aa55abc1189b22205bb966260052cfbcedad13687fd8861c51770f5b1b80b572",
+    "result_sha256": "39985a9d5ca03b0864d71dc0d7b05aa809c6c20905d0ce17a074a61a1d4d3c4b"
+   }
   }
  ],
  "lint": {
@@ -287,7 +356,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-010004.md",
+  "sample": "抽查-v1-20261203-005933.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "H4 看跌背離與 H1 吞沒成立，初始止損及保本改單相符，首根合資格 H1 觸及對面支撐並收回後全平。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "H4 看漲背離與 H1 吞沒成立，未達保本門檻，15:05 首次觸及初始止損並按原值成交。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "待用多訊號按 E6 先行觸發，保本改單生效後，首個對面阻力反應按 X3 全平。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "H4 看漲背離與 H1 吞沒成立，未達保本門檻，12:17 首次觸及初始止損並按原值成交。"
+   },
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "做多入場及保本改單相符，持倉期間按 X3 逐根重選阻力區，首個觸界收回於 05-25 09:00 全平。"
+   },
+   {
+    "trade": "56",
+    "verdict": "符合",
+    "reason": "做空訊號通過十根 H1 的待用檢查，移至保本後未出現 X3 反應，12:50 按保本止損原值成交。"
+   },
+   {
+    "trade": "57",
+    "verdict": "符合",
+    "reason": "做空入場與保本改單相符，保本後首次觸及對面支撐且嚴格收回的 H1 於 17:00 觸發市價全平。"
+   }
+  ],
+  "overall": "七筆均符合規則單及引擎慣例。四筆由 X3 市價全平，兩筆觸發初始止損，一筆觸發保本止損。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "5a006183258401815153881855a268439b959f225e7727c9c1276bc92768a5d5",
+   "returncode": 0,
+   "duration_s": 2.135,
+   "stdout_sha256": "132b92d7ac1a2dce45814c147fd3df96e7e1e45487a5e85b78f53ba7d5f0ceff",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -337,12 +455,12 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-03T00:59:18+00:00",
+ "updated": "2026-12-03T01:18:28+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
