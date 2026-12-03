@@ -6,11 +6,84 @@
  "auto_freeze": true,
  "source_file": "yt_r7gzyenptwg_627b_i01.md",
  "created": "2026-12-03T10:57:53+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：單一 EURUSD 行情無法提供 Russell 1000 歷史成分、獨立指數與個股開盤行情，亦無法進行跨股排序；單倉引擎無法執行最多 20 檔股票、每檔配置組合權益 5% 的組合交易；開倉必填逐根 M1 觸價止損，無法保留只在週收盤確認的風險退出",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T10:57:53+00:00",
+   "finished": "2026-12-03T11:02:58+00:00",
+   "seconds": 305.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：單一 EURUSD 行情無法提供 Russell 1000 歷史成分、獨立指數與個股開盤行情，亦無法進行跨股排序；單倉引擎無法執行最多 20 檔股票、每檔配置組合權益 5% 的組合交易；開倉必填逐根 M1 觸價止損，無法保留只在週收盤確認的風險退出",
+   "log": "01-sheet-20261203-105753",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "a5575cab902a77a8ab8a3d0d13f483768fd7f7a8f8a1764d049e5f85cb8289e0",
+     "archive_sha256": "721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 355536,
+      "cached_input_tokens": 319360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12144,
+      "reasoning_output_tokens": 6115
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 305.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 355536,
+    "cached_input_tokens": 319360,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 12144,
+    "reasoning_output_tokens": 6115
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 305.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "9876d7aeaa7e076f8a5b35faad2d89a3cf9a43a80c829a0cd2e2a8161998a014",
+    "code_sha256": null,
+    "params_sha256": "597513a3d8bced0387645d0070cc6e98b2a194f7a38f1e763ebd1f2bf17a2e25",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 3,
+  "warnings": [
+   "規則單第 29 行（D2）：正文直接寫了數字「17」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 46 行（F1）：正文直接寫了數字「1000」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 47 行（F2）：正文直接寫了數字「1000」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +136,15 @@
   "prepared_sha256": "a5575cab902a77a8ab8a3d0d13f483768fd7f7a8f8a1764d049e5f85cb8289e0",
   "prepared_size_bytes": 6882
  },
- "updated": "2026-12-03T10:57:53+00:00"
+ "updated": "2026-12-03T11:02:58+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261202-235351-886543",
+ "running_step": null,
+ "gap_reasons": [
+  "單一 EURUSD 行情無法提供 Russell 1000 歷史成分、獨立指數與個股開盤行情，亦無法進行跨股排序",
+  "單倉引擎無法執行最多 20 檔股票、每檔配置組合權益 5% 的組合交易",
+  "開倉必填逐根 M1 觸價止損，無法保留只在週收盤確認的風險退出"
+ ]
 }
