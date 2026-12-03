@@ -1,0 +1,67 @@
+{
+ "code": "yt_pvgkg9yrwna_3f78_i01",
+ "title": "4小时/日线图主结构区（近期性+强度/频次）同周期RSI(14)背离延伸入区叠加1小时/4小时图触发与1.4R移保本追踪",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
+ "created": "2026-12-03T00:39:05+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "pVGKg9yrwnA:I01",
+  "path": "收件/視頻md/待上传/pVGKg9yrwnA_v2.8.md.docx",
+  "fingerprint": "b2616ae3dbf9c4a451facb275ef34c33353a14f20a14c6aa7bad89edc7ae2c3f",
+  "plan": "p20261202-235351-886543",
+  "title": "4小时/日线图主结构区（近期性+强度/频次）同周期RSI(14)背离延伸入区叠加1小时/4小时图触发与1.4R移保本追踪波段策略",
+  "family_id": "main_pvgkg9yrwna_i01_32e1e5240d11",
+  "source_archive": {
+   "sha256": "56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3",
+   "size_bytes": 871636,
+   "archive_ref": "56/56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3.docx",
+   "filename": "pVGKg9yrwnA_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "pVGKg9yrwnA:I01",
+  "fingerprint": "b2616ae3dbf9c4a451facb275ef34c33353a14f20a14c6aa7bad89edc7ae2c3f",
+  "normalized_sha256": "7153f09d95b9e007b8a304e8cddf0288d6ab001d18391f8b33335a5261f355a6",
+  "version": "2.8",
+  "raw_sha256": "56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3",
+  "archive": {
+   "sha256": "56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3",
+   "size_bytes": 871636,
+   "archive_ref": "56/56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3.docx",
+   "filename": "pVGKg9yrwnA_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
+  "prepared_size_bytes": 15072
+ },
+ "updated": "2026-12-03T00:39:05+00:00"
+}
