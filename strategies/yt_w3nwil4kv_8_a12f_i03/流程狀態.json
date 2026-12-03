@@ -1,0 +1,67 @@
+{
+ "code": "yt_w3nwil4kv_8_a12f_i03",
+ "title": "100—150根K线趋势与50 EMA同侧突破回踩叠加连续2根顺势同色K线收盘策略（摆动极值外1倍ATR止损）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_w3nwil4kv_8_a12f_i03.md",
+ "created": "2026-12-03T10:16:29+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "w3nwil4KV-8:I03",
+  "path": "收件/視頻md/待上传/w3nwil4KV-8_v2.8.md.docx",
+  "fingerprint": "1ec7a7c07e31a1542ebd4daa7dc01d4a95503d468e5e1d48273574933aab2359",
+  "plan": "p20261202-235351-886543",
+  "title": "100—150根K线趋势与50 EMA同侧突破回踩叠加连续2根顺势同色K线收盘策略（摆动极值外1倍ATR止损）",
+  "family_id": "main_w3nwil4kv-8_i03_c2652cdf5ec7",
+  "source_archive": {
+   "sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+   "size_bytes": 878469,
+   "archive_ref": "dd/dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2.docx",
+   "filename": "w3nwil4KV-8_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "w3nwil4KV-8:I03",
+  "fingerprint": "1ec7a7c07e31a1542ebd4daa7dc01d4a95503d468e5e1d48273574933aab2359",
+  "normalized_sha256": "f1afebe4a0df4441ab48a98dfc6582435fb869e53f0659b3b3f5420f6e0977ed",
+  "version": "2.8",
+  "raw_sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+  "archive": {
+   "sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+   "size_bytes": 878469,
+   "archive_ref": "dd/dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2.docx",
+   "filename": "w3nwil4KV-8_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "5ed37da3243601bc742bf2ae3faf41b3fd24d5883970d63af5edb7ebad9d7299",
+  "prepared_size_bytes": 12690
+ },
+ "updated": "2026-12-03T10:16:29+00:00"
+}
