@@ -1,0 +1,67 @@
+{
+ "code": "yt_td5tjsqdckw_e2d9_i03",
+ "title": "主摆动防守位（被多次测试的主结构位）收盘击穿后回踩该破位区叠加吞没/38.2%K线或双顶/双底首波反转策略（Trend ",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_td5tjsqdckw_e2d9_i03.md",
+ "created": "2026-12-03T15:20:23+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "td5TjsqDCKw:I03",
+  "path": "收件/視頻md/待上传/td5TjsqDCKw_v2.8.md.docx",
+  "fingerprint": "bd95627702555e9a620b6bb7ff7a48330b8e7caeb9663a34c378bec12a48bcaf",
+  "plan": "p20261202-235351-886543",
+  "title": "主摆动防守位（被多次测试的主结构位）收盘击穿后回踩该破位区叠加吞没/38.2%K线或双顶/双底首波反转策略（Trend Failure Reversal）",
+  "family_id": "main_td5tjsqdckw_i03_e0dca459f504",
+  "source_archive": {
+   "sha256": "2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060",
+   "size_bytes": 880167,
+   "archive_ref": "29/2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060.docx",
+   "filename": "td5TjsqDCKw_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "td5TjsqDCKw:I03",
+  "fingerprint": "bd95627702555e9a620b6bb7ff7a48330b8e7caeb9663a34c378bec12a48bcaf",
+  "normalized_sha256": "1cfc13ec78d09e58131461f0d4447cb1c4950e462ddee16e034a532784ea18ce",
+  "version": "2.8",
+  "raw_sha256": "2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060",
+  "archive": {
+   "sha256": "2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060",
+   "size_bytes": 880167,
+   "archive_ref": "29/2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060.docx",
+   "filename": "td5TjsqDCKw_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
+  "prepared_size_bytes": 14637
+ },
+ "updated": "2026-12-03T15:20:23+00:00"
+}
