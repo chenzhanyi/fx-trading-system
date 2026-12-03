@@ -1,0 +1,67 @@
+{
+ "code": "yt_wehmadjarqo_8824_i01",
+ "title": "9:30 AM 纽约开盘首K线突破与FVG回踩双模式策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_wehmadjarqo_8824_i01.md",
+ "created": "2026-12-03T02:01:27+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "WEhmadJArQo:I01",
+  "path": "收件/視頻md/WEhmadJArQo_v2.7.md.docx",
+  "fingerprint": "e050b5ea67e8710fc8c5604cd1f1cdaf26e2eb42ed073760c948a049b7bc6045",
+  "plan": "p20261202-235351-886543",
+  "title": "9:30 AM 纽约开盘首K线突破与FVG回踩双模式策略",
+  "family_id": "main_wehmadjarqo_i01_7e96091b2eb5",
+  "source_archive": {
+   "sha256": "e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466",
+   "size_bytes": 656197,
+   "archive_ref": "e6/e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466.docx",
+   "filename": "WEhmadJArQo_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "WEhmadJArQo:I01",
+  "fingerprint": "e050b5ea67e8710fc8c5604cd1f1cdaf26e2eb42ed073760c948a049b7bc6045",
+  "normalized_sha256": "c3d85eccfe4ce67f12d473c5bcfff824dd201972048ac088ac4d4da2d3c26531",
+  "version": "2.7",
+  "raw_sha256": "e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466",
+  "archive": {
+   "sha256": "e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466",
+   "size_bytes": 656197,
+   "archive_ref": "e6/e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466.docx",
+   "filename": "WEhmadJArQo_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
+  "prepared_size_bytes": 6623
+ },
+ "updated": "2026-12-03T02:01:27+00:00"
+}
