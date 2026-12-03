@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_v4qwe618tuw_20b4_i01.md",
  "created": "2026-12-02T19:29:15+00:00",
- "state": "error",
- "state_note": "超過時限（45 分鐘），已停止",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -107,6 +107,57 @@
     "params_sha256": "d8ab1cdf4598bc4fc140d889e4e79450a47776338cbe21a923764489df38c62d",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T07:44:59+00:00",
+   "finished": "2026-12-03T07:47:31+00:00",
+   "seconds": 152.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "03-impl-20261203-074459",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 314405,
+      "cached_input_tokens": 276864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4898,
+      "reasoning_output_tokens": 4273
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 151.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 314405,
+    "cached_input_tokens": 276864,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4898,
+    "reasoning_output_tokens": 4273
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 151.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e8a705bf0baffabd003770868d01ddae406091bd616602ee0972132122f8dd01",
+    "code_sha256": null,
+    "params_sha256": "d8ab1cdf4598bc4fc140d889e4e79450a47776338cbe21a923764489df38c62d",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -120,7 +171,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "D4「若首次可觀察的 M1 開盤晚於該區間起點」中的首根 M1，應按整段回測可見歷史，還是按每個亞洲區間判定？例如回測已運行多日，某晚缺少 20:00 的 M1 但 20:01 起有資料，該日應使用現有 K 線建立亞洲參考值，還是視為無亞洲參考值？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -171,10 +224,14 @@
   "prepared_sha256": "870fa7cde76d044db6da9a9b31114056ed53088855621d2d0a291d1910720869",
   "prepared_size_bytes": 8041
  },
- "updated": "2026-12-02T20:21:35+00:00",
+ "updated": "2026-12-03T07:47:31+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "超過時限（45 分鐘），已停止",
+ "retry_plan_id": null,
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-074731.md",
+ "pending_extra": "- D4「若首次可觀察的 M1 開盤晚於該區間起點」中的首根 M1，應按整段回測可見歷史，還是按每個亞洲區間判定？例如回測已運行多日，某晚缺少 20:00 的 M1 但 20:01 起有資料，該日應使用現有 K 線建立亞洲參考值，還是視為無亞洲參考值？",
+ "impl_fill_used": true
 }
