@@ -2,6 +2,8 @@
 
 from typing import NamedTuple
 
+import numpy as np
+
 from fx.backtest.strategy import PlaceOrder
 
 
@@ -17,6 +19,9 @@ DEFAULTS = {
 
 # [D1] EURUSD 每點的價格單位，依規則單基本信息。
 POINT = float("0.0001")
+M15 = "M15"
+M15_PERIOD_NS = int(np.timedelta64(int(M15[1:]), "m") / np.timedelta64(1, "ns"))
+QUOTE_COLUMNS = ("bid_high", "bid_low", "bid_close", "ask_high", "ask_low", "ask_close")
 
 
 class Price(NamedTuple):
@@ -25,7 +30,6 @@ class Price(NamedTuple):
 
 
 class Candle(NamedTuple):
-    open_time: int
     close_time: int
     high: Price
     low: Price
@@ -92,29 +96,38 @@ class Visit:
         self.crossings = []
 
 
-def price(raw, round_price):
+def price(raw, prices, round_price):
     raw = float(raw)
-    return Price(raw, round_price(raw))
+    value = prices.get(raw)
+    if value is None:
+        value = Price(raw, round_price(raw))
+        prices[raw] = value
+    return value
 
 
 def bar_times(frame, column):
     return frame[column].to_numpy(dtype="datetime64[ns]").view("int64")
 
 
-def candles(frame, close_times, first, round_price):
-    # [D1] 窗口保留形態使用的高、低、收中間價原值及取整值。
-    opened = bar_times(frame, "open_time")
-    bid_high, ask_high = frame["bid_high"].to_numpy(), frame["ask_high"].to_numpy()
-    bid_low, ask_low = frame["bid_low"].to_numpy(), frame["ask_low"].to_numpy()
-    bid_close, ask_close = frame["bid_close"].to_numpy(), frame["ask_close"].to_numpy()
-    return [
-        Candle(int(opened[i]), int(close_times[i]),
-               price((bid_high[i] + ask_high[i]) / 2, round_price),
-               price((bid_low[i] + ask_low[i]) / 2, round_price),
-               price((bid_close[i] + ask_close[i]) / 2, round_price),
-               float(bid_close[i]), float(ask_close[i]))
-        for i in range(first, len(close_times))
-    ]
+def candles(quotes, close_times, first, prices, round_price):
+    # [D1] 只計算新收盤根（啟動時另載入左窗口），重用已按引擎取整的原價。
+    bid_high, bid_low, bid_close, ask_high, ask_low, ask_close = quotes
+    if first == len(close_times) - 1:
+        bid, ask = bid_close[-1], ask_close[-1]
+        return (Candle(int(close_times[-1]),
+                       price((bid_high[-1] + ask_high[-1]) * 0.5, prices, round_price),
+                       price((bid_low[-1] + ask_low[-1]) * 0.5, prices, round_price),
+                       price((bid + ask) * 0.5, prices, round_price), float(bid), float(ask)),)
+
+    high = (bid_high[first:] + ask_high[first:]) * 0.5
+    low = (bid_low[first:] + ask_low[first:]) * 0.5
+    close = (bid_close[first:] + ask_close[first:]) * 0.5
+    rows = zip(close_times[first:], high, low, close, bid_close[first:], ask_close[first:])
+    return tuple(
+        Candle(int(when), price(hi, prices, round_price), price(lo, prices, round_price),
+               price(cl, prices, round_price), float(bid), float(ask))
+        for when, hi, lo, cl, bid, ask in rows
+    )
 
 
 def edges(bar, sign):
@@ -178,54 +191,79 @@ class Strategy:
         self.first_decision = None
         self.micro_window = []
         self.m15_window = []
+        self.next_m15_scan = None
+        self.prices = {}
+        self.quote_layout = None
+        self.quote_indices = None
         self.long_side = Side(1)
         self.short_side = Side(-1)
+
+    def quote_arrays(self, frame):
+        # [D1] 數值欄一同轉成 NumPy，欄序相同時重用欄位索引。
+        columns = frame.columns
+        if self.quote_layout is None or not columns.equals(self.quote_layout):
+            indices = columns.get_indexer(QUOTE_COLUMNS)
+            if (indices < 0).any():
+                raise KeyError("缺少中間價所需的買賣報價欄位")
+            self.quote_indices = indices
+            self.quote_layout = columns
+        return frame.take(self.quote_indices, axis=1).to_numpy(copy=False).T
 
     def formation(self, window, sign, high_timeframe=False):
         # [D2] 乘上多空符號後，兩類擺點都須不高於左側、嚴格低於右側。
         if len(window) < self.window_size:
             return None, None
-        center = window[self.wing]
+        wing = self.wing
+        demand = sign == 1
+        center = window[wing]
         far, near = edges(center, sign)
         level = sign * far.rounded
-        right = window[self.wing + 1:]
-        if any(sign * edges(bar, sign)[0].rounded <= level for bar in right):
-            return None, None
-        left = window[:self.wing]
-        if any(sign * edges(bar, sign)[0].rounded < level for bar in left):
-            return None, None
+        for i in range(len(window) - 1, wing, -1):
+            bar = window[i]
+            if sign * (bar.low if demand else bar.high).rounded <= level:
+                return None, None
+        for i in range(wing):
+            bar = window[i]
+            if sign * (bar.low if demand else bar.high).rounded < level:
+                return None, None
         pivot = Pivot(far, center.close_time, window[-1].close_time,
-                      tuple(edges(bar, sign)[0] for bar in window))
+                      tuple(bar.low if demand else bar.high for bar in window))
 
         # [D3] M15 區若離區後已在右窗內觸及，直接排除於未測索引。
         near_level = sign * near.rounded
         departure = None
         departure_closes = []
-        for bar in right:
+        for bar in window[wing + 1:]:
             if departure is None:
                 departure_closes.append(bar.close)
                 if sign * bar.close.rounded > near_level:
                     departure = bar
-            elif high_timeframe and sign * edges(bar, sign)[0].rounded <= near_level:
+            elif high_timeframe and sign * (bar.low if demand else bar.high).rounded <= near_level:
                 return pivot, None
         if departure is None:
             return pivot, None
         return pivot, Zone(near, far, pivot, departure, tuple(departure_closes))
 
-    def new_m15_zones(self, ctx, round_price):
-        # [D1] 同一 M15 收盤只確認一次，首次判定前的根只作確認窗口。
-        frame = ctx.bars("M15", self.window_size)
+    def new_m15_zones(self, ctx, decision_ns, round_price):
+        # [D1] 依已觀察的 M15 收盤對齊下一個時段，只讀取可能新收盤的根。
+        last_close = self.m15_window[-1].close_time if self.m15_window else None
+        count = self.window_size
+        if self.next_m15_scan is not None:
+            elapsed = (decision_ns - self.next_m15_scan) // M15_PERIOD_NS + 1
+            count = min(count, elapsed)
+            self.next_m15_scan += elapsed * M15_PERIOD_NS
+        frame = ctx.bars(M15, count)
         if not len(frame):
-            return []
+            return ()
         times = bar_times(frame, "close_time")
-        first = 0
-        if self.m15_window:
-            last_close = self.m15_window[-1].close_time
-            if times[-1] <= last_close:
-                return []
-            first = int(times.searchsorted(last_close, side="right"))
+        latest = int(times[-1])
+        if last_close is not None and latest <= last_close:
+            return ()
+        self.next_m15_scan = decision_ns + M15_PERIOD_NS - (decision_ns - latest) % M15_PERIOD_NS
+        first = 0 if last_close is None else int(times.searchsorted(last_close, side="right"))
         zones = []
-        for bar in candles(frame, times, first, round_price):
+        # [D1] 首次判定前的根只作確認窗口。
+        for bar in candles(self.quote_arrays(frame), times, first, self.prices, round_price):
             self.m15_window.append(bar)
             if len(self.m15_window) > self.window_size:
                 self.m15_window.pop(0)
@@ -274,7 +312,7 @@ class Strategy:
             # [F3] 依池價篩選，符合者取開始時刻最新的清掃。
             if not side.sweeps:
                 continue
-            pool_limit = price(zone.near.raw + sign * self.pool_distance, round_price)
+            pool_limit = price(zone.near.raw + sign * self.pool_distance, self.prices, round_price)
             first = bound(side.sweeps, near_key)
             end = bound(side.sweeps, sign * pool_limit.rounded, include_equal=True)
             if first >= end:
@@ -282,7 +320,8 @@ class Strategy:
             sweep = max((side.sweeps[i][1] for i in range(first, end)),
                         key=lambda candidate: candidate.start.close_time)
             width = sign * (zone.near.raw - zone.far.raw)
-            penetration = price(zone.near.raw - sign * self.penetration_fraction * width, round_price)
+            penetration = price(zone.near.raw - sign * self.penetration_fraction * width,
+                                self.prices, round_price)
             side.visits.append(Visit(zone, sweep, bar, previous, pool_limit, penetration))
 
     def end_sweeps(self, side, bar):
@@ -305,8 +344,10 @@ class Strategy:
         side.pool = None
         if len(side.pivots) == 2:
             earlier, later = side.pivots
-            lower, higher = sorted((earlier.price, later.price), key=lambda value: value.raw)
-            ceiling = price(lower.raw + self.pool_tolerance, round_price)
+            lower, higher = earlier.price, later.price
+            if lower.raw > higher.raw:
+                lower, higher = higher, lower
+            ceiling = price(lower.raw + self.pool_tolerance, self.prices, round_price)
             if higher.rounded <= ceiling.rounded:
                 side.pool = Pool(lower if side.sign == 1 else higher, earlier, later, ceiling)
 
@@ -380,12 +421,12 @@ class Strategy:
         sign = side.sign
         # [E6] [E7] 用最終起點區的回撤側邊界，依訊號根入場側收盤查驗。
         far, limit = edges(visit.origin, sign)
-        entry_quote = price(bar.ask_close if sign == 1 else bar.bid_close, round_price)
+        entry_quote = price(bar.ask_close if sign == 1 else bar.bid_close, self.prices, round_price)
         if sign * entry_quote.rounded <= sign * limit.rounded:
             return None
         # [S1] 止損在極端區外。
         # [S2] 以區界原價加減緩衝，掛單後由引擎維持固定。
-        stop = price(far.raw - sign * self.stop_buffer, round_price)
+        stop = price(far.raw - sign * self.stop_buffer, self.prices, round_price)
         if sign * stop.rounded >= sign * limit.rounded:
             return None
 
@@ -419,7 +460,8 @@ class Strategy:
                 record(snapshot, f"low{name}", candle.low)
                 record(snapshot, f"close{name}", candle.close)
         record(snapshot, "entry_quote", entry_quote)
-        record(snapshot, "entry_quote_prev", price(previous.ask_close if sign == 1 else previous.bid_close, round_price))
+        record(snapshot, "entry_quote_prev", price(previous.ask_close if sign == 1 else previous.bid_close,
+                                                   self.prices, round_price))
         record(snapshot, "limit", limit)
         record(snapshot, "stop", stop)
         record(snapshot, "target", target)
@@ -462,7 +504,7 @@ class Strategy:
         times = bar_times(frame, "close_time")
         if self.micro_window and times[-1] <= self.micro_window[-1].close_time:
             return None
-        bars = candles(frame, times, 0, round_price)
+        bars = candles(self.quote_arrays(frame), times, 0, self.prices, round_price)
         if first:
             self.first_decision = ctx.now.value
             self.micro_window.extend(bars[:-1])
@@ -473,20 +515,30 @@ class Strategy:
             self.micro_window.pop(0)
 
         long_side, short_side = self.long_side, self.short_side
-        m15_zones = self.new_m15_zones(ctx, round_price)
-        for side, zone in m15_zones:
-            if zone.pivot.confirmed <= bar.open_time:
-                self.register_m15(side, zone)
-        self.start_sweep(long_side, short_side, bar, previous)
-        self.start_sweep(short_side, long_side, bar, previous)
+        pending_m15 = ()
+        if self.next_m15_scan is None or bar.close_time >= self.next_m15_scan:
+            m15_zones = self.new_m15_zones(ctx, bar.close_time, round_price)
+            if m15_zones:
+                opened = int(bar_times(frame, "open_time")[-1])
+                pending_m15 = []
+                for side, zone in m15_zones:
+                    if zone.pivot.confirmed <= opened:
+                        self.register_m15(side, zone)
+                    else:
+                        pending_m15.append((side, zone))
+        if long_side.pool is not None:
+            self.start_sweep(long_side, short_side, bar, previous)
+        if short_side.pool is not None:
+            self.start_sweep(short_side, long_side, bar, previous)
         for side in (long_side, short_side):
-            self.touch_zones(side, bar, previous, round_price)
-            self.end_sweeps(side, bar)
+            if side.untested_zones:
+                self.touch_zones(side, bar, previous, round_price)
+            if side.sweeps:
+                self.end_sweeps(side, bar)
             self.invalidate_m1(side, bar)
         # [D3] 同根新確認的 M15 區，首次觸及須等到下一根合格 M1。
-        for side, zone in m15_zones:
-            if zone.pivot.confirmed > bar.open_time:
-                self.register_m15(side, zone)
+        for side, zone in pending_m15:
+            self.register_m15(side, zone)
 
         low, demand = self.formation(self.micro_window, 1)
         high, supply = self.formation(self.micro_window, -1)

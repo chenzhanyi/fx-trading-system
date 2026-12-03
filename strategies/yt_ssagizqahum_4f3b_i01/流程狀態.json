@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ssagizqahum_4f3b_i01.md",
  "created": "2026-12-02T18:14:33+00:00",
- "state": "error",
- "state_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，9 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -120,6 +120,58 @@
     "verify_record_sha256": null,
     "result_sha256": "695805eaee5c9f1300ecf711be289970c24f2c321e381ea3d64233447d68ce6b"
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T06:34:14+00:00",
+   "finished": "2026-12-03T07:22:45+00:00",
+   "seconds": 2911.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，9 筆成交",
+   "log": "03-impl-20261203-063414",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 639841,
+      "cached_input_tokens": 565632,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14022,
+      "reasoning_output_tokens": 8866
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 307.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 639841,
+    "cached_input_tokens": 565632,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14022,
+    "reasoning_output_tokens": 8866
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 307.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "4c15215896dd916b6d9c4c305f208ca4d4d3dfaa279c694914d1545fef51b1ac",
+    "code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+    "params_sha256": "b9320d14a3ba73469262ff92e8638bad45763ea197af745379b9dab63b6da94a",
+    "verify_record_sha256": "d5a62b92421e4cd7e854fb432179e78a71e16f0864b265471651b90608852258",
+    "result_sha256": "e9fe6ef23ecb3c844a0df9ec14eaf348e39b5bed8e1f846de6bfd24074f10d2f"
+   }
   }
  ],
  "lint": {
@@ -142,24 +194,42 @@
   "version": 1
  },
  "verify": {
-  "passed": false,
-  "n_trades": null,
+  "passed": true,
+  "n_trades": 9,
   "zero_trades": false,
-  "text": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start",
-  "checks": [],
-  "outcome": "timeout",
-  "stage_timings": {
-   "completed": {
-    "lint": 0.0,
-    "prepare": 0.283,
-    "parameter_checks": 0.0,
-    "full_run_1": 340.002,
-    "cut_points": 2.361,
-    "full_run_2": 341.22
+  "text": "PROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=136.848 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=125.574 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=126.704 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=229.693 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=365.421 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=246.968 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=172.153 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=165.754 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=end elapsed_seconds=176.461 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、6 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=2157.144\n  通過：試跑成交數——9 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 9 筆成交（多 6、空 3），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_ssagizqahum_4f3b_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 7 個參數、7 種取值都正常"
    },
-   "running": "truncation",
-   "running_seconds": 2916.361430625004
-  }
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 9 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、6 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "9 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
  },
  "blocked_issues": [],
  "review": null,
@@ -212,11 +282,11 @@
   "prepared_sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917",
   "prepared_size_bytes": 7981
  },
- "updated": "2026-12-02T19:29:13+00:00",
+ "updated": "2026-12-03T07:22:45+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py校驗逾時（校驗上限不變）。各階段耗時：lint 0.0 秒；prepare 0.3 秒；parameter_checks 0.0 秒；full_run_1 340.0 秒；cut_points 2.4 秒；full_run_2 341.2 秒；逾時時停在 truncation（已進行約 2916 秒）。\n請按系統 prompt「寫實現」裡的執行速度要求改寫（增量狀態、NumPy、不每根重算整個窗口），不要改規則或參數。\n校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start"
+ "resume_state": "error",
+ "resume_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start",
+ "retry_plan_id": null,
+ "running_step": "review",
+ "rerun_note": null
 }
