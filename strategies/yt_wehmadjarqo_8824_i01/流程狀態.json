@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_wehmadjarqo_8824_i01.md",
  "created": "2026-12-03T02:01:27+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -374,6 +374,17 @@
     "verify_record_sha256": "8a1e79de8b40d1bffc2508d06a7e6ab6b81d0e91ca24d2ae5c190b2533ce7694",
     "result_sha256": "1e7ff3851d424d60ab706adc282b3f5de819a83ad172c94adb109bb4c602f01d"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T19:29:02+00:00",
+   "finished": "2026-12-03T19:29:02+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261203-192902"
   }
  ],
  "lint": {
@@ -529,7 +540,7 @@
  "resume_state": "review_failed",
  "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-021129.md",
  "pending_extra": "- E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。",
