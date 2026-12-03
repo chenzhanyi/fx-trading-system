@@ -7,8 +7,8 @@
  "source_file": "yt_b1alxavtffi_c706_i01.md",
  "created": "2026-12-02T20:21:37+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -115,6 +115,57 @@
     "params_sha256": "ab90ea8d83447782fc29ffef6629a96dd3a3bdebd1f313653dd73b51d1c438e1",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T03:47:16+00:00",
+   "finished": "2026-12-03T03:48:33+00:00",
+   "seconds": 77.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "03-impl-20261203-034716",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 268233,
+      "cached_input_tokens": 218624,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2846,
+      "reasoning_output_tokens": 1363
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 76.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 268233,
+    "cached_input_tokens": 218624,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2846,
+    "reasoning_output_tokens": 1363
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 76.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "8591e9aac9245cb105b97ea3cea800d9e5a5b25d9ae058ac23c8aeddeeef427e",
+    "code_sha256": null,
+    "params_sha256": "ab90ea8d83447782fc29ffef6629a96dd3a3bdebd1f313653dd73b51d1c438e1",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -128,7 +179,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "X2／S4：「達最小手數便發市價部分平倉指令」是否要求策略在送單前檢查？若要求先檢查，介面須提供品種的手數步長與最小手數。另一種做法是首次達標時送出減半指令，由引擎取整並在不足時拒單，下一根 M1 仍依 S4 管理止損。",
+  "D5：「依各價格帶與該根中間價高低區間的重疊長度比例分攤」在高低取整後仍有價差時，應使用原始中間價高低，還是取整後的高低計算重疊長度？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -179,10 +233,14 @@
   "prepared_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
   "prepared_size_bytes": 7455
  },
- "updated": "2026-12-03T03:47:12+00:00",
+ "updated": "2026-12-03T03:48:34+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-034833.md",
+ "pending_extra": "- X2／S4：「達最小手數便發市價部分平倉指令」是否要求策略在送單前檢查？若要求先檢查，介面須提供品種的手數步長與最小手數。另一種做法是首次達標時送出減半指令，由引擎取整並在不足時拒單，下一根 M1 仍依 S4 管理止損。\n- D5：「依各價格帶與該根中間價高低區間的重疊長度比例分攤」在高低取整後仍有價差時，應使用原始中間價高低，還是取整後的高低計算重疊長度？",
+ "impl_fill_used": true
 }
