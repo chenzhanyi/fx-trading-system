@@ -7,8 +7,8 @@
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -68,6 +68,57 @@
     "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T15:40:30+00:00",
+   "finished": "2026-12-03T15:43:15+00:00",
+   "seconds": 165.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261203-154030",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 164269,
+      "cached_input_tokens": 108544,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6847,
+      "reasoning_output_tokens": 5991
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 165.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 164269,
+    "cached_input_tokens": 108544,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6847,
+    "reasoning_output_tokens": 5991
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 165.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "789ab7792c3a311114b770bfe3e268f961e06fcc946f0d78a7d19b8b1f6b9549",
+    "code_sha256": null,
+    "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -84,7 +135,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？",
+  "D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -135,10 +189,14 @@
   "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
   "prepared_size_bytes": 16405
  },
- "updated": "2026-12-03T15:40:29+00:00",
+ "updated": "2026-12-03T15:43:15+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-154315.md",
+ "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
+ "impl_fill_used": true
 }
