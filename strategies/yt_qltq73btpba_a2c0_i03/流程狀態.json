@@ -7,8 +7,8 @@
  "source_file": "yt_qltq73btpba_a2c0_i03.md",
  "created": "2026-12-03T01:23:31+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -68,6 +68,57 @@
     "params_sha256": "724af1e9b5e1ff79f1aa13325ef4095d65c82a17cc2f1c4d49277c3439fc05e1",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T01:29:04+00:00",
+   "finished": "2026-12-03T01:30:58+00:00",
+   "seconds": 114.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261203-012904",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 276869,
+      "cached_input_tokens": 242176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2141,
+      "reasoning_output_tokens": 1426
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 113.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 276869,
+    "cached_input_tokens": 242176,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2141,
+    "reasoning_output_tokens": 1426
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 113.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f2d4dd8a462ddd7e8d6ddd63135e8e407c3f84bd3a04014677f99d579d6e1730",
+    "code_sha256": null,
+    "params_sha256": "724af1e9b5e1ff79f1aa13325ef4095d65c82a17cc2f1c4d49277c3439fc05e1",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -87,7 +138,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "S1 要求初始止損嚴格位於安全線背面，S2 指定以原價計算止損，E5 要求訊號成立時發開倉指令。當止損原價在安全線背面、但取整後與安全線相等時，須裁定是按原價判定 S1 並開倉，還是按取整值判定 S1 並略過該筆訊號。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -138,10 +191,14 @@
   "prepared_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
   "prepared_size_bytes": 8251
  },
- "updated": "2026-12-03T01:29:04+00:00",
+ "updated": "2026-12-03T01:30:58+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-013058.md",
+ "pending_extra": "- S1 要求初始止損嚴格位於安全線背面，S2 指定以原價計算止損，E5 要求訊號成立時發開倉指令。當止損原價在安全線背面、但取整後與安全線相等時，須裁定是按原價判定 S1 並開倉，還是按取整值判定 S1 並略過該筆訊號。",
+ "impl_fill_used": true
 }
