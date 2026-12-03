@@ -7,8 +7,8 @@
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
  "state": "running",
- "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -119,6 +119,71 @@
     "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-03T15:43:15+00:00",
+   "finished": "2026-12-03T15:46:32+00:00",
+   "seconds": 197.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-ruling-20261203-154315",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
+     "archive_sha256": "e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-154315.md",
+     "staged_sha256": "b6b18b46fc5759a1db540b65ab097123ef54ae42caea11921c6fa681f3b1688e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 219605,
+      "cached_input_tokens": 177536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8540,
+      "reasoning_output_tokens": 5005
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 197.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 219605,
+    "cached_input_tokens": 177536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 8540,
+    "reasoning_output_tokens": 5005
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 197.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e3a028d69bc14ec5191f0b3a9d645ca6adbe08ca8e98b26d7b20c35853c6a4b6",
+    "code_sha256": null,
+    "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -189,12 +254,12 @@
   "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
   "prepared_size_bytes": 16405
  },
- "updated": "2026-12-03T15:43:15+00:00",
+ "updated": "2026-12-03T15:46:32+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "ruling",
+ "running_step": "impl",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-154315.md",
  "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
