@@ -1,0 +1,67 @@
+{
+ "code": "yt_xwlqq62ornk_413c_i01",
+ "title": "双锚定AVWAP共振带回撤策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xwlqq62ornk_413c_i01.md",
+ "created": "2026-12-03T09:40:55+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "xWlQQ62oRNk:I01",
+  "path": "收件/視頻md/xWlQQ62oRNk_v2.7.md.docx",
+  "fingerprint": "5571d7c82751b89631a7a129badcfe38fd31dd2da7051fadc4dbd5a3290679b0",
+  "plan": "p20261202-235351-886543",
+  "title": "双锚定AVWAP共振带回撤策略",
+  "family_id": "main_xwlqq62ornk_i01_2491613c3348",
+  "source_archive": {
+   "sha256": "d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb",
+   "size_bytes": 655935,
+   "archive_ref": "d2/d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb.docx",
+   "filename": "xWlQQ62oRNk_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "xWlQQ62oRNk:I01",
+  "fingerprint": "5571d7c82751b89631a7a129badcfe38fd31dd2da7051fadc4dbd5a3290679b0",
+  "normalized_sha256": "6628d8b9ba0a0183cf79174d3f4d2ad97e433e79fe2779537ffdbec6fc388000",
+  "version": "2.7",
+  "raw_sha256": "d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb",
+  "archive": {
+   "sha256": "d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb",
+   "size_bytes": 655935,
+   "archive_ref": "d2/d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb.docx",
+   "filename": "xWlQQ62oRNk_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
+  "prepared_size_bytes": 6149
+ },
+ "updated": "2026-12-03T09:40:55+00:00"
+}
