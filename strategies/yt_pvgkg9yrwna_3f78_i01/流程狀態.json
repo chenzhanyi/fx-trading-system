@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -305,6 +305,17 @@
     "verify_record_sha256": "aa55abc1189b22205bb966260052cfbcedad13687fd8861c51770f5b1b80b572",
     "result_sha256": "39985a9d5ca03b0864d71dc0d7b05aa809c6c20905d0ce17a074a61a1d4d3c4b"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T01:18:28+00:00",
+   "finished": "2026-12-03T01:18:28+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261203-011828"
   }
  ],
  "lint": {
@@ -460,7 +471,7 @@
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
