@@ -7,8 +7,8 @@
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，44 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -231,6 +231,58 @@
     "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T06:37:53+00:00",
+   "finished": "2026-12-03T06:51:18+00:00",
+   "seconds": 805.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，44 筆成交",
+   "log": "05-impl-20261203-063753",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1024162,
+      "cached_input_tokens": 947968,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 25338,
+      "reasoning_output_tokens": 14178
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 564.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1024162,
+    "cached_input_tokens": 947968,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 25338,
+    "reasoning_output_tokens": 14178
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 564.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "389c7120267ff75163c6b62705b6068ce2a326643d2be594b55a45f748591d13",
+    "code_sha256": "98196f7bed0137272b0fea483cf39685cbf1d9b6dd756cc02adf47c70e75df53",
+    "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
+    "verify_record_sha256": "75d94f14a265e71e707c71a05e680953af186709027a3d38f8a23453e59d8779",
+    "result_sha256": "4c04b94eb082bd25f7692a876417abe1b44b5fdf1181089755de3031f114226d"
+   }
   }
  ],
  "lint": {
@@ -246,13 +298,48 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 44,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-05-18T13:01:00+00:00 event=end elapsed_seconds=9.752 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-09-14T17:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-09-14T17:00:00+00:00 event=end elapsed_seconds=12.654 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=12.432 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=17.118 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=22.107 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-08-12T12:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-08-12T12:01:00+00:00 event=end elapsed_seconds=18.850 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-10-09T08:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-10-09T08:00:00+00:00 event=end elapsed_seconds=20.607 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-10-29T20:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-10-29T20:01:00+00:00 event=end elapsed_seconds=21.302 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-18T02:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-12-18T02:00:00+00:00 event=end elapsed_seconds=22.731 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=192.698\n  通過：試跑成交數——44 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 44 筆成交（多 22、空 22），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_rtpm9znv_m_aa2a_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 8 個參數、8 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 44 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "44 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -303,12 +390,12 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-03T06:37:53+00:00",
+ "updated": "2026-12-03T06:51:18+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-063603.md",
  "pending_extra": "- F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？",
