@@ -1,0 +1,67 @@
+{
+ "code": "yt_8nioongozu8_fe1e_i02",
+ "title": "趋势线第3次触及弱动能小K线假突破（叠加等高/等低点流动性清扫）后吞没与跌破前摆动极值（BOS）回踩FVG反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_8nioongozu8_fe1e_i02.md",
+ "created": "2026-12-03T10:29:10+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "8nIoOnGOZU8:I02",
+  "path": "收件/視頻md/待上传/8nIoOnGOZU8_v2.8.md.docx",
+  "fingerprint": "4d3058b46b4e983a8f83bec805d332de5b0842b8eaa445efdacd9dfbd66d6de2",
+  "plan": "p20261202-235351-886543",
+  "title": "趋势线第3次触及弱动能小K线假突破（叠加等高/等低点流动性清扫）后吞没与跌破前摆动极值（BOS）回踩FVG反转策略",
+  "family_id": "main_8nioongozu8_i02_51d327e8b5f3",
+  "source_archive": {
+   "sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+   "size_bytes": 877387,
+   "archive_ref": "63/6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d.docx",
+   "filename": "8nIoOnGOZU8_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "8nIoOnGOZU8:I02",
+  "fingerprint": "4d3058b46b4e983a8f83bec805d332de5b0842b8eaa445efdacd9dfbd66d6de2",
+  "normalized_sha256": "e914a8a15db7912c79c6fe8d8cf6b0064561380b56dd3d6d1339f11012e7fd44",
+  "version": "2.8",
+  "raw_sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+  "archive": {
+   "sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+   "size_bytes": 877387,
+   "archive_ref": "63/6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d.docx",
+   "filename": "8nIoOnGOZU8_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce",
+  "prepared_size_bytes": 10846
+ },
+ "updated": "2026-12-03T10:29:10+00:00"
+}
