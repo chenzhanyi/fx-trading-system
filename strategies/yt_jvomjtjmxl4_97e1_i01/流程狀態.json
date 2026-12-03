@@ -1,0 +1,67 @@
+{
+ "code": "yt_jvomjtjmxl4_97e1_i01",
+ "title": "足迹图(Footprint)四因子SMC订单流微观入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jvomjtjmxl4_97e1_i01.md",
+ "created": "2026-12-03T02:39:33+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "jVomJTjmxL4:I01",
+  "path": "收件/視頻md/jVomJTjmxL4_v2.7.md.docx",
+  "fingerprint": "914d2abd0da6fe4fdd0534b00cc5db729595573fd5126ecfbbeea5f007e3f721",
+  "plan": "p20261202-235351-886543",
+  "title": "足迹图(Footprint)四因子SMC订单流微观入场策略",
+  "family_id": "main_jvomjtjmxl4_i01_afb8ee91b38f",
+  "source_archive": {
+   "sha256": "c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98",
+   "size_bytes": 657519,
+   "archive_ref": "c6/c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98.docx",
+   "filename": "jVomJTjmxL4_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "jVomJTjmxL4:I01",
+  "fingerprint": "914d2abd0da6fe4fdd0534b00cc5db729595573fd5126ecfbbeea5f007e3f721",
+  "normalized_sha256": "749427270cc545dcf401bfa6d7f8c8cc95739b6cfd852e8b68f110ddd3d1f848",
+  "version": "2.7",
+  "raw_sha256": "c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98",
+  "archive": {
+   "sha256": "c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98",
+   "size_bytes": 657519,
+   "archive_ref": "c6/c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98.docx",
+   "filename": "jVomJTjmxL4_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "db94b5fd82c2f5e22735cdd900724918c375fc57835c30feab0d3792e8098998",
+  "prepared_size_bytes": 8153
+ },
+ "updated": "2026-12-03T02:39:33+00:00"
+}
