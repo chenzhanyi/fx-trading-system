@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ig0ozeho9yk_0700_i01.md",
  "created": "2026-12-02T20:24:29+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -236,6 +236,17 @@
     "verify_record_sha256": "dec55cd27ec527a8e1cfb545444425bd812254dbe63e3afbfb191e7e5687f7d4",
     "result_sha256": "22904ac6957a80f87c46a1542659d0394199dae88f620269d9c3566282a3e5d3"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T05:43:25+00:00",
+   "finished": "2026-12-03T05:43:25+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261203-054325"
   }
  ],
  "lint": {
@@ -397,11 +408,11 @@
   "prepared_sha256": "ede323b3c6409c9b1a65ec2c844d09098ac0bbf06a1ff8670ec5036de34de005",
   "prepared_size_bytes": 6471
  },
- "updated": "2026-12-03T05:43:24+00:00",
+ "updated": "2026-12-03T05:43:25+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
