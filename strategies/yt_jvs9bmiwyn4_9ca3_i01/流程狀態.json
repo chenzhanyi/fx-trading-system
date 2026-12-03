@@ -1,0 +1,67 @@
+{
+ "code": "yt_jvs9bmiwyn4_9ca3_i01",
+ "title": "15M/1M 纽约开盘CHoCH与FVG入场模型",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jvs9bmiwyn4_9ca3_i01.md",
+ "created": "2026-12-03T10:46:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "jVs9BMIWyn4:I01",
+  "path": "收件/視頻md/jVs9BMIWyn4_v2.7.md.docx",
+  "fingerprint": "b4fafd958cf22f3f845f6334f7a82e5f907cd7d1d7f0d99c15cc514cc8f6ae82",
+  "plan": "p20261202-235351-886543",
+  "title": "15M/1M 纽约开盘CHoCH与FVG入场模型",
+  "family_id": "main_jvs9bmiwyn4_i01_200257197749",
+  "source_archive": {
+   "sha256": "7cefb94bbb8e8a632cb7ffbd1ee1a4fc59b6c2774c2af751031b3b467b73348d",
+   "size_bytes": 655918,
+   "archive_ref": "7c/7cefb94bbb8e8a632cb7ffbd1ee1a4fc59b6c2774c2af751031b3b467b73348d.docx",
+   "filename": "jVs9BMIWyn4_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "jVs9BMIWyn4:I01",
+  "fingerprint": "b4fafd958cf22f3f845f6334f7a82e5f907cd7d1d7f0d99c15cc514cc8f6ae82",
+  "normalized_sha256": "ea808ec713356acb2996aa8ad9985932338c57767605ffdda50c2dc9c9105ee0",
+  "version": "2.7",
+  "raw_sha256": "7cefb94bbb8e8a632cb7ffbd1ee1a4fc59b6c2774c2af751031b3b467b73348d",
+  "archive": {
+   "sha256": "7cefb94bbb8e8a632cb7ffbd1ee1a4fc59b6c2774c2af751031b3b467b73348d",
+   "size_bytes": 655918,
+   "archive_ref": "7c/7cefb94bbb8e8a632cb7ffbd1ee1a4fc59b6c2774c2af751031b3b467b73348d.docx",
+   "filename": "jVs9BMIWyn4_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "3ba14bcae8f5443ca46b31763da798b9d0e6d0fd75676e6e443249e11522a017",
+  "prepared_size_bytes": 6210
+ },
+ "updated": "2026-12-03T10:46:22+00:00"
+}
