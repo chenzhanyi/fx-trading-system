@@ -1,0 +1,67 @@
+{
+ "code": "yt_x9bz_vwhvo_7288_i01",
+ "title": "流动性清扫(Liquidity Grab)引线拒绝与极速入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_x9bz_vwhvo_7288_i01.md",
+ "created": "2026-12-03T11:32:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "X9bz--vwhvo:I01",
+  "path": "收件/視頻md/X9bz--vwhvo_v2.7.md.docx",
+  "fingerprint": "d51a045a3cc0a1679da6b6fb55c2b19c55868fc7bef3b571ef41bd730e2165b6",
+  "plan": "p20261202-235351-886543",
+  "title": "流动性清扫(Liquidity Grab)引线拒绝与极速入场策略",
+  "family_id": "main_x9bz--vwhvo_i01_a3e6ba826508",
+  "source_archive": {
+   "sha256": "8d84513e6ecfe6bb19b14048ba81a3a423276c29cab05f4a0e938a632667f642",
+   "size_bytes": 656642,
+   "archive_ref": "8d/8d84513e6ecfe6bb19b14048ba81a3a423276c29cab05f4a0e938a632667f642.docx",
+   "filename": "X9bz--vwhvo_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "X9bz--vwhvo:I01",
+  "fingerprint": "d51a045a3cc0a1679da6b6fb55c2b19c55868fc7bef3b571ef41bd730e2165b6",
+  "normalized_sha256": "2936feda60dd517437aa6587a14c770c72a5527cb265244f47309d37bfce20c0",
+  "version": "2.7",
+  "raw_sha256": "8d84513e6ecfe6bb19b14048ba81a3a423276c29cab05f4a0e938a632667f642",
+  "archive": {
+   "sha256": "8d84513e6ecfe6bb19b14048ba81a3a423276c29cab05f4a0e938a632667f642",
+   "size_bytes": 656642,
+   "archive_ref": "8d/8d84513e6ecfe6bb19b14048ba81a3a423276c29cab05f4a0e938a632667f642.docx",
+   "filename": "X9bz--vwhvo_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "a45766085c4aafeaebed8b8c08cdeefa391aa0e04174f0afd05046fc826dcab1",
+  "prepared_size_bytes": 7128
+ },
+ "updated": "2026-12-03T11:32:48+00:00"
+}
