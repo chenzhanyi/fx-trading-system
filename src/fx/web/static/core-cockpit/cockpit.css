@@ -13,3 +13,6 @@ button,a.button,select,input{font:inherit;color:inherit} button,a.button,select{
 @media(max-width:520px){.top{align-items:flex-start;flex-direction:column}.toptools{gap:5px}.toptools button,.toptools a{font-size:.8rem}.overview{grid-template-columns:minmax(0,1fr)}.stage{height:325px}.stage-marker{bottom:6%;font-size:.63rem}.nav button{font-size:.76rem}.phase{letter-spacing:0}}
 body[data-motion=reduced] *,body[data-motion=reduced] *::before,body[data-motion=reduced] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}body[data-motion=reduced] #core,body[data-motion=reduced] .ping{transform:none}body[data-motion=reduced] #core:hover{scale:1}
 @media(prefers-reduced-motion:reduce){body:not([data-motion=full]) *,body:not([data-motion=full]) *::before,body:not([data-motion=full]) *::after{animation:none!important;transition:none!important}body:not([data-motion=full]) #core,body:not([data-motion=full]) .ping{transform:none}}
+
+/* 通訊預設收合，不佔用核心畫面。 */
+.chatbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.chatbar button{font-size:.78rem;padding:6px 9px}.chatbar>.muted{font-size:.74rem}.chatbar #ptt{touch-action:none;user-select:none;-webkit-user-select:none}.reactor[data-phase=listening] #ptt[aria-pressed=true]{color:var(--voice);border-color:var(--voice)}

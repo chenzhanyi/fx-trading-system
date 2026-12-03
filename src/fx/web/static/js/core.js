@@ -157,9 +157,105 @@
       h("div.core-bar-top", null, h("span", null, label), h("span.core-val", null, text)),
       h("div.core-track", null, h("i" + (tone ? "." + tone : ""), { style: { width: Math.round(clamp(frac, 0, 1) * 100) + "%" } })));
     // 工作站：記憶體用量取探測的即時可用值（本機無即時值時只畫預算），算力預算＝影子＋研究佔用 ÷ 可分配額度
+    const extra = "/static/core-cockpit/index.html";
+    const coreId = "core-extension-inspector";
+    let activeDetail = null;
+    const closeDetailBtn = h("button.core-fs.core-inspect-close", { type: "button", "aria-label": "關閉延伸面板", onclick: () => closeDetail(true) }, "✕ 關閉");
+    const panelTitle = h("h2.core-inspect-title", { id: coreId + "-title" });
+    const panelBody = h("div.core-inspect-body");
+    const menuSignal = h("div.core-inspect-signal");
+    const inspector = h("section.core-inspect", { id: coreId, role: "region", "aria-labelledby": coreId + "-title" },
+      h("header.core-inspect-head", null, panelTitle, closeDetailBtn), panelBody);
+    inspector.hidden = true;
+    const menuBtn = h("button.core-reactor-menu", { type: "button", "aria-label": "開啟核心選單", "aria-controls": coreId, "aria-expanded": "false",
+      title: "核心選單", onclick: () => openDetail("menu", "", "right") });
+    menuBtn.dataset.inspectKey = "menu:";
+    const findTrigger = key => [...root.querySelectorAll("[data-inspect-key]")].find(el => el.dataset.inspectKey === key);
+    function syncTrigger() {
+      const key = activeDetail && activeDetail.kind + ":" + activeDetail.id;
+      root.querySelectorAll("[data-inspect-key]").forEach(el => el.setAttribute("aria-expanded", String(el.dataset.inspectKey === key)));
+    }
+    function restoreRowFocus(before) {
+      if (before) findTrigger(before)?.focus({ preventScroll: true });
+    }
+    function openDetail(kind, id, side) {
+      if (activeDetail?.kind === kind && activeDetail.id === id) { closeDetail(true); return; }
+      activeDetail = { kind, id };
+      root.dataset.coreDock = side;
+      inspector.hidden = false;
+      syncTrigger();
+      renderDetail();
+      closeDetailBtn.focus({ preventScroll: true });
+      if (window.matchMedia("(max-width: 760px)").matches) {
+        inspector.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
+      }
+    }
+    function closeDetail(restore) {
+      if (!activeDetail) return false;
+      const key = activeDetail.kind + ":" + activeDetail.id;
+      activeDetail = null;
+      delete root.dataset.coreDock;
+      inspector.hidden = true;
+      syncTrigger();
+      if (restore) (findTrigger(key) || menuBtn).focus({ preventScroll: true });
+      return true;
+    }
+    const menuLink = (url, name) => h("a.core-inspect-link", { href: url }, name + " ↗");
+    const detailList = rows => h("dl.core-inspect-data", null,
+      ...rows.flatMap(([name, result]) => [h("dt", null, name), h("dd", null, result ?? "未回報")]));
+    const atText = at => at ? FX.fmtTime(at / 1000, "sec") + " " + FX.tzLabel() : "尚未取得";
+    const serviceStates = { ready: "就緒", running: "運行中", stopped: "已停止", error: "異常", off: "未啟用" };
+    const serviceLabel = s => Object.hasOwn(serviceStates, s) ? serviceStates[s] : s || "未知";
+    function renderDetail() {
+      if (!activeDetail) return;
+      const { kind, id } = activeDetail;
+      // Keep menu and any focused links in place while telemetry polls.
+      if (kind === "menu") {
+        const services = S.ops?.services || [];
+        const ok = services.filter(s => s.state === "ready" || s.state === "running").length;
+        FX.fill(menuSignal, h("div.core-inspect-label", null, "狀態快覽"), detailList([
+          ["服務就緒", S.unreachable || !services.length ? "未確認" : ok + " / " + services.length],
+          ["MT4 橋接", BRIDGE[S.st?.bridge?.level] || "未回報"],
+          ["生成排隊", S.st?.gen?.queued ?? "未回報"]
+        ]));
+        if (panelBody.dataset.kind === "menu" && panelBody.childElementCount) return;
+        panelTitle.textContent = "核心選單";
+        panelBody.dataset.kind = "menu";
+        FX.fill(panelBody, h("div.core-inspect-menu", null, menuSignal,
+          h("nav.core-inspect-actions", { "aria-label": "核心功能" },
+            menuLink(extra + "?view=services", "01 / 服務拓撲"),
+            menuLink(extra + "?view=events", "02 / 事件紀錄"),
+            menuLink(extra + "?view=settings", "03 / 深入設定"),
+            menuLink(extra, "04 / 語音與遙測助手"))));
+        return;
+      }
+      const same = panelBody.dataset.kind === kind;
+      const link = kind === "worker" ? menuLink(extra + "?view=services", "查看完整拓撲") : menuLink("#/system", "前往原系統管理頁");
+      let details;
+      if (kind === "worker") {
+        const data = S.wk || {}, p = (data.pool || []).find(x => String(x.id) === id), w = (data.workers || []).find(x => String(x.id) === id);
+        panelTitle.textContent = WK_NAME[id] || id;
+        details = detailList([["資料", S.wkError ? "最新讀取失敗・以下為上次成功資料" : p ? "已讀取" : "沒有回報"],
+          ["狀態", p?.usable === false ? "不可用" : id === "local" && p ? "本機" : serviceLabel(w?.state)],
+          ["算力", p ? gib(p.used_mib || 0) + " / " + gib(p.budget_mib || 0) + " GiB" : null],
+          ["可用記憶體", p?.live_free_mib != null ? gib(p.live_free_mib) + " GiB" : null],
+          ["最近成功", atText(S.wkAt)], ["來源", "/api/shadow/workers"]]);
+      } else {
+        const s = (S.ops?.services || []).find(x => String(x.id) === id);
+        panelTitle.textContent = s?.name || id;
+        details = detailList([["資料", S.unreachable ? "最新讀取失敗・以下為上次成功資料" : s ? "已讀取" : "沒有回報"],
+          ["狀態", serviceLabel(s?.state)], ["診斷", s?.error_summary || s?.pause_summary || s?.detail],
+          ["最近成功", atText(S.opsAt)], ["來源", "/api/operations"]]);
+      }
+      panelBody.dataset.kind = kind;
+      if (same && panelBody.firstElementChild?.tagName === "DL") panelBody.firstElementChild.replaceWith(details);
+      else FX.fill(panelBody, details, link);
+    }
+
     function renderWorkers(data) {
       if (!data) return;
       const pool = data.pool || [], workers = Object.fromEntries((data.workers || []).map((w) => [w.id, w]));
+      const focused = wkBox.contains(document.activeElement) ? document.activeElement.dataset.inspectKey : null;
       FX.clear(wkBox);
       if (!pool.length) { wkBox.appendChild(h("p.core-legend", null, "沒有工作站資料")); return; }
       pool.forEach((p) => {
@@ -181,8 +277,13 @@
           (w.resource_limits ? `；工作站上限 CPU ${w.resource_limits.cpu_percent}%、單項 ${gib(w.resource_limits.memory_mib)} GiB` : ""), ""));
         kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・研究 ${p.burst_mib ? 1 : 0}` +
           (w.resource_limits ? `・CPU 上限 ${w.resource_limits.cpu_percent}%` : "")));
-        wkBox.appendChild(h("div.core-wk", null, ...kids));
+        const trigger = h("button.core-worker-inspect", { type: "button", "aria-label": "查看 " + (WK_NAME[p.id] || p.id),
+          "aria-controls": coreId, "aria-expanded": "false", title: "查看工作站詳細狀態",
+          onclick: () => openDetail("worker", String(p.id), "right") });
+        trigger.dataset.inspectKey = "worker:" + p.id;
+        wkBox.appendChild(h("div.core-wk.core-wk-inspectable", null, ...kids, trigger));
       });
+      syncTrigger(); restoreRowFocus(focused);
     }
     const FORM_RULE = { octa: "正八面體：一切正常", arc: "弧度線條：服務滿載（生成並行已滿、工作站算力或記憶體到頂）或不足（有服務／工作站不在就緒、連不上平台）",
       wave: "示波波形：嚴重異常（紅色，優先）；或其他不穩定因素（依賴連不上、隊列暫停、橋接警告、影子巡檢暫停等）" };
@@ -316,7 +417,11 @@
       if (active) { cancelFsFallback(); pseudoFs = false; }
       paintFs();
     };
-    const onKey = (e) => { if (!dead && e.key === "Escape" && pseudoFs) { cancelFsFallback(); setPseudo(false); } };
+    const onKey = (e) => {
+      if (dead || e.key !== "Escape" || e.defaultPrevented) return;
+      if (closeDetail(true)) { e.preventDefault(); return; }
+      if (pseudoFs) { cancelFsFallback(); setPseudo(false); }
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     const ringInner = h("div.core-ring-inner.booting", null, h("i.h"), h("i.v"), h("i.d1"), h("i.d2"),
@@ -324,14 +429,14 @@
     bootT = setTimeout(() => { if (!dead) ringInner.classList.remove("booting"); }, 750);
     const stage = h("div.core-stage", null,
       h("div.core-ring-outer"), ringInner,
-      canvas, eq,
+      canvas, menuBtn, eq, inspector,
       h("div.core-readout", null, h("div", null, h("span", null, "穩定度"), stabEl), h("div", null, h("span", null, "運轉強度"), loadEl)));
     const root = h("div.core-hud", { "data-mode": "normal" },
       h("div.core-scan"),
       h("header.core-head", null,
         h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "研究與影子運行狀態監視・即時診斷"))),
         h("div.core-head-r", null, clockEl, h("div.core-head-row", null, modeEl,
-          h("a.core-fs", { href: "/static/core-cockpit/index.html", title: "打開獨立的唯讀指揮台" }, "◈ 指揮台預覽"), fsBtn))),
+          h("button.core-fs", { type: "button", "aria-controls": coreId, onclick: () => openDetail("menu", "", "right") }, "◈ 核心選單"), fsBtn))),
       h("div.core-grid", null,
         panel("", h("div", null, plate("遙測"),
           barRow("gen", "策略生成", ""), barRow("screen", "策略篩選", "cyan"), barRow("tune", "策略調優", "cyan"), barRow("svc", "服務", "deep"), barRow("frozen", "已凍結策略", "")),
@@ -392,22 +497,31 @@
       setBar("frozen", gen.total ? (gen.frozen || 0) / gen.total : 0, `${gen.frozen || 0}／${gen.total || 0}`);
       const sh = svcs.find((s) => s.id === "shadow");
       shadowVal.textContent = !sh ? "—" : sh.pause_summary || sh.detail || sh.state;
+      const activeService = svcBox.contains(document.activeElement) ? document.activeElement.dataset.inspectKey : null;
       FX.clear(svcBox);
       svcs.forEach((s) => {
         const lv = s.state === "ready" || s.state === "running" ? "ok" : "bad";
-        svcBox.appendChild(h("a.core-svc", { href: "#/system", title: s.detail || s.state }, h("i", { class: "core-dot " + lv }), h("span", null, s.name)));
+        const service = h("a.core-svc", { href: "#/system", title: s.detail || s.state,
+          "aria-controls": coreId, "aria-expanded": "false", onclick: e => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || s.id == null) return;
+            e.preventDefault();
+            openDetail("service", String(s.id), "left");
+          } }, h("i", { class: "core-dot " + lv }), h("span", null, s.name));
+        service.dataset.inspectKey = "service:" + s.id;
+        svcBox.appendChild(service);
       });
       if (!svcs.length) svcBox.appendChild(h("p.core-legend", null, S.unreachable ? "連不上平台" : "讀取中…"));
+      syncTrigger(); restoreRowFocus(activeService); renderDetail();
     }
     const onStatus = (e) => { if (!dead) { S.st = e.detail; apply(); } };
     document.addEventListener("fx-status", onStatus);
     const poll = () => {
-      FX.get("/api/operations").then((o) => { if (!dead) { S.ops = o; S.unreachable = false; } }).catch(() => { if (!dead) S.unreachable = true; })
+      FX.get("/api/operations").then((o) => { if (!dead) { S.ops = o; S.opsAt = Date.now(); S.unreachable = false; } }).catch(() => { if (!dead) S.unreachable = true; })
         .finally(() => { if (!dead) { apply(true); pollT = setTimeout(poll, 10000); } });
     };
     poll();
     const pollWk = () => {
-      FX.get("/api/shadow/workers").then((w) => { if (!dead) { S.wk = w; renderWorkers(w); apply(); } }).catch(() => { if (!dead) FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
+      FX.get("/api/shadow/workers").then((w) => { if (!dead) { S.wk = w; S.wkAt = Date.now(); S.wkError = false; renderWorkers(w); apply(); } }).catch(() => { if (!dead) { S.wkError = true; FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); renderDetail(); } })
         .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
     };
     pollWk();
@@ -438,8 +552,8 @@
     let W = 0, H = 0;
     const resize = () => {
       if (dead) return;
-      const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-      W = r.width; H = r.height;
+      const dpr = window.devicePixelRatio || 1;
+      W = canvas.clientWidth; H = canvas.clientHeight; // 用未縮放尺寸，避免停靠時變更畫布解析度
       canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);   // 重設再縮放，避免多次縮放疊加
     };

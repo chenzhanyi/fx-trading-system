@@ -31,9 +31,9 @@
       </button>
       <span class="stage-marker first">LINK / <b id="linkCount">—</b></span><span class="stage-marker last">INPUT<br><b id="signal">STANDBY</b></span>
     </div>
-    <div class="comms" id="assistant"><div class="eyebrow">CORE COMMS / 指揮通訊</div><p id="answer" aria-live="polite">點擊中央核心，或試問「現在有什麼異常？」</p>
+    <div class="comms" id="assistant"><div class="chatbar"><button id="chatToggle" type="button" class="primary" aria-expanded="false" aria-controls="chatBody">◈ 通訊</button><button id="ptt" type="button" aria-pressed="false" title="按住說話，放開結束">按住說話</button><span id="speechStatus" class="muted" role="status">Shift＋空白鍵對講</span></div><div id="chatBody" hidden><p id="answer" aria-live="polite">試問「現在有什麼異常？」</p>
       <form id="ask"><label class="sr" for="question">輸入問題</label><input id="question" maxlength="160" placeholder="問狀態、橋接、佇列或工作站…" autocomplete="off"><button class="primary" type="submit">送出 ↗</button></form>
-      <div class="actions"><button id="mic" type="button" aria-pressed="false">麥克風電平</button><button id="voice" type="button">試聽核心</button><button id="stop" type="button" hidden>停止語音</button></div>
+      <div class="actions"><button id="mic" type="button" aria-pressed="false">麥克風電平</button><button id="voice" type="button">試聽核心</button><button id="stop" type="button" hidden>停止語音</button></div></div>
     </div>
   </section>
   <aside class="panel services"><div class="panel-head"><div class="eyebrow">03 / SYSTEM LINKS</div><h2>系統連線</h2></div><div id="quickServices"></div><button class="wide" data-page="services" type="button">打開完整拓撲 ↗</button><div class="panel-head inset"><div class="eyebrow">CORE RULES</div><h3>操作邊界</h3></div><p class="muted pad">只讀取現有接口。此頁不能下單、改策略、重啟服務或改風控。</p></aside>

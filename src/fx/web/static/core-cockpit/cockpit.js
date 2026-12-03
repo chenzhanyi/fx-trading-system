@@ -162,11 +162,75 @@
   function save(){try{localStorage.setItem(key,JSON.stringify({...settings,demoMode:demoFromURL?false:settings.demoMode}));$("settingsStatus").textContent="偏好已儲存在此瀏覽器。";}catch(_){$("settingsStatus").textContent="瀏覽器不允許儲存，僅在本頁有效。";}}
   function applySettings(){for(const k of Object.keys(M.defaults)){const ctrl=$(k);if(typeof settings[k]==="boolean")ctrl.checked=settings[k];else ctrl.value=settings[k];}
     document.body.dataset.motion=settings.motion;$("reactor").dataset.shape=settings.shape;}
-  function restart(){clearTimeout(timer);epoch++;controller?.abort();controller=null;busy=false;$("refresh").disabled=false;Object.keys(state).forEach(k=>delete state[k]);previous=new Map();events.length=0;askTicket++;cancelMic();stopSound();$("answer").textContent="點擊中央核心，或試問「現在有什麼異常？」";render();refresh();}
+  function restart(){clearTimeout(timer);epoch++;controller?.abort();controller=null;busy=false;$("refresh").disabled=false;Object.keys(state).forEach(k=>delete state[k]);previous=new Map();events.length=0;askTicket++;releaseTalk(true);cancelMic();stopSound();chat(false);$("answer").textContent="試問「現在有什麼異常？」";render();refresh();}
   function show(page){if(!roots.includes(page))return;roots.forEach(k=>$(k).hidden=k!==page);document.querySelectorAll(".nav [data-page]").forEach(b=>b.dataset.page===page?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));
-    if(page!=="overview"){askTicket++;cancelMic();stopSound();}else $("core").focus({preventScroll:true});}
+    if(page!=="overview"){askTicket++;releaseTalk(true);cancelMic();stopSound();}else $("core").focus({preventScroll:true});}
+  let held = null, activeSpeech = null, speechSeq = 0, langPromise = null;
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function chat(open, focus=false) {
+    $("chatToggle").setAttribute("aria-expanded",String(open));
+    $("chatBody").hidden=!open;
+    if (open && focus) $("question").focus();
+    if (!open && $("chatBody").contains(document.activeElement)) $("chatToggle").focus();
+  }
+  function onDeviceLanguage() {
+    if(!Speech || typeof Speech.available!=="function") return Promise.resolve(null);
+    try { if(!("processLocally" in new Speech()))return Promise.resolve(null); } catch(_){return Promise.resolve(null);}
+    return langPromise ||= (async()=>{
+      for(const lang of ["zh-TW","zh-CN"]){
+        try{if(await Speech.available({langs:[lang],processLocally:true})==="available")return lang;}catch(_){}
+      }return null;
+    })();
+  }
+  function releaseTalk(cancel=false){
+    held=null;
+    $("ptt").setAttribute("aria-pressed","false");$("ptt").textContent="按住說話";
+    if(cancel){speechSeq++;if(activeSpeech){const s=activeSpeech;activeSpeech=null;try{s.abort();}catch(_){}phases("idle");}return;}
+    if(activeSpeech){try{activeSpeech.stop();}catch(_){}}
+  }
+  async function beginTalk(source) {
+    if(held||activeSpeech||$("overview").hidden||document.hidden)return;
+    held=source;const id=++speechSeq;
+    $("ptt").setAttribute("aria-pressed","true");
+    $("ptt").textContent="放開結束";$("speechStatus").textContent="檢查本機中文辨識…";
+    const lang=await onDeviceLanguage();
+    if(!held||id!==speechSeq){ if(id===speechSeq)$("speechStatus").textContent="Shift＋空白鍵對講"; return; }
+    if(!lang){
+      releaseTalk(true); langPromise=null; chat(true,false);
+      $("speechStatus").textContent="此瀏覽器未提供可用的本機中文辨識，請輸入文字。";return;
+    }
+    cancelMic();stopSound();askTicket++;
+    let rec;
+    try { rec=new Speech();rec.processLocally=true;if(rec.processLocally!==true)throw Error("local recognition unavailable"); } catch(_) {
+      releaseTalk(true);chat(true,false);$("speechStatus").textContent="無法啟用本機辨識，請輸入文字。";return;
+    }
+    activeSpeech=rec;rec.lang=lang;rec.continuous=true;rec.interimResults=false;
+    let words="", failed=false;
+    rec.onstart=()=>{if(id!==speechSeq)return; if(!held){try{rec.stop();}catch(_){}return;}
+      phases("listening","PUSH TO TALK");$("speechStatus").textContent="正在裝置上聽寫，放開結束。";};
+    rec.onresult=e=>{if(id!==speechSeq||!e.results)return;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)words+=" "+e.results[i][0].transcript;};
+    rec.onerror=()=>{if(id===speechSeq){failed=true;langPromise=null;chat(true,false);$("speechStatus").textContent="未完成本機語音辨識，請改用文字。";}};
+    rec.onend=()=>{
+      if(id!==speechSeq)return; activeSpeech=null;releaseTalk();phases("idle");
+      if(words.trim()&&!failed){chat(true,false);$("question").value=words.trim().slice(0,160);$("speechStatus").textContent="已轉成文字，可編輯後送出。";$("question").focus();}
+      else if(!failed)$("speechStatus").textContent="沒有辨識到文字，可以再試一次。";
+    };
+    try{rec.start();}catch(_){activeSpeech=null;releaseTalk(true);chat(true,false);$("speechStatus").textContent="無法啟用本機辨識，請輸入文字。";}
+  }
+  $("chatToggle").onclick=()=>chat($("chatBody").hidden,true);
+  $("ptt").addEventListener("pointerdown",e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);beginTalk("pointer");});
+  $("ptt").addEventListener("pointerup",()=>{if(held==="pointer")releaseTalk();});
+  $("ptt").addEventListener("pointercancel",()=>{if(held==="pointer")releaseTalk(true);});
+  $("ptt").addEventListener("lostpointercapture",()=>{if(held==="pointer")releaseTalk(true);});
+  const typing=el=>el?.matches?.("input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]")||el?.isContentEditable;
+  document.addEventListener("keydown",e=>{
+    if(e.code!=="Space"||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||typing(e.target)||$("overview").hidden||(!e.shiftKey&&e.target!==$("ptt")))return;
+    e.preventDefault(); if(!e.repeat)beginTalk("keyboard");
+  });
+  document.addEventListener("keyup",e=>{if(e.code==="Space"&&held==="keyboard"){e.preventDefault();releaseTalk();}});
+  window.addEventListener("blur",()=>releaseTalk(true));
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
-  $("refresh").onclick=refresh;$("filter").onchange=render;$("core").onclick=()=>$("question").focus();
+  $("refresh").onclick=refresh;$("filter").onchange=render;$("core").onclick=()=>chat(true,true);
   $("fullscreen").onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(_){$("fullscreen").textContent="此瀏覽器無法全螢幕";}};
   document.addEventListener("fullscreenchange",()=>{$("fullscreen").textContent=document.fullscreenElement?"退出全螢幕":"⛶ 全螢幕";});
   $("ask").onsubmit=e=>{e.preventDefault();const q=$("question").value.trim();if(!q)return;cancelMic();stopSound();const id=++askTicket;phases("thinking","TELEMETRY");
@@ -178,8 +242,10 @@
     applySettings();save();if(before!==settings.demoMode)restart();else if(k==="interval"){clearTimeout(timer);if(!busy)timer=setTimeout(refresh,Number(settings.interval)*1000);}
   };
   $("reset").onclick=()=>{const was=settings.demoMode;settings=M.prefs();applySettings();save();if(was)restart();else{clearTimeout(timer);if(!busy)timer=setTimeout(refresh,Number(settings.interval)*1000);}};
-  document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(timer);askTicket++;cancelMic();stopSound();}else{refresh();}});
-  window.addEventListener("pagehide",()=>{epoch++;controller?.abort();controller=null;busy=false;$("refresh").disabled=false;clearTimeout(timer);askTicket++;cancelMic();stopSound();});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(timer);askTicket++;releaseTalk(true);cancelMic();stopSound();}else{refresh();}});
+  window.addEventListener("pagehide",()=>{epoch++;controller?.abort();controller=null;busy=false;$("refresh").disabled=false;clearTimeout(timer);askTicket++;releaseTalk(true);cancelMic();stopSound();});
   window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
+  const initialView=new URLSearchParams(location.search).get('view');
+  if(initialView && roots.includes(initialView))show(initialView);
   applySettings();render();refresh();
 })();
