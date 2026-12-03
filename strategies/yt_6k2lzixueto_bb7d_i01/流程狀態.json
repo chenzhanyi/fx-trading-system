@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_6k2lzixueto_bb7d_i01.md",
  "created": "2026-12-03T16:12:36+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，90 筆成交",
+ "state": "review_mismatch",
+ "state_note": "1 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -120,6 +120,75 @@
     "verify_record_sha256": "e0d5f2f8ddeb11aa81260bf64ffa2528c607440c8655677bde5e376645c80d6f",
     "result_sha256": "66273fbd4fcc46e4e8705bcbee400b65bac968ee14f2b26e83ee4d67f44348b3"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T16:28:12+00:00",
+   "finished": "2026-12-03T16:45:22+00:00",
+   "seconds": 1030.0,
+   "outcome": "ok",
+   "message": "1 筆不符合規則單",
+   "log": "03-review-20261203-162812",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 900728,
+      "cached_input_tokens": 832512,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28243,
+      "reasoning_output_tokens": 8956
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 605.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1115161,
+      "cached_input_tokens": 992384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14152,
+      "reasoning_output_tokens": 2975
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 323.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2015889,
+    "cached_input_tokens": 1824896,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42395,
+    "reasoning_output_tokens": 11931
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 929.1999999999999,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "252c6b15998c3d2b5e3d1c15e0660ef3fb61feb99398c55883a11c015d8ce8f0",
+    "code_sha256": "7cb75040accfaf7b62340c977e9f2f41fdb2f5d34650a27cec663590007fad46",
+    "params_sha256": "7308491a9cea3c01c457436900960c2cd6daa7687c7bb4a00c7532aa9d8ad205",
+    "verify_record_sha256": "e0d5f2f8ddeb11aa81260bf64ffa2528c607440c8655677bde5e376645c80d6f",
+    "result_sha256": "5aee147594c157e4b4240c9c151bf218d608f13af4ddc6b732f9ec999524fe7d"
+   }
   }
  ],
  "lint": {
@@ -171,7 +240,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-162947.md",
+  "sample": "抽查-v1-20261203-162846.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多頭形態、掛單替換、首次回踩、倉位與止損出場均與紀錄相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空頭掛單於生效根中途成交，按引擎慣例自下一根檢查止盈，首次有效止盈與紀錄相符。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空頭形態、首次回踩、倉位與止盈出場均與紀錄相符。"
+   },
+   {
+    "trade": "23",
+    "verdict": "不符合",
+    "reason": "E1、E3 的零穿價門檻含等號，04:51 賣低已達掛價 1.11535，紀錄卻到 06:57 才以同價成交。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "FVG 上沿取整後與破壞塊上沿相等，依 F2 通過，原價掛單及止損出場均與紀錄相符。"
+   },
+   {
+    "trade": "55",
+    "verdict": "符合",
+    "reason": "空單於 M1 中途成交，同根依引擎慣例只查止損，按 1.146735 出場符合紀錄。"
+   },
+   {
+    "trade": "58",
+    "verdict": "符合",
+    "reason": "跨週末的多頭形態有效，首次回踩與附件最後一根 M1 的止盈均與紀錄相符。"
+   }
+  ],
+  "overall": "7 筆中 6 筆符合、1 筆不符合。第 23 筆的差異發生在掛單首次觸價時刻。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "f8b42d98d2662430acb3e2ef7b905765d4f44237110a977f90bd005db71f9db9",
+   "returncode": 0,
+   "duration_s": 2.662,
+   "stdout_sha256": "3f0c4a617c24a8f82b258b87857d060b889c9d499e5921d38b5a8adc76b9267b",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -221,11 +339,11 @@
   "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
   "prepared_size_bytes": 5679
  },
- "updated": "2026-12-03T16:28:11+00:00",
+ "updated": "2026-12-03T16:45:22+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
- "rerun_note": null
+ "running_step": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 23 筆：E1、E3 的零穿價門檻含等號，04:51 賣低已達掛價 1.11535，紀錄卻到 06:57 才以同價成交。"
 }
