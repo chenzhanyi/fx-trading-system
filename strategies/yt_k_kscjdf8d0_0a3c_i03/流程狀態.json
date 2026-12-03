@@ -7,8 +7,8 @@
  "source_file": "yt_k_kscjdf8d0_0a3c_i03.md",
  "created": "2026-12-02T23:58:39+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，908 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -120,6 +120,75 @@
     "verify_record_sha256": "ff374ee6d7ca9e4a95a5de4a4674c55c20f95579e394c6d757f21d1eaeeb8551",
     "result_sha256": "988f5eb296a88dedf11312b79f5099b14776466d3d57118e9170a3903e069c15"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T00:11:09+00:00",
+   "finished": "2026-12-03T00:25:46+00:00",
+   "seconds": 877.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261203-001109",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1198460,
+      "cached_input_tokens": 1115008,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28324,
+      "reasoning_output_tokens": 8042
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 597.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 540227,
+      "cached_input_tokens": 463488,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10769,
+      "reasoning_output_tokens": 1672
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 236.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1738687,
+    "cached_input_tokens": 1578496,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 39093,
+    "reasoning_output_tokens": 9714
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 834.1999999999999,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3de5a5f6b957e2ef4de4bdc8f5bf8ad78fceb6cc21bdc019e5dd46a66c9f4947",
+    "code_sha256": "936a4a12fd8052ea2406aa35cd7baf29d0cc8ab5f1eb85039a2ebd5a83fdde60",
+    "params_sha256": "22e187b4acd130a697dcd27241c88eb3cbd7b1ce6b68c70bfed28b0520d35ddc",
+    "verify_record_sha256": "ff374ee6d7ca9e4a95a5de4a4674c55c20f95579e394c6d757f21d1eaeeb8551",
+    "result_sha256": "5f9b4d521306aeff33a6026e3cdd43f1b7bab3f529a820e0181c5652460831a5"
+   }
   }
  ],
  "lint": {
@@ -171,7 +240,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-001151.md",
+  "sample": "抽查-v1-20261203-001131.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多單訊號、EMA 過濾與 0.82 手吻合，08:18 首次觸及固定止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空單訊號、EMA 過濾與 0.32 手吻合，22:30 首次反向並按賣價開盤全平。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "空單訊號、EMA 過濾與 0.25 手吻合，翌日 16:30 首次反向並按賣價開盤全平。"
+   },
+   {
+    "trade": "18",
+    "verdict": "符合",
+    "reason": "多單訊號、EMA 過濾與 0.35 手吻合，翌日 06:30 首次反向並按買價開盤全平。"
+   },
+   {
+    "trade": "86",
+    "verdict": "符合",
+    "reason": "多單訊號、EMA 過濾與 0.72 手吻合，12:28 首次觸及固定止損。"
+   },
+   {
+    "trade": "490",
+    "verdict": "符合",
+    "reason": "多單訊號、EMA 過濾與 0.36 手吻合，翌日 06:30 首次反向並按買價開盤全平。"
+   },
+   {
+    "trade": "733",
+    "verdict": "符合",
+    "reason": "空單訊號、EMA 過濾與 0.98 手吻合，06:41 首次觸及固定止損。"
+   }
+  ],
+  "overall": "7 筆樣本皆符合，入場、固定止損、倉位及出場均與平台核算吻合。4 筆由 SuperTrend 反向全平，3 筆由 M1 觸發止損。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "eedfbd00a4c6d07bee8b9496338cdf4d7aaac4fae1c3a13017a0ad0ed88759e3",
+   "returncode": 0,
+   "duration_s": 1.11,
+   "stdout_sha256": "9ed703364b4dffbe41b77421ccd49b287982b28379820ee5b858f4f67d59ba52",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -221,11 +339,11 @@
   "prepared_sha256": "7c890e4da4a34bdde4549ab1de49323850ac47d7396f08a7c8f37d79baf900c9",
   "prepared_size_bytes": 3123
  },
- "updated": "2026-12-03T00:11:08+00:00",
+ "updated": "2026-12-03T00:25:46+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null
 }
