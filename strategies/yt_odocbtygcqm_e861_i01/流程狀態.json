@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_odocbtygcqm_e861_i01.md",
  "created": "2026-12-02T20:23:46+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -236,6 +236,17 @@
     "verify_record_sha256": "35ca4ac9131fcec0ef5fcbcb4469398d2d8da4411bbdb5d8593579dc57e8df9d",
     "result_sha256": "30d76f5b75b12797dcd84b80f36c9adbef6fc91a36bc4ce7a33c248242292046"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T06:34:14+00:00",
+   "finished": "2026-12-03T06:34:14+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261203-063414"
   }
  ],
  "lint": {
@@ -390,11 +401,11 @@
   "prepared_sha256": "6a6f9f15e324b55c1adbd155a138caf3c8d915b7c4431d0d48086aa68d8d59f6",
   "prepared_size_bytes": 8403
  },
- "updated": "2026-12-03T06:34:13+00:00",
+ "updated": "2026-12-03T06:34:14+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
