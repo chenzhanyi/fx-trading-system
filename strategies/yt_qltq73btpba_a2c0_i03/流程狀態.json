@@ -1,0 +1,67 @@
+{
+ "code": "yt_qltq73btpba_a2c0_i03",
+ "title": "多触点无刺穿趋势线顺势触线反弹（Bounce Playbook，行动线与安全线二合一）策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qltq73btpba_a2c0_i03.md",
+ "created": "2026-12-03T01:23:31+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "qLtq73bTPBA:I03",
+  "path": "收件/視頻md/待上传/qLtq73bTPBA_v2.8.md.docx",
+  "fingerprint": "b9a3845ac7a8dd7de32fcd61ec9f87939d0fd4df0f2903f83e04681ad165be7c",
+  "plan": "p20261202-235351-886543",
+  "title": "多触点无刺穿趋势线顺势触线反弹（Bounce Playbook，行动线与安全线二合一）策略",
+  "family_id": "main_qltq73btpba_i03_1ecbb044e48a",
+  "source_archive": {
+   "sha256": "b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e",
+   "size_bytes": 1021261,
+   "archive_ref": "b1/b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e.docx",
+   "filename": "qLtq73bTPBA_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "qLtq73bTPBA:I03",
+  "fingerprint": "b9a3845ac7a8dd7de32fcd61ec9f87939d0fd4df0f2903f83e04681ad165be7c",
+  "normalized_sha256": "32ad2bd0cc38743fde69ce3f49d7babd34f3a3743bc5ae68e330ec01b048c643",
+  "version": "2.8",
+  "raw_sha256": "b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e",
+  "archive": {
+   "sha256": "b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e",
+   "size_bytes": 1021261,
+   "archive_ref": "b1/b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e.docx",
+   "filename": "qLtq73bTPBA_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
+  "prepared_size_bytes": 8251
+ },
+ "updated": "2026-12-03T01:23:31+00:00"
+}
