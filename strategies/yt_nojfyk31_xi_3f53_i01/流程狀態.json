@@ -6,11 +6,93 @@
  "auto_freeze": true,
  "source_file": "yt_nojfyk31_xi_3f53_i01.md",
  "created": "2026-12-03T16:08:21+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：EURUSD 單品種引擎無法取得三條美股指數以計算各自的 39 週均線，也無法交易原策略指定的標普 500。；引擎開倉必須帶具體初始止損價。原策略只定義週末訊號出場，填入任意止損會改變交易規則。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T16:08:22+00:00",
+   "finished": "2026-12-03T16:12:35+00:00",
+   "seconds": 253.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：EURUSD 單品種引擎無法取得三條美股指數以計算各自的 39 週均線，也無法交易原策略指定的標普 500。；引擎開倉必須帶具體初始止損價。原策略只定義週末訊號出場，填入任意止損會改變交易規則。",
+   "log": "01-sheet-20261203-160822",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "216c1ac4502335c6fcc6aa2aee5167ea6fa42b5b9074ce6ff1ba3a8c9ba1c98e",
+     "archive_sha256": "88e3e34379640598364d82f799650813dde14cd9eb096ddc74e545fb1aa431c5",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 310808,
+      "cached_input_tokens": 266368,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10346,
+      "reasoning_output_tokens": 5895
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 252.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 310808,
+    "cached_input_tokens": 266368,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10346,
+    "reasoning_output_tokens": 5895
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 252.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "2a07003077b04922a6122a8d6e5dfcc207e655f96fc37969da6db0cc29d81382",
+    "code_sha256": null,
+    "params_sha256": "82189d8e4c9eb0da23142650ed788451310894276c607d10d622ed4db56a370f",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 12,
+  "warnings": [
+   "規則單第 26 行（D1）：正文直接寫了數字「500」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 26 行（D1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 26 行（D1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 27 行（D2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 27 行（D2）：正文直接寫了數字「14」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「500」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「20」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 34 行（E2）：正文直接寫了數字「500」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（X1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 50 行（X1）：正文直接寫了數字「28」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（X2）：正文直接寫了數字「500」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +145,14 @@
   "prepared_sha256": "216c1ac4502335c6fcc6aa2aee5167ea6fa42b5b9074ce6ff1ba3a8c9ba1c98e",
   "prepared_size_bytes": 6576
  },
- "updated": "2026-12-03T16:08:21+00:00"
+ "updated": "2026-12-03T16:12:35+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261202-235351-886543",
+ "running_step": null,
+ "gap_reasons": [
+  "EURUSD 單品種引擎無法取得三條美股指數以計算各自的 39 週均線，也無法交易原策略指定的標普 500。",
+  "引擎開倉必須帶具體初始止損價。原策略只定義週末訊號出場，填入任意止損會改變交易規則。"
+ ]
 }
