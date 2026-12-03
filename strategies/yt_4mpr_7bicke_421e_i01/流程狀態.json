@@ -7,8 +7,8 @@
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，3 筆成交",
- "last_step": "review",
+ "state_note": "3 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -236,6 +236,75 @@
     "verify_record_sha256": "cd0e031571b124f6d1c53a4b126adb874c5dd40ded4dcca87802583dddf0051f",
     "result_sha256": "319dc5bcfca818f6b43067ca4a298eb65ab8e45ce13bf912190f8bc9cc60a9ac"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T15:53:40+00:00",
+   "finished": "2026-12-03T16:08:19+00:00",
+   "seconds": 879.0,
+   "outcome": "ok",
+   "message": "3 筆抽查均符合規則單",
+   "log": "05-review-20261203-155340",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 856922,
+      "cached_input_tokens": 794112,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28737,
+      "reasoning_output_tokens": 8968
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 608.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 574407,
+      "cached_input_tokens": 509056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9606,
+      "reasoning_output_tokens": 2113
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 224.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1431329,
+    "cached_input_tokens": 1303168,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 38343,
+    "reasoning_output_tokens": 11081
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 833.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e3a028d69bc14ec5191f0b3a9d645ca6adbe08ca8e98b26d7b20c35853c6a4b6",
+    "code_sha256": "ceb482c8ae6d10fa1fa14f48c92b2c012dea4c859826bdb3548c64b1503e5167",
+    "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
+    "verify_record_sha256": "cd0e031571b124f6d1c53a4b126adb874c5dd40ded4dcca87802583dddf0051f",
+    "result_sha256": "4808e70cb917a5445a2fb8db93f1bb736b8683d4cd9b3d00b8f2fe64ad61172a"
+   }
   }
  ],
  "lint": {
@@ -290,7 +359,36 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261203-155425.md",
+  "sample": "抽查-v1-20261203-155356.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多方第三層水平位先觸及，H4 向上突破成立，入場、倉位及 1319.650 止損出場均與重算一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空方第一層 SMA20 先觸及，H4 向下突破成立，入場、倉位及 1298.601 的反向突破全平與重算一致。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空方第二層 SMA50 先觸及，H4 向下突破成立，入場、倉位及 1212.787 止損出場均與重算一致。"
+   }
+  ],
+  "overall": "3 筆樣本均符合規則單及引擎慣例，共核對平台輸出的 61 項檢查。兩筆按首觸止損出場，一筆按 H4 反向突破市價全平。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "b761335c0e38624ff3f706a69be521168ee845f44bf3fd3fa5fa92a23ac1e0f7",
+   "returncode": 0,
+   "duration_s": 0.516,
+   "stdout_sha256": "5f0ae2451ed50905f0531add0b489fc3f3f4ace403701a8fe406d1682f9b4ea8",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -340,12 +438,12 @@
   "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
   "prepared_size_bytes": 16405
  },
- "updated": "2026-12-03T15:53:40+00:00",
+ "updated": "2026-12-03T16:08:19+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-154315.md",
  "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
