@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bitfkmuc490_08cc_i01.md",
  "created": "2026-12-02T20:22:41+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery failed",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -56,9 +56,81 @@
     "params_sha256": null,
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T04:28:29+00:00",
+   "finished": "2026-12-03T04:34:01+00:00",
+   "seconds": 332.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261203-042829",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
+     "archive_sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 331299,
+      "cached_input_tokens": 291968,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14742,
+      "reasoning_output_tokens": 6759
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 331.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 331299,
+    "cached_input_tokens": 291968,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14742,
+    "reasoning_output_tokens": 6759
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 331.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "8b268482046b72ccbe1a33fa0a9ca8845de7b201de5779749e6fbd864e6550b8",
+    "code_sha256": null,
+    "params_sha256": "cc951d33e91ab95db2ff1f4a283df5a24a3718714f268f5f53199d6d762ba59f",
+    "verify_record_sha256": null
+   }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 3,
+  "warnings": [
+   "規則單第 33 行（E1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 33 行（E1）：正文直接寫了數字「29」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 63 行（X1）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -111,10 +183,10 @@
   "prepared_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
   "prepared_size_bytes": 7408
  },
- "updated": "2026-12-02T20:23:00+00:00",
+ "updated": "2026-12-03T04:34:01+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "retry_plan_id": null,
+ "running_step": "impl"
 }
