@@ -1,0 +1,67 @@
+{
+ "code": "yt_z97pnfipofg_cf8c_i01",
+ "title": "4H无清扫CHoCH均值回归策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_z97pnfipofg_cf8c_i01.md",
+ "created": "2026-12-03T02:44:58+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "z97PnFIPoFg:I01",
+  "path": "收件/視頻md/z97PnFIPoFg_v2.7.md.docx",
+  "fingerprint": "11d4908f74bc72d95b6f089aaf040e01b5fc08862057d1bdb0e8f3821b20dfce",
+  "plan": "p20261202-235351-886543",
+  "title": "4H无清扫CHoCH均值回归策略",
+  "family_id": "main_z97pnfipofg_i01_f22ba597e39e",
+  "source_archive": {
+   "sha256": "91a9cd8f861d1d03fadbf39c13d5ce79c5d29eb9e939da3b4e06b1f25e93dbe8",
+   "size_bytes": 655826,
+   "archive_ref": "91/91a9cd8f861d1d03fadbf39c13d5ce79c5d29eb9e939da3b4e06b1f25e93dbe8.docx",
+   "filename": "z97PnFIPoFg_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "z97PnFIPoFg:I01",
+  "fingerprint": "11d4908f74bc72d95b6f089aaf040e01b5fc08862057d1bdb0e8f3821b20dfce",
+  "normalized_sha256": "01c35da4334de87326b24c3ba16c01d7723fe9948e938d2e9362e528004279fd",
+  "version": "2.7",
+  "raw_sha256": "91a9cd8f861d1d03fadbf39c13d5ce79c5d29eb9e939da3b4e06b1f25e93dbe8",
+  "archive": {
+   "sha256": "91a9cd8f861d1d03fadbf39c13d5ce79c5d29eb9e939da3b4e06b1f25e93dbe8",
+   "size_bytes": 655826,
+   "archive_ref": "91/91a9cd8f861d1d03fadbf39c13d5ce79c5d29eb9e939da3b4e06b1f25e93dbe8.docx",
+   "filename": "z97PnFIPoFg_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "76f735716abfb3143e8768e604616184cde574da26551c8409d01619a4e80b90",
+  "prepared_size_bytes": 5972
+ },
+ "updated": "2026-12-03T02:44:58+00:00"
+}
