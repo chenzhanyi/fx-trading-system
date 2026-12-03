@@ -1,0 +1,67 @@
+{
+ "code": "yt_ryaylecqd3w_007c_i01",
+ "title": "强弱水平结构区的\"影线vs实体比判定法则（Wicks-Only vs Bodies-Inside Zone Streng",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ryaylecqd3w_007c_i01.md",
+ "created": "2026-12-03T17:09:30+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RYAyLEcQD3w:I01",
+  "path": "收件/視頻md/待上传/RYAyLEcQD3w_v2.8.md.docx",
+  "fingerprint": "c9669446d5d23a58c81ec73214f5189179d939102ee8d77f91462eb7546dcf9e",
+  "plan": "p20261202-235351-886543",
+  "title": "强弱水平结构区的\"影线vs实体比判定法则（Wicks-Only vs Bodies-Inside Zone Strength Rule）\"与周线W形态回踩历史支阻颈线靶心、在月/周/日三周期一致看空（含日线横盘衰竭并跌破逆势趋势线）时严守\"4小时图仍处HH/HL多头环境禁空锁、耐心等待4H多转空确认\"波段策略",
+  "family_id": "main_ryaylecqd3w_i01_b0563932e3dd",
+  "source_archive": {
+   "sha256": "60b10fdfd9c54b9a496616660b0695b0b05f252e3df9b7ee00b133b7d20de89a",
+   "size_bytes": 869995,
+   "archive_ref": "60/60b10fdfd9c54b9a496616660b0695b0b05f252e3df9b7ee00b133b7d20de89a.docx",
+   "filename": "RYAyLEcQD3w_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RYAyLEcQD3w:I01",
+  "fingerprint": "c9669446d5d23a58c81ec73214f5189179d939102ee8d77f91462eb7546dcf9e",
+  "normalized_sha256": "99faff6d1d124c0d263a27e99d1ce4390fe27f1fb972d9a41618fcacf50df931",
+  "version": "2.8",
+  "raw_sha256": "60b10fdfd9c54b9a496616660b0695b0b05f252e3df9b7ee00b133b7d20de89a",
+  "archive": {
+   "sha256": "60b10fdfd9c54b9a496616660b0695b0b05f252e3df9b7ee00b133b7d20de89a",
+   "size_bytes": 869995,
+   "archive_ref": "60/60b10fdfd9c54b9a496616660b0695b0b05f252e3df9b7ee00b133b7d20de89a.docx",
+   "filename": "RYAyLEcQD3w_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "03f8f9ca8e851c4874d078b122abed52604b349fd097b29799e74adfbf7e7625",
+  "prepared_size_bytes": 17427
+ },
+ "updated": "2026-12-03T17:09:30+00:00"
+}
