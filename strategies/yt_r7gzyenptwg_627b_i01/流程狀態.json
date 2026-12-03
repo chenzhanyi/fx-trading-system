@@ -1,0 +1,67 @@
+{
+ "code": "yt_r7gzyenptwg_627b_i01",
+ "title": "理查德·唐奇安 (Richard Donchian) 周线趋势突破选股策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_r7gzyenptwg_627b_i01.md",
+ "created": "2026-12-03T10:57:53+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "r7gzyEnPTwg:I01",
+  "path": "收件/視頻md/r7gzyEnPTwg_v2.7.md.docx",
+  "fingerprint": "a107d7ce7ab428eac48683fcfe4217b8a4120ff295702570dbba7c8ec76e00dc",
+  "plan": "p20261202-235351-886543",
+  "title": "理查德·唐奇安 (Richard Donchian) 周线趋势突破选股策略",
+  "family_id": "main_r7gzyenptwg_i01_46cbcc2eeb66",
+  "source_archive": {
+   "sha256": "721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc",
+   "size_bytes": 15654,
+   "archive_ref": "72/721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc.docx",
+   "filename": "r7gzyEnPTwg_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "r7gzyEnPTwg:I01",
+  "fingerprint": "a107d7ce7ab428eac48683fcfe4217b8a4120ff295702570dbba7c8ec76e00dc",
+  "normalized_sha256": "7e4e48f43ff08188095ea24f181765eec04e80b41b4ee0fab8e8868be61f37f8",
+  "version": "2.7",
+  "raw_sha256": "721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc",
+  "archive": {
+   "sha256": "721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc",
+   "size_bytes": 15654,
+   "archive_ref": "72/721f01337c9063286d8cd82bf5318baab213c649a7117f8c4a906b5435ccaafc.docx",
+   "filename": "r7gzyEnPTwg_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "a5575cab902a77a8ab8a3d0d13f483768fd7f7a8f8a1764d049e5f85cb8289e0",
+  "prepared_size_bytes": 6882
+ },
+ "updated": "2026-12-03T10:57:53+00:00"
+}
