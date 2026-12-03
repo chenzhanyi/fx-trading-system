@@ -1,0 +1,67 @@
+{
+ "code": "yt_bc6kktmejvw_7ce9_i01",
+ "title": "顺势高质量订单块(OB)K线确认与Set&Forget策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_bc6kktmejvw_7ce9_i01.md",
+ "created": "2026-12-03T14:42:37+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "bc6kkTMEJVw:I01",
+  "path": "收件/視頻md/bc6kkTMEJVw_v2.7.md.docx",
+  "fingerprint": "c74c1cf2948ead910d39f7adbacda9deca351dfcb7eadffd8be27c4c346924fb",
+  "plan": "p20261202-235351-886543",
+  "title": "顺势高质量订单块(OB)K线确认与Set&Forget策略",
+  "family_id": "main_bc6kktmejvw_i01_7052c8f2a8b8",
+  "source_archive": {
+   "sha256": "769df6471c210d4677285f7f4244ebf0394f1e873025a8dfeeddcdacdaec93cd",
+   "size_bytes": 656795,
+   "archive_ref": "76/769df6471c210d4677285f7f4244ebf0394f1e873025a8dfeeddcdacdaec93cd.docx",
+   "filename": "bc6kkTMEJVw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "bc6kkTMEJVw:I01",
+  "fingerprint": "c74c1cf2948ead910d39f7adbacda9deca351dfcb7eadffd8be27c4c346924fb",
+  "normalized_sha256": "d38f6082b4dde6339bd2008b4d20c9fb38915a6ad56881fcd0ac755bff3fa9d0",
+  "version": "2.7",
+  "raw_sha256": "769df6471c210d4677285f7f4244ebf0394f1e873025a8dfeeddcdacdaec93cd",
+  "archive": {
+   "sha256": "769df6471c210d4677285f7f4244ebf0394f1e873025a8dfeeddcdacdaec93cd",
+   "size_bytes": 656795,
+   "archive_ref": "76/769df6471c210d4677285f7f4244ebf0394f1e873025a8dfeeddcdacdaec93cd.docx",
+   "filename": "bc6kkTMEJVw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "dc2954be3402f5c85b8b2da4ea6e66bf8f6807c9f7bdafe167601c70db66c114",
+  "prepared_size_bytes": 7388
+ },
+ "updated": "2026-12-03T14:42:37+00:00"
+}
