@@ -7,8 +7,8 @@
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
  "state": "running",
- "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -166,6 +166,71 @@
     "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-03T06:36:04+00:00",
+   "finished": "2026-12-03T06:37:53+00:00",
+   "seconds": 109.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "04-ruling-20261203-063604",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
+     "archive_sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-063603.md",
+     "staged_sha256": "080398c5d4afeab87e2559f9e75dcd2cdf1408b52fc60651b151870bdd9392f4",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 197785,
+      "cached_input_tokens": 153984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4541,
+      "reasoning_output_tokens": 1933
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 109.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 197785,
+    "cached_input_tokens": 153984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4541,
+    "reasoning_output_tokens": 1933
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 109.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "389c7120267ff75163c6b62705b6068ce2a326643d2be594b55a45f748591d13",
+    "code_sha256": null,
+    "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -238,12 +303,12 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-03T06:36:03+00:00",
+ "updated": "2026-12-03T06:37:53+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "ruling",
+ "running_step": "impl",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-063603.md",
  "pending_extra": "- F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？",
