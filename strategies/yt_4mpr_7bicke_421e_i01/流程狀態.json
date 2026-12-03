@@ -1,0 +1,67 @@
+{
+ "code": "yt_4mpr_7bicke_421e_i01",
+ "title": "日线三级趋势动态降级（20 MA强趋势→50 MA与前支阻健康趋势→200 MA与水平支阻弱趋势）叠加4小时/2小时图结",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_4mpr_7bicke_421e_i01.md",
+ "created": "2026-12-03T15:33:11+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "4MPR-7bickE:I01",
+  "path": "收件/視頻md/待上传/4MPR-7bickE_v2.8.md.docx",
+  "fingerprint": "8796df4983159c68c3e29e5706cb02bb7ef778e4b68477304fa73447f3cf2a59",
+  "plan": "p20261202-235351-886543",
+  "title": "日线三级趋势动态降级（20 MA强趋势→50 MA与前支阻健康趋势→200 MA与水平支阻弱趋势）叠加4小时/2小时图结构突破（头肩底/上升三角形颈线突破）波段策略",
+  "family_id": "main_4mpr-7bicke_i01_1ad5387b2113",
+  "source_archive": {
+   "sha256": "e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c",
+   "size_bytes": 871972,
+   "archive_ref": "e9/e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c.docx",
+   "filename": "4MPR-7bickE_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "4MPR-7bickE:I01",
+  "fingerprint": "8796df4983159c68c3e29e5706cb02bb7ef778e4b68477304fa73447f3cf2a59",
+  "normalized_sha256": "c7cc25fc3e64e0166b41a76e2e1188112bbf46a82b2ab6092e8ba943239e6deb",
+  "version": "2.8",
+  "raw_sha256": "e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c",
+  "archive": {
+   "sha256": "e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c",
+   "size_bytes": 871972,
+   "archive_ref": "e9/e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c.docx",
+   "filename": "4MPR-7bickE_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
+  "prepared_size_bytes": 16405
+ },
+ "updated": "2026-12-03T15:33:11+00:00"
+}
