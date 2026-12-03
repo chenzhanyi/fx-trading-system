@@ -7,8 +7,8 @@
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，3 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -184,6 +184,58 @@
     "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T15:46:33+00:00",
+   "finished": "2026-12-03T15:53:40+00:00",
+   "seconds": 427.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，3 筆成交",
+   "log": "04-impl-20261203-154633",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 647642,
+      "cached_input_tokens": 593024,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14041,
+      "reasoning_output_tokens": 6750
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 323.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 647642,
+    "cached_input_tokens": 593024,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14041,
+    "reasoning_output_tokens": 6750
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 323.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e3a028d69bc14ec5191f0b3a9d645ca6adbe08ca8e98b26d7b20c35853c6a4b6",
+    "code_sha256": "ceb482c8ae6d10fa1fa14f48c92b2c012dea4c859826bdb3548c64b1503e5167",
+    "params_sha256": "a3d1e46eaae3aad52505a328f8de9d4a65d40b4fd10ed963ec8d582d5e423786",
+    "verify_record_sha256": "cd0e031571b124f6d1c53a4b126adb874c5dd40ded4dcca87802583dddf0051f",
+    "result_sha256": "319dc5bcfca818f6b43067ca4a298eb65ab8e45ce13bf912190f8bc9cc60a9ac"
+   }
   }
  ],
  "lint": {
@@ -196,14 +248,48 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？",
-  "D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 3,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=2 cut_total=10 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=3.802 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=10 cut_time=2018-04-09T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=10 cut_time=2018-04-09T21:00:00+00:00 event=end elapsed_seconds=5.893 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=10 cut_time=2018-04-10T01:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=10 cut_time=2018-04-10T01:00:00+00:00 event=end elapsed_seconds=5.486 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=10 cut_time=2018-04-17T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=10 cut_time=2018-04-17T00:59:00+00:00 event=end elapsed_seconds=6.095 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=10 cut_time=2018-05-15T01:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=10 cut_time=2018-05-15T01:00:00+00:00 event=end elapsed_seconds=6.257 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=10 cut_time=2018-09-14T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=10 cut_time=2018-09-14T21:00:00+00:00 event=end elapsed_seconds=7.570 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=10 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=10 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=8.406 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=10 cut_time=2019-02-22T10:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=10 cut_time=2019-02-22T10:01:00+00:00 event=end elapsed_seconds=10.425 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=10 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=10 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=13.078 passed=true\n  通過：截斷測試——10 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=68.988\n  通過：試跑成交數——3 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 3 筆成交（多 1、空 2），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_4mpr_7bicke_421e_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 6 個參數、6 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 3 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "10 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "3 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -254,12 +340,12 @@
   "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
   "prepared_size_bytes": 16405
  },
- "updated": "2026-12-03T15:46:32+00:00",
+ "updated": "2026-12-03T15:53:40+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-154315.md",
  "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
