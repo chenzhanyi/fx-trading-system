@@ -7,8 +7,8 @@
  "source_file": "yt_xwlqq62ornk_413c_i01.md",
  "created": "2026-12-03T09:40:55+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -68,6 +68,57 @@
     "params_sha256": "29fbfc40c22e3a1098bf66e3d6bea3cc32979c6c9fff79b607bcd429e7eed114",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T09:47:23+00:00",
+   "finished": "2026-12-03T09:48:15+00:00",
+   "seconds": 52.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261203-094723",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 178285,
+      "cached_input_tokens": 150528,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1194,
+      "reasoning_output_tokens": 570
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 50.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 178285,
+    "cached_input_tokens": 150528,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1194,
+    "reasoning_output_tokens": 570
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 50.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "daf838bfa72fefbb1f0c6311c0ad0d6236590c2fd4d2604d1f4d998e4258101f",
+    "code_sha256": null,
+    "params_sha256": "29fbfc40c22e3a1098bf66e3d6bea3cc32979c6c9fff79b607bcd429e7eed114",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -81,7 +132,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "X4「若當前手數不低於品種最小手數的兩倍」：策略協議提供當前手數，但缺少品種最小手數。門檻應由引擎提供給策略，還是在規則單明訂適用的固定手數？",
+  "X4「按當前手數的 exit_fraction 發出市價分批平倉指令」及「餘倉沿用 S3」：若按九成平倉會使餘倉低於最小手數，引擎會整筆平倉。此時應跳過分批並保留原倉，還是允許減少平倉比例以留下餘倉？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -132,10 +186,14 @@
   "prepared_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
   "prepared_size_bytes": 6149
  },
- "updated": "2026-12-03T09:47:21+00:00",
+ "updated": "2026-12-03T09:48:15+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-094815.md",
+ "pending_extra": "- X4「若當前手數不低於品種最小手數的兩倍」：策略協議提供當前手數，但缺少品種最小手數。門檻應由引擎提供給策略，還是在規則單明訂適用的固定手數？\n- X4「按當前手數的 exit_fraction 發出市價分批平倉指令」及「餘倉沿用 S3」：若按九成平倉會使餘倉低於最小手數，引擎會整筆平倉。此時應跳過分批並保留原倉，還是允許減少平倉比例以留下餘倉？",
+ "impl_fill_used": true
 }
