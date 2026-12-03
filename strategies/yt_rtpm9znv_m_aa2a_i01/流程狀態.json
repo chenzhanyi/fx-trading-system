@@ -7,8 +7,8 @@
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -115,6 +115,57 @@
     "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T06:33:03+00:00",
+   "finished": "2026-12-03T06:36:03+00:00",
+   "seconds": 180.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "03-impl-20261203-063303",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 148469,
+      "cached_input_tokens": 107776,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6822,
+      "reasoning_output_tokens": 6172
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 180.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 148469,
+    "cached_input_tokens": 107776,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6822,
+    "reasoning_output_tokens": 6172
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 180.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "786e14cdeb1be657e83a41fbb464e775880650c7bc8dc2b6e60b0d5dc5004296",
+    "code_sha256": null,
+    "params_sha256": "5560500a7abaa817fecdcbd31e02d0fd1f440056c2b5db780019d98c664ad710",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -134,7 +185,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -185,10 +238,14 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-03T06:33:02+00:00",
+ "updated": "2026-12-03T06:36:03+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery failed",
  "retry_plan_id": null,
- "running_step": "impl"
+ "running_step": "ruling",
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261203-063603.md",
+ "pending_extra": "- F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？",
+ "impl_fill_used": true
 }
