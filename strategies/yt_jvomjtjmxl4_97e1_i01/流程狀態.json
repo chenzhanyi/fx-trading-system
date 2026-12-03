@@ -6,11 +6,83 @@
  "auto_freeze": true,
  "source_file": "yt_jvomjtjmxl4_97e1_i01.md",
  "created": "2026-12-03T02:39:33+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "skipped",
+ "state_note": "引擎做不到，已跳過：主動買賣 Delta、分價位 VPOC 和極值吸收均為強制入場條件。引擎缺少逐筆成交價量、主動方及 ATAS 吸收標記，來源特定的 FX K 線 volume 無法合理替代。",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T02:39:33+00:00",
+   "finished": "2026-12-03T02:44:56+00:00",
+   "seconds": 323.0,
+   "outcome": "ok",
+   "message": "引擎做不到，已跳過：主動買賣 Delta、分價位 VPOC 和極值吸收均為強制入場條件。引擎缺少逐筆成交價量、主動方及 ATAS 吸收標記，來源特定的 FX K 線 volume 無法合理替代。",
+   "log": "01-sheet-20261203-023933",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "db94b5fd82c2f5e22735cdd900724918c375fc57835c30feab0d3792e8098998",
+     "archive_sha256": "c6c5b29bc2d47565e1be97c3f411fc7e6e54eab5ac2616167c9cc3345bafaf98",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 426711,
+      "cached_input_tokens": 390272,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14643,
+      "reasoning_output_tokens": 6630
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 322.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 426711,
+    "cached_input_tokens": 390272,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14643,
+    "reasoning_output_tokens": 6630
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 322.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "6821ca5a7e570d873174aa54566f17385b44ce9b7305b13c4eba446590aadccb",
+    "code_sha256": null,
+    "params_sha256": "90c8b446064713beb3a75d84b64ad5783e565541f9e42a6e45d342ac22149162",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 2,
+  "warnings": [
+   "規則單第 38 行（E6）：E6 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
+   "規則單第 28 行（D3）：正文直接寫了數字「17」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +135,13 @@
   "prepared_sha256": "db94b5fd82c2f5e22735cdd900724918c375fc57835c30feab0d3792e8098998",
   "prepared_size_bytes": 8153
  },
- "updated": "2026-12-03T02:39:33+00:00"
+ "updated": "2026-12-03T02:44:56+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261202-235351-886543",
+ "running_step": null,
+ "gap_reasons": [
+  "主動買賣 Delta、分價位 VPOC 和極值吸收均為強制入場條件。引擎缺少逐筆成交價量、主動方及 ATAS 吸收標記，來源特定的 FX K 線 volume 無法合理替代。"
+ ]
 }
