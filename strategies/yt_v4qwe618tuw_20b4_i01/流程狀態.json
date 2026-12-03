@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_v4qwe618tuw_20b4_i01.md",
  "created": "2026-12-02T19:29:15+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -344,6 +344,17 @@
     "verify_record_sha256": "bf06f7f01d98035bfb93f9813d527af327223fa75eb7b9e7b6c3298af3c8ae0a",
     "result_sha256": "54ffb04ea55f31c4c9b4d25f572e14a81323b5c5a427b3ec23277cd8244d203d"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T09:06:05+00:00",
+   "finished": "2026-12-03T09:06:05+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261203-090605"
   }
  ],
  "lint": {
@@ -499,7 +510,7 @@
  "resume_state": "error",
  "resume_note": "超過時限（45 分鐘），已停止",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-074731.md",
  "pending_extra": "- D4「若首次可觀察的 M1 開盤晚於該區間起點」中的首根 M1，應按整段回測可見歷史，還是按每個亞洲區間判定？例如回測已運行多日，某晚缺少 20:00 的 M1 但 20:01 起有資料，該日應使用現有 K 線建立亞洲參考值，還是視為無亞洲參考值？",
