@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xwlqq62ornk_413c_i01.md",
  "created": "2026-12-03T09:40:55+00:00",
- "state": "running",
- "state_note": "6 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -305,6 +305,17 @@
     "verify_record_sha256": "57b634dc6646cdb463f3a5c4ea958222c4a609c9f1876820e71091e0ec33f2a0",
     "result_sha256": "7bedbc4891b1a413fcb3dfe6d558d1a8de970dd510393c112072f929b7140901"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-03T10:15:06+00:00",
+   "finished": "2026-12-03T10:15:06+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261203-101506"
   }
  ],
  "lint": {
@@ -455,7 +466,7 @@
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-094815.md",
  "pending_extra": "- X4「若當前手數不低於品種最小手數的兩倍」：策略協議提供當前手數，但缺少品種最小手數。門檻應由引擎提供給策略，還是在規則單明訂適用的固定手數？\n- X4「按當前手數的 exit_fraction 發出市價分批平倉指令」及「餘倉沿用 S3」：若按九成平倉會使餘倉低於最小手數，引擎會整筆平倉。此時應跳過分批並保留原倉，還是允許減少平倉比例以留下餘倉？",
