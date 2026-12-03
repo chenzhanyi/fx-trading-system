@@ -7,8 +7,8 @@
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，65 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -184,6 +184,58 @@
     "params_sha256": "9a0426bd1cc5268e08dec8be4d2919705d7ae54813798926b7461c0f1585826d",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-03T00:50:55+00:00",
+   "finished": "2026-12-03T00:59:18+00:00",
+   "seconds": 503.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，65 筆成交",
+   "log": "04-impl-20261203-005055",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 481260,
+      "cached_input_tokens": 394880,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18508,
+      "reasoning_output_tokens": 9456
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 388.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 481260,
+    "cached_input_tokens": 394880,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 18508,
+    "reasoning_output_tokens": 9456
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 388.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "984c8cfbe3206a5a277f16e8234c14c88d190796c7d793d930392ab8eba7dd23",
+    "code_sha256": "02c9cb5e6ab5bf8ea9cae2e790dac28dfc536b2892f3467c08c0d36ba07709c2",
+    "params_sha256": "9a0426bd1cc5268e08dec8be4d2919705d7ae54813798926b7461c0f1585826d",
+    "verify_record_sha256": "aa55abc1189b22205bb966260052cfbcedad13687fd8861c51770f5b1b80b572",
+    "result_sha256": "1474701642ef6a6d4b2ea4a428c3e3dd0b35e6da32b9bb52d1a0753622c6b989"
+   }
   }
  ],
  "lint": {
@@ -193,13 +245,48 @@
   "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 65,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-12-20T12:00:00+00:00 event=end elapsed_seconds=4.418 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-12-20T13:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-12-20T13:00:00+00:00 event=end elapsed_seconds=4.364 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=5.702 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=7.645 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-23T11:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-23T11:00:00+00:00 event=end elapsed_seconds=7.947 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=9.265 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=11.666 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-22T13:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-22T13:00:00+00:00 event=end elapsed_seconds=12.959 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T16:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T16:00:00+00:00 event=end elapsed_seconds=13.206 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=83.107\n  通過：試跑成交數——65 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 65 筆成交（多 39、空 26），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_pvgkg9yrwna_3f78_i01/校驗記錄.json",
+  "outcome": "completed",
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 11 個參數、11 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 65 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "65 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -250,12 +337,12 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-03T00:50:55+00:00",
+ "updated": "2026-12-03T00:59:18+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
