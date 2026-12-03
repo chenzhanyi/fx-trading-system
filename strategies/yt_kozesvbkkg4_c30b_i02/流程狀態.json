@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_kozesvbkkg4_c30b_i02.md",
  "created": "2026-12-02T16:58:20+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery failed",
- "last_step": "review",
+ "state": "running",
+ "state_note": "8 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -211,6 +211,75 @@
     "params_sha256": "d5897c1ce2e7bc90dd102f64ee60053241ffd0fd24fecf7215b8bafc1e1f2174",
     "verify_record_sha256": "7466f4ca124952abd68689c16ec89c97241417dfdb618931fe47d0d6c266cc23"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-03T05:29:04+00:00",
+   "finished": "2026-12-03T05:46:14+00:00",
+   "seconds": 1030.0,
+   "outcome": "ok",
+   "message": "8 筆抽查均符合規則單",
+   "log": "05-review-20261203-052904",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1181671,
+      "cached_input_tokens": 1105024,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 31737,
+      "reasoning_output_tokens": 9027
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 694.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 727412,
+      "cached_input_tokens": 661376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12993,
+      "reasoning_output_tokens": 2205
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 286.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1909083,
+    "cached_input_tokens": 1766400,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 44730,
+    "reasoning_output_tokens": 11232
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 981.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "6a0bcfcb14ac76da5a71796b5b0489360a8d6499dcf0f9b07b2ae27a7d14b375",
+    "code_sha256": "3c0c3ed7f75fe6dad08cc12953ed0ef35ec5d67fe411ec3e7e554a12e7771337",
+    "params_sha256": "d5897c1ce2e7bc90dd102f64ee60053241ffd0fd24fecf7215b8bafc1e1f2174",
+    "verify_record_sha256": "7466f4ca124952abd68689c16ec89c97241417dfdb618931fe47d0d6c266cc23",
+    "result_sha256": "28167f10e12b2dcbfecc6e1c25638cbef893f450adf92be35a23caf9ff786700"
+   }
   }
  ],
  "lint": {
@@ -269,17 +338,58 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261202-170958.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261203-052949.md",
+  "sample": "抽查-v1-20261203-052918.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空單上影線成立，16:25 首次觸及止損並以 1.04788 出場。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "下影線與實體同為 40 個最小報價單位，看漲吞沒成立，16:56 首次觸及止盈 1.06655。"
+   },
+   {
+    "trade": "194",
+    "verdict": "符合",
+    "reason": "空單上影線成立，15:55 首次觸及止盈並以 1.22513 出場。"
+   },
+   {
+    "trade": "200",
+    "verdict": "符合",
+    "reason": "入場 M1 同時觸及兩道保護價，依引擎止損優先，以 1.24483 全平。"
+   },
+   {
+    "trade": "304",
+    "verdict": "符合",
+    "reason": "多單下影線成立，16:27 首次觸及止盈 1.13427，未抽樣的重放分歧未改變本筆核對結果。"
+   },
+   {
+    "trade": "324",
+    "verdict": "符合",
+    "reason": "空單上影線成立，入場 M1 首次觸及止損並以 1.16656 出場。"
+   },
+   {
+    "trade": "450",
+    "verdict": "符合",
+    "reason": "多單下影線成立，15:22 首次觸及止損並以 1.12007 出場。"
+   },
+   {
+    "trade": "496",
+    "verdict": "符合",
+    "reason": "持倉未觸及保護價，紐約 16:00 首個可用 M5 判定後按首根 M1 賣價開盤 1.11736 全平。"
+   }
+  ],
+  "overall": "8 筆樣本全部符合。另有一筆未抽樣的市價開倉在重放中出現分歧，現有引擎條文與記錄無法確定原因，樣本判定均一致。",
   "calculation": {
-   "state": "error",
-   "sha256": "92279abfa5f4395cff0625248394b2c8156ce447c607a026cfbcce81c1575dbb",
-   "returncode": 1,
-   "duration_s": 0.804,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "dde51a7fe0173ff732c04ca4246563085916d9c1b00baa5196afdc27a346404b"
+   "state": "ok",
+   "sha256": "c3f8ec6369414a2300f85f46661c563929c6bc463205b0058f70e319bf927c1c",
+   "returncode": 0,
+   "duration_s": 2.703,
+   "stdout_sha256": "ce7d06523c1731a1f55d53a4e9c5f35412740b72d640c57e1fd5a92b35e58701",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -331,11 +441,11 @@
   "prepared_sha256": "d1062f51cf8e6eabd93d8ec35b82b333e82472130c3f90ab0ca22714fac3e9c6",
   "prepared_size_bytes": 4648
  },
- "updated": "2026-12-02T20:27:07+00:00",
+ "updated": "2026-12-03T05:46:14+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null,
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "retry_plan_id": null,
+ "running_step": "freeze",
  "rerun_note": null
 }
