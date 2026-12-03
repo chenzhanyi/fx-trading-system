@@ -7,8 +7,8 @@
  "source_file": "yt_wehmadjarqo_8824_i01.md",
  "created": "2026-12-03T02:01:27+00:00",
  "state": "running",
- "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -119,6 +119,71 @@
     "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-03T02:11:30+00:00",
+   "finished": "2026-12-03T02:14:22+00:00",
+   "seconds": 172.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "03-ruling-20261203-021130",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
+     "archive_sha256": "e6bccb054803356b347f6ed83d33ff893efa47209ef7018834e3bcd9d2172466",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-021129.md",
+     "staged_sha256": "7f5a2b1c291989c0e212a1db5207eaf33f1df19fc276eee393b897bc9b9272c4",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 279989,
+      "cached_input_tokens": 241792,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7669,
+      "reasoning_output_tokens": 3359
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 172.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 279989,
+    "cached_input_tokens": 241792,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7669,
+    "reasoning_output_tokens": 3359
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 172.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5332f1a2b6d1396f8b3eb1fdc8d03ab7e87f8b2def3fe4c2a17b17e11b9cad3f",
+    "code_sha256": null,
+    "params_sha256": "c6a9a20b2bba04a6c38f01ef7c71099434ea5359a1955dbcd2740d8cc0ff61cb",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -185,12 +250,12 @@
   "prepared_sha256": "9d94ced9780458359ab997fcb364ffdf86a26c2556c55ae1456d924c1a104101",
   "prepared_size_bytes": 6623
  },
- "updated": "2026-12-03T02:11:29+00:00",
+ "updated": "2026-12-03T02:14:22+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
- "running_step": "ruling",
+ "running_step": "impl",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-021129.md",
  "pending_extra": "- E5 寫「回踩段從第一根相交且……時開始」及「時序中斷即結束該段」。若第一段結束時尚未送出開倉指令，之後同一 FVG 在當日視窗內再次滿足回踩起始條件，並在空倉且無掛單時出現吞沒，應如何處理？一種理解是「第一根」指 FVG 確認後的首次合格回踩，該段結束後便跳過同一 FVG 的後續回踩。另一種理解是「第一根」指每段的起始根，第二段可重新判定並在確認時開倉。",
