@@ -1,0 +1,67 @@
+{
+ "code": "yt_3hcrddqrnq4_313f_i03",
+ "title": "20周期均线（20 MA）贴线强趋势前摆动极值突破叠加摆动极值外1倍ATR止损策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_3hcrddqrnq4_313f_i03.md",
+ "created": "2026-12-03T14:14:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "3hcrDDqRnq4:I03",
+  "path": "收件/視頻md/待上传/3hcrDDqRnq4_v2.8.md.docx",
+  "fingerprint": "37c105aaf32a1fc26a65759880a7d9524c23056b06c399bf27bf575fcb544d71",
+  "plan": "p20261202-235351-886543",
+  "title": "20周期均线（20 MA）贴线强趋势前摆动极值突破叠加摆动极值外1倍ATR止损策略",
+  "family_id": "main_3hcrddqrnq4_i03_918479bbfe80",
+  "source_archive": {
+   "sha256": "e28d28c10812c20996a41f756ddb1103c41f18b7e655a40bbfe5eba696cc08d2",
+   "size_bytes": 873265,
+   "archive_ref": "e2/e28d28c10812c20996a41f756ddb1103c41f18b7e655a40bbfe5eba696cc08d2.docx",
+   "filename": "3hcrDDqRnq4_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "3hcrDDqRnq4:I03",
+  "fingerprint": "37c105aaf32a1fc26a65759880a7d9524c23056b06c399bf27bf575fcb544d71",
+  "normalized_sha256": "89bfd09b3fb3d083030d6fc17050dc3bbed281f8e2300d5d4b99334ad0140f4e",
+  "version": "2.8",
+  "raw_sha256": "e28d28c10812c20996a41f756ddb1103c41f18b7e655a40bbfe5eba696cc08d2",
+  "archive": {
+   "sha256": "e28d28c10812c20996a41f756ddb1103c41f18b7e655a40bbfe5eba696cc08d2",
+   "size_bytes": 873265,
+   "archive_ref": "e2/e28d28c10812c20996a41f756ddb1103c41f18b7e655a40bbfe5eba696cc08d2.docx",
+   "filename": "3hcrDDqRnq4_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "dbc13224ecdf110fd2ba10ac6bd556c4202259cc124f484f37f52a241a1773df",
+  "prepared_size_bytes": 10539
+ },
+ "updated": "2026-12-03T14:14:06+00:00"
+}
