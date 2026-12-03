@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_y8dknyhq0x0_199e_i01.md",
  "created": "2026-12-02T20:22:20+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery failed",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -56,9 +56,77 @@
     "params_sha256": null,
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-03T08:13:40+00:00",
+   "finished": "2026-12-03T08:20:26+00:00",
+   "seconds": 406.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261203-081340",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_sha256": "dee87bb599a5247951808158267e0c02c4012a958adb487e1b0f321681ab9566",
+     "archive_sha256": "891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 400990,
+      "cached_input_tokens": 347136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17979,
+      "reasoning_output_tokens": 9363
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 406.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 400990,
+    "cached_input_tokens": 347136,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 17979,
+    "reasoning_output_tokens": 9363
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 406.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b4cfb67665291df63512d6988ab26690db5569ce997abe8e097fcb4b7362a706",
+    "code_sha256": null,
+    "params_sha256": "8b1089121b33b5b46426804b1002fbe2e81e0b444fe0a9b48e32997a32122a00",
+    "verify_record_sha256": null
+   }
   }
  ],
- "lint": null,
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 0,
+  "warnings": [],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -111,10 +179,10 @@
   "prepared_sha256": "dee87bb599a5247951808158267e0c02c4012a958adb487e1b0f321681ab9566",
   "prepared_size_bytes": 6733
  },
- "updated": "2026-12-02T20:22:39+00:00",
+ "updated": "2026-12-03T08:20:26+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "retry_plan_id": null,
+ "running_step": "impl"
 }
