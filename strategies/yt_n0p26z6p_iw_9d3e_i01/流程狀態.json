@@ -1,0 +1,67 @@
+{
+ "code": "yt_n0p26z6p_iw_9d3e_i01",
+ "title": "订单流阶梯突破与缩量出场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_n0p26z6p_iw_9d3e_i01.md",
+ "created": "2026-12-03T01:18:29+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "N0p26z6p-iw:I01",
+  "path": "收件/視頻md/N0p26z6p-iw_v2.7.md.docx",
+  "fingerprint": "0be2f3c1fc5832014dafeafdcc68d832d09d7fdfd3e3f40cfa211e115cb03873",
+  "plan": "p20261202-235351-886543",
+  "title": "订单流阶梯突破与缩量出场策略",
+  "family_id": "main_n0p26z6p-iw_i01_144c0e5e3299",
+  "source_archive": {
+   "sha256": "f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650",
+   "size_bytes": 657328,
+   "archive_ref": "f5/f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650.docx",
+   "filename": "N0p26z6p-iw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "N0p26z6p-iw:I01",
+  "fingerprint": "0be2f3c1fc5832014dafeafdcc68d832d09d7fdfd3e3f40cfa211e115cb03873",
+  "normalized_sha256": "d46420490f3efdbaf005b1c71316ed15ed6a0c7a0e5131c3c8d38bce0fa9c167",
+  "version": "2.7",
+  "raw_sha256": "f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650",
+  "archive": {
+   "sha256": "f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650",
+   "size_bytes": 657328,
+   "archive_ref": "f5/f5cb44764119ab347f485d65f37f07063d7ceb1daab88687f9ee9d8dcbabc650.docx",
+   "filename": "N0p26z6p-iw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e7f5ae2a4ddd0f394851b9a52f412030b576c991c6f37cb78404fa0b6ec975ec",
+  "prepared_size_bytes": 6394
+ },
+ "updated": "2026-12-03T01:18:29+00:00"
+}
