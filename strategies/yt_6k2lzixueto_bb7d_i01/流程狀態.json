@@ -7,7 +7,7 @@
  "source_file": "yt_6k2lzixueto_bb7d_i01.md",
  "created": "2026-12-03T16:12:36+00:00",
  "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/04-ruling-20261204-162609，接下來重新寫實現",
+ "state_note": "規則單有 3 個錯誤",
  "last_step": "sheet",
  "steps": [
   {
@@ -264,25 +264,86 @@
     "params_sha256": "7308491a9cea3c01c457436900960c2cd6daa7687c7bb4a00c7532aa9d8ad205",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-04T16:27:26+00:00",
+   "finished": "2026-12-04T16:29:17+00:00",
+   "seconds": 111.0,
+   "outcome": "ok",
+   "message": "規則單有 3 個錯誤",
+   "log": "05-sheet-20261204-162726",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5679,
+     "staged_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
+     "archive_sha256": "584a85b4f136500062ae73115e6d5b05f2b61a8d39101a7102ba39e9d9fe68ae",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261204-154942.md",
+     "staged_size_bytes": 367,
+     "staged_sha256": "4d78d8fbefdf5fe1bc6e80bfed7c040fa51ac8bc68864a8937f4033d6d8f00b6",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 205139,
+      "cached_input_tokens": 166784,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4980,
+      "reasoning_output_tokens": 2509
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 111.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 205139,
+    "cached_input_tokens": 166784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4980,
+    "reasoning_output_tokens": 2509
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 111.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0894addd031509cea73391839f3b9c3f38a63ac96a68c8b3e8d5029a36f11ffc",
+    "code_sha256": null,
+    "params_sha256": "7308491a9cea3c01c457436900960c2cd6daa7687c7bb4a00c7532aa9d8ad205",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": false,
   "errors": [
-   "規則單第 86 行（Q1）：Q1 缺子項「選項：…」（未決問題下面要有原話、現狀、選項三個子項）"
+   "規則單第 47 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做多須 E1、E3、E4 全部成立。F1 要求多頭 FVG 完整位於同一多頭",
+   "規則單第 48 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做空須 E2、E3、E4 全部成立。F1 要求空頭 FVG 完整位於同一空頭",
+   "規則單第 40 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）"
   ],
   "n_warnings": 0,
   "warnings": [],
-  "open_questions": [
-   "Q1"
-  ],
-  "question_levels": {
-   "必答": [
-    "Q1"
-   ],
-   "可照現狀": [],
-   "引擎缺口": []
-  },
+  "open_questions": [],
+  "question_levels": {},
   "has_code": false,
   "version": 1
  },
@@ -302,7 +363,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -338,10 +399,10 @@
   "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
   "prepared_size_bytes": 5679
  },
- "updated": "2026-12-04T16:27:26+00:00",
+ "updated": "2026-12-04T16:29:17+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "1 筆不符合規則單",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/04-ruling-20261204-162609，接下來重新寫實現",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
