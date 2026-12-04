@@ -25,6 +25,7 @@ PRICE_COLUMNS = (
     "open_time", "close_time", "bid_open", "ask_open", "bid_high", "ask_high",
     "bid_low", "ask_low", "bid_close", "ask_close",
 )
+UNPROJECTED = object()
 
 
 @dataclass(slots=True)
@@ -41,7 +42,8 @@ class Bar:
     bid_high: float
     ask_low: float
     source: object = None
-    weights: tuple | None = None
+    volume: object = None
+    weights: object = UNPROJECTED
 
 
 def timestamp_ns(value):
@@ -54,7 +56,15 @@ def price_pair(value, round_price):
     return round_price(value), value
 
 
-def make_bar(row, columns, round_price):
+def bar_price(value, round_price, rounded_prices):
+    pair = rounded_prices.get(value)
+    if pair is None:
+        pair = price_pair(value, round_price)
+        rounded_prices[value] = pair
+    return pair
+
+
+def make_bar(row, columns, round_price, rounded_prices):
     # [D2]
     start, end, bid_o, ask_o, bid_h, ask_h, bid_l, ask_l, bid_c, ask_c = columns
     bid_open, ask_open = float(row[bid_o]), float(row[ask_o])
@@ -63,10 +73,10 @@ def make_bar(row, columns, round_price):
     bid_close, ask_close = float(row[bid_c]), float(row[ask_c])
     return Bar(
         timestamp_ns(row[start]), timestamp_ns(row[end]),
-        price_pair((bid_open + ask_open) / 2, round_price),
-        price_pair((bid_high + ask_high) / 2, round_price),
-        price_pair((bid_low + ask_low) / 2, round_price),
-        price_pair((bid_close + ask_close) / 2, round_price),
+        bar_price((bid_open + ask_open) / 2, round_price, rounded_prices),
+        bar_price((bid_high + ask_high) / 2, round_price, rounded_prices),
+        bar_price((bid_low + ask_low) / 2, round_price, rounded_prices),
+        bar_price((bid_close + ask_close) / 2, round_price, rounded_prices),
         bid_close, ask_close, bid_high, ask_low,
     )
 
@@ -112,6 +122,17 @@ def volume_weights(value, low, high, band_ticks):
     return tuple(portions)
 
 
+def history_start(history, start):
+    low, high = 0, len(history)
+    while low < high:
+        middle = (low + high) // 2
+        if history[middle].start < start:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+
 class Profile:
     def __init__(self, start):
         self.start = start
@@ -120,25 +141,28 @@ class Profile:
         self.valid = True
         self.weights = {}
 
-    def extend(self, history, end):
-        # [D5] 新波段補入起點以後的資料，既有波段只追加新收盤 M1。
-        if not self.valid or self.last_end == end:
+    def extend(self, history, end, band_ticks):
+        # [D5] 共用逐根追加的 M1 觀測。首次從擺點開始，續算時跳過已累計的根。
+        if not self.valid or (self.last_end is not None and self.last_end >= end):
             return
-        incoming = []
-        for bar in reversed(history):
-            if bar.start < self.start or (self.last_end is not None and bar.end <= self.last_end):
+        start = self.start if self.last_end is None else self.last_end
+        weights = self.weights
+        for index in range(history_start(history, start), len(history)):
+            bar = history[index]
+            if bar.end > end:
                 break
-            if bar.end <= end:
-                incoming.append(bar)
-        for bar in reversed(incoming):
             source = bar.source
             if (not isinstance(source, str) or not source or source == "mixed"
-                    or (self.source is not None and source != self.source) or bar.weights is None):
+                    or (self.source is not None and source != self.source)):
+                self.valid = False
+                return
+            if bar.weights is UNPROJECTED:
+                bar.weights = volume_weights(bar.volume, bar.low[0], bar.high[0], band_ticks)
+            if bar.weights is None:
                 self.valid = False
                 return
             self.source = source
             self.last_end = bar.end
-            weights = self.weights
             for band, numerator, denominator in bar.weights:
                 previous = weights.get(band)
                 if previous is None:
@@ -154,8 +178,9 @@ class Profile:
                 divisor = gcd(combined_num, combined_den)
                 weights[band] = (combined_num // divisor, combined_den // divisor)
 
-    def levels(self, band_ticks, fraction):
+    def levels(self, history, end, band_ticks, fraction):
         # [D5] 使用共同分母判定權重相等及是否達到價值區門檻。
+        self.extend(history, end, band_ticks)
         if not self.valid or not self.weights:
             return None
         denominator = 1
@@ -252,9 +277,15 @@ class Structure:
         if len(window) == self.window_size:
             side = self.swing_side
             pivot = window[side]
-            neighbors = window[:side] + window[side + 1:]
-            new_high = all(pivot.high[0] > other.high[0] for other in neighbors)
-            new_low = all(pivot.low[0] < other.low[0] for other in neighbors)
+            pivot_high, pivot_low = pivot.high[0], pivot.low[0]
+            new_high = new_low = True
+            for index, neighbor in enumerate(window):
+                if index == side:
+                    continue
+                new_high = new_high and pivot_high > neighbor.high[0]
+                new_low = new_low and pivot_low < neighbor.low[0]
+                if not (new_high or new_low):
+                    break
         if new_high:
             self.swing_high, self.high_used = pivot, False
             self.short_wave = self.start_wave(pivot, -1)
@@ -277,13 +308,6 @@ class Structure:
             self.low_used = True
             return Breakout(-1, old_direction, self.swing_low, previous, bar, self.short_wave)
         return None
-
-    def extend_profiles(self, history, end):
-        # [D5]
-        if self.long_wave is not None:
-            self.long_wave.profile.extend(history, end)
-        if self.short_wave is not None:
-            self.short_wave.profile.extend(history, end)
 
 
 def record_price(snapshot, name, pair):
@@ -315,6 +339,7 @@ class Strategy:
         side = DEFAULTS["swing_side"]
         self.swing_window = 2 * side + 1
         self.minute_lookback = max(self.swing_window, (side + 2) * DEFAULTS["m15_minutes"])
+        self.quarter_span = int(np.timedelta64(DEFAULTS["m15_minutes"], "m") / np.timedelta64(1, "ns"))
         self.band_ticks = DEFAULTS["bin_width"] * PRICE_SCALE // POINT_SCALE
         self.value_fraction = decimal_ratio(DEFAULTS["value_area_fraction"])
         self.stop_distance = DEFAULTS["stop_buffer"] / POINT_SCALE
@@ -328,6 +353,8 @@ class Strategy:
         self.volume_column = None
         self.source_column = None
         self.history = []
+        self.rounded_prices = {}
+        self.next_quarter_probe = None
         self.quarter_breakout = None
         self.quarter_ob = None
         self.pois = {}
@@ -342,9 +369,10 @@ class Strategy:
         self.first_exit_reached = False
 
     def minute_bar(self, row, round_price):
-        bar = make_bar(row, self.minute_columns, round_price)
+        bar = make_bar(row, self.minute_columns, round_price, self.rounded_prices)
+        # [D5] 只保存這根觀測的來源和欄位值。需要參考價時才分攤至價格帶。
         bar.source = row[self.source_column]
-        bar.weights = volume_weights(row[self.volume_column], bar.low[0], bar.high[0], self.band_ticks)
+        bar.volume = row[self.volume_column]
         return bar
 
     def update_quarter(self, ctx, minute_end):
@@ -352,25 +380,54 @@ class Strategy:
         frame = ctx.bars("M15", self.swing_window)
         new_breakout = False
         if len(frame):
-            ends = frame["close_time"].to_numpy(dtype="datetime64[ns]").view(np.int64)
             window = self.quarter.window
-            if not window or ends[-1] > window[-1].end:
-                rows = frame.to_numpy()
-                if not window:
-                    self.quarter_columns = tuple(frame.columns.get_loc(name) for name in PRICE_COLUMNS)
-                    first = len(rows) - 1
-                    window.extend(make_bar(row, self.quarter_columns, ctx.round_price) for row in rows[:first])
-                else:
-                    first = ends.searchsorted(window[-1].end, side="right")
-                for row in rows[first:]:
-                    bar = make_bar(row, self.quarter_columns, ctx.round_price)
-                    breakout = self.quarter.advance(bar)
-                    if breakout is not None:
-                        self.quarter.extend_profiles(self.history, bar.end)
-                        self.update_pois(ctx.round_price, breakout)
-                        new_breakout = True
-        self.quarter.extend_profiles(self.history, minute_end)
+            rows = frame.to_numpy(copy=False)
+            round_price = ctx.round_price
+            rounded_prices = self.rounded_prices
+            if not window:
+                self.quarter_columns = tuple(frame.columns.get_loc(name) for name in PRICE_COLUMNS)
+                first = len(rows) - 1
+                window.extend(make_bar(row, self.quarter_columns, round_price, rounded_prices)
+                              for row in rows[:first])
+                last_end = None
+            else:
+                first = 0
+                last_end = window[-1].end
+            for row in rows[first:]:
+                if last_end is not None and timestamp_ns(row[self.quarter_columns[1]]) <= last_end:
+                    continue
+                bar = make_bar(row, self.quarter_columns, round_price, rounded_prices)
+                breakout = self.quarter.advance(bar)
+                if breakout is not None:
+                    self.update_pois(round_price, breakout)
+                    new_breakout = True
+
+            # M15 由 M1 按固定週期重採樣。用已見完整根的收盤相位跳過重複查詢。
+            last = window[-1]
+            span = self.quarter_span
+            self.next_quarter_probe = None
+            if last.end - last.start == span:
+                elapsed = (minute_end - last.end) // span
+                self.next_quarter_probe = last.end + (elapsed + 1) * span
+        if len(self.rounded_prices) >= PRICE_SCALE:
+            self.rounded_prices.clear()
+        self.prune_history()
         return new_breakout
+
+    def prune_history(self):
+        # [D5] 保留新擺點的補讀窗口，以及現有波段還未分攤的已收盤根。
+        history = self.history
+        if len(history) <= 2 * self.minute_lookback:
+            return
+        keep_from = history[-self.minute_lookback].start
+        for wave in (self.minute.long_wave, self.minute.short_wave, self.quarter.long_wave, self.quarter.short_wave):
+            if wave is not None and wave.profile.valid:
+                profile = wave.profile
+                needed = profile.start if profile.last_end is None else profile.last_end
+                keep_from = min(keep_from, needed)
+        first = history_start(history, keep_from)
+        if first >= len(history) // 2:
+            self.history = history[first:]
 
     def update_pois(self, round_price, breakout):
         # [E2] [E3] POI 固定在本次 M15 BOS，直到下一次 BOS。
@@ -384,7 +441,7 @@ class Strategy:
             if wave.ob is not None:
                 self.quarter_ob = wave.ob
                 pois["m15_ob"] = (wave.ob.low, wave.ob.high)
-            levels = wave.profile.levels(self.band_ticks, self.value_fraction)
+            levels = wave.profile.levels(self.history, breakout.current.end, self.band_ticks, self.value_fraction)
             if levels is not None:
                 for name, level in zip(("m15_val", "m15_poc", "m15_vah"), levels):
                     pair = price_pair(level, round_price)
@@ -406,7 +463,7 @@ class Strategy:
         lower, upper = max(fvg_low, ob.low), min(fvg_high, ob.high)
         if lower[0] > upper[0]:
             return None
-        levels = wave.profile.levels(self.band_ticks, self.value_fraction)
+        levels = wave.profile.levels(self.history, breakout.current.end, self.band_ticks, self.value_fraction)
         if levels is None:
             return None
         round_price = ctx.round_price
@@ -519,7 +576,7 @@ class Strategy:
         if not len(frame):
             return None
         round_price = ctx.round_price
-        rows = frame.to_numpy()
+        rows = frame.to_numpy(copy=False)
         if not window:
             self.minute_columns = tuple(frame.columns.get_loc(name) for name in PRICE_COLUMNS)
             self.volume_column = frame.columns.get_loc("volume")
@@ -533,13 +590,12 @@ class Strategy:
                 return None
             bar = self.minute_bar(row, round_price)
             self.history.append(bar)
-            if len(self.history) > self.minute_lookback:
-                del self.history[0]
 
         previous = window[-1] if window else None
-        new_quarter_breakout = self.update_quarter(ctx, bar.end)
+        new_quarter_breakout = False
+        if self.next_quarter_probe is None or bar.end >= self.next_quarter_probe:
+            new_quarter_breakout = self.update_quarter(ctx, bar.end)
         breakout = self.minute.advance(bar)
-        self.minute.extend_profiles(self.history, bar.end)
 
         # [F1] [E5] [E8]
         position, order = ctx.position, ctx.order
