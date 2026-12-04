@@ -1,0 +1,67 @@
+{
+ "code": "yt_2h5rypi6zyo_a708_i01",
+ "title": "高一级周期（1D/4H）最新被突破主摆动位（Major Swing Level）回踩叠加本周期（4H/1H）实体-影线终",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_2h5rypi6zyo_a708_i01.md",
+ "created": "2026-12-04T13:11:00+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "2h5ryPi6ZYo:I01",
+  "path": "收件/視頻md/待上传/2h5ryPi6ZYo_v2.8.md.docx",
+  "fingerprint": "0b8b02849d024dd98c59cbe6944bfb6b1f1e3d065ca019ba3e1dd84ad404ffde",
+  "plan": "p20261204-113537-359159",
+  "title": "高一级周期（1D/4H）最新被突破主摆动位（Major Swing Level）回踩叠加本周期（4H/1H）实体-影线终止区双底/双顶与同向K线收盘策略（1倍ATR止损版）",
+  "family_id": "main_2h5rypi6zyo_i01_ca5f143c678f",
+  "source_archive": {
+   "sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+   "size_bytes": 872477,
+   "archive_ref": "66/667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1.docx",
+   "filename": "2h5ryPi6ZYo_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "2h5ryPi6ZYo:I01",
+  "fingerprint": "0b8b02849d024dd98c59cbe6944bfb6b1f1e3d065ca019ba3e1dd84ad404ffde",
+  "normalized_sha256": "4aec0990dc414f1e0a1b054c243a2815965b4fae378d63472c633b78603255ca",
+  "version": "2.8",
+  "raw_sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+  "archive": {
+   "sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+   "size_bytes": 872477,
+   "archive_ref": "66/667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1.docx",
+   "filename": "2h5ryPi6ZYo_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
+  "prepared_size_bytes": 17323
+ },
+ "updated": "2026-12-04T13:11:00+00:00"
+}
