@@ -431,6 +431,58 @@
     "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
     "result_sha256": "71bdd09a8796f2d590f83cdb653d79ab68d7879f91cff5bd27c8978beb1c4bcc"
    }
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-04T09:43:56+00:00",
+   "finished": "2026-12-04T09:58:55+00:00",
+   "seconds": 899.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "09-review-20261204-094356",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1833856,
+      "cached_input_tokens": 1743360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 33160,
+      "reasoning_output_tokens": 8475
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 702.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1833856,
+    "cached_input_tokens": 1743360,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 33160,
+    "reasoning_output_tokens": 8475
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 702.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "28e68e29d74f145854b79bebc979056bbd0a297ebd2ad3d75f8bb0903f84e417",
+    "code_sha256": "5dd43bfbb1ec37478ff1d9f49c12cf153247a6a041855847f55da3398ce1f279",
+    "params_sha256": "7edf077e1ad51e3af4c41c247eb60e82c86ff3d60aa22ecf84ba921bf13d4d81",
+    "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
+    "result_sha256": "04a974b8afed3fdb8ceead3ed373a788023b3cdd072642d64990256d5d3a4b59"
+   }
   }
  ],
  "lint": {
@@ -483,17 +535,17 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261203-090909.md",
+  "sample": "抽查-v1-20261204-094703.md",
   "verdicts": [],
   "overall": "平台計算未成功，無法形成抽查結論",
   "calculation": {
    "state": "error",
-   "sha256": "56f399669f24db7e48981551068896f97f356015ad973efc12ccf65b0eb2cb61",
+   "sha256": "7d0c5315c67be2fb371a079ba4092c1a9ebf7bc769956f92bf6b102303473f4d",
    "returncode": 1,
-   "duration_s": 0.381,
+   "duration_s": 0.583,
    "error": "計算程序失敗",
    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "8c149a327d2ff101e8236f934adcf029a36b6c634638b4f7bbb3a6ab3b958e24"
+   "stderr_sha256": "b0ee02b2f9af0d177e5401b411f50f48f01cd56753ff58eaf2e3a8bf32352acf"
   }
  },
  "ruling_mode": "ai",
@@ -545,7 +597,7 @@
   "prepared_sha256": "85f10d11ae228d55c45ea8606270250f4033256cbb376b1d2078802c5da499e0",
   "prepared_size_bytes": 6753
  },
- "updated": "2026-12-03T09:20:14+00:00",
+ "updated": "2026-12-04T09:58:55+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
