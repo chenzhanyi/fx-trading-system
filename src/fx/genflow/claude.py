@@ -103,7 +103,8 @@ class RunResult:
     denials: list = field(default_factory=list)
     message: str = ""
     stderr_tail: str = ""
-    material_read: bool | None = None  # Source read observed in a Codex rule-sheet workspace.
+    material_read: bool | None = None
+    read_sources: set[str] = field(default_factory=set)
 
 
 def _short(s: str, n: int = 120) -> str:

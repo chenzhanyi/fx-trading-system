@@ -24,6 +24,7 @@ class RiskState:
     daily_locked: bool = False
     holdings: Holding = field(default_factory=Holding)
     recovery_ready: bool = True
+    manual_mode: str = "allow"
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,8 @@ def decide(state: RiskState, intent: Intent, market: Market, cfg: Config) -> Dec
     reasons: list[str] = []
     if state.halted:
         reasons.append("halted")
+    if state.manual_mode != "allow":
+        reasons.append("manual_reduce_only" if state.manual_mode == "reduce_only" else "manual_halted")
     if not state.recovery_ready:
         reasons.append("recovery_pending")
     if not state_ok or not intent_ok:

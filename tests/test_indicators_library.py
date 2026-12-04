@@ -302,16 +302,15 @@ def test_frozen_strategy_function_cross_checks():
     # including flat windows, and its np.where turns NaN deltas into zero movement.
     assert ind.rsi(np.ones(5), 2)[-1] == 50.0  # frozen RSI returns 100 on a flat run
 
-    ema_frozen = _extract_frozen("yt_macxr4jojjq_8023_i01", {"ema"})["ema"]
+    # Reference outputs from yt_macxr4jojjq_8023_i01 at 38e6a97, before it imported fx.indicators.
     finite = np.array([1.2, 1.8, .9, 3.1, 2.2, 4.8, 4.1, 5.3])
-    _same(ind.ema(finite, 3), ema_frozen(finite, 3))
-    # That implementation expects a finite uninterrupted prefix and does not reset across NaN gaps.
-
-    # This frozen ATR takes a separately supplied previous close for its first TR.
-    frozen_atr = _extract_frozen("yt_macxr4jojjq_8023_i01", {"wilder_atr"})["wilder_atr"]
-    actual = frozen_atr(high, low, close, previous_close=close[0] - 10, period=3)
-    ordinary = ind.atr_series(high, low, close, 3)
-    assert actual[2] != ordinary[2]
+    _same(ind.ema(finite, 3), [np.nan, np.nan, 1.3, 2.2, 2.2, 3.5, 3.8, 4.55])
+    # With an explicit previous close of close[0] - 10, the reference's first ATR was 5.
+    # The library starts at the first bar's high-low range instead.
+    tr = ind.true_range(high, low, close).copy()
+    tr[0] = high[0] - (close[0] - 10)
+    assert ind.rma(tr, 3)[2] == pytest.approx(5.0)
+    assert ind.atr_series(high, low, close, 3)[2] == pytest.approx(11 / 6)
 
 
 @pytest.mark.parametrize("function,arguments", [

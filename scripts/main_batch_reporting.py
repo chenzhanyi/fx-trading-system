@@ -43,6 +43,15 @@ def report_to_markdown(report, global_getter):
     lines.extend(["", "## 篩查門序分布", "", "| 篩查結果 | 數量 |", "|---|---:|"])
     for category, count in sorted((report.get("screen_category_counts") or {}).items()):
         lines.append(f"| {category} | {count} |")
+    review = report.get("first_round_halt_review")
+    if review:
+        lines.extend(["", "## 舊版首輪停點覆核", "", f"- 原停點：{review['original_reason']}",
+                      f"- 覆核時間：{review['reviewed_at']}", f"- 原報告：`{review['backup']}`", "",
+                      "| Key | 策略 | 版本 | 舊版處置 | 依據 |", "|---|---|---:|---|---|"])
+        labels = {"deferred": "人工暫緩", "closed": "複核結案", "preserved": "保留歷史", "qualified": "已核資格"}
+        for item in review["items"]:
+            lines.append(f"| {item['key']} | {item['code']} | {item['version']} | "
+                         f"{labels.get(item['status'], item['status'])} | {item['reason']} |")
     case_notes = report.get("case_annotations") or {}
     if case_notes:
         lines.extend(["", "## 個案補註（保留原生成結論）", ""])

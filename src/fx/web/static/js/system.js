@@ -17,8 +17,42 @@
   const batchControlLocked = (key) => batchActionsInFlight.has(String(key)) || batchRefreshRequired.has(String(key)) ||
     batchRefreshFailed || batchSourceFault || batchControlFaults.has(String(key));
   const batchDataStale = (batch) => batch.stale === true || ["stale", "fault", "unknown"].includes(batch.freshness);
-  const batchActionAllowlist = new Set(["pause", "resume", "cancel"]);
+  const { batchStepLabel, validPendingBatchReceipt: validPendingReceipt } = FX;
   const ledgerReviews = new Map();
+  const firstRoundReviews = new Map();
+
+  function firstRoundReviewControls(batch, reload) {
+    const id = batch.id, view = firstRoundReviews.get(id) || {};
+    const labels = { deferred: "人工暫緩", closed: "複核結案", preserved: "保留歷史", review: "人工複核中",
+      qualified: "已核資格", pending: "待核實" };
+    const feedback = h("div.small", { role: "status" }, view.message || "");
+    const receipt = view.result;
+    const ready = receipt?.state === "ready";
+    const button = h("button.btn.ghost", { type: "button", disabled: !!view.busy, onclick: async () => {
+      if (firstRoundReviews.get(id)?.busy) return;
+      const message = ready ? "正在依原批次規則結算首輪…" : "正在核對原批次與舊版處置收據…";
+      firstRoundReviews.set(id, { busy: true, message });
+      button.disabled = true;
+      feedback.textContent = message;
+      try {
+        const result = await FX.post(`/api/batches/${encodeURIComponent(id)}/first-round-review`,
+          ready ? { review_id: receipt.review_id } : {});
+        if (result.state === "reconciled" || result.state === "already_reconciled") {
+          firstRoundReviews.delete(id);
+        } else {
+          firstRoundReviews.set(id, { result, message: result.state === "ready"
+            ? "處置已核實。確認後會結算本批既有首輪結果，後續批次依原排程進行。"
+            : "本批仍有項目待核實。完成策略處置或取得首輪收據後，可再次覆核。" });
+        }
+      } catch (error) {
+        firstRoundReviews.set(id, { message: error.message || "無法取得首輪覆核結果。" });
+      } finally {
+        await reload();
+      }
+    } }, ready ? "確認並結算本批首輪" : "覆核舊版首輪停點");
+    return h("div", null, feedback, (receipt?.items || []).map(item =>
+      h("div.small.muted", null, `${item.code} v${item.version} · ${labels[item.status] || item.status} · ${item.reason}`)), button);
+  }
 
   function ledgerReviewControls(batch, reload) {
     const id = batch.id;
@@ -218,20 +252,6 @@
   function batchRows(operations) {
     const b = operations.batches || {};
     return Array.isArray(b) ? b : (b.batches || []);
-  }
-
-  function batchStepLabel(step) {
-    const labels = { control_marker: "批次旗標", native_pause: "暫停原生計劃",
-      native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" };
-    return Object.hasOwn(labels, String(step)) ? labels[String(step)] : textOr(step, "其他步驟");
-  }
-  function validPendingReceipt(requestId, item, batchId) {
-    const receipt = item?.receipt || {};
-    return receipt.request_id === requestId && receipt.retry_eligible === true && !!receipt.pending_steps?.length &&
-      batchActionAllowlist.has(item.action) && !!item.version && (!batchId || String(item.batchId) === String(batchId)) &&
-      (!receipt.batch_id || String(receipt.batch_id) === String(item.batchId)) &&
-      (!receipt.action || receipt.action === item.action) &&
-      (!receipt.requested_version || receipt.requested_version === item.version);
   }
 
   function batchReceiptCard(requestId, item, reload, unavailableReason = "") {
@@ -438,7 +458,7 @@
         return submitBatchControl({ batchId: batch.id, action, version: batch.version,
           requestId: crypto.randomUUID(), reload, confirmCancel: action === "cancel", buttons: actions });
       }
-      if (controlsAvailable && !inlineReceipt) for (const action of [...new Set(available)].filter((action) => batchActionAllowlist.has(action))) {
+      if (controlsAvailable && !inlineReceipt) for (const action of [...new Set(available)].filter(FX.isBatchControlAction)) {
         const title = { pause: "暫停", resume: "續跑", cancel: "取消" }[action];
         actions.push(h(`button.btn.${action === "cancel" ? "danger" : "ghost"}`, { type: "button", "data-focus-key": `system-batch:${batch.id}:${action}`, disabled: batchActionsInFlight.has(key), onclick: () => act(action) }, title));
       }
@@ -458,6 +478,7 @@
         notice ? h("div.small.warn", { role: "status" }, `${operationText(notice.message)}${notice.receipt ? `；已完成：${(notice.receipt.completed_steps || []).map(batchStepLabel).join("、") || "無"}；失敗步驟：${notice.receipt.failed_step ? batchStepLabel(notice.receipt.failed_step) : "—"}；待處理：${(notice.receipt.pending_steps || []).map(batchStepLabel).join("、") || "無"}` : ""}`) : null,
         batch.error_summary ? h("div.small.badge.fault", null, operationText(batch.error_summary)) : null,
         batch.ledger_review_available && !batchSourceFault ? ledgerReviewControls(batch, reload) : null,
+        batch.first_round_review_available && !batchSourceFault ? firstRoundReviewControls(batch, reload) : null,
         inlineReceipt ? batchReceiptCard(inlineReceipt[0], inlineReceipt[1], reload, retryUnavailableReason) : h("div.operation-actions", null, actions));
     })) : h("p.muted", null, "目前沒有已登記批次。"));
 

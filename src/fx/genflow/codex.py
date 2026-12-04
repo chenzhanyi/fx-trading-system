@@ -11,6 +11,8 @@ from .claude import SYS_PATH
 from .prompts import CLAUDE_FILE_TOOLS
 
 
+_CALC_PREPARE = "# __CALC_PREPARE__ "
+_CALC_CONCLUSION = "# __CALC_CONCLUSION__ "
 _FILE_TOOLS = """從本次工作目錄根目錄用 Codex 的 shell 工具讀取任務材料。可單獨執行 `cat '相對檔案路徑'`，
 長檔可執行 `sed -n '1,160p' '相對檔案路徑'` 並按需要換行號。把範例路徑換成任務所列的實際檔案。
 列出材料目錄可用 `ls '相對目錄路徑'`。用 apply_patch 建立或更新本步指定的產出檔案。
@@ -22,9 +24,7 @@ def _platform_validation_prompts(role: str, instructions: str, task: str) -> tup
     """Use Codex's workspace tools and leave Python validation to the platform."""
     task = task.replace(CLAUDE_FILE_TOOLS, _FILE_TOOLS, 1)
     if role == "sheet":
-        instructions += ('\n先用任務允許的讀取命令閱讀原文。工具無法讀取材料或寫入產出時，'
-                         '交付結論JSON {"status":"tool_blocked","reasons":["具體失敗原因"]}。'
-                         'engine_gap 僅用於已讀原文中交易引擎無法實作的要求。\n')
+        instructions += "\n先用任務允許的讀取命令閱讀原文，再判斷必要資料與校驗基礎倉位。\n"
         instructions = instructions.replace(
             "寫完後運行 `python -m fx strategy lint <代號>`，把報出的問題改掉。",
             "完成規則單後交付；平台收回文件後會執行 lint，請勿在此 Codex 角色中執行 Python 校驗命令。",
@@ -55,9 +55,10 @@ def _platform_validation_prompts(role: str, instructions: str, task: str) -> tup
             '- 完成並交付實現：`"status": "done"`；lint、verify 由平台執行。',
         )
     elif role == "review":
-        if "__CALC_PREPARE__" in task:
-            instructions += "抽查準備階段只允許建立 calc/audit.py。此階段不提供 Python 執行入口，不得讀 strategy.py，不得自報執行結果。"
-        elif "__CALC_CONCLUSION__" in task:
+        if task.startswith(_CALC_PREPARE):
+            instructions = instructions.partition("\n### 抽查結論交付\n")[0]
+            instructions += "\n抽查準備階段只允許建立 calc/audit.py。本階段只交付核算腳本，逐筆判定由後續結論階段完成。不得讀 strategy.py、執行腳本或自報執行結果。"
+        elif task.startswith(_CALC_CONCLUSION):
             instructions += "抽查結論階段只能讀取平台已執行的完整結果文件及原始規則單/樣本，唯一可寫路徑是任務指定的抽查報告。不得修改計算腳本或stdout/stderr/result，不得聲稱未出現在平台輸出中的計算結果。"
         else:
             task = task.replace(
@@ -79,7 +80,7 @@ def build_argv(binary: str, *, instructions: str, task: str, writable: list[str]
     instructions += "\n\n本次使用 Codex CLI。只能使用當前工作目錄裡提供的材料，其他內容均不可讀。"
     if role in ("sheet", "impl"):
         instructions += "寫規則單與寫實現時，平台會在收回文件後執行 lint、verify，請交付文件並如實說明校驗由平台執行。"
-    elif role == "review" and not any(marker in task for marker in ("__CALC_PREPARE__", "__CALC_CONCLUSION__")):
+    elif role == "review" and not task.startswith((_CALC_PREPARE, _CALC_CONCLUSION)):
         instructions += (
             "目前此 Codex 抽查角色沒有可用的 Python 計算入口。可在 calc/ 準備核算腳本供平台檢查，但不得聲稱已執行。"
             "能依材料直接核實的逐項核實；需要計算而無法獨立核實的標為算不出來。"

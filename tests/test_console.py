@@ -257,6 +257,58 @@ def test_strategy_detail(site):
     assert "<script>" in r["text"]                                      # 原樣給文本，前端只當文本渲染
 
 
+def test_catalog_keeps_archived_verdict_separate_from_current_eligibility(site, tmp_path):
+    from test_screen_legacy_review import archive
+
+    directory = make_strategy(tmp_path / "strategies", "archived_example")
+    _screen_record(directory, passed=True)
+    path = directory / "篩選記錄.json"
+    original = json.loads(path.read_bytes())
+    archive(tmp_path, {directory.name: original})
+    path.unlink()
+    row = site["c"]._row(directory, {}, None)
+    assert row["lifecycle"] == "historical"
+    assert row["screen"]["archived"]["passed"] is True
+    assert row["screen"]["state"] == "none" and not row["screen"]["passed"]
+    archive(tmp_path, {directory.name: {**original, "code_sha256": "0" * 64}})
+    assert site["c"]._row(directory, {}, None)["screen"]["archived"] is None
+
+
+@pytest.mark.parametrize("stage", ["pending_cohort", "redundant", "batch_cancelled"])
+def test_strategy_library_distinguishes_v2_cohort_outcomes(site, tmp_path, stage):
+    directory = make_strategy(tmp_path / "strategies", "cohort_example")
+    _screen_record(directory, passed=False)
+    path = directory / "篩選記錄.json"
+    record = json.loads(path.read_bytes())
+    record.update(ruleset_id="two_round_v2", cohort={"status": stage},
+                  gates={"A1": {"status": "pass"}, "A4": {"status": stage, "unused_metrics": [1]}})
+    path.write_text(json.dumps(record), encoding="utf-8")
+    detail = site["c"]._read_strategy(directory, {}, detail=True)
+    assert detail["lifecycle"] == stage and detail["screen"]["state"] == "current"
+    assert [g["id"] for g in detail["screen_record"]["gates"]] == ["A1", "A4"]
+    assert detail["screen_record"]["gates"][1] == {"id": "A4", "name": None, "status": stage}
+
+
+def test_strategy_detail_reports_generation_freeze_and_verification_engines_separately(site, tmp_path):
+    from fx.stratgen import freeze
+    from fx.stratgen.engine_stamp import stamp_generated_source
+
+    directory = make_strategy(tmp_path / "strategies", "engine_example")
+    code = directory / "strategy.py"
+    assert site["c"]._read_strategy(directory, {}, detail=True)["engines"]["generation"] is None
+    code.write_bytes(stamp_generated_source(code.read_bytes(), "a" * 64))
+    path = directory / freeze.FREEZE_NAME
+    frozen = json.loads(path.read_bytes())
+    frozen["current"]["deps"] = {"combined": "b" * 64}
+    path.write_text(json.dumps(frozen), encoding="utf-8")
+    (directory / freeze.VERIFY_NAME).write_text(json.dumps({"deps": {"combined": "c" * 64}}), encoding="utf-8")
+    detail = site["c"]._read_strategy(directory, {}, detail=True)
+    assert detail["engines"] == {"generation": "a" * 64, "frozen": "b" * 64, "verified": "c" * 64}
+    assert detail["verify"]["current"] is False and detail["freeze"]["status"] == "mismatch"
+    (directory / freeze.VERIFY_NAME).write_text(json.dumps({"deps": "unknown"}), encoding="utf-8")
+    assert site["c"]._read_strategy(directory, {}, detail=True)["engines"]["verified"] is None
+
+
 @pytest.mark.parametrize("code", ["../strategies", "ABC", "", "a" * 60, "x/y", "nonexist", None])
 def test_strategy_detail_bad_codes(site, code):
     with pytest.raises(ApiError) as e:
@@ -294,6 +346,61 @@ def test_overview(site):
     assert all({"version", "ruleset_id", "gates"} <= set(row) for row in o["recent"]["screens"])
     assert all(row["gates"] is None or isinstance(row["gates"], dict) for row in o["recent"]["screens"])
     json.dumps(o, allow_nan=False)
+
+
+def test_status_matches_full_flow_summary_and_overview_keeps_recent_names(site, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from fx.genflow import flow, questions
+    from genflow_util import QUESTIONS, sheet_with
+
+    gen = flow.Flow(tmp_path / "gen", cfg=flow.GenConfig(max_parallel=3), tools=object(),
+                    log_root=tmp_path / "logs", start_workers=False)
+    gen.paused, gen.pause_reason = True, "測試暫停"
+    console = site["c"]
+    monkeypatch.setattr(console, "gen", gen)
+    sheet = sheet_with(QUESTIONS).replace("均線交叉（示例）", "規則單裡的名稱")
+    for code, state, day in (("named", "awaiting_ruling", 5), ("replaced", "awaiting_ruling", 5),
+                             ("ok", "freezable", 4), ("bad", "freezable", 3),
+                             ("running", "running", 2), ("queued", "queued", 1)):
+        directory = gen.root / code
+        directory.mkdir(parents=True)
+        task = {"state": state, "title": code, "updated": f"2026-11-{day:02}T00:00:00Z"}
+        if code == "ok":
+            task["review"] = {"verdicts": [{"verdict": "符合"}]}
+        if state == "awaiting_ruling":
+            (directory / "規則單.md").write_text(sheet, encoding="utf-8")
+        (directory / "流程狀態.json").write_text(json.dumps(task), encoding="utf-8")
+
+    replacements = {"replaced": {"by": "named"}}
+    superseded = Mock(side_effect=lambda: dict(replacements))
+    monkeypatch.setattr(flow, "superseded", superseded)
+
+    full = console.gen_summary()
+    tasks = full.pop("tasks")
+    assert superseded.call_count == 1
+    assert full == {"enabled": True, "total": 6, "running": 1, "queued": 1, "awaiting": 1,
+                    "awaiting_questions": 2, "awaiting_required": 1, "needs_you": 1, "freezable": 1,
+                    "failed": 1, "frozen": 0, "paused": True, "pause_reason": "測試暫停", "max_parallel": 3,
+                    "by_state": {"review_failed": 1, "awaiting_ruling": 1, "freezable": 1,
+                                 "queued": 1, "superseded": 1, "running": 1}}
+    overview = console.overview()[1]
+    assert superseded.call_count == 2 and overview["gen"] == full
+    recent = overview["recent"]["gen"]
+    assert [row["code"] for row in recent] == ["named", "replaced", "ok", "bad", "running"]
+    expected = sorted(tasks, key=lambda row: row["updated"], reverse=True)[:5]
+    assert recent == [{key: row[key] for key in ("code", "name", "state", "state_label", "updated")} for row in expected]
+    assert recent[0]["name"] == "規則單裡的名稱"
+
+    monkeypatch.setattr(gen, "list", lambda: pytest.fail("status constructed full task rows"))
+    opened = Mock(wraps=questions.open_questions)
+    monkeypatch.setattr(questions, "open_questions", opened)
+    assert console.status()[1]["gen"] == full
+    opened.assert_called_once_with(gen.root / "named")
+    replacements.clear()
+    second = console.status()[1]["gen"]
+    assert second["awaiting"] == 2 and second["awaiting_questions"] == 4 and second["awaiting_required"] == 2
+    assert superseded.call_count == 4
 
 
 def test_overview_roadmap_error_is_attention(site, tmp_path):
@@ -367,6 +474,38 @@ def _req(srv, method, path, body=None, headers=None):
     data = r.read()
     c.close()
     return r.status, data
+
+
+def test_http_strategy_preview_cold_then_complete(srv):
+    with srv.console._lock:
+        srv.console._lint_cache.clear()
+    status, body = _req(srv, "GET", "/api/strategies?view=preview")
+    assert status == 200 and json.loads(body)["lint_pending"]
+    status, body = _req(srv, "GET", "/api/strategies")
+    full = json.loads(body)
+    assert status == 200 and "lint_pending" not in full
+    assert all(row["lint"] is not None for row in full["strategies"])
+    status, body = _req(srv, "GET", "/api/strategies?view=preview")
+    assert status == 200 and json.loads(body) == full
+
+
+@pytest.mark.parametrize("path", ["/api/strategies", "/api/strategies/fresh"])
+def test_http_complete_strategy_read_reports_retry_during_continuous_changes(srv, monkeypatch, path):
+    signature = srv.console._lint_signature
+    calls = 0
+
+    def changing(directory):
+        nonlocal calls
+        key = signature(directory)
+        if directory.name == "fresh":
+            calls += 1
+            return key, calls
+        return key
+
+    monkeypatch.setattr(srv.console, "_lint_signature", changing)
+    status, body = _req(srv, "GET", path)
+    assert status == 503 and calls == 4
+    assert "重試" in json.loads(body)["error"]
 
 
 @pytest.mark.parametrize("path", ["/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system",
@@ -627,7 +766,7 @@ class El_ extends Node_ { constructor(tag) { super(); this.nodeType = 1; this.ta
   set innerHTML(v) { throw new Error("innerHTML used"); } }
 globalThis.Node = Node_;
 globalThis.document = { createElement: (t) => new El_(t), createTextNode: (t) => new Text_(t), createElementNS: (ns, t) => new El_(t),
-  addEventListener() {}, documentElement: { dataset: {}, setAttribute() {} }, querySelector: () => null, querySelectorAll: () => [] };
+  addEventListener() {}, removeEventListener() {}, documentElement: { dataset: {}, setAttribute() {} }, querySelector: () => null, querySelectorAll: () => [] };
 globalThis.window = globalThis; globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.location = { hash: "" }; globalThis.addEventListener = () => {};

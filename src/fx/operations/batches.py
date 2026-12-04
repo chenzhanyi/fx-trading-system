@@ -22,6 +22,42 @@ from pathlib import Path
 MAIN_MANIFEST = "main-batch-manifest-2026-11-20.json"
 CONTROL_MAX_AGE_SECONDS = 24 * 60 * 60
 FOREIGN_LEDGER_WRITE = "四本保護賬本被非影子服務改動"
+FIRST_ROUND_HOLD = "派工/來源完整性尚未核實"
+
+
+@contextlib.contextmanager
+def batch_control_lock(repo_root, *, wait=True):
+    """Serialize control decisions across the console and coordinator processes."""
+    import fcntl
+    fd = os.open(str(repo_root), os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("批次控制忙碌，請稍後再覆核") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def legacy_stop_keys(report):
+    """Select original held legacy freezes; other stop reasons retain their own disposition."""
+    keys = []
+    items = report.get("items")
+    screen = report.get("screen")
+    if not isinstance(items, list) or not isinstance(screen, dict):
+        return keys
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "done":
+            continue
+        row = screen.get(item.get("key"))
+        freeze = item.get("freeze_evidence")
+        if (isinstance(row, dict) and row.get("state") == "held"
+                and row.get("category") in ("source_integrity_mismatch", "classification_missing", "legacy_review_pending")
+                and row.get("code") == item.get("code") and isinstance(freeze, dict)
+                and freeze.get("screen_v2") is None):
+            keys.append(item["key"])
+    return keys
 
 
 def operator_manages_batch_quota(directory, batch_sha256):
@@ -130,26 +166,141 @@ class BatchOperations:
             return default, True
 
     @classmethod
-    def pending_screen_codes(cls, state_root: Path) -> set[str]:
-        """Strategies whose registered batch still owns first-round verification and dispatch."""
-        plan_ids, keys = set(), set()
+    def _batch_allows_idle_screen(cls, directory, checkpoint, active):
+        number, digest = active.get("number"), active.get("batch_sha256")
+        if checkpoint.get("halted") or type(number) is not int or not re.fullmatch("[0-9a-f]{64}", digest or ""):
+            return False
+        controls = directory / "cohorts" / f"batch-{number:03d}" / "first-round"
+        if any((p / flag).exists() for p in (directory, controls) for flag in ("PAUSE", "CANCEL")):
+            return False
+        docs = directory.parent.parent / "docs"
+        namespace = directory.name.removesuffix("-coordinator")
+        manifest_digest = checkpoint.get("manifest_sha256")
+        if not isinstance(manifest_digest, str):
+            return False
+        if namespace == "main-batch":
+            path = docs / MAIN_MANIFEST
+        elif re.fullmatch(r"cot-main-\d{3}-[0-9a-f]{12}", namespace):
+            seq = namespace.split("-")[2]
+            path = docs / f"cot-main-batch-{seq}-{manifest_digest[:12]}.json"
+        else:
+            return False
+        manifest = cls._read(path, {})
+        if (not manifest or _canonical_sha(manifest) != manifest_digest
+                or (namespace != "main-batch" and manifest.get("coordinator_namespace") != namespace)):
+            return False
+        batch = next((b for b in manifest.get("batches", []) if b.get("number") == number), {})
+        return (batch.get("sha256") == digest and active.get("keys") == batch.get("keys")
+                and active.get("origin_family_ids") == batch.get("family_ids")
+                and active.get("fingerprints") == {k: v["fingerprint"] for k, v in batch.get("idea_snapshots", {}).items()})
+
+    @classmethod
+    def active_screen_batches(cls, state_root: Path):
         for path in state_root.glob("*-coordinator/checkpoint.json"):
             cp, fault = cls._read_checked(path, {})
             if fault or not isinstance(cp, dict):
                 raise ValueError("無法核對批次的篩選範圍")
             active = cp.get("active_batch") or {}
-            if active.get("plan_id"):
-                plan_ids.add(active["plan_id"])
+            if not isinstance(active, dict):
+                raise ValueError("無法核對批次的篩選範圍")
+            if active:
+                yield path.parent, cp, active
+
+    @classmethod
+    def _halted_screen_members(cls, state_root):
+        # At a terminal first-round stop the coordinator has already cleared active_batch.
+        # A later ordinary screen of an original held version must still be scored with its batch.
+        directory = state_root / "main-batch-coordinator"
+        cp, fault = cls._read_checked(directory / "checkpoint.json", {})
+        if fault or not isinstance(cp, dict):
+            raise ValueError("無法核對主批停點")
+        halt = cp.get("halted")
+        if not isinstance(halt, dict) or halt.get("reason") != FIRST_ROUND_HOLD:
+            return {}
+        number = halt.get("batch")
+        if type(number) is not int or number != cp.get("next_batch") or cp.get("active_batch"):
+            raise ValueError("原批次停點與當前批次不符")
+        path = state_root.parent / "reports/main-batches-20261120" / f"batch-{number:02d}.json"
+        manifest = cls._read(state_root.parent / "docs" / MAIN_MANIFEST, {})
+        report = cls._read(path, {})
+        if (Path(halt.get("report") or "") != path or not manifest or not report
+                or _canonical_sha(manifest) != cp.get("manifest_sha256")
+                or report.get("manifest_sha256") != cp["manifest_sha256"]):
+            raise ValueError("無法核對原批次停點所屬清單")
+        batch = next((b for b in manifest["batches"] if b.get("number") == number), {})
+        if (not batch or batch.get("sha256") != report.get("batch_sha256")
+                or report.get("batch") != number or report.get("keys") != batch.get("keys")):
+            raise ValueError("無法核對原批次停點的鍵集")
+        controls = directory / "cohorts" / f"batch-{number:03d}" / "first-round"
+        ready = not any((p / marker).exists() for p in (directory, controls) for marker in ("CANCEL", "PAUSE"))
+        held = set(legacy_stop_keys(report))
+        members = {}
+        for item in report.get("items", []):
+            key = item["key"]
+            if key not in held:
+                continue
+            code = item["code"]
+            if not isinstance(code, str) or not re.fullmatch("[a-z][a-z0-9_]{0,47}", code):
+                raise ValueError("停點項目的策略代號不符")
+            if key not in batch["family_ids"] or key not in batch["idea_snapshots"]:
+                raise ValueError("停點項目不屬於登記批次")
+            identity = {k: item["freeze_evidence"].get(k) for k in ("version", "sheet_sha256", "code_sha256")}
+            current = (cls._read(state_root.parent / "strategies" / code / "凍結.json", {}) or {}).get("current") or {}
+            if not all(value and current.get(k) == value for k, value in identity.items()):
+                continue
+            members[code] = {"batch": batch["sha256"], "plan": report.get("plan_id"), "key": key,
+                             "family": batch["family_ids"][key], "fingerprint": batch["idea_snapshots"][key]["fingerprint"],
+                             "ready": ready, "review_freeze": identity}
+        return members
+
+    @classmethod
+    def screen_members(cls, state_root: Path) -> dict:
+        """Bind native plan items to the registered batch that will adjudicate their results."""
+        from ..screen import batch_state
+        archived = batch_state.archived_cancelled_members(state_root)
+        members = {code: {"cancelled_versions": versions, "archived": True}
+                   for code, versions in archived.items()}
+        for code, member in cls._halted_screen_members(state_root).items():
+            members[code] = {**members.get(code, {}), **member}
+            members[code].pop("archived", None)
+        plans, keys = {}, set()
+        for directory, cp, active in cls.active_screen_batches(state_root):
             keys.update(active.get("keys") or [])
-        if not plan_ids and not keys:
-            return set()
+            plan_id = active.get("plan_id")
+            if not plan_id:
+                continue
+            if plan_id in plans:
+                raise ValueError("同一生成計劃對應多個篩選批次")
+            cancelled = batch_state.cancellation_requested(state_root, active.get("batch_sha256"))
+            plans[plan_id] = active, cls._batch_allows_idle_screen(directory, cp, active), cancelled
+        if not plans and not keys:
+            return members
         book, fault = cls._read_checked(state_root / "inbox" / "轉換計劃.json", {})
         if fault or not isinstance(book, dict):
             raise ValueError("無法核對批次的策略清單")
-        plans = [book.get("active"), *(book.get("history") or [])]
-        return {item["code"] for plan in plans if plan
-                for item in plan.get("items", []) if item.get("code")
-                and (plan.get("id") in plan_ids or item.get("key") in keys)}
+        for plan in [*(book.get("history") or []), book.get("active")]:
+            if not plan:
+                continue
+            owner = plans.get(plan.get("id"))
+            for item in plan.get("items", []):
+                code, key = item.get("code"), item.get("key")
+                if not code or (not owner and key not in keys):
+                    continue
+                members.setdefault(code, None)  # Unconfirmed ownership reserves the code.
+                if owner is None:
+                    continue
+                active, can_start, cancelled = owner
+                members[code] = {"batch": active.get("batch_sha256"), "plan": plan["id"], "key": key,
+                    "family": (active.get("origin_family_ids") or {}).get(key),
+                    "fingerprint": (active.get("fingerprints") or {}).get(key),
+                    **({"cancelled": True} if cancelled or plan.get("state") == "cancelled" else {}),
+                    "ready": not cancelled and can_start and item.get("status") == "done"
+                             and plan.get("state") in ("running", "done", "failed", "waiting", "skipped")}
+        return members
+
+    @classmethod
+    def pending_screen_codes(cls, state_root: Path) -> set[str]:
+        return set(cls.screen_members(state_root))
 
     def _native_control_dir(self, plan_id):
         digest = hashlib.sha256(str(plan_id).encode("utf-8")).hexdigest()[:24]
@@ -379,6 +530,11 @@ class BatchOperations:
                     "available_actions": available_actions,
                     "ledger_review_available": namespace == "main" and state == "halted"
                         and halted.get("reason") == FOREIGN_LEDGER_WRITE and not cp_fault and not report_fault,
+                    "first_round_review_available": namespace == "main" and state == "halted"
+                        and halted.get("reason") == FIRST_ROUND_HOLD and not data_fault
+                        and bool(legacy_stop_keys(report) or report.get("first_round_halt_review")),
+                    "first_round_review_id": (completed.get(str(number), {}).get("first_round_halt_review") or {}).get("review_id")
+                        if isinstance(completed.get(str(number)), dict) else None,
                     "control_reason": self._control_reason(state, stale, terminal, available_actions),
                     "error_summary": halted.get("reason") if state == "halted" else None,
                     "pause_reason": (halted.get("reason") if state == "halted" else
@@ -560,6 +716,27 @@ class BatchOperations:
         with self._directory_lock():
             return self._control_locked(batch_id, action, body, admission_context_factory)
 
+    def review_first_round(self, batch_id, review_id=None):
+        row = self.detail(batch_id)
+        if review_id is not None and (not isinstance(review_id, str) or not re.fullmatch("[0-9a-f]{64}", review_id)):
+            raise ValueError("請先覆核這個批次的首輪停點。")
+        if not row.get("first_round_review_available") and not (
+                row.get("first_round_review_id") and row["first_round_review_id"] == review_id):
+            raise ValueError("這個批次的首輪停點已變更，請重新整理。")
+        # The live scheduler changes coordinator namespace globals; keep its lock and paths isolated.
+        args = [sys.executable, str(self.repo_root / "scripts/main_batch_coordinator.py"),
+                "--first-round-review", str(row["batch_number"])]
+        if review_id is not None:
+            args += ["--review-id", review_id]
+        try:
+            process = subprocess.run(args, cwd=self.repo_root, capture_output=True, text=True, timeout=180)
+            result = json.loads(process.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("無法取得這次覆核結果，請重新整理後再試。") from exc
+        if result.get("state") not in ("ready", "blocked", "reconciled", "already_reconciled"):
+            raise ValueError(result.get("reason") or "首輪停點無法核實")
+        return result
+
     def review_ledgers(self, batch_id, review_id=None):
         batch = self.detail(batch_id)
         if not batch.get("ledger_review_available"):
@@ -600,15 +777,8 @@ class BatchOperations:
         finally:
             tmp.unlink(missing_ok=True)
 
-    @contextlib.contextmanager
     def _directory_lock(self):
-        import fcntl
-        fd = os.open(str(self.repo_root), os.O_RDONLY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)
+        return batch_control_lock(self.repo_root)
 
     def _control_locked(self, batch_id, action, body, admission_context_factory=None):
         if action not in ("pause", "resume", "cancel"):
@@ -844,11 +1014,19 @@ class BatchOperations:
                     break
                 if step == "control_marker":
                     if action in ("pause", "cancel"):
-                        if not marker.exists():
-                            with marker.open("w", encoding="utf-8") as marker_file:
-                                marker_file.write(f"console {action} requested\n")
-                                marker_file.flush()
-                                os.fsync(marker_file.fileno())
+                        from ..screen import batch_state
+                        digest = (row or {}).get("batch_sha256")
+                        registered_cancel = (action == "cancel" and (row or {}).get("round") == "first"
+                                             and batch_state.valid_digest(digest))
+                        lock = batch_state.batch_lock(self.state_root, digest) if registered_cancel else contextlib.nullcontext()
+                        with lock:
+                            if not marker.exists():
+                                with marker.open("w", encoding="utf-8") as marker_file:
+                                    marker_file.write(f"console {action} requested\n")
+                                    marker_file.flush()
+                                    os.fsync(marker_file.fileno())
+                            if registered_cancel:
+                                batch_state.remember_cancellation(self.state_root, digest, {})
                     else:
                         if not batch_id.startswith("native:") and row is not None:
                             state_dir = self.state_root / ("main-batch-coordinator" if row["namespace"] == "main" else f"{row['namespace']}-coordinator")

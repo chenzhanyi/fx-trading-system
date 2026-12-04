@@ -118,8 +118,11 @@ def test_coordinator_policy_uses_facade_collections(monkeypatch):
 
     monkeypatch.setattr(facade, "collections", SimpleNamespace(Counter=counter_probe))
     monkeypatch.setattr(facade, "generation_failure_category", lambda row: "完成")
+    item = {"key": "a", "code": "strategy_a", "status": "done"}
+    screen = {"a": {"code": "strategy_a", "version": 1, "state": "already_screened",
+                    "category": "screen_record_present", "first_round_passed": False}}
     assert facade.terminal_hold_reason(
-        {"state": "done", "items": [{"key": "a", "status": "done"}]}, {"keys": ["a"]}, {}
+        {"state": "done", "items": [item]}, {"keys": ["a"]}, screen
     ) == (None, {})
     assert calls == [["a"]]
 
@@ -138,9 +141,12 @@ def test_coordinator_policy_resolves_facade_classifier_during_call(monkeypatch):
         return "完成"
 
     monkeypatch.setattr(facade, "generation_failure_category", initial)
-    rows = [{"key": "a", "status": "done"}, {"key": "b", "status": "done"}]
+    rows = [{"key": "a", "code": "strategy_a", "status": "done"},
+            {"key": "b", "code": "strategy_b", "status": "done"}]
+    screen = {row["key"]: {"code": row["code"], "version": 1, "state": "already_screened",
+                           "category": "screen_record_present", "first_round_passed": False} for row in rows}
     result = facade.terminal_hold_reason(
-        {"state": "done", "items": rows}, {"keys": ["a", "b"]}, {}
+        {"state": "done", "items": rows}, {"keys": ["a", "b"]}, screen
     )
     assert result == (None, {})
     assert calls == [("initial", rows[0]), ("replacement", rows[1])]

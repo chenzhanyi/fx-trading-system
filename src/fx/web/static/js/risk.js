@@ -81,6 +81,8 @@
     const s = snapshot || {};
     if (s.halted === true) return ["halted", "已停止入場"];
     if (s.daily_locked === true) return ["daily_locked", "日內鎖定"];
+    if (s.manual_mode === "halted") return ["halted", "人工停入場"];
+    if (s.manual_mode === "reduce_only") return ["waiting", "人工只減倉"];
     if (s.ready === false) return ["waiting", "尚未就緒"];
     if (s.ready === true) return ["ready", "可受理"];
     return ["unknown", "狀態未知"];

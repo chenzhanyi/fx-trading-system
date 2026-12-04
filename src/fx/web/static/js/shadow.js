@@ -285,7 +285,8 @@
         FX.num(trade.pnl_usd, 2), FX.reasonText(trade.exit_reason)]);
     return h("div", null, h("p", null,
       `${data.projection?.strategy_title || config.strategy_title || config.name || config.strategy} v${config.version} · ${config.symbol} ${config.timeframe} · ${config.source}`,
-      config.simulated ? "（模擬行情）" : ""),
+      config.simulated ? "（模擬行情）" : "",
+      config.source_run ? h("a.btn", { href: "#/run/" + encodeURIComponent(config.source_run) + "?tab=shadow" }, "查看來源回測") : null),
     h("section.panel", null, h("h3", null, "行情來源狀態"),
       data.projection ? h("p", { class: "shadow-active-route" }, "有效路由：", routeView(data.projection)) : null,
       h("p.shadow-last-source.small.muted", null, "最後合格來源：", sourceEvidence(data.projection, data.projectionReadError))),

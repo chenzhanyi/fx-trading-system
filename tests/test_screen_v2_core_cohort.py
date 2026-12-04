@@ -43,7 +43,8 @@ def _freeze_v2(directory: Path, family_id: str, classification: str):
     path = directory / "凍結.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["current"]["screen_v2"] = {"family_id": family_id, "classification": classification,
-        "family_source_evidence": FAMILY_SOURCE, "source_evidence": A_EVIDENCE}
+        "family_source_evidence": FAMILY_SOURCE, "source_evidence": A_EVIDENCE if classification == "A"
+        else {**FAMILY_SOURCE, "tunable_parameters": True}}
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     if classification == "B":
         mark_tuned(directory, payload["current"]["version"])   # B 類須是調優批次的產物才能送篩
@@ -107,6 +108,57 @@ def test_core_cohort_collects_existing_and_new_members_and_recovers_pointers(tmp
         {"new_beta": (new_dir, saved_new)}, rules=rules, strategies_dir=strategies, summary_path=None)
     assert recovered["old_alpha"]["cohort"]["cohort_id"] == saved_new["cohort"]["cohort_id"]
     assert recovered["new_beta"]["cohort"]["status"] == "redundant"
+
+
+@pytest.mark.parametrize("kind", ["A", "B"])
+def test_rolling_scores_wait_for_all_members_and_publish_without_rescoring(tmp_path, monkeypatch, kind):
+    from fx.operations.batches import BatchOperations
+
+    strategies = tmp_path / "strategies"
+    early, late, other = [make_strategy(strategies, code) for code in ("early", "late", "other")]
+    freezes = {d.name: _freeze_v2(d, d.name, kind) for d in (early, late, other)}
+    batch = "b"*64
+    monkeypatch.setattr(BatchOperations, "screen_members", lambda _: {d.name: {"batch": batch} for d in (early, late)})
+    snapshot = _v2_snapshot()
+    rules = snapshot["rules"]
+    ctx = core.make_ctx(cfg=CFG, segments=SEGS, data_dir=tmp_path, cache_dir=tmp_path / "cache", workers=1)
+    calls = []
+    def score(targets, *args, **kwargs):
+        code = targets[0].code
+        calls.append(code)
+        record = _record(code, freezes[code], family=code, classification=kind, rules_hash=rules["config_sha256"],
+                         series=_series(kind), n={"other": 10, "early": 30, "late": 90}[code])
+        record["rules_snapshot"] = {"rules_config": rules["config"]}
+        return {code: (record, None)}
+    monkeypatch.setattr(v2, "screen_v2", score)
+    log = tmp_path / "usage.log"
+    def run(d):
+        result = core.screen([d], ctx=ctx, rules_submission=snapshot, validation_log=log, request_id="job-" + d.name)
+        assert d.name in result["records"], result.get("refused")
+        return result
+
+    run(early)
+    first = core.read_record(early)
+    assert first["statistical_passed"] and first["cohort"]["status"] == "pending_cohort"
+    assert not first["first_round_passed"] and first["pending_batch_sha256"] == batch
+    run(other)  # An unrelated score rebuilds the same symbol/class cohort.
+    assert core.read_record(other)["first_round_passed"]
+    assert core.read_record(early) == first
+    run(late)
+    run(early)  # Job recovery reuses statistics and keeps the comparison pending.
+    assert calls == ["early", "other", "late"]
+    ledger = log.read_bytes()
+    with pytest.raises(core.ScreenRefused):
+        core.finalize_batch_cohorts(strategies, "c"*64, {"early": 1, "late": 1})
+    with pytest.raises(core.ScreenRefused):
+        core.finalize_batch_cohorts(strategies, batch, {"early": 1, "late": 2})
+    assert core.read_record(early)["pending_batch_sha256"] == batch
+    result = core.finalize_batch_cohorts(strategies, batch, {"early": 1, "late": 1})
+    assert result["early"]["cohort"]["status"] == "redundant" and result["late"]["first_round_passed"]
+    assert result["early"]["cohort"]["cohort_id"] == result["late"]["cohort"]["cohort_id"]
+    assert "pending_batch_sha256" not in core.read_record(late)
+    assert core.finalize_batch_cohorts(strategies, batch, {"early": 1, "late": 1}) == result
+    assert calls == ["early", "other", "late"] and log.read_bytes() == ledger
 
 
 def test_core_same_version_retry_repairs_validation_log_without_runner(tmp_path, monkeypatch):

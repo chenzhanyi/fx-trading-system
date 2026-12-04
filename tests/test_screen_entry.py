@@ -16,6 +16,46 @@ from fx.web.screen_jobs import ScreenJobManager
 from screen_util import CFG, SEGS, make_strategy
 
 
+@pytest.mark.parametrize("classification", ["A", "B"])
+def test_office_cache_policy_covers_only_the_assigned_a_request(tmp_path, monkeypatch, classification):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+    from fx.screen.remote import assigned_host
+    from fx.shadow.hosts import load_hosts
+    from fx.web import market_cache, optimize_remote
+    from test_screen_v2_core_cohort import _freeze_v2, _v2_snapshot
+
+    directory = make_strategy(tmp_path / "strategies", "office_case")
+    _freeze_v2(directory, "office_case", classification)
+    monkeypatch.setenv("FX_SCREEN_WORKER", "windows-office")
+    monkeypatch.setattr(core, "submission_snapshot", _v2_snapshot)
+    monkeypatch.setattr(core, "make_ctx", lambda **kwargs: None)
+    monkeypatch.setattr(market_cache, "_transfer_lock", lambda *_: nullcontext())
+    monkeypatch.setattr(market_cache, "_existing", lambda *_: set())
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *_a, **_kw: pytest.fail("unexpected upload"))
+    assert not assigned_host("windows-office").market_cache_only
+
+    def observe(*args, **kwargs):
+        host = assigned_host("windows-office")
+        assert host.market_cache_only is (classification == "A")
+        assert assigned_host("windows-mt4").market_cache_only
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            ordinary_host = pool.submit(load_hosts, config.settings()).result()["windows-office"]
+        assert not ordinary_host.market_cache_only
+        if classification == "A":
+            item = market_cache.MarketObject("EURUSD", 2020, tmp_path / "unused", 1, "a"*64, "b"*64)
+            with pytest.raises(RuntimeError, match="禁止上傳 M1"):
+                market_cache.stage_objects(host, "jobs/test", [item], threading.Event())
+        raise RuntimeError("end of request")
+
+    monkeypatch.setattr(core, "screen", observe)
+    with pytest.raises(RuntimeError, match="end of request"):
+        entry.run_screen_request([directory], workers=1, rerun=False, tune_only=False, no_pregate=False,
+                                 all_strategies=False, summary_dir=directory.parent)
+    assert not assigned_host("windows-office").market_cache_only
+
+
 def test_cli_and_web_request_equivalence(tmp_path, monkeypatch):
     strategy = make_strategy(tmp_path / "strategies", "entry_fixture")
     frozen = json.loads((strategy / "凍結.json").read_text(encoding="utf-8"))["current"]

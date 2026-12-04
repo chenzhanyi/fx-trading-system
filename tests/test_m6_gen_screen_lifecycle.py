@@ -475,19 +475,177 @@ FX.get = async (path) => {
 };
 const view = FX.views.screenList(main, new URLSearchParams());
 await flush();
-const details = main.querySelector(".screen-cache-jobs details");
-const summary = main.querySelector(".screen-cache-jobs details summary");
+const details = main.querySelector('.screen-cache-jobs details[data-refresh-key="screen-sync-failed-task-error"]');
+const summary = details?.querySelector("summary");
 assert.ok(details && summary);
 details.open = true;
 summary.focus();
 await advance(2500);
-const refreshed = main.querySelector(".screen-cache-jobs details");
+const refreshed = main.querySelector('.screen-cache-jobs details[data-refresh-key="screen-sync-failed-task-error"]');
 assert.equal(refreshed.open, true);
 assert.equal(document.activeElement.dataset.focusKey, "screen-sync-failed-task-summary");
 refreshed.open = false;
 summary.focus();
 await advance(2500);
-assert.equal(main.querySelector(".screen-cache-jobs details").open, false);
+assert.equal(main.querySelector('.screen-cache-jobs details[data-refresh-key="screen-sync-failed-task-error"]').open, false);
 assert.equal(document.activeElement.dataset.focusKey, "screen-sync-failed-task-summary");
+const history = main.querySelector('.screen-cache-jobs details[data-refresh-key="screen-sync-history-ws-a"]');
+const historySummary = history?.querySelector("summary");
+assert.ok(history && historySummary);
+history.open = true; historySummary.focus();
+await advance(2500);
+const refreshedHistory = main.querySelector('.screen-cache-jobs details[data-refresh-key="screen-sync-history-ws-a"]');
+assert.equal(refreshedHistory, history, "station history node is retained by worker ID");
+assert.equal(refreshedHistory.open, true);
+assert.equal(document.activeElement.dataset.focusKey, "screen-sync-history-ws-a-summary");
 view.destroy();
+''')
+
+
+def test_screen_sync_station_cards_merge_history_by_worker_across_poll_and_reopen():
+    """Station progress is one visible card per worker, independent of task history."""
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {};
+FX.mountProjection = () => () => {};
+const workers = [
+  { id: "ws-a", label: "同名工作站", enabled: true },
+  { id: "ws-b", label: "同名工作站", enabled: true },
+  ...Array.from({ length: 7 }, (_, i) => ({ id: `ws-extra-${i}`, label: `額外 ${i}`, enabled: true })),
+  { id: "ws-wait", label: "尚未同步站", enabled: true },
+];
+const manifest = ["EURUSD", "GBPUSD"].map((symbol) => ({ symbol, files: 1, bytes: 100, revision: "r4" }));
+const partialFail = { id: "a-partial", worker: "ws-a", state: "error", symbols: ["EURUSD"],
+  message: "EURUSD 失敗", updated: "2026-12-03T03:00:00Z" };
+const twoSymbolsSuccess = { id: "a-success", worker: "ws-a", state: "done", symbols: ["EURUSD", "GBPUSD"],
+  verified_revisions: { EURUSD: "r4", GBPUSD: "r4" }, updated: "2026-12-03T02:00:00Z" };
+const oldFailure = { id: "b-old", worker: "ws-b", state: "error", symbols: ["GBPUSD"], message: "舊失敗",
+  updated: "2026-12-03T01:00:00Z" };
+const newSuccess = { id: "b-new", worker: "ws-b", state: "done", symbols: ["EURUSD", "GBPUSD"],
+  verified_revisions: { EURUSD: "r4", GBPUSD: "r4" }, updated: "2026-12-03T02:00:00Z" };
+const recentEurOnly = Array.from({ length: 6 }, (_, i) => ({ id: `b-eur-${i}`, worker: "ws-b", state: "done",
+  symbols: ["EURUSD"], verified_revisions: { EURUSD: "r4" }, updated: `2026-12-03T02:0${6 - i}:00Z` }));
+const manyJobs = Array.from({ length: 7 }, (_, i) => ({ id: `extra-${i}`, worker: `ws-extra-${i}`,
+  state: i === 6 ? "syncing" : "done", symbols: ["EURUSD"],
+  ...(i === 0 || i === 6 ? {} : { verified_revisions: { EURUSD: "r4" } }) }));
+let cacheReads = 0, postBody = null;
+const snapshot = { symbols: manifest, jobs: [...recentEurOnly, newSuccess, oldFailure,
+  partialFail, twoSymbolsSuccess, ...manyJobs] };
+FX.get = async (path) => {
+  if (path === "/api/screen/cache") { cacheReads++; return snapshot; }
+  if (path === "/api/screen/jobs") return { strategies: [], jobs: [], summary: {}, workers };
+  if (path === "/api/screen") return { strategies: [], summary_time: null };
+  throw new Error("unexpected GET " + path);
+};
+let submitted = 0;
+FX.post = async (_path, body) => {
+  postBody = body; submitted++;
+  if (submitted === 1) {
+    const added = { id: "a-repeat", worker: "ws-a", state: "done", symbols: ["EURUSD"],
+      verified_revisions: { EURUSD: "r4" }, updated: "2026-12-03T05:00:00Z" };
+    snapshot.jobs.unshift(added);
+    return { jobs: [added] };
+  }
+  const added = { id: "a-repeat-2", worker: "ws-a", state: "done", symbols: ["EURUSD", "GBPUSD"],
+    verified_revisions: { EURUSD: "r4", GBPUSD: "r4" }, updated: "2026-12-03T06:00:00Z" };
+  snapshot.jobs.unshift(added);
+  return { jobs: [added] };
+};
+
+const cards = () => main.querySelectorAll(".screen-cache-jobs [data-worker]");
+const stationCard = (id) => main.querySelector(`.screen-cache-jobs [data-worker="${id}"]`);
+const symbolRow = (card, symbol) => Array.from(card.querySelectorAll(".screen-cache-symbol"))
+  .find((row) => text(row).startsWith(symbol));
+const headStatus = (card) => text(card.querySelector(".screen-cache-card-head .badge"));
+const view = FX.views.screenList(main, new URLSearchParams());
+await flush();
+assert.equal(cards().length, 10, "each station ID, including same-label stations, has one card; unselected stations remain visible: " + text(main));
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-a"]').length, 1);
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-b"]').length, 1);
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-wait"]').length, 1);
+assert.ok(text(main).includes("已完成") && text(main).includes("失敗") && text(main).includes("同步中"));
+assert.ok(text(main).includes("EURUSD") && text(main).includes("GBPUSD"));
+for (const id of ["ws-a", "ws-b"]) {
+  const choice = main.querySelector(`input[value="${id}"]`);
+  assert.equal(choice.value, id, "selection still submits the stable worker ID");
+  assert.equal(text(choice.parentElement), `同名工作站（${id}）`, "duplicate station choices are distinguishable");
+  assert.equal(text(stationCard(id).querySelector(".screen-cache-card-head strong")), `同名工作站（${id}）`,
+    "duplicate station cards are distinguishable");
+}
+assert.equal(text(stationCard("ws-wait").querySelector(".screen-cache-card-head strong")), "尚未同步站",
+  "unique station labels remain concise");
+const aCard = stationCard("ws-a");
+assert.ok(text(aCard).includes("EURUSD") && text(aCard).includes("GBPUSD"));
+assert.ok(text(symbolRow(aCard, "EURUSD")).includes("同步失敗"));
+assert.ok(text(symbolRow(aCard, "GBPUSD")).includes("上次核對一致"),
+  "the successful GBPUSD verification remains green when EURUSD retry fails");
+const bCard = stationCard("ws-b");
+assert.ok(text(symbolRow(bCard, "GBPUSD")).includes("上次核對一致") && headStatus(bCard) === "已核對一致",
+  "new success supersedes the older same-symbol failure and keeps the station green");
+assert.equal(symbolRow(bCard, "GBPUSD").querySelector("[data-fx-time]").getAttribute("data-fx-time"),
+  String(Date.parse("2026-12-03T02:00:00Z") / 1000),
+  "GBPUSD retains its verification time even when six newer single-symbol jobs precede it");
+assert.ok(text(symbolRow(main.querySelector('.screen-cache-jobs [data-worker="ws-extra-0"]'), "EURUSD")).includes("待重新核對"),
+  "a legacy successful record without verified_revisions does not report green");
+
+// The actual controls still select a station and symbol and submit those IDs.
+for (const value of ["ws-a", "EURUSD"]) {
+  const input = main.querySelector(`input[value="${value}"]`);
+  assert.ok(input, `choice ${value} is rendered`);
+  input.checked = true; input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+findText(main, "button", "預先同步歷史資料").click();
+await flush();
+assert.deepEqual(postBody, { workers: ["ws-a"], symbols: ["EURUSD"] });
+assert.equal(cards().length, 10, "posting a new task updates the existing station card");
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-a"]').length, 1);
+assert.equal(stationCard("ws-a"), aCard, "POST updates the existing station card node");
+assert.equal(stationCard("ws-b"), bCard, "unmodified station card retains its node across POST");
+
+// Submit again to the same station; the returned job joins its existing card.
+const stationPick = main.querySelector('input[value="ws-a"]');
+const symbolPick = main.querySelector('input[value="GBPUSD"]');
+stationPick.checked = true; stationPick.dispatchEvent(new Event("change", { bubbles: true }));
+symbolPick.checked = true; symbolPick.dispatchEvent(new Event("change", { bubbles: true }));
+findText(main, "button", "預先同步歷史資料").click(); await flush();
+assert.deepEqual(postBody, { workers: ["ws-a"], symbols: ["EURUSD", "GBPUSD"] });
+assert.equal(cards().length, 10);
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-a"]').length, 1);
+assert.equal(stationCard("ws-a"), aCard, "a repeated POST reuses the same station card node");
+assert.equal(stationCard("ws-b"), bCard);
+assert.equal(headStatus(stationCard("ws-a")), "已核對一致", "latest success makes the station green despite old failure in history");
+assert.ok(text(symbolRow(stationCard("ws-a"), "EURUSD")).includes("上次核對一致"));
+assert.ok(text(symbolRow(stationCard("ws-a"), "GBPUSD")).includes("上次核對一致"));
+assert.ok(text(stationCard("ws-a")).includes("EURUSD 失敗"), "old failure remains available in station history");
+
+await advance(2500);
+assert.equal(cards().length, 10, "polling keeps one card per station");
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-a"]').length, 1);
+assert.equal(stationCard("ws-a"), aCard, "polling preserves the station card node");
+assert.equal(stationCard("ws-b"), bCard, "polling preserves the other station card node");
+// A successful record without revision evidence cannot imply current consistency.
+manifest[0].revision = "r5";
+await advance(2500);
+assert.ok(text(symbolRow(stationCard("ws-a"), "EURUSD")).includes("本機資料已變更／待核對"),
+  "a newer local revision invalidates the prior successful verification");
+assert.notEqual(headStatus(stationCard("ws-a")), "已核對一致",
+  "one still-green symbol cannot make the whole station green after a local revision changes");
+manifest[0].revision = "r4";
+await advance(2500);
+assert.ok(text(symbolRow(stationCard("ws-a"), "EURUSD")).includes("上次核對一致"),
+  "EURUSD is green again before checking the missing GBPUSD source");
+manifest[1].files = 0;
+await advance(2500);
+assert.ok(text(symbolRow(stationCard("ws-a"), "GBPUSD")).includes("本機無來源檔"),
+  "a configured symbol without local source files remains visible as missing");
+assert.notEqual(headStatus(stationCard("ws-a")), "已核對一致", "another green symbol cannot hide a missing local source");
+view.destroy();
+
+// A fresh page load folds the same historical task records to the same cards.
+main.replaceChildren();
+const reopened = FX.views.screenList(main, new URLSearchParams());
+await flush();
+assert.equal(cards().length, 10);
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-a"]').length, 1);
+assert.equal(main.querySelectorAll('.screen-cache-jobs [data-worker="ws-b"]').length, 1);
+reopened.destroy();
 ''')

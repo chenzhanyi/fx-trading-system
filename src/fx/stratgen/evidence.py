@@ -97,6 +97,14 @@ def _move_large_sizing_tables(platform_context, arrays, npz_name):
     return out
 
 
+def applied_trade_through(spec: dict, pips: float) -> dict:
+    """止盈和 limit 單使用的價格偏移與容差，單位與引擎相同。"""
+    pips = float(pips)
+    offset = float(spec["pip_size"]) * pips if pips else 0.0
+    return {"trade_through_pips": pips, "comparison": "trade_through" if offset else "touch",
+            "offset_price": offset, "epsilon_price": float(spec["pip_size"]) * 1e-6 if offset else 0.0}
+
+
 def build_platform_sizing_context(
     trades: list[dict], sampled: list[dict], *, spec: dict, cost, sizing, initial_balance: float,
     start_time, cutoff_time,
@@ -196,11 +204,15 @@ def build_platform_sizing_context(
         "sampled_entries": records,
         "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
     }
-    through = getattr(cost, "trade_through_pips", 0.0)
-    if through:
-        pip = float(spec["pip_size"])
-        epsilon = pip * 1e-6
-        offset = pip * float(through)
+    # 舊 cost_model 只列非零選填成本。新證據另列實際值，舊物件未提供就無從證實。
+    through = getattr(cost, "trade_through_pips", None)
+    if through is None:
+        return context
+    applied = applied_trade_through(spec, through)
+    context["applied_trade_through"] = applied
+    if applied["comparison"] == "trade_through":
+        epsilon = applied["epsilon_price"]
+        offset = applied["offset_price"]
         boundary = ("upper(level) = level + offset − epsilon; "
                     "lower(level) = level − offset + epsilon")
         precision = f"epsilon = pip_size × 1e-6 = {epsilon!r} 價格單位；offset = {offset!r} 價格單位"

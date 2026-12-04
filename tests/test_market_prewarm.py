@@ -109,16 +109,20 @@ def test_prewarm_two_hosts_and_reuses_cache(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="另一個平台"):
         market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
     request = {"workers": list(hosts), "symbols": ["EURUSD"]}
-    assert manager.listing()["symbols"][0]["files"] == 2
+    listed_symbol = manager.listing()["symbols"][0]
+    assert listed_symbol["files"] == 2
+    listed_revision = listed_symbol["revision"]
     assert len(manager.submit(request)["jobs"]) == 2
     cold = _wait(manager)
     assert all(job["state"] == "done" and job["files_completed"] == job["files_total"] == 3
                and job["cache_hits"] == 0 and job["bytes_uploaded"] > 0 for job in cold), cold
+    assert all(job["verified_revisions"] == {"EURUSD": listed_revision} for job in cold)
     assert len(uploads) == 6
     manager.submit(request)
     warm = _wait(manager)
     assert all(job["state"] == "done" and job["cache_hits"] == job["files_total"] == 3
                and job["bytes_uploaded"] == 0 for job in warm), warm
+    assert all(job["verified_revisions"] == {"EURUSD": listed_revision} for job in warm)
     assert len(uploads) == 6
     manager.shutdown()
     recovered = market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
@@ -136,6 +140,93 @@ def test_interrupted_job_visible_after_restart(tmp_path):
     manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=tmp_path)
     assert manager.listing()["jobs"][0]["state"] == "interrupted"
     manager.shutdown()
+
+
+def test_source_revision_tracks_content_and_source_set(tmp_path):
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
+    windows = [(pd.Timestamp("2020-12-29", tz="UTC"), pd.Timestamp("2021-01-04", tz="UTC"))]
+    stop = threading.Event()
+    first, first_files = market_prewarm._source_inventory(data, "EURUSD", windows, stop)
+    assert market_prewarm._source_inventory(
+        data, "EURUSD", [(windows[0][0] - pd.Timedelta(days=1), windows[0][1])], stop)[0] != first
+    source = data / "m1" / "EURUSD" / "2020.parquet"
+    frame = pd.read_parquet(source)
+    frame["volume"] += 1
+    frame.to_parquet(source, index=False)
+    changed, _ = market_prewarm._source_inventory(data, "EURUSD", windows, stop)
+    assert changed != first
+    extra = source.with_name("2021.parquet")
+    extra.write_bytes(source.read_bytes())
+    added, _ = market_prewarm._source_inventory(data, "EURUSD", windows, stop)
+    assert added != changed
+    extra.unlink()
+    removed, _ = market_prewarm._source_inventory(data, "EURUSD", windows, stop)
+    assert removed != added
+    assert len(first_files) == 2
+
+
+def test_identical_symbol_sources_keep_separate_revisions(tmp_path):
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
+    eur = data / "m1" / "EURUSD"
+    gbp = data / "m1" / "GBPUSD"
+    gbp.mkdir(parents=True)
+    for source in eur.glob("*.parquet"):
+        (gbp / source.name).write_bytes(source.read_bytes())
+    windows = [(pd.Timestamp("2020-12-29", tz="UTC"), pd.Timestamp("2021-01-04", tz="UTC"))]
+    objects, revisions = market_prewarm._objects(data, ["EURUSD", "GBPUSD"], windows, threading.Event())
+    assert len(objects) < 6  # Identical remote payloads are deduplicated.
+    assert set(revisions) == {"EURUSD", "GBPUSD"}
+    assert revisions["EURUSD"] != revisions["GBPUSD"]
+    assert revisions["EURUSD"] == market_prewarm._source_inventory(
+        data, "EURUSD", windows, threading.Event())[0]
+    assert revisions["GBPUSD"] == market_prewarm._source_inventory(
+        data, "GBPUSD", windows, threading.Event())[0]
+
+
+def test_prewarm_rejects_selected_symbol_with_no_local_sources(tmp_path):
+    data = tmp_path / "data"
+    make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
+    windows = [(pd.Timestamp("2020-12-29", tz="UTC"), pd.Timestamp("2021-01-04", tz="UTC"))]
+    with pytest.raises(ValueError, match="GBPUSD.*沒有本機歷史資料"):
+        market_prewarm._objects(data, ["EURUSD", "GBPUSD"], windows, threading.Event())
+
+
+def test_done_job_records_only_stable_nonempty_source_revisions(tmp_path, monkeypatch):
+    host = _host(tmp_path, "office")
+    obj = market_cache.MarketObject("EURUSD", 2020, tmp_path / "source", 5, "a" * 64, "b" * 64)
+    monkeypatch.setattr(market_prewarm, "_objects", lambda *_args: ([obj], {"EURUSD": "before"}))
+    monkeypatch.setattr(market_prewarm, "sync_host", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(market_prewarm, "_source_inventory", lambda *_args, **_kwargs: ("after", {}))
+    manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=tmp_path / "state")
+    job = {"id": "test", "worker": "office", "symbols": ["EURUSD"], "state": "queued",
+           "files_completed": 0, "bytes_completed": 0, "bytes_uploaded": 0, "cache_hits": 0}
+    try:
+        manager._run(host, [], job)
+        assert job["state"] == "error"
+        assert "verified_revisions" not in job
+    finally:
+        manager.shutdown()
+
+
+def test_job_retention_keeps_recent_history_and_old_success_baselines(tmp_path):
+    jobs = [{"id": "quiet-success", "worker": "quiet", "symbols": ["EURUSD"], "state": "done"},
+            {"id": "quiet-error", "worker": "quiet", "symbols": ["EURUSD"], "state": "error"}]
+    jobs += [{"id": f"busy-{i}", "worker": "busy", "symbols": ["EURUSD"], "state": "done"}
+             for i in range(105)]
+    retained = market_prewarm._retain_jobs(jobs)
+    assert retained[:2] == jobs[:2]
+    assert retained[2:] == jobs[-100:]
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "jobs.json").write_text(json.dumps({"schema": 1, "jobs": retained}))
+    manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=state_dir)
+    try:
+        assert [job["id"] for job in manager.listing()["jobs"]] == [
+            job["id"] for job in reversed(retained)]
+    finally:
+        manager.shutdown()
 
 
 def test_worker_links_verified_data_and_refuses_corrupt_cache(tmp_path, monkeypatch):
@@ -230,7 +321,7 @@ def test_cache_only_prewarm_submit_reports_missing_object_without_counting_it_co
     monkeypatch.setattr(config, "settings", lambda: {"backtest": {"warmup_days": 1}, "segments": segments})
     monkeypatch.setattr(config, "symbols", lambda: {"EURUSD": {}})
     monkeypatch.setattr(market_prewarm, "load_hosts", lambda _: {"home": host})
-    monkeypatch.setattr(market_prewarm, "_objects", lambda *_args: objects)
+    monkeypatch.setattr(market_prewarm, "_objects", lambda *_args: (objects, {"EURUSD": "revision"}))
     monkeypatch.setattr(market_cache, "begin_use", lambda *_args: False)
     monkeypatch.setattr(market_cache, "prepare_workspace", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(market_cache, "_existing", lambda _host, _objects, _stop:

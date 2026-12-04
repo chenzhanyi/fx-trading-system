@@ -37,6 +37,28 @@ def _read_rules_snapshot(path: str | Path, expected_digest: str | None) -> Any:
     return rules_submission
 
 
+def _a_screen_worker(dirs, rules):
+    """The console submits one frozen version per job. Ordinary research keeps its usual cache policy."""
+    from ..stratgen.freeze import FREEZE_NAME, read_freeze
+    from .legacy_review import screen_metadata
+
+    worker = os.environ.get("FX_SCREEN_WORKER")
+    if not worker or worker == "local" or rules["mode"] != "v2" or not dirs:
+        return None
+    for directory in dirs:
+        if directory.is_symlink() or (directory / FREEZE_NAME).is_symlink():
+            return None
+        try:
+            freeze = read_freeze(directory)
+        except OSError:
+            return None
+        current = freeze.get("current") if isinstance(freeze, dict) else None
+        metadata = screen_metadata(directory, current)
+        if not isinstance(metadata, dict) or metadata.get("classification") != "A":
+            return None
+    return worker
+
+
 def run_screen_request(dirs: list[Path], *, workers: int | None, rerun: bool, tune_only: bool,
                        no_pregate: bool, all_strategies: bool, summary_dir: Path,
                        submission_snapshot_file: str | Path | None = None,
@@ -44,6 +66,7 @@ def run_screen_request(dirs: list[Path], *, workers: int | None, rerun: bool, tu
                        submission_request_id: str | None = None) -> dict[str, Any]:
     """Build the frozen request context and run core.screen for the CLI adapter."""
     from ..data import config
+    from ..shadow.hosts import a_screen_market_cache
     from . import core
 
     if submission_snapshot_file is not None:
@@ -75,9 +98,10 @@ def run_screen_request(dirs: list[Path], *, workers: int | None, rerun: bool, tu
                                                 for value in (sheet_hash, code_hash)):
             sys.exit("內部篩選指紋格式錯誤")
         expected_fingerprint = (sheet_hash, code_hash)
-    return core.screen(dirs, ctx=ctx, rerun=rerun, tune_only=tune_only,
-                       summary_path=(summary_dir / "_篩選總表.json")
-                       if all_strategies and rules_submission["rules"]["mode"] != "v2" else None,
-                       expected_version=expected_version, expected_fingerprint=expected_fingerprint,
-                       rules_submission=rules_submission,
-                       request_id=submission_request_id)
+    with a_screen_market_cache(_a_screen_worker(dirs, rules_submission["rules"])):
+        return core.screen(dirs, ctx=ctx, rerun=rerun, tune_only=tune_only,
+                           summary_path=(summary_dir / "_篩選總表.json")
+                           if all_strategies and rules_submission["rules"]["mode"] != "v2" else None,
+                           expected_version=expected_version, expected_fingerprint=expected_fingerprint,
+                           rules_submission=rules_submission,
+                           request_id=submission_request_id)

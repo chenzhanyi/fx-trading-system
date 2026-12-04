@@ -217,7 +217,8 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
   out.legacyFilter = ["todo", "legacy"].map((status) => T.filterRows([old], { status }).length);
 """, rows=MIXED)
     assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1,
-                             "pending": 0, "redundant": 0, "tune": 0, "excluded": 0, "legacy": 0}
+                             "pending": 0, "redundant": 0, "tune": 0, "excluded": 0, "legacy": 0,
+                             "batch_cancelled": 0}
     assert out["legacyFilter"] == [0, 1]
     assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
     assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
@@ -228,6 +229,28 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
     assert out["candidateGateCount"] == 6
     assert out["gateStatusLabels"] == ["候選", "統計未通過"]
     assert out["correlationGateName"] == "相關性去重"
+
+
+def test_batch_table_filters_the_saved_cancelled_score_separately(tmp_path):
+    from types import SimpleNamespace
+    from fx.screen import core
+    from fx.web.api import screen_list
+    from test_screen_batch_adjudication import BATCH, scored
+    from test_screen_v2_core_cohort import _v2_snapshot
+
+    strategies = tmp_path / "strategies"
+    directory, _ = scored(strategies, "cancelled_score", _v2_snapshot()["rules"])
+    core.cancel_batch_scores(strategies, BATCH, [directory.name])
+    current = screen_list(SimpleNamespace(strategies_dir=strategies))[1]["strategies"][0]
+    assert current["record_state"] == "current" and current["cohort_status"] == "batch_cancelled"
+    out = _run_node(tmp_path, r"""
+  out.before = T.statusCounts(ROWS.slice(0, -1), {});
+  out.after = T.statusCounts(ROWS, {});
+  const cancelled = ROWS.slice(-1);
+  out.filters = T.STATUS_FILTERS.map(([k]) => k).filter((k) => T.filterRows(cancelled, { status: k }).length);
+""", rows=[*MIXED, current])
+    assert out["after"] == {**out["before"], "all": out["before"]["all"] + 1, "batch_cancelled": 1}
+    assert out["filters"] == ["all", "batch_cancelled"]
 
 
 def test_batch_table_select_all_visible_eligible_and_cap(tmp_path):

@@ -126,25 +126,30 @@
       .catch((e) => { if (destroyed) return; FX.clear(head).appendChild(h("h2", null, "回測")); body.appendChild(FX.errorBox(e.message)); });
 
     // ── 頁面骨架 ──────────────────────────────────────
-    let review = null, statsBuilt = false, rerunBuilt = false;
+    let review = null, statsBuilt = false, rerunBuilt = false, shadowBuilt = false;
     const panes = {};
     function build() {
       const d = st.detail, p = d.params;
+      const differentStrategy = p.strategy_key && p.strategy_key !== d.strategy.key;
+      const title = differentStrategy ? p.strategy_key : (d.strategy.title || p.strategy);
       FX.clear(head).append(
         h("div", null,
-          h("h2", null, `${d.strategy.title || p.strategy} · ${p.symbol} · ${p.timeframe}`),
+          h("h2", null, `${title} · ${p.symbol} · ${p.timeframe}`),
+          p.strategy_key ? h("div.small.mono", null, differentStrategy ? p.strategy_key
+            : h("a", { href: "#/strategies/" + encodeURIComponent(p.strategy_key) }, p.strategy_key),
+            " ", FX.freezeBadge(p.strategy_freeze)) : null,
           h("div.sub", null, FX.rangeText(p.start, p.end), " ", FX.segBadge(d.segment, d.holdout), " ",
-            h("span.muted", null, FX.paramText(d.strategy.params, d.strategy.param_labels)))),
+            h("span.muted", null, differentStrategy ? FX.paramText(p.strategy_params) : FX.paramText(d.strategy.params, d.strategy.param_labels)))),
         h("div.toolbar", null, h("a.btn", { href: "#/runs" }, "返回列表")));
-      FX.setTitle(`${d.strategy.title || p.strategy} · ${p.symbol} ${p.timeframe}`, "回測");
+      FX.setTitle(`${title} · ${p.symbol} ${p.timeframe}`, "回測");
       if (d.holdout) body.appendChild(h("div.warn", null, "這是一次保留段回測。保留段只在最後驗收時使用一次；開發和調參期間請不要根據它的結果做任何調整。"));
       const tabs = h("div.tabs");
-      for (const [k, label] of [["review", "K 線複盤"], ["stats", "統計"], ["rerun", "改參數重跑"]]) {
+      for (const [k, label] of [["review", "K 線複盤"], ["stats", "統計"], ["rerun", "改參數重跑"], ["shadow", "影子運行"]]) {
         tabs.appendChild(h("button.tab", { "data-tab": k, onclick: () => showTab(k) }, label));
         panes[k] = h("div.pane", { "data-pane": k });
       }
       const audit = d.params.rerun_audit;
-      body.append(tabs, panes.review, panes.stats, panes.rerun);
+      body.append(tabs, ...Object.values(panes));
       if (audit) body.insertBefore(FX.rerunAuditView(audit), panes.review);
       review = buildReview(panes.review);
       showTab(q.get("tab") || "review");
@@ -161,7 +166,37 @@
       for (const [n, el] of Object.entries(panes)) el.style.display = n === k ? "" : "none";
       if (k === "stats" && !statsBuilt) { statsBuilt = true; buildStats(panes.stats); }
       if (k === "rerun" && !rerunBuilt) { rerunBuilt = true; buildRerun(panes.rerun); }
+      if (k === "shadow" && !shadowBuilt) { shadowBuilt = true; buildShadow(panes.shadow); }
       updateHash();
+    }
+
+    async function buildShadow(pane) {
+      FX.fill(pane, FX.loading("正在核對凍結版本和回測條件…"));
+      try {
+        const choice = await FX.get(runPath + "/shadow");
+        if (destroyed) return;
+        const panel = h("section.panel", null, h("div.plate", null, "手動加入影子運行"));
+        FX.fill(pane, panel);
+        if (choice.existing_pipeline) {
+          panel.appendChild(h("a.btn.primary", { href: "#/shadow/" + encodeURIComponent(choice.existing_pipeline) },
+            "查看已建立的影子管道"));
+          return;
+        }
+        if (choice.screen_note) panel.appendChild(h("p.small.muted", null, choice.screen_note));
+        if (!choice.eligible) {
+          panel.append(h("p", null, choice.reason), choice.differences?.length
+            ? h("ul.small", null, choice.differences.map((line) => h("li", null, line))) : "",
+          choice.strategy ? h("a.btn", {
+            href: "#/strategies/" + encodeURIComponent(choice.strategy) }, "查看策略詳情") : "");
+          return;
+        }
+        const p = st.detail.params;
+        panel.appendChild(h("p.small.muted", null, `已核對回測條件 · ${FX.sizingText(p)} · 初始 ${FX.usd(p.initial_balance)} 美元`));
+        FX.shadowForm(panel, { code: choice.strategy, freeze: { version: choice.version }, symbol: choice.symbol,
+          timeframe: choice.timeframe }, { ...choice, id: runId });
+      } catch (err) {
+        if (!destroyed) FX.fill(pane, FX.errorBox(err.message), h("button.btn", { type: "button", onclick: () => buildShadow(pane) }, "重新核對"));
+      }
     }
 
     function select(tr, scrollTable) {
@@ -615,7 +650,13 @@
         table.rerender(); if (st.sel) renderPanel(st.sel);
       };
       document.addEventListener("fx-tz", onTz);
-      cleanups.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("fx-tz", onTz); clearTimeout(mkTimer); chart.remove(); });
+      cleanups.push(() => {
+        beginNav();
+        document.removeEventListener("keydown", onKey);
+        document.removeEventListener("fx-tz", onTz);
+        clearTimeout(mkTimer);
+        chart.remove();
+      });
 
       function extremeTrade(kind) {
         let best = null;
@@ -764,13 +805,14 @@
       c1.addLineSeries({ color: "#4ea1ff", lineWidth: 2, priceLineVisible: false }).setData(eq);
       c2.addAreaSeries({ lineColor: "#ef4444", topColor: "rgba(239,68,68,0.05)", bottomColor: "rgba(239,68,68,0.4)", lineWidth: 1, priceLineVisible: false, invertFilledArea: true }).setData(FX.drawdownPoints(eq));
       const fit = () => { c1.timeScale().fitContent(); c2.timeScale().fitContent(); };
-      fit(); setTimeout(fit, 60);                // 等容器量好尺寸再鋪滿一次
+      fit();
+      const fitTimer = setTimeout(fit, 60);     // 等容器量好尺寸再鋪滿一次
       let syncing = false;
       const sync = (a, b) => a.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r) return; syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false; });
       sync(c1, c2); sync(c2, c1);
       const onTz = () => { for (const c of [c1, c2]) c.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } }); };
       document.addEventListener("fx-tz", onTz);
-      cleanups.push(() => { document.removeEventListener("fx-tz", onTz); c1.remove(); c2.remove(); });
+      cleanups.push(() => { clearTimeout(fitTimer); document.removeEventListener("fx-tz", onTz); c1.remove(); c2.remove(); });
     }
 
     // ── 改參數重跑 ────────────────────────────────────

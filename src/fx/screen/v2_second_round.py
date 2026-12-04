@@ -123,6 +123,7 @@ def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLed
                                settings: dict, rules: RulesSnapshot, now: datetime) -> dict:
     """Read frozen records and registered shadow journals; no holdout market source is touched."""
     from ..shadow.runner import journal_root, journals, load_closures
+    from .legacy_review import screen_metadata
     from .v2_correlation import is_current_candidate
 
     family = ledger.get_family(symbol, family_id)
@@ -135,7 +136,7 @@ def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLed
         code_dir = strategy_root / code
         fz = read_freeze(code_dir)
         current = (fz or {}).get("current") if isinstance(fz, dict) else None
-        metadata = current.get("screen_v2") if isinstance(current, dict) else None
+        metadata = screen_metadata(code_dir, current)
         if not isinstance(current, dict) or not isinstance(metadata, dict) or metadata.get("family_id") != family_id:
             continue
         frozen_status = freeze_status(code_dir)
@@ -325,6 +326,7 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
 
 
 def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
+    from .legacy_review import screen_metadata
     status = freeze_status(code_dir)
     payload = read_freeze(code_dir)
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
@@ -333,7 +335,7 @@ def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
             or current.get("sheet_sha256") != qualification["sheet_sha256"]
             or current.get("code_sha256") != qualification["code_sha256"]
             or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]
-            or (current.get("screen_v2") or {}).get("family_id") != qualification.get("family_id")):
+            or (screen_metadata(code_dir, current) or {}).get("family_id") != qualification.get("family_id")):
         raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
     if current.get("cot_binding") != qualification.get("cot_binding"):
         raise SecondRoundError("COT 來源授權在第二輪期間改變，家族已封閉")

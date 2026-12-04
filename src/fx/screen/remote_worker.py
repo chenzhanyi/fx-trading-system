@@ -197,6 +197,22 @@ def validate_spec(spec: RunSpec, segments: dict, symbols: dict, *, a9_enabled: b
     return warm, end
 
 
+def frozen_snapshot_bytes(spec: RunSpec) -> bytes:
+    """Pin the exact freeze declaration sent to and independently checked by the worker."""
+    directory = Path(spec.code_dir)
+    raw = (directory / FREEZE_NAME).read_bytes()
+    if spec.screen_authorization is not None:
+        document = json.loads(raw)
+        current = document.get("current") if isinstance(document, dict) else None
+        if isinstance(current, dict) and "screen_v2" not in current:
+            from .legacy_review import qualification_metadata
+            metadata = qualification_metadata(directory, current)
+            if metadata is not None:
+                # Only the wire copy carries the explicit qualification of this frozen version.
+                return json_bytes({**document, "current": {**current, "screen_v2": metadata}})
+    return raw
+
+
 def frozen_identity(spec: RunSpec) -> dict:
     frozen = freeze_status(Path(spec.code_dir))
     expected_version = frozen.get("version")
@@ -207,8 +223,9 @@ def frozen_identity(spec: RunSpec) -> dict:
     system = system_sha256()
     if system["deps_combined"] != spec.deps_combined or system["combined"] != spec.system_combined:
         raise ValueError("遠端篩選計算程式與派發版本不符")
-    freeze_sha = hashlib.sha256((Path(spec.code_dir) / FREEZE_NAME).read_bytes()).hexdigest()
-    frozen_record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+    freeze_bytes = frozen_snapshot_bytes(spec)
+    freeze_sha = hashlib.sha256(freeze_bytes).hexdigest()
+    frozen_record = json.loads(freeze_bytes)
     cot_binding = ((frozen_record.get("current") or {}).get("cot_binding")
                    if isinstance(frozen_record, dict) else None)
     cot_identity = None
@@ -230,9 +247,8 @@ def frozen_identity(spec: RunSpec) -> dict:
         if cot_binding.get("release_time_policy") is not None:
             cot_identity["release_time_policy"] = cot_binding["release_time_policy"]
     if spec.screen_authorization is not None:
-        record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
-        metadata = ((record.get("current") or {}).get("screen_v2")
-                    if isinstance(record, dict) else None)
+        metadata = ((frozen_record.get("current") or {}).get("screen_v2")
+                    if isinstance(frozen_record, dict) else None)
         source = metadata.get("source_evidence") if isinstance(metadata, dict) else None
         family_source = metadata.get("family_source_evidence") if isinstance(metadata, dict) else None
 

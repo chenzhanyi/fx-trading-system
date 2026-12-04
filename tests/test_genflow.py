@@ -17,6 +17,8 @@ from fx.data import config
 from fx.genflow import claude as cl, prompts, questions as qs, sandbox, state as stt
 from fx.genflow.flow import Flow, FlowError, GenConfig
 from fx.genflow.tools import lint_summary
+from fx.stratgen.engine_stamp import read_generation_engine, stamp_generated_source
+from fx.stratgen.freeze import deps_sha256
 
 import genflow_util as gu
 
@@ -231,6 +233,7 @@ def test_full_flow_and_claude_arguments(env):
     assert all(s["outcome"] == "ok" and s["seconds"] is not None for s in st["steps"])
     assert st["steps"][0]["usage"] == {"input_tokens": 10, "output_tokens": 20} and st["steps"][0]["cost_usd"] == 0.01
     assert (d / "規則單.md").is_file() and (d / "strategy.py").is_file()
+    assert read_generation_engine(d / "strategy.py") == deps_sha256()["combined"]
     assert st["review"]["verdicts"][2]["verdict"] == "符合" and (d / "抽查" / st["review"]["report"]).is_file()
     assert ("verify", "alpha", "2017-01-01", "2020-01-01") in env.tools.calls
 
@@ -583,7 +586,7 @@ def test_sheet_rerun_supersedes_stale_impl_and_continues_to_impl(env):
     # 新實現從零寫：寫實現的工作目錄裡沒有舊 strategy.py；之後的 lint 照常對照代碼與新規則單
     impl2 = env.calls("impl")[1]
     assert "strategies/resheet/strategy.py" not in impl2["files"]
-    assert (d / "strategy.py").read_text(encoding="utf-8") == FILES["code_renamed"]
+    assert (d / "strategy.py").read_bytes() == stamp_generated_source(FILES["code_renamed"].encode(), deps_sha256()["combined"])
     assert st["lint"]["ok"] and st["lint"]["has_code"]
     assert not (d / "校驗記錄.json").exists()            # 新校驗記錄要由真的 verify 寫，舊的不留在原地
 
@@ -628,7 +631,7 @@ def test_stuck_sheet_failed_by_stale_impl_recovers_with_sheet_rerun(env):
     # 舊的逾時提示不再交給新實現
     assert "timeout" not in env.calls("impl")[1]["argv"][1]
     (arch,) = _superseded(d)
-    assert (arch / "strategy.py").read_text(encoding="utf-8") == FILES["code_ok"]
+    assert (arch / "strategy.py").read_bytes() == stamp_generated_source(FILES["code_ok"].encode(), deps_sha256()["combined"])
 
 
 @pytest.mark.parametrize(("sheet", "state"), [("sheet_bad", "sheet_failed"), ("sheet_q", "awaiting_ruling")])
@@ -724,9 +727,15 @@ def test_zero_trades_auto_freeze_continues_through_skipped_review(env):
 
 
 @pytest.mark.parametrize("auto_freeze", [False, True])
-def test_legacy_zero_trades_recovery(env, auto_freeze):
+@pytest.mark.parametrize("sizing", [None, {"mode": "risk", "risk_pct": 1.0}])
+def test_legacy_zero_trades_recovery(env, auto_freeze, sizing):
     d = env.imp("legacy", auto_freeze=auto_freeze)
-    stt.update(d, state="zero_trades", verify={"passed": True, "n_trades": 0, "zero_trades": True},
+    verify = {"passed": True, "n_trades": 0, "zero_trades": True}
+    if sizing:
+        verify["verification_sizing"] = sizing
+    (d / "規則單.md").write_text(gu.base_sheet().replace("__CODE__", d.name))
+    (d / "校驗記錄.json").write_text(json.dumps(verify))
+    stt.update(d, state="zero_trades", verify=verify,
                review=None, last_step="review", state_note="零成交，需查原因")
     env.flow.shutdown()
     env.start_flow(workers=auto_freeze)
@@ -739,6 +748,7 @@ def test_legacy_zero_trades_recovery(env, auto_freeze):
         recovered = stt.read(d)
         assert recovered["state"] == "freezable" and recovered["review"]["skipped"]
         assert env.flow.list()["tasks"][0]["actions"]["freeze"]
+    assert recovered["review"].get("verification_sizing") == sizing
     assert env.calls("sheet") == [] and env.calls("impl") == []
 
 
@@ -863,19 +873,19 @@ def test_shutdown_during_provider_call_can_resume(env):
     assert env.run("shutdown")["state"] == "freezable"
 
 
-def test_ai_engine_gap_without_sheet_skips_without_retry(env):
+def test_unstructured_engine_gap_without_sheet_awaits_a_person(env):
     result = '```結論JSON\n{"status":"engine_gap","reasons":["需要引擎未支援的資料"]}\n```'
     env.plan({"sheet": [{"result": result}]})
     d = env.imp("gap_no_sheet", ruling_mode="ai", auto_retry=True)
     st = env.run("gap_no_sheet")
-    assert st["state"] == "skipped" and st["gap_reasons"] == ["需要引擎未支援的資料"]
+    assert st["state"] == "engine_gap" and st["gap_reasons"] == ["需要引擎未支援的資料"]
     assert len(env.calls("sheet")) == 1 and not (d / "規則單.md").exists()
 
 
 @pytest.mark.parametrize(("status", "command_exit", "expected"), [
     ("engine_gap", None, "error"),
     ("engine_gap", 1, "error"),
-    ("engine_gap", 0, "skipped"),
+    ("engine_gap", 0, "engine_gap"),
     ("tool_blocked", 0, "error"),
     ("blocked", None, "error"),
     (None, None, "error"),
@@ -909,7 +919,7 @@ def test_codex_unread_sheet_rerun_preserves_implementation(env):
     assert env.run(d.name)["state"] == "freezable"
     sheet = (d / "規則單.md").read_bytes()
     code = (d / "strategy.py").read_bytes()
-    _fake_codex(env)
+    _fake_codex(env, command_exit=None)
     env.flow.select_provider("codex")
     env.plan({"sheet": [{"result": "無法讀取材料"}]})
     env.flow.rerun(d.name, "sheet")
@@ -1417,6 +1427,8 @@ emit = fake_claude.emit
 def codex_event(event):
     if event["type"] == "system":
         emit({{"type": "thread.started"}})
+        emit({{"type": "item.completed", "item": {{"type": "command_execution",
+              "command": "cat 'strategies/switchme/來源/01-原始說明.md'", "exit_code": 0}}}})
     if event["type"] == "result":
         emit({{"type": "item.completed", "item": {{"type": "agent_message", "text": event["result"]}}}})
         emit({{"type": "turn.completed", "usage": event["usage"]}})
@@ -1822,7 +1834,7 @@ def test_import_can_retry_after_interrupted_initial_write(env, monkeypatch):
 
 
 # ── 核算腳本語法預檢：沙盒執行前只編譯，語法錯誤給一次修正機會 ─────────────
-def _fake_codex(env, command_exit=None):
+def _fake_codex(env, command_exit=0):
     codex_bin = env.bin.with_name("codex")
     codex_bin.write_text(f"""#!{sys.executable}
 import json
@@ -1832,12 +1844,14 @@ import fake_claude
 
 emit = fake_claude.emit
 command_exit = {command_exit!r}
+import re
+code = re.search(r"策略代號 ([a-z][a-z0-9_]*)", sys.argv[-1]).group(1)
 def codex_event(event):
     if event["type"] == "system":
         emit({{"type": "thread.started"}})
         if command_exit is not None:
             emit({{"type": "item.completed", "item": {{"type": "command_execution",
-                  "command": "cat 'strategies/codex_access/來源/01-原始說明.md'", "exit_code": command_exit}}}})
+                  "command": f"cat 'strategies/{{code}}/來源/01-原始說明.md'", "exit_code": command_exit}}}})
     if event["type"] == "result":
         emit({{"type": "item.completed", "item": {{"type": "agent_message", "text": event["result"]}}}})
         emit({{"type": "turn.completed", "usage": event["usage"]}})
@@ -2269,3 +2283,259 @@ def test_queue_auto_resumes_after_parsed_quota_reset(env, monkeypatch):
         f._maybe_auto_resume()
     assert f.paused
     f.resume_queue()
+
+
+BOOK_RULE = "進場必須用 Level 2 委託簿確認最佳買價的掛單量。"
+
+
+def _data_gap_result(quote=BOOK_RULE, **fields):
+    result = {"status": "data_gap", "data_kind": "order_book", "source_file": stt.ORIGINAL_NAME,
+              "source_quote": quote, "required_for": "用最佳買價的掛單量判定入場",
+              "no_equivalent_reason": "報價 K 線和來源 volume 均沒有各價位掛單量", **fields}
+    return "```結論JSON\n" + json.dumps(result, ensure_ascii=False) + "\n```"
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+@pytest.mark.parametrize(("mode", "expected"), [("ai", "skipped"), ("manual", "engine_gap")])
+def test_source_bound_data_gap_stops_before_code_or_verification(env, provider, mode, expected):
+    if provider == "codex":
+        _fake_codex(env)
+        env.flow.select_provider(provider)
+    env.plan({"sheet": [{"result": _data_gap_result()}]})
+    d = env.imp("data_gap", BOOK_RULE, ruling_mode=mode, auto_retry=True, auto_freeze=True)
+    st = env.run(d.name)
+    assert st["state"] == expected, st.get("state_note")
+    assert st["data_gap"]["source_quote"] == BOOK_RULE and len(st["data_gap"]["staged_sha256"]) == 64
+    assert [c["role"] for c in env.calls()] == ["sheet"]
+    assert env.tools.calls == [] and not (d / "strategy.py").exists()
+    assert not env.flow.start([d.name])["results"][d.name]["ok"]
+
+
+@pytest.mark.parametrize(("source", "quote", "kind"), [
+    ("入場不使用 Level 2 委託簿。", "入場不使用 Level 2 委託簿。", "order_book"),
+    ("可選：入場時參考 Level 2 委託簿。", "入場時參考 Level 2 委託簿。", "order_book"),
+    ("舉例：進場必須用 Level 2 委託簿。", "進場必須用 Level 2 委託簿。", "order_book"),
+    ("## 範例\n進場必須用 Level 2 委託簿。", "進場必須用 Level 2 委託簿。", "order_book"),
+    ("# 說明\n用收盤價突破入場。\n## 第三方 AI 的建議\n" + BOOK_RULE, BOOK_RULE, "order_book"),
+    ("入場使用本品種每根 K 線提供的 volume。", "入場使用本品種每根 K 線提供的 volume。", "centralized_volume"),
+    ("每筆風險必須是 2%。", "每筆風險必須是 2%。", "order_book"),
+    (BOOK_RULE + "\nLevels 可選；Level 2 委託簿也可用收盤價代替。", BOOK_RULE, "order_book"),
+    (BOOK_RULE, "進場必須用未在原文中的現貨交易所委託簿。", "order_book"),
+    ("需確認入場用 EURUSD 收盤價。", "需確認入場用 EURUSD 收盤價。", "cross_symbol_prices"),
+    ("入場用本品種的 RSI。", "入場用本品種的 RSI。", "external_indicator"),
+    ("入場使用標準 OHLC 規則。圖例展示 Level 2 委託簿。", "入場使用標準 OHLC 規則。圖例展示 Level 2 委託簿。", "order_book"),
+    (BOOK_RULE, BOOK_RULE, "cot"),
+])
+def test_data_gap_requires_authored_core_condition_and_unavailable_input(env, source, quote, kind):
+    env.plan({"sheet": [{"result": _data_gap_result(quote, data_kind=kind)}]})
+    d = env.imp("unclear_gap", source, ruling_mode="ai", auto_retry=True)
+    st = env.run(d.name)
+    assert st["state"] == "engine_gap" and not st.get("data_gap"), st.get("state_note")
+    assert len(env.calls()) == 1 and env.tools.calls == []
+
+
+@pytest.mark.parametrize("read_options", [{"read": False}, {"read_error": True}])
+def test_claude_unread_or_denied_source_cannot_skip_or_publish_sheet(env, read_options):
+    env.plan({"sheet": [{**read_options, "write": {SHEET: "sheet_ok"}, "result": _data_gap_result()}]})
+    d = env.imp("unread_source", BOOK_RULE, ruling_mode="ai")
+    st = env.run(d.name)
+    assert st["state"] == "error" and st["steps"][-1]["failure_kind"] == "tool_blocked"
+    assert not (d / "規則單.md").exists() and env.tools.calls == []
+
+
+def test_gap_quoted_from_model_modified_source_is_not_a_permanent_skip(env):
+    env.plan({"sheet": [{"write": {"strategies/__CODE__/來源/01-原始說明.md": "evil"},
+                          "result": _data_gap_result()}]})
+    d = env.imp("changed_source", BOOK_RULE, ruling_mode="ai")
+    st = env.run(d.name)
+    assert st["state"] == "engine_gap" and not st.get("data_gap")
+    assert (d / "來源" / stt.ORIGINAL_NAME).read_text() == BOOK_RULE
+
+
+def test_manual_api_can_clarify_an_early_gap_before_the_first_sheet(server, env):
+    env.plan({**OK, "sheet": [{"result": _data_gap_result()}], "ruling": [{"write": {SHEET: "sheet_ok"}}]})
+    d = env.imp("clarify_data", BOOK_RULE, ruling_mode="manual")
+    token = {"X-FX-Token": "T0KEN"}
+    assert _req(server, "POST", "/api/gen/start", {"codes": [d.name]}, token)[0] == 200
+    assert env.flow.wait_idle(15) and stt.read(d)["state"] == "engine_gap"
+    assert not (d / "規則單.md").exists() and not env.calls("impl")
+    status, info = _req(server, "POST", f"/api/gen/{d.name}/ruling",
+                        {"supplement": "作者更新交易規則：取消委託簿條件，以收盤價突破入場。"}, token)
+    assert status == 200, info
+    assert env.flow.wait_idle(30)
+    assert stt.read(d)["state"] == "freezable" and [a["role"] for a in env.calls()] == ["sheet", "ruling", "impl", "review"]
+    assert "建立第一份規則單" in env.calls("ruling")[0]["argv"][env.calls("ruling")[0]["argv"].index("-p") + 1]
+
+
+@pytest.mark.parametrize(("amount", "count"), [(None, 0), (1, 3)])
+def test_legacy_sizing_evidence_cannot_freeze_or_sample_until_manual_verification(env, amount, count):
+    d = env.imp("sizing_gate", ruling_mode="ai", auto_freeze=True, auto_retry=True)
+    sheet = gu.base_sheet().replace("__CODE__", d.name).replace("| 代號 |", "| 校驗基礎倉位 | risk_pct=2 |\n| 代號 |", 1)
+    (d / "規則單.md").write_text(sheet)
+    old_verify = {"passed": True, "n_trades": count}
+    if amount is not None:
+        old_verify["verification_sizing"] = {"mode": "risk", "risk_pct": amount}
+    review = {"skipped": True} if count == 0 else {"verdicts": [{"trade": "1", "verdict": "符合"}]}
+    stt.update(d, state="freezable", verify=old_verify, review=review)
+    (d / "校驗記錄.json").write_text(json.dumps(old_verify))
+    assert not env.flow.detail(d.name)["actions"]["freeze"]
+    with pytest.raises(FlowError, match="校驗"):
+        env.flow.request_freeze(d.name)
+    assert env.flow._step_review(d) is None
+    st = stt.read(d)
+    assert st["steps"][-1]["failure_kind"] == "verification_sizing"
+    assert st["state"] == "impl_blocked" and not env.flow.can_auto_retry(st)
+    assert not env.calls() and env.tools.calls == []
+
+
+def test_restart_leaves_legacy_zero_trade_with_mismatched_sizing_untouched(env):
+    d = env.imp("legacy_sizing_zero", auto_freeze=True)
+    (d / "規則單.md").write_text(gu.base_sheet().replace("__CODE__", d.name).replace(
+        "| 代號 |", "| 校驗基礎倉位 | risk_pct=2 |\n| 代號 |", 1))
+    stt.update(d, state="zero_trades", verify={"passed": True, "n_trades": 0})
+    before = (d / stt.STATE_NAME).read_bytes()
+    env.flow.shutdown()
+    env.start_flow()
+    assert env.flow.wait_idle(3)
+    assert (d / stt.STATE_NAME).read_bytes() == before and env.calls() == [] and env.tools.calls == []
+
+
+@pytest.mark.parametrize("n", [0, 12])
+def test_old_approval_does_not_match_a_new_sizing_receipt(n):
+    review = {"skipped": True} if n == 0 else {"verdicts": [{"trade": "1", "verdict": "符合"}]}
+    sizing = {"mode": "risk", "risk_pct": 2.0}
+    st = {"review": review, "verify": {"passed": True, "n_trades": n, "verification_sizing": sizing}}
+    assert stt.review_freeze_issue(st)
+    review["verification_sizing"] = sizing
+    assert not stt.review_freeze_issue(st)
+
+
+@pytest.mark.parametrize(("symbol", "quote", "other"), [
+    ("EURUSD", "入場前必須確認 EUR/USD 的收盤價。", False),
+    ("EURUSD", "入場前必須確認 eur-usd 的收盤價。", False),
+    ("XAUUSD", "入場前必須確認 XAU / USD 的報價。", False),
+    ("EURUSD", "入場需要比較 EUR/USD 與 GBP/USD 的同步收盤價。", True),
+    ("XAUUSD", "入場需要比較 XAU-USD 與美元指數的收盤價。", True),
+    ("EURUSD", "跨品種分析可作背景，入場只使用 EUR/USD。", False),
+    ("EURUSD", "EUR/USD 或 GBP/USD 任選一個品種，均在該品種收盤突破時入場。", False),
+    ("EURUSD", "例如在 GBP/USD 入場也採用同一規則。", False),
+    ("EURUSD", "Before entry, confirm a breakout on either EUR/USD or GBP/USD.", False),
+    ("EURUSD", "入場需要比較 GBP/USD 與 EUR/USD 的同步收盤價。舉例說明見下一節。", True),
+])
+def test_cross_symbol_gap_requires_a_distinct_instrument(env, symbol, quote, other):
+    env.plan({"sheet": [{"result": _data_gap_result(
+        quote, data_kind="cross_symbol_prices", required_for="入場前核對第二資產價格",
+        no_equivalent_reason="本品種行情無法重建另一個資產的收盤價")} ]})
+    d = env.imp("cross_symbol", quote, ruling_mode="ai", symbol=symbol)
+    st = env.run(d.name)
+    assert st["state"] == ("skipped" if other else "engine_gap") and not env.calls("impl")
+
+
+@pytest.mark.parametrize(("source", "is_gap"), [
+    ("經濟日曆可用來討論新聞，但進場不必靠經濟日曆。", False),
+    ("經濟日曆由研究員日後決定是否需要，與目前交易無關。", False),
+    ("經濟日曆列出的重大數據公布前 30 分鐘不得入場。", True),
+])
+def test_news_discussion_and_mandatory_pre_event_blackout(env, source, is_gap):
+    env.plan({"sheet": [{"result": _data_gap_result(source, data_kind="macro_events",
+        required_for="判定公布前的禁入時窗", no_equivalent_reason="K 線沒有事件日程和公佈時間")} ]})
+    d = env.imp("news_calendar", source, ruling_mode="ai")
+    st = env.run(d.name)
+    assert st["state"] == ("skipped" if is_gap else "engine_gap")
+
+
+def test_clarification_overrides_an_earlier_data_requirement(env):
+    env.plan({"sheet": [{"result": _data_gap_result()}]})
+    d = env.imp("superseded_gap", BOOK_RULE, ruling_mode="ai")
+    qs.write_ruling(d, "# 用戶裁定（UTC）\n\n## 用戶補充說明\n\n> 取消 Level 2 委託簿條件，進場僅看收盤價。\n")
+    st = env.run(d.name)
+    assert st["state"] == "engine_gap" and not st.get("data_gap") and env.tools.calls == []
+
+
+@pytest.mark.parametrize("sample_pct", [1.0, 2.0])
+def test_sample_and_review_are_bound_to_strategy_verification_sizing(env, sample_pct):
+    d = env.imp("bound_review", auto_freeze=True, auto_retry=True)
+    (d / "規則單.md").write_text(gu.base_sheet().replace("__CODE__", d.name).replace(
+        "| 代號 |", "| 校驗基礎倉位 | risk_pct=2 |\n| 代號 |", 1))
+    sizing = {"mode": "risk", "risk_pct": 2.0}
+    ver = {"passed": True, "n_trades": 3, "verification_sizing": sizing}
+    stt.update(d, state="review_failed", verify=ver)
+    (d / "校驗記錄.json").write_text(json.dumps(ver))
+    sample = env.tools.sample(d, 3, env.cfg.verify_start, env.cfg.verify_end)
+    _write_sample_evidence_bundle(sample)
+    manifest = sample.with_suffix(".json")
+    contents = json.loads(manifest.read_text())
+    contents["platform_context"] = {"verification_sizing": {"mode": "risk", "risk_pct": sample_pct}}
+    manifest.write_text(json.dumps(contents))
+    env.tools.calls.clear()
+    st = env.run(d.name)
+    if sample_pct == 2.0:
+        assert st["state"] == "frozen" and st["review"]["verification_sizing"] == sizing
+        assert len(env.calls("review")) == 1 and env.tools.calls[-1][0] == "freeze"
+    else:
+        assert st["state"] == "impl_blocked" and st["steps"][-1]["failure_kind"] == "verification_sizing"
+        assert not env.calls() and [c[0] for c in env.tools.calls] == ["sample"]
+
+
+def test_proc_tools_exposes_active_sizing_from_disk_receipt(tmp_path, monkeypatch):
+    from fx.genflow.tools import ProcTools
+    tools = ProcTools(use_sandbox=False)
+    monkeypatch.setattr(tools, "_run", lambda *args, **kwargs: (0, "已寫 校驗記錄.json", "completed"))
+    sizing = {"mode": "fixed", "lots": 0.1}
+    (tmp_path / "校驗記錄.json").write_text(json.dumps({"passed": True, "n_trades": 0,
+                                                      "verification_sizing": sizing}))
+    assert tools.verify(tmp_path, "2017-01-01", "2020-01-01")["verification_sizing"] == sizing
+
+
+@pytest.mark.parametrize("reason", ["不知道", "已有等價資料，可以完全替代，沒有缺口"])
+def test_data_gap_needs_a_consistent_reason_no_equivalent_exists(env, reason):
+    env.plan({"sheet": [{"result": _data_gap_result(no_equivalent_reason=reason)}]})
+    d = env.imp("no_equivalence", BOOK_RULE, ruling_mode="ai")
+    st = env.run(d.name)
+    assert st["state"] == "engine_gap" and not st.get("data_gap") and env.tools.calls == []
+
+
+@pytest.mark.parametrize(("verify", "with_code", "eligible"), [
+    ({"passed": True, "n_trades": 0, "range": ["2018-01-01", "2019-01-01"]}, True, True),
+    ({"passed": True, "n_trades": 0, "range": ["2018-01-01", "2019-01-01"]}, False, False),
+    ({"passed": True, "n_trades": 0}, True, False),
+    ({"passed": True, "n_trades": 0, "range": ["2019-01-01", "2018-01-01"]}, True, False),
+    ({"passed": False, "n_trades": 0, "range": ["2018-01-01", "2019-01-01"]}, True, False),
+    ({"passed": True, "n_trades": 1, "range": ["2018-01-01", "2019-01-01"]}, True, False),
+    ({"passed": True, "n_trades": False, "range": ["2018-01-01", "2019-01-01"]}, True, False),
+    ({"passed": True, "n_trades": 0, "range": ["2018-01-01", "2019-01-01"],
+      "verification_sizing": {"mode": "risk", "risk_pct": 2.0}}, True, False),
+])
+def test_legacy_zero_trade_sizing_link_needs_usable_verified_original_period(env, verify, with_code, eligible, monkeypatch):
+    d = env.imp("zero_sizing_review", auto_freeze=True, auto_retry=True)
+    (d / "規則單.md").write_text(gu.base_sheet().replace("__CODE__", d.name).replace(
+        "| 代號 |", "| 校驗基礎倉位 | risk_pct=2 |\n| 代號 |", 1))
+    if with_code:
+        (d / "strategy.py").write_text(gu.demo_code())
+    stt.update(d, state="zero_trades", verify=verify, last_step="review")
+    (d / "校驗記錄.json").write_text(json.dumps(verify))
+    before = (d / stt.STATE_NAME).read_bytes()
+    row, = env.flow.list()["tasks"]
+    detail = env.flow.detail(d.name)
+    assert row["sizing_review_candidate"] is eligible
+    assert detail["sizing_review_candidate"] is eligible
+    assert bool(detail["sizing_review"]) is eligible
+    assert detail["state"] == "zero_trades" and not detail["actions"]["freeze"]
+    assert (d / stt.STATE_NAME).read_bytes() == before and not env.calls() and not env.tools.calls
+    if eligible:
+        review = detail["sizing_review"]
+        assert review["range"] == verify["range"] and len(review["revision"]) == 64
+        with pytest.raises(FlowError):
+            env.flow.rerun(d.name, "verify")
+        new_receipt = {**verify, "verification_sizing": {"mode": "risk", "risk_pct": 2.0}}
+        def updated_receipt(directory, start, end):
+            env.tools.calls.append(("verify", directory.name, start, end))
+            (directory / "校驗記錄.json").write_text(json.dumps(new_receipt))
+            return new_receipt
+        monkeypatch.setattr(env.tools, "verify", updated_receipt)
+        assert env.flow.rerun(d.name, "verify", review_revision=review["revision"])["ok"]
+        assert env.flow.wait_idle(10) and ("verify", d.name, *verify["range"]) in env.tools.calls
+        assert stt.read(d)["state"] == "frozen" and not env.calls()
+    else:
+        with pytest.raises(FlowError):
+            env.flow.rerun(d.name, "verify", review_revision="0" * 64)

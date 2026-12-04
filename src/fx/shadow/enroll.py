@@ -75,27 +75,31 @@ def auto_settings(cfg: dict) -> dict:
 
 
 # ── shared creation path (manual add and auto enrolment) ───────────────────────
-def register_default(root: Path, name: str, code_dir: Path, source: str, cfg: dict, symbols: dict, *,
-                     expected_version: int | None = None):
-    """Register a pipeline with the console's default balance, sizing, cost and warm-up."""
+def default_execution(cfg: dict, symbol: str | None) -> dict:
+    """Effective settings used by manual and automatic console registrations."""
     from ..backtest import CostModel, Sizing
 
     bt = cfg["backtest"]
-    floor_cfg = bt.get("spread_floor_pips", {})
-    floor = None
-    if floor_cfg:
+    floor = (bt.get("spread_floor_pips") or {}).get(symbol)
+    return {"cost": CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0),
+                              commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
+                              trade_through_pips=bt.get("trade_through_pips", 0.0), spread_floor_pips=floor),
+            "sizing": Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
+            "initial_balance": bt["initial_balance"], "warmup_days": bt["warmup_days"]}
+
+
+def register_default(root: Path, name: str, code_dir: Path, source: str, cfg: dict, symbols: dict, *,
+                     expected_version: int | None = None, source_run: str | None = None,
+                     expected_deps_sha256: str | None = None, expected_quote_digits: int | None = None):
+    """Register a pipeline with the console's default balance, sizing, cost and warm-up."""
+    symbol = None
+    if cfg["backtest"].get("spread_floor_pips"):
         from ..stratgen.sheet import SHEET_NAME, parse
         symbol = parse(code_dir / SHEET_NAME).info_value("品種")
-        floor = floor_cfg.get(symbol)
-    return register(root, name, code_dir, source, symbols=symbols,
-                    cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0),
-                                   commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
-                                   trade_through_pips=bt.get("trade_through_pips", 0.0),
-                                   spread_floor_pips=floor),
-                    sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
-                    initial_balance=bt["initial_balance"], warmup_days=bt["warmup_days"],
+    return register(root, name, code_dir, source, symbols=symbols, **default_execution(cfg, symbol),
                     source_digits=(cfg.get("shadow") or {}).get("source_digits", {}),
-                    expected_version=expected_version)
+                    expected_version=expected_version, source_run=source_run, expected_deps_sha256=expected_deps_sha256,
+                    expected_quote_digits=expected_quote_digits)
 
 
 def live_symbol_ok(view: dict, source: str, symbol: str) -> bool:

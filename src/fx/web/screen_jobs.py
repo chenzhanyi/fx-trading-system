@@ -203,9 +203,11 @@ class _Requeue(Exception):
 
 
 def strategy_snapshot(strategies_dir: Path, code: str, *,
-                      validation_log: Path, rules=None) -> tuple[str, dict, dict | None, list[str]]:
+                      validation_log: Path, rules=None, list_only=False) -> tuple[str, dict, dict | None, list[str]]:
     """Read the freeze and record without importing or executing strategy code."""
     from ..screen.core import RECORD_NAME, read_record, validation_pending_path, validation_use_count
+    from ..screen.legacy_history import archived_record
+    from ..screen.legacy_review import effective_metadata, last_disposition, legacy_formal_screen_blocker
     from ..screen.v2_lineage import LineageError, frozen_metadata
     from ..screen.v2_rules import a_validation_gate, snapshot_for_submission
     from ..stratgen.freeze import freeze_status, read_freeze
@@ -243,27 +245,81 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
         if (why := untuned_b_reason(d, fz["version"])):
             reasons.append(why)
     rules = rules if rules is not None else snapshot_for_submission().as_dict()
-    if _record_state(record, fz) == "current":
+    has_record = _record_state(record, fz) == "current"
+    if has_record:
         reasons.append("目前凍結版本已有篩選記錄")
-    elif fz["status"] == "frozen" and rules["mode"] == "v2":
+    elif fz["status"] == "frozen" and rules["mode"] == "v2" and archived_record(d, fz):
+        reasons.append("此凍結版本已有封存的舊制篩選結果，請查看原判")
+    if fz["status"] == "frozen" and rules["mode"] == "v2":
         document = read_freeze(d)
         current = document.get("current") if isinstance(document, dict) else None
-        fz["legacy_screen"] = isinstance(current, dict) and current.get("screen_v2") is None
-        try:
-            meta = frozen_metadata(code, current, check_sources=True)
-        except LineageError as exc:
-            reasons.append(str(exc))
-        else:
-            fz["screen_classification"] = meta["classification"]
-            fz["local_screen"] = meta["classification"] == "A" and sheet.get("timeframe") == "M1"
-            uses_validation = meta["classification"] == "B" or a_validation_gate(rules["config"]) is not None
-            if not reasons and uses_validation and validation_use_count(
-                    validation_log, code, fz["sheet_sha256"], fz["code_sha256"]):
-                reasons.append("此凍結版本已使用驗證段，請核對既有結果。")
+        legacy = isinstance(current, dict) and "screen_v2" not in current
+        receipt = last_disposition(d, current) if legacy else None
+        fz["legacy_disposition"] = receipt.get("status") if receipt else None
+        fz["legacy_screen"] = legacy and fz["legacy_disposition"] != "qualified"
+        if not has_record:
+            try:
+                # Catalog polls use the last recorded decision. Job submission and execution
+                # independently recheck all evidence against the current freeze.
+                if list_only:
+                    meta = (receipt if legacy and fz["legacy_disposition"] == "qualified"
+                            else frozen_metadata(code, current, check_sources=True))
+                else:
+                    meta = effective_metadata(d, current, check_sources=True)
+            except LineageError as exc:
+                fz["legacy_screen"] = legacy
+                reasons.append(str(exc))
+            else:
+                fz["screen_classification"] = meta["classification"]
+                fz["local_screen"] = meta["classification"] == "A" and sheet.get("timeframe") == "M1"
+                uses_validation = meta["classification"] == "B" or a_validation_gate(rules["config"]) is not None
+                if not reasons and uses_validation and validation_use_count(
+                        validation_log, code, fz["sheet_sha256"], fz["code_sha256"]):
+                    reasons.append("此凍結版本已使用驗證段，請核對既有結果。")
+    elif fz["status"] == "frozen" and not has_record:
+        current = (read_freeze(d) or {}).get("current")
+        receipt = last_disposition(d, current)
+        if receipt:
+            fz["legacy_disposition"] = receipt["status"]
+        if why := legacy_formal_screen_blocker(d, current, list_only=list_only):
+            reasons.append(why)
     if not reasons and validation_pending_path(
             validation_log, code, fz["sheet_sha256"], fz["code_sha256"]).is_file():
         reasons.append("上一次工作站驗證已開始，結果未確認，請先確認工作站狀態")
     return name, fz, record, reasons
+
+
+def _batch_screen_timeframe(directory, member, frozen):
+    """Apply the registered batch's source and current-verification checks before early admission."""
+    from ..screen.legacy_review import effective_metadata
+    from ..stratgen.freeze import read_freeze, read_verify
+
+    if not member or not member.get("ready") or not member.get("family") or not member.get("fingerprint"):
+        return None
+    if "review_freeze" in member:
+        from ..screen.batch_state import valid_digest
+        expected = member["review_freeze"]
+        if (not valid_digest(member.get("batch")) or not isinstance(expected, dict)
+                or type(expected.get("version")) is not int or not all(valid_digest(expected.get(k)) for k in FINGERPRINT)
+                or any(expected.get(k) != frozen.get(k) for k in ("version", *FINGERPRINT))):
+            return None
+    if any((directory / name).is_symlink() for name in ("流程狀態.json", "校驗記錄.json")):
+        return None
+    try:
+        origin = json.loads((directory / "流程狀態.json").read_text(encoding="utf-8"))["origin"]
+        verify = read_verify(directory) or {}
+        current = (read_freeze(directory) or {})["current"]
+        meta = effective_metadata(directory, current)
+        if (origin.get("plan") != member["plan"] or origin.get("key") != member["key"]
+                or origin.get("fingerprint") != member["fingerprint"] or origin.get("family_id") != member["family"]
+                or meta.get("family_id") != member["family"] or meta.get("classification") not in ("A", "B")
+                or current.get("version") != frozen["version"] or verify.get("passed") is not True
+                or any(verify.get(k) != frozen[k] or current.get(k) != frozen[k] for k in FINGERPRINT)):
+            return None
+        timeframe = _sheet_info(directory)["timeframe"]
+        return timeframe if timeframe in ("M1", "M5", "M15", "H1", "H4", "D1") else None
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def _run_screen(argv, env, cwd, *, on_start, on_progress):
@@ -400,12 +456,22 @@ class ScreenJobManager:
         self._state_lock = stream
 
     def _prune(self) -> bool:
-        """Keep every queued/running job and the newest KEEP_FINISHED finished ones (caller holds the lock)."""
+        """Keep recent history and the receipts that an open batch still needs for adjudication."""
         finished = [job for job in self._jobs.values() if job["state"] not in ACTIVE]
         if len(finished) <= KEEP_FINISHED:
             return False
         finished.sort(key=lambda job: job.get("finished") or job.get("updated") or job.get("created") or "")
-        for job in finished[:len(finished) - KEEP_FINISHED]:
+        expired = finished[:len(finished) - KEEP_FINISHED]
+        tagged = {job["batch_sha256"] for job in expired if job.get("batch_sha256")}
+        if tagged:
+            from ..operations.batches import BatchOperations
+            try:
+                active = {batch.get("batch_sha256") for _, _, batch in
+                          BatchOperations.active_screen_batches(self.strategies_dir.parent / ".cache")}
+            except (OSError, ValueError):
+                active = tagged  # Keep evidence until the checkpoint can be read again.
+            expired = [job for job in expired if not job.get("batch_sha256") or job["batch_sha256"] not in active]
+        for job in expired:
             jid = job["id"]
             code, version = job["code"], job.get("version")
             if type(version) is int and version >= 1:
@@ -418,7 +484,7 @@ class ScreenJobManager:
             if not ids:
                 self._latest.pop(job["code"], None)
             self._clock.pop(jid, None)
-        return True
+        return bool(expired)
 
     def _save(self):
         path = self.state_path
@@ -646,10 +712,10 @@ class ScreenJobManager:
             raise ApiError(item["http_status"], item["reason"])
         return jobs[0]
 
-    def submit_batch(self, items: list, worker="auto") -> dict:
+    def submit_batch(self, items: list, worker="auto", *, only_new=False) -> dict:
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH:
             raise ApiError(400, f"每批請提交 1–{MAX_BATCH} 條策略")
-        jobs, rejected = self._submit(items, worker)
+        jobs, rejected = self._submit(items, worker, only_new=only_new)
         return {"jobs": jobs, "rejected": [
             {k: v for k, v in item.items() if k != "http_status"} for item in rejected
         ]}
@@ -677,9 +743,9 @@ class ScreenJobManager:
                 break
             if job["state"] != "queued":
                 continue
-            choices, _, home = self._dispatch_options(job, hosts)
+            choices, _, a9_workers = self._dispatch_options(job, hosts)
             slot = next((wid for wid, _ in choices if wid in idle), None)
-            if slot is None and home and home not in occupied and any(wid == home for wid, _ in choices):
+            if slot is None and any(wid in a9_workers and wid not in occupied for wid, _ in choices):
                 slot = "local"
             if slot in idle:
                 idle.remove(slot)
@@ -710,7 +776,17 @@ class ScreenJobManager:
         recovery = self.recovery(code, frozen, record, [], submission)
         return (True, last["id"]) if recovery and recovery["kind"] == "retry" else (False, None)
 
-    def submit_available(self, directories, hosts):
+    def batch_retry_pending(self, code, frozen, record, reasons, submission):
+        """Tell the batch observer when idle dispatch still owns a safe retry."""
+        from ..operations.batches import BatchOperations
+
+        with self._condition:
+            if not self.auto_enabled or reasons or not self._auto_attempt(code, frozen, record, submission)[1]:
+                return False
+        member = BatchOperations.screen_members(self.strategies_dir.parent / ".cache").get(code)
+        return bool(_batch_screen_timeframe(self.strategies_dir / code, member, frozen))
+
+    def submit_available(self, directories, hosts, *, batch_members=None):
         """Fill currently idle research slots. Normal submission and live worker admission stay authoritative."""
         from ..screen.core import submission_snapshot, validation_log_path
 
@@ -720,13 +796,25 @@ class ScreenJobManager:
         submission = submission_snapshot()
         log = validation_log_path()
         candidates = []
+        batch_members = batch_members or {}
         for directory in directories:
+            member = batch_members.get(directory.name)
+            if directory.name in batch_members and not (member and (member.get("ready") or member.get("archived"))):
+                continue
             try:
                 _, frozen, record, reasons = strategy_snapshot(self.strategies_dir, directory.name,
                     validation_log=log, rules=submission["rules"])
             except (ApiError, OSError, ValueError):
                 continue
             if not reasons and type(frozen.get("version")) is int and frozen["version"] > 0:
+                from ..screen.batch_state import member_cancelled
+                if member_cancelled(member, frozen):
+                    continue
+                if member and not member.get("archived"):
+                    timeframe = _batch_screen_timeframe(directory, member, frozen)
+                    if timeframe is None or submission["rules"]["mode"] != "v2":
+                        continue
+                    frozen["local_screen"] = timeframe == "M1"
                 candidates.append((directory.name, frozen, record))
         with self._condition:
             if not self.auto_enabled or self._stopping:
@@ -745,9 +833,12 @@ class ScreenJobManager:
                 if not idle:
                     break
                 version = frozen["version"]
-                job = {"code": code, "version": version, "worker_requested": "auto", "rules_submission": submission,
+                job = {"code": code, "version": version, "worker_requested": "local" if frozen.get("local_screen") else "auto",
+                       "rules_submission": submission,
                        "auto_classification": frozen.get("screen_classification"),
                        **{key: frozen[key] for key in FINGERPRINT}}
+                if (member := batch_members.get(code)) and not member.get("archived"):
+                    job["batch_member"] = member
                 choices, _, _ = self._dispatch_options(job, hosts)
                 slot = next((wid for wid, _ in choices if wid in idle), "local" if "local" in idle else None)
                 if slot is None:
@@ -759,7 +850,10 @@ class ScreenJobManager:
                     accepted.extend(jobs)
             return accepted
 
-    def _submit(self, items, worker, *, retry_of=None, auto_snapshot=None):
+    def _submit(self, items, worker, *, retry_of=None, auto_snapshot=None, only_new=False):
+        from contextlib import ExitStack
+        from ..operations.batches import BatchOperations
+        from ..screen import batch_state
         from ..screen.core import submission_snapshot, validation_log_path
 
         if not isinstance(worker, str):
@@ -776,9 +870,15 @@ class ScreenJobManager:
             rules_submission = submission_snapshot()
         except (OSError, ValueError) as exc:
             raise ApiError(503, f"無法固定本次篩選規則：{exc}") from None
-        with self._condition:
+        with self._condition, ExitStack() as locks:
             if self._stopping:
                 raise ApiError(503, "平台正在停止，暫時不能提交篩選")
+            state_root = self.strategies_dir.parent / ".cache"
+            members = BatchOperations.screen_members(state_root)
+            digests = {member["batch"] for item in items if isinstance(item, dict) and isinstance(item.get("code"), str)
+                       and (member := members.get(item["code"])) and batch_state.valid_digest(member.get("batch"))}
+            for digest in sorted(digests):
+                locks.enter_context(batch_state.batch_lock(state_root, digest))
             active_count = sum(job["state"] in ACTIVE for job in self._jobs.values())
             accepted_codes = set()
             for index, item in enumerate(items):
@@ -792,8 +892,18 @@ class ScreenJobManager:
                         raise ApiError(400, "凍結版本須為正整數")
                     name, fz, record, reasons = strategy_snapshot(
                         self.strategies_dir, code, validation_log=validation_log, rules=rules_submission["rules"])
+                    member = members.get(code)
+                    if (batch_state.member_cancelled(member, fz) or
+                            (member and batch_state.cancellation_requested(state_root, member.get("batch")))):
+                        status = "cancelled"
+                        raise ApiError(409, "批次已取消，此凍結版本不再派發首輪")
                     if version != fz.get("version"):
                         raise ApiError(409, "策略凍結版本已改變，請刷新後重試")
+                    if member and "review_freeze" in member:
+                        latest = BatchOperations.screen_members(state_root).get(code)
+                        if (latest != member or rules_submission["rules"]["mode"] != "v2"
+                                or not _batch_screen_timeframe(self.strategies_dir / code, member, fz)):
+                            raise ApiError(409, "待覆核批次的原版、來源或校驗證據無法核對，請在系統頁查看批次覆核")
                     if auto_snapshot is not None and (
                             any(fz.get(k) != auto_snapshot[k] for k in FINGERPRINT)
                             or fz.get("screen_classification") != auto_snapshot["auto_classification"]
@@ -802,12 +912,24 @@ class ScreenJobManager:
                     if code in accepted_codes or self._active_for(code):
                         status = "skipped"
                         raise ApiError(409, "這條策略已有篩選任務在排隊或運行")
+                    if only_new and self._last_version(code, record) >= version:
+                        status = "skipped"
+                        raise ApiError(409, "此凍結版本已有首輪篩選紀錄或派工收據")
                     if reasons:
                         if _record_state(record, fz) == "current":
                             status = "skipped"
                         raise ApiError(409, "；".join(reasons))
+                    if (only_new and self.auto_enabled and code in members and rules_submission["rules"]["mode"] == "v2"
+                            and _batch_screen_timeframe(self.strategies_dir / code, members[code], fz)):
+                        status = "deferred"
+                        raise ApiError(409, "等待空閒自動篩選派工")
                     if fz.get("local_screen") and worker not in ("auto", "local"):
                         raise ApiError(409, "A 類 M1 策略須在本機篩選，請選擇本機或自動。")
+                    if auto_snapshot and (member := auto_snapshot.get("batch_member")):
+                        from ..operations.batches import BatchOperations
+                        latest = BatchOperations.screen_members(self.strategies_dir.parent / ".cache").get(code)
+                        if latest != member or not _batch_screen_timeframe(self.strategies_dir / code, member, fz):
+                            raise ApiError(409, "批次狀態或校驗記錄已改變，等待下次自動檢查")
                     if retry_of is not None:
                         recovery = self.recovery(code, fz, record, reasons, rules_submission)
                         if not recovery or recovery["kind"] != "retry" or recovery["job_id"] != retry_of:
@@ -829,9 +951,15 @@ class ScreenJobManager:
                        "request_id": None, "rules_submission": copy.deepcopy(rules_submission),
                        **{k: fz[k] for k in FINGERPRINT}}
                 job["request_id"] = job["id"]
+                if member and member.get("batch"):
+                    job["batch_sha256"] = member["batch"]
+                    if "review_freeze" in member:
+                        job["review_freeze"] = member["review_freeze"]
                 if auto_snapshot is not None:
                     job["source"] = "automatic"
                     job["auto_classification"] = fz.get("screen_classification")
+                    if auto_snapshot.get("batch_member"):
+                        job["batch_sha256"] = auto_snapshot["batch_member"]["batch"]
                 if retry_of is not None:
                     job["retry_of"] = retry_of
                 accepted.append(job)
@@ -910,6 +1038,10 @@ class ScreenJobManager:
             result = {"kind": "review", "job_id": prior["id"], "from_version": previous}
             if reasons:
                 return {**result, "reason": "；".join(reasons)}
+            if (frozen.get("legacy_disposition") == "qualified" and prior.get("version") == version
+                    and all(prior.get(k) == frozen.get(k) for k in FINGERPRINT)
+                    and "凍結版本沒有兩輪制家族、分類與來源證據" in (prior.get("message") or "")):
+                return {**result, "kind": "retry", "worker": worker}
             if (prior.get("version") != version or any(prior.get(k) != frozen.get(k) for k in FINGERPRINT)
                     or (prior.get("rules_submission") or {}).get("snapshot_sha256") != submission["snapshot_sha256"]):
                 return {**result, "reason": "凍結內容或篩選規則已變更，請核對策略版本。"}
@@ -1016,32 +1148,33 @@ class ScreenJobManager:
             waiting = f"等待工作站 {requested} 空出運算位置"
         return candidates, waiting
 
-    def _a9_auto_home_worker(self, job):
-        """Return the configured home worker only for a frozen automatic A9 first-round job."""
+    def _a9_auto_workers(self, job):
+        """Find registered cache-only workers for a verified A first round, preferring the home worker."""
         if job.get("worker_requested") != "auto":
-            return None
+            return ()
         try:
             from ..data import config as data_config
             from ..screen.core import validate_submission_snapshot, validation_log_path
             cfg = data_config.settings()
             if (cfg.get("screen_v2") or {}).get("remote_a9_enabled") is not True:
-                return None
+                return ()
             submission = validate_submission_snapshot(job.get("rules_submission"))
             if submission["rules"].get("mode") != "v2" or submission["rules"].get("enabled") is not True:
-                return None
+                return ()
             _name, frozen, _record, _reasons = strategy_snapshot(
                 self.strategies_dir, job.get("code"), validation_log=validation_log_path(), rules=submission["rules"])
             if (frozen.get("status") != "frozen" or frozen.get("deps_changed")
                     or frozen.get("version") != job.get("version")
                     or frozen.get("sheet_sha256") != job.get("sheet_sha256")
                     or frozen.get("code_sha256") != job.get("code_sha256")):
-                return None
+                return ()
             freeze_path = self.strategies_dir / job["code"] / "凍結.json"
             if freeze_path.is_symlink():
-                return None
+                return ()
             frozen_json = json.loads(freeze_path.read_text(encoding="utf-8"))
             current = frozen_json.get("current") if isinstance(frozen_json, dict) else None
-            metadata = current.get("screen_v2") if isinstance(current, dict) else None
+            from ..screen.legacy_review import effective_metadata
+            metadata = effective_metadata(self.strategies_dir / job["code"], current, check_sources=True)
             timeframe = _sheet_info(self.strategies_dir / job["code"]).get("timeframe")
             def valid_evidence(value):
                 refs = value.get("references") if isinstance(value, dict) else None
@@ -1058,53 +1191,45 @@ class ScreenJobManager:
                     or metadata["source_evidence"].get("fixed_parameters") is not True
                     or metadata["source_evidence"].get("no_result_driven_edits") is not True
                     or timeframe in (None, "M1")):
-                return None
+                return ()
             home = ((cfg.get("shadow") or {}).get("home_network") or {}).get("worker_id")
-            if not isinstance(home, str) or home in ("", "local", "auto"):
-                return None
             from ..shadow.hosts import load_hosts
-            trusted = load_hosts(cfg).get(home)
-            if trusted is None or not trusted.enabled or not trusted.research_enabled or not trusted.market_cache_only:
-                return None
-            return home
+            workers = (wid for wid, host in load_hosts(cfg).items()
+                       if wid not in ("local", "auto") and host.enabled and host.research_enabled
+                       and (host.screen_a_cache_only or (wid == home and host.market_cache_only)))
+            return tuple(sorted(workers, key=lambda wid: wid != home))
         except Exception:
             # Queue routing is fail-closed. Any inability to recheck the snapshot
             # leaves the existing automatic path unchanged.
-            return None
+            return ()
 
     def _dispatch_options(self, job, hosts):
+        a9_workers = self._a9_auto_workers(job)
+        if a9_workers:
+            hosts = sorted((host for host in hosts if host["id"] in a9_workers),
+                           key=lambda host: a9_workers.index(host["id"]))
+        elif job.get("auto_classification") == "A":
+            return [("local", "本機")], "等待本機空出運算位置", ()
         candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
-        home = self._a9_auto_home_worker(job)
-        if job.get("auto_classification") == "A" and home is None:
-            return [("local", "本機")], "等待本機空出運算位置", None
-        if home is not None:
-            trusted = [item for item in candidates if item[0] == home]
-            candidates = trusted or [item for item in candidates if item[0] == "local"]
-            if not candidates:
-                waiting = f"等待家中 A9 工作站 {home} 就緒"
-        return candidates, waiting, home
+        return candidates, waiting, a9_workers
 
     def _dispatch_jobs(self, hosts, *, include_remote=True):
         waiting_changed = False
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
                 continue
-            candidates, waiting, a9_home = self._dispatch_options(job, hosts)
-            home_pool_refused = False
+            candidates, waiting, a9_workers = self._dispatch_options(job, hosts)
+            a9_pool_refused = False
             for wid, label in candidates:
                 if not self.worker_slots.acquire(wid, "screen"):
-                    if a9_home == wid:
-                        owners = self.worker_slots.owners()
-                        if wid not in owners:
-                            # Reuse the same queued job and the same ordinary pool
-                            # admission check for one local fallback attempt.
-                            home_pool_refused = True
-                            if not any(candidate_id == "local" for candidate_id, _ in candidates):
-                                candidates.append(("local", "本機（A9 家中運算池不足備援）"))
+                    if wid in a9_workers and wid not in self.worker_slots.owners():
+                        a9_pool_refused = True
+                        if not any(candidate_id == "local" for candidate_id, _ in candidates):
+                            candidates.append(("local", "本機（A 類工作站容量不足備援）"))
                     continue
                 previous, clock = copy.deepcopy(job), self._clock.get(job["id"])
                 description = (f"{label}，目前沒有可用工作站" if wid == "local"
-                               and job["worker_requested"] == "auto" and not home_pool_refused else label)
+                               and job["worker_requested"] == "auto" and not a9_pool_refused else label)
                 self._change(job, state="running", message=f"篩選正在運行（{description}）",
                              started=_now(), progress="檢查凍結版本", worker=wid, worker_label=label)
                 thread = threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"screen-{job['id']}")
@@ -1126,8 +1251,8 @@ class ScreenJobManager:
                     raise
                 break
             else:
-                if home_pool_refused:
-                    waiting = "家中 A9 運算池容量不足；等待本機運算池空出位置"
+                if a9_pool_refused:
+                    waiting = "A 類工作站容量不足，等待可用運算位置"
                 if job["message"] == waiting:
                     continue
                 self._change(job, message=waiting, progress=waiting)
@@ -1159,16 +1284,20 @@ class ScreenJobManager:
         for job in self._jobs.values():
             if job["state"] != "queued" or job["worker_requested"] == "local":
                 continue
-            candidates, _, home = self._dispatch_options(job, self._hosts)
+            candidates, _, a9_workers = self._dispatch_options(job, self._hosts)
             # Probe again only when some candidate could take the job now (not held by another
             # burst job and not filled by shadow pipelines).
             if not candidates or any(self.worker_slots.can_start(wid, "screen") for wid, _ in candidates):
                 return True
-            # A9 auto jobs normally prefer their ready home worker. If that worker's compute
-            # pool refused for capacity, a newly free Mac slot must wake dispatch so the same
-            # job can retry through the ordinary local pool admission path.
-            if home and any(wid == home for wid, _ in candidates) and self.worker_slots.can_start("local", "screen"):
+            if any(wid in a9_workers for wid, _ in candidates) and self.worker_slots.can_start("local", "screen"):
                 return True
+            missing = set(a9_workers).difference(wid for wid, _ in candidates)
+            if missing:
+                # A heartbeat can bring a second A worker online while all previously seen slots are busy.
+                # Refresh the live probe before granting it a job.
+                recent, _ = self._worker_options("auto", self._inventory())
+                if any(wid in missing and self.worker_slots.can_start(wid, "screen") for wid, _ in recent):
+                    return True
         return False
 
     def _work(self):
@@ -1255,6 +1384,19 @@ class ScreenJobManager:
         output = None
         result = None
         try:
+            from ..operations.batches import BatchOperations
+            from ..screen import batch_state
+            state_root = self.strategies_dir.parent / ".cache"
+            member = BatchOperations.screen_members(state_root).get(code)
+            digest = job.get("batch_sha256") or (member or {}).get("batch")
+            if batch_state.member_cancelled(member, job) or batch_state.cancellation_requested(state_root, digest):
+                with self._condition:
+                    if job["state"] == "running":
+                        self._finish(job, "cancelled", "批次已取消，此任務已停止", "批次已取消")
+                        self._save()
+                return None
+            if digest:
+                job["batch_sha256"] = digest
             validation_log = validation_log_path()
             _, fz, record, reasons = strategy_snapshot(
                 self.strategies_dir, code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
@@ -1263,6 +1405,12 @@ class ScreenJobManager:
             if reasons and _record_state(record, fz) != "current":
                 raise ApiError(409, "；".join(reasons))
             if _record_state(record, fz) != "current":
+                if "review_freeze" in job or (member and "review_freeze" in member):
+                    if (not member or member.get("batch") != digest or "review_freeze" not in member
+                            or ("review_freeze" in job and job["review_freeze"] != member["review_freeze"])
+                            or job["rules_submission"]["rules"]["mode"] != "v2"
+                            or not _batch_screen_timeframe(self.strategies_dir / code, member, fz)):
+                        raise ApiError(409, "排隊後待覆核批次的原版、來源或校驗狀態已改變，請刷新後重試")
                 if job.get("source") == "automatic" and job.get("auto_classification") != fz.get("screen_classification"):
                     raise ApiError(409, "排隊後凍結策略的篩選分類已改變，請核對版本後再送篩")
                 with self._condition:
@@ -1273,6 +1421,8 @@ class ScreenJobManager:
                        "FX_SCREEN_EXPECTED_SHEET_SHA256": job["sheet_sha256"],
                        "FX_SCREEN_EXPECTED_CODE_SHA256": job["code_sha256"],
                        "FX_SCREEN_WORKER": job["worker"], "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+                if job.get("batch_sha256"):
+                    env["FX_SCREEN_BATCH_SHA256"] = job["batch_sha256"]
                 snapshot_path, snapshot_file_sha256 = self._write_submission_snapshot(job)
                 argv = [self.python, "-m", "fx", "screen",
                         "--_submission-snapshot-file", str(snapshot_path),

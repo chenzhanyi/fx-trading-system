@@ -203,14 +203,15 @@ def ensure_family_registered(code_dir: str | Path, symbol: str, *,
     classification, family/version evidence, ``<code>:v<version>`` and freeze hashes) and
     nothing else: no first-round reservation, no family_n, no validation/holdout state.
     Returns True when it registered, False when the family already existed (left untouched).
-    A freeze without screen_v2 metadata is refused: legacy strategies are never backfilled.
+    An old freeze needs a still-valid, explicitly audited qualification.
     """
     from ..stratgen.freeze import freeze_status, read_freeze
 
     code_dir = Path(code_dir)
     payload = read_freeze(code_dir)
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
-    meta = current.get("screen_v2") if isinstance(current, dict) else None
+    from .legacy_review import screen_metadata
+    meta = screen_metadata(code_dir, current)
     if not isinstance(meta, dict):
         raise LineageError("current freeze is not registered as v2 provenance")
     family_id, classification = meta.get("family_id"), meta.get("classification")
@@ -249,12 +250,13 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
     code_dir = Path(code_dir)
     payload = read_freeze(code_dir)
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
-    if not isinstance(current, dict) or not isinstance(current.get("screen_v2"), dict):
+    from .legacy_review import screen_metadata
+    meta = screen_metadata(code_dir, current)
+    if not isinstance(current, dict) or not isinstance(meta, dict):
         raise LineageError("current freeze is not registered as v2 provenance")
     status = freeze_status(code_dir)
     if status.get("status") != "frozen" or status.get("deps_changed"):
         raise LineageError("declare the upgrade before editing: current frozen artifacts must be unchanged")
-    meta = current["screen_v2"]
     family_id, classification = meta.get("family_id"), meta.get("classification")
     source = copy.deepcopy(meta.get("source_evidence"))
     if not isinstance(family_id, str) or not isinstance(source, dict):
@@ -350,9 +352,10 @@ def bind_frozen_version(code_dir: str | Path, symbol: str, frozen_record: dict |
     if frozen_record is None:
         payload = read_freeze(code_dir)
         frozen_record = (payload or {}).get("current") if isinstance(payload, dict) else None
-    if not isinstance(frozen_record, dict) or not isinstance(frozen_record.get("screen_v2"), dict):
+    from .legacy_review import screen_metadata
+    meta = screen_metadata(code_dir, frozen_record)
+    if not isinstance(frozen_record, dict) or not isinstance(meta, dict):
         return None
-    meta = frozen_record["screen_v2"]
     family_id = meta.get("family_id")
     version_id = f"{code_dir.name}:v{int(frozen_record['version'])}"
     ledger = LineageLedger(_ledger_path(ledger_path))
@@ -402,7 +405,8 @@ def validate_registered_upgrade(code_dir: str | Path, symbol: str, *,
     code_dir = Path(code_dir)
     payload = read_freeze(code_dir)
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
-    meta = current.get("screen_v2") if isinstance(current, dict) else None
+    from .legacy_review import screen_metadata
+    meta = screen_metadata(code_dir, current)
     if not isinstance(meta, dict):
         return None
     version_id = f"{code_dir.name}:v{int(current['version'])}"

@@ -320,11 +320,15 @@ def _finalize_locked(symbol: str, classification: str, records, *, rules_hash: s
 
 
 def _atomic_json(path: Path, payload: dict) -> None:
+    _atomic_text(path, json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n")
+
+
+def _atomic_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n")
+            stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp_name, path)
@@ -338,23 +342,40 @@ def _atomic_json(path: Path, payload: dict) -> None:
             os.unlink(tmp_name)
 
 
-def finalize_cohort_locked(symbol: str, classification: str, records, *, rules_hash: str, window,
-                           anchor: dict | None = None, threshold: float = 0.7,
-                           cohort_dir: str | Path | None = None,
-                           strategies_dir: str | Path | None = None) -> dict:
-    """Publish while caller holds :func:`cohort_lock` across collection and pointer writes."""
-    del strategies_dir
+def _locked_artifact_path(symbol, classification, cohort_dir):
     symbol, classification = _identity(symbol, classification)
     root = _root(cohort_dir)
     lock_key = str(root / f".{symbol}-{classification}.lock")
     if lock_key not in _held_locks():
         raise CorrelationCohortError("finalize_cohort_locked requires cohort_lock to be held")
-    artifact = _finalize_locked(symbol, classification, records, rules_hash=rules_hash,
-                                window=window, anchor=anchor, threshold=float(threshold))
     path = root / f"{symbol}-{classification}.json"
     if path.is_symlink():
         raise CorrelationCohortError("cohort artifact path cannot be a symlink")
-    _atomic_json(path, artifact)
+    return path
+
+
+def prepare_cohort_locked(symbol, classification, records, *, rules_hash, window, anchor=None,
+                          threshold=0.7, cohort_dir=None):
+    """Check the inputs and compute the complete candidate list before publishing any class."""
+    _locked_artifact_path(symbol, classification, cohort_dir)
+    return _finalize_locked(symbol, classification, records, rules_hash=rules_hash,
+                            window=window, anchor=anchor, threshold=float(threshold))
+
+
+def publish_cohort_locked(artifact, *, cohort_dir):
+    path = _locked_artifact_path(artifact["symbol"], artifact["classification"], cohort_dir)
+    if _read_json(path) != artifact:
+        _atomic_json(path, artifact)
+
+
+def finalize_cohort_locked(symbol: str, classification: str, records, *, rules_hash: str, window,
+                           anchor: dict | None = None, threshold: float = 0.7,
+                           cohort_dir: str | Path | None = None,
+                           strategies_dir: str | Path | None = None) -> dict:
+    """Publish while caller holds :func:`cohort_lock` across collection and pointer writes."""
+    artifact = prepare_cohort_locked(symbol, classification, records, rules_hash=rules_hash,
+                                     window=window, anchor=anchor, threshold=threshold, cohort_dir=cohort_dir)
+    publish_cohort_locked(artifact, cohort_dir=cohort_dir)
     return artifact
 
 
@@ -422,6 +443,9 @@ def _is_current_candidate_locked(strategy_code: str, symbol: str, family_id: str
     record = _read_json(record_path)
     if not isinstance(record, dict):
         return False, "screen_record_missing_or_invalid"
+    from . import batch_state
+    if batch_state.cohort_publisher(code_dir.parent.parent / ".cache", _root(cohort_dir), symbol, classification):
+        return False, "batch_publication_incomplete"
     if _class_from_record(record) != classification:
         return False, "classification_changed"
     cohort_path = _root(cohort_dir) / f"{symbol}-{classification}.json"
@@ -463,6 +487,34 @@ def _is_current_candidate_locked(strategy_code: str, symbol: str, family_id: str
         return False, "member_not_statistically_qualified"
     if member.get("candidate") is not True or member.get("status") != "candidate":
         return False, member.get("reason") or "member_redundant"
+    from . import v2_rules
+    snapshot = record.get("rules_snapshot")
+    config = (snapshot.get("rules_config") if isinstance(snapshot, dict) else None) or record.get("config")
+    if isinstance(config, dict) and config.get("ruleset_id") == "two_round_v2":
+        try:
+            if v2_rules.canonical_hash(config) != rules_hash:
+                return False, "rules_snapshot_hash_mismatch"
+        except (TypeError, ValueError):
+            return False, "rules_snapshot_hash_mismatch"
+    elif classification == "A" and batch_state.valid_digest(rules_hash):
+        # A missing historical snapshot can only be reconstructed from the exact original hash.
+        try:
+            installed = v2_rules.load_rules()
+        except (OSError, ValueError):
+            installed = None
+        config = installed.config if installed and installed.config_sha256 == rules_hash else None
+    else:
+        config = None
+    if config is not None:
+        from .core import ScreenRefused, _v2_statistical_passed
+        try:
+            if not _v2_statistical_passed(record, classification, config):
+                return False, "statistical_gates_unverified"
+        except (ScreenRefused, AttributeError, TypeError):
+            return False, "statistical_gates_unverified"
+    from .legacy_review import record_qualification_matches
+    if not record_qualification_matches(code_dir, record):
+        return False, "legacy_qualification_unverified"
     return True, "current_candidate"
 
 

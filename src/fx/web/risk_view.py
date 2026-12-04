@@ -375,6 +375,8 @@ def _account_snapshot(state, reservations, quotes):
             "open_risk_usd": state.get("open_risk_usd"), "positions": state.get("positions", {}),
             "orders": state.get("orders", {}), "quotes": quotes,
             "halted": state.get("halted"), "daily_locked": state.get("daily_locked"), "ready": state.get("ready"),
+            "manual_mode": state.get("manual_mode", "allow"), "manual_revision": state.get("manual_revision", 0),
+            "manual_changed_ns": state.get("manual_changed_ns"), "included": state.get("included", {}),
             "reservations": reservations, "config_version": conf.get("version"),
             "config_hash": state.get("config_hash")}
 

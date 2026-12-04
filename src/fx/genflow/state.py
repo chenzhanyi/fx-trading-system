@@ -75,15 +75,17 @@ def review_freeze_issue(st: dict | None) -> str | None:
     if verify is not None and not isinstance(verify, dict):
         return "流程校驗記錄格式無效，不能確認凍結資格"
     verify = verify or {}
+    sizing_issue = ("抽查與校驗的基礎倉位記錄不一致，請重新校驗並抽查"
+                    if review.get("verification_sizing") != verify.get("verification_sizing") else None)
     n = verify.get("n_trades")
     if verify.get("passed") is True and isinstance(n, (int, float)) and not isinstance(n, bool) and n == 0:
         if review.get("skipped") is True:
-            return None
+            return sizing_issue
         return "零成交流程抽查狀態無效，不能凍結"
     verdicts = review.get("verdicts")
     if isinstance(verdicts, list) and verdicts and all(
             isinstance(v, dict) and v.get("verdict") == "符合" for v in verdicts):
-        return None
+        return sizing_issue
     if isinstance(verdicts, list) and any(isinstance(v, dict) and v.get("verdict") == "不符合" for v in verdicts):
         return "抽查有成交不符合規則單，不能凍結"
     if isinstance(verdicts, list) and any(isinstance(v, dict) and v.get("verdict") == "算不出來" for v in verdicts):
@@ -109,6 +111,13 @@ def update(code_dir: Path, **kw) -> dict:
 
 def label(st: dict) -> str:
     s = st.get("state")
+    if s == "skipped" and st.get("data_gap"):
+        return "跳過（缺少必要資料）"
+    if s == "engine_gap":
+        if st.get("data_gap"):
+            return "缺少必要資料，等裁定"
+        if (st.get("steps") or [{}])[-1].get("failure_kind") == "unconfirmed_data_gap":
+            return "資料需求待人工確認"
     if s == "running":
         return RUNNING_LABEL.get(st.get("running_step"), "運行中")
     if s == "error":

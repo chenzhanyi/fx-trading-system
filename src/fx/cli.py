@@ -249,6 +249,7 @@ def cmd_backtest(args):
         "commission_usd_per_lot": cost.commission_usd_per_lot,
         "trade_through_pips": cost.trade_through_pips,
         "spread_source": "data" if cost.mode == "data" else "fixed",
+        "quote_digits": spec.get("digits"),
         "deps_sha256": dependency_hash,
         "pnl_units": ["USD", "pips"],
         "entrypoint": entrypoint,

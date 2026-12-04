@@ -88,6 +88,7 @@ def test_cli_run_writes_comparison_evidence(tmp_path, monkeypatch, disk):
     assert params["entrypoint"] == "cli"
     assert params["pnl_units"] == ["USD", "pips"]
     assert params["spread_floor_enabled"] is False and params["spread_floor_pips"] is None
+    assert params["quote_digits"] == config.symbol("EURUSD")["digits"]
     assert params["commission_usd_per_lot"] == 0.0
     assert params["trade_through_pips"] == 0.0
     from fx.backtest.compare_basis import derive_comparison_basis

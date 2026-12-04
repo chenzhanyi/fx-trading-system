@@ -16,6 +16,8 @@ import pandas as pd
 
 from .freeze import VERIFY_NAME
 from .sheet import SHEET_NAME, param_range, parse
+from .sizing import (DEFAULT, BaseSizing, SizingError, effective_sizing, receipt_sizing_issue, sheet_sizing,
+                     sizing_description, sizing_record)
 
 DEFAULT_START = "2019-01-01"
 DEFAULT_END = "2019-07-01"
@@ -47,6 +49,11 @@ class RunSetup:
     warm: pd.Timestamp
     m1: pd.DataFrame
     kwargs: dict
+    sizing_requirement: BaseSizing | None
+
+    @property
+    def sizing_source(self) -> str:
+        return self.sizing_requirement.source if self.sizing_requirement else DEFAULT
 
 
 def tune_range(start=None, end=None, segments: dict | None = None) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -67,7 +74,7 @@ def tune_range(start=None, end=None, segments: dict | None = None) -> tuple[pd.T
 def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = None,
             segments: dict | None = None, spec: dict | None = None) -> RunSetup:
     """讀規則單上的品種、判定週期，加載策略類，讀 M1（含暖機段）。m1/spec 只供測試注入。"""
-    from ..backtest import CostModel, Sizing
+    from ..backtest import CostModel
     from ..data import config, store
     from ..strategies.loader import StrategyLoadError, load_class
 
@@ -81,6 +88,11 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
         raise VerifyRefused(str(ex)) from None
     st = config.settings()
     bt = st["backtest"]
+    spec = config.symbol(symbol) if spec is None else spec
+    try:
+        required = sheet_sizing(sh, spec=spec)
+    except SizingError as exc:
+        raise VerifyRefused(str(exc)) from None
     warm = s - pd.Timedelta(days=bt["warmup_days"])
     if m1 is None:
         last = e - pd.Timedelta(minutes=1)
@@ -90,16 +102,15 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
     m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= e)].reset_index(drop=True)
     if m1.empty:
         raise VerifyRefused("區間內沒有 M1 數據")
-    spec = config.symbol(symbol) if spec is None else spec
     floor = bt.get("spread_floor_pips", {}).get(symbol)
     kwargs = dict(symbol=symbol, spec=spec, timeframe=tf, start=s, end=e,
                   cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0.0),
                                  commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
                                  trade_through_pips=bt.get("trade_through_pips", 0.0),
                                  spread_floor_pips=floor),
-                  sizing=Sizing(bt["sizing"], lots=bt["lots"], risk_pct=bt["risk_pct"]),
+                  sizing=effective_sizing(required, bt),
                   initial_balance=bt["initial_balance"], segments=segments)
-    return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs)
+    return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs, required)
 
 
 def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp,
@@ -337,16 +348,22 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     trades_sha = hashlib.sha256(_jsonable_trades(res_a).encode()).hexdigest()
     rng = {"start": rs.start.isoformat(), "end": rs.end.isoformat()}
     cur = ((read_freeze(code_dir) or {}).get("current") or {})
+    sizing = sizing_record(rs.kwargs["sizing"])
     confirm = None
     if (cur.get("trades_sha256") and cur.get("sheet_sha256") == sheet_sha256(code_dir / SHEET_NAME)
             and cur.get("code_sha256") == file_sha256(code_dir / CODE_NAME) and same_range(cur.get("data_range"), rng)):
         ok = cur["trades_sha256"] == trades_sha
+        same_sizing = ("verification_sizing" not in cur
+                       or receipt_sizing_issue(rs.sizing_requirement, cur, expected=sizing) is None)
         dc = changed_deps(effective_deps(cur))
         add("成交與凍結時相同", ok,
-            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）" if dc else "") if ok
+            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）" if dc and same_sizing else "") if ok
             else f"規則單和 strategy.py 都沒改，成交卻與凍結 v{cur.get('version')} 時不同；"
                  f"改過的系統代碼：{'、'.join(dc) or '（凍結記錄沒有依賴指紋，無從比較）'}。須升版本重新校驗、凍結")
-        if ok and dc:
+        if "verification_sizing" in cur:
+            add("校驗基礎倉位與凍結時相同", same_sizing,
+                f"凍結時 {cur['verification_sizing']}，此次 {sizing}")
+        if ok and same_sizing and dc:
             confirm = dc
 
     n = len(res_a.trades)
@@ -359,6 +376,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sheet_sha256": sheet_sha256(code_dir / SHEET_NAME), "code_sha256": file_sha256(code_dir / CODE_NAME),
         "symbol": rs.symbol, "timeframe": rs.timeframe,
+        "verification_sizing": sizing, "verification_sizing_source": rs.sizing_source,
         "data_range": {"start": rs.start.isoformat(), "end": rs.end.isoformat(),
                        "warmup_from": rs.warm.isoformat(), "m1_rows": len(rs.m1)},
         "n_trades": n, "n_long": longs, "n_short": n - longs, "exit_reasons": reasons,
@@ -389,6 +407,9 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
 
 def render(record: dict) -> str:
     out = []
+    if record.get("verification_sizing"):
+        source = record.get("verification_sizing_source")
+        out.append(f"校驗基礎倉位為{sizing_description(record['verification_sizing'])}" + (f"（{source}）。" if source else "。"))
     if record.get("truncation_no_open_cut_warning"):
         out.append("！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。")
     if record.get("deps_confirmed"):

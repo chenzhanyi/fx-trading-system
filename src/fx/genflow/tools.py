@@ -381,6 +381,7 @@ class ProcTools:
         return {"passed": bool(rec.get("passed")), "n_trades": rec.get("n_trades"),
                 "zero_trades": bool(rec.get("zero_trades_need_review")), "text": tail,
                 "outcome": "completed",
+                **({"verification_sizing": rec["verification_sizing"]} if "verification_sizing" in rec else {}),
                 # COT 證據可達數 MB，不放進流程狀態；只帶摘要，抽查時從 校驗記錄.json 讀原文並核對摘要
                 **({"cot_evidence_sha256": _evidence_sha(rec["cot_evidence"])} if rec.get("cot_evidence") is not None else {}),
                 "checks": [{"name": c.get("name"), "passed": c.get("passed"), "detail": c.get("detail")} for c in rec.get("checks") or []],

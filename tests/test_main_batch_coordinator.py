@@ -328,12 +328,16 @@ def test_wait_auto_resumes_only_its_recorded_quota_pause_after_recovery(monkeypa
     assert "pause_owner" not in checkpoint["active_batch"]
 
 
-def test_managed_terminal_screen_wait_returns_without_holding_tick(monkeypatch, tmp_path):
+@pytest.mark.parametrize("scope", ["namespace", "cohort"])
+def test_managed_terminal_screen_wait_returns_without_holding_tick(monkeypatch, tmp_path, scope):
     checkpoint = {"active_batch": {"plan_id": "plan-1", "number": 1}}
     pause = tmp_path / "PAUSE"
-    pause.write_text("pause\n", encoding="utf-8")
+    marker = pause if scope == "namespace" else tmp_path / "cohorts/batch-001/first-round/PAUSE"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("pause\n", encoding="utf-8")
     saved = []
     monkeypatch.setattr(coordinator, "PAUSE_FILE", pause)
+    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path)
     monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
     monkeypatch.setattr(coordinator, "save_checkpoint", lambda value: saved.append(dict(value)))
     monkeypatch.setattr(coordinator, "json_request", lambda *_a, **_kw: {
@@ -342,6 +346,51 @@ def test_managed_terminal_screen_wait_returns_without_holding_tick(monkeypatch, 
     assert result["state"] == "screen_waiting"
     assert checkpoint["active_batch"]["screen_wait_reason"] == "manual_pause"
     assert saved
+
+
+@pytest.mark.parametrize("state", ["done", "cancelled", "held", "waiting_for_slot"])
+def test_terminal_batch_publishes_scores_before_reading_shadow_candidates(monkeypatch, tmp_path, state):
+    from fx.screen import core
+
+    checkpoint = {"active_batch": {"plan_id": "p1"}}
+    batch = {"number": 1, "sha256": "b" * 64, "keys": ["key"]}
+    item = {"key": "key", "code": "first", "status": "done"}
+    final = {"id": "p1", "state": "cancelled" if state == "cancelled" else "done", "items": [item]}
+    result = {"key": {"code": "first", "version": 1, "state": "held" if state == "held" else "already_screened",
+                      "first_round_passed": False, "statistical_passed": True, "category": "screen_record_present"}}
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: checkpoint)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _: None)
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    monkeypatch.setattr(coordinator, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(coordinator, "PAUSE_FILE", tmp_path / "PAUSE")
+    monkeypatch.setattr(coordinator, "active_development_work", lambda: [])
+    monkeypatch.setattr(coordinator, "json_request", lambda _: {"plan": None, "last": final})
+    monkeypatch.setattr(coordinator, "screen_and_wait", lambda *a, **kw: (result, [], state == "waiting_for_slot"))
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers", lambda: {})
+    calls = []
+
+    def publish(root, digest, versions):
+        assert root == tmp_path / "strategies" and digest == batch["sha256"] and versions == {"first": 1}
+        calls.append("published")
+        return {"first": {"version": 1, "first_round_passed": True, "statistical_passed": True}}
+
+    class ShadowRead(Exception):
+        pass
+
+    def read_candidates(rows, **_kwargs):
+        assert rows["key"]["first_round_passed"] is (state == "done")
+        if state == "done":
+            assert rows["key"]["category"] == "first_round_pass"
+        raise ShadowRead
+
+    monkeypatch.setattr(core, "finalize_batch_cohorts", publish)
+    monkeypatch.setattr(coordinator, "wait_for_shadow_evidence", read_candidates)
+    if state == "waiting_for_slot":
+        assert coordinator.wait_for_batch({}, batch, checkpoint, 1, one_tick=True)["state"] == "screen_waiting"
+    else:
+        with pytest.raises(ShadowRead):
+            coordinator.wait_for_batch({}, batch, checkpoint, 1, one_tick=True)
+    assert calls == (["published"] if state == "done" else [])
 
 
 def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
@@ -356,6 +405,16 @@ def test_terminal_material_skip_can_advance_but_pending_and_integrity_cannot():
     final["items"][1]["status"] = "done"
     assert coordinator.terminal_hold_reason(final, batch,
         {"ready": {"state": "held", "category": "source_integrity_mismatch"}})[0] == "派工/來源完整性尚未核實"
+
+
+@pytest.mark.parametrize(("code", "screen"), [
+    (None, {"ready": {"code": "strategy_a", "version": 1, "state": "already_screened"}}),
+    ("strategy_a", {}),
+], ids=["missing-generation-code", "missing-screen-receipt"])
+def test_completed_item_requires_both_its_strategy_code_and_screen_receipt(code, screen):
+    final = {"state": "done", "items": [{"key": "ready", "code": code, "status": "done"}]}
+    assert coordinator.terminal_hold_reason(final, {"keys": ["ready"]}, screen) == (
+        "生成完成項目缺少篩查收據", {"screen_items_requiring_review": ["ready"]})
 
 
 def test_already_screened_reuses_native_receipt_n_and_gates_without_post(monkeypatch, tmp_path):
@@ -444,6 +503,50 @@ def test_existing_native_job_is_taken_over_and_not_redispatched(monkeypatch, tmp
     assert row["gates"] == record["gates"]
     assert receipts == []
     assert not any(route == "/api/screen/jobs" for route, _body in calls)
+
+
+@pytest.mark.parametrize(("response", "latest", "outcome"), [
+    ("deferred", {}, "wait"),
+    ("skipped", {"version": 1, "id": "native-receipt", "state": "skipped"}, "skipped"),
+    ("skipped", {"version": 2, "id": "other-version", "state": "skipped"}, "held"),
+    ("skipped", {"version": 1, "id": "old-result", "state": "done", "record_state": "stale"}, "held"),
+])
+def test_coordinator_reconciles_race_with_idle_dispatch(monkeypatch, tmp_path, response, latest, outcome):
+    code, key = "race1", "idea:I01"
+    directory = tmp_path / "strategies" / code
+    directory.mkdir(parents=True)
+    (directory / "流程狀態.json").write_text(json.dumps({"origin": {
+        "key": key, "family_id": "family-1", "fingerprint": "fp-1"}}))
+    (directory / "凍結.json").write_text(json.dumps({"current": {"screen_v2": {
+        "family_id": "family-1", "classification": "A"}}}))
+    monkeypatch.setattr(coordinator, "FORMAL_ROOT", tmp_path)
+    monkeypatch.setattr(coordinator, "PAUSE_FILE", tmp_path / "PAUSE")
+    monkeypatch.setattr(coordinator, "active_development_work", lambda: [])
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda _: {"version": 1})
+    monkeypatch.setattr(coordinator, "strategy_verified_for_screen", lambda *_: True)
+    posts = []
+
+    def api(route, body=None):
+        if route == f"/api/strategies/{code}":
+            return {"version": 1, "timeframe": "H1", "symbol": "EURUSD"}
+        if route == f"/api/screen/{code}/job":
+            return latest if posts else {"version": 1, "state": "idle", "eligible": True}
+        assert route == "/api/screen/jobs" and body["only_new"] is True
+        assert body["items"] == [{"code": code, "version": 1}]
+        posts.append(body)
+        return {"jobs": [], "rejected": [{"code": code, "status": response}]}
+
+    monkeypatch.setattr(coordinator, "json_request", api)
+    batch = {"family_ids": {key: "family-1"}, "idea_snapshots": {key: {"fingerprint": "fp-1"}}}
+    result, receipts, pending = coordinator.screen_and_wait(
+        {}, batch, [{"key": key, "code": code, "status": "done"}], poll_seconds=1, one_tick=True)
+    assert len(posts) == 1
+    if outcome == "wait":
+        assert pending and not result and not receipts
+    else:
+        assert not pending and result[key]["state"] == outcome
+        if outcome == "skipped":
+            assert result[key]["job_id"] == "native-receipt"
 
 
 def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(monkeypatch):

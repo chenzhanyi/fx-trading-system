@@ -2,6 +2,8 @@
 
 _LABELS = {
     "halted": "帳戶全停",
+    "manual_reduce_only": "人工護欄只允許減倉、平倉及維護保護單",
+    "manual_halted": "人工已停止組合模擬的新入場",
     "recovery_pending": "帳戶恢復核對未完成",
     "invalid_data": "訊號或帳戶資料不合法",
     "unknown_symbol": "不支援的品種",

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from fx.data import config
+from fx.stratgen.freeze import deps_sha256
 from fx.stratgen.sheet import file_sha256, sheet_sha256
 from fx.web.server import make_server
 
@@ -73,6 +74,184 @@ def test_shadow_add_requires_token(site):
     payload = {"name": "ui-test", "strategy": "sample", "source": "broker-demo", "version": 1}
     status, out = _request(site, "POST", "/api/shadow/add", payload)
     assert status == 403 and out["error"]
+
+
+def _source_backtest(site):
+    run = site.app.runs_dir / "sample-run"
+    run.mkdir(parents=True)
+    current = json.loads((site.app.strategies_dir / "sample" / "凍結.json").read_text())["current"]
+    params = {"strategy_key": "sample", "strategy_freeze": {"status": "frozen", **current}, "strategy_params": {},
+              "symbol": "EURUSD", "timeframe": "M1", "start": "2019-01-01", "warmup_from": "2018-12-02",
+              "deps_sha256": deps_sha256()["combined"], "day_boundary": "America/New_York 17:00",
+              "sizing": "risk", "risk_pct": 1, "initial_balance": 10000, "cost_model": "data",
+              "spread_floor_enabled": False, "commission_usd_per_lot": 0, "trade_through_pips": 0, "slippage_pips": 0}
+    path = run / "params.json"
+    path.write_text(json.dumps(params))
+    return path, params
+
+
+def test_shadow_from_run_uses_manual_registration_and_recovers_on_repeat(site, tmp_path):
+    _source_backtest(site)
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    assert status == 200 and choice["eligible"] and choice["version"] == 1
+    assert not (tmp_path / "shadow" / choice["name"]).exists()
+    payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
+    assert _request(site, "POST", "/api/shadow/add", payload)[0] == 403
+    status, added = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 201 and added["config"]["source_run"] == "sample-run"
+    assert added["config"]["sizing"]["risk_pct"] == 1 and added["config"]["version"] == 1
+    status, again = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 200 and again["existing"] and again["id"] == added["id"]
+    assert len(list((tmp_path / "shadow").glob("*/ledger.sqlite3"))) == 1
+
+    # The original pipeline remains discoverable after the strategy advances or the feed disappears.
+    freeze_path = site.app.strategies_dir / "sample" / "凍結.json"
+    frozen = json.loads(freeze_path.read_text())
+    frozen["current"]["version"] += 1
+    freeze_path.write_text(json.dumps(frozen))
+    site.console.bridge_view = lambda: {"sources": []}
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    assert status == 200 and not choice["eligible"] and choice["existing_pipeline"] == added["id"]
+    assert _request(site, "POST", "/api/shadow/add", payload, "test-token")[0] == 200
+    for change in ({"source": "other"}, {"version": 2}, {"strategy": "other"}, {"name": "other"}):
+        assert _request(site, "POST", "/api/shadow/add", {**payload, **change}, "test-token")[0] == 409
+    assert len(list((tmp_path / "shadow").glob("*/ledger.sqlite3"))) == 1
+
+
+def test_shadow_from_run_rechecks_saved_evidence_at_submission(site, tmp_path):
+    path, params = _source_backtest(site)
+    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
+    assert _request(site, "POST", "/api/shadow/add", {**payload, "strategy": "another"}, "test-token")[0] == 409
+    for change, reason in [
+        ({"strategy_freeze": {**params["strategy_freeze"], "version": 2}}, "v2"),
+        ({"strategy_freeze": {**params["strategy_freeze"], "code_sha256": "0" * 64}}, "指紋"),
+        ({"strategy_freeze": {}}, "凍結版本"), ({"strategy_key": None}, "策略代號"),
+        ({"strategy_params": {"x": 7}}, "回測參數"), ({"timeframe": "H4"}, "週期"),
+        ({"sizing": "fixed", "lots": 1}, "倉位"), ({"initial_balance": 100}, "初始資金"),
+        ({"slippage_pips": 1}, "滑點"), ({"spread_floor_enabled": True, "spread_floor_pips": 1}, "點差下限"),
+        ({"commission_usd_per_lot": None}, "佣金"), ({"warmup_days": 5}, "暖機"),
+        ({"warmup_days": 30, "warmup_from": "2018-12-03"}, "暖機"),
+        ({"deps_sha256": None}, "引擎"), ({"deps_sha256": "0" * 64}, "引擎"),
+        ({"spread_source": "fixed"}, "點差來源"), ({"spread_floor_pips": 1}, "點差下限"),
+        ({"day_boundary": "UTC 00:00"}, "日界線"),
+        ({"quote_digits": True}, "報價精度"), ({"quote_digits": None}, "報價精度"),
+    ]:
+        path.write_text(json.dumps({**params, **change}))
+        status, denied = _request(site, "GET", "/api/runs/sample-run/shadow")
+        message = denied["reason"] + "、".join(denied.get("differences", []))
+        assert status == 200 and not denied["eligible"] and reason in message
+        status, err = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+        assert status == 409 and err["error"] == message
+    assert not list((tmp_path / "shadow").glob("*/ledger.sqlite3"))
+
+
+def test_shadow_from_run_pins_engine_at_registration(site, tmp_path, monkeypatch):
+    from fx.shadow import runner
+    _source_backtest(site)
+    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    monkeypatch.setattr(runner, "deps_sha256", lambda: {"combined": "0" * 64})
+    payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
+    status, result = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 409 and "成交引擎" in result["error"]
+    assert not list((tmp_path / "shadow").glob("*/ledger.sqlite3"))
+
+
+@pytest.mark.parametrize("recorded", [False, True], ids=["legacy-symbol-spec", "persisted-run-precision"])
+def test_run_shadow_checks_selected_source_precision_and_recovers_existing_pipeline(site, tmp_path, monkeypatch, recorded):
+    path, params = _source_backtest(site)
+    # A saved four-digit run must still be usable when today's default has become five.
+    digits = 4 if recorded else 5
+    if recorded:
+        path.write_text(json.dumps({**params, "quote_digits": digits}))
+    settings = config.settings()
+    overrides = {"matched-feed": {"EURUSD": digits}, "other-feed": {"EURUSD": 3}}
+    settings["shadow"]["source_digits"] = overrides
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    site.console.bridge_view = lambda: {"sources": [
+        {"id": source, "symbols": [{"symbol": "EURUSD", "last_bar": "2026-12-01T00:00:00Z"}]}
+        for source in overrides]}
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    assert status == 200 and choice["eligible"]
+    assert choice["quote_precision"] == {"digits": digits, "default_digits": 5, "recorded": recorded,
+                                          "sources": {"matched-feed": digits, "other-feed": 3}}
+    payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "version": 1,
+               "source": "matched-feed", "quote_digits": digits}
+    status, err = _request(site, "POST", "/api/shadow/add", {**payload, "quote_digits": digits - 1}, "test-token")
+    assert status == 409 and "精度已變更" in err["error"]
+    status, err = _request(site, "POST", "/api/shadow/add", {**payload, "source": "other-feed"}, "test-token")
+    assert status == 409 and "報價精度" in err["error"]
+    overrides["matched-feed"]["EURUSD"] = 2
+    status, err = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 409 and "報價精度" in err["error"]
+    assert not list((tmp_path / "shadow").glob("*/ledger.sqlite3"))
+
+    overrides["matched-feed"]["EURUSD"] = digits
+    status, added = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 201 and added["config"]["spec"]["digits"] == digits
+    overrides["matched-feed"]["EURUSD"] = 3
+    status, same = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    assert status == 200 and same["existing"] and same["config"] == added["config"]
+    assert len(list((tmp_path / "shadow").glob("*/ledger.sqlite3"))) == 1
+
+    # Independent native registration still uses the selected broker's precision.
+    native = {"name": "manual", "source": "other-feed", "strategy": "sample", "version": 1}
+    status, manual = _request(site, "POST", "/api/shadow/add", native, "test-token")
+    assert status == 201 and manual["config"]["spec"]["digits"] == 3
+
+
+def test_run_shadow_form_explains_precision_and_only_submits_the_selected_matching_source():
+    from m6_dom import run_dom
+
+    run_dom("common.js", "strategies.js", code=r"""
+const rows = ["five-digits", "four-digits"].map((id) => ({ id, symbols: [{ symbol: "EURUSD", last_bar: "now" }] }));
+FX.get = async (path) => path === "/api/live" ? { sources: rows } : [];
+const strategy = { code: "sample", symbol: "EURUSD", timeframe: "M1", freeze: { version: 1 } };
+const run = { id: "sample-run", name: "test-pipeline", preferred_source: "four-digits",
+  quote_precision: { recorded: false, digits: 5, default_digits: 5, sources: { "four-digits": 4 } } };
+const posted = [], pending = deferred();
+FX.post = (path, body) => { posted.push({ path, body }); return pending.promise; };
+await FX.shadowForm(main, strategy, run);
+assert.match(text(main), /舊回測未記錄報價精度，依現行 EURUSD 品種規格的 5 位小數/);
+assert.match(text(main), /four-digits（4 位）/);
+assert.deepEqual(main.querySelector("select").options.map((option) => option.value), ["five-digits"]);
+const form = main.querySelector("form");
+form.reportValidity = () => true;
+form.dispatchEvent(new Event("submit", { cancelable: true }));
+form.dispatchEvent(new Event("submit", { cancelable: true }));
+assert.deepEqual(posted, [{ path: "/api/shadow/add", body: {
+  name: "test-pipeline", strategy: "sample", source: "five-digits", version: 1, run_id: "sample-run", quote_digits: 5,
+} }]);
+pending.resolve({ id: "test-pipeline" });
+await flush();
+assert.match(text(main), /已建立/);
+
+FX.clear(main);
+await FX.shadowForm(main, strategy, { ...run, quote_precision: { ...run.quote_precision, recorded: true, digits: 3 } });
+assert.match(text(main), /這筆回測記錄的報價精度為 3 位小數/);
+assert.match(text(main), /目前沒有符合核對精度的行情來源/);
+assert.equal(main.querySelector("button[type=submit]"), null);
+FX.clear(main);
+await FX.shadowForm(main, strategy);
+assert.deepEqual(main.querySelector("select").options.map((option) => option.value), ["five-digits", "four-digits"]);
+""")
+
+
+@pytest.mark.parametrize("record, note", [
+    ({"gates": {"A4": {"status": "pending_cohort"}}}, "等待同批候選裁定"),
+    ({"correlation": {"status": "pending_cohort"}}, "等待同批候選裁定"),
+    ({"cohort": {"status": "redundant"}}, "同批裁定為冗餘"),
+    ({"passed": True}, "第一輪篩選已通過"),
+    ({"passed": False}, "第一輪篩選未通過"),
+])
+def test_shadow_from_run_reports_current_first_round_state(site, record, note):
+    _, params = _source_backtest(site)
+    current = params["strategy_freeze"]
+    evidence = {"code": "sample", "version": 1, "sheet_sha256": current["sheet_sha256"],
+                "code_sha256": current["code_sha256"], "ruleset_id": "two_round_v2", "passed": False, **record}
+    (site.app.strategies_dir / "sample" / "篩選記錄.json").write_text(json.dumps(evidence))
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    assert status == 200 and choice["eligible"] and note in choice["screen_note"]
 
 
 def test_workstation_heartbeat_requires_opt_in_and_stops_with_server(tmp_path, monkeypatch):

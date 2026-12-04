@@ -37,7 +37,8 @@ def _iso(value):
 def _task_rows(app, server=None):
     from ..genflow.state import list_dirs, read
     from ..genflow.questions import open_questions
-    from ..genflow.flow import Flow
+    from ..genflow.flow import Flow, superseded
+    superseded_map = superseded()
     live = {}
     gen = getattr(server, "gen", None) if server is not None else None
     lock = getattr(gen, "_lock", None)
@@ -53,7 +54,7 @@ def _task_rows(app, server=None):
                          "finished_at": None, "current_phase": None, "running_step": None,
                          "queued_step": None, "awaiting_human": False, "questions": 0, "required": 0})
             continue
-        eff_state, review_invalid, replaced = Flow.effective_state(state, directory.name)
+        eff_state, review_invalid, replaced = Flow.effective_state(state, directory.name, superseded_map)
         stored_state = state.get("state")
         state_label = generation_label(state) if stored_state == "error" else STATE_LABEL.get(stored_state, "未知")
         qs = open_questions(directory) if state.get("state") in {"awaiting_ruling", "engine_gap"} else []
@@ -129,10 +130,12 @@ def _screen_rows(app):
 
 def _screen(app, now):
     rows = _screen_rows(app)
-    current, outdated = [], []
+    current, outdated, archived = [], [], []
     for row in rows:
         if row.get("record_state") != "current" or not row.get("screened_at"):
-            if row.get("record_state") == "stale":
+            if row.get("archived"):
+                archived.append(row["archived"])
+            elif row.get("record_state") == "stale":
                 outdated.append(row)
             continue
         # 當前版本的篩選結果不因時間而失效；版本變動已由 record_state 處理。
@@ -143,14 +146,20 @@ def _screen(app, now):
     recent = sorted(current, key=lambda row: row.get("screened_at") or "", reverse=True)
     stamp = recent[0].get("screened_at") if recent else None
     summary = {"current": len(current), "passed": len(passed), "failed": len(failed),
-               "historical": len(outdated),
-               "not_screened": sum(r.get("record_state") == "none" for r in rows)}
+               "historical": len(outdated) + len(archived),
+               "not_screened": sum(r.get("record_state") == "none" and not r.get("archived") for r in rows)}
     stale_stamp = max((r.get("screened_at") or "" for r in outdated), default=None) or None
-    card_state = "normal" if stamp else "stale" if stale_stamp else "unknown"
-    card = status_card("screen", state=card_state,
-                       reason_code="SCREEN_CURRENT_RESULTS" if stamp else "SCREEN_RESULTS_STALE" if stale_stamp else "SCREEN_NO_CURRENT_RESULTS",
-                       next_action="檢視當前凍結版本的篩選結果" if stamp else "重新執行篩選以取得當前結果" if stale_stamp else "選擇凍結策略並執行篩選",
-                       at=stamp or stale_stamp, now=now, **summary)
+    archived_stamp = max((r.get("screened_at") or "" for r in archived), default=None) or None
+    if stamp:
+        state, reason, action = "normal", "SCREEN_CURRENT_RESULTS", "檢視當前凍結版本的篩選結果"
+    elif stale_stamp:
+        state, reason, action = "stale", "SCREEN_RESULTS_STALE", "核對結果所屬的策略版本"
+    elif archived:
+        state, reason, action = "normal", "SCREEN_ARCHIVED_RESULTS", "檢視已封存的舊制判定"
+    else:
+        state, reason, action = "unknown", "SCREEN_NO_CURRENT_RESULTS", "選擇凍結策略並執行篩選"
+    card = status_card("screen", state=state, reason_code=reason, next_action=action,
+                       at=stamp or stale_stamp or archived_stamp, now=now, **summary)
     return {"cards": [card], "summary": summary,
             "recent": [{"code": r.get("code"), "title": r.get("name"), "screened_at": r.get("screened_at"),
                         "passed": r.get("passed"), "stopped_at": r.get("stopped_at"), "record_state": r.get("record_state"),

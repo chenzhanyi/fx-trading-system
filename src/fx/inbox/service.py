@@ -118,6 +118,13 @@ class Inbox:
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
                 "screen_list": saved["screen_list"]}
 
+    def summary(self):
+        """Counts from the last inbox scan, without loading idea details or generation flows."""
+        index = self._index or {}
+        counts = index.get("counts") or {}
+        return {"scanned_at": index.get("scanned_at"),
+                "counts": {k: counts.get(k) for k in ("files", "groups", "duplicates", "ideas")}}
+
     def _idea(self, key):
         index = self._index or {}
         for idea in index.get("ideas", []):

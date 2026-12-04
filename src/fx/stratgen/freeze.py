@@ -17,9 +17,11 @@ from pathlib import Path
 from .sheet import (CODE_NAME, SHEET_NAME, file_sha256, normalized_text, parse, set_status_and_freeze_log,
                     param_range, sheet_sha256)
 from ..screen.v2_lineage import default_family_id
+from .sizing import verification_sizing_issue
 
 FREEZE_NAME = "凍結.json"
 VERIFY_NAME = "校驗記錄.json"
+_READ_VERIFY = object()
 
 
 class FreezeRefused(Exception):
@@ -90,7 +92,8 @@ def read_verify(code_dir: Path) -> dict | None:
     if not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        return rec if isinstance(rec, dict) else None
     except ValueError:
         return None
 
@@ -118,13 +121,14 @@ def freeze_status(code_dir: Path) -> dict:
     return {"status": "mismatch", "label": f"與凍結版本 v{v} 不一致", "version": v, **out}
 
 
-def freeze_eligibility(code_dir: Path, *, lint_report=None) -> dict:
+def freeze_eligibility(code_dir: Path, *, lint_report=None, _verify_record=_READ_VERIFY) -> dict:
     """Describe the same ordinary guards enforced by freeze(), without writing files."""
     from .lint import lint
     from ..genflow import state as gen_state
 
     code_dir = Path(code_dir)
     reasons = []
+    managed_state = None
     state_path = code_dir / gen_state.STATE_NAME
     if state_path.exists() or state_path.is_symlink():
         if state_path.is_symlink() or not state_path.is_file():
@@ -143,7 +147,7 @@ def freeze_eligibility(code_dir: Path, *, lint_report=None) -> dict:
     if not rep.has_code:
         reasons.append("還沒有 strategy.py")
     sh, cs = rep.sheet_sha256, rep.code_sha256
-    vr = read_verify(code_dir)
+    vr = read_verify(code_dir) if _verify_record is _READ_VERIFY else _verify_record
     if vr is None:
         reasons.append(f"沒有校驗記錄，先運行 python -m fx strategy verify {code_dir.name}")
     else:
@@ -161,6 +165,12 @@ def freeze_eligibility(code_dir: Path, *, lint_report=None) -> dict:
         reasons.append(f"已經凍結為 v{cur.get('version')}，文件沒有改動，不需要重複凍結")
     elif cur and rep.version is not None and rep.version <= int(cur.get("version") or 0):
         reasons.append(f"已凍結過 v{cur.get('version')}；改動後要先把版本號加一")
+    if not reasons:
+        records = [vr, managed_state.get("verify")] if managed_state is not None else [vr]
+        for record in records:
+            if issue := verification_sizing_issue(code_dir, record):
+                reasons.append(issue)
+                break
     return {"eligible": not reasons, "reasons": reasons, "version": rep.version,
             "sheet_sha256": sh, "code_sha256": cs}
 
@@ -171,10 +181,10 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
 
     code_dir = Path(code_dir)
     rep = lint_report or lint(code_dir)
-    eligibility = freeze_eligibility(code_dir, lint_report=rep)
+    vr = read_verify(code_dir)
+    eligibility = freeze_eligibility(code_dir, lint_report=rep, _verify_record=vr)
     reasons = eligibility["reasons"]
     sh, cs = rep.sheet_sha256, rep.code_sha256
-    vr = read_verify(code_dir)
     fz = read_freeze(code_dir) or {}
     if fz.get("corrupt"):
         fz = {}
@@ -192,6 +202,8 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
            # 依賴與成交指紋：見 DEP_FILES 上方說明
            "deps": vr.get("deps"), "trades_sha256": vr.get("trades_sha256"),
            "data_range": vr.get("data_range")}
+    if "verification_sizing" in vr:
+        rec["verification_sizing"] = vr["verification_sizing"]
     source_code = (code_dir / CODE_NAME).read_text(encoding="utf-8")
     has_cot_declaration = "COT_REQUIREMENTS" in source_code
     has_cot_access = ".cot." in source_code or "ctx.cot" in source_code
@@ -230,6 +242,13 @@ def freeze(code_dir: Path, *, lint_report=None, today: str | None = None) -> dic
         except Exception as exc:
             raise FreezeRefused([f"COT 凍結契約核驗失敗：{exc}"]) from None
     v2 = _build_v2_provenance(code_dir, sheet, sh, cs)
+    if isinstance(cur, dict) and "screen_v2" not in cur:
+        from ..screen.legacy_review import successor_metadata
+        from ..screen.v2_lineage import LineageError
+        try:
+            v2 = successor_metadata(code_dir, fz, v2, sheet.info_value("品種"))
+        except (LineageError, OSError, ValueError) as exc:
+            raise FreezeRefused([str(exc)]) from exc
     if v2 is None and isinstance(cur, dict):
         # An already registered v2 lineage may not silently lose its provenance
         # on a later freeze and thereby fall back to the legacy holdout path.
