@@ -7,8 +7,8 @@
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/04-sheet-20261204-160538，接下來重新寫實現",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -258,6 +258,57 @@
     "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-04T16:11:20+00:00",
+   "finished": "2026-12-04T16:12:38+00:00",
+   "seconds": 78.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "05-impl-20261204-161120",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 210578,
+      "cached_input_tokens": 167808,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2965,
+      "reasoning_output_tokens": 2217
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 77.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 210578,
+    "cached_input_tokens": 167808,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2965,
+    "reasoning_output_tokens": 2217
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 77.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e502cbd864453f02f009a49a9e741ea78b6880c30797bcc2710fb8ed194dcea6",
+    "code_sha256": null,
+    "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -280,7 +331,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "D5、D7、D9：已有可交易主位且下一段回調已鎖定時，若高週期 ATR 因缺值正在重建，而一根行情完整的 K 線收盤越過待突破位，D7 要確認延續突破，D9 卻需要突破當根的 ATR 判斷是否合併回踩區。此時應立即更新為單一主位的回踩區，還是等 ATR 恢復後再接受下一次突破？",
+  "D5、E3、E4、E5：首底或首頂已固定後，若有一根判定週期 K 線的收盤價缺失，便無法檢查每根收盤是否都守住影線外沿，也無法判定該根是否越界。缺值時應清空型態，還是保留型態、略過缺值根，並在 ATR 恢復後繼續判定？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -331,16 +385,19 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-04T16:11:20+00:00",
+ "updated": "2026-12-04T16:12:38+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "2 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "impl",
+ "running_step": "ruling",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "pending_ruling": "裁定-20261204-161238.md",
+ "pending_extra": "- D5、D7、D9：已有可交易主位且下一段回調已鎖定時，若高週期 ATR 因缺值正在重建，而一根行情完整的 K 線收盤越過待突破位，D7 要確認延續突破，D9 卻需要突破當根的 ATR 判斷是否合併回踩區。此時應立即更新為單一主位的回踩區，還是等 ATR 恢復後再接受下一次突破？\n- D5、E3、E4、E5：首底或首頂已固定後，若有一根判定週期 K 線的收盤價缺失，便無法檢查每根收盤是否都守住影線外沿，也無法判定該根是否越界。缺值時應清空型態，還是保留型態、略過缺值根，並在 ATR 恢復後繼續判定？",
+ "impl_fill_used": true
 }
