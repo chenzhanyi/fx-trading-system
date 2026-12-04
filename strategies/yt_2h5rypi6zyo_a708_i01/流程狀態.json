@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
- "state": "review_mismatch",
- "state_note": "2 筆不符合規則單",
- "last_step": "review",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/04-sheet-20261204-160538，接下來重新寫實現",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -190,126 +190,98 @@
     "verify_record_sha256": "6f3ff4bd4063da4166167794f05d9bb45d55e87fb984fb8f294df7537de1a20f",
     "result_sha256": "44426b87df46c636bab32e91c3a26ca0db95084fc2acf8d368503949baf6dcc5"
    }
+  },
+  {
+   "n": 4,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-04T16:05:38+00:00",
+   "finished": "2026-12-04T16:11:20+00:00",
+   "seconds": 342.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/04-sheet-20261204-160538，接下來重新寫實現",
+   "log": "04-sheet-20261204-160538",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 17323,
+     "staged_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
+     "archive_sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 293279,
+      "cached_input_tokens": 249088,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16414,
+      "reasoning_output_tokens": 7943
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 341.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 293279,
+    "cached_input_tokens": 249088,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16414,
+    "reasoning_output_tokens": 7943
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 341.9,
+   "denials": 0,
+   "superseded": {
+    "dir": ".versions/superseded/04-sheet-20261204-160538",
+    "files": [
+     "strategy.py",
+     "校驗記錄.json",
+     "抽查"
+    ]
+   },
+   "artifact_fingerprints": {
+    "sheet_sha256": "e502cbd864453f02f009a49a9e741ea78b6880c30797bcc2710fb8ed194dcea6",
+    "code_sha256": null,
+    "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 14,
+  "n_warnings": 8,
   "warnings": [
-   "規則單第 27 行（D1）：正文直接寫了數字「25」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 27 行（D1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（D9）：正文直接寫了數字「26」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（D9）：正文直接寫了數字「30」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（D9）：正文直接寫了數字「36」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（D9）：正文直接寫了數字「34」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 64 行（S1）：正文直接寫了數字「38」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 64 行（S1）：正文直接寫了數字「39」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 70 行（X1）：正文直接寫了數字「38」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 70 行（X1）：正文直接寫了數字「39」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 77 行（P1）：正文直接寫了數字「41」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 77 行（P1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 77 行（P1）：正文直接寫了數字「42」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 77 行（P1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 27 行（D2）：正文直接寫了數字「25」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 27 行（D2）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 60 行（S1）：正文直接寫了數字「38」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 60 行（S1）：正文直接寫了數字「39」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 72 行（P1）：正文直接寫了數字「41」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 72 行（P1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 72 行（P1）：正文直接寫了數字「42」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 72 行（P1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": true,
+  "has_code": false,
   "version": 1
  },
- "verify": {
-  "passed": true,
-  "n_trades": 113,
-  "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=3 cut_total=10 cut_time=2017-06-06T02:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=10 cut_time=2017-06-06T02:00:00+00:00 event=end elapsed_seconds=2.289 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=10 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=10 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=4.362 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=10 cut_time=2018-01-03T17:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=10 cut_time=2018-01-03T17:00:00+00:00 event=end elapsed_seconds=5.089 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=10 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=10 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=6.563 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=10 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=10 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=8.627 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=10 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=10 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=10.737 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=10 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=10 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=13.071 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=10 cut_time=2019-12-23T12:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=10 cut_time=2019-12-23T12:00:00+00:00 event=end elapsed_seconds=14.980 passed=true\n  通過：截斷測試——10 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=70.206\n  通過：試跑成交數——113 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 113 筆成交（多 52、空 61），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_2h5rypi6zyo_a708_i01/校驗記錄.json",
-  "outcome": "completed",
-  "verification_sizing": {
-   "mode": "risk",
-   "risk_pct": 1.0
-  },
-  "checks": [
-   {
-    "name": "參數表每個參數取允許範圍兩端都能構造策略",
-    "passed": true,
-    "detail": "全部 5 個參數、5 種取值都正常"
-   },
-   {
-    "name": "超出允許範圍的參數在構造時被拒絕",
-    "passed": true,
-    "detail": "全部被拒"
-   },
-   {
-    "name": "重跑兩次成交逐筆相同",
-    "passed": true,
-    "detail": "兩次都是 113 筆成交、2 條被拒指令"
-   },
-   {
-    "name": "截斷測試",
-    "passed": true,
-    "detail": "10 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
-   },
-   {
-    "name": "試跑成交數",
-    "passed": true,
-    "detail": "113 筆成交"
-   }
-  ],
-  "range": [
-   "2017-01-01",
-   "2020-01-01"
-  ]
- },
+ "verify": null,
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261204-132654.md",
-  "sample": "抽查-v1-20261204-132625.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "H4 收於 1.03916，空頭防守高位 1.08737 未被突破，F1 禁止樣本做多，且無 E1、E3 所需的雙底確認。"
-   },
-   {
-    "trade": "2",
-    "verdict": "不符合",
-    "reason": "H4 收於 1.07270，空頭防守高位 1.08737 未被突破，F1 禁止樣本做多，且 D10 無本次形態的回踩接觸。"
-   },
-   {
-    "trade": "29",
-    "verdict": "符合",
-    "reason": "H4 續漲後的雙底、首根陽線、初始保護價及首次 M1 止盈均獲核實，0.36 手等於全額基礎倉位。"
-   },
-   {
-    "trade": "36",
-    "verdict": "符合",
-    "reason": "H4 續跌後的雙頂與首根陰線成立，0.18 手按全額基礎倉位成交，首次 M1 觸及初始止損時全數平倉。"
-   },
-   {
-    "trade": "39",
-    "verdict": "符合",
-    "reason": "頸線確認根已回測終止區，下一根陽線確認做多，0.51 手按全額基礎倉位成交並在首次 M1 觸及初始止損時全平。"
-   },
-   {
-    "trade": "40",
-    "verdict": "符合",
-    "reason": "雙底和首根陽線確認做多，0.15 手按全額基礎倉位成交，跨休市持有至首次 M1 觸及初始止損。"
-   },
-   {
-    "trade": "76",
-    "verdict": "符合",
-    "reason": "雙頂回測後首根陰線確認做空，0.19 手按全額基礎倉位成交，首次 M1 觸及初始目標並全數止盈。"
-   }
-  ],
-  "overall": "7 筆中 5 筆符合、2 筆不符合。第 1、2 筆均在獨立重放仍為有效 H4 空頭時記錄多單，第 1 筆亦與重放的首筆市場成交時點不同。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "25e7ca8a0d430a6ae50f19916ea142ba0af6587d26ce4c19d3b4340593717841",
-   "returncode": 0,
-   "duration_s": 0.914,
-   "stdout_sha256": "ac72493eb3df54d51f39ad17e7646bd1edde07148be8c06651d3fa501749c3b8",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -359,13 +331,16 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-04T13:43:28+00:00",
+ "updated": "2026-12-04T16:11:20+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
- "running_step": null,
+ "resume_state": "review_mismatch",
+ "resume_note": "2 筆不符合規則單",
+ "retry_plan_id": null,
+ "running_step": "impl",
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：H4 收於 1.03916，空頭防守高位 1.08737 未被突破，F1 禁止樣本做多，且無 E1、E3 所需的雙底確認。\n- 第 2 筆：H4 收於 1.07270，空頭防守高位 1.08737 未被突破，F1 禁止樣本做多，且 D10 無本次形態的回踩接觸。"
+ "rerun_note": null,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "repair_verify_range": null
 }
