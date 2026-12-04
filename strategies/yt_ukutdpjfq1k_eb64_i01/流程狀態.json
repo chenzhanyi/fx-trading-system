@@ -1,0 +1,67 @@
+{
+ "code": "yt_ukutdpjfq1k_eb64_i01",
+ "title": "唐奇安通道（Donchian Channels）折价回调突破策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ukutdpjfq1k_eb64_i01.md",
+ "created": "2026-12-04T12:22:37+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "UKUTDpjFq1k:I01",
+  "path": "收件/視頻md/UKUTDpjFq1k_v2.7.md(1).docx",
+  "fingerprint": "a43401246424279d92abe1799856a9b677443333a8e9372acfc0d4985183e78c",
+  "plan": "p20261204-113537-359159",
+  "title": "唐奇安通道（Donchian Channels）折价回调突破策略",
+  "family_id": "main_ukutdpjfq1k_i01_b9a0fd8752a4",
+  "source_archive": {
+   "sha256": "629ecb1e9fc8491d609c377103af12d2706502f540254ab5edca7564199141ac",
+   "size_bytes": 14846,
+   "archive_ref": "62/629ecb1e9fc8491d609c377103af12d2706502f540254ab5edca7564199141ac.docx",
+   "filename": "UKUTDpjFq1k_v2.7.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "UKUTDpjFq1k:I01",
+  "fingerprint": "a43401246424279d92abe1799856a9b677443333a8e9372acfc0d4985183e78c",
+  "normalized_sha256": "56865107127baaffbaa1ed93ccaaec5e581edc0856c94772dacb04f2487df87c",
+  "version": "2.7",
+  "raw_sha256": "629ecb1e9fc8491d609c377103af12d2706502f540254ab5edca7564199141ac",
+  "archive": {
+   "sha256": "629ecb1e9fc8491d609c377103af12d2706502f540254ab5edca7564199141ac",
+   "size_bytes": 14846,
+   "archive_ref": "62/629ecb1e9fc8491d609c377103af12d2706502f540254ab5edca7564199141ac.docx",
+   "filename": "UKUTDpjFq1k_v2.7.md(1).docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "b473457cdf1671b66d22cc8be49ffbdf62dc57eaf420320442d7359914933a7c",
+  "prepared_size_bytes": 7867
+ },
+ "updated": "2026-12-04T12:22:37+00:00"
+}
