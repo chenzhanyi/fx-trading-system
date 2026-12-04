@@ -339,11 +339,13 @@
   "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
   "prepared_size_bytes": 5679
  },
- "updated": "2026-12-03T16:45:22+00:00",
+ "updated": "2026-12-04T15:49:42+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261202-235351-886543",
  "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 23 筆：E1、E3 的零穿價門檻含等號，04:51 賣低已達掛價 1.11535，紀錄卻到 06:57 才以同價成交。"
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 23 筆：E1、E3 的零穿價門檻含等號，04:51 賣低已達掛價 1.11535，紀錄卻到 06:57 才以同價成交。",
+ "pending_ruling": "裁定-20261204-154942.md",
+ "pending_extra": null
 }
