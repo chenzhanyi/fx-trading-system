@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ztmregh_428_28a4_i01.md",
  "created": "2026-11-15T13:55:20+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -327,6 +327,17 @@
     "verify_record_sha256": "bfd36793e08dced460d58f6739ca7bf4d6f59d155fefd35f577b6ec39e7107e7",
     "result_sha256": "2868310db8d79a6a77c9bc397c9868ec904ec4056ffdd8b71909e8c7a8dbfa26"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-04T11:35:01+00:00",
+   "finished": "2026-12-04T11:35:01+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261204-113501"
   }
  ],
  "lint": {
@@ -459,6 +470,6 @@
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗；已取消排隊",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
