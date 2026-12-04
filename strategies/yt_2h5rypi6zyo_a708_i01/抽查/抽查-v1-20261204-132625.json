@@ -1,0 +1,1225 @@
+{
+  "schema_version": 1,
+  "format": "numpy.npz",
+  "timeframe": "M1",
+  "time_encoding": "UTC epoch nanoseconds, int64",
+  "price_encoding": "float64",
+  "columns": [
+    "time",
+    "bid_open",
+    "bid_high",
+    "bid_low",
+    "bid_close",
+    "ask_open",
+    "ask_high",
+    "ask_low",
+    "ask_close",
+    "volume",
+    "source"
+  ],
+  "timeframes": [
+    "D1",
+    "H1",
+    "H4",
+    "M1"
+  ],
+  "rows_by_timeframe": {
+    "M1": 690523,
+    "D1": 480,
+    "H1": 11518,
+    "H4": 2880
+  },
+  "timeframe_bounds": {
+    "M1": {
+      "rows": 690523,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T00:01:00+00:00",
+      "last_open_time": "2018-10-08T12:53:00+00:00",
+      "last_close_time": "2018-10-08T12:54:00+00:00",
+      "first_bar_crosses_warmup": false
+    },
+    "D1": {
+      "rows": 480,
+      "first_open_time": "2016-12-01T22:00:00+00:00",
+      "first_close_time": "2016-12-02T22:00:00+00:00",
+      "last_open_time": "2018-10-04T21:00:00+00:00",
+      "last_close_time": "2018-10-05T21:00:00+00:00",
+      "first_bar_crosses_warmup": true
+    },
+    "H1": {
+      "rows": 11518,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T01:00:00+00:00",
+      "last_open_time": "2018-10-08T11:00:00+00:00",
+      "last_close_time": "2018-10-08T12:00:00+00:00",
+      "first_bar_crosses_warmup": false
+    },
+    "H4": {
+      "rows": 2880,
+      "first_open_time": "2016-12-01T22:00:00+00:00",
+      "first_close_time": "2016-12-02T02:00:00+00:00",
+      "last_open_time": "2018-10-08T05:00:00+00:00",
+      "last_close_time": "2018-10-08T09:00:00+00:00",
+      "first_bar_crosses_warmup": true
+    }
+  },
+  "columns_by_timeframe": {
+    "M1": [
+      "time",
+      "bid_open",
+      "bid_high",
+      "bid_low",
+      "bid_close",
+      "ask_open",
+      "ask_high",
+      "ask_low",
+      "ask_close",
+      "volume",
+      "source"
+    ],
+    "D1": [
+      "D1_open_time",
+      "D1_close_time",
+      "D1_bid_open",
+      "D1_bid_high",
+      "D1_bid_low",
+      "D1_bid_close",
+      "D1_ask_open",
+      "D1_ask_high",
+      "D1_ask_low",
+      "D1_ask_close",
+      "D1_volume",
+      "D1_source"
+    ],
+    "H1": [
+      "H1_open_time",
+      "H1_close_time",
+      "H1_bid_open",
+      "H1_bid_high",
+      "H1_bid_low",
+      "H1_bid_close",
+      "H1_ask_open",
+      "H1_ask_high",
+      "H1_ask_low",
+      "H1_ask_close",
+      "H1_volume",
+      "H1_source"
+    ],
+    "H4": [
+      "H4_open_time",
+      "H4_close_time",
+      "H4_bid_open",
+      "H4_bid_high",
+      "H4_bid_low",
+      "H4_bid_close",
+      "H4_ask_open",
+      "H4_ask_high",
+      "H4_ask_low",
+      "H4_ask_close",
+      "H4_volume",
+      "H4_source"
+    ]
+  },
+  "column_semantics": {
+    "volume": "source-specific raw field; not a cross-source normalized unit",
+    "source": "M1 market-source id; a higher-timeframe value is mixed if source ids differ"
+  },
+  "volume_contract": {
+    "available": true,
+    "source_available": true,
+    "source_values": [
+      "archive"
+    ],
+    "m1_field": "volume",
+    "higher_timeframe_field": "<tf>_volume",
+    "aggregation": "sum of the available M1 volume values in each resampled bar",
+    "archive_semantics": "The project quality report describes archive-source volume as decimal-valued source volume; its upstream provenance is source-specific.",
+    "oanda_semantics": "The project quality report describes OANDA-source volume as an integer quote count.",
+    "limitations": "Do not compare values across source types or treat FX bar volume as equity traded volume, trade-by-trade price-volume distribution, Level 2 depth, order flow, or sentiment."
+  },
+  "higher_timeframe_gap_policy": "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; source gaps and partial edge bars are preserved, with no synthetic minutes or edge filtering.",
+  "size_bytes": 18986868,
+  "symbol": "EURUSD",
+  "tuning_start": "2017-01-01T00:00:00+00:00",
+  "end_exclusive": "2020-01-01T00:00:00+00:00",
+  "warmup_start": "2016-12-02T00:00:00+00:00",
+  "warmup_contract": "warmup_start is the requested lower bound, not a claim that every timeframe has a row at that instant; this writer retains supplied rows through cutoff_exclusive; upstream verify.py clips supplied M1 rows at warmup_start before they reach this writer. Higher-timeframe bars are resampled directly from available source M1 rows, so a first bar may open before warmup_start and close after it; it can be a partial edge bar because upstream M1 rows were clipped at warmup_start. A bar is available to a decision only when close_time <= decision_time.",
+  "time_contract": {
+    "encoding": "All attachment timestamps are UTC; M1 time is bar open and its close is open + 60 seconds.",
+    "decision_window": "A platform decision bar must have open_time >= tuning_start and close_time <= end_exclusive; the decision occurs at that bar's close_time. A higher-timeframe bar whose open_time < tuning_start is history only, even if it closes after tuning_start; it is not a decision bar. Do not emit decisions or hold positions before tuning_start. warmup_start is the requested history lower bound and is separate from actual starts.",
+    "source_m1": "Every supplied source M1 row with open_time < cutoff_exclusive is included; source gaps are preserved.",
+    "higher_timeframes": "M5/M15/H1 buckets align to UTC; H4/D1 use America/New_York trading-day boundaries at 17:00 local with daylight-saving conversion. These platform resampling boundaries do not define any strategy-specific clock.",
+    "strategy_clock": "Not inferred or exported: strategy-specific session/day boundaries must be read from its explicit rules; do not assume they equal platform resampling boundaries.",
+    "decision_availability": "A timeframe bar may be used only when its close_time <= decision_time.",
+    "cutoff_exclusive": "M1 rows have open_time < cutoff_exclusive; higher-timeframe rows have close_time <= cutoff_exclusive."
+  },
+  "cutoff_exclusive": "2018-10-08T12:54:00+00:00",
+  "last_m1_open_time": "2018-10-08T12:53:00+00:00",
+  "last_m1_close_time": "2018-10-08T12:54:00+00:00",
+  "cutoff_contract": {
+    "rule": "cutoff_exclusive = min(last sampled trade exit_time + 1 minute, end_exclusive); the NPZ holds every M1 row with open time < cutoff_exclusive",
+    "last_sampled_exit_reason": "target",
+    "data_end_forced_exit": false,
+    "cutoff_minus_last_m1_close_seconds": 0.0,
+    "note": "A normal exit fills at an M1 open T, so cutoff_exclusive = T + 1 minute = that bar's close and cutoff_minus_last_m1_close_seconds is 0. When the last sampled trade is a data-end forced exit (end_of_data), its exit_time is already the CLOSE of the last M1 bar, so cutoff_exclusive may exceed last_m1_close_time by up to 60 seconds (capped by end_exclusive). Locate the last bar with last_m1_open_time; do not assert last_m1_open_time + 1 minute == cutoff_exclusive."
+  },
+  "rows": 690523,
+  "sha256": "4d57fa36692bdcbc79c1605bc9baf9bf5aff3044ef18d6bedc2f41add129126a",
+  "platform_context": {
+    "initial_balance": 10000.0,
+    "cost_model": {
+      "mode": "data",
+      "spread_pips": null,
+      "slippage_pips": 0.0
+    },
+    "sizing": {
+      "mode": "risk",
+      "lots": 0.1,
+      "risk_pct": 1.0
+    },
+    "instrument_spec": {
+      "digits": 5,
+      "pip_size": 0.0001,
+      "contract_size": 100000,
+      "pip_value_usd": 10.0,
+      "quote_currency": "USD",
+      "min_lot": 0.01,
+      "lot_step": 0.01,
+      "oanda_instrument": "EUR_USD",
+      "archive": {
+        "zip": "EURGBP.zip",
+        "dir": "EURUSD"
+      },
+      "session": {
+        "week_open": "Sun 17:00",
+        "week_close": "Fri 17:00",
+        "daily_break": null
+      }
+    },
+    "base_lots_formula": "fixed: floor(lots/lot_step + 1e-9)*lot_step; risk: floor((balance_before_entry*risk_pct/100)/(abs(sizing_entry_price-initial_stop)*contract_size)/lot_step + 1e-9)*lot_step",
+    "time_encoding": "UTC epoch nanoseconds, int64",
+    "trade_entries_columns": [
+      "trade_id",
+      "entry_time_ns",
+      "balance_before_entry"
+    ],
+    "balance_timeline_columns": [
+      "event_time_ns",
+      "seq",
+      "trade_id",
+      "type",
+      "balance_after"
+    ],
+    "trade_entries": [
+      [
+        1,
+        1483462800000000000,
+        10000.0
+      ],
+      [
+        2,
+        1485198000000000000,
+        10240.35
+      ],
+      [
+        3,
+        1485237600000000000,
+        10279.515000000001
+      ],
+      [
+        4,
+        1485313200000000000,
+        10177.15023761883
+      ],
+      [
+        5,
+        1485514800000000000,
+        10077.610241025826
+      ],
+      [
+        6,
+        1485824400000000000,
+        9980.071636860292
+      ],
+      [
+        7,
+        1485979200000000000,
+        9882.590362331473
+      ],
+      [
+        8,
+        1486598400000000000,
+        9929.01536233147
+      ],
+      [
+        9,
+        1486980000000000000,
+        10064.555362331466
+      ],
+      [
+        10,
+        1487077200000000000,
+        10137.780362331463
+      ],
+      [
+        11,
+        1487196000000000000,
+        10263.360362331465
+      ],
+      [
+        12,
+        1489773600000000000,
+        10162.95357398465
+      ],
+      [
+        13,
+        1490187600000000000,
+        10276.878573984646
+      ],
+      [
+        14,
+        1490889600000000000,
+        10311.198573984642
+      ],
+      [
+        15,
+        1491447600000000000,
+        10322.958573984644
+      ],
+      [
+        16,
+        1491487200000000000,
+        10501.66857398465
+      ],
+      [
+        17,
+        1491926400000000000,
+        10559.418573984649
+      ],
+      [
+        18,
+        1492102800000000000,
+        10456.847030436276
+      ],
+      [
+        19,
+        1492484400000000000,
+        10354.379324991995
+      ],
+      [
+        20,
+        1493290800000000000,
+        10251.082624609518
+      ],
+      [
+        21,
+        1493344800000000000,
+        10149.272016165414
+      ],
+      [
+        22,
+        1494208800000000000,
+        10422.677016165417
+      ],
+      [
+        23,
+        1494248400000000000,
+        10320.34632742862
+      ],
+      [
+        24,
+        1495576800000000000,
+        10219.0680000585
+      ],
+      [
+        25,
+        1496174400000000000,
+        10117.358633607402
+      ],
+      [
+        26,
+        1499684400000000000,
+        10017.672793860758
+      ],
+      [
+        27,
+        1499889600000000000,
+        10227.082793860765
+      ],
+      [
+        28,
+        1499965200000000000,
+        10125.14543127534
+      ],
+      [
+        29,
+        1500908400000000000,
+        10381.635431275334
+      ],
+      [
+        30,
+        1501020000000000000,
+        10527.255431275336
+      ],
+      [
+        31,
+        1503050400000000000,
+        10423.71262960279
+      ],
+      [
+        32,
+        1504047600000000000,
+        10323.231563801906
+      ],
+      [
+        33,
+        1504198800000000000,
+        10224.166669781409
+      ],
+      [
+        34,
+        1504519200000000000,
+        10125.963534331502
+      ],
+      [
+        35,
+        1505397600000000000,
+        10027.582450444559
+      ],
+      [
+        36,
+        1506564000000000000,
+        9929.302450444558
+      ],
+      [
+        37,
+        1507042800000000000,
+        9834.735593611085
+      ],
+      [
+        38,
+        1507719600000000000,
+        9988.095593611082
+      ],
+      [
+        39,
+        1508198400000000000,
+        10038.695593611083
+      ],
+      [
+        40,
+        1508482800000000000,
+        9939.149574097815
+      ],
+      [
+        41,
+        1509386400000000000,
+        9844.759400428378
+      ],
+      [
+        42,
+        1509498000000000000,
+        9747.20721428889
+      ],
+      [
+        43,
+        1509602400000000000,
+        9652.171148580299
+      ],
+      [
+        44,
+        1509660000000000000,
+        9556.996755894997
+      ],
+      [
+        45,
+        1510070400000000000,
+        9730.141755894998
+      ],
+      [
+        46,
+        1511272800000000000,
+        9635.67196087535
+      ],
+      [
+        47,
+        1512111600000000000,
+        10188.271960875347
+      ],
+      [
+        48,
+        1512622800000000000,
+        10512.721960875351
+      ],
+      [
+        49,
+        1512658800000000000,
+        10595.281960875349
+      ],
+      [
+        50,
+        1512993600000000000,
+        10677.391960875355
+      ],
+      [
+        51,
+        1513130400000000000,
+        10867.421960875346
+      ],
+      [
+        52,
+        1513249200000000000,
+        10759.283678243974
+      ],
+      [
+        53,
+        1513652400000000000,
+        10785.743678243978
+      ],
+      [
+        54,
+        1513908000000000000,
+        11058.623678243986
+      ],
+      [
+        55,
+        1514995200000000000,
+        11207.08367824399
+      ],
+      [
+        56,
+        1515168000000000000,
+        11397.16367824399
+      ],
+      [
+        57,
+        1518040800000000000,
+        11284.286014187222
+      ],
+      [
+        58,
+        1518620400000000000,
+        11175.398855506774
+      ],
+      [
+        59,
+        1524751200000000000,
+        11519.078855506776
+      ],
+      [
+        60,
+        1525327200000000000,
+        11542.83885550678
+      ],
+      [
+        61,
+        1525744800000000000,
+        11628.338855506778
+      ],
+      [
+        62,
+        1525978800000000000,
+        11706.388855506777
+      ],
+      [
+        63,
+        1526925600000000000,
+        11590.986317955621
+      ],
+      [
+        64,
+        1527109200000000000,
+        11475.413188855116
+      ],
+      [
+        65,
+        1527188400000000000,
+        11361.406553296954
+      ],
+      [
+        66,
+        1527454800000000000,
+        11498.83655329695
+      ],
+      [
+        67,
+        1527721200000000000,
+        11384.313719487127
+      ],
+      [
+        68,
+        1528452000000000000,
+        11271.57556780344
+      ],
+      [
+        69,
+        1528833600000000000,
+        11160.42543799968
+      ],
+      [
+        70,
+        1531134000000000000,
+        11434.000437999675
+      ],
+      [
+        71,
+        1534233600000000000,
+        11322.570885913747
+      ],
+      [
+        72,
+        1534500000000000000,
+        11563.860885913742
+      ],
+      [
+        73,
+        1534978800000000000,
+        11448.691669335369
+      ],
+      [
+        74,
+        1535320800000000000,
+        11334.273368334863
+      ],
+      [
+        75,
+        1537549200000000000,
+        11412.918368334856
+      ],
+      [
+        76,
+        1538751600000000000,
+        11672.85336833486
+      ]
+    ],
+    "balance_timeline": [
+      [
+        1483228800000000000,
+        0,
+        0,
+        "initial",
+        10000.0
+      ],
+      [
+        1484210700000000000,
+        1,
+        1,
+        "final",
+        10240.35
+      ],
+      [
+        1485207120000000000,
+        2,
+        2,
+        "final",
+        10279.515000000001
+      ],
+      [
+        1485255480000000000,
+        3,
+        3,
+        "final",
+        10177.15023761883
+      ],
+      [
+        1485435600000000000,
+        4,
+        4,
+        "final",
+        10077.610241025826
+      ],
+      [
+        1485526080000000000,
+        5,
+        5,
+        "final",
+        9980.071636860292
+      ],
+      [
+        1485862800000000000,
+        6,
+        6,
+        "final",
+        9882.590362331473
+      ],
+      [
+        1486024620000000000,
+        7,
+        7,
+        "final",
+        9929.01536233147
+      ],
+      [
+        1486713480000000000,
+        8,
+        8,
+        "final",
+        10064.555362331466
+      ],
+      [
+        1486996620000000000,
+        9,
+        9,
+        "final",
+        10137.780362331463
+      ],
+      [
+        1487084460000000000,
+        10,
+        10,
+        "final",
+        10263.360362331465
+      ],
+      [
+        1487232360000000000,
+        11,
+        11,
+        "final",
+        10162.95357398465
+      ],
+      [
+        1490080260000000000,
+        12,
+        12,
+        "final",
+        10276.878573984646
+      ],
+      [
+        1490194440000000000,
+        13,
+        13,
+        "final",
+        10311.198573984642
+      ],
+      [
+        1490892840000000000,
+        14,
+        14,
+        "final",
+        10322.958573984644
+      ],
+      [
+        1491463020000000000,
+        15,
+        15,
+        "final",
+        10501.66857398465
+      ],
+      [
+        1491549360000000000,
+        16,
+        16,
+        "final",
+        10559.418573984649
+      ],
+      [
+        1492063800000000000,
+        17,
+        17,
+        "final",
+        10456.847030436276
+      ],
+      [
+        1492413240000000000,
+        18,
+        18,
+        "final",
+        10354.379324991995
+      ],
+      [
+        1492512180000000000,
+        19,
+        19,
+        "final",
+        10251.082624609518
+      ],
+      [
+        1493298180000000000,
+        20,
+        20,
+        "final",
+        10149.272016165414
+      ],
+      [
+        1493909400000000000,
+        21,
+        21,
+        "final",
+        10422.677016165417
+      ],
+      [
+        1494245460000000000,
+        22,
+        22,
+        "final",
+        10320.34632742862
+      ],
+      [
+        1494310620000000000,
+        23,
+        23,
+        "final",
+        10219.0680000585
+      ],
+      [
+        1496094600000000000,
+        24,
+        24,
+        "final",
+        10117.358633607402
+      ],
+      [
+        1496229360000000000,
+        25,
+        25,
+        "final",
+        10017.672793860758
+      ],
+      [
+        1499790720000000000,
+        26,
+        26,
+        "final",
+        10227.082793860765
+      ],
+      [
+        1499944200000000000,
+        27,
+        27,
+        "final",
+        10125.14543127534
+      ],
+      [
+        1500339780000000000,
+        28,
+        28,
+        "final",
+        10381.635431275334
+      ],
+      [
+        1500984720000000000,
+        29,
+        29,
+        "final",
+        10527.255431275336
+      ],
+      [
+        1501050660000000000,
+        30,
+        30,
+        "final",
+        10423.71262960279
+      ],
+      [
+        1503324000000000000,
+        31,
+        31,
+        "final",
+        10323.231563801906
+      ],
+      [
+        1504092660000000000,
+        32,
+        32,
+        "final",
+        10224.166669781409
+      ],
+      [
+        1504269000000000000,
+        33,
+        33,
+        "final",
+        10125.963534331502
+      ],
+      [
+        1504787640000000000,
+        34,
+        34,
+        "final",
+        10027.582450444559
+      ],
+      [
+        1505461200000000000,
+        35,
+        35,
+        "final",
+        9929.302450444558
+      ],
+      [
+        1506605100000000000,
+        36,
+        36,
+        "final",
+        9834.735593611085
+      ],
+      [
+        1507262280000000000,
+        37,
+        37,
+        "final",
+        9988.095593611082
+      ],
+      [
+        1507726740000000000,
+        38,
+        38,
+        "final",
+        10038.695593611083
+      ],
+      [
+        1508204040000000000,
+        39,
+        39,
+        "final",
+        9939.149574097815
+      ],
+      [
+        1508716140000000000,
+        40,
+        40,
+        "final",
+        9844.759400428378
+      ],
+      [
+        1509463980000000000,
+        41,
+        41,
+        "final",
+        9747.20721428889
+      ],
+      [
+        1509587040000000000,
+        42,
+        42,
+        "final",
+        9652.171148580299
+      ],
+      [
+        1509631980000000000,
+        43,
+        43,
+        "final",
+        9556.996755894997
+      ],
+      [
+        1510044180000000000,
+        44,
+        44,
+        "final",
+        9730.141755894998
+      ],
+      [
+        1510097100000000000,
+        45,
+        45,
+        "final",
+        9635.67196087535
+      ],
+      [
+        1511513520000000000,
+        46,
+        46,
+        "final",
+        10188.271960875347
+      ],
+      [
+        1512482760000000000,
+        47,
+        47,
+        "final",
+        10512.721960875351
+      ],
+      [
+        1512641880000000000,
+        48,
+        48,
+        "final",
+        10595.281960875349
+      ],
+      [
+        1512674460000000000,
+        49,
+        49,
+        "final",
+        10677.391960875355
+      ],
+      [
+        1513092960000000000,
+        50,
+        50,
+        "final",
+        10867.421960875346
+      ],
+      [
+        1513135860000000000,
+        51,
+        51,
+        "final",
+        10759.283678243974
+      ],
+      [
+        1513254960000000000,
+        52,
+        52,
+        "final",
+        10785.743678243978
+      ],
+      [
+        1513707420000000000,
+        53,
+        53,
+        "final",
+        11058.623678243986
+      ],
+      [
+        1514382840000000000,
+        54,
+        54,
+        "final",
+        11207.08367824399
+      ],
+      [
+        1515077040000000000,
+        55,
+        55,
+        "final",
+        11397.16367824399
+      ],
+      [
+        1515397140000000000,
+        56,
+        56,
+        "final",
+        11284.286014187222
+      ],
+      [
+        1518093120000000000,
+        57,
+        57,
+        "final",
+        11175.398855506774
+      ],
+      [
+        1518748320000000000,
+        58,
+        58,
+        "final",
+        11519.078855506776
+      ],
+      [
+        1524751500000000000,
+        59,
+        59,
+        "final",
+        11542.83885550678
+      ],
+      [
+        1525439100000000000,
+        60,
+        60,
+        "final",
+        11628.338855506778
+      ],
+      [
+        1525767960000000000,
+        61,
+        61,
+        "final",
+        11706.388855506777
+      ],
+      [
+        1526047260000000000,
+        62,
+        62,
+        "final",
+        11590.986317955621
+      ],
+      [
+        1526934960000000000,
+        63,
+        63,
+        "final",
+        11475.413188855116
+      ],
+      [
+        1527150600000000000,
+        64,
+        64,
+        "final",
+        11361.406553296954
+      ],
+      [
+        1527248940000000000,
+        65,
+        65,
+        "final",
+        11498.83655329695
+      ],
+      [
+        1527466680000000000,
+        66,
+        66,
+        "final",
+        11384.313719487127
+      ],
+      [
+        1527749340000000000,
+        67,
+        67,
+        "final",
+        11271.57556780344
+      ],
+      [
+        1528454940000000000,
+        68,
+        68,
+        "final",
+        11160.42543799968
+      ],
+      [
+        1528976700000000000,
+        69,
+        69,
+        "final",
+        11434.000437999675
+      ],
+      [
+        1531156200000000000,
+        70,
+        70,
+        "final",
+        11322.570885913747
+      ],
+      [
+        1534259760000000000,
+        71,
+        71,
+        "final",
+        11563.860885913742
+      ],
+      [
+        1534531380000000000,
+        72,
+        72,
+        "final",
+        11448.691669335369
+      ],
+      [
+        1534985160000000000,
+        73,
+        73,
+        "final",
+        11334.273368334863
+      ],
+      [
+        1535327700000000000,
+        74,
+        74,
+        "final",
+        11412.918368334856
+      ],
+      [
+        1537794600000000000,
+        75,
+        75,
+        "final",
+        11672.85336833486
+      ],
+      [
+        1539003180000000000,
+        76,
+        76,
+        "final",
+        11756.833368334861
+      ]
+    ],
+    "cutoff_exclusive": 1539003240000000000,
+    "balance_lookup_rule": "For a candidate fill at M1 open T, use the latest balance event with event_time_ns < T. The fill happens before scanning that M1 bar, so no same-bar intrabar settlement is available.",
+    "sampled_entries": [
+      {
+        "trade_id": 1,
+        "entry_time_ns": 1483462800000000000,
+        "balance_before_entry": 10000.0,
+        "sizing_entry_price": 1.04152,
+        "initial_stop": 1.0317937706656641,
+        "base_lots": 0.1,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 2,
+        "entry_time_ns": 1485198000000000000,
+        "balance_before_entry": 10240.35,
+        "sizing_entry_price": 1.07363,
+        "initial_stop": 1.068791815944682,
+        "base_lots": 0.21,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 29,
+        "entry_time_ns": 1500908400000000000,
+        "balance_before_entry": 10381.635431275334,
+        "sizing_entry_price": 1.16439,
+        "initial_stop": 1.1615829155128936,
+        "base_lots": 0.36,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 36,
+        "entry_time_ns": 1506564000000000000,
+        "balance_before_entry": 9929.302450444558,
+        "sizing_entry_price": 1.17386,
+        "initial_stop": 1.1791137142685262,
+        "base_lots": 0.18,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 39,
+        "entry_time_ns": 1508198400000000000,
+        "balance_before_entry": 10038.695593611083,
+        "sizing_entry_price": 1.17946,
+        "initial_stop": 1.1775081172644457,
+        "base_lots": 0.51,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 40,
+        "entry_time_ns": 1508482800000000000,
+        "balance_before_entry": 9939.149574097815,
+        "sizing_entry_price": 1.18164,
+        "initial_stop": 1.175347321755371,
+        "base_lots": 0.15,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 76,
+        "entry_time_ns": 1538751600000000000,
+        "balance_before_entry": 11672.85336833486,
+        "sizing_entry_price": 1.15076,
+        "initial_stop": 1.156722014952823,
+        "base_lots": 0.19,
+        "size_factor": 1.0
+      }
+    ],
+    "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
+    "applied_trade_through": {
+      "trade_through_pips": 0.0,
+      "comparison": "touch",
+      "offset_price": 0.0,
+      "epsilon_price": 0.0
+    },
+    "verification_sizing": {
+      "mode": "risk",
+      "risk_pct": 1.0
+    },
+    "verification_sizing_source": "平台預設"
+  },
+  "rounding_contract": {
+    "function": "fx.backtest.strategy.round_to_digits",
+    "digits": 5,
+    "guard_digits": 4,
+    "guard_stage": "Decimal ROUND_HALF_EVEN to digits + guard_digits",
+    "final_stage": "Decimal ROUND_HALF_UP to digits",
+    "halfway": "away from zero",
+    "input_conversion": "Decimal(repr(float(x)))"
+  }
+}
