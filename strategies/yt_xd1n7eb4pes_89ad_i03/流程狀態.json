@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xd1n7eb4pes_89ad_i03.md",
  "created": "2026-12-04T12:10:55+00:00",
- "state": "running",
- "state_note": "校驗區間零成交，已跳過成交抽查",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -139,6 +139,17 @@
     "verify_record_sha256": "694305c4a2c0299a3b546e5a8ca1bb8be8c3734dfe4e8c841548bba87bbed95f",
     "result_sha256": "690ec1435f3226cf6ef4e8aa88ea6f6e82e8facbc032ecb4a7f8bf57dbd77842"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-04T12:22:36+00:00",
+   "finished": "2026-12-04T12:22:36+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261204-122236"
   }
  ],
  "lint": {
@@ -259,7 +270,7 @@
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null
