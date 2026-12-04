@@ -7,8 +7,8 @@
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，82 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -376,6 +376,58 @@
     "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 7,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-04T16:17:16+00:00",
+   "finished": "2026-12-04T16:23:57+00:00",
+   "seconds": 401.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，82 筆成交",
+   "log": "07-impl-20261204-161716",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 450788,
+      "cached_input_tokens": 393984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13503,
+      "reasoning_output_tokens": 6020
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 285.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 450788,
+    "cached_input_tokens": 393984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 13503,
+    "reasoning_output_tokens": 6020
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 285.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b3ff3d793224c9945053e9e4097edf92486fd707e5cb3b8f74595c56052010d8",
+    "code_sha256": "2d9bed78dbd20872c32bf6166f696d6acc0aac589be259e523c8673da2eddb90",
+    "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
+    "verify_record_sha256": "55437a0418c8b128ad2a0f3b0fa95cd68ef51d94131a3e130ee18c25d6e195cd",
+    "result_sha256": "9909b640875ce8da7e0d980bbc2aee785b29c57a269eaf35d96b859f447f7bb1"
+   }
   }
  ],
  "lint": {
@@ -394,14 +446,52 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "D5、D7、D9：已有可交易主位且下一段回調已鎖定時，若高週期 ATR 因缺值正在重建，而一根行情完整的 K 線收盤越過待突破位，D7 要確認延續突破，D9 卻需要突破當根的 ATR 判斷是否合併回踩區。此時應立即更新為單一主位的回踩區，還是等 ATR 恢復後再接受下一次突破？",
-  "D5、E3、E4、E5：首底或首頂已固定後，若有一根判定週期 K 線的收盤價缺失，便無法檢查每根收盤是否都守住影線外沿，也無法判定該根是否越界。缺值時應清空型態，還是保留型態、略過缺值根，並在 ATR 恢復後繼續判定？"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 82,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=4.169 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=6.219 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-08T03:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-08T03:00:00+00:00 event=end elapsed_seconds=6.542 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=8.288 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=10.288 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=12.306 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-13T12:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-13T12:00:00+00:00 event=end elapsed_seconds=13.762 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-25T06:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-25T06:00:00+00:00 event=end elapsed_seconds=13.859 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=81.773\n  通過：試跑成交數——82 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 82 筆成交（多 44、空 38），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_2h5rypi6zyo_a708_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 6 個參數、6 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 82 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "82 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -452,12 +542,12 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-04T16:17:15+00:00",
+ "updated": "2026-12-04T16:23:57+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "2 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "impl",
+ "running_step": "review",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
