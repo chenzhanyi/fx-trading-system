@@ -1,0 +1,67 @@
+{
+ "code": "yt_fjxg1_dgzyu_4bdf_i01",
+ "title": "1小时/4小时图至少3触点趋势线突破K线矩形框（Breakout Candle Box）回踩拒绝叠加历史触点（Point",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_fjxg1_dgzyu_4bdf_i01.md",
+ "created": "2026-12-04T11:35:37+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "FjxG1-dGzyU:I01",
+  "path": "收件/視頻md/待上传/FjxG1-dGzyU_v2.8.md.docx",
+  "fingerprint": "ed3172236cf110a328fc31afe5b80a208d3be96a5174f8f1838af2b6c7cd8eb7",
+  "plan": "p20261204-113537-359159",
+  "title": "1小时/4小时图至少3触点趋势线突破K线矩形框（Breakout Candle Box）回踩拒绝叠加历史触点（Point C / Point B）50%分批止盈与结构移动止损策略",
+  "family_id": "main_fjxg1-dgzyu_i01_f86c35e75633",
+  "source_archive": {
+   "sha256": "f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966",
+   "size_bytes": 662696,
+   "archive_ref": "f9/f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966.docx",
+   "filename": "FjxG1-dGzyU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "FjxG1-dGzyU:I01",
+  "fingerprint": "ed3172236cf110a328fc31afe5b80a208d3be96a5174f8f1838af2b6c7cd8eb7",
+  "normalized_sha256": "8166b6e73aee7d12f033d63932b2a8c4160fb995e56a29f50fdb4ad874accb50",
+  "version": "2.8",
+  "raw_sha256": "f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966",
+  "archive": {
+   "sha256": "f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966",
+   "size_bytes": 662696,
+   "archive_ref": "f9/f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966.docx",
+   "filename": "FjxG1-dGzyU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "bebff8a1b0fd1d509cbe6267273146095cd1ff23fee9fbcb2b64365edd037030",
+  "prepared_size_bytes": 15131
+ },
+ "updated": "2026-12-04T11:35:37+00:00"
+}
