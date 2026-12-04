@@ -1,0 +1,67 @@
+{
+ "code": "yt_xd1n7eb4pes_89ad_i03",
+ "title": "横盘箱体（Stuck in a Box）上下沿假突破叠加十字星/长影线与大实体反包K线箱体均值回归策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xd1n7eb4pes_89ad_i03.md",
+ "created": "2026-12-04T12:10:55+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "xd1N7Eb4PEs:I03",
+  "path": "收件/視頻md/待上传/xd1N7Eb4PEs_v2.8.md.docx",
+  "fingerprint": "2d69cfe15af1790ba153d317316d442439f6c3ae72347fff54847fec2fd0ffe1",
+  "plan": "p20261204-113537-359159",
+  "title": "横盘箱体（Stuck in a Box）上下沿假突破叠加十字星/长影线与大实体反包K线箱体均值回归策略",
+  "family_id": "main_xd1n7eb4pes_i03_578fb6ea18b1",
+  "source_archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "xd1N7Eb4PEs:I03",
+  "fingerprint": "2d69cfe15af1790ba153d317316d442439f6c3ae72347fff54847fec2fd0ffe1",
+  "normalized_sha256": "fbaf8a8f9194e03336dbb9c2d15fea8c3f15e53f35ed68eaf00d0a7d93c870ba",
+  "version": "2.8",
+  "raw_sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+  "archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "a66eb28a543a6b1eed90f199378264bd76f3c397653d98ade86af91c61ad66a0",
+  "prepared_size_bytes": 10100
+ },
+ "updated": "2026-12-04T12:10:55+00:00"
+}
