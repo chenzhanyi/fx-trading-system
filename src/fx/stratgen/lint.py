@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..data.config import CONFIG_DIR
 from . import codecheck
+from .sizing import SizingError, sheet_sizing
 from .sheet import (CODE_NAME, FIXED_WORD, INFO_KEYS, NONE_WORDS, OPTIONAL_SECTIONS, PREFIX_SECTION,
                     Q_ENGINE_GAP, Q_LEVELS, Q_SUBITEMS, RULE_LOOSE_RE, _RANGE_ID_RE, param_default, param_range,
                     RULE_SECTIONS, SECTIONS, SHEET_NAME, SOURCES, TIMEFRAMES, BACKTICK_RE, IDENT_RE,
@@ -229,6 +230,11 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S02", f"狀態只能寫「草稿」或「已凍結」，現在是「{v}」", at(line))
         elif k == "代號" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
             I("error", "S02", f"代號只能用小寫英文、數字、底線（英文開頭），現在是「{v}」", at(line))
+
+    try:
+        sheet_sizing(sh, spec=symbols.get(sh.info_value("品種")))
+    except SizingError as exc:
+        I("error", "S02", str(exc), at(exc.line))
 
     # S03 代號
     cv = sh.info_value("代號")
@@ -491,7 +497,7 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             else codecheck.table_params(sh.params)
         if tparams is None:
             rep.skipped["C02"] = "參數表本身有錯，先改參數表"
-        for f in codecheck.check_code(code_path.read_text(encoding="utf-8"), sheet_ids=active_ids,
+        for f in codecheck.check_code(code_path.read_text(encoding="utf-8-sig"), sheet_ids=active_ids,
                                       deleted_ids=sh.deleted_ids, params=tparams,
                                       cot_bound=has_cot_binding(code_dir)):
             I(f.level, f.check, f.msg, f"strategy.py 第 {f.line} 行" if f.line else "strategy.py")

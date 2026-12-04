@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import collections
-import filecmp
 import hashlib
 import json
 import math
@@ -24,7 +23,7 @@ from pathlib import Path
 from ..data.config import ROOT
 from . import claude as cl
 from . import codex as cx
-from . import agents, prompts, questions as qs, sandbox, state as stt, review_calc
+from . import agents, data_gap, prompts, questions as qs, sandbox, state as stt, review_calc
 from .tools import ProcTools, git_commit
 from .flow_support import COPY_MAX, FlowError
 from .flow_read import FlowReadMixin as _FlowReadMixin
@@ -146,7 +145,7 @@ def resolve_codex(bin_: str) -> str | None:
     return path
 
 
-def _safe_copy_text(src: Path, dst: Path) -> bool:
+def _safe_copy_text(src: Path, dst: Path, *, generated_impl=False) -> bool:
     """只拷普通文件（不跟符號鏈接）、大小有上限、必須是 UTF-8 文本。"""
     if src.is_symlink() or not src.is_file() or src.stat().st_size > COPY_MAX:
         return False
@@ -154,6 +153,17 @@ def _safe_copy_text(src: Path, dst: Path) -> bool:
     try:
         data.decode("utf-8")
     except UnicodeDecodeError:
+        return False
+    if generated_impl:
+        # An implementation retry starts with a copy of the existing file. If the model
+        # returns it untouched, retain the original provenance, including an unstamped legacy file.
+        if (not dst.is_symlink() and dst.is_file() and dst.stat().st_size == len(data)
+                and dst.read_bytes() == data):
+            return True
+        from ..stratgen.engine_stamp import stamp_generated_source
+        from ..stratgen.freeze import deps_sha256
+        data = stamp_generated_source(data, deps_sha256()["combined"])
+    if len(data) > COPY_MAX:
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
@@ -290,11 +300,15 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 stt.update(d, state="interrupted", last_step=step, running_step=None, queued_step=None,
                            state_note=f"平台重啟時這一步還在{was}，已中斷；可從「{stt.STEPS.get(step, step)}」重跑")
             elif st.get("state") == "zero_trades":
+                if self._verification_sizing_issue(d, st):
+                    continue  # 舊倉位需用戶逐條決定，啟動服務不改狀態、不排隊。
                 if self._verified_zero_trades(st):
                     info = {"skipped": True, "overall": "校驗區間零成交，已跳過成交抽查", "verdicts": []}
                     if st.get("auto_freeze"):
                         self._enqueue(d, "review")
                     else:
+                        if "verification_sizing" in st["verify"]:
+                            info["verification_sizing"] = st["verify"]["verification_sizing"]
                         stt.update(d, state="freezable", review=info, last_step="freeze",
                                    state_note="校驗區間零成交，待優化；可由用戶決定是否凍結")
                 else:
@@ -537,6 +551,9 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         st = stt.read(d) or {}
         if st.get("state") != "freezable":
             raise FlowError(400, "現在不能凍結")
+        issue = self._verification_sizing_issue(d, st)
+        if issue:
+            raise FlowError(400, issue)
         if not self._review_freeze_eligible(st):
             raise FlowError(400, stt.review_freeze_issue(st) or "抽查未全部核實為符合，不能凍結")
         self._enqueue(d, "freeze")
@@ -573,7 +590,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         return rec, log_dir
 
     def _finish_step(self, d: Path, rec: dict, *, state: str, note: str, **extra) -> None:
-        if state in ("impl_failed", "review_failed", "error") and rec.get("step") in ("impl", "verify", "review"):
+        if (state in ("impl_failed", "review_failed", "error") or rec.get("failure_kind") == "manual_reverify") and rec.get("step") in ("impl", "verify", "review"):
             with self._lock:
                 run = self._running.get(d.name)
                 cancelled = bool(run and run.get("cancel"))
@@ -750,15 +767,18 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                     logs.append(str(log_dir))
         bin_dir = base / "bin"
         normalize = None
+        source_reads = None
+        if role == "sheet":
+            src = ws / "strategies" / code / stt.SOURCE_DIR
+            source_reads = data_gap.SourceReads(ws, [p for p in src.glob("*")
+                                                    if p.name == stt.ORIGINAL_NAME or p.name.startswith("裁定-")])
         system_prompt = prompts.system_prompt(role)
         if provider == "codex":
             writable = [rule[5:-1].removesuffix("/**") for rule in allow if rule.startswith("Edit(")]
             argv = cx.build_argv(binary, instructions=system_prompt, task=task, writable=writable,
                                  model=model, effort=effort, role=role)
             task = argv[-1]  # Log the task actually delivered, including Codex's file tools.
-            wd = ws / "strategies" / code
-            materials = [wd / "規則單.md", *(wd / stt.SOURCE_DIR).glob("*")] if role == "sheet" else []
-            env, normalize = cx.role_env(), cx.Events(ws, materials)
+            env, normalize = cx.role_env(), cx.Events(ws, [])
         else:
             bin_dir.mkdir(exist_ok=True)
             node = sandbox.find_node()
@@ -791,11 +811,17 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 r = self._running.get(code)
                 return self._stopping or bool(r and r["cancel"])
 
+        def observe(event):
+            if source_reads is not None:
+                source_reads.observe(event)
+            return normalize(event) if normalize is not None else event
+
         result = cl.run(argv, cwd=ws, env=env, log_dir=log_dir, timeout_s=float(self.cfg.timeout_minutes) * 60,
                         max_output_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024), on_start=on_start,
-                        cancelled=cancelled, normalize=normalize)
-        if normalize is not None and role == "sheet":
-            result.material_read = normalize.material_read
+                        cancelled=cancelled, normalize=observe)
+        if source_reads is not None:
+            result.read_sources = source_reads.read
+            result.material_read = bool(source_reads.read)
         return result
 
     def _execution(self, d: Path, role: str, run: dict | None):
@@ -892,6 +918,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 if len(ideas) != 1 or scan.idea_fingerprint(parsed, ideas[0]) != capture.get("fingerprint"):
                     raise FlowError(409, "封存原件的想法 fingerprint 不一致，已阻止重試")
                 cot = __import__("fx.inbox.dependencies", fromlist=["classify_idea"]).classify_idea(ideas[0], parsed)
+                cot_required = cot.get("label") == COT_LABEL
                 if cot.get("blocked") is True:
                     from ..inbox import cot_eligibility
                     try:
@@ -900,6 +927,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                             manifest=cot_eligibility.load_manifest())
                     except cot_eligibility.CotEligibilityError:
                         pass
+                from ..inbox.service import Inbox
+                cot = Inbox._retail_gate(cot, ideas[0], parsed, required=cot_required)
                 if cot.get("blocked") is True:
                     raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
                 if _json_canon(cot.get("cot_binding")) != _json_canon(capture.get("cot_binding")):   # 存檔後 tuple→list，內容須逐字相同
@@ -944,7 +973,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             target = dst / path.name
             target.write_text(safe, encoding="utf-8")
             before.add(path.name)
-            audit_rows.append({"name": path.name,
+            audit_rows.append({"name": path.name, "staged_size_bytes": target.stat().st_size,
                                "staged_sha256": hashlib.sha256(safe.encode("utf-8")).hexdigest(),
                                "archive_sha256": capture.get("raw_sha256") if path.name == stt.ORIGINAL_NAME and capture else None,
                                "reprocessed_from_archive": bool(path.name == stt.ORIGINAL_NAME and primary_override is not None)})
@@ -989,45 +1018,33 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             if res.outcome != "ok":
                 return self._fail_provider(d, rec, res, step)
             notes = []
-            ai = (stt.read(d) or {}).get("ruling_mode") == "ai"
             block = prompts.parse_result_block(res.result_text) or {}
-            engine_gap = ai and block.get("status") == "engine_gap"
-            staged_sheet = wd / "規則單.md"
-            stored_sheet = d / "規則單.md"
-            # Codex receives paths. Only a successful read of the staged strategy
-            # material can support an engine-gap decision, even on a sheet rerun.
-            tool_blocked = block.get("status") == "tool_blocked"
-            if res.material_read is False:
-                no_new_sheet = (staged_sheet.is_symlink() or not staged_sheet.is_file()
-                                or (stored_sheet.is_file() and filecmp.cmp(staged_sheet, stored_sheet, shallow=False)))
-                tool_blocked = tool_blocked or no_new_sheet or engine_gap or block.get("status") == "blocked"
-            if tool_blocked:
-                reasons = block.get("reasons")
-                why = [r.strip()[:300] for r in reasons if isinstance(r, str) and r.strip()] if isinstance(reasons, list) else []
-                note = "。".join(why[:3]) or "生成工具未能讀取本步的工作材料，請查看步驟日誌。"
-                if engine_gap:
-                    note = "生成工具未成功讀取工作材料，無法核實交易引擎限制。"
+            status = block.get("status")
+            if status == "tool_blocked" or res.material_read is False:
                 rec["failure_kind"] = "tool_blocked"
+                note = "生成工具未成功讀取本步來源或未能完成工具操作，請查看步驟日誌。"
                 self._finish_step(d, rec, state="error", note=note, last_step=step, gap_reasons=[])
                 return None
-            wrote_sheet = _safe_copy_text(staged_sheet, stored_sheet)
-            if not wrote_sheet and not engine_gap:
-                self._finish_step(d, rec, state="sheet_failed", note="沒有產出規則單（或文件不是文本）",
-                                  last_step="sheet" if step == "sheet" else step)
+            if status in ("data_gap", "engine_gap"):
+                self._finish_source_gap(d, step, rec, block, wd / stt.SOURCE_DIR, audit_rows, res, st_now)
                 return None
-            if wrote_sheet:
-                # 新規則單落盤後，舊的 strategy.py 和它的校驗、抽查都是按舊規則單做的：先封存，
-                # 規則單只按規則單本身的規則判；代碼與規則單的對照留給下一步寫實現之後的 lint。
-                try:
-                    moved = self._supersede_impl(d, rec, step)
-                except (OSError, ValueError) as e:
-                    self._finish_step(d, rec, state="error", note=f"新規則單已寫入，但封存舊實現失敗：{e}",
-                                      last_step=step)
-                    return None
-                if moved:
-                    rec["superseded"] = moved
-                    notes.append(f"舊實現（{'、'.join(moved['files'])}）是按舊規則單寫的，已封存到 {moved['dir']}，"
-                                 "接下來重新寫實現")
+            wrote_sheet = _safe_copy_text(wd / "規則單.md", d / "規則單.md")
+            if not wrote_sheet:
+                self._finish_step(d, rec, state="sheet_failed", note="沒有產出規則單（或文件不是文本）",
+                                  last_step=step)
+                return None
+            # 新規則單落盤後，舊的 strategy.py 和它的校驗、抽查都是按舊規則單做的：先封存，
+            # 規則單只按規則單本身的規則判；代碼與規則單的對照留給下一步寫實現之後的 lint。
+            try:
+                moved = self._supersede_impl(d, rec, step)
+            except (OSError, ValueError) as e:
+                self._finish_step(d, rec, state="error", note=f"新規則單已寫入，但封存舊實現失敗：{e}",
+                                  last_step=step)
+                return None
+            if moved:
+                rec["superseded"] = moved
+                notes.append(f"舊實現（{'、'.join(moved['files'])}）是按舊規則單寫的，已封存到 {moved['dir']}，"
+                             "接下來重新寫實現")
             src_ws = wd / stt.SOURCE_DIR
             if src_ws.is_dir():
                 for p in sorted(src_ws.iterdir()):
@@ -1041,7 +1058,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                         continue
                     if _safe_copy_text(p, d / stt.SOURCE_DIR / p.name):
                         notes.append(f"新增來源整理文件 {p.name}")
-            return self._judge_sheet(d, rec, step, notes, block)
+            return self._judge_sheet(d, rec, step, notes)
         finally:
             self._cleanup(base)
 
@@ -1084,19 +1101,31 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                    repair_pending_impl=False, repair_verify_range=None)
         return info
 
-    def _judge_sheet(self, d: Path, rec: dict, step: str, notes: list[str], block: dict) -> str | None:
+    def _finish_source_gap(self, d, step, rec, block, sources, audit_rows, result, st):
+        # Decide before accepting any generated artefacts or launching implementation/verification.
+        reasons = block.get("reasons")
+        why = [r.strip()[:500] for r in reasons if isinstance(r, str) and r.strip()][:10] if isinstance(reasons, list) else []
+        evidence = None
+        if block["status"] == "data_gap":
+            evidence, issue = data_gap.check(block, sources, audit_rows, result.read_sources, st.get("symbol") or "EURUSD")
+            if issue:
+                why = [issue]
+                rec["failure_kind"] = "unconfirmed_data_gap"
+            else:
+                why = [evidence["required_for"] + "；" + evidence["no_equivalent_reason"]]
+                rec["data_gap"] = evidence
+        skip = evidence is not None and st.get("ruling_mode") == "ai"
+        note = "必要資料未提供，已跳過" if skip else "需要人工裁定"
+        self._finish_step(d, rec, state="skipped" if skip else "engine_gap",
+                          note=f"{note}：" + "；".join(why or ["請確認規則和可用資料"]),
+                          last_step=step, gap_reasons=why, data_gap=evidence, review=None,
+                          repair_pending_impl=False, repair_pending_verify=False, repair_verify_range=None)
+
+    def _judge_sheet(self, d: Path, rec: dict, step: str, notes: list[str]) -> str | None:
         lint = self.tools.lint(d)
         extra = ("；" + "；".join(notes)) if notes else ""
         st = stt.read(d) or {}
         ai = st.get("ruling_mode") == "ai"
-        if ai and block.get("status") == "engine_gap":
-            reasons = block.get("reasons")
-            if not isinstance(reasons, list):
-                reasons = []
-            why = [x.strip()[:500] for x in reasons if isinstance(x, str) and x.strip()][:10] or ["沒有寫原因"]
-            self._finish_step(d, rec, state="skipped", note="引擎做不到，已跳過：" + "；".join(why) + extra,
-                              lint=lint, last_step=step, gap_reasons=why)
-            return None
         if not lint["ok"]:
             self._finish_step(d, rec, state="sheet_failed", note=f"規則單有 {len(lint['errors'])} 個錯誤{extra}",
                               lint=lint, last_step="sheet")
@@ -1120,7 +1149,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                               lint=lint, last_step=step)
             return None
         self._finish_step(d, rec, state="running", note=f"規則單通過，沒有未決問題{extra}", lint=lint,
-                          last_step="impl", running_step="impl")
+                          last_step="impl", running_step="impl", data_gap=None, gap_reasons=[])
         return "impl"
 
     def _step_sheet(self, d: Path):
@@ -1142,6 +1171,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             rec, _ = self._new_step(d, "ruling")
             self._finish_step(d, rec, state="error", note="找不到裁定文件", last_step="ruling")
             return None
+        if not (d / "規則單.md").is_file():
+            # An early data/engine gap may have stopped before a first sheet existed.
+            def first_sheet(srcs):
+                task = prompts.task_sheet(d.name, st.get("symbol") or "EURUSD", st.get("tf_hint"), srcs,
+                                          ai_fill=st.get("ruling_mode") == "ai", today=_today())
+                return task + f"\n請將最新裁定 strategies/{d.name}/來源/{f} 的交易條件併入規則單，建立第一份規則單。\n"
+            return self._role1(d, "ruling", first_sheet)
         ai = st.get("ruling_mode") == "ai" and _is_ai_fill_file(d / stt.SOURCE_DIR / f)
         return self._role1(d, "ruling", lambda srcs: prompts.task_ruling(d.name, f, st.get("pending_extra"), ai_fill=ai,
                                                                            today=_today()))
@@ -1241,7 +1277,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 self._finish_step(d, rec, state="impl_blocked", note=f"規則單有 {len(issues)} 處需要澄清",
                                   blocked_issues=issues, last_step="impl", rerun_note=None)
                 return None
-            if not _safe_copy_text(wd / "strategy.py", d / "strategy.py"):
+            if not _safe_copy_text(wd / "strategy.py", d / "strategy.py", generated_impl=True):
                 self._finish_step(d, rec, state="impl_failed", note="沒有產出 strategy.py", last_step="impl")
                 return None
             lint = self.tools.lint(d)
@@ -1268,27 +1304,42 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             if ver.get("n_trades") == 0:
                 # Zero trades pass verification but provide no trades to inspect.
                 self._finish_step(d, rec, state="running", note=note,
-                                  lint=lint, verify=ver, last_step="review", running_step="review", rerun_note=None,
+                                  lint=lint, verify=ver, review=None, last_step="review", running_step="review", rerun_note=None,
                                   blocked_issues=[])
                 return "review"
             self._finish_step(d, rec, state="running", note=note,
-                              lint=lint, verify=ver, last_step="review", running_step="review", rerun_note=None,
+                              lint=lint, verify=ver, review=None, last_step="review", running_step="review", rerun_note=None,
                               blocked_issues=[])
             return "review"
         finally:
             self._cleanup(base)
 
+    def _manual_verify_failed(self, d, rec, issue, **details):
+        rec["failure_kind"] = "manual_reverify"
+        self._finish_step(d, rec, state="impl_blocked", last_step="verify",
+                          note=f"按原規則單重新校驗未通過，請人工複審後再重驗。\n{issue}",
+                          blocked_issues=[issue], rerun_note=None, manual_verify_range=None, **details)
+
     def _step_verify(self, d: Path):
-        """Recheck a manually repaired implementation without asking an agent to rewrite it."""
+        """Recheck the existing implementation after a repair or a confirmed manual sizing review."""
         st = stt.read(d) or {}
         rec, _ = self._new_step(d, "verify", uses_agent=False)
+        manual_range = st.get("manual_verify_range")
+        if manual_range is not None:
+            from .sizing_review import valid_range
+            if valid_range(manual_range) is None:
+                raise ValueError("人工複審的原校驗期間無效")
+            rec["manual_verify_range"] = manual_range
         lint = self.tools.lint(d)
         if not lint.get("ok"):
-            self._finish_step(d, rec, state="impl_failed", note=f"格式檢查有 {len(lint.get('errors') or [])} 個錯誤",
-                              lint=lint, last_step="impl")
+            note = f"格式檢查有 {len(lint.get('errors') or [])} 個錯誤"
+            if manual_range:
+                self._manual_verify_failed(d, rec, note, lint=lint)
+            else:
+                self._finish_step(d, rec, state="impl_failed", note=note, lint=lint, last_step="impl")
             return None
         old = st.get("verify") or {}
-        rng = st.get("repair_verify_range") or old.get("range")
+        rng = manual_range or st.get("repair_verify_range") or old.get("range")
         start, end = (rng[0], rng[1]) if isinstance(rng, list) and len(rng) == 2 else \
             (self.cfg.verify_start, self.cfg.verify_end)
         self._set_phase(d, "verify")
@@ -1297,25 +1348,48 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         finally:
             self._set_phase(d, None)
         if not ver.get("passed"):
+            tool_note = ver.get("text") or "校驗沒有通過"
+            if manual_range:
+                self._manual_verify_failed(d, rec, tool_note, lint=lint, verify=ver)
+                return None
             bad = [f"{c.get('name')}：{c.get('detail')}" for c in ver.get("checks") or [] if not c.get("passed")]
             tool_outcome = ver.get("outcome")
             tool_state = "error" if tool_outcome in ("timeout", "output_limit", "launch_error", "unexpected_child") else "impl_failed"
-            tool_note = ver.get("text") or "校驗沒有通過"
             self._finish_step(d, rec, state=tool_state, note=tool_note, lint=lint, verify=ver,
                               last_step="impl", rerun_note=_verify_rerun_note("手動修改後的 strategy.py", ver, bad, tool_note))
             return None
         note = "校驗區間零成交，已跳過成交抽查" if ver.get("n_trades") == 0 else \
             f"格式檢查、校驗通過，{ver.get('n_trades')} 筆成交"
-        self._finish_step(d, rec, state="running", note=note, lint=lint, verify=ver, last_step="review",
+        self._finish_step(d, rec, state="running", note=note, lint=lint, verify=ver, review=None, last_step="review",
                           running_step="review", rerun_note=None, blocked_issues=[], repair_pending_verify=False,
-                          repair_verify_range=None)
+                          repair_verify_range=None, **({"manual_verify_range": None} if manual_range else {}))
         return "review"
+
+    @staticmethod
+    def _verification_sizing_issue(d: Path, st: dict) -> str | None:
+        from ..stratgen.freeze import read_verify
+        from ..stratgen.sizing import verification_sizing_issue
+        for receipt in (st.get("verify"), read_verify(d)):
+            if receipt is not None and not isinstance(receipt, dict):
+                return "校驗記錄格式無效，請核對設定並重新校驗"
+            if issue := verification_sizing_issue(d, receipt):
+                return issue
+        return None
+
+    def _wait_for_sizing_verification(self, d, rec, issue):
+        rec["failure_kind"] = "verification_sizing"
+        self._finish_step(d, rec, state="impl_blocked", note=issue, last_step="verify",
+                          blocked_issues=[issue], review=None, repair_pending_verify=False)
 
     # 角色三：抽查
     def _step_review(self, d: Path):
         code = d.name
         st = stt.read(d) or {}
         ver = st.get("verify") or {}
+        if ver.get("passed") and (issue := self._verification_sizing_issue(d, st)):
+            rec, _ = self._new_step(d, "review", uses_agent=False)
+            self._wait_for_sizing_verification(d, rec, issue)
+            return None
         cot_binding = ((st.get("source_capture") or {}).get("cot_binding")
                        or (st.get("origin") or {}).get("cot_binding"))
         cot_evidence = None
@@ -1383,7 +1457,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             shutil.copyfile(sample, wd / "抽查" / sample.name)
             evidence_files = [sample.with_suffix(suffix) for suffix in (".json", ".npz")]
             evidence_present = any(path.exists() or path.is_symlink() for path in evidence_files)
-            if provider == "codex" or evidence_present:
+            if provider == "codex" or evidence_present or "verification_sizing" in ver:
                 # Codex requires the evidence bundle; Claude gets it when the sample
                 # builder provides it. Legacy samples without sidecars remain valid.
                 for src in evidence_files:
@@ -1395,6 +1469,12 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                         return None
                     shutil.copyfile(src, wd / "抽查" / src.name)
                 manifest_error = review_calc.validate_manifest(wd / "抽查" / sample.name)
+                if not manifest_error and "verification_sizing" in ver:
+                    manifest = json.loads((wd / "抽查" / evidence_files[0].name).read_text(encoding="utf-8"))
+                    context = manifest.get("platform_context")
+                    if not isinstance(context, dict) or context.get("verification_sizing") != ver["verification_sizing"]:
+                        self._wait_for_sizing_verification(d, rec, "抽樣資料的基礎倉位與校驗記錄不一致，請核對設定並重新校驗")
+                        return None
                 if manifest_error:
                     self._finish_step(d, rec, state="review_failed", note=manifest_error,
                                       review={"sample": sample.name, "verdicts": [], "overall": manifest_error},
@@ -1616,6 +1696,9 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 
     def _after_review(self, d: Path, rec: dict, info: dict, note: str):
         st = stt.read(d) or {}
+        verification = st.get("verify") or {}
+        if "verification_sizing" in verification:
+            info["verification_sizing"] = verification["verification_sizing"]
         if st.get("auto_freeze"):
             self._finish_step(d, rec, state="running", note=note, review=info, last_step="freeze",
                               running_step="freeze")
@@ -1625,6 +1708,10 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 
     def _step_freeze(self, d: Path):
         st = stt.read(d) or {}
+        if issue := self._verification_sizing_issue(d, st):
+            rec, _ = self._new_step(d, "freeze", uses_agent=False)
+            self._wait_for_sizing_verification(d, rec, issue)
+            return None
         if not self._review_freeze_eligible(st):
             rec, _ = self._new_step(d, "freeze", uses_agent=False)
             self._finish_step(d, rec, state="review_failed",

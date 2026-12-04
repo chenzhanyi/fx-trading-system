@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pathlib
 
+from . import sizing_review
 from .flow_support import facade_global
 
 
@@ -28,30 +29,40 @@ class FlowReadMixin:
         return entry.get("status") == "verified"
 
     @staticmethod
-    def effective_state(st: dict, code: str):
+    def effective_state(st: dict, code: str, superseded_map: dict | None = None):
         """對外顯示的有效狀態：(state, 抽查無效而改判, 取代記錄)。/api/gen 與投影共用。"""
         state = st.get("state")
         review_invalid = state == "freezable" and not FlowReadMixin._review_freeze_eligible(st)
         if review_invalid:
             state = "review_failed"
-        replaced = facade_global("superseded")().get(code)
+        if superseded_map is None:
+            superseded_map = facade_global("superseded")()
+        replaced = superseded_map.get(code)
         if replaced:
             state = "superseded"
         return state, review_invalid, replaced
 
-    def _row(self, d: pathlib.Path) -> dict:
+    @staticmethod
+    def _question_counts(d: pathlib.Path) -> tuple[int, int]:
+        questions = facade_global("qs").open_questions(d)
+        return len(questions), sum(1 for q in questions if q["required"])
+
+    def _row(self, d: pathlib.Path, superseded_map: dict | None = None, sizing_default=None) -> dict:
         st = facade_global("stt").read(d) or {}
         qn = qr = 0
-        if st.get("state") in ("awaiting_ruling", "engine_gap") or self.actions(st)["rule"]:
-            q = facade_global("qs").open_questions(d)
-            qn, qr = len(q), sum(1 for x in q if x["required"])
+        actions = self.actions(st)
+        if st.get("state") in ("awaiting_ruling", "engine_gap") or actions["rule"]:
+            qn, qr = self._question_counts(d)
         last = (st.get("steps") or [None])[-1] or {}
         lbl = facade_global("stt").label(st)
         note = st.get("state_note") or ""
-        effective_state, review_invalid, replaced = self.effective_state(st, d.name)
+        effective_state, review_invalid, replaced = self.effective_state(st, d.name, superseded_map)
         if review_invalid:
             lbl = "抽查待核實"
             note = "抽查含未核實或無效結論，請重新抽查；不能凍結"
+        if effective_state == "freezable" and not actions["freeze"]:
+            lbl = "待人工重新校驗倉位"
+            note = self._verification_sizing_issue(d, st) or note
         if st.get("state") == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
         if replaced:
@@ -62,10 +73,12 @@ class FlowReadMixin:
             lbl = "可重新生成（COT 已接入）"
             note = (note + "；" if note else "") + "當時因缺 COT 跳過；此想法的 COT 條件現已核實，可「重跑規則單」重新生成"
         name = st.get("title")
+        parsed_sheet = None
         try:
             from ..stratgen.sheet import parse
             if (d / "規則單.md").is_file():
-                name = parse(d / "規則單.md").info_value("名稱") or name
+                parsed_sheet = parse(d / "規則單.md")
+                name = parsed_sheet.info_value("名稱") or name
         except Exception:
             pass
         row = {"code": d.name, "name": name, "symbol": st.get("symbol"), "state": effective_state,
@@ -75,13 +88,22 @@ class FlowReadMixin:
                 "auto_freeze": bool(st.get("auto_freeze")), "questions": qn, "required": qr,
                 "ruling_mode": st.get("ruling_mode") or "manual",
                 "ruling_mode_label": facade_global("stt").RULING_MODES.get(st.get("ruling_mode") or "manual"),
-                "origin": st.get("origin"), "actions": self.actions(st)}
+                "origin": st.get("origin"), "actions": actions}
+        if effective_state == "zero_trades":
+            row["sizing_review_candidate"] = self._sizing_review(d, st) is not None
+        else:
+            row["sizing_review_candidate"] = not replaced and (
+                (effective_state == "freezable" and not actions["freeze"])
+                or sizing_review.list_hint(st, parsed_sheet, sizing_default, self.symbols.get(st.get("symbol"))))
         if effective_state != st.get("state"):
             row["stored_state"] = st.get("state")
         return row
 
     def list(self) -> dict:
-        rows = [self._row(d) for d in facade_global("stt").list_dirs(self.root)]
+        # superseded.yaml 可在服務外編輯，每次請求讀取一次。
+        superseded_map = facade_global("superseded")()
+        sizing_default = sizing_review.current_default()
+        rows = [self._row(d, superseded_map, sizing_default) for d in facade_global("stt").list_dirs(self.root)]
         with self._lock:
             q = [c for c, _ in self._queue]
             running = {c: r["step"] for c, r in self._running.items()}
@@ -110,15 +132,38 @@ class FlowReadMixin:
                              "upload_max_kb": self.cfg.upload_max_kb, "upload_max_files": self.cfg.upload_max_files},
                 "symbols": sorted(self.symbols)}
 
+    def status_snapshot(self) -> dict:
+        """頂欄輪詢只需要 list() 裡的有效狀態、待裁定題數與隊列設定。"""
+        stt = facade_global("stt")
+        superseded_map = facade_global("superseded")()
+        tasks = []
+        for directory in stt.list_dirs(self.root):
+            state = stt.read(directory) or {}
+            effective, _, _ = self.effective_state(state, directory.name, superseded_map)
+            row = {"state": effective}
+            if effective == "awaiting_ruling":
+                row["questions"], row["required"] = self._question_counts(directory)
+            tasks.append(row)
+        with self._lock:
+            queue = {"paused": self.paused, "reason": self.pause_reason, "max_parallel": self.cfg.max_parallel}
+        return {"tasks": tasks, "queue": queue}
+
     def actions(self, st: dict) -> dict:
         s = st.get("state")
         nxt = self.next_step(st)
+        can_freeze = s == "freezable" and self._review_freeze_eligible(st)
+        if can_freeze:
+            try:
+                directory = self.code_dir(st.get("code"))
+                can_freeze = self._verification_sizing_issue(directory, st) is None
+            except _flow_error():
+                can_freeze = False
         return {"start": nxt, "start_label": facade_global("stt").STEPS.get(nxt) if nxt else None,
                 "cancel": s in facade_global("stt").ACTIVE,
                 "rule": s in ("awaiting_ruling", "engine_gap") or (s == "sheet_failed" and bool((st.get("lint") or {}).get("ok"))
                                                                    and bool((st.get("lint") or {}).get("open_questions"))),
                 "supplement": s in ("impl_blocked", "review_mismatch", "engine_gap", "impl_failed", "zero_trades"),
-                "freeze": s == "freezable" and facade_global("Flow")._review_freeze_eligible(st),
+                "freeze": can_freeze,
                 "rerun": self.rerun_steps(st),
                 "screen_hint": f"python -m fx screen {st.get('code')}" if s == "frozen" else None}
 
@@ -138,6 +183,8 @@ class FlowReadMixin:
             return "verify"
         if st.get("repair_pending_impl"):
             return "impl"
+        if sizing_review.manual_retry_range(st):
+            return None  # Previous manual re-verification must be confirmed again in the detail panel.
         s = st.get("state")
         if s in ("imported", "sheet_failed"):
             return "sheet"
@@ -167,10 +214,28 @@ class FlowReadMixin:
             out.append("review")
         return out
 
+    def _sizing_review(self, d: pathlib.Path, st: dict) -> dict | None:
+        eligible = sizing_review.candidate(st)
+        legacy_zero = st.get("state") == "zero_trades"
+        if legacy_zero:
+            verify = st.get("verify")
+            if (not isinstance(verify, dict) or not self._verified_zero_trades(st)
+                    or not sizing_review.valid_range(verify.get("range"))):
+                return None
+        if not eligible and (legacy_zero or st.get("state") == "freezable"):
+            eligible = bool(self._verification_sizing_issue(d, st))
+        if not eligible or d.name in facade_global("superseded")():
+            return None
+        review = sizing_review.inspect(d, st)
+        if legacy_zero and not (review and review.get("revision")):
+            return None
+        return review
+
     def detail(self, code: str) -> dict:
         d = self.code_dir(code)
         st = facade_global("stt").read(d) or {}
         row = self._row(d)
+        row["sizing_review"] = self._sizing_review(d, st)
         sheet = (d / "規則單.md").read_text(encoding="utf-8") if (d / "規則單.md").is_file() else None
         steps = []
         for s in st.get("steps") or []:

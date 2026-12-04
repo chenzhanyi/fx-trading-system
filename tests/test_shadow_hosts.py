@@ -38,6 +38,19 @@ def test_legacy_relative_worker_paths_remain_relative_to_ssh_home():
     assert "ConnectTimeout=3" in host.upload_command("local.zip", "jobs/a.zip")
 
 
+def test_a_screen_requires_the_configured_worker_to_opt_in():
+    from fx.shadow.hosts import a_screen_market_cache
+
+    with a_screen_market_cache("win"):
+        assert not load_hosts(settings())["win"].market_cache_only
+        assert load_hosts(settings(screen_a_cache_only=True))["win"].market_cache_only
+    with a_screen_market_cache("other"):
+        assert not load_hosts(settings(screen_a_cache_only=True))["win"].market_cache_only
+        assert load_hosts(settings(market_cache_only=True))["win"].market_cache_only
+    with pytest.raises(ValueError, match="screen_a_cache_only"):
+        load_hosts(settings(screen_a_cache_only="true"))
+
+
 def test_connect_timeout_is_configurable_for_ssh_and_scp():
     host = load_hosts(settings(connect_timeout_s=10))["win"]
     assert "ConnectTimeout=10" in host.command("hostname")

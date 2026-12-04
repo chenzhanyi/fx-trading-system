@@ -234,11 +234,19 @@ def test_sample_pick_is_deterministic_and_covers_groups():
 
 # ── freeze / 改動 / 升版本 ───────────────────────────────
 def test_freeze_flow(d, m1):
+    from codecs import BOM_UTF8
+    from fx.stratgen.engine_stamp import read_generation_engine, stamp_generated_source
+    from fx.stratgen.freeze import deps_sha256
+    from fx.stratgen.sheet import file_sha256
+    source = d / "strategy.py"
+    digest = deps_sha256()["combined"]
+    source.write_bytes(stamp_generated_source(BOM_UTF8 + source.read_bytes(), digest))
     with pytest.raises(FreezeRefused) as e:
         freeze(d)
     assert any("沒有校驗記錄" in r for r in e.value.args[0])
     run_verify(d, m1)
     rec = freeze(d, today="2026-11-10")
+    assert read_generation_engine(source) == digest and rec["code_sha256"] == file_sha256(source)
     assert rec["version"] == 1 and rec["rule_ids"][:3] == ["E1", "E2", "E3"]
     sheet = (d / "規則單.md").read_text(encoding="utf-8")
     assert "| 狀態 | 已凍結 |" in sheet and "- v1（2026-11-10）凍結" in sheet

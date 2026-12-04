@@ -12,20 +12,35 @@
 
   FX.LIFECYCLE_COLOR = {
     sheet_only: "--faint", load_error: "--fault", mismatch: "--fault", unfrozen: "--accent", frozen: "--run",
-    passed: "--ok", eliminated: "--idle", builtin: "--line-strong",
+    historical: "--faint", pending_cohort: "--warn", redundant: "--idle", batch_cancelled: "--idle",
+    undecided: "--warn", passed: "--ok", eliminated: "--idle", builtin: "--line-strong",
   };
   const SEG = { tune: "調參", validate: "驗證", holdout: "保留" };
-  const plate = (text, link) => h("div.plate", null, text, link ? h("a", { href: link[0] }, link[1]) : null);
+  const SEG_KEYS = ["tune", "validate", "holdout"];
+  const plate = (text, link) => h("h3.plate", null, h("span", null, text), link ? h("a", { href: link[0] }, link[1]) : null);
   const fmtInt = (n) => FX.num(n, 0);
+  function keyFocusTargets(root) {
+    const counts = new Map();
+    Array.from(root.querySelectorAll?.("a[href],button") || []).forEach((node) => {
+      if (node.getAttribute("data-focus-key")) return;
+      const parent = node.parentElement;
+      const base = node.tagName.toLowerCase() === "a"
+        ? `link:${node.getAttribute("href") || ""}`
+        : `button:${parent?.className || "overview"}:${node.getAttribute("type") || "button"}`;
+      const n = counts.get(base) || 0;
+      counts.set(base, n + 1);
+      node.setAttribute("data-focus-key", `${base}:${n}`);
+    });
+  }
 
   function annunciator(items) {
     const box = h("div.annunciator");
     if (!items.length) {
-      box.appendChild(h("div.ann.clear", null, FX.dot("ok"), h("div", null, h("b", null, "沒有要你處理的事"), h("span", null, "隊列、策略、數據都沒有異常。"))));
+      box.appendChild(h("div.ann.clear", null, h("span.ann-level", null, "正常"), h("div", null, h("b", null, "沒有要你處理的事"), h("span", null, "隊列、策略、數據都沒有異常。"))));
       return box;
     }
     for (const a of items) {
-      box.appendChild(h("a.ann." + a.level, { href: a.href }, FX.dot(a.level === "info" ? "idle" : a.level),
+      box.appendChild(h("a.ann." + a.level, { href: a.href }, h("span.ann-level", null, ({ fault: "錯誤", warn: "注意", info: "資訊" })[a.level] || "提醒"),
         h("div", null, h("b", null, a.text), a.detail ? h("span", null, a.detail) : null)));
     }
     return box;
@@ -46,22 +61,55 @@
   }
 
   function dataPanel(data, segs) {
-    const rows = Object.entries(data);
+    const rows = Object.entries(data || {});
     if (!rows.length) return FX.empty("還沒有數據", "先在終端機導入歷史包。", "python -m fx import-archive");
     return h("div", null, rows.map(([sym, d]) => {
-      const tot = Object.values(d.segments).reduce((a, b) => a + b, 0) || 1;
+      const segments = d.segments || {};
+      const values = SEG_KEYS.map((key) => Number(segments[key]) || 0);
+      const tot = values.reduce((a, b) => a + b, 0);
       const age = d.last_age_seconds;
-      const ageLevel = age === null ? "idle" : age > 7 * 86400 ? "warn" : "ok";
-      return h("div.datarow", null, h("div.sym", null, sym),
-        h("div", null,
-          h("div.segbar", { title: "按三段的 M1 根數" }, ["tune", "validate", "holdout"].map((k) => h("i." + k, { style: { width: ((d.segments[k] || 0) / tot * 100) + "%" } }))),
-          h("div.seg-nums", null, ["tune", "validate", "holdout"].map((k) => h("span", null,
-            h("span.seg-key", { style: { background: `var(--seg-${k})` } }), SEG[k] + " ", h("b", null, fmtInt(d.segments[k] || 0))))),
-          h("div.seg-nums", null,
-            h("span", null, "M1 ", h("b", null, FX.fmtTime(d.first, "date")), " → ", h("b", null, FX.fmtTime(d.last))),
-            h("span", { title: "最後一根 M1 的時間距今" }, FX.dot(ageLevel), " 最後一根 ", h("b", null, FX.ago(d.last))),
-            d.derived_ok ? null : h("span.neg", null, "缺少合成週期"))));
-    }), h("p.small.muted", { style: { margin: "8px 0 0" } }, "三段：" + Object.entries(segs).map(([k, [a, b]]) => `${SEG[k]} ${a} 至 ${b || "今"}`).join("；") + "。補數據：到數據頁按「更新行情與 COT」，或系統頁「執行補齊」。"));
+      const ageLevel = age == null ? "idle" : age > 7 * 86400 ? "warn" : "ok";
+      const bar = h("div.m1-coverage-bar", { role: "img", title: "分段寬度按實際 M1 根數比例；細線表示 25% 間隔", "aria-label": `${sym} 三段 M1 根數比例：` + SEG_KEYS.map((k, i) => `${SEG[k]} ${tot ? (values[i] / tot * 100).toFixed(1) : "0.0"}%`).join("，") },
+        SEG_KEYS.map((k, i) => h("i." + k, { style: { width: (tot ? values[i] / tot * 100 : 0) + "%" } })));
+      return h("article.m1-coverage-row", null,
+        h("div.m1-coverage-head", null, h("span.m1-symbol", null, sym), h("span.m1-rows", null,
+          h("span", null, "M1 根數 "), h("b", null, d.rows == null ? "—" : fmtInt(d.rows)))),
+        bar,
+        h("div.m1-segment-values", null, SEG_KEYS.map((k, i) => h("div.m1-segment-value." + k, null,
+          h("span.m1-segment-label", null, SEG[k]), h("b", null, fmtInt(values[i]))))),
+        h("div.m1-freshness", null, FX.dot(ageLevel), " 最後資料 ", h("b", { title: d.last ? FX.fmtTime(d.last, "sec") : "時間未知" }, d.last ? FX.ago(d.last) : "時間未知"),
+          age > 7 * 86400 ? h("span.m1-data-stale", null, " · 資料過舊") : null,
+          d.derived_ok ? null : h("span.m1-derived-missing", null, " · 缺少合成週期")),
+        h("div.m1-range-inline", null, "範圍 ", h("b", null, FX.fmtTime(d.first, "date"), " → ", FX.fmtTime(d.last, "sec"))));
+    }), h("details.m1-coverage-notes", { "data-refresh-key": "periods" }, h("summary", null, "數據分段與補數據說明"),
+      h("p.m1-segment-periods", null, "三段：" + Object.entries(segs || {}).map(([k, period]) => `${SEG[k] || k} ${period?.[0] || "—"} 至 ${period?.[1] || "今"}`).join("；")),
+      h("p.m1-data-action", null, "需要補數據？到數據頁按「更新行情與 COT」，或系統頁「執行補齊」。")));
+  }
+
+  function attentionPanel(items) {
+    const all = Array.isArray(items) ? items : [];
+    const front = all.filter((item) => item.level === "fault");
+    const visible = all.slice(0, 4);
+    front.forEach((item) => { if (!visible.includes(item)) visible.push(item); });
+    const rest = all.filter((item) => !visible.includes(item));
+    return h("div.attention-content", null, annunciator(visible), rest.length ?
+      h("details.attention-more", { "data-refresh-key": "attention-more" }, h("summary", null, `其餘 ${rest.length} 項待處理事項`), annunciator(rest)) : null);
+  }
+
+  function projectionClues(panels) {
+    let faults = 0, sourceErrors = 0, stale = 0, unknown = 0;
+    const names = [];
+    Object.entries(panels || {}).forEach(([name, panel]) => {
+      if (panel?.error) { faults++; names.push(FX.pageLabel(name) + "讀取失敗"); }
+      const errors = panel?.source_errors && typeof panel.source_errors === "object" ? Object.entries(panel.source_errors) : [];
+      sourceErrors += errors.length;
+      errors.slice(0, 2).forEach(([source]) => names.push(FX.pageLabel(source) + "來源錯誤"));
+      const cards = Array.isArray(panel?.cards) ? panel.cards : [];
+      faults += cards.filter((card) => card.state === "fault").length;
+      unknown += cards.filter((card) => card.state === "unknown").length;
+      stale += cards.filter((card) => card.stale || card.state === "stale").length;
+    });
+    return { count: Object.keys(panels || {}).length, faults, sourceErrors, stale, unknown, names: [...new Set(names)].slice(0, 3) };
   }
 
   function strategyPanel(st) {
@@ -97,11 +145,11 @@
   }
 
   function usagePanel(u) {
-    const line = (title, x, fmt) => h("div", { style: { marginBottom: "10px" } },
-      h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px" } },
-        h("span.mono", { style: { fontSize: "var(--fs-xxl)", fontWeight: 600 } }, fmtInt(x.count)), h("span", null, title)),
+    const line = (title, x, fmt) => h("div.overview-usage-metric", null,
+      h("div.overview-usage-count", null,
+        h("span.mono.overview-usage-number", null, fmtInt(x.count)), h("span", null, title)),
       h("div.small.muted", null, x.last ? "最近一次 " + fmt(x.last) : "從未動用"));
-    return h("div", null,
+    return h("div.overview-usage", null,
       line("次動用保留段", u.holdout, (r) => FX.joinText([FX.fmtTime(r.time), FX.joinText([r.strategy, r.symbol, r.timeframe], " ")])),
       line("次動用驗證段", u.validation, (r) => FX.joinText([FX.fmtTime(r.time), FX.joinText([r.strategy, r.version], " "),
         r.result])),
@@ -115,39 +163,51 @@
 
   FX.views.overview = function (main) {
     FX.setTitle("總覽");
-    const refreshLine = h("div.sub.muted", null, "讀取總覽狀態…");
-    const head = h("div.page-head", null, h("div", null, h("h2", null, "總覽"),
-      h("div.sub", null, "整套系統現在的狀態。此頁只讀；建立或調整作業請前往對應頁面。"), refreshLine));
+    const refreshLine = h("div.overview-refresh-state.list-read-status", { role: "status", "aria-live": "polite" });
+    const head = h("div.page-head.overview-head", null, h("div", null, h("h2", null, "總覽"), refreshLine));
     const box = h("div.overview-page");
-    const projections = h("div.projection-grid", { "aria-label": "作業狀態" });
-    main.append(head, projections, box);
-    let timer = null, dead = false;
+    const lowerBox = h("div.overview-page.overview-lower");
+    const projectionBody = h("div.overview-projection-body");
+    const projectionStatus = h("span.overview-projection-clue", { role: "status" }, "讀取作業狀態…");
+    const projectionRetry = h("button.btn.overview-inline-retry", { type: "button", hidden: true, onclick: () => projectionPoll.refresh() }, "重試");
+    const projectionDetails = h("details.overview-projection", { "data-refresh-key": "projection" },
+      h("summary", null, h("b", null, "完整作業狀態"), projectionStatus), projectionBody);
+    const projectionSummary = projectionDetails.firstElementChild;
+    main.append(head, box, projectionDetails, projectionRetry, lowerBox);
+    let lastProjectionAt = null;
     function render(o) {
-      FX.clear(box);
-      FX.clear(refreshLine).append(`更新於 ${FX.fmtTime(o.now, "sec")}（${FX.tzLabel()}）· 每 30 秒自動刷新`);
+      const topContent = h("div");
+      const lowerContent = h("div.overview-lower");
       const stopped = o.offnetwork?.stopped_pipelines || [];
       const stopSummary = stopped.map((p) => `${p.id}：${p.as_of ? FX.fmtTime(p.as_of, "sec") : "尚無處理時間"}`).join("；");
-      const vpnNotice = o.offnetwork?.worker_connection === "vpn" ? h("section.panel", { style: { marginBottom: "16px" } },
+      const vpnNotice = o.offnetwork?.worker_connection === "vpn" ? h("div.overview-vpn-notice", null,
         h("b", null, "家裡工作站透過 VPN 可達"),
-        h("p.small", { style: { margin: "6px 0 0" } }, "目前連線使用已配置的 Tailscale 路徑；研究派工仍按工作站用途與資源限制判斷。")) : null;
+        h("span.small", null, "目前連線使用已配置的 Tailscale 路徑；研究派工仍按工作站用途與資源限制判斷。")) : null;
       const networkNotice = o.offnetwork?.offnetwork ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
         h("b", null, "Mac 目前不在家裡網路"),
         h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情或家裡工作站暫不可達；影響範圍以各影子管道的路由與最近合格來源為準。"),
         stopped.length ? h("p.small.muted", { style: { margin: "4px 0 0" } }, "影子停在（", FX.tzLabel(), "）：", stopSummary) : null) : null;
-      box.append(
-        ...(networkNotice ? [networkNotice] : []), ...(vpnNotice ? [vpnNotice] : []),
-        h("section.panel", { style: { marginBottom: "16px" } }, plate(o.attention.length ? `需要你處理或知道 · ${o.attention.length} 項` : "需要你處理"), annunciator(o.attention)),
-        h("section.panel", { style: { marginBottom: "16px" } }, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
-        h("section.panel", { style: { marginBottom: "16px" } }, plate("實時數據（MT4）", ["#/live", "打開實時數據"]),
-          FX.livePanel(o.live || { running: false, sources: [], start_cmd: "python -m fx bridge" })),
-        h("div.grid-2", { style: { marginBottom: "16px" } },
-          h("section.panel", null, plate("數據", ["#/data", "查看數據"]), dataPanel(o.data, o.segments)),
-          h("section.panel", null, plate("策略", ["#/strategies", "打開策略庫"]), strategyPanel(o.strategies))),
-        h("div.grid-2", { style: { marginBottom: "16px" } },
-          h("section.panel", null, plate("生成隊列", ["#/gen", "打開策略生成"]), genPanel(o.gen)),
-          h("section.panel", null, plate("保留段與驗證段"), usagePanel(o.usage))),
-        h("div.grid-3", null, recentPanels(o.recent)),
+      topContent.append(
+        ...(networkNotice ? [networkNotice] : []),
+        h("div.overview-primary-grid", null,
+          h("section.panel.overview-data-panel", null, plate("歷史行情", ["#/data", "查看數據"]), dataPanel(o.data, o.segments)),
+          h("section.panel.overview-attention-panel", null, plate(o.attention.length ? `待處理事項 · ${o.attention.length} 項` : "待處理事項"), attentionPanel(o.attention || []))),
+        h("div.grid-2.overview-key-grid", null,
+          h("section.panel", null, plate("策略庫", ["#/strategies", "打開策略庫"]), strategyPanel(o.strategies)),
+          h("div.overview-queue-stack", null,
+            h("section.panel", null, plate("生成隊列", ["#/gen", "打開策略生成"]), genPanel(o.gen)),
+            h("section.panel", null, plate("保留段與驗證段"), usagePanel(o.usage)))),
       );
+      lowerContent.append(
+        h("section.panel.overview-section", null, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
+        h("section.panel.overview-section", null, plate("實時數據（MT4）", ["#/live", "打開實時數據"]), vpnNotice,
+          FX.livePanel(o.live || { running: false, sources: [], start_cmd: "python -m fx bridge" })),
+        h("div.grid-3.overview-recent", null, recentPanels(o.recent)),
+      );
+      keyFocusTargets(topContent);
+      keyFocusTargets(lowerContent);
+      FX.refreshDetails(box, ...Array.from(topContent.childNodes));
+      FX.refreshDetails(lowerBox, ...Array.from(lowerContent.childNodes));
     }
 
     function recentPanels(recent) {
@@ -196,35 +256,40 @@
         failed.length ? h("span.small.neg", null, "未通過：", FX.joinText(failed, "、")) : null,
         other.length ? h("span.small.muted", null, FX.joinText(other, "、")) : null, stopBadge);
     }
-    function load(first) {
-      if (dead) return;
-      if (FX.isEditing()) { clearTimeout(timer); timer = setTimeout(() => load(false), 3000); return; }
-      if (first) FX.clear(box).appendChild(FX.loading());
-      FX.get("/api/projection/overview").then((p) => {
-        if (dead) return;
-        const opened = new Set(Array.from(projections.querySelectorAll?.("details[open][data-projection-key]") || []).map((node) => node.getAttribute("data-projection-key")));
-        FX.clear(projections);
-        const panels = p.panels || {};
-        const links = { gen: "#/gen", screen: "#/screen", pregate: "#/screen", scheduler: "#/system", admission: "#/system", shadow: "#/shadow" };
+    const projectionPoll = FX.visiblePoll(async (signal) => {
+      if (FX.isEditing()) return 3000;
+      if (!projectionBody.firstChild) projectionStatus.textContent = "正在更新…";
+      try {
+        const p = await FX.get("/api/projection/overview", { signal });
+        if (signal.aborted) return;
+        const content = h("div");
+        const panels = p.panels || {}, clue = projectionClues(panels);
         Object.entries(panels).forEach(([name, panel]) => {
           const title = FX.pageLabel(name);
-          try { projections.appendChild(FX.projectionPanel(title, panel, links[name] || null, { compact: true })); }
-          catch (e) { projections.appendChild(FX.projectionPanel(title, { error: { message: e.message } })); }
+          try { content.appendChild(FX.projectionPanel(title, panel, ({ gen: "#/gen", screen: "#/screen", pregate: "#/screen", scheduler: "#/system", admission: "#/system", shadow: "#/shadow" })[name] || null, { compact: true })); }
+          catch (e) { clue.faults++; clue.names.push(title + "渲染失敗"); content.appendChild(FX.projectionPanel(title, { error: { message: e.message } })); }
         });
-        Array.from(projections.querySelectorAll?.("details[data-projection-key]") || []).forEach((node) => {
-          if (opened.has(node.getAttribute("data-projection-key"))) node.open = true;
-        });
-        projections.hidden = !projections.childElementCount;
-      }).catch((e) => {
-        if (dead) return;
-        FX.clear(projections).appendChild(FX.projectionPanel("標準化狀態", { error: { message: e.message } }));
-      });
-      FX.get("/api/overview").then((o) => { if (!dead) render(o); }).catch((e) => { if (!dead && (first || !box.firstChild || box.querySelector(".loading"))) FX.clear(box).appendChild(FX.errorBox(e.message, () => load(true))); })
-        .finally(() => { if (!dead) { clearTimeout(timer); timer = setTimeout(() => load(false), 30000); } });
-    }
-    load(true);
-    const onTz = () => load(false);
-    document.addEventListener("fx-tz", onTz);
-    return { destroy() { dead = true; clearTimeout(timer); document.removeEventListener("fx-tz", onTz); } };
+        if (!clue.count) content.appendChild(FX.empty("目前沒有作業狀態面板"));
+        keyFocusTargets(content);
+        FX.refreshDetails(projectionBody, ...Array.from(content.childNodes));
+        const retryHadFocus = document.activeElement === projectionRetry;
+        projectionRetry.hidden = true;
+        if (retryHadFocus) projectionSummary?.focus?.({ preventScroll: true });
+        projectionStatus.textContent = !clue.count ? "0 個面板 · 尚無資料" : [
+          `${clue.count} 個面板`, clue.faults ? `故障 ${clue.faults} 項` : "", clue.sourceErrors ? `來源錯誤 ${clue.sourceErrors} 項` : "",
+          clue.stale ? `過期 ${clue.stale} 項` : "", clue.unknown ? `未知 ${clue.unknown} 項` : "",
+        ].filter(Boolean).join(" · ") + (clue.names.length ? ` · ${[...new Set(clue.names)].slice(0, 3).join("、")}` : "");
+        lastProjectionAt = p.as_of || new Date().toISOString();
+      } catch (e) {
+        if (signal.aborted) return;
+        if (!lastProjectionAt) FX.refreshDetails(projectionBody, FX.projectionPanel("標準化狀態", { error: { message: e.message } }));
+        FX.fill(projectionStatus, lastProjectionAt ? ["上次成功讀取 ", FX.timeNode(lastProjectionAt, "sec"), ` · 更新失敗：${e.message}`] : `作業狀態讀取失敗：${e.message}`);
+        projectionRetry.hidden = false;
+      }
+      return 30000;
+    });
+    const stopOverview = FX.mountReadView("/api/overview", refreshLine, render, { interval: 30000 });
+    projectionPoll.refresh();
+    return { destroy() { stopOverview(); projectionPoll.destroy(); } };
   };
 })();

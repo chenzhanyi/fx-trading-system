@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from functools import partial
 from tempfile import TemporaryDirectory
 
 from .config import Config
@@ -97,9 +98,9 @@ def _account(args, cfg, settings, project_root, *, database_override=None, datab
     except (OSError, ValueError):
         official = False
     from .account import Account
+    capture_pause = partial(_pause_callback, official, project_root, settings) if need_pause_evidence else None
     return Account(cfg, database, lambda: list(journals(shadow_root)),
-                   pause=(_pause_callback(official, project_root, settings)
-                          if need_pause_evidence else (lambda obs, channel_config: bool(obs.get("paused", False)))),
+                   capture_pause=capture_pause,
                    read_only=read_only, protected_roots=protected_roots), database
 
 

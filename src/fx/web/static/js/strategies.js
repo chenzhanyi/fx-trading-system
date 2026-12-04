@@ -25,6 +25,7 @@
     return h("span.badge" + (l.freezable ? ".ok" : ""), { title: l.freezable ? "格式檢查通過；凍結前仍須完成實現校驗、抽查等條件" : "格式檢查通過；目前不可凍結：" + (l.reasons || []).join("、") },
       l.freezable ? "通過" : "通過·不可凍結", l.n_warnings ? h("span.muted", null, ` ${l.n_warnings}提醒`) : null);
   }
+  const lintPending = (data) => data?.lint_pending === true || data?.strategies?.some((r) => r.lint_pending === true);
   function verifyCell(v) {
     if (!v) return h("span.muted", null, "沒跑過");
     return h("span.nowrap", { title: (v.current ? "與當前文件一致" : "是改動之前的校驗") + (v.time ? "；" + FX.fmtTime(v.time) : "") },
@@ -33,9 +34,21 @@
       v.current ? null : h("span.badge.warn", { style: { marginLeft: "4px" } }, "舊"));
   }
   function screenCell(s) {
-    if (s.state === "none") return h("span.muted", null, "未篩選");
+    if (s.archived) {
+      const r = s.archived;
+      const verdict = r.passed === true ? "舊制通過" : r.stopped_at != null ? `舊制停在門 ${r.stopped_at}` : "有舊制紀錄";
+      return h("span.badge.idle", { title: `凍結 v${r.version} 的封存判定 · ${FX.fmtTime(r.screened_at)}` }, verdict);
+    }
+    if (s.state === "none") {
+      const disposition = { deferred: "已暫緩", review: "待人工複核", closed: "複核已結案",
+        qualified: "已補辦資格", preserved: "已保留舊判" }[s.legacy_disposition];
+      return h("span.muted", null, disposition ? "最近處置 · " + disposition : "未篩選");
+    }
     const stale = s.state === "stale" ? h("span.badge.warn", { title: `記錄是 v${s.version} 的，策略已改過` }, "舊") : null;
-    return h("span.nowrap", null, s.passed ? h("span.pos", null, "全過") : h("span", null, `停在門 ${s.stopped_at}`), " ", stale);
+    const cohort = { pending_cohort: "待同批裁定", redundant: "同批比較未入選", batch_cancelled: "批次已取消" }[s.cohort_status];
+    const outcome = cohort || (s.passed ? (s.ruleset_id === "two_round_v2" ? "首輪合格" : "五道門全過")
+      : s.stopped_at != null ? `停在門 ${s.stopped_at}` : "尚無最終判定");
+    return h("span.nowrap", null, h("span" + (s.passed && !cohort ? ".pos" : ""), null, outcome), " ", stale);
   }
   function genCell(g) {
     if (!g) return h("span.muted", null, "—");
@@ -44,50 +57,71 @@
     return h("span.badge" + lv, { title: g.label }, g.label);
   }
 
+  const tableState = {};
   FX.views.strategies = function (main, q) {
     FX.setTitle("策略庫");
     let filter = (q && q.get("lifecycle")) || "";
-    const bar = h("div.filters");
-    const box = h("div", null, FX.loading());
+    if (tableState.filter !== filter) tableState.page = 0;
+    tableState.filter = filter;
+    const bar = h("div.filters.strategy-filters");
+    const notice = h("div.list-read-status", { role: "status" });
+    const box = h("div", { tabindex: "-1" });
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略庫"),
-      h("div.sub", null, "查看策略版本、格式檢查與實現校驗狀態；凍結策略詳情可建立調優批次。修改策略規則或代碼請到策略生成。"))), bar, box);
+      h("div.sub", null, "查看策略版本、格式檢查與實現校驗狀態；凍結策略詳情可建立調優批次。修改策略規則或代碼請到策略生成。"), notice)), bar, box);
     let data = null;
-    function render() {
-      const counts = Object.fromEntries(data.lifecycle.map((x) => [x.key, x.n]));
-      FX.clear(bar).append(h("div.seg-btns", { role: "group", "aria-label": "按生命週期過濾" },
-        h("button" + (filter ? "" : ".on"), { onclick: () => setF("") }, "全部", h("span.n", null, data.strategies.length)),
-        data.lifecycle.filter((x) => x.n).map((x) => h("button" + (filter === x.key ? ".on" : ""), { onclick: () => setF(x.key) }, x.label, h("span.n", null, x.n)))));
-      FX.clear(box);
-      const rows = data.strategies.filter((r) => !filter || r.lifecycle === filter);
-      if (!data.strategies.length) { box.appendChild(FX.empty("還沒有策略", "在「策略生成」頁導入思路說明，或照 README 手動建 strategies/<代號>/。")); return; }
-      if (!rows.length) { box.appendChild(FX.empty("這一類沒有策略", counts[filter] === 0 ? "換一個過濾條件。" : "")); return; }
-      box.appendChild(FX.sortableTable([
-        { key: "code", label: "策略", fmt: (v, r) => h("div", { style: { maxWidth: "260px" } }, h("a.mono.strategy-table-link", { href: "#/strategies/" + encodeURIComponent(v),
-          "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, h("b", null, v)),
-          h("div.small.muted.clip", { title: r.name || "" }, r.name || "—")) },
+    function render(next) {
+      const counts = Object.fromEntries(next.lifecycle.map((x) => [x.key, x.n]));
+      const filterButton = (key, label, count) => h("button.strategy-filter-option" + (filter === key ? ".on" : ""), {
+        type: "button", "aria-pressed": String(filter === key), "data-filter-key": key || "all",
+        "data-focus-key": "filter:" + key, onclick: () => setF(key),
+      }, h("span.strategy-filter-label", null, label), h("span.strategy-filter-count", null, count));
+      const filters = h("div.strategy-filter-list", { role: "group", "aria-label": "按生命週期過濾" },
+        filterButton("", "全部", next.strategies.length),
+        next.lifecycle.filter((x) => x.n || x.key === filter).map((x) => filterButton(x.key, x.label, x.n)));
+      const rows = next.strategies.filter((r) => !filter || r.lifecycle === filter);
+      let content;
+      if (!next.strategies.length) content = FX.empty("還沒有策略", "在「策略生成」頁導入思路說明，或照 README 手動建 strategies/<代號>/。");
+      else if (!rows.length) content = FX.empty("這一類沒有策略", counts[filter] === 0 ? "換一個過濾條件。" : "");
+      else content = [FX.sortableTable([
+        { key: "code", label: "策略", title: "依策略代號排序", fmt: (v, r) => {
+          const name = (r.name || "").trim();
+          const hasName = Boolean(name && name !== v);
+          const title = hasName ? `${name}（${v}）` : v;
+          return h("a.mono.strategy-table-link", { href: "#/strategies/" + encodeURIComponent(v), title,
+            "aria-label": `打開策略 ${v}${hasName ? "：" + name : ""}`, "data-focus-key": "strategy:" + v, onclick: (e) => e.stopPropagation() },
+          h("span.strategy-list-name", null, hasName ? name : v), hasName ? h("span.strategy-list-code", null, v) : null);
+        } },
         { key: "symbol", label: "品種／週期", get: (r) => (r.symbol || "") + (r.timeframe || ""), fmt: (_, r) => h("span.mono.nowrap", null, r.symbol ? `${r.symbol} ${r.timeframe || ""}` : "—") },
         { key: "lifecycle", label: "策略進度", get: (r) => FX.LIFECYCLE_ORDER.indexOf(r.lifecycle), fmt: (_, r) => lifeBadge(r) },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status + (r.freeze.version || ""), fmt: (_, r) => freezeBadge(r.freeze) },
-        { key: "lint", label: "格式檢查", get: (r) => (r.lint ? (r.lint.ok ? 0 : 1) : 2), fmt: (_, r) => lintCell(r.lint), optional: true },
+        { key: "lint", label: "格式檢查", sortPending: lintPending(next), get: (r) => (r.lint ? (r.lint.ok ? 0 : 1) : 2),
+          fmt: (_, r) => r.lint_pending ? h("span.muted", null, "待更新") : lintCell(r.lint), optional: true },
         { key: "verify", label: "校驗", get: (r) => (r.verify ? r.verify.time : null), fmt: (_, r) => verifyCell(r.verify), optional: true },
         { key: "screen", label: "篩選", get: (r) => (r.screen.passed ? 9 : r.screen.stopped_at || 0), fmt: (_, r) => screenCell(r.screen) },
         { key: "gen", label: "生成流程", get: (r) => (r.gen ? r.gen.label : null), fmt: (_, r) => genCell(r.gen), optional: true },
         { key: "last_run", label: "最近回測", get: (r) => (r.last_run ? FX.toSec(r.last_run.ran_at) : null),
           fmt: (_, r) => r.last_run ? h("span.small.nowrap", { title: r.last_run.run_id }, FX.ago(r.last_run.ran_at), h("span.muted", null, `（共 ${r.n_runs}）`)) : h("span.muted", null, "—") },
-      ], rows, { sortKey: "code", onRow: (r) => FX.go("#/strategies/" + encodeURIComponent(r.code)) }));
-      box.appendChild(h("p.small.muted", null, "策略進度：只有規則單 → 有實現未凍結 → 已凍結、尚未篩選 → 篩選通過／停在某道門。凍結會記錄規則與程式版本；凍結後改過內容，須升版本並重新檢查、凍結。"));
+      ], rows, { sortKey: "code", tableClass: "strategy-list-table", focusScope: "strategies", state: tableState, pageSize: 50, rowKey: "code",
+        onRow: (r) => FX.go("#/strategies/" + encodeURIComponent(r.code)) }),
+      h("p.small.muted", null, "策略進度：只有規則單 → 有實現未凍結 → 已凍結、尚未篩選 → 篩選通過／停在某道門。凍結會記錄規則與程式版本；凍結後改過內容，須升版本並重新檢查、凍結。")];
+      data = next;
+      const filterHadFocus = bar.contains(document.activeElement);
+      FX.refreshDetails(bar, filters);
+      if (filterHadFocus && !bar.contains(document.activeElement)) bar.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      FX.replaceListTable(box, content);
     }
     function setF(k) {
       filter = k;
+      tableState.filter = k;
+      tableState.page = 0;
       try { history.replaceState(null, "", "#/strategies" + (k ? "?lifecycle=" + k : "")); } catch (e) { /* 忽略 */ }
-      render();
+      render(data);
+      bar.querySelector(`[data-filter-key="${k || "all"}"]`)?.focus({ preventScroll: true });
     }
-    FX.load(box, "/api/strategies", (d) => { data = d; render(); });
-    const onTz = () => data && render();
-    document.addEventListener("fx-tz", onTz);
-    return { destroy() { document.removeEventListener("fx-tz", onTz); } };
+    return { destroy: FX.mountReadView("/api/strategies", notice, render, { preview: { label: "格式檢查", pending: lintPending } }) };
   };
-  FX.LIFECYCLE_ORDER = ["sheet_only", "load_error", "mismatch", "unfrozen", "frozen", "passed", "eliminated", "builtin"];
+  FX.LIFECYCLE_ORDER = ["sheet_only", "load_error", "mismatch", "unfrozen", "frozen", "historical", "pending_cohort",
+    "redundant", "batch_cancelled", "undecided", "passed", "eliminated", "builtin"];
 
   const sha = (s) => (s ? h("span.mono.small", { title: s }, s.slice(0, 10) + "…") : "—");
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
@@ -149,7 +183,7 @@
       FX.clear(head.firstChild.lastChild).append(d.name || "（規則單沒寫名稱）");
       const tb = head.lastChild;
       FX.fill(tb,
-        d.screen.state !== "none" ? h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, "篩選明細") : null,
+        d.screen.state !== "none" || d.screen.archived ? h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, "篩選明細") : null,
         d.gen ? h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "生成流程") : null,
         d.has_code && !d.load_error ? h("button.btn.primary", { type: "button", onclick: () => quickRun(d) }, "跑一次回測") : null,
         h("a.btn", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "它的回測"),
@@ -167,6 +201,15 @@
         card("篩選", screenCell(d.screen)), card("生成流程", genCell(d.gen))));
       box.appendChild(nextAction(d));
 
+      if (d.engines && d.has_code) {
+        const fingerprint = (v) => v ? h("code", { style: { overflowWrap: "anywhere" } }, v) : "未記錄";
+        box.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
+          h("summary", { style: { cursor: "pointer" } }, "引擎版本（SHA-256）"),
+          h("dl.kv", null,
+            h("dt", null, "策略程式生成時"), h("dd", null, fingerprint(d.engines.generation)),
+            h("dt", null, d.freeze.version ? `凍結 v${d.freeze.version} 時` : "凍結時"), h("dd", null, fingerprint(d.engines.frozen)),
+            h("dt", null, d.verify && !d.verify.current ? "最近校驗（舊實現）" : "最近校驗"), h("dd", null, fingerprint(d.engines.verified)))));
+      }
       if (d.sheet) box.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
         h("summary", { style: { cursor: "pointer" } }, h("span.plate", { style: { display: "inline-flex", margin: 0 } }, "規則單（點開預覽）")),
         h("div", { style: { marginTop: "10px" } }, FX.md(d.sheet))));
@@ -202,6 +245,7 @@
         { key: "frozen_at", label: "凍結於", get: (r) => FX.toSec(r.frozen_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },
         { key: "sheet_sha256", label: "規則單指紋", fmt: sha, optional: true },
         { key: "code_sha256", label: "實現指紋", fmt: sha, optional: true },
+        { key: "engine_sha256", label: "凍結引擎", fmt: sha, optional: true },
         { key: "deps_confirmed", label: "系統代碼確認", fmt: (v) => v ? FX.fmtTime(v) : "—", optional: true },
       ], d.freeze_history, { sortKey: "version", asc: false, tableClass: "small" }) : h("p.muted", null, d.builtin ? "內置示例不走凍結流程。" : "還沒有凍結過。")));
       const v = d.verify_record;
@@ -220,11 +264,13 @@
 
       const sr = d.screen_record;
       if (sr) box.appendChild(section("篩選記錄摘要",
-        h("div.toolbar", null, sr.passed ? h("span.badge.ok", null, "五道門全過") : h("span.badge.idle", null, `停在門 ${sr.stopped_at}`),
+        h("div.toolbar", null, screenCell({ ...d.screen, archived: null }),
           h("span.muted.small", null, `v${sr.version} · ${FX.fmtTime(sr.screened_at)}`), d.screen.state === "stale" ? h("span.badge.warn", null, "策略已改過，需要重新篩選") : null,
           h("span.grow"), h("a", { href: "#/screen/" + encodeURIComponent(d.code) }, "看每道門的數字")),
         h("div.toolbar", { style: { marginTop: "10px" } }, sr.gates.map((g) => h("span.badge" + ({ pass: ".ok", fail: ".fault" }[g.status] || ".idle"), null,
-          `門 ${g.id} ` + ({ pass: "通過", fail: "不通過", unchecked: "未查" }[g.status] || g.status))))));
+          `${g.id === "correlation" ? "相關性" : "門 " + g.id} ` + ({ pass: "通過", fail: "不通過", unchecked: "未查",
+            not_reached: "未到此門", not_applicable: "不適用", pending_cohort: "待同批裁定", redundant: "同批比較未入選",
+            candidate: "已入選", statistical_fail: "統計未通過", pending: "待處理", batch_cancelled: "批次已取消" }[g.status] || g.status || "未記錄"))))));
 
       // 抽查報告
       const sbox = h("div");
@@ -269,7 +315,7 @@
       if (frozen) {
         body.appendChild(h("div", null, h("p", null, h("span.badge.ok", null, `目前固定版本 v${d.freeze.version}`), "　選擇行情來源建立模擬管道。")));
         body.appendChild(h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, d.screen?.state === "current" ? "查看篩選結果" : "前往策略篩選"));
-        shadowForm(body, d);
+        FX.shadowForm(body, d);
       } else {
         const eligibility = d.freeze_eligibility;
         const genActions = d.gen?.actions || {};
@@ -352,49 +398,70 @@
         }
       }
     }
+  };
 
-    async function shadowForm(panel, d) {
-      const form = h("form.shadow-add-form", { "aria-label": "加入影子運行" });
-      panel.appendChild(form);
-      const note = h("div.small.muted", { role: "status", "aria-live": "polite" }, "讀取行情來源…");
-      form.appendChild(note);
-      try {
-        const [live, pipelines] = await Promise.all([FX.get("/api/live"), FX.get("/api/shadow")]);
-        if (destroyed || !form.isConnected) return;
-        const used = new Set((pipelines || []).map((x) => x.config?.id).filter(Boolean));
-        const sources = (live.sources || []).flatMap((s) => (s.symbols || []).filter((x) => x.symbol === d.symbol && x.last_bar).map((x) => ({ s, x })));
-        const name = h("input", { type: "text", required: true, maxlength: 48, pattern: "[a-z0-9][a-z0-9_\\-]{0,47}", autocomplete: "off", "aria-label": "影子管道名稱", placeholder: `${String(d.symbol || "strategy").toLowerCase()}_${d.code.slice(0, 16)}` });
-        const statusText = (s, x) => {
-          const sourceState = { offline: "來源離線", broker_down: "MT4 未連上券商", stopped: "接收端未啟動" }[s.state];
-          const state = x.note || (x.session_status === "closed" ? "休市" : sourceState || "行情可用");
-          return ` · ${state}`;
-        };
-        const source = h("select", { required: true, "aria-label": "行情來源" }, sources.map(({ s, x }) =>
-          h("option", { value: s.id }, `${s.server || s.id}${s.server && s.server !== s.id ? ` · ${s.id}` : ""} · ${x.symbol}${statusText(s, x)}`)));
-        const submit = h("button.btn.primary", { type: "submit" }, "加入影子運行");
-        const err = h("div.small.neg", { role: "alert" });
-        FX.fill(form, h("div.strategy-shadow-meta", null, h("b", null, `${d.code} v${d.freeze.version}`), h("span.muted", null, ` · ${d.symbol} ${d.timeframe || ""}`)),
-          sources.length ? h("div.strategy-shadow-fields", null,
-            h("label", null, "管道名稱", name), h("label", null, "行情來源", source))
-            : h("p.warn", null, `目前沒有含有最近 K 線的 ${d.symbol} 行情來源；請先讓來源收到行情。`),
-          h("p.small.muted", null, "僅記錄模擬成交；收到新 K 線後開始處理。休市或停更來源仍可選。"), err,
-          sources.length ? submit : null);
-        form.addEventListener("submit", async (event) => {
-          event.preventDefault(); err.textContent = "";
-          if (submit.disabled) return;
-          const id = name.value.trim(); name.value = id;
-          if (!form.reportValidity()) return;
-          if (used.has(id)) { err.textContent = "這個管道名稱已存在，請換一個名稱。"; name.focus(); return; }
-          submit.disabled = true; submit.setAttribute("aria-busy", "true");
-          try {
-            const result = await FX.post("/api/shadow/add", { name: id, strategy: d.code, source: source.value, version: d.freeze.version });
-            FX.fill(form, h("p.ok", { role: "status" }, `影子管道「${result.id || id}」已建立。`), h("a.btn.primary", { href: "#/shadow/" + encodeURIComponent(result.id || id) }, "查看影子管道"));
-          } catch (e) { err.textContent = e.message; submit.disabled = false; submit.removeAttribute("aria-busy"); }
-        });
-      } catch (e) {
-        note.className = "small neg";
-        FX.fill(note, "無法讀取行情來源或管道：" + e.message + " ", h("button.btn", { type: "button", onclick: () => { form.remove(); shadowForm(panel, d); } }, "重試"));
+  FX.shadowForm = async function shadowForm(panel, d, run = null) {
+    const form = h("form.shadow-add-form", { "aria-label": "加入影子運行" });
+    panel.appendChild(form);
+    const note = h("div.small.muted", { role: "status", "aria-live": "polite" }, "讀取行情來源…");
+    form.appendChild(note);
+    try {
+      const [live, pipelines] = await Promise.all([FX.get("/api/live"), run ? [] : FX.get("/api/shadow")]);
+      if (!form.isConnected) return;
+      const used = new Set((pipelines || []).map((x) => x.config?.id).filter(Boolean));
+      const quoted = (live.sources || []).flatMap((s) => (s.symbols || []).filter((x) => x.symbol === d.symbol && x.last_bar).map((x) => ({ s, x })));
+      const precision = run?.quote_precision;
+      if (run && !Number.isInteger(precision?.digits)) throw new Error("無法核對回測的報價精度，請重新載入回測。");
+      const overrides = new Map(Object.entries(precision?.sources || {}));
+      const sourceDigits = (id) => overrides.get(id) ?? precision.default_digits;
+      const sources = run ? quoted.filter(({ s }) => sourceDigits(s.id) === precision.digits) : quoted;
+      const excluded = run ? quoted.filter(({ s }) => sourceDigits(s.id) !== precision.digits) : [];
+      const name = h("input", { type: "text", required: true, maxlength: 48, pattern: "[a-z0-9][a-z0-9_\\-]{0,47}", autocomplete: "off", "aria-label": "影子管道名稱", placeholder: `${String(d.symbol || "strategy").toLowerCase()}_${d.code.slice(0, 16)}` });
+      const statusText = (s, x) => {
+        const sourceState = { offline: "來源離線", broker_down: "MT4 未連上券商", stopped: "接收端未啟動" }[s.state];
+        const state = x.note || (x.session_status === "closed" ? "休市" : sourceState || "行情可用");
+        return ` · ${state}`;
+      };
+      const source = h("select", { required: true, "aria-label": "行情來源" }, sources.map(({ s, x }) =>
+        h("option", { value: s.id }, `${s.server || s.id}${s.server && s.server !== s.id ? ` · ${s.id}` : ""} · ${x.symbol}${statusText(s, x)}`)));
+      if (run) {
+        name.value = run.name;
+        if (sources.some(({ s }) => s.id === run.preferred_source)) source.value = run.preferred_source;
+        else if (sources.length > 1) {
+          source.prepend(h("option", { value: "" }, "選擇行情來源"));
+          source.value = "";
+        }
       }
+      const submit = h("button.btn.primary", { type: "submit" }, "加入影子運行");
+      const err = h("div.small.neg", { role: "alert" });
+      FX.fill(form, h("div.strategy-shadow-meta", null, h("b", null, `${d.code} v${d.freeze.version}`), h("span.muted", null, ` · ${d.symbol} ${d.timeframe || ""}`)),
+        run ? h("p.small.muted", null, precision.recorded ? `這筆回測記錄的報價精度為 ${precision.digits} 位小數。` :
+          `舊回測未記錄報價精度，依現行 ${d.symbol} 品種規格的 ${precision.digits} 位小數核對來源。`) : null,
+        excluded.length ? h("p.small.warn", null, "報價精度不同的來源：" +
+          excluded.map(({ s }) => `${s.id}（${sourceDigits(s.id) ?? "未知"} 位）`).join("、")) : null,
+        sources.length ? h("div.strategy-shadow-fields", null,
+          run ? null : h("label", null, "管道名稱", name), h("label", null, "行情來源", source))
+          : h("p.warn", null, quoted.length ? "目前沒有符合核對精度的行情來源。" :
+            `目前沒有含有最近 K 線的 ${d.symbol} 行情來源；請先讓來源收到行情。`),
+        h("p.small.muted", null, "僅記錄模擬成交；收到新 K 線後開始處理。休市或停更來源仍可選。"), err,
+        sources.length ? submit : null);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault(); err.textContent = "";
+        if (submit.disabled || !sources.length) return;
+        const id = name.value.trim(); name.value = id;
+        if (!form.reportValidity()) return;
+        if (!run && used.has(id)) { err.textContent = "這個管道名稱已存在，請換一個名稱。"; name.focus(); return; }
+        submit.disabled = true; submit.setAttribute("aria-busy", "true");
+        try {
+          const result = await FX.post("/api/shadow/add", { name: id, strategy: d.code, source: source.value,
+            version: d.freeze.version, ...(run ? { run_id: run.id, quote_digits: precision.digits } : {}) });
+          FX.fill(form, h("p.ok", { role: "status" }, result.existing ? `已找到影子管道「${result.id}」。` : `影子管道「${result.id || id}」已建立。`),
+            h("a.btn.primary", { href: "#/shadow/" + encodeURIComponent(result.id || id) }, "查看影子管道"));
+        } catch (e) { err.textContent = e.message; submit.disabled = false; submit.removeAttribute("aria-busy"); }
+      });
+    } catch (e) {
+      note.className = "small neg";
+      FX.fill(note, "無法讀取行情來源或管道：" + e.message + " ", h("button.btn", { type: "button", onclick: () => { form.remove(); shadowForm(panel, d, run); } }, "重試"));
     }
   };
 

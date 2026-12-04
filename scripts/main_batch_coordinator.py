@@ -496,7 +496,7 @@ def configured_shadow_root():
 
 LEDGER_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
 LEDGER_REVIEW_RULING = "2026-11-23"
-from fx.operations.batches import FOREIGN_LEDGER_WRITE, operator_manages_batch_quota
+from fx.operations.batches import FOREIGN_LEDGER_WRITE, batch_control_lock, operator_manages_batch_quota
 
 
 def snapshot_old_ledgers():
@@ -804,9 +804,9 @@ def active_development_work(own_codes=()):
     return sorted(queued | running | screening)
 
 
-def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False):
+def screen_and_wait(manifest, batch, items, poll_seconds, *, one_tick=False, plan_id=None):
     return _screening.screen_and_wait(
-        manifest, batch, items, poll_seconds, one_tick=one_tick,
+        manifest, batch, items, poll_seconds, one_tick=one_tick, plan_id=plan_id,
         global_getter=_g)
 
 
@@ -955,23 +955,52 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
         if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
             raise RuntimeError(f"Unknown terminal plan state: {final.get('state')}")
         rows = final.get("items", [])
-        if one_tick and (PAUSE_FILE.exists() or active_development_work()):
-            active["screen_wait_reason"] = "manual_pause" if PAUSE_FILE.exists() else "development_work"
+        controls = cohort_control_dir(batch)
+        cancelled = final.get("state") == "cancelled" or (controls / "CANCEL").exists()
+        manual_pause = PAUSE_FILE.exists() or (controls / "PAUSE").exists()
+        if not cancelled and (manual_pause or (one_tick and active_development_work())):
+            if not one_tick:
+                time.sleep(poll_seconds)
+                continue
+            active["screen_wait_reason"] = "manual_pause" if manual_pause else "development_work"
             save_checkpoint(checkpoint)
             return {"state": "screen_waiting", "plan_id": plan_id,
                     "reason": active["screen_wait_reason"]}
-        if one_tick:
-            screen, receipts, deferred = screen_and_wait(manifest, batch, rows, poll_seconds, one_tick=True)
-            if receipts:
-                active.setdefault("screen_receipts", []).extend(receipts)
-            if deferred:
-                active["screen_wait_reason"] = "dispatch_or_job_pending"
-                save_checkpoint(checkpoint)
-                return {"state": "screen_waiting", "plan_id": plan_id,
-                        "receipts": receipts}
-            active.pop("screen_wait_reason", None)
+        screen, receipts, deferred = {}, [], False
+        if not cancelled:
+            if one_tick:
+                screen, receipts, deferred = screen_and_wait(manifest, batch, rows, poll_seconds, one_tick=True,
+                                                            plan_id=plan_id)
+                if receipts:
+                    active.setdefault("screen_receipts", []).extend(receipts)
+            else:
+                screen, receipts = screen_and_wait(manifest, batch, rows, poll_seconds, plan_id=plan_id)
+            cancelled = (controls / "CANCEL").exists()
+        if cancelled:
+            screen = _screening.cancelled_batch_results(FORMAL_ROOT / "strategies", batch["sha256"], rows, plan_id=plan_id)
+            # An admitted worker may still be saving its statistical result and validation receipt.
+            running = any(row.get("code") and json_request(
+                "/api/screen/" + urllib.parse.quote(row["code"]) + "/job").get("state") == "running" for row in rows)
+            if running:
+                if one_tick:
+                    return {"state": "cancelling", "plan_id": plan_id, "reason": "screen_job_running"}
+                time.sleep(poll_seconds)
+                continue
+            # Catch a worker that finished between the first read and its job-state observation.
+            screen = _screening.cancelled_batch_results(FORMAL_ROOT / "strategies", batch["sha256"], rows, plan_id=plan_id)
+        elif deferred:
+            active["screen_wait_reason"] = "dispatch_or_job_pending"
+            save_checkpoint(checkpoint)
+            return {"state": "screen_waiting", "plan_id": plan_id, "receipts": receipts}
+        elif batch.get("sha256") and not terminal_hold_reason(final, batch, screen)[0]:
+            if PAUSE_FILE.exists() or (controls / "PAUSE").exists():
+                continue
+            _screening.finalize_batch_results(FORMAL_ROOT / "strategies", batch["sha256"], screen)
+            if (controls / "CANCEL").exists():
+                continue
         else:
-            screen, receipts = screen_and_wait(manifest, batch, rows, poll_seconds)
+            _screening.withhold_batch_passes(screen)
+        active.pop("screen_wait_reason", None)
         old_after_screen = snapshot_old_ledgers()
         shadow = wait_for_shadow_evidence(screen, ledger_baseline=active.get("old_ledgers_before"))
         old_after = snapshot_old_ledgers()
@@ -1004,11 +1033,14 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
         checkpoint.setdefault("completed", {})[str(batch["number"])] = {"plan_id": plan_id,
                                                                      "report": str(path),
                                                                      "batch_sha256": batch["sha256"]}
+        if cancelled:
+            checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
+                "at": now(), "reason": "batch_cancelled", "plan_id": plan_id}
         checkpoint["next_batch"] = batch["number"] + 1
         checkpoint["active_batch"] = None
         save_checkpoint(checkpoint)
         print(f"Completed batch {batch['number']}; report: {path}")
-        return
+        return {"state": "cancelled" if cancelled else "completed", "plan_id": plan_id}
 
 
 def write_report(report):
@@ -1315,7 +1347,8 @@ def managed_tick(namespace="main", manifest_path=None, *, expected_sha256=None, 
 
 def pause_entrypoint():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    PAUSE_FILE.write_text("manual pause requested at " + now() + "\n", encoding="utf-8")
+    with batch_control_lock(FORMAL_ROOT):
+        PAUSE_FILE.write_text("manual pause requested at " + now() + "\n", encoding="utf-8")
     try:
         active = load_checkpoint().get("active_batch") or {}
         plan = json_request("/api/inbox/plan").get("plan")
@@ -1334,7 +1367,8 @@ def pause_entrypoint():
 
 
 def resume_entrypoint():
-    PAUSE_FILE.unlink(missing_ok=True)
+    with batch_control_lock(FORMAL_ROOT):
+        PAUSE_FILE.unlink(missing_ok=True)
     try:
         active = load_checkpoint().get("active_batch") or {}
         plan = json_request("/api/inbox/plan").get("plan")
@@ -1390,7 +1424,19 @@ def main():
     parser.add_argument("--manual-ruling", help="with --reconcile-halt: user's manual ruling text when the chain is unprovable")
     parser.add_argument("--review-batch", type=int, help="only review this main batch's documented ledger replacement")
     parser.add_argument("--review-id", help="confirm the exact replacement evidence shown in the preview")
+    parser.add_argument("--first-round-review", type=int,
+                        help="preview one main batch's legacy first-round dispositions; confirm with --review-id")
     args = parser.parse_args()
+    if args.first_round_review is not None:
+        if ROOT != FORMAL_ROOT or args.namespace != "main" or args.manifest_path or args.reconcile_halt or args.apply:
+            parser.error("舊版首輪停點覆核只接受正式主批及預覽的覆核編號。")
+        import main_batch_first_round_review as first_round
+        try:
+            result = first_round.run(sys.modules[__name__], args.first_round_review, args.review_id)
+        except (RuntimeError, ValueError, TypeError, OSError, KeyError) as exc:
+            result = {"state": "refused", "reason": str(exc), "applied": False}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return int(result["state"] == "refused")
     if args.apply and not args.reconcile_halt:
         parser.error("--apply only applies to --reconcile-halt")
     if args.reconcile_halt:

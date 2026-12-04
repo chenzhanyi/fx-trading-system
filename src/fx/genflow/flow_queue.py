@@ -17,10 +17,14 @@ class FlowQueueMixin:
         with self._lock:
             return code in self._active
 
-    def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False):
+    def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False, manual_verify_range=None):
         """Persist the dispatch before making it visible to another worker."""
         note = st.get("state_note") or ""
         fields = {}
+        if manual_verify_range is not None:
+            fields["manual_verify_range"] = manual_verify_range
+        elif st.get("manual_verify_range") and (step != "verify" or st.get("repair_pending_verify")):
+            fields["manual_verify_range"] = None
         if plan_id is not None or st.get("retry_plan_id") is not None:
             fields["retry_plan_id"] = plan_id
         if retry:
@@ -62,8 +66,26 @@ class FlowQueueMixin:
                 out[c] = {"ok": False, "error": f"生成任務未能排入隊列：{e}"}
         return {"results": out}
 
-    def rerun(self, code: str, step: str) -> dict:
+    def rerun(self, code: str, step: str, *, review_revision: str | None = None) -> dict:
         d = self.code_dir(code)
+        if step == "verify":
+            from .sizing_review import file_stamp
+            if not isinstance(review_revision, str) or len(review_revision) != 64:
+                raise _flow_error()(409, "請先在策略詳情查看並確認倉位複審資料")
+            st = facade_global('stt').read(d) or {}
+            stamp = file_stamp(d, st)
+            review = self._sizing_review(d, st)
+            if not review or not review.get("revision"):
+                raise _flow_error()(409, "這條任務目前不能按原規則單重新校驗，請重新查看詳情")
+            if review_revision != review["revision"]:
+                raise _flow_error()(409, "倉位複審資料已更新，請重新查看並確認")
+            with self._cv:
+                if d.name in self._active:
+                    raise _flow_error()(409, "這條任務已在排隊或運行中")
+                if file_stamp(d, st) != stamp or d.name in facade_global("superseded")():
+                    raise _flow_error()(409, "倉位複審資料已更新，請重新查看並確認")
+                self._enqueue_locked(d, step, st, manual_verify_range=review["range"])
+            return {"ok": True, "step": step}
         st = facade_global('stt').read(d) or {}
         if step not in self.rerun_steps(st):
             raise _flow_error()(400, "現在不能重跑這一步")
@@ -89,8 +111,13 @@ class FlowQueueMixin:
                         self._queue.remove(x)
                     self._active.discard(c)
                     st = facade_global('stt').read(d) or {}
-                    facade_global('stt').update(d, state=st.get("resume_state") or "imported", queued_step=None,
-                               state_note=(st.get("resume_note") or "") + ("；" if st.get("resume_note") else "") + "已取消排隊")
+                    resume = st.get("resume_state") or "imported"
+                    restore = {}
+                    if st.get("manual_verify_range") and resume not in ("interrupted", "cancelled", "error"):
+                        restore["manual_verify_range"] = None
+                    facade_global('stt').update(d, state=resume, queued_step=None,
+                               state_note=(st.get("resume_note") or "") + ("；" if st.get("resume_note") else "") + "已取消排隊",
+                               **restore)
                     out[c] = {"ok": True, "was": "queued"}
                 elif c in self._running:
                     self._running[c]["cancel"] = True
@@ -182,10 +209,16 @@ class FlowQueueMixin:
                             logging.getLogger(__name__).exception("無法記錄 %s 的生成錯誤 %s", code, error)
                     self._cv.notify_all()
 
-    @staticmethod
-    def can_auto_retry(st: dict) -> bool:
+    def can_auto_retry(self, st: dict) -> bool:
         if not st.get("auto_retry") or st.get("state") not in facade_global("AUTO_RETRY_STATES"):
             return False
+        verified = st.get("verify")
+        if isinstance(verified, dict) and verified.get("passed"):
+            try:
+                if self._verification_sizing_issue(self.code_dir(st.get("code")), st):
+                    return False
+            except _flow_error():
+                return False
         lint = st.get("lint") or {}
         if st.get("repair_pending_verify") or (st["state"] == "sheet_failed" and
                                                (not isinstance(lint, dict) or lint.get("ok"))):

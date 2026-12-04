@@ -20,6 +20,9 @@ from .config import Config, digest, time_ns
 from .store import Store, encode, validate_database_path
 
 
+MANUAL_MODES = ("allow", "reduce_only", "halted")
+
+
 def _now_ns(now=None):
     if now is None:
         return int(dt.datetime.now(dt.timezone.utc).timestamp() * 1_000_000_000)
@@ -37,7 +40,7 @@ def _now_ns(now=None):
 class Account:
     """One simulated portfolio account, serialized by SQLite BEGIN IMMEDIATE."""
 
-    def __init__(self, cfg, database, journals, *, pause=None, fault=None, read_only=False,
+    def __init__(self, cfg, database, journals, *, pause=None, capture_pause=None, fault=None, read_only=False,
                  protected_roots=()):
         self.cfg = cfg if isinstance(cfg, Config) else (
             Config.from_settings(cfg) if isinstance(cfg, dict) and "risk_account" in cfg else Config.from_dict(cfg))
@@ -47,6 +50,7 @@ class Account:
         self.protected_roots = tuple(protected_roots)
         self.journals = journals if callable(journals) else tuple(journals)
         self.pause = pause
+        self._capture_pause = capture_pause
         self.fault = fault
         self.read_only = read_only
         self._guard_shadow_paths()
@@ -99,6 +103,9 @@ class Account:
 
     def _channels(self):
         return list(self.journals() if callable(self.journals) else self.journals)
+
+    def _pause_for_read(self):
+        return self._capture_pause() if self._capture_pause is not None else self.pause
 
     def _lock(self):
         self.database.parent.mkdir(parents=True, exist_ok=True)
@@ -226,14 +233,21 @@ class Account:
                        (int(at), "legacy_quote_cutover", encode(payload),
                         digest(["legacy_quote_cutover", payload, int(at)])))
 
-    def _control(self, kind, payload, now=None):
+    def _control(self, kind, payload, now=None, *, expected_revision=None):
         if self.read_only:
             raise PermissionError("read-only account")
-        at = _now_ns(now)
         lock = self._lock()
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            at = _now_ns(now)
             state_now = self._state_snapshot()
+            if kind == "manual_mode":
+                if payload.get("mode") not in MANUAL_MODES:
+                    raise ValueError("未知的組合模擬護欄")
+                if expected_revision is not None and expected_revision != state_now.get("manual_revision", 0):
+                    raise ValueError("護欄狀態已更新，請重新確認")
+                if state_now.get("manual_mode", "allow") == payload["mode"]:
+                    return self.status()
             if at < int(state_now.get("last_input_ns", state_now.get("last_observation_now", 0)) or 0):
                 raise ValueError("account controls must use a monotonic UTC timestamp")
             self._drain_pending_observation()
@@ -251,8 +265,9 @@ class Account:
                         raise ValueError(f"unknown account channel: {channel}")
                     if kind == "include" and not included_now.get(channel, False):
                         from .source import read_pipeline
+                        pause = self._pause_for_read()
                         observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
-                        if observation.get("paused") or (self.pause and self.pause(observation, observation.get("config"))):
+                        if observation.get("paused") or (pause and pause(observation, observation.get("config"))):
                             raise ValueError("paused channel cannot be included")
             if kind == "resume":
                 # Resume retains its pre-existing outbox recovery fallback even when
@@ -267,7 +282,11 @@ class Account:
                 db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
                            (at, kind, encode(payload), digest([kind, payload, at])))
                 s = self._state(db)
-                if kind == "halt":
+                if kind == "manual_mode":
+                    s["manual_mode"] = payload["mode"]
+                    s["manual_revision"] = s.get("manual_revision", 0) + 1
+                    s["manual_changed_ns"] = at
+                elif kind == "halt":
                     s["halted"] = True
                 elif kind == "resume":
                 # Explicit re-arm: retain lifetime peak as audit evidence, but anchor the active
@@ -299,6 +318,11 @@ class Account:
     def halt(self, *, now=None):
         return self._control("halt", {}, now)
 
+    def manual_mode(self, mode, expected_revision, *, now=None):
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise ValueError("缺少有效的護欄版本")
+        return self._control("manual_mode", {"mode": mode}, now, expected_revision=expected_revision)
+
     def resume(self, *, now=None):
         return self._control("resume", {}, now)
 
@@ -312,6 +336,8 @@ class Account:
         from .source import read_pipeline
         results = []
         channels = self._channels()
+        # One validated receipt and route snapshot applies to every source in this observation.
+        pause = self._pause_for_read()
         for journal in channels:
             # Source is sampled once for each advance. Persist the complete sample before using it.
             channel_guess = str(getattr(journal, "pipeline_id", getattr(getattr(journal, "directory", None), "name", getattr(journal, "id", journal))))
@@ -324,7 +350,7 @@ class Account:
                        "as_of_ns": None, "cursor": cursor or {}, "signals": [], "bars": [], "skips": [],
                        "paused": False}
             channel = str(obs.get("id", channel_guess))
-            paused = bool(self.pause(obs, obs.get("config")) if self.pause else obs.get("paused", False))
+            paused = bool(pause(obs, obs.get("config")) if pause else obs.get("paused", False))
             obs["paused"] = paused
             results.append(obs)
         results.sort(key=lambda o: str(o["id"]))
@@ -385,14 +411,14 @@ class Account:
             self._set(db, "last_input_ns", now)
         return event_payload
 
-    def advance(self, now=None):
+    def advance(self, now=None, *, state_only=False):
         """Observe all current channels and process closed events in canonical order."""
-        at = _now_ns(now)
         if self.read_only:
             raise PermissionError("read-only account")
         lock = self._lock()
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            at = _now_ns(now)
             previous = int(self._state_snapshot().get("last_input_ns", 0) or 0)
             if at < previous:
                 raise ValueError("advance timestamps must be monotonic UTC")
@@ -403,14 +429,14 @@ class Account:
             return self._advance_observations(observations, at, event_id=current_pending_id,
                                               account_recovery_ns=recovery_ns,
                                               account_lagged=account_lagged,
-                                              revalue_existing_usd=revalue)
+                                              revalue_existing_usd=revalue, state_only=state_only)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
 
     def _advance_observations(self, observations, at, *, event_id=None,
                               account_recovery_ns=None, account_lagged=None,
-                              revalue_existing_usd=False):
+                              revalue_existing_usd=False, state_only=False):
         # Insert signals idempotently first. The unique channel/id key also makes a retry safe.
         with self.store.transaction() as db:
             s = self._state(db)
@@ -515,7 +541,7 @@ class Account:
             self._set(db, "snapshot_complete", True)
             if event_id is not None and current_state.get("pending_source_event_id") == event_id:
                 db.execute("DELETE FROM state WHERE key='pending_source_event_id'")
-        return self.status()
+        return {"state": self._state_snapshot()} if state_only else self.status()
 
     def _process_timestamp(self, event_ns, batch, by_channel, at, account_recovery_ns,
                            prio, decided_signals, active_ids, revalue_existing_usd=False):
@@ -1217,7 +1243,7 @@ class Account:
         recovery_ready = bool(obs.get("account_ready", False)) or intent_kind != "open"
         daily_locked = bool(state.get("daily_locked", False)) if prior_day == day else False
         risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
-                               holdings, recovery_ready)
+                               holdings, recovery_ready, state.get("manual_mode", "allow"))
         decision = decide(risk_state, intent, market, self.cfg)
         # Staleness / TTL are evaluated against the recorded instant. Previously blocked entries
         # are revisited at recovery wall time; source event time stays immutable.
@@ -1357,7 +1383,8 @@ class Account:
     def _risk_snapshot(state):
         return {"equity": state.equity, "day_start_equity": state.day_start_equity,
                 "peak_equity": state.peak_equity, "halted": state.halted,
-                "daily_locked": state.daily_locked, "holdings": vars(state.holdings)}
+                "daily_locked": state.daily_locked, "holdings": vars(state.holdings),
+                **({"manual_mode": state.manual_mode} if state.manual_mode != "allow" else {})}
 
     def replay(self, path, now=None, *, _snapshot=None):
         """Rebuild recorded source inputs from zero into a temporary account database."""

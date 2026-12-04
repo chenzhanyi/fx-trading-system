@@ -97,7 +97,7 @@ def test_a9_auto_falls_back_to_local_only_after_home_pool_refusal(tmp_path, monk
         manager._latest[job["code"]] = [job["id"]]
         assert submission["rules"]["mode"] == "v2"
         assert config.settings()["screen_v2"]["remote_a9_enabled"] is True
-        assert manager._a9_auto_home_worker(job) == "windows-mt4"
+        assert manager._a9_auto_workers(job) == ("windows-mt4", "windows-office")
         # This matches the real GET /api/shadow/workers row; cache-only authority
         # comes from the trusted shadow.workers configuration, not probe output.
         host = {"id": "windows-mt4", "hostname": "home", "state": "ready",
@@ -107,7 +107,7 @@ def test_a9_auto_falls_back_to_local_only_after_home_pool_refusal(tmp_path, monk
         manager._dispatch_jobs([host])
         assert slots.calls == [("windows-mt4", "screen"), ("local", "screen")]
         assert job["id"] == "a9pool000001" and job["state"] == "running" and job["worker"] == "local"
-        assert "A9 家中運算池不足備援" in job["worker_label"]
+        assert "A 類工作站容量不足備援" in job["worker_label"]
         for thread in manager._workers.values():
             thread.join(2)
         slots.calls.clear()
@@ -164,7 +164,7 @@ def test_a9_pool_fallback_gate_excludes_non_a_explicit_and_m1(tmp_path, monkeypa
     job = {"worker_requested": worker, "rules_submission": core.submission_snapshot(), "code": "a9_gate",
            "version": 1, "sheet_sha256": frozen_doc["current"]["sheet_sha256"],
            "code_sha256": frozen_doc["current"]["code_sha256"]}
-    assert ScreenJobManager._a9_auto_home_worker(manager, job) is None
+    assert not ScreenJobManager._a9_auto_workers(manager, job)
 
 
 def _request(server, method, path, payload=None, token=None):
@@ -309,7 +309,7 @@ def test_auto_switch_obeys_maintenance_then_dispatches_without_manual_submission
     assert len(server.screen_jobs.listing()["jobs"]) == 1
 
 
-def test_auto_leaves_batch_owned_and_in_generation_strategies_to_their_existing_workflows(screen_site, monkeypatch):
+def test_auto_reserves_unconfirmed_batch_ownership_and_active_generation(screen_site, monkeypatch):
     server, started, release = screen_site
     root = server.app.strategies_dir
     for code in ("batch_owned", "generating"):
@@ -341,6 +341,98 @@ def idle_queue(tmp_path, monkeypatch):
                                worker_slots=slots, worker_inventory=lambda: hosts, auto_enabled=True, cwd=tmp_path)
     yield manager, hosts
     manager.shutdown()
+
+
+@pytest.mark.parametrize("namespace", ["main", "cot-main-005-abcdef123456"])
+def test_registered_batch_streams_verified_freezes_once_per_slot(idle_queue, tmp_path, monkeypatch, namespace):
+    from concurrent.futures import ThreadPoolExecutor
+    import yaml
+    from fx.operations.batches import BatchOperations, MAIN_MANIFEST
+    from fx.screen import v2_rules
+
+    def save(path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+
+    rules = yaml.safe_load((config.CONFIG_DIR / "screen_v2.yaml").read_text())
+    rules["enabled"] = True
+    rule_path = tmp_path / "enabled.yaml"
+    rule_path.write_text(yaml.safe_dump(rules))
+    monkeypatch.setattr(v2_rules, "DEFAULT_CONFIG", rule_path)
+    manager, hosts = idle_queue
+    codes = ["old_freeze", "new_freeze", "wrong_source", "wrong_verify"]
+    keys = ["idea-" + code for code in codes]
+    families = dict(zip(keys, codes))
+    fingerprints = {k: "a" * 64 for k in keys}
+    batch = {"number": 1, "keys": keys, "family_ids": families, "sha256": "b" * 64,
+             "idea_snapshots": {k: {"fingerprint": v} for k, v in fingerprints.items()}}
+    manifest = {"coordinator_namespace": namespace, "batches": [batch]}
+    digest = v2_rules.canonical_hash(manifest)
+    filename = MAIN_MANIFEST if namespace == "main" else f"cot-main-batch-005-{digest[:12]}.json"
+    save(tmp_path / "docs" / filename, {**manifest, "manifest_sha256": digest})
+    state = tmp_path / ".cache"
+    coord = state / ("main-batch-coordinator" if namespace == "main" else namespace + "-coordinator")
+    save(coord / "checkpoint.json", {"manifest_sha256": digest, "active_batch": {
+        "number": 1, "batch_sha256": batch["sha256"], "keys": keys, "plan_id": "p1",
+        "origin_family_ids": families, "fingerprints": fingerprints}})
+    plan = {"id": "p1", "state": "running", "items": []}
+    ledger = state / "inbox" / "轉換計劃.json"
+    dirs = []
+    for key, code in zip(keys, codes):
+        d = make_strategy(manager.strategies_dir, code)
+        dirs.append(d)
+        plan["items"].append({"key": key, "code": code, "status": "running" if code == "new_freeze" else "done"})
+        path = d / "凍結.json"
+        freeze = json.loads(path.read_text())
+        evidence = {"references": [{"uri": "idea:fixture", "sha256": "d"*64}],
+                    "fixed_parameters": True, "no_result_driven_edits": True}
+        freeze["current"]["screen_v2"] = {"family_id": code, "classification": "A",
+                                          "family_source_evidence": evidence, "source_evidence": evidence}
+        save(path, freeze)
+        save(d / "校驗記錄.json", {**freeze["current"], "passed": code != "wrong_verify"})
+        save(d / "流程狀態.json", {"origin": {"key": key, "family_id": code, "plan": "p1",
+                            "fingerprint": "mismatch" if code == "wrong_source" else fingerprints[key]}})
+    save(ledger, {"active": plan, "history": []})
+
+    def scan():
+        return manager.submit_available(dirs, hosts, batch_members=BatchOperations.screen_members(state))
+
+    item = [{"code": codes[0], "version": 1}]
+    assert manager.submit_batch(item, only_new=True)["rejected"][0]["status"] == "deferred"
+    plan["state"], plan["quota"] = "paused", {"active": True}
+    save(ledger, {"active": plan, "history": []})
+    assert scan() == []
+    plan["state"] = "running"  # A generation quota wait consumes no research slot.
+    save(ledger, {"active": plan, "history": []})
+    pause = coord / "cohorts/batch-001/first-round/PAUSE"
+    pause.parent.mkdir(parents=True)
+    pause.touch()
+    assert scan() == []
+    pause.unlink()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        calls = [pool.submit(scan), pool.submit(scan), pool.submit(manager.submit_batch, item, only_new=True)]
+        for call in calls:
+            call.result()
+    job, = manager.listing()["jobs"]
+    assert (job["code"], job["source"], job["batch_sha256"]) == (codes[0], "automatic", batch["sha256"])
+    assert scan() == []
+    with manager._condition:
+        manager._finish(manager._jobs[job["id"]], "skipped", "預檢未達標", "完成")
+        monkeypatch.setattr("fx.web.screen_jobs.KEEP_FINISHED", 0)
+        manager._save()
+    assert manager.get(codes[0], 1)["id"] == job["id"]
+    assert manager.submit_batch(item, only_new=True)["rejected"][0]["status"] == "skipped"
+    assert scan() == []
+    plan["items"][1]["status"] = "done"
+    plan["state"] = "done"
+    save(ledger, {"active": None, "history": [plan]})
+    late, = scan()
+    assert late["code"] == "new_freeze" and len(manager.listing()["jobs"]) == 2
+    save(coord / "checkpoint.json", {"manifest_sha256": digest, "active_batch": None})
+    with manager._condition:
+        manager._save()
+    assert manager.get(codes[0], 1) is None
+    assert manager.submit_batch(item, only_new=True)["rejected"][0]["status"] == "skipped"
 
 
 def test_auto_admits_only_idle_research_slots_and_leaves_capacity_for_manual_queue(idle_queue):
@@ -393,6 +485,55 @@ def test_auto_prioritizes_new_work_and_bounds_retry_across_restart_and_pruning(i
         assert (newer["code"], newer["version"], newer["source"]) == ("new", 2, "automatic")
     finally:
         restored.shutdown()
+
+
+def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch):
+    import yaml
+    from fx.screen import v2_rules
+    from test_screen_v2_core_cohort import _freeze_v2
+
+    manager, hosts = idle_queue
+    cfg = config.settings()
+    cfg["screen_v2"]["remote_a9_enabled"] = True
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
+    rules["enabled"] = True
+    v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules))
+    home, office = "windows-mt4", "windows-office"
+    hosts[:] = [{"id": wid, "state": "ready"} for wid in ("unregistered", office, home)]
+    # An unregistered probe cannot grant itself cache-only research permissions.
+    hosts[0]["screen_a_cache_only"] = True
+    dirs = [make_strategy(manager.strategies_dir, f"eligible{i}") for i in range(4)]
+    for directory in dirs:
+        _freeze_v2(directory, directory.name, "A")
+    monkeypatch.setattr(manager, "_run_job", lambda *_: None)
+    assert manager.worker_slots.acquire(home, "optimize")
+    assert manager.worker_slots.acquire("local", "optimize")
+    first, = manager.submit_available(dirs, hosts)
+    job = manager._jobs[first["id"]]
+    assert [w for w, _ in manager._dispatch_options(job, hosts)[0]] == [home, office]
+    assert manager.submit_available(dirs, hosts) == []
+    with manager._condition:
+        manager._hosts = [h.copy() for h in hosts if h["id"] != office]
+        hosts[1]["state"] = "offline"
+        assert not manager._probe_needed()
+        hosts[1]["state"] = "ready"
+        assert manager._probe_needed()
+        manager._dispatch_jobs(hosts)
+    assert job["worker"] == office
+    manager.worker_slots.release(home, "optimize")
+    manager.worker_slots.release("local", "optimize")
+    others = manager.submit_available(dirs, hosts)
+    assert len(others) == 2 and not manager.submit_available(dirs, hosts)
+    with manager._condition:
+        manager._dispatch_jobs(hosts)
+    assert {j["worker"] for j in manager.listing()["jobs"]} == {home, office, "local"}
+    assert len({j["code"] for j in manager.listing()["jobs"]}) == 3
+    cfg["shadow"]["workers"][office]["research_enabled"] = False
+    assert manager._a9_auto_workers(job) == (home,)
+    cfg["shadow"]["workers"][office]["research_enabled"] = True
+    cfg["shadow"]["workers"][office]["screen_a_cache_only"] = False
+    assert manager._a9_auto_workers(job) == (home,)
 
 
 def test_auto_respects_v2_evidence_tuning_validation_and_worker_constraints(idle_queue, monkeypatch):

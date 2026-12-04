@@ -85,7 +85,8 @@ def check_registrable(code_dir: Path, symbols, *, expected_version: int | None =
 
 def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cost: CostModel, sizing: Sizing,
              initial_balance: float, warmup_days: int, simulated: bool = False, now=None, source_digits=None,
-             expected_version: int | None = None):
+             expected_version: int | None = None, source_run: str | None = None, expected_deps_sha256: str | None = None,
+             expected_quote_digits: int | None = None):
     from ..strategies.loader import CODE_RE
 
     journal = journal_for(root, name)
@@ -93,7 +94,7 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         raise ValueError(f"管道 {name} 已存在")
     if not SOURCE_RE.fullmatch(source or ""):
         raise ValueError("行情來源代號不合法")
-    symbols = _source_digits(symbols, source, {} if source_digits is None else source_digits)
+    symbols = _source_digits(symbols, source, source_digits)
     if not CODE_RE.fullmatch(code_dir.name):
         raise ValueError("策略代號不合法")
     if not math.isfinite(initial_balance) or initial_balance <= 0 or warmup_days < 0:
@@ -104,6 +105,11 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         raise ValueError("手數或風險比例須為正數，成本須為有限數值")
 
     frozen, current, symbol, timeframe = check_registrable(code_dir, symbols, expected_version=expected_version)
+    if expected_quote_digits is not None:
+        digits = symbols[symbol].get("digits")
+        if type(digits) is not int or digits != expected_quote_digits:
+            reported = f"{digits} 位" if type(digits) is int else "未知"
+            raise ValueError(f"行情來源 {source} 的報價精度為{reported}，與核對基準 {expected_quote_digits} 位不同。")
     cot_binding = current.get("cot_binding")
     if cot_binding is not None:
         # Resolve the immutable snapshot before creating any journal/reservation.
@@ -120,6 +126,9 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
         raise ValueError("註冊時策略檔案有變更，請重試")
     start = max(pd.to_datetime(now if now is not None else now_utc(), utc=True),
                 pd.to_datetime(current.get("frozen_at") or current["date"], utc=True)).ceil("min")
+    engine_hash = deps_sha256()["combined"]
+    if expected_deps_sha256 is not None and engine_hash != expected_deps_sha256:
+        raise ValueError("建立影子管道時成交引擎已變更，請重新核對來源回測")
     settings = {"id": name, "strategy": code_dir.name, "version": frozen["version"], "source": source,
                 "symbol": symbol, "timeframe": timeframe, "start": start, "simulated": simulated,
                 "spec": symbols[symbol], "initial_balance": initial_balance, "warmup_days": warmup_days,
@@ -127,7 +136,9 @@ def register(root: Path, name: str, code_dir: Path, source: str, *, symbols, cos
                          if (k not in {"commission_usd_per_lot", "trade_through_pips"} or v != 0.0)
                          and (k != "spread_floor_pips" or v is not None)},
                 "sizing": vars(sizing), "code_sha256": frozen["code_sha256"],
-                "sheet_sha256": frozen["sheet_sha256"], "deps_sha256": deps_sha256()["combined"]}
+                "sheet_sha256": frozen["sheet_sha256"], "deps_sha256": engine_hash}
+    if source_run is not None:
+        settings["source_run"] = source_run
     if cot_binding is not None:
         settings["cot_binding"] = cot_binding
         settings["cot_live_manifest_sha256"] = cot_store.live_manifest_sha256
@@ -265,8 +276,10 @@ def _first_expected(start, end, session, closures):
     return None
 
 
-def _source_digits(specs, source: str, overrides):
-    """Return a copied symbol table with optional source-specific quote precision."""
+def validate_source_digits(specs, overrides):
+    """Validate the configured quote precision overrides shared by preview and registration."""
+    if overrides is None:
+        return {}
     if not isinstance(overrides, dict):
         raise ValueError("shadow.source_digits 須為來源 → 品種 → 小數位數映射")
     for source_name, by_symbol in overrides.items():
@@ -276,6 +289,12 @@ def _source_digits(specs, source: str, overrides):
             if (not isinstance(symbol, str) or not SYMBOL_RE.fullmatch(symbol) or symbol not in specs
                     or isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 8):
                 raise ValueError("shadow.source_digits 品種須受支援，小數位數須為 0–8 的整數")
+    return overrides
+
+
+def _source_digits(specs, source: str, overrides):
+    """Return a copied symbol table with optional source-specific quote precision."""
+    overrides = validate_source_digits(specs, overrides)
     effective = {symbol: dict(spec) for symbol, spec in specs.items()}
     for symbol, digits in overrides.get(source, {}).items():
         effective[symbol]["digits"] = digits

@@ -15,16 +15,20 @@ import subprocess
 import sys
 import threading
 import time
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from stat import S_ISLNK
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 import yaml
 
 from ..backtest.segments import segment_range
-from .api import CODE_RE, GATE_IDS, ApiError, App, _record_state, _safe_gate, clean
+from .api import (CODE_RE, GATE_IDS, ApiError, App, _MetadataCache, _file_stat_signature, _record_state,
+                  _safe_gate, _screen_history_summary, clean)
 from .bars import TIMEFRAMES
 
 SEG_NAMES = ("tune", "validate", "holdout")
@@ -42,10 +46,13 @@ GEN_FAILED = {"sheet_failed", "impl_failed", "review_failed", "error", "interrup
 
 LIFECYCLE = {
     "sheet_only": "只有規則單", "load_error": "加載失敗", "mismatch": "與凍結版本不一致",
-    "unfrozen": "有實現未凍結", "frozen": "已凍結未篩選", "passed": "篩選通過", "eliminated": "篩選淘汰",
+    "unfrozen": "有實現未凍結", "frozen": "已凍結未篩選", "historical": "有舊制判定",
+    "pending_cohort": "待同批裁定", "redundant": "同批比較未入選", "batch_cancelled": "篩選批次已取消",
+    "undecided": "篩選未有定論", "passed": "篩選通過", "eliminated": "篩選淘汰",
     "builtin": "內置示例",
 }
 LIFECYCLE_ORDER = list(LIFECYCLE)
+LintMode = Literal["full", "cached", "skip"]
 
 SAMPLE_NAME_RE = re.compile(r"[^/\\\x00]{1,160}\.md")
 
@@ -64,6 +71,19 @@ def _read_json(path: Path):
     except (OSError, ValueError):
         return None
     return obj
+
+
+def _sheet_labels(path: Path) -> dict:
+    from ..stratgen.sheet import parse
+    sh = parse(path)
+    return {"name": sh.info_value("名稱"), "symbol": sh.info_value("品種"),
+            "timeframe": sh.info_value("判定週期"), "version": sh.version}
+
+
+def _recorded_engine(receipt) -> str | None:
+    deps = receipt.get("deps") if isinstance(receipt, dict) else None
+    digest = deps.get("combined") if isinstance(deps, dict) else None
+    return digest if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) else None
 
 
 # ── 開發階段 ─────────────────────────────────────────────
@@ -370,6 +390,7 @@ class Console:
     live_dir: Path | None = None                    # 實時數據（MT4 接收端落盤處）
     bridge_state: Path | None = None                # 接收端狀態文件
     _lint_cache: dict = field(default_factory=dict)
+    _sheet_metadata: _MetadataCache = field(default_factory=_MetadataCache, init=False)
     _ext_cache: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -421,60 +442,90 @@ class Console:
         return sorted(p for p in root.iterdir() if p.is_dir() and CODE_RE.fullmatch(p.name)
                       and ((p / "strategy.py").is_file() or (p / "規則單.md").is_file()))
 
-    def _lint(self, d: Path) -> dict | None:
-        """lint 是靜態檢查（不 import、不執行）；按目錄裡文件與系統代碼的 (mtime, size) 緩存。"""
+    def _lint_signature(self, d: Path) -> tuple | None:
         from ..data.config import ROOT
         from ..stratgen.freeze import DEP_FILES
-        from ..stratgen.lint import VAGUE_FILE, lint
+        from ..stratgen.lint import VAGUE_FILE
 
-        def stat(p):
+        def identity(path):
             try:
-                s = p.stat()
-                return (p.name, s.st_mtime_ns, s.st_size)
-            except OSError:
-                return (p.name, None, None)
-        key = (str(d), tuple(stat(p) for p in sorted(d.iterdir()) if p.is_file()),
-               tuple(stat(ROOT / f) for f in DEP_FILES), stat(Path(VAGUE_FILE)))
-        with self._lock:
-            hit = self._lint_cache.get(str(d))
-            if hit and hit[0] == key:
-                return hit[1]
+                link = path.lstat()
+                if S_ISLNK(link.st_mode):
+                    return (_file_stat_signature(link), _file_stat_signature(path.stat()))
+                return _file_stat_signature(link)
+            except FileNotFoundError:
+                return None
         try:
-            rep = lint(d, symbols=self.app.symbols).as_dict()
+            # 來源/ 的新增與刪除會改變 S17。品種順序也會顯示在 S02 的錯誤說明。
+            files = tuple((p.name, identity(p)) for p in sorted(d.iterdir()) if p.name == "來源" or p.is_file())
+            return (files, tuple((f, identity(ROOT / f)) for f in DEP_FILES), identity(Path(VAGUE_FILE)),
+                    deepcopy(tuple(self.app.symbols.items())))
+        except OSError:
+            return None
+
+    def _lint(self, d: Path) -> dict:
+        from ..stratgen.lint import lint
+        try:
+            return lint(d, symbols=self.app.symbols).as_dict()
         except Exception as e:                         # noqa: BLE001
-            rep = {"ok": False, "crashed": f"{type(e).__name__}: {e}", "errors": [], "warnings": [],
-                   "freezable": False, "not_freezable_reasons": ["格式檢查本身出錯"]}
-        with self._lock:
-            self._lint_cache[str(d)] = (key, rep)
-        return rep
+            return {"ok": False, "crashed": f"{type(e).__name__}: {e}", "errors": [], "warnings": [],
+                    "freezable": False, "not_freezable_reasons": ["格式檢查本身出錯"]}
 
     # ── 策略庫 ───────────────────────────────────────────
-    def _runs_by_strategy(self) -> dict:
-        from .api import list_runs
-        _, out = list_runs(self.app)
+    def _runs_by_strategy(self, runs: list | None = None) -> dict:
+        if runs is None:
+            from .api import list_runs
+            _, out = list_runs(self.app)
+            runs = out["runs"]
         by = {}
-        for r in out["runs"]:
+        for r in runs:
             by.setdefault(r.get("strategy_key"), []).append(r)
         return by
 
-    def _row(self, d: Path, runs_by: dict) -> dict:
+    def _read_strategy(self, d: Path, runs_by: dict, *, lint_mode: LintMode = "full", detail: bool = False) -> dict:
+        if lint_mode == "skip":
+            return self._row(d, runs_by, None)
+        for _ in range(2):
+            with self._lock:
+                hit = self._lint_cache.get(str(d))
+            key = self._lint_signature(d) if hit or lint_mode == "full" else None
+            matched = key is not None and hit is not None and hit[0] == key
+            if lint_mode == "cached" and not matched:
+                return {**self._row(d, runs_by, None), "lint_pending": True}
+            if key is None:
+                continue
+            try:
+                report = deepcopy(hit[1]) if matched else self._lint(d)
+                row = self._row(d, runs_by, report)
+                if detail:
+                    row = self._strategy_detail(d, runs_by, row, report)
+            except Exception:
+                if self._lint_signature(d) != key:
+                    continue
+                raise
+            # 凍結、格式檢查和詳情須屬同一次穩定讀取，才可回傳或存入快取。
+            if self._lint_signature(d) == key:
+                if not matched and not report.get("crashed"):
+                    with self._lock:
+                        self._lint_cache[str(d)] = (key, deepcopy(report))
+                return row
+        raise ApiError(503, f"策略 {d.name} 的資料正在更新或暫時無法讀取，請稍後重試")
+
+    def _row(self, d: Path, runs_by: dict, lint: dict | None) -> dict:
         from ..genflow import state as gst
+        from ..screen.core import read_record
         from ..stratgen.freeze import freeze_status, read_verify
-        from ..stratgen.sheet import parse
         code = d.name
         has_sheet, has_code = (d / "規則單.md").is_file(), (d / "strategy.py").is_file()
         info = {"name": None, "symbol": None, "timeframe": None, "version": None}
         if has_sheet:
             try:
-                sh = parse(d / "規則單.md")
-                info = {"name": sh.info_value("名稱"), "symbol": sh.info_value("品種"),
-                        "timeframe": sh.info_value("判定週期"), "version": sh.version}
+                info = self._sheet_metadata.read(d / "規則單.md", _sheet_labels)
             except Exception:
                 pass
         fz = freeze_status(d)
         freeze = {"status": fz["status"], "label": fz["label"], "version": fz.get("version"),
                   "deps_changed": fz.get("deps_changed") or []}
-        lint = self._lint(d)
         lint_row = None if lint is None else {
             "ok": lint.get("ok"), "freezable": lint.get("freezable"), "n_errors": len(lint.get("errors") or []),
             "n_warnings": len(lint.get("warnings") or []), "reasons": lint.get("not_freezable_reasons") or [],
@@ -486,9 +537,10 @@ class Console:
                       "version": vr.get("version"),
                       "zero_trades": bool(vr.get("passed") and vr.get("n_trades") == 0),
                       "current": vr.get("sheet_sha256") == fz.get("sheet_sha256") and vr.get("code_sha256") == fz.get("code_sha256")}
-        rec = _read_json(d / "篩選記錄.json")
+        rec = read_record(d)
         rec = rec if isinstance(rec, dict) else None
         rstate = _record_state(rec, fz)
+        history = _screen_history_summary(d, fz, rstate)
         rules_snapshot = (rec.get("rules_snapshot") or rec.get("rules") or {}) if rec else {}
         if not isinstance(rules_snapshot, dict):
             rules_snapshot = {}
@@ -499,6 +551,8 @@ class Console:
         if rules_revision is None and isinstance(rec, dict):
             rules_revision = rec.get("rules_revision")
         screen = {"state": rstate, "passed": bool(rec and rec.get("passed")),
+                  **history,
+                  "cohort_status": ((rec.get("cohort") or rec.get("correlation") or {}).get("status") if rec else None),
                   "stopped_at": rec.get("stopped_at") if rec else None,
                   "screened_at": rec.get("screened_at") if rec else None,
                   "version": rec.get("version") if rec else None,
@@ -540,20 +594,29 @@ class Console:
             lc = "mismatch"
         elif fz["status"] != "frozen":
             lc = "unfrozen"
-        elif rstate == "current" and rec.get("passed"):
+        elif rstate == "current" and screen["cohort_status"] in ("pending_cohort", "redundant", "batch_cancelled"):
+            lc = screen["cohort_status"]
+        elif rstate == "current" and rec.get("passed") is True:
             lc = "passed"
-        elif rstate == "current":
+        elif rstate == "current" and rec.get("passed") is False and screen["stopped_at"] is not None:
             lc = "eliminated"
+        elif rstate == "current":
+            lc = "undecided"
+        elif history["archived"]:
+            lc = "historical"
         else:
             lc = "frozen"
         lc_label = LIFECYCLE[lc]
         if lc == "eliminated" and screen["stopped_at"]:
             lc_label = f"停在門 {screen['stopped_at']}"
-        return {"code": code, **info, "has_sheet": has_sheet, "has_code": has_code, "load_error": err,
-                "freeze": freeze, "lint": lint_row, "verify": verify, "screen": screen, "gen": gen,
-                "lifecycle": lc, "lifecycle_label": lc_label, "n_runs": len(runs),
-                "last_run": ({k: runs[0].get(k) for k in ("run_id", "ran_at", "symbol", "timeframe", "segment", "holdout")}
-                             if runs else None)}
+        elif lc == "passed" and screen["ruleset_id"] == "two_round_v2":
+            lc_label = "首輪合格"
+        row = {"code": code, **info, "has_sheet": has_sheet, "has_code": has_code, "load_error": err,
+               "freeze": freeze, "lint": lint_row, "verify": verify, "screen": screen, "gen": gen,
+               "lifecycle": lc, "lifecycle_label": lc_label, "n_runs": len(runs),
+               "last_run": ({k: runs[0].get(k) for k in ("run_id", "ran_at", "symbol", "timeframe", "segment", "holdout")}
+                            if runs else None)}
+        return row
 
     def _builtin_rows(self, runs_by: dict) -> list[dict]:
         from ..strategies import BUILTIN
@@ -574,9 +637,11 @@ class Console:
                                      if runs else None)})
         return out
 
-    def strategies(self) -> tuple[int, dict]:
-        runs_by = self._runs_by_strategy()
-        rows = [self._row(d, runs_by) for d in self._dirs()]
+    def strategies(self, runs: list | None = None, *, lint_mode: LintMode = "full") -> tuple[int, dict]:
+        runs_by = self._runs_by_strategy(runs)
+        directories = self._dirs()
+        self._sheet_metadata.retain_directories(set(directories))
+        rows = [self._read_strategy(d, runs_by, lint_mode=lint_mode) for d in directories]
         seen = {r["code"] for r in rows}
         for code, why in sorted(self.app.load_errors.items()):      # 目錄在別處、只剩錯誤記錄的
             if code not in seen and CODE_RE.fullmatch(code):
@@ -591,11 +656,12 @@ class Console:
         counts = {k: 0 for k in LIFECYCLE_ORDER}
         for r in rows:
             counts[r["lifecycle"]] += 1
-        return 200, {"strategies": rows, "lifecycle": [{"key": k, "label": LIFECYCLE[k], "n": counts[k]} for k in LIFECYCLE_ORDER]}
+        result = {"strategies": rows, "lifecycle": [{"key": k, "label": LIFECYCLE[k], "n": counts[k]} for k in LIFECYCLE_ORDER]}
+        if lint_mode == "cached" and any(r.get("lint_pending") for r in rows):
+            result["lint_pending"] = True
+        return 200, result
 
     def strategy_detail(self, code: str) -> tuple[int, dict]:
-        from ..stratgen.freeze import freeze_eligibility, read_freeze, read_verify
-        from ..stratgen.sheet import parse
         from ..strategies import BUILTIN
         runs_by = self._runs_by_strategy()
         if isinstance(code, str) and code in BUILTIN and code in self.app.registry:
@@ -607,7 +673,13 @@ class Console:
                          "screen_record": None, "samples": [], "runs": runs_by.get(code) or [],
                          "lint_detail": None, "commands": _commands(code, builtin=True)}
         d = self.strategy_dir(code)
-        row = self._row(d, runs_by)
+        return 200, self._read_strategy(d, runs_by, detail=True)
+
+    def _strategy_detail(self, d: Path, runs_by: dict, row: dict, lint: dict) -> dict:
+        from ..stratgen.engine_stamp import read_generation_engine
+        from ..stratgen.freeze import freeze_eligibility, read_freeze, read_verify
+        from ..stratgen.sheet import parse
+        code = d.name
         try:
             freeze_info = freeze_eligibility(d)
         except Exception as e:
@@ -636,6 +708,7 @@ class Console:
             if isinstance(h, dict):
                 hist.append({"version": h.get("version"), "date": h.get("date"), "frozen_at": h.get("frozen_at"),
                              "sheet_sha256": h.get("sheet_sha256"), "code_sha256": h.get("code_sha256"),
+                             "engine_sha256": _recorded_engine(h),
                              "verify_time": h.get("verify_time"),
                              "deps_confirmed": (h.get("deps_confirmed") or {}).get("verify_time")})
         vr = read_verify(d)
@@ -651,13 +724,22 @@ class Console:
                              "n_cuts": len(vr.get("truncation_cuts") or []),
                              "checks": [{"name": c.get("name"), "passed": c.get("passed"), "detail": c.get("detail")}
                                         for c in (vr.get("checks") or []) if isinstance(c, dict)]}
-        rec = _read_json(d / "篩選記錄.json")
+        current_freeze = fz.get("current") or {}
+        engines = {"generation": read_generation_engine(d / "strategy.py"),
+                   "frozen": _recorded_engine(current_freeze), "verified": _recorded_engine(vr)}
+        rec = row["screen"]
         screen_record = None
-        if isinstance(rec, dict):
-            gates = {i: _safe_gate((rec.get("gates") or {}).get(i), i) for i in GATE_IDS}
+        if rec["state"] != "none":
+            if rec["ruleset_id"] == "two_round_v2":
+                gates = [{"id": k, "name": g["name"], "status": g["status"]} for k, g in (rec["gates"] or {}).items()]
+            else:
+                gates = []
+                for gid in GATE_IDS:
+                    gate = _safe_gate((rec["gates"] or {}).get(gid), gid)
+                    gates.append({"id": int(gid), "name": gate.get("name"), "status": gate.get("status")})
             screen_record = {"version": rec.get("version"), "screened_at": rec.get("screened_at"),
                              "passed": rec.get("passed"), "stopped_at": rec.get("stopped_at"),
-                             "gates": [{"id": int(i), "name": g.get("name"), "status": g.get("status")} for i, g in gates.items()]}
+                             "gates": gates}
         samples = []
         sd = d / "抽查"
         if sd.is_dir():
@@ -665,10 +747,11 @@ class Console:
                 if f.is_file() and SAMPLE_NAME_RE.fullmatch(f.name):
                     st = f.stat()
                     samples.append({"name": f.name, "size": st.st_size, "mtime": _iso(st.st_mtime)})
-        return 200, {**row, "freeze_eligibility": freeze_info, "sheet": sheet_text, "params": params, "freeze_history": hist,
-                     "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
-                     "runs": runs_by.get(code) or [], "lint_detail": self._lint(d),
-                     "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"))}
+        return {**row, "freeze_eligibility": freeze_info, "sheet": sheet_text, "params": params, "freeze_history": hist,
+                "engines": engines,
+                "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
+                "runs": runs_by.get(code) or [], "lint_detail": lint,
+                "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"))}
 
     def sample_report(self, code: str, name: str) -> tuple[int, dict]:
         d = self.strategy_dir(code)
@@ -681,11 +764,13 @@ class Console:
         return 200, {"code": d.name, "name": f.name, "text": f.read_text(encoding="utf-8", errors="replace")[:300_000]}
 
     # ── 數據 ─────────────────────────────────────────────
-    def data(self) -> tuple[int, dict]:
-        segs = {n: [str(a.date()), str(b.date()) if b is not None else None]
+    def _segment_dates(self) -> dict:
+        return {n: [str(a.date()), str(b.date()) if b is not None else None]
                 for n, a, b in ((n, *segment_range(self.app.segments, n)) for n in SEG_NAMES if n in self.app.segments)}
+
+    def data(self) -> tuple[int, dict]:
         return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits")} for s, v in self.app.symbols.items()},
-                     "segments": segs, "timeframes": TIMEFRAMES, "inventory": self.inventory.summary(),
+                     "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": self.inventory.summary(),
                      "commands": [
                          {"cmd": "python -m fx import-archive", "what": "從歷史包 zip 導入 2015–2023 的 M1"},
                          {"cmd": "python -m fx fetch-oanda", "what": "用 OANDA 補 2024-01-01 至今（續傳、可重跑）"},
@@ -793,26 +878,31 @@ class Console:
         }
 
     # ── 輕量狀態（頂欄指示燈輪詢）───────────────────────────
-    def gen_summary(self) -> dict:
+    def gen_summary(self, *, with_tasks: bool = True) -> dict:
         if self.gen is None:
             return {"enabled": False}
-        d = self.gen.list()
+        snapshot = getattr(self.gen, "status_snapshot", None)
+        d = snapshot() if not with_tasks and callable(snapshot) else self.gen.list()
         tasks = d["tasks"]
         by = {}
         for t in tasks:
             by[t["state"]] = by.get(t["state"], 0) + 1
         awaiting = [t for t in tasks if t["state"] == "awaiting_ruling"]
-        return {"enabled": True, "total": len(tasks), "running": by.get("running", 0), "queued": by.get("queued", 0),
-                "awaiting": len(awaiting), "awaiting_questions": sum(t.get("questions") or 0 for t in awaiting),
-                "awaiting_required": sum(t.get("required") or 0 for t in awaiting),
-                "needs_you": sum(by.get(s, 0) for s in GEN_NEEDS_YOU), "freezable": by.get("freezable", 0),
-                "failed": sum(by.get(s, 0) for s in GEN_FAILED), "frozen": by.get("frozen", 0),
-                "paused": bool(d["queue"]["paused"]), "pause_reason": d["queue"].get("reason") or "",
-                "max_parallel": d["queue"].get("max_parallel"), "by_state": by, "tasks": tasks}
+        summary = {
+            "enabled": True, "total": len(tasks), "running": by.get("running", 0), "queued": by.get("queued", 0),
+            "awaiting": len(awaiting), "awaiting_questions": sum(t.get("questions") or 0 for t in awaiting),
+            "awaiting_required": sum(t.get("required") or 0 for t in awaiting),
+            "needs_you": sum(by.get(s, 0) for s in GEN_NEEDS_YOU), "freezable": by.get("freezable", 0),
+            "failed": sum(by.get(s, 0) for s in GEN_FAILED), "frozen": by.get("frozen", 0),
+            "paused": bool(d["queue"]["paused"]), "pause_reason": d["queue"].get("reason") or "",
+            "max_parallel": d["queue"].get("max_parallel"), "by_state": by,
+        }
+        if with_tasks:
+            summary["tasks"] = tasks
+        return summary
 
     def status(self) -> tuple[int, dict]:
-        g = self.gen_summary()
-        g.pop("tasks", None)
+        g = self.gen_summary(with_tasks=False)
         q = self.quality.status(with_result=False)
         return 200, {"now": _now().isoformat(timespec="seconds"), "gen": g,
                      "quality": {"state": q["state"], "computed_at": q["computed_at"], "progress": q["progress"]},
@@ -885,11 +975,11 @@ class Console:
             data[sym] = {"first": m1.get("first"), "last": last, "last_age_seconds": age, "updated": m1.get("updated"),
                          "rows": m1.get("rows"), "segments": m1.get("segments") or {}, "sources": m1.get("sources") or {},
                          "derived_ok": all((tfs.get(tf) or {}).get("files") for tf in TIMEFRAMES if tf != "M1")}
-        _, srows = self.strategies()
+        _, runs = list_runs(self.app)
+        _, srows = self.strategies(runs["runs"], lint_mode="skip")
         rows = srows["strategies"]
         gen = self.gen_summary()
         tasks = gen.pop("tasks", []) if gen.get("enabled") else []
-        _, runs = list_runs(self.app)
         recent_runs = [{k: r.get(k) for k in ("run_id", "ran_at", "strategy_key", "strategy_title", "symbol", "timeframe",
                                                "segment", "holdout", "n_trades", "net_pnl_usd", "freeze")}
                        for r in runs["runs"][:5]]
@@ -917,7 +1007,7 @@ class Console:
                                                       ("bars", "live", "backfill", "gap_open", "spread_close_median")}}
                                          for x in s["symbols"]]} for s in bv["sources"]]}
         return 200, {
-            "now": now.isoformat(timespec="seconds"), "roadmap": road, "live": live, "data": data, "segments": self.data()[1]["segments"],
+            "now": now.isoformat(timespec="seconds"), "roadmap": road, "live": live, "data": data, "segments": self._segment_dates(),
             "strategies": {"total": len(rows), "lifecycle": srows["lifecycle"]},
             "gen": gen, "recent": {"runs": recent_runs, "screens": recent_screens, "gen": recent_gen},
             "usage": usage, "quality": {"computed_at": qs["computed_at"], "stale": qs["stale"], "state": qs["state"]},

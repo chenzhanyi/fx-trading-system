@@ -6,6 +6,8 @@ password or host-key prompts.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -19,6 +21,18 @@ import stat
 import subprocess
 import time
 from typing import Any
+
+_a_screen_worker = ContextVar("a_screen_worker", default=None)
+
+
+@contextmanager
+def a_screen_market_cache(worker):
+    """Select the registered read-only market profile for this screening request."""
+    token = _a_screen_worker.set(worker)
+    try:
+        yield
+    finally:
+        _a_screen_worker.reset(token)
 
 _ID_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\Z")
 _USER_RE = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
@@ -171,6 +185,7 @@ class Host:
     market_cache_only: bool = False
     estimated_rtt_ms: int = 0
     scp_sftp_options: tuple[str, ...] = ()
+    screen_a_cache_only: bool = False
 
     @property
     def destination(self) -> str:
@@ -461,6 +476,11 @@ def load_hosts(settings: dict) -> dict[str, Host]:
             market_cache_only = entry.get("market_cache_only", False)
             if not isinstance(market_cache_only, bool):
                 raise ValueError("market_cache_only 須為布林值")
+            screen_a_cache_only = entry.get("screen_a_cache_only", False)
+            if not isinstance(screen_a_cache_only, bool):
+                raise ValueError("screen_a_cache_only 須為布林值")
+            if screen_a_cache_only and _a_screen_worker.get() == host_id:
+                market_cache_only = True
             estimated_rtt_ms = entry.get("estimated_rtt_ms", 0)
             if (isinstance(estimated_rtt_ms, bool) or not isinstance(estimated_rtt_ms, int)
                     or not 0 <= estimated_rtt_ms <= 5000):
@@ -485,7 +505,8 @@ def load_hosts(settings: dict) -> dict[str, Host]:
             raise ValueError(f"shadow.workers.{host_id}: {exc}") from None
         result[host_id] = Host(host_id, hostname, user, identity, known_hosts, py, root, enabled, port,
                                remote_home, connect_timeout_s, multiplex, host_key_alias, research_enabled,
-                               probe_timeout_s, market_cache_only, estimated_rtt_ms, tuple(sftp_options))
+                               probe_timeout_s, market_cache_only, estimated_rtt_ms, tuple(sftp_options),
+                               screen_a_cache_only=screen_a_cache_only)
     return result
 
 

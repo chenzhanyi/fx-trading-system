@@ -3,6 +3,22 @@
   "use strict";
   const FX = (window.FX = window.FX || {});
 
+  FX.isBatchControlAction = (action) => ["pause", "resume", "cancel"].includes(action);
+  const batchSteps = { control_marker: "批次旗標", native_pause: "暫停原生計劃",
+    native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" };
+  FX.batchStepLabel = (step) => Object.hasOwn(batchSteps, step) ? batchSteps[step] : String(step || "其他步驟");
+  FX.batchReceiptMatches = (requestId, item, batchId) => {
+    const receipt = item?.receipt;
+    return !!requestId && receipt?.request_id === requestId &&
+      FX.isBatchControlAction(item.action) && !!item.version && (batchId == null || String(item.batchId) === String(batchId)) &&
+      (receipt.batch_id == null || String(receipt.batch_id) === String(item.batchId)) &&
+      (receipt.action == null || receipt.action === item.action) &&
+      (receipt.requested_version == null || receipt.requested_version === item.version);
+  };
+  FX.validPendingBatchReceipt = (requestId, item, batchId) =>
+    FX.batchReceiptMatches(requestId, item, batchId) && item.receipt.retry_eligible === true &&
+    Array.isArray(item.receipt.pending_steps) && item.receipt.pending_steps.length > 0;
+
   const stateLabels = {
     ok: "正常", healthy: "健康", normal: "正常", active: "執行中", running: "執行中",
     ready: "就緒", monitoring: "正常監控", degraded: "部分功能異常", allow: "允許", open: "開放", fresh: "資料新鮮",
@@ -131,6 +147,7 @@
     SCHEDULER_HEARTBEAT_STALE: "排程心跳過舊", SCHEDULER_STOPPED: "排程已停止",
     SCHEDULER_TICK_FAILED: "排程執行失敗", SCHEDULER_UNAVAILABLE: "無法取得排程狀態",
     SCREEN_CURRENT_RESULTS: "已有當前版本結果", SCREEN_NO_CURRENT_RESULTS: "沒有當前版本結果",
+    SCREEN_ARCHIVED_RESULTS: "已有舊制封存判定",
     SCREEN_RESULTS_STALE: "篩選結果過舊", SCREEN_JOBS_UNAVAILABLE: "無法取得篩選任務",
     SCREEN_JOB_TIMESTAMP_UNKNOWN: "篩選任務時間未知",
     SCREEN_JOB_RUNNING: "篩選任務執行中", SCREEN_JOB_QUEUED: "篩選任務排隊中",
@@ -176,8 +193,8 @@
   };
 
   // ── 取數 ────────────────────────────────────────────
-  FX.get = async function (path) {
-    const r = await fetch(path, { headers: { Accept: "application/json" } });
+  FX.get = async function (path, { signal } = {}) {
+    const r = await fetch(path, { headers: { Accept: "application/json" }, signal });
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
     if (!r.ok) {
@@ -187,9 +204,112 @@
     }
     return body;
   };
+  // read(signal) 回傳到下次輪詢的毫秒數。離開頁面或切到背景時撤回讀取。
+  FX.visiblePoll = function (read, onHidden) {
+    let timer, controller, pending, destroyed = false;
+    function pause() {
+      clearTimeout(timer);
+      controller?.abort();
+      controller = pending = null;
+    }
+    function refresh(replace = false) {
+      if (destroyed || document.hidden || document.visibilityState === "hidden") return Promise.resolve();
+      if (replace === true) pause();
+      if (pending) return pending;
+      clearTimeout(timer);
+      controller = new AbortController();
+      const { signal } = controller;
+      pending = read(signal).then((delay) => {
+        if (delay > 0 && !signal.aborted) timer = setTimeout(refresh, delay);
+      }).finally(() => { if (!signal.aborted) controller = pending = null; });
+      return pending;
+    }
+    function visibilityChanged() {
+      if (document.hidden || document.visibilityState === "hidden") {
+        pause();
+        onHidden?.();
+      }
+      else refresh();
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return { refresh, destroy() {
+      destroyed = true;
+      pause();
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    } };
+  };
+
+  // 只有這三個純展示頁的上次成功結果可供回訪顯示。詳情、資格及操作一律另行取數。
+  const listSnapshots = new Map([["/api/strategies", null], ["/api/runs", null], ["/api/overview", null]]);
+  FX.mountReadView = function (path, notice, render, { interval = 0, preview } = {}) {
+    if (!listSnapshots.has(path)) throw new Error("此頁面不支援保留資料");
+    let saved = listSnapshots.get(path), partial = null, phase = "loading", failure = "";
+    const message = FX.h("span", { tabindex: "-1" });
+    const retry = FX.h("button.btn", { type: "button", hidden: true, onclick: () => poll.refresh() }, "重試");
+    notice.append(message, retry);
+    function showStatus() {
+      const failed = phase === "failed", loading = phase === "loading";
+      const hadFocus = document.activeElement === retry;
+      const shown = saved || partial;
+      message.classList.toggle("loading", loading && !shown);
+      message.classList.toggle("neg", failed);
+      const stamp = shown ? [partial ? "清單預覽讀取於 " : failed || loading ? "上次成功更新 " : "更新於 ",
+        FX.timeNode(shown.at, "sec"), `（${FX.tzLabel()}）`] : [];
+      const status = failed ? (partial ? preview.label : "") + "更新失敗：" + failure
+        : loading ? (partial ? preview.label + "更新中…" : saved ? "更新中…" : "讀取中…")
+        : interval ? `每 ${interval / 1000} 秒自動刷新` : "";
+      FX.fill(message, ...stamp, shown && status ? " · " : "", status);
+      retry.hidden = !failed;
+      if (hadFocus && retry.hidden) message.focus?.({ preventScroll: true });
+    }
+    const poll = FX.visiblePoll(async (signal) => {
+      if (interval && FX.isEditing()) return 3000;
+      phase = "loading";
+      showStatus();
+      try {
+        const firstPreview = preview && !saved && !partial;
+        let data = await FX.get(firstPreview ? path + "?view=preview" : path, { signal });
+        if (signal.aborted) return;
+        if (firstPreview && preview.pending(data)) {
+          render(data);
+          partial = { data, at: new Date().toISOString() };
+          showStatus();
+          data = await FX.get(path, { signal });
+        }
+        if (signal.aborted) return;
+        if (preview?.pending(data)) throw new Error(preview.label + "結果尚未完整");
+        render(data);
+        partial = null;
+        saved = { data, at: (path === "/api/overview" && data.now) || new Date().toISOString() };
+        listSnapshots.set(path, saved);
+        phase = "ready";
+      } catch (error) {
+        if (signal.aborted) return;
+        phase = "failed";
+        failure = error.message;
+      }
+      showStatus();
+      return interval;
+    });
+    const onTz = () => {
+      const shown = saved || partial;
+      if (shown) render(shown.data);
+      showStatus();
+    };
+    if (saved) render(saved.data);
+    poll.refresh();
+    document.addEventListener("fx-tz", onTz);
+    return () => { poll.destroy(); document.removeEventListener("fx-tz", onTz); };
+  };
   // Consistent operational status cards for the Gen/Screen/Shadow/System projections.
   FX.projectionPanel = function (title, panel, href, opts) {
-    const box = FX.h("section.panel.projection-panel", null, FX.h("h3", null, title));
+    const collapsible = opts?.collapsible === true && panel && !panel.error;
+    const reportsCount = Array.isArray(panel?.reports) ? panel.reports.filter((r) => r.code).length : 0;
+    const box = collapsible
+      ? FX.h("details.panel.projection-panel", { "data-projection-key": "pregate" },
+        FX.h("summary.projection-panel-summary", null,
+          FX.h("h3", null, `${title}${reportsCount ? ` · ${reportsCount} 筆` : ""}`)))
+      : FX.h("section.panel.projection-panel", null, FX.h("h3", null, title));
     if (!panel) { box.appendChild(FX.h("p.small.muted", null, "尚無狀態資料")); return box; }
     if (panel.error) {
       const err = typeof panel.error === "object" ? panel.error : { message: String(panel.error) };
@@ -401,24 +521,24 @@
     const heading = main.firstElementChild;
     if (heading && heading.nextSibling) main.insertBefore(host, heading.nextSibling); else main.appendChild(host);
     const snapshots = new Map();
-    let timer = null, dead = false, lastOk = null;
-    const load = async () => {
-      if (dead) return;
+    let lastOk = null;
+    const poll = FX.visiblePoll(async (signal) => {
       try {
-        const payload = await FX.get("/api/projection/" + encodeURIComponent(page));
-        if (dead) return;
+        const payload = await FX.get("/api/projection/" + encodeURIComponent(page), { signal });
+        if (signal.aborted) return;
         const panels = payload.panels || {};
         const names = title ? [page] : [...new Set([...Object.keys(panels), ...snapshots.keys()])];
         const stamp = Date.now() / 1000;
         const rows = names.map((name) => {
           const label = title || FX.pageLabel(name);
           const link = name === "screen_jobs" ? "#/screen" : href;
+          const options = { collapsible: page === "screen" && name === "pregate" };
           const prev = snapshots.get(name);
           const panel = panels[name];
           let error = panel?.error || (!panel && { message: "未收到對應狀態面板" });
           if (!error) {
             try {
-              const node = FX.projectionPanel(label, panel, link);
+              const node = FX.projectionPanel(label, panel, link, options);
               snapshots.set(name, { panel, stamp });
               lastOk = stamp;
               return node;
@@ -427,16 +547,17 @@
           if (!prev) return FX.projectionPanel(label, { error });
           const fault = FX.h("div");
           FX.sourceFailure(fault, prev.stamp, label, error);
-          return [fault, FX.projectionPanel(label, prev.panel, link)];
+          return [fault, FX.projectionPanel(label, prev.panel, link, options)];
         });
         FX.clear(notice);
         FX.refreshDetails(content, rows.length ? rows : FX.projectionPanel("標準化狀態", { error: { message: "沒有可顯示的狀態面板" } }));
       } catch (e) {
-        if (!dead) FX.sourceFailure(notice, lastOk, title || "標準化狀態", e);
-      } finally { if (!dead) timer = setTimeout(load, 15000); }
-    };
-    load();
-    return () => { dead = true; clearTimeout(timer); };
+        if (!signal.aborted) FX.sourceFailure(notice, lastOk, title || "標準化狀態", e);
+      }
+      return 15000;
+    });
+    poll.refresh();
+    return poll.destroy;
   };
   // Stop background refresh while a user is filling in or uploading a form.
   FX.isEditing = function () {
@@ -452,7 +573,34 @@
     const m = document.querySelector('meta[name="fx-token"]');
     return m ? m.getAttribute("content") || "" : "";
   };
+  // 管理表單沿用原有提交入口，確認視窗直接顯示本次送出的目標和參數。
+  FX.confirmCoreAction = function (label, path, obj) {
+    return new Promise((resolve) => {
+      const dlg = FX.h("dialog.core-review", { "aria-label": "確認內部管理操作" });
+      const owner = document.querySelector(".core-hud");
+      const dismiss = () => finish(false);
+      const finish = (allowed) => {
+        owner?.removeEventListener("fx-core-dispose", dismiss);
+        dlg.close();
+        dlg.remove();
+        resolve(allowed);
+      };
+      owner?.addEventListener("fx-core-dispose", dismiss, { once: true });
+      dlg.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
+      const cancel = FX.h("button.btn", { type: "button", onclick: () => finish(false) }, "取消");
+      FX.fill(dlg, FX.h("h2", null, label), FX.h("p", null, "請核對這次操作的目標與參數。"),
+        FX.h("code", null, path), FX.h("pre", null, JSON.stringify(obj, null, 2)),
+        FX.h("div.core-mod-actions", null, cancel,
+          FX.h("button.btn.primary", { type: "button", onclick: () => finish(true) }, "確認送出")));
+      document.body.appendChild(dlg);
+      dlg.showModal();
+      cancel.focus();
+    });
+  };
   FX.post = async function (path, obj) {
+    if (window.parent && window.parent !== window && new URLSearchParams(window.location.search).get("core-workbench") === "1") {
+      if (!await window.parent.FX.confirmCoreAction("送出管理表單", path, obj)) throw new Error("已取消送出");
+    }
     const r = await fetch(path, {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "X-FX-Token": FX.token() },
       body: JSON.stringify(obj),
@@ -639,7 +787,9 @@
     side: "M4 5h16M4 12h16M4 19h16",
     sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 8a4 4 0 100 8 4 4 0 000-8z",
     moon: "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
+    close: "M5 5l14 14M19 5L5 19",
     mark: "M3 17l5-6 4 3 6-8M15 6h3v3",
+    brand: "M12 3a9 9 0 100 18 9 9 0 000-18zM6.5 14.5l3-3 2.2 1.8 5.8-6M12 3v2M21 12h-2",
     core: "M12 2.5l8 9.5-8 9.5-8-9.5zM4 12h16M12 2.5v19",
     live: "M4.9 8.5a10 10 0 0114.2 0M7.8 11.4a6 6 0 018.4 0M10.6 14.3a2 2 0 012.8 0M12 18h.01",
   };
@@ -814,17 +964,48 @@
     return `${ds(a)} 至 ${ds(b)}`;
   };
 
-  // ── 排序表格（小表，直接渲染）────────────────────────
+  // ── 排序表格 ────────────────────────────────────────
+  FX.replaceListTable = function (host, ...children) {
+    const scroll = host.querySelector(".table-wrap")?.scrollLeft;
+    const hadFocus = host.contains(document.activeElement);
+    FX.refreshDetails(host, ...children);
+    const wrap = host.querySelector(".table-wrap");
+    if (wrap && scroll) wrap.scrollLeft = scroll;
+    if (hadFocus && !host.contains(document.activeElement)) {
+      (host.querySelector(".table-pager select") || host.querySelector(".grid-sort") || host).focus({ preventScroll: true });
+    }
+  };
   /** cols: [{key, label, get?(row), fmt?(v,row)→Node|string, cls?(v,row), num?:bool}] */
   FX.sortableTable = function (cols, rows, opts) {
     opts = opts || {};
-    let sortKey = opts.sortKey || null, asc = opts.asc !== undefined ? opts.asc : true;
+    const state = opts.state || {};
+    let sortKey = state.sortKey || opts.sortKey || null;
+    let asc = state.asc !== undefined ? state.asc : (opts.asc !== undefined ? opts.asc : true);
+    const pageSize = opts.pageSize || 0;
+    const pageCount = pageSize ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1;
+    let page = Math.min(state.page || 0, pageCount - 1);
+    const activeRow = pageSize && document.activeElement?.closest?.("tr[data-list-row]");
+    let restoreRow = activeRow && activeRow.closest("table").classList.contains(opts.tableClass)
+      ? activeRow.getAttribute("data-list-row") : null;
     const wrap = FX.h("div.table-wrap");
+    let pager, previous, next, pageSelect;
+    if (pageCount > 1) {
+      const key = (part) => opts.focusScope + ":page:" + part;
+      previous = FX.h("button.btn", { type: "button", "data-focus-key": key("previous"),
+        onclick: () => { page--; render(); } }, "上一頁");
+      next = FX.h("button.btn", { type: "button", "data-focus-key": key("next"),
+        onclick: () => { page++; render(); } }, "下一頁");
+      pageSelect = FX.h("select", { "aria-label": "選擇頁碼", "data-focus-key": key("select"),
+        onchange: () => { page = Number(pageSelect.value); render(); } },
+        Array.from({ length: pageCount }, (_, i) => FX.h("option", { value: String(i) }, String(i + 1))));
+      pager = FX.h("div.table-pager", { role: "group", "aria-label": "表格分頁" }, previous,
+        FX.h("label", null, "第 ", pageSelect, ` / ${pageCount} 頁`), next);
+    }
     function val(c, r) { return c.get ? c.get(r) : r[c.key]; }
     function render(focusKey) {
       const data = rows.slice();
-      if (sortKey) {
-        const c = cols.find((x) => x.key === sortKey);
+      const c = sortKey && cols.find((x) => x.key === sortKey);
+      if (c && !c.sortPending) {
         data.sort((a, b) => {
           const x = val(c, a), y = val(c, b);
           if (x === y) return 0;
@@ -833,27 +1014,36 @@
           return (x < y ? -1 : 1) * (asc ? 1 : -1);
         });
       }
+      if (restoreRow !== null) {
+        const index = data.findIndex((r) => r[opts.rowKey] === restoreRow);
+        if (index >= 0) page = Math.floor(index / pageSize);
+        restoreRow = null;
+      }
+      state.sortKey = sortKey; state.asc = asc; state.page = page;
       let focusButton = null;
       const thead = FX.h("thead", null, FX.h("tr", null, cols.map((c) => {
-        const active = c.sortable !== false && sortKey === c.key;
+        const selected = c.sortable !== false && sortKey === c.key;
+        const active = selected && !c.sortPending;
         const sortButton = c.sortable === false ? null : FX.h("button.grid-sort", {
           type: "button",
           "data-focus-key": opts.focusScope ? `${opts.focusScope}:sort:${c.key}` : null,
           onclick: () => {
             if (sortKey === c.key) asc = !asc; else { sortKey = c.key; asc = !c.num; }
+            page = 0;
             if (opts.onSort) opts.onSort({ sortKey, asc });
             render(c.key);
           },
-        }, c.label);
+        }, c.label, selected && c.sortPending ? "（排序待更新）" : null);
         if (c.key === focusKey) focusButton = sortButton;
         return FX.h("th", {
-          class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") + (sortKey === c.key ? (asc ? " asc" : " desc") : ""),
+          class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.sortable === false ? "" : "sortable") + (sortKey === c.key && !c.sortPending ? (asc ? " asc" : " desc") : ""),
           scope: "col", title: c.title || null,
           "aria-sort": active ? (asc ? "ascending" : "descending") : null,
         }, sortButton || c.label);
       })));
-      const tbody = FX.h("tbody", null, data.map((r) => {
-        const tr = FX.h("tr", { class: opts.rowClass ? opts.rowClass(r) : "" }, cols.map((c) => {
+      const visibleData = pageSize ? data.slice(page * pageSize, (page + 1) * pageSize) : data;
+      const tbody = FX.h("tbody", null, visibleData.map((r) => {
+        const tr = FX.h("tr", { class: opts.rowClass ? opts.rowClass(r) : "", "data-list-row": opts.rowKey ? r[opts.rowKey] : null }, cols.map((c) => {
           const v = val(c, r);
           return FX.h("td", { class: (c.num ? "num " : "") + (c.optional ? "hide-narrow " : "") + (c.cls ? c.cls(v, r) : "") }, c.fmt ? c.fmt(v, r) : (v === null || v === undefined ? "—" : String(v)));
         }));
@@ -865,7 +1055,17 @@
         }
         return tr;
       }));
-      FX.clear(wrap).appendChild(FX.h("table.grid" + (opts.tableClass ? "." + opts.tableClass : ""), null, thead, tbody));
+      const table = FX.h("table.grid" + (opts.tableClass ? "." + opts.tableClass : ""), null, thead, tbody);
+      if (pager && wrap.firstChild) wrap.replaceChild(table, wrap.firstChild);
+      else FX.clear(wrap).appendChild(table);
+      if (pager) {
+        if (!pager.parentNode) wrap.appendChild(pager);
+        const active = document.activeElement;
+        previous.disabled = page === 0;
+        next.disabled = page === pageCount - 1;
+        pageSelect.value = String(page);
+        if ((active === previous && previous.disabled) || (active === next && next.disabled)) pageSelect.focus({ preventScroll: true });
+      }
       focusButton?.focus({ preventScroll: true });
     }
     render();
@@ -955,16 +1155,18 @@
     const side = document.getElementById("side");
     if (!side) return;
     FX.clear(side);
-    side.appendChild(FX.h("a.side-brand", { href: "#/", title: "後台控制台" },
-      FX.h("span.brand-mark", null, FX.icon("mark", 16)),
+    side.appendChild(FX.h("a.side-brand", { href: "#/", title: "後台控制台", onclick: () => closeSide(true) },
+      FX.h("span.brand-mark", null, FX.icon("brand", 17)),
       FX.h("span.brand-text", null, FX.h("b", null, "外匯交易系統"), FX.h("span", null, "後台控制台"))));
+    side.appendChild(FX.h("button.icon-btn.side-drawer-close", { type: "button", title: "收起側欄", "aria-label": "收起側欄", onclick: () => closeSide(true) }, FX.icon("close")));
     const nav = FX.h("nav");
+    nav.setAttribute("aria-label", "主導航");
     for (const g of NAV) {
       if (g.group) nav.appendChild(FX.h("div.nav-group", null, g.group));
       for (const it of g.items) {
         const count = FX.h("span.nav-count", { hidden: true });
         const a = FX.h("a.nav-item", { href: it.href, title: it.label, "data-nav": it.key,
-          onclick: () => document.documentElement.removeAttribute("data-side-open") },
+          onclick: () => closeSide(true) },
         FX.icon(it.icon), FX.h("span.nav-label", null, it.label), count);
         navEls[it.key] = { a, count };
         nav.appendChild(a);
@@ -995,23 +1197,72 @@
     if (current?.preserveOnThemeChange) return;
     FX.route();                                 // 圖表的配色在創建時定，重畫當前頁
   };
+  function syncSideState() {
+    const d = document.documentElement;
+    const side = document.getElementById("side");
+    const button = document.getElementById("side-toggle");
+    const mobile = window.matchMedia("(max-width: 640px)").matches;
+    const compact = window.matchMedia("(max-width: 1000px)").matches;
+    const open = compact ? d.hasAttribute("data-side-open") : d.getAttribute("data-side") !== "rail";
+    if (side) {
+      side.inert = mobile && !open;
+      side.setAttribute("aria-hidden", String(mobile && !open));
+    }
+    if (button) {
+      button.setAttribute("aria-controls", "side");
+      button.setAttribute("aria-expanded", String(open));
+      button.setAttribute("aria-label", open ? "收起側欄" : "展開側欄");
+      button.title = open ? "收起側欄" : "展開側欄";
+    }
+  }
+  function closeSide(restoreFocus = false) {
+    const d = document.documentElement;
+    const wasOpen = d.hasAttribute("data-side-open");
+    if (!wasOpen) return;
+    d.removeAttribute("data-side-open");
+    syncSideState();
+    if (restoreFocus) document.getElementById("side-toggle")?.focus({ preventScroll: true });
+  }
   function toggleSide() {
     const d = document.documentElement;
     if (window.matchMedia("(max-width: 1000px)").matches) {
       if (d.hasAttribute("data-side-open")) d.removeAttribute("data-side-open"); else d.setAttribute("data-side-open", "");
+      syncSideState();
+      if (d.hasAttribute("data-side-open")) setTimeout(() => {
+        if (d.hasAttribute("data-side-open")) document.querySelector("#side .nav-item")?.focus({ preventScroll: true });
+      }, 220);
       return;
     }
     const rail = d.getAttribute("data-side") !== "rail";
     if (rail) d.setAttribute("data-side", "rail"); else d.removeAttribute("data-side");
     try { localStorage.setItem(SIDE_KEY, rail ? "rail" : "full"); } catch (e) { /* 無痕模式 */ }
+    syncSideState();
   }
   function closeSideOnEscape(e) {
-    if (e.key !== "Escape" || e.defaultPrevented || !window.matchMedia("(max-width: 1000px)").matches) return;
     const d = document.documentElement;
-    if (!d.hasAttribute("data-side-open") || document.querySelector("dialog[open]") || document.fullscreenElement ||
-        document.webkitFullscreenElement || document.querySelector(".core-hud.pseudo-fs")) return;
-    d.removeAttribute("data-side-open");
-    document.getElementById("side-toggle")?.focus({ preventScroll: true });
+    if (e.defaultPrevented || !window.matchMedia("(max-width: 1000px)").matches || !d.hasAttribute("data-side-open")) return;
+    if (e.key === "Escape") {
+      if (document.querySelector("dialog[open]") || document.fullscreenElement || document.webkitFullscreenElement ||
+          document.querySelector(".core-hud.pseudo-fs")) return;
+      closeSide(true);
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const side = document.getElementById("side");
+    const focusable = Array.from(side?.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') || [])
+      .filter((el) => !el.hidden && el.getClientRects().length);
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (!side.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus({ preventScroll: true });
+    } else if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
   }
 
   /** 頁面標題：頂欄與瀏覽器分頁一起改。crumb 是上一級（可空）。 */
@@ -1022,29 +1273,32 @@
   };
 
   // 頂欄狀態燈：生成與篩選隊列、質量統計。輪詢 /api/status。
-  let statusTimer = null;
-  let statusRequest = null;
+  let statusPoll = null;
   FX.status = null;
   function lamp(level, label, n, href, title) {
+    const short = label.startsWith("MT4") ? "MT4" : label.startsWith("生成") ? "生成" :
+      label.startsWith("篩選") ? "篩選" : label === "統計中" ? "數據" : label === "連不上平台" ? "平台" : label.slice(0, 2);
     return FX.h("a.lamp-chip", { href, title, "aria-label": title || label },
-      FX.dot(level), n !== null && n !== undefined ? FX.h("span.n", null, String(n)) : null, FX.h("span.lbl", null, label));
+      FX.dot(level), n !== null && n !== undefined ? FX.h("span.n", null, String(n)) : null,
+      FX.h("span.lbl", { "data-short": short }, label));
   }
-  FX.refreshStatus = function () {
-    if (statusRequest) return statusRequest;
-    clearTimeout(statusTimer);
-    if (FX.isEditing()) { statusTimer = setTimeout(FX.refreshStatus, 3000); return Promise.resolve(); }
-    statusRequest = FX.get("/api/status").then(async (s) => {
+  async function readStatus(signal) {
+    if (FX.isEditing()) return 3000;
+    try {
+      const s = await FX.get("/api/status", { signal });
+      if (signal.aborted) return;
       // A page refreshed during an active batch can still be served by the previous backend.
       const bridge = s.bridge;
       if (bridge && bridge.running && bridge.sources?.some((source) => !source.session_status)) {
         try {
-          const live = await FX.get("/api/live");
+          const live = await FX.get("/api/live", { signal });
           if (live.sources.length && live.sources.every((source) =>
             source.symbols.length && source.symbols.every((symbol) => symbol.market_open === false))) {
             bridge.level = "closed";
           }
         } catch (_) { /* Keep the connection status if live details are unavailable. */ }
       }
+      if (signal.aborted) return;
       FX.status = s;
       const box = document.getElementById("lamps");
       const g = s.gen || {};
@@ -1090,14 +1344,18 @@
         FX.navCount("live", b.level === "warn" ? 1 : 0, "fault");
       }
       if (box) FX.clear(box).append(...kids);
-      statusTimer = setTimeout(FX.refreshStatus, screenActive || g.running || g.queued || (s.quality && s.quality.state === "running") ? 5000 : 20000);
       document.dispatchEvent(new CustomEvent("fx-status", { detail: s }));
-    }).catch(() => {
+      return screenActive || g.running || g.queued || (s.quality && s.quality.state === "running") ? 5000 : 20000;
+    } catch (_) {
+      if (signal.aborted) return;
       const box = document.getElementById("lamps");
       if (box) FX.clear(box).appendChild(lamp("fault", "連不上平台", null, location.hash || "#/", "讀不到平台狀態：平台可能已停止"));
-      statusTimer = setTimeout(FX.refreshStatus, 10000);
-    }).finally(() => { statusRequest = null; });
-    return statusRequest;
+      return 10000;
+    }
+  }
+  FX.refreshStatus = function () {
+    if (!statusPoll) statusPoll = FX.visiblePoll(readStatus);
+    return statusPoll.refresh();
   };
 
   // ── 路由 ────────────────────────────────────────────
@@ -1118,13 +1376,17 @@
     current = null;
     FX.clear(main);
     const key = NAV_OF[seg[0] || ""];
-    for (const [k, e] of Object.entries(navEls)) e.a.classList.toggle("active", k === key);
+    for (const [k, e] of Object.entries(navEls)) {
+      const active = k === key;
+      e.a.classList.toggle("active", active);
+      if (active) e.a.setAttribute("aria-current", "page"); else e.a.removeAttribute("aria-current");
+    }
     let v;
     try {
       if (!seg.length) v = FX.views.overview(main);
       else if (seg[0] === "runs") v = FX.views.list(main, q);
       else if (seg[0] === "run" && seg[1]) v = FX.views.run(main, seg[1], q);
-      else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1]) : FX.views.screenList(main, q);
+      else if (seg[0] === "screen") v = seg[1] ? FX.views.screen(main, seg[1], q) : FX.views.screenList(main, q);
       else if (seg[0] === "regime") v = FX.views.regime(main);
       else if (seg[0] === "gen") v = seg[1] ? FX.views.gen(main, seg[1]) : FX.views.genList(main);
       else if (seg[0] === "inbox") v = FX.views.inbox(main);
@@ -1154,13 +1416,23 @@
     const st = document.getElementById("side-toggle");
     if (st) { st.appendChild(FX.icon("side")); st.addEventListener("click", toggleSide); }
     document.addEventListener("keydown", closeSideOnEscape);
+    syncSideState();
+    window.matchMedia("(max-width: 1000px)").addEventListener?.("change", () => {
+      document.documentElement.removeAttribute("data-side-open");
+      syncSideState();
+    });
+    window.matchMedia("(max-width: 640px)").addEventListener?.("change", syncSideState);
     const tt = document.getElementById("theme-toggle");
     if (tt) tt.addEventListener("click", () => FX.setTheme(FX.theme() === "light" ? "dark" : "light"));
     themeIcon();
     const sel = document.getElementById("tz");
     sel.value = FX.tz;
     sel.addEventListener("change", () => FX.setTz(sel.value));
-    document.getElementById("main").addEventListener("click", () => document.documentElement.removeAttribute("data-side-open"));
+    const content = document.querySelector(".content");
+    content?.addEventListener("click", (e) => {
+      if (e.target === content) closeSide(true);
+    });
+    document.getElementById("main")?.addEventListener("click", () => closeSide(true));
     window.addEventListener("hashchange", FX.route);
     FX.route();
     FX.refreshStatus();

@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import batch_state
 from .runs import RunSpec, run_many
 
 RECORD_NAME = "篩選記錄.json"
@@ -318,7 +319,7 @@ def _release_unstarted_markers(path: Path, to_run: list, created: set, exc: Base
     progress(f"    {t.code}：驗證段計算在送往工作站之前已失敗，確認未開始，已移除這次建立的驗證段保護記錄")
 
 
-def read_record(code_dir: Path) -> dict | None:
+def _stored_record(code_dir: Path) -> dict | None:
     p = Path(code_dir) / RECORD_NAME
     if not p.is_file():
         return None
@@ -326,6 +327,56 @@ def read_record(code_dir: Path) -> dict | None:
         return json.loads(p.read_text(encoding="utf-8"))
     except ValueError:
         return None
+
+
+def _pending_score(record, batch, kind):
+    record["pending_batch_sha256"] = batch
+    record["statistical_passed"] = _v2_statistical_passed(record, kind)
+    record["passed"] = record["first_round_passed"] = record["candidate_passed"] = False
+    gate = "A4" if kind == "A" else "correlation"
+    status = "pending_cohort" if record["statistical_passed"] else "not_reached"
+    reason = "等待同批策略完成首輪後比較相關性" if record["statistical_passed"] else "前置統計未通過"
+    record["cohort"] = {"status": status, "candidate": False, "reason": reason}
+    record["gates"][gate] = dict(record["cohort"])
+    if kind == "B":
+        record["correlation"] = dict(record["cohort"])
+    if record["statistical_passed"]:
+        record["stopped_at"] = gate
+
+
+def record_batch_status(code_dir, record, *, cancellations=None, show_publication=True):
+    if isinstance(record, dict):
+        state_root = code_dir.parent.parent / ".cache"
+        published = record.get("published_batch_sha256")
+        if published and batch_state.publication(state_root, published).get("state") == "publishing":
+            _pending_score(record, published, record["lineage"]["classification"])
+        if digest := record.get("pending_batch_sha256"):
+            if cancellations is None:
+                cancelled = batch_state.cancellation_requested(state_root, digest)
+            else:
+                if digest not in cancellations:
+                    cancellations[digest] = batch_state.cancellation_requested(state_root, digest)
+                cancelled = cancellations[digest]
+            if cancelled:
+                return batch_state.mark_cancelled(record, digest)
+        if show_publication and record.get("ruleset_id") == "two_round_v2" and record.get("candidate_passed"):
+            from .v2_correlation import SYMBOL_RE
+            kind = (record.get("lineage") or {}).get("classification")
+            symbol = record.get("symbol")
+            if isinstance(symbol, str) and SYMBOL_RE.fullmatch(symbol) and kind in ("A", "B"):
+                if batch_state.cohort_publisher(state_root, _cohort_dir(), symbol, kind):
+                    # This independent member's new pointer is provisional until every pointer is written.
+                    record["passed"] = record["first_round_passed"] = record["candidate_passed"] = False
+                    gate = "A4" if kind == "A" else "correlation"
+                    record["cohort"] = {"status": "pending_cohort", "candidate": False, "reason": "同組候選裁定發布中"}
+                    record["gates"][gate] = dict(record["cohort"])
+                    if kind == "B":
+                        record["correlation"] = dict(record["cohort"])
+    return record
+
+
+def read_record(code_dir: Path) -> dict | None:
+    return record_batch_status(Path(code_dir), _stored_record(code_dir))
 
 
 # ── 主流程 ──────────────────────────────────────────────
@@ -586,6 +637,7 @@ def write_record(code_dir: Path, rec: dict) -> Path:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, p)
+        _fsync_dirs(p.parent)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -681,6 +733,8 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
     返回 {"records": {代號: 記錄}, "refused": {代號: 原因}, "summary": 總表或 None}。
     """
     from .corr import correlation_summary
+    from .legacy_review import legacy_formal_screen_blocker
+    from ..stratgen.freeze import read_freeze
     targets, refused, skipped = [], {}, {}
     for d in code_dirs:
         try:
@@ -689,6 +743,10 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
                 raise ScreenRefused(f"{d.name}：策略篩選文件不能是符號鏈結")
             target = load_target(d, ctx.symbols, expected_version=expected_version,
                                  expected_fingerprint=expected_fingerprint)
+            if not tune_only:
+                current_freeze = (read_freeze(target.dir) or {}).get("current")
+                if reason := legacy_formal_screen_blocker(target.dir, current_freeze):
+                    raise ScreenRefused(reason)
             from .tune_gate import untuned_b_reason
             if (why := untuned_b_reason(target.dir, target.version)):
                 raise ScreenRefused(f"{target.code}：{why}")
@@ -748,12 +806,16 @@ def _screen_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_l
     return result
 
 
-def _v2_statistical_passed(record: dict, classification: str) -> bool:
+def _v2_statistical_passed(record: dict, classification: str, rules_config=None) -> bool:
     gates = record.get("gates") or {}
     if classification == "A":
-        # Revision 2 records also carry the A5 validation gate; revision 1 records do not.
-        keys = ("A1", "A2", "A3", "A5") if "A5" in gates else ("A1", "A2", "A3")
-        return all((gates.get(key) or {}).get("status") == "pass" for key in keys)
+        if not all((gates.get(key) or {}).get("status") == "pass" for key in ("A1", "A2", "A3")):
+            return False
+        if rules_config is not None:
+            from .v2_rules import a_validation_gate
+            if (a_validation_gate(rules_config) is not None) != ("A5" in gates):
+                raise ScreenRefused(f"{record.get('code')}：A5 驗證紀錄與送篩時的規則版本不符")
+        return "A5" not in gates or (gates["A5"] or {}).get("status") == "pass"
     return all((gates.get(str(key)) or {}).get("status") == "pass" for key in range(1, 6))
 
 
@@ -814,30 +876,38 @@ def _v2_anchor_file(path: Path, window: dict, strategies_dir: Path) -> dict | No
             "daily": anchor.get("daily"), "source": anchor.get("source") or "verified_correlation_cache"}
 
 
-def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rules: dict,
-                         strategies_dir: Path, summary_path: Path | None) -> tuple[dict[str, dict], dict | None]:
-    """Rebuild same-symbol/class cohorts and persist pointers under the shared lock."""
-    from ..data import config
-    from .v2_correlation import CorrelationCohortError, cohort_lock, finalize_cohort_locked
+def _publish_v2_cohort(artifact, record_updates, cohort_dir):
+    from .v2_correlation import publish_cohort_locked
+    publish_cohort_locked(artifact, cohort_dir=cohort_dir)
+    for directory, record in record_updates:
+        write_record(directory, record)
 
-    raw_dir = (config.settings().get("screen_v2") or {}).get("cohort_dir") or "data/screen_v2/cohorts"
-    cohort_dir = Path(raw_dir)
-    if not cohort_dir.is_absolute():
-        cohort_dir = config.ROOT / cohort_dir
+
+def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rules: dict,
+                         strategies_dir: Path, summary_path: Path | None,
+                         release_batch: str | None = None, rebuild_comparisons=(), recovery_batch=None,
+                         prepared=None) -> tuple[dict[str, dict], dict | None]:
+    """Rebuild same-symbol/class cohorts and persist pointers under the shared lock."""
+    from .legacy_review import record_qualification_matches, screen_metadata
+    from .v2_correlation import CorrelationCohortError, cohort_lock, prepare_cohort_locked
+
+    cohort_dir = _cohort_dir()
     cohort_dir.mkdir(parents=True, exist_ok=True)
 
-    symbols_classes = set()
+    symbols_classes = set(rebuild_comparisons)
     for directory, record in records_to_write.values():
+        if record.get("cancelled_batch_sha256") or (
+                record.get("pending_batch_sha256") and record["pending_batch_sha256"] != release_batch):
+            continue
         classification = (record.get("lineage") or {}).get("classification")
         if classification in ("A", "B") and isinstance(record.get("symbol"), str):
             symbols_classes.add((record["symbol"], classification))
-            record["statistical_passed"] = _v2_statistical_passed(record, classification)
+            record["statistical_passed"] = _v2_statistical_passed(record, classification, rules["config"])
             record["candidate_passed"] = False
             record["passed"] = False
             record["first_round_passed"] = False
 
     results: dict[str, dict] = {}
-    artifacts: dict[tuple[str, str], dict] = {}
     all_records: dict[Path, dict] = {}
 
     for symbol, classification in sorted(symbols_classes):
@@ -845,18 +915,34 @@ def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rule
         interval = rules["config"]["intervals"][window_name]
         window = {"start": interval["start"], "end_exclusive": interval["end_exclusive"]}
         with cohort_lock(symbol, classification, cohort_dir=cohort_dir):
+            owner = batch_state.cohort_publisher(strategies_dir.parent / ".cache", cohort_dir, symbol, classification)
+            if owner and owner not in (release_batch, recovery_batch):
+                if release_batch:
+                    raise BlockingIOError("同組已有首輪裁定待完成，請稍後按原批次重試")
+                continue
             # The full read → recompute → publish → pointer update is one critical section.
             for _, (directory, record) in records_to_write.items():
-                if ((record.get("lineage") or {}).get("classification") == classification
+                if (release_batch is None and not record.get("pending_batch_sha256")
+                        and (record.get("lineage") or {}).get("classification") == classification
                         and record.get("symbol") == symbol):
-                    write_record(directory, record)
+                    current = read_record(directory) or {}
+                    if not (current.get("pending_batch_sha256") or current.get("cancelled_batch_sha256")):
+                        write_record(directory, record)
             all_records = {}
+            cancellations = {}
             for directory in sorted(p for p in strategies_dir.iterdir() if p.is_dir()):
-                value = read_record(directory)
+                value = record_batch_status(directory, _stored_record(directory), cancellations=cancellations, show_publication=False)
                 if isinstance(value, dict):
                     all_records[directory] = value
             candidates, member_dirs = [], {}
             for directory, record in all_records.items():
+                expected = records_to_write.get(directory.name)
+                pending = record.get("pending_batch_sha256")
+                if record.get("cancelled_batch_sha256") or (pending and (pending != release_batch or expected is None)):
+                    continue
+                if release_batch and expected and any(
+                        record.get(k) != expected[1].get(k) for k in ("version", "sheet_sha256", "code_sha256")):
+                    continue
                 lineage = record.get("lineage") or {}
                 if (record.get("ruleset_id") != rules["ruleset_id"]
                         or record.get("rules_hash") != rules["config_sha256"]
@@ -876,12 +962,12 @@ def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rule
                 status = freeze_status(directory)
                 if status.get("status") != "frozen" or status.get("deps_changed"):
                     continue
-                meta = current.get("screen_v2")
+                meta = screen_metadata(directory, current)
                 family_id = record.get("family_id") or lineage.get("family_id")
                 if (not isinstance(meta, dict) or meta.get("classification") != classification
-                        or meta.get("family_id") != family_id):
+                        or meta.get("family_id") != family_id or not record_qualification_matches(directory, record)):
                     continue
-                stat_pass = _v2_statistical_passed(record, classification)
+                stat_pass = _v2_statistical_passed(record, classification, rules["config"])
                 raw_series = record.get("correlation_series") or {}
                 series = None
                 if (raw_series.get("start") is not None and raw_series.get("end_exclusive") is not None
@@ -902,18 +988,26 @@ def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rule
                                    "statistical_passed": stat_pass, "ratio": ratio,
                                    "n_trades": n_trades, "series": series})
                 member_dirs[directory.name] = (directory, record)
+            if release_batch:
+                expected_codes = {code for code, (_, saved) in records_to_write.items()
+                                  if saved.get("symbol") == symbol and saved["lineage"]["classification"] == classification}
+                if expected_codes - member_dirs.keys():
+                    raise ScreenRefused("同批裁定時凍結版本或篩選資料已改變，請重新核對")
             anchor = (_v2_anchor_series(cohort_dir, classification, window, strategies_dir)
                       if symbol == "XAUUSD" else None)
-            artifact = finalize_cohort_locked(symbol, classification, candidates,
+            artifact = prepare_cohort_locked(symbol, classification, candidates,
                 rules_hash=rules["config_sha256"], window=window, anchor=anchor,
                 threshold=float(rules["config"]["A"]["A4"]["threshold"]), cohort_dir=cohort_dir)
-            artifacts[(symbol, classification)] = artifact
+            record_updates = []
             by_code = {row["code"]: row for row in artifact["members"]}
             for code, (directory, record) in member_dirs.items():
+                previous = {**record, "gates": dict(record["gates"])}
                 member = by_code[code]
                 is_candidate = bool(member["candidate"])
                 corr = artifact["correlations"].get(code) or {}
                 record["statistical_passed"] = bool(member["statistical_passed"])
+                if record.pop("pending_batch_sha256", None):
+                    record["published_batch_sha256"] = release_batch
                 record["candidate_passed"] = is_candidate
                 record["passed"] = is_candidate
                 record["first_round_passed"] = is_candidate
@@ -936,10 +1030,266 @@ def _finalize_v2_cohorts(records_to_write: dict[str, tuple[Path, dict]], *, rule
                         "reason": member.get("reason"), "selected_by": member.get("selected_by"),
                         "pearson": corr.get("pearson")}
                     record["correlation"] = dict(record["gates"]["correlation"])
-                write_record(directory, record)
+                if previous != record:
+                    record_updates.append((directory, record))
                 results[code] = record
+            if prepared is None:
+                _publish_v2_cohort(artifact, record_updates, cohort_dir)
+            else:
+                prepared.append((artifact, record_updates))
 
     return results, None
+
+
+def _cohort_dir():
+    from ..data import config
+    raw = (config.settings().get("screen_v2") or {}).get("cohort_dir") or "data/screen_v2/cohorts"
+    return config.ROOT / raw
+
+
+def cancel_batch_scores(strategies_dir, digest, codes, *, plan_id=None):
+    """Persist cancellation first so an in-flight worker can finish its statistics safely."""
+    from .v2_correlation import CODE_RE
+
+    state_root = strategies_dir.parent / ".cache"
+    with batch_state.batch_lock(state_root, digest):
+        publication = batch_state.publication(state_root, digest)
+        incomplete = publication.get("state") == "publishing"
+        versions, owned_codes = {}, set()
+        for code in codes:
+            if not isinstance(code, str) or not CODE_RE.fullmatch(code):
+                continue
+            directory = strategies_dir / code
+            path = directory / "凍結.json"
+            if directory.is_symlink() or path.is_symlink():
+                continue
+            record = _stored_record(directory) or {}
+            if digest in (record.get("pending_batch_sha256"), record.get("published_batch_sha256"),
+                          record.get("cancelled_batch_sha256")):
+                owned_codes.add(code)
+                identity = record
+            else:
+                if plan_id:
+                    flow_path = directory / "流程狀態.json"
+                    if not flow_path.is_file() or flow_path.is_symlink():
+                        continue
+                    flow = json.loads(flow_path.read_text(encoding="utf-8"))
+                    if (flow.get("origin") or {}).get("plan") != plan_id:
+                        continue
+                identity = (json.loads(path.read_text(encoding="utf-8")).get("current") or {}) if path.is_file() else {}
+            if type(identity.get("version")) is int and all(identity.get(k) for k in ("sheet_sha256", "code_sha256")):
+                versions[code] = {k: identity[k] for k in ("version", "sheet_sha256", "code_sha256")}
+        members = batch_state.remember_cancellation(state_root, digest, versions, seal=True)
+        results = {}
+        for code in owned_codes | set(members) | set(publication.get("versions", {})):
+            directory = strategies_dir / code
+            record = _stored_record(directory)
+            if not record:
+                continue
+            if record.get("pending_batch_sha256") == digest or (incomplete and record.get("published_batch_sha256") == digest):
+                batch_state.mark_cancelled(record, digest)
+                record.pop("published_batch_sha256", None)
+                write_record(directory, record)
+            if record.get("cancelled_batch_sha256") == digest:
+                results[code] = record
+            elif (publication.get("state") == "published" and code in publication["versions"]
+                  and record.get("version") == publication["versions"][code]):
+                from ..stratgen.freeze import freeze_status
+                from .v2_correlation import is_current_candidate
+                frozen = freeze_status(directory)
+                if frozen.get("status") != "frozen" or frozen.get("deps_changed") or any(
+                        frozen.get(k) != record.get(k) for k in ("version", "sheet_sha256", "code_sha256")):
+                    continue
+                if record.get("first_round_passed"):
+                    valid, _ = is_current_candidate(code, record["symbol"], record["family_id"],
+                        f"{code}:v{record['version']}", record["rules_hash"], strategies_dir=strategies_dir,
+                        cohort_dir=_cohort_dir())
+                    if not valid:
+                        continue
+                results[code] = record
+        if incomplete:
+            from .v2_correlation import _atomic_text, cohort_lock
+            for symbol, kind, rules_hash in publication["comparisons"]:
+                cohort_dir = _cohort_dir()
+                with cohort_lock(symbol, kind, cohort_dir=cohort_dir):
+                    artifact = cohort_dir / f"{symbol}-{kind}.json"
+                    if batch_state.cohort_publisher(state_root, cohort_dir, symbol, kind) != digest or not artifact.is_file():
+                        continue
+                    current = json.loads(artifact.read_text(encoding="utf-8"))
+                    if current.get("rules_hash") != rules_hash:
+                        continue
+                    previous = publication.get("superseded_artifacts", {}).get(artifact.name)
+                    if previous is not None:
+                        # Prior-rule records were never rewritten. New-rule independent peers had no
+                        # effective decision in that artifact; preserve their scores for later adjudication.
+                        for item in current["members"]:
+                            directory = strategies_dir / item["code"]
+                            peer = _stored_record(directory)
+                            if (peer and peer.get("rules_hash") == rules_hash
+                                    and (peer.get("cohort") or {}).get("cohort_id") == current["cohort_id"]):
+                                _pending_score(peer, digest, kind)
+                                peer.pop("pending_batch_sha256")
+                                write_record(directory, peer)
+                        _atomic_text(artifact, previous)
+                    else:
+                        rules = {"config": publication["configs"][rules_hash], "config_sha256": rules_hash,
+                                 "ruleset_id": "two_round_v2"}
+                        _finalize_v2_cohorts({}, rules=rules, strategies_dir=strategies_dir, summary_path=None,
+                                             rebuild_comparisons=[(symbol, kind)], recovery_batch=digest)
+            batch_state.save_publication(state_root, digest, {"state": "cancelled"})
+        return results
+
+
+def _published_batch_decisions(groups, artifacts, configs):
+    """A committed retry observes current pointers under the cohort locks."""
+    from .legacy_review import record_qualification_matches
+
+    result = {}
+    for digest, group in groups.items():
+        for code, (directory, original) in group.items():
+            symbol, kind = original["symbol"], original["lineage"]["classification"]
+            artifact, members = artifacts[symbol, kind]
+            record = _stored_record(directory) or {}
+            pointer, member = record.get("cohort") or {}, members.get(code) or {}
+            family = original.get("family_id") or original["lineage"]["family_id"]
+            expected_member = {"version_id": f"{code}:v{original['version']}", "family_id": family,
+                               "sheet_sha256": original["sheet_sha256"], "code_sha256": original["code_sha256"]}
+            candidate = member.get("candidate")
+            if (any(record.get(k) != original.get(k) for k in ("code", "version", "sheet_sha256", "code_sha256",
+                                                                "symbol", "ruleset_id", "rules_hash", "lineage", "family_id"))
+                    or any(member.get(k) != v for k, v in expected_member.items())
+                    or any(pointer.get(k) != artifact[k] for k in ("cohort_id", "symbol", "classification", "rules_hash"))
+                    or record.get("pending_batch_sha256") or record.get("cancelled_batch_sha256")
+                    or type(candidate) is not bool or pointer.get("status") != member.get("status")
+                    or pointer.get("candidate") is not candidate
+                    or record.get("statistical_passed") is not member.get("statistical_passed")
+                    or _v2_statistical_passed(record, kind, configs[digest]) is not member.get("statistical_passed")
+                    or any(record.get(k) is not candidate for k in ("passed", "first_round_passed", "candidate_passed"))
+                    or not record_qualification_matches(directory, record)):
+                raise ScreenRefused(f"{code}：已發布的首輪裁定與現行名單無法核對")
+            result[code] = record
+    return result
+
+
+def finalize_batch_cohorts(strategies_dir: Path, batch_sha256: str, versions: dict) -> dict:
+    """Reconcile all requested frozen scores and the whole affected cohort, including retries."""
+    from ..stratgen.freeze import freeze_status, read_freeze
+    from .legacy_review import screen_metadata
+    from . import v2_rules
+    from .v2_correlation import CODE_RE, SYMBOL_RE, _artifact_integrity, cohort_lock
+
+    if not versions:
+        return {}
+    state_root = strategies_dir.parent / ".cache"
+    with batch_state.batch_lock(state_root, batch_sha256), ExitStack() as locks:
+        if batch_state.cancellation_requested(state_root, batch_sha256):
+            raise ScreenRefused("批次已取消，首輪結果不再裁定")
+        groups, comparisons, configs = {}, {}, {}
+        for code, version in versions.items():
+            if not isinstance(code, str) or not CODE_RE.fullmatch(code):
+                raise ScreenRefused("同批裁定的策略代號無法核對")
+            directory = strategies_dir / code
+            record = read_record(directory)
+            if (not record or type(version) is not int or record.get("version") != version
+                    or record.get("code") != code or record.get("cancelled_batch_sha256")
+                    or record.get("pending_batch_sha256") not in (None, batch_sha256)):
+                raise ScreenRefused(f"{code}：待同批裁定的版本或批次無法核對")
+            current = (read_freeze(directory) or {}).get("current") or {}
+            status = freeze_status(directory)
+            lineage = record.get("lineage") or {}
+            family = record.get("family_id") or lineage.get("family_id")
+            kind, symbol = lineage.get("classification"), record.get("symbol")
+            meta = screen_metadata(directory, current) or {}
+            if (directory.is_symlink() or status.get("status") != "frozen" or status.get("deps_changed")
+                    or any(current.get(k) != record.get(k) for k in ("version", "sheet_sha256", "code_sha256"))
+                    or not isinstance(symbol, str) or not SYMBOL_RE.fullmatch(symbol) or kind not in ("A", "B")
+                    or meta.get("classification") != kind or not family or meta.get("family_id") != family):
+                raise ScreenRefused(f"{code}：同批裁定的分類或凍結版本無法核對")
+            digest = record.get("rules_hash")
+            if not batch_state.valid_digest(digest) or record.get("ruleset_id") != "two_round_v2":
+                raise ScreenRefused(f"{code}：首輪規則版本無法核對")
+            config = (record.get("rules_snapshot") or {}).get("rules_config") or record.get("config")
+            if config is not None:
+                if (not isinstance(config, dict) or v2_rules.canonical_hash(config) != digest
+                        or record["ruleset_id"] != config.get("ruleset_id")):
+                    raise ScreenRefused(f"{code}：首輪規則快照無法核對")
+                if digest not in configs:
+                    try:
+                        v2_rules.validate_rules(config)
+                    except ValueError as exc:
+                        raise ScreenRefused(f"{code}：首輪原規則快照無法核對") from exc
+                    configs[digest] = config
+            comparison = symbol, kind
+            if comparisons.setdefault(comparison, digest) != digest:
+                raise ScreenRefused("同一批次同品種與分類的篩選規則不同，無法一起裁定")
+            groups.setdefault(digest, {})[code] = (directory, record)
+        for digest in groups:
+            if digest not in configs:
+                current_rules = v2_rules.load_rules()
+                if current_rules.config_sha256 != digest:
+                    raise ScreenRefused("首輪原規則快照無法核對")
+                configs[digest] = current_rules.config
+        cohort_dir = _cohort_dir()
+        receipt = batch_state.publication(state_root, batch_sha256)
+        if receipt.get("versions") is not None and receipt["versions"] != versions:
+            raise ScreenRefused("原批次裁定的版本清單已改變")
+        published = receipt.get("state") == "published"
+        superseded_artifacts, current_artifacts = {}, {}
+        for (symbol, kind), digest in sorted(comparisons.items()):
+            locks.enter_context(cohort_lock(symbol, kind, cohort_dir=cohort_dir))
+            owner = batch_state.cohort_publisher(state_root, cohort_dir, symbol, kind)
+            if owner and owner != batch_sha256:
+                raise BlockingIOError("同組已有首輪裁定待完成，請稍後按原批次重試")
+            path = cohort_dir / f"{symbol}-{kind}.json"
+            if path.is_symlink():
+                raise ScreenRefused("同組候選名單不能是符號連結")
+            # A completed historical batch must not replace a newer rules revision.
+            owns_pending = any(r.get("pending_batch_sha256") == batch_sha256
+                               and r["symbol"] == symbol and r["lineage"]["classification"] == kind
+                               for _, r in groups[digest].values())
+            if path.is_file():
+                original = path.read_bytes().decode("utf-8")
+                artifact = json.loads(original)
+                if published:
+                    if (not isinstance(artifact, dict) or not _artifact_integrity(artifact)
+                            or (artifact.get("symbol"), artifact.get("classification"), artifact.get("rules_hash"))
+                            != (symbol, kind, digest)):
+                        raise ScreenRefused("既有首輪結果與目前同品種、同類候選使用的規則或名單不同")
+                    current_artifacts[symbol, kind] = artifact, {row["code"]: row for row in artifact["members"]}
+                    continue
+                if artifact.get("rules_hash") != digest:
+                    if (not owns_pending or v2_rules.load_rules().config_sha256 != digest
+                            or not _artifact_integrity(artifact)
+                            or (artifact.get("symbol"), artifact.get("classification")) != (symbol, kind)):
+                        raise ScreenRefused("既有首輪結果與目前同品種、同類候選使用的規則不同")
+                    superseded_artifacts[path.name] = original
+            elif published:
+                raise ScreenRefused("已發布批次的同組候選名單缺漏")
+        if published:
+            return _published_batch_decisions(groups, current_artifacts, configs)
+        # Every affected cohort lock is held through validation, publication, and pointer writes.
+        # A failed data check must leave existing candidates available across the entire batch.
+        prepared, results = [], {}
+        for digest, group in groups.items():
+            rules = {"config": configs[digest], "config_sha256": digest, "ruleset_id": "two_round_v2"}
+            try:
+                written, _ = _finalize_v2_cohorts(group, rules=rules, strategies_dir=strategies_dir,
+                                                  summary_path=None, release_batch=batch_sha256, prepared=prepared)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ScreenRefused(f"同批裁定的篩選證據無法核對：{exc}") from exc
+            if group.keys() - written.keys():
+                raise ScreenRefused("同批裁定時凍結版本或篩選資料已改變，請重新核對")
+            results.update({code: written[code] for code in group})
+        if not receipt:
+            batch_state.save_publication(state_root, batch_sha256, {"state": "publishing", "versions": versions,
+                "comparisons": [[symbol, kind, digest] for (symbol, kind), digest in comparisons.items()],
+                "configs": configs, "superseded_artifacts": superseded_artifacts})
+        for symbol, kind in comparisons:
+            batch_state.own_cohort(cohort_dir, symbol, kind, batch_sha256)
+        for artifact, record_updates in prepared:
+            _publish_v2_cohort(artifact, record_updates, cohort_dir)
+        batch_state.save_publication(state_root, batch_sha256, {"state": "published", "versions": versions})
+        return results
 
 
 def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validation_log=None,
@@ -948,7 +1298,9 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     """Reserve lineage N before invoking the isolated v2 scorer; fail closed without provenance."""
     from ..data import config
     from dataclasses import replace
-    from .v2_lineage import LineageError, LineageLedger, frozen_metadata
+    from .legacy_review import effective_metadata, record_qualification_matches
+    from .v2_lineage import LineageError, LineageLedger
+    from .v2_rules import canonical_hash
 
     ledger_path = config.settings().get("screen_v2", {}).get("family_ledger")
     if not ledger_path:
@@ -960,6 +1312,15 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
     lazy_ledger = pregate_policy.get("mode") == "enforce"
     ledger = None if lazy_ledger else LineageLedger(ledger_path)
     rules = rules_submission["rules"]
+    from ..operations.batches import BatchOperations
+    batch_members = (BatchOperations.screen_members(Path(code_dirs[0]).parent.parent / ".cache")
+                     if code_dirs else {})
+    def owner(code):
+        member = batch_members.get(code) or {}
+        pinned = (os.environ.get("FX_SCREEN_BATCH_SHA256")
+                  if len(code_dirs) == 1 and expected_version is not None and request_id else None)
+        return pinned or member.get("batch")
+
     intervals = rules["config"]["intervals"]
     development = intervals["development"]
     b_tune = intervals["b_tune"]
@@ -1017,6 +1378,7 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         class_ctx["A"] = v2_context(development, development, classification="A",
                                     authorization=a9_authorization)
     targets, refused, reservations, classifications, family_ids, existing, existing_targets = [], {}, {}, {}, {}, {}, {}
+    legacy_qualifications = {}
     skipped = {}
     log = validation_log_path(validation_log)
     for d in code_dirs:
@@ -1031,15 +1393,24 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
                     and old.get("sheet_sha256") == target.sheet_sha256
                     and old.get("code_sha256") == target.code_sha256)
             if same:
+                if not record_qualification_matches(target.dir, old):
+                    raise ScreenRefused("此版本首輪所綁定的補辦資格無法核實，請核對原始處置紀錄")
                 if old.get("ruleset_id") == rules["ruleset_id"] and old.get("rules_hash") == rules["config_sha256"]:
                     existing[target.code] = old
                     existing_targets[target.code] = target
                 else:
                     refused[target.code] = "此凍結版本已有篩選記錄；禁止依新規則重判，請升版後再送篩"
                 continue
+            digest = owner(target.code)
+            if (batch_state.member_cancelled(batch_members.get(target.code), {"version": target.version,
+                    "sheet_sha256": target.sheet_sha256, "code_sha256": target.code_sha256})
+                    or (digest and batch_state.cancellation_requested(target.dir.parent.parent / ".cache", digest))):
+                raise ScreenRefused("批次已取消，此凍結版本不再派發首輪")
             freeze = json.loads((target.dir / "凍結.json").read_text(encoding="utf-8"))
             current = freeze.get("current") if isinstance(freeze, dict) else None
-            metadata = frozen_metadata(target.code, current)
+            metadata = effective_metadata(target.dir, current)
+            if "screen_v2" not in current:
+                legacy_qualifications[target.code] = canonical_hash(metadata)
             family_id = metadata["family_id"]
             classification = metadata["classification"]
             evidence = metadata.get("source_evidence")
@@ -1172,11 +1543,23 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         record["submission_request_id"] = request_id
         record["family_id"] = reservation.family_id
         record["family_n"] = reservation.family_n
+        if code in legacy_qualifications:
+            record["legacy_qualification_sha256"] = legacy_qualifications[code]
+        batch = owner(code)
+        if batch:
+            _pending_score(record, batch, classifications[code])
         records[code] = record
         target = next(item for item in targets if item.code == code)
         # Persist the fully scored record before committing its validation-use row.
         # Same-version recovery can then repair the ledger without re-running gate 5.
-        write_record(target.dir, record)
+        if batch:
+            state_root = target.dir.parent.parent / ".cache"
+            with batch_state.batch_lock(state_root, batch):
+                if batch_state.cancellation_requested(state_root, batch):
+                    batch_state.mark_cancelled(record, batch)
+                write_record(target.dir, record)
+        else:
+            write_record(target.dir, record)
         sync_validation_use(record, target)
     requested_dirs = {Path(directory).name: Path(directory) for directory in code_dirs}
     write_inputs = {code: (requested_dirs[code], record) for code, record in records.items()

@@ -19,8 +19,10 @@ import numpy as np
 import pandas as pd
 
 from ..data.resample import resample
-from .evidence import build_platform_sizing_context, build_rounding_contract, write_ohlc_evidence
+from .evidence import applied_trade_through, build_platform_sizing_context, build_rounding_contract, write_ohlc_evidence
+from .freeze import read_verify, same_range
 from .sheet import CODE_NAME, SHEET_NAME, eval_lookback, file_sha256, parse, sheet_sha256
+from .sizing import receipt_sizing_issue, sizing_description, sizing_record
 from .verify import VerifyRefused, prepare
 
 SEED = 20261110
@@ -196,6 +198,12 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     if n < 1:
         raise VerifyRefused("--n 至少為 1")
     rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec)
+    verified = read_verify(code_dir)
+    if (verified and verified.get("passed") and verified.get("sheet_sha256") == rep.sheet_sha256
+            and verified.get("code_sha256") == rep.code_sha256
+            and same_range(verified.get("data_range"), {"start": rs.start.isoformat(), "end": rs.end.isoformat()})):
+        if issue := receipt_sizing_issue(rs.sizing_requirement, verified, expected=sizing_record(rs.kwargs["sizing"])):
+            raise VerifyRefused(issue)
     strat = rs.cls()
     res = run_backtest(rs.m1, strat, **rs.kwargs)
     trades = res.trades
@@ -203,6 +211,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     digits = 5 if spec_digits is None else int(spec_digits)
     tick = 10.0 ** -digits
     cost = rs.kwargs["cost"]
+    through = applied_trade_through(rs.spec, cost.trade_through_pips)
     digits_label = ("未設定（表格顯示默認 5 位）" if cost.trade_through_pips and spec_digits is None
                     else f"{digits} 位")
     chosen = pick(trades, n, seed)
@@ -219,6 +228,8 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
     m1 = rs.m1.reset_index(drop=True)
     m1_t = m1["time"]
     now = datetime.now(timezone.utc)
+    sizing = rs.kwargs["sizing"]
+    active_sizing = sizing_record(sizing)
 
     def combo_text(c):
         return f"{'做多' if c[0] == 'long' else '做空'}×{REASON_TEXT.get(c[1], c[1])}" + "".join(f"×{x}" for x in c[2:])
@@ -228,6 +239,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           "「符合 / 不符合 / 算不出來（規則單哪一句不夠明確）」。", ""]
     L += ["| 項目 | 內容 |", "|---|---|",
           f"| 生成時間（UTC） | {now:%Y-%m-%d %H:%M:%S} |",
+          f"| 校驗基礎倉位 | {sizing_description(active_sizing)}（{rs.sizing_source}） |",
           f"| 品種 / 判定週期 / 報價小數位 | {rs.symbol} / {rs.timeframe} / {digits_label}（最小單位 {tick:.{digits}f}） |",
           f"| 數據區間 | {rs.start.date()} ~ {rs.end.date()}（不含），暖機自 {rs.warm.date()} |",
           f"| 參數 | {'，'.join(f'{k}={v}' for k, v in params.items())} |",
@@ -239,8 +251,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
           f"| strategy.py 指紋 | `{file_sha256(code_dir / CODE_NAME)}` |"]
     if cost.commission_usd_per_lot:
         L += [f"| 往返佣金 | {cost.commission_usd_per_lot} USD / 手 |"]
-    if cost.trade_through_pips:
-        L += [f"| 穿價點數 | {cost.trade_through_pips} 點（pip） |"]
+    L += [f"| 穿價點數 | {through['trade_through_pips']} 點（pip） |"]
     if res.orders:
         st: dict = {}
         for o in res.orders:
@@ -249,19 +260,23 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
               "rejected": "觸發但被拒", "end_of_data": "數據結束時仍掛著"}
         L += [f"| 掛單 | 共 {len(res.orders)} 張：" + "、".join(f"{ST.get(k, k)} {v}" for k, v in sorted(st.items())) + " |"]
     L += [""]
-    if cost.trade_through_pips:
-        offset = float(rs.spec["pip_size"]) * float(cost.trade_through_pips)
+    if through["comparison"] == "trade_through":
+        offset = through["offset_price"]
         comparisons = (
             "止盈多單 bid_high >= 上界(target)，止盈空單 ask_low <= 下界(target)；"
             "多單 limit 入場 ask_open / ask_low <= 下界(limit_price)，"
             "空單 limit 入場 bid_open / bid_high >= 上界(limit_price)。"
         )
-        eps = float(rs.spec["pip_size"]) * 1e-6
+        eps = through["epsilon_price"]
         precision = f"epsilon = pip_size × 1e-6 = {eps!r} 價格單位"
         boundaries = "上界(level) = level + offset − epsilon；下界(level) = level − offset + epsilon。"
         L += ["穿價說明：報告提到的「觸發／觸及」須按此 offset 門檻重新核算。",
               f"{precision}；offset = pip_size × 穿價點數 = {offset!r} 價格單位；"
               f"{boundaries}{comparisons}", ""]
+    else:
+        L += ["止盈與 limit 掛單採觸價比較，價格偏移 offset = 0，價格容差 epsilon = 0。",
+              "多單止盈 bid_high >= target，空單止盈 ask_low <= target。"
+              "多單 limit 入場看 ask_open / ask_low <= limit_price，空單看 bid_open / bid_high >= limit_price。", ""]
     L += ["說明：", "",
           f"- {FINGERPRINT_TEXT}",
           "- 時間一律 UTC，K 線以開盤時刻標記；「收盤時刻」是名義收盤（M15 那根 10:00 開、10:15 收）。",
@@ -401,6 +416,8 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
             trades, allp, spec=rs.spec, cost=rs.kwargs["cost"], sizing=rs.kwargs["sizing"],
             initial_balance=rs.kwargs["initial_balance"], start_time=rs.start, cutoff_time=cutoff,
         )
+        platform_context["verification_sizing"] = active_sizing
+        platform_context["verification_sizing_source"] = rs.sizing_source
         L += _platform_sizing_lines(platform_context)
         npz_path, manifest_path = write_ohlc_evidence(
             rs.m1, path.with_suffix(".npz"), symbol=rs.symbol,
@@ -413,6 +430,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         L += ["## 獨立核對用 OHLC 附件", "",
               f"原始連續 M1 bid/ask OHLC 與規則單所需週期的已收盤 OHLC：`{npz_path.name}`；資料說明、取整契約及 SHA-256：`{manifest_path.name}`。",
+              "止盈與 limit 掛單的實際穿價點數見 manifest 的 `platform_context.applied_trade_through.trade_through_pips`。同處的 `offset_price` 與 `epsilon_price` 以報價為單位。",
               f"暖機請求下界 {_fmt_t(rs.warm)}；實際首根 M1、各週期首末根與行數見 manifest 的 `timeframe_bounds`。",
               f"M1 僅含開盤早於截止 {_fmt_t(cutoff)}（不含）的來源列；附件保留來源缺口，不保證首根恰落在暖機下界。",
               "高週期首根可能是跨越暖機下界的部分 bar；manifest 標示實際邊界，不表示已濾除更早來源列。bar 只有在名義收盤時間不晚於判定時間時才可作歷史；判定 bar 還須開盤時間不早於調參起點。",

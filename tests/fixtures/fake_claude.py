@@ -67,6 +67,12 @@ def main(scenario_path: str) -> int:
     code = m.group(1) if m else "unknown"
     m = re.search(r"抽查報告-\d{8}-\d{6}\.md", task)
     report = m.group(0) if m else "抽查報告.md"
+    if role in ("sheet", "ruling") and act.get("read", True):
+        source = Path("strategies") / code / "來源" / act.get("read_file", "01-原始說明.md")
+        emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read",
+             "id": "source-read", "input": {"file_path": str(source.resolve())}}]}})
+        emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "source-read",
+             "is_error": not source.is_file() or act.get("read_error", False), "content": "fixture read"}]}})
     for rel, name in (act.get("write") or {}).items():
         p = Path(os.getcwd()) / rel.replace("__CODE__", code).replace("__REPORT__", report)
         p.parent.mkdir(parents=True, exist_ok=True)

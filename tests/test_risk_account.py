@@ -2472,3 +2472,66 @@ def test_zero_or_null_existing_mark_blocks_other_channel_entry(tmp_path, reliabl
     ]
     assert account.compare(tmp_path / "zero-null-mark-replay.sqlite3")["equal"] is True
 
+
+def test_manual_guard_blocks_real_shadow_signals_only_in_portfolio(tmp_path):
+    journal = _journal(tmp_path / "paper")
+    with journal.connect() as db:
+        native = list(db.iterdump())
+    cfg = Config.from_dict({"enabled": True, "effective_from": "2026-11-26T00:00:00Z"})
+    account = Account(cfg, tmp_path / "portfolio.sqlite3", [journal])
+    account.manual_mode("halted", 0, now="2026-11-26T00:00:01Z")
+    guarded = account.advance(now="2026-11-26T00:07:00Z")
+    assert any("manual_halted" in json.loads(d[6]) for d in guarded["decisions"])
+    assert guarded["fills"] == []
+    assert guarded["state"]["included"]["paper"]
+    assert account.compare(tmp_path / "replay.sqlite3")["equal"]
+    with journal.connect() as db:
+        assert list(db.iterdump()) == native
+
+
+def test_observation_failure_allows_durable_tightening_before_new_signals(tmp_path, monkeypatch):
+    from fx.risk import account as account_module
+    from fx.risk.config import time_ns
+    from fx.risk.monitor import PortfolioMonitor
+
+    start = "2026-11-26T00:00:00Z"
+    settings = {"risk_account": {"enabled": True, "effective_from": start}}
+    full = _journal(tmp_path / "loaded" / "paper")
+    empty = Journal(tmp_path / "initial" / "paper")
+    empty.create(full.info()[0], b"")
+    empty.set_status({"state": "current", "as_of": start})
+    source = empty
+    def journals():
+        if source is None:
+            raise OSError("來源目錄暫時無法讀取")
+        return [source]
+    now = time_ns(start)
+    monkeypatch.setattr(account_module, "_now_ns", lambda value=None: now if value is None else value)
+    monitor = PortfolioMonitor(settings, tmp_path)
+    monitor.account = Account(monitor.cfg, tmp_path / "account.sqlite3", journals)
+    with pytest.raises(ValueError, match="首次巡檢"):
+        monitor.change("halted", 0)
+    assert monitor.observe()["revision"] == 0
+    source = None
+    now += 60_000_000_000
+    assert monitor.observe()["error"] == "來源目錄暫時無法讀取"
+    with pytest.raises(ValueError):
+        monitor.change("reduce_only", True)
+    assert monitor.change("reduce_only", 0)["error"] == "來源目錄暫時無法讀取"
+    with pytest.raises(ValueError, match="已更新"):
+        monitor.change("halted", 0)
+    with pytest.raises(ValueError, match="只可收緊"):
+        monitor.change("allow", 1)
+    tightened = monitor.change("halted", 1)
+    assert (tightened["revision"], tightened["mode"], tightened["error"]) == (2, "halted", "來源目錄暫時無法讀取")
+    with pytest.raises(ValueError, match="只可收緊"):
+        monitor.change("reduce_only", 2)
+    source = full
+    now = time_ns("2026-11-26T00:07:00Z")
+    assert monitor.observe()["error"] is None
+    result = monitor.account.status()
+    assert any("manual_halted" in json.loads(d[6]) for d in result["decisions"])
+    assert not result["fills"]
+    assert monitor.change("allow", 2)["revision"] == 3
+    assert monitor.account.compare(tmp_path / "replay.sqlite3")["equal"]
+

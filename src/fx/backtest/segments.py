@@ -104,6 +104,7 @@ def has_current_legacy_screen_record(strategy: str, symbol: str) -> bool:
     import json
     from ..data.config import ROOT
     from ..stratgen.freeze import current_hashes, read_freeze
+    from ..screen.legacy_review import has_qualification
 
     code_dir = Path(ROOT) / "strategies" / strategy
     if code_dir.is_symlink() or not code_dir.is_dir():
@@ -124,7 +125,7 @@ def has_current_legacy_screen_record(strategy: str, symbol: str) -> bool:
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
     if isinstance(current, dict) and record.get("version") != current.get("version"):
         return False
-    if isinstance(current, dict) and "screen_v2" in current:
+    if isinstance(current, dict) and ("screen_v2" in current or has_qualification(code_dir, current.get("version"))):
         return False
     return True
 
@@ -142,7 +143,14 @@ def requires_v2_holdout_receipt(symbol: str, strategy: str, *, metadata: dict | 
         from ..screen.v2_rules import snapshot_for_submission
         active = snapshot_for_submission().enabled
     if not active:
-        return False
+        from ..data.config import ROOT
+        from ..screen.legacy_review import has_qualification
+        from ..stratgen.freeze import read_freeze
+        directory = ROOT / "strategies" / strategy
+        freeze = read_freeze(directory)
+        current = freeze.get("current") if isinstance(freeze, dict) else None
+        version = current.get("version") if isinstance(current, dict) else None
+        return has_qualification(directory, version)
     if metadata is not None:
         return True
     return not has_current_legacy_screen_record(strategy, symbol)
@@ -223,14 +231,15 @@ def _v2_strategy_metadata(strategy: str) -> dict | None:
         return None
     try:
         from ..data.config import ROOT
+        from ..screen.legacy_review import has_qualification, screen_metadata
         import json
         path = ROOT / "strategies" / strategy / "凍結.json"
         raw = json.loads(path.read_text(encoding="utf-8"))
         current = raw.get("current") if isinstance(raw, dict) else None
-        meta = current.get("screen_v2") if isinstance(current, dict) else None
+        meta = screen_metadata(path.parent, current)
         if isinstance(meta, dict):
             return {**meta, "freeze_version": current.get("version")}
-        if isinstance(current, dict) and "screen_v2" in current:
+        if isinstance(current, dict) and ("screen_v2" in current or has_qualification(path.parent, current.get("version"))):
             return {"_invalid_screen_v2_metadata": True, "freeze_version": current.get("version")}
         return None
     except (OSError, ValueError, TypeError):

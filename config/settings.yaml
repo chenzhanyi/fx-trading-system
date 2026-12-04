@@ -77,9 +77,9 @@ validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追
 
 # 組合模擬帳戶風控（版本化；初版只服務模擬帳戶，不接真實下單路徑）。
 risk_account:
-  enabled: false
+  enabled: true
   version: 1
-  effective_from: "2026-11-26T00:00:00Z"
+  effective_from: "2026-12-04T04:36:00Z"
   initial_balance: 10000.0
   max_trade_risk_pct: 1.0
   max_open_risk_pct: 4.0
@@ -106,6 +106,9 @@ screen_v2:
   cohort_dir: data/screen_v2/cohorts
 
 # 策略生成編排（分析平台「策略生成」頁使用本機 Codex 或 Claude Code CLI）。見 src/fx/genflow/。
+core_assistant:
+  model: gpt-6.2-astra
+
 gen:
   provider: codex             # 首次啟動的預設；控制台「策略生成」頁可切換，並保存本機選擇
   claude_bin: claude          # 命令名或絕對路徑；找不到時再試 ~/.npm-global/bin/claude 等常見位置
@@ -192,6 +195,7 @@ shadow:
     windows-office:
       enabled: true          # 辦公室工作站：worker CPU 上限 50%（最低優先級）、單項 8 GiB、單進程 6 GiB、同時一項（遠端 workstation.json，2026-11-22 用戶同意開放研究）
       research_enabled: true  # 2026-11-22 起接研究回測／調優；影子行情工作照舊
+      screen_a_cache_only: true # A 類首輪只可重用 SHA 相符的工作站行情，缺檔由歷史資料同步補齊。
       host: 100.86.44.110
       port: 22
       host_key_alias: "[127.0.0.1]:9090" # 沿用既有 pinned key identity，SSH 不依賴 UU 本機映射

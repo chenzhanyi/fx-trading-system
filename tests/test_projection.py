@@ -230,6 +230,18 @@ def test_screen_old_current_version_record_stays_current(tmp_path, monkeypatch):
     assert screen["cards"][0]["state"] == "normal"
 
 
+def test_screen_summary_counts_version_bound_archive_once(tmp_path, monkeypatch):
+    from fx.web import projection_pages
+
+    monkeypatch.setattr(projection_pages, "_screen_rows", lambda app: [
+        {"code": "old_winner", "record_state": "none",
+         "archived": {"screened_at": "2026-11-01T00:00:00+00:00", "passed": True}},
+        {"code": "fresh", "record_state": "none"}])
+    result = loaders(_app(tmp_path), "screen", datetime(2026, 11, 27, tzinfo=timezone.utc))["screen"]()
+    assert result["summary"] == {"current": 0, "passed": 0, "failed": 0, "historical": 1, "not_screened": 1}
+    assert result["cards"][0]["reason_code"] == "SCREEN_ARCHIVED_RESULTS"
+
+
 def test_gen_summary_excludes_stale_tasks_but_keeps_total(tmp_path):
     app = _app(tmp_path)
     for code, updated in (("old", "2026-11-25T00:00:00+00:00"),
@@ -266,8 +278,16 @@ def test_gen_settled_states_never_age_into_stale_but_running_does(tmp_path):
 
 
 def test_gen_rows_follow_api_gen_derived_states(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from fx.data import config
     from fx.genflow import flow
-    monkeypatch.setattr(flow, "superseded", lambda: {"old": {"by": "new", "basis": "x"}})
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    source = tmp_path / "config" / "superseded.yaml"
+    source.parent.mkdir()
+    source.write_text("old: {by: new, basis: x}", encoding="utf-8")
+    reads = Mock(wraps=flow.superseded)
+    monkeypatch.setattr(flow, "superseded", reads)
     app = _app(tmp_path)
     for code, state in (("old", "engine_gap"), ("bb", "freezable"), ("ok", "frozen")):
         task = Path(app.strategies_dir) / code
@@ -277,12 +297,17 @@ def test_gen_rows_follow_api_gen_derived_states(tmp_path, monkeypatch):
         }), encoding="utf-8")
     now = datetime(2026, 11, 27, tzinfo=timezone.utc)
     panel = loaders(app, "gen", now)["gen"]()
+    assert reads.call_count == 1
     from fx.web.projection_pages import _task_rows
     states = {r["code"]: r["state"] for r in _task_rows(app)}
     assert states == {"old": "superseded", "bb": "review_failed", "ok": "frozen"}
     assert {c["code"] for c in panel["cards"]} == {"bb", "ok"}
     s = panel["summary"]
     assert (s["total"], s["failed"], s["frozen"], s["needs_you"]) == (2, 1, 1, 0)
+    source.write_text("ok: {by: new, basis: x}", encoding="utf-8")
+    assert {r["code"]: r["state"] for r in _task_rows(app)} == {
+        "old": "engine_gap", "bb": "review_failed", "ok": "superseded"}
+    assert reads.call_count == 3
 
 
 def test_gen_card_shows_workspace_tool_failure(tmp_path):

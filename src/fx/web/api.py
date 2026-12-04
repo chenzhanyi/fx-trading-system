@@ -9,8 +9,10 @@ import json
 import math
 import re
 import threading
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
+from stat import S_ISREG
 
 import numpy as np
 import pandas as pd
@@ -61,6 +63,42 @@ def _file_stat_signature(st) -> tuple[int, int, int, int, int]:
     return (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
 
 
+class _MetadataCache:
+    """列表每份文件只留最新解析結果，掃描時清理已移除的目錄。"""
+
+    def __init__(self):
+        self._entries = {}
+        self._lock = threading.Lock()
+
+    def read(self, path: Path, loader):
+        for _ in range(2):
+            st = path.stat()
+            if not S_ISREG(st.st_mode):
+                raise OSError(f"不是一般文件：{path.name}")
+            signature = _file_stat_signature(st)
+            with self._lock:
+                hit = self._entries.get(path)
+            if hit and hit[0] == signature:
+                # 回應包含可變的巢狀參數，各請求各自持有一份。
+                return deepcopy(hit[1])
+            value = loader(path)
+            if _file_stat_signature(path.stat()) == signature:
+                with self._lock:
+                    self._entries[path] = (signature, value)
+                return deepcopy(value)
+        raise OSError(f"讀取期間文件已變更：{path.name}")
+
+    def retain_directories(self, directories: set[Path]):
+        with self._lock:
+            for path in list(self._entries):
+                if path.parent not in directories:
+                    del self._entries[path]
+
+
+def _load_clean_json(path: Path):
+    return clean(json.loads(path.read_text(encoding="utf-8")))
+
+
 @dataclass
 class App:
     runs_dir: Path
@@ -72,6 +110,7 @@ class App:
     strategies_dir: Path | None = None                    # 篩選記錄所在；默認倉庫根 strategies/
     _json_cache: dict = field(default_factory=dict)
     _availability_cache: dict = field(default_factory=dict, init=False)
+    _run_metadata: _MetadataCache = field(default_factory=_MetadataCache, init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self):
@@ -116,7 +155,7 @@ class App:
             hit = self._json_cache.get(key)
             if hit and hit[0] == signature:
                 return hit[1]
-        obj = clean(json.loads(path.read_text(encoding="utf-8")))
+        obj = _load_clean_json(path)
         with self._lock:
             if len(self._json_cache) > 64:
                 self._json_cache.clear()
@@ -207,16 +246,15 @@ def _freeze_row(fz) -> dict | None:
 
 
 def _run_row(app: App, d: Path) -> dict | None:
+    """只重用檔案輸入，策略註冊表與分段按當前設定解讀。"""
     try:
-        params = app.load_json(d / "params.json")
+        params = app._run_metadata.read(d / "params.json", _load_clean_json)
     except (OSError, ValueError):
         return None
-    summary = {}
-    if (d / "summary.json").is_file():
-        try:
-            summary = app.load_json(d / "summary.json")
-        except (OSError, ValueError):
-            summary = {}
+    try:
+        summary = app._run_metadata.read(d / "summary.json", _load_clean_json)
+    except (OSError, ValueError):
+        summary = {}
     key = app.strategy_key(params, d.name)
     info = app.strategy_info(key, params.get("strategy_params") or {})
     m = re.match(r"(\d{8})-(\d{6})", d.name)
@@ -224,6 +262,7 @@ def _run_row(app: App, d: Path) -> dict | None:
     secs = sum(float(params.get(k) or 0) for k in ("load_seconds", "run_seconds")) or None
     return {
         "run_id": d.name, "strategy_key": key, "strategy_title": info["title"],
+        "recorded_strategy_key": params.get("strategy_key"),
         "symbol": params.get("symbol"), "timeframe": params.get("timeframe"),
         "start": params.get("start"), "end": params.get("end"),
         "segment": app.segment_of(params), "holdout": bool(params.get("holdout")),
@@ -297,12 +336,15 @@ def run_availability(app: App, run_id: str) -> tuple[bool, str | None]:
 
 def list_runs(app: App) -> tuple[int, dict]:
     rows = []
+    directories = set()
     if app.runs_dir.is_dir():
         for d in sorted(app.runs_dir.iterdir(), reverse=True):
-            if d.is_dir() and RUN_ID_RE.fullmatch(d.name) and (d / "params.json").is_file():
+            if d.is_dir() and RUN_ID_RE.fullmatch(d.name):
                 r = _run_row(app, d)
                 if r is not None:
+                    directories.add(d)
                     rows.append(r)
+    app._run_metadata.retain_directories(directories)
     return 200, {"runs": rows}
 
 
@@ -524,6 +566,8 @@ def stop_reason(rec: dict) -> str | None:
     """篩選記錄停下的一句話原因（控制台計劃 P1-3），只讀記錄裡已有的數值，不重算。"""
     if not isinstance(rec, dict):
         return None
+    if (rec.get("cohort") or {}).get("status") == "batch_cancelled":
+        return "批次已取消，首輪統計已保留"
     if rec.get("passed"):
         return "全部通過"
     sid = rec.get("stopped_at")
@@ -573,13 +617,28 @@ def _tune_reason():
     return REASON
 
 
+def _screen_history_summary(directory, freeze, record_state):
+    from ..screen.legacy_history import archived_record
+    from ..screen.legacy_review import last_disposition
+
+    if freeze["status"] != "frozen" or record_state == "current":
+        return {"archived": None, "legacy_disposition": None}
+    disposition = last_disposition(directory, freeze)
+    return {"archived": archived_record(directory, freeze),
+            "legacy_disposition": disposition["status"] if disposition else None}
+
+
 def screen_list(app: App) -> tuple[int, dict]:
+    from ..screen.core import record_batch_status
+    from ..screen.tune_gate import list_tune_reason_reader
     from ..stratgen.freeze import freeze_status
+    cancellations = {}
     summary = _summary(app)
+    tune_reason = list_tune_reason_reader()
     rows = []
     for d in _strategy_dirs(app):
         fz = freeze_status(d)
-        rec = _read_json(d / "篩選記錄.json")
+        rec = record_batch_status(d, _read_json(d / "篩選記錄.json"), cancellations=cancellations)
         rec = rec if isinstance(rec, dict) else None
         state = _record_state(rec, fz)
         info = _sheet_info(d)
@@ -590,10 +649,10 @@ def screen_list(app: App) -> tuple[int, dict]:
                          for key, value in (rec.get("gates") or {}).items()} if rec else {})
         tune_why = None
         if fz["status"] == "frozen" and fz.get("version"):
-            from ..screen.tune_gate import untuned_b_reason
-            tune_why = untuned_b_reason(d, fz["version"])
+            tune_why = tune_reason(d, fz["version"])
         rows.append({"code": d.name, **info, "tune_required": tune_why, "tune_excluded": tune_why is not None and tune_why != _tune_reason(), "freeze": {"status": fz["status"], "label": fz["label"],
                                                         "version": fz.get("version")},
+                     **_screen_history_summary(d, fz, state),
                      "record_state": state, "record_version": rec.get("version") if rec else None,
                      "gates": gates, "passed": bool(rec and rec.get("passed")),
                      "gate_statuses": gate_statuses,
@@ -610,6 +669,7 @@ def screen_list(app: App) -> tuple[int, dict]:
 
 
 def screen_detail(app: App, code: str) -> tuple[int, dict]:
+    from ..screen.core import record_batch_status
     from ..stratgen.freeze import freeze_status
     if not isinstance(code, str) or not CODE_RE.fullmatch(code):
         raise ApiError(400, "策略代號格式不對")
@@ -617,11 +677,12 @@ def screen_detail(app: App, code: str) -> tuple[int, dict]:
     if d.parent != app.strategies_dir or not d.is_dir():
         raise ApiError(404, "找不到這個策略")
     fz = freeze_status(d)
-    rec = _read_json(d / "篩選記錄.json")
+    rec = record_batch_status(d, _read_json(d / "篩選記錄.json"))
     rec = rec if isinstance(rec, dict) else None
     out = {"code": code, **_sheet_info(d), "freeze": {"status": fz["status"], "label": fz["label"],
                                                        "version": fz.get("version")},
            "record_state": _record_state(rec, fz), "record": None, "correlation": None}
+    out.update(_screen_history_summary(d, fz, out["record_state"]))
     if rec:
         sys_sha = (rec.get("system_sha256") or {}).get("combined")
         keep = {k: rec.get(k) for k in ("code", "name", "version", "symbol", "timeframe", "screened_at",

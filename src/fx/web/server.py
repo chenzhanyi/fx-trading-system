@@ -50,7 +50,8 @@ INDEPENDENT_OPERATIONS_POSTS = {"/api/operations/recovery/ack", "/api/operations
 MANAGEMENT_DRAIN_CAP = 1024 * 1024
 MANAGEMENT_DRAIN_DEADLINE_S = 2.0
 BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
-BATCH_LEDGER_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/ledger-review")
+BATCH_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/(ledger-review|first-round-review)")
+LEGACY_REVIEW_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/legacy-review")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -77,6 +78,7 @@ class Server(ThreadingHTTPServer):
         self.jobs = jobs
         self.gen = gen
         self.console = console
+        self.portfolio_monitor = None
         self.external_intake_root = external_intake_root
         # Managed operations are injected as in-process adapters. The HTTP server
         # never shells out to a manager that calls back into this same server.
@@ -253,11 +255,10 @@ class Server(ThreadingHTTPServer):
             return []
         try:
             with self.admission_gate.work_lease("screen-auto-dispatch"):
-                reserved = BatchOperations.pending_screen_codes(self.app.strategies_dir.parent / ".cache")
+                members = BatchOperations.screen_members(self.app.strategies_dir.parent / ".cache")
                 generating = getattr(self.gen, "is_active", None)
-                candidates = (d for d in api._strategy_dirs(self.app) if d.name not in reserved
-                              and not (generating and generating(d.name)))
-                jobs = self.screen_jobs.submit_available(candidates, hosts)
+                candidates = (d for d in api._strategy_dirs(self.app) if not (generating and generating(d.name)))
+                jobs = self.screen_jobs.submit_available(candidates, hosts, batch_members=members)
         except AdmissionClosed:
             self._auto_screen_status = {"state": "maintenance", "last_checked": int(time.time())}
             return []
@@ -336,6 +337,8 @@ class Server(ThreadingHTTPServer):
         return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
 
     def server_close(self):
+        if self.portfolio_monitor is not None:
+            self.portfolio_monitor.close()
         batch_scheduler = getattr(self, "batch_scheduler", None)
         if batch_scheduler is not None:
             batch_scheduler.stop()
@@ -445,7 +448,8 @@ class Handler(BaseHTTPRequestHandler):
                     path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
-            elif method == "POST" and (path == EXTERNAL_VALIDATION_PATH or BATCH_LEDGER_REVIEW_PATH.fullmatch(path)):
+            elif method == "POST" and (path in (EXTERNAL_VALIDATION_PATH, "/api/operations/assistant")
+                                       or BATCH_REVIEW_PATH.fullmatch(path) or LEGACY_REVIEW_PATH.fullmatch(path)):
                 from ..operations.admission import AdmissionClosed
                 try:
                     # Admit under the server lock, then run backtest work without
@@ -612,6 +616,28 @@ class Handler(BaseHTTPRequestHandler):
         con = self.server.console
         if con is None:
             raise ApiError(404, "沒有這個接口")
+        if method == "GET" and path.startswith("/api/operations/service-log/"):
+            from .service_logs import service_logs
+            return 200, service_logs(self.server.app.strategies_dir.parent,
+                                     path.removeprefix("/api/operations/service-log/"))
+        if method == "POST" and path == "/api/operations/assistant":
+            from .core_assistant import reply
+            self._check_token()
+            return 200, reply(self, self._read_json(32768))
+        if path == "/api/operations/shadow-guard":
+            monitor = self.server.portfolio_monitor
+            if monitor is None:
+                raise ApiError(503, "組合模擬監測尚未啟動")
+            if method == "GET":
+                return 200, monitor.snapshot
+            self._check_token()
+            body = self._read_json(1024)
+            if not isinstance(body, dict) or set(body) != {"mode", "revision"}:
+                raise ApiError(400, "請指定影子模擬模式與目前版本")
+            try:
+                return 200, monitor.change(body["mode"], body["revision"])
+            except ValueError as exc:
+                raise ApiError(409, str(exc)) from None
         if path == "/api/operations" and method == "GET":
             snapshot_fn = self.server.operations_snapshot
             if snapshot_fn is None:
@@ -629,6 +655,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(503, "受控作業狀態格式錯誤")
             batches = self.server.batch_manager
             snapshot = dict(snapshot)
+            monitor = getattr(self.server, "portfolio_monitor", None)
+            if monitor is not None:
+                snapshot["shadow_portfolio"] = monitor.snapshot
             snapshot["batches"] = batches.listing() if batches is not None else {"batches": []}
             # 與菜單欄同一套中文標籤與暫停原因（控制台計劃 P1-2）
             try:
@@ -657,7 +686,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.batch_manager is None:
                 raise ApiError(503, "批次管理尚未啟用")
             return 200, self.server.batch_manager.detail(match.group(1))
-        match = BATCH_LEDGER_REVIEW_PATH.fullmatch(path)
+        match = BATCH_REVIEW_PATH.fullmatch(path)
         if match and method == "POST":
             self._check_token()
             if self.server.batch_manager is None:
@@ -666,7 +695,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or set(body) - {"review_id"}:
                 raise ApiError(400, "覆核請求格式不符")
             try:
-                return 200, self.server.batch_manager.review_ledgers(match.group(1), body.get("review_id"))
+                manager = self.server.batch_manager
+                review = manager.review_first_round if match.group(2) == "first-round-review" else manager.review_ledgers
+                return 200, review(match.group(1), body.get("review_id"))
             except (ValueError, RuntimeError) as exc:
                 raise ApiError(409, str(exc)) from None
         match = BATCH_CONTROL_PATH.fullmatch(path)
@@ -833,6 +864,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/live/bars":
             return con.live_bars(q or {})
         if path == "/api/strategies":
+            if (q or {}).get("view") == "preview":
+                return con.strategies(lint_mode="cached")
             return con.strategies()
         m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE, path)
         if m:
@@ -894,6 +927,8 @@ class Handler(BaseHTTPRequestHandler):
                 step = body.get("step")
                 if not isinstance(step, str):
                     raise ApiError(400, "沒有指明重跑哪一步")
+                if step == "verify":
+                    return 200, gen.rerun(code, step, review_revision=body.get("review_revision"))
                 return 200, gen.rerun(code, step)
             raise ApiError(404, "沒有這個接口")
         except FlowError as e:
@@ -943,6 +978,8 @@ class Handler(BaseHTTPRequestHandler):
                 return False, "生成流程記錄不存在或格式無法讀取"
         try:
             if method == "GET":
+                if path == "/api/inbox/summary":
+                    return 200, inbox.summary()
                 if path == "/api/inbox":
                     payload = inbox.list()
                     for idea in payload.get("ideas", []):
@@ -1066,6 +1103,9 @@ class Handler(BaseHTTPRequestHandler):
             from .risk_view import risk_account, risk_compare_reports
             if path == RISK_COMPARE_REPORTS_PATH:
                 return risk_compare_reports()
+            monitor = getattr(getattr(self, "server", None), "portfolio_monitor", None)
+            if monitor is not None and monitor.config_error:
+                raise ApiError(503, monitor.config_error)
             page = q.get("page", "1")
             page_size = q.get("page_size", "25")
             if path == RISK_PATH:
@@ -1108,9 +1148,11 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 self._check_token()
                 body = self._read_json(8192)
-                if not isinstance(body, dict) or "items" not in body or set(body) - {"items", "worker"}:
+                if (not isinstance(body, dict) or "items" not in body or set(body) - {"items", "worker", "only_new"}
+                        or type(body.get("only_new", False)) is not bool):
                     raise ApiError(400, "請提供要篩選的策略列表")
-                return 202, self.server.screen_jobs.submit_batch(body["items"], body.get("worker", "auto"))
+                return 202, self.server.screen_jobs.submit_batch(body["items"], body.get("worker", "auto"),
+                                                                 only_new=body.get("only_new", False))
             raise ApiError(405, "不支持的請求")
         screen_cancel = re.fullmatch(r"/api/screen/jobs/([0-9a-f]{12})/cancel", path)
         if screen_cancel:
@@ -1120,6 +1162,38 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(self._read_json(1024), dict):
                 raise ApiError(400, "請求格式不對")
             return 200, self.server.screen_jobs.cancel(screen_cancel.group(1))
+        legacy_review = LEGACY_REVIEW_PATH.fullmatch(path)
+        if legacy_review:
+            from ..screen.legacy_review import LegacyReviewError, apply_legacy, inspect_legacy
+            if method == "POST":
+                self._check_token()
+            directory = app.strategies_dir / legacy_review.group(1)
+            if directory.is_symlink():
+                raise ApiError(400, "策略目錄不能是符號鏈結")
+            if not directory.is_dir():
+                raise ApiError(404, "找不到這個策略")
+            try:
+                if method == "GET":
+                    return 200, inspect_legacy(directory)
+                if method != "POST":
+                    raise ApiError(405, "不支持的請求")
+                body = self._read_json(8192)
+                if (not isinstance(body, dict) or set(body) - {"action", "revision", "note"}
+                        or not isinstance(body.get("action"), str)
+                        or body["action"] not in {"qualify", "defer", "review", "close_review", "reopen", "preserve"}
+                        or not isinstance(body.get("revision"), str) or not re.fullmatch(r"[0-9a-f]{64}", body["revision"])
+                        or not isinstance(body.get("note", ""), str)):
+                    raise ApiError(400, "請提供畫面上的處理動作及證據版本")
+                note = body.get("note", "").strip()
+                if len(note) > 500:
+                    raise ApiError(413, "處理備註最多 500 字，請縮短後重試")
+                if body["action"] in {"close_review", "reopen"} and not note:
+                    raise ApiError(400, "請填寫複核結論或重開原因")
+                return 200, apply_legacy(directory, body["action"], body["revision"], note=note)
+            except LegacyReviewError as exc:
+                raise ApiError(409, str(exc)) from None
+            except OSError:
+                raise ApiError(503, "暫時無法讀寫舊版處理紀錄，請重新讀取證據後重試") from None
         screen_job = re.fullmatch(r"/api/screen/" + GEN_CODE_RE + r"/job", path)
         if screen_job:
             code = screen_job.group(1)
@@ -1165,10 +1239,13 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             body = self._read_json(8192)
             required = {"name", "strategy", "source", "version"}
-            if not isinstance(body, dict) or set(body) != required:
+            if not isinstance(body, dict) or set(body) not in (required, required | {"run_id"},
+                                                               required | {"run_id", "quote_digits"}):
                 raise ApiError(400, "請提供管道代號、策略、行情來源和凍結版本")
+            if "quote_digits" in body and (type(body["quote_digits"]) is not int or body["quote_digits"] < 0):
+                raise ApiError(400, "請提供畫面核對的報價精度")
             name, strategy, source, version = (body.get(k) for k in ("name", "strategy", "source", "version"))
-            from ..shadow.runner import ID_RE, journal_root
+            from ..shadow.runner import ID_RE, journal_for, journal_root
             from ..bridge.livestore import SOURCE_RE
             from ..strategies.loader import CODE_RE
             from ..data import config
@@ -1182,6 +1259,21 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "凍結版本須為正整數")
             cfg = config.settings()
             symbols = config.symbols()
+            if "run_id" in body:
+                from .run_shadow import preview
+                choice = preview(self.server.app, body["run_id"], cfg, symbols=symbols)
+                if choice.get("existing_pipeline"):
+                    if (name, strategy, version, source) != (
+                            choice["existing_pipeline"], choice["strategy"], choice["version"], choice["source"]):
+                        raise ApiError(409, "這筆回測已有其他登記資料，請重新核對。")
+                    saved, status = journal_for(journal_root(cfg), name).info()
+                    return 200, {"id": name, "config": saved, "status": status, "existing": True}
+                if not choice["eligible"]:
+                    raise ApiError(409, choice["reason"] + "、".join(choice.get("differences", [])))
+                if "quote_digits" in body and body["quote_digits"] != choice["quote_precision"]["digits"]:
+                    raise ApiError(409, "核對的報價精度已變更，請重新載入回測。")
+                if (strategy, version, name) != (choice["strategy"], choice["version"], choice["name"]):
+                    raise ApiError(409, "所選策略或版本與來源回測不同，請重新核對。")
             code_dir = self.server.console.strategy_dir(strategy) if self.server.console else self.server.app.strategies_dir / strategy
             from ..stratgen.freeze import read_freeze
             frozen = read_freeze(code_dir)
@@ -1195,8 +1287,11 @@ class Handler(BaseHTTPRequestHandler):
                 bridge = self.server.console.bridge_view() if self.server.console else {"sources": []}
                 if not live_symbol_ok(bridge, source, symbol):
                     raise ApiError(400, "所選來源目前沒有這個品種的實時行情")
+                registration = ({"source_run": body["run_id"], "expected_deps_sha256": choice["deps_sha256"],
+                                 "expected_quote_digits": choice["quote_precision"]["digits"]}
+                                if "run_id" in body else {})
                 journal = register_default(journal_root(cfg), name, code_dir, source, cfg, symbols,
-                                           expected_version=version)
+                                           expected_version=version, **registration)
                 saved, status = journal.info()
                 return 201, {"id": saved["id"], "config": saved, "status": status}
             except ApiError:
@@ -1333,8 +1428,12 @@ class Handler(BaseHTTPRequestHandler):
                 return api.list_runs(app)
             if path == "/api/compare":
                 return api.compare_runs(app, q.get("ids", ""))
-            m = re.fullmatch(r"/api/runs/" + RUN_RE + r"(/trades|/rejects|/orders)?", path)
+            m = re.fullmatch(r"/api/runs/" + RUN_RE + r"(/trades|/rejects|/orders|/shadow)?", path)
             if m:
+                if m.group(2) == "/shadow":
+                    from ..data import config
+                    from .run_shadow import preview
+                    return 200, preview(app, m.group(1), config.settings(), symbols=config.symbols())
                 fn = {None: api.run_detail, "/trades": api.run_trades, "/rejects": api.run_rejects,
                       "/orders": api.run_orders}[m.group(2)]
                 return fn(app, m.group(1))
@@ -1421,7 +1520,10 @@ class Handler(BaseHTTPRequestHandler):
                    **dict.fromkeys(("progress", "progress_detail", "worker_requested", "worker", "worker_label",
                                     "created", "updated", "started", "finished"))}
         return {**job, "name": name, "code": code, "eligible": not reasons, "reasons": reasons, "version": version,
+                "auto_retry_pending": snapshot is None and job["state"] in ("error", "interrupted")
+                                      and manager.batch_retry_pending(code, fz, record, reasons, submission),
                 "legacy_screen": bool(fz.get("legacy_screen")), "local_screen": bool(fz.get("local_screen")),
+                "legacy_disposition": fz.get("legacy_disposition"),
                 "recovery": manager.recovery(code, fz, record, reasons, submission),
                 "record_state": record_state, "record_version": record.get("version") if record else None,
                 "record_sheet_sha256": record.get("sheet_sha256") if record else None,
@@ -1439,14 +1541,15 @@ class Handler(BaseHTTPRequestHandler):
         for d in api._strategy_dirs(self.server.app):
             try:
                 snapshot = strategy_snapshot(self.server.app.strategies_dir, d.name, validation_log=validation_log,
-                                             rules=submission["rules"])
+                                             rules=submission["rules"], list_only=True)
                 detail = self._screen_job_detail(d.name, snapshot=snapshot, submission=submission)
             except ApiError as exc:
                 strategies.append({"code": d.name, "name": d.name, "version": None, "eligible": False,
                                    "reasons": [exc.message], "state": "idle", "record_state": "none"})
                 continue
             strategies.append({k: detail[k] for k in ("code", "name", "version", "eligible", "reasons",
-                                                       "state", "record_state", "record_version", "legacy_screen", "recovery")})
+                                                       "state", "record_state", "record_version", "legacy_screen",
+                                                       "legacy_disposition", "recovery")})
             record = snapshot[2]
             if detail["record_version"] is None or manager.get(d.name, detail["record_version"]):
                 continue
@@ -1628,6 +1731,9 @@ def serve(port: int = DEFAULT_PORT) -> None:
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce
     srv.batch_scheduler.start()
+    from ..risk.monitor import PortfolioMonitor
+    srv.portfolio_monitor = PortfolioMonitor(config.settings(), ROOT)
+    srv.portfolio_monitor.start()
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
         raise KeyboardInterrupt

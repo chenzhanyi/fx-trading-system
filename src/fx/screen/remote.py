@@ -26,7 +26,7 @@ from ..stratgen.freeze import FREEZE_NAME
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
 from .. import remote_timeout as timeout_policy
-from .remote_worker import frozen_identity, json_bytes, validate_spec
+from .remote_worker import frozen_identity, frozen_snapshot_bytes, json_bytes, validate_spec
 from .runs import RunSpec
 
 
@@ -165,7 +165,11 @@ def _make_bundle(bundle: Path, spec: RunSpec) -> None:
         zf.writestr("config/symbols.yaml", yaml.safe_dump({spec.symbol: spec.spec}))
         if spec.screen_authorization is not None:
             zf.write(config.ROOT / "config" / "screen_v2.yaml", "config/screen_v2.yaml")
-        freeze_record = json.loads((Path(spec.code_dir) / FREEZE_NAME).read_text(encoding="utf-8"))
+        freeze_path = Path(spec.code_dir) / FREEZE_NAME
+        if freeze_path.is_symlink() or not freeze_path.is_file():
+            raise ValueError("遠端篩選快照須使用一般檔案")
+        frozen_bytes = frozen_snapshot_bytes(spec)
+        freeze_record = json.loads(frozen_bytes)
         cot_binding = ((freeze_record.get("current") or {}).get("cot_binding")
                        if isinstance(freeze_record, dict) else None)
         if cot_binding is not None:
@@ -208,7 +212,8 @@ def _make_bundle(bundle: Path, spec: RunSpec) -> None:
             zf.writestr(f"data/source_archive/{archive_receipt['archive_ref']}", raw_source)
         for source in sorted((config.ROOT / "src" / "fx").rglob("*.py")):
             zf.write(source, source.relative_to(config.ROOT).as_posix())
-        for name in (SHEET_NAME, CODE_NAME, FREEZE_NAME):
+        zf.writestr(f"strategies/{spec.code}/{FREEZE_NAME}", frozen_bytes)
+        for name in (SHEET_NAME, CODE_NAME):
             source = Path(spec.code_dir) / name
             if source.is_symlink() or not source.is_file():
                 raise ValueError("遠端篩選快照須使用一般檔案")

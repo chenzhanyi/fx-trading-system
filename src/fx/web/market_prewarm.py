@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import tempfile
@@ -29,15 +30,73 @@ def _windows(settings):
             for phase in _PHASES]
 
 
+def _revision_from_sources(symbol, windows, sources):
+    if not any(sources):
+        return None
+    payload = {"symbol": symbol,
+               "windows": [[warm.isoformat(), end.isoformat()] for warm, end in windows],
+               "sources": sources}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _source_inventory(data_dir, symbol, windows, stop):
+    """Read each canonical window's source set once for listing and revision."""
+    source_windows, files = [], {}
+    for warm, end in windows:
+        entries = []
+        for year, path in market_cache.source_files(data_dir, symbol, warm, end):
+            market_cache._stop_if_requested(stop)
+            identity = market_cache._identity(path)
+            digest = market_cache._digest(path, identity)
+            if market_cache._identity(path) != identity:
+                raise RuntimeError("建立工作站行情清單時，本機行情檔案已變更")
+            entries.append([year, digest])
+            files[path] = identity[2]
+        source_windows.append(entries)
+    return _revision_from_sources(symbol, windows, source_windows), files
+
+
 def _objects(data_dir, symbols, windows, stop):
-    objects = {}
+    objects, revisions = {}, {}
     for symbol in symbols:
+        source_windows = []
         for window in windows:
-            for item in market_cache.market_objects(data_dir, symbol, *window, window, stop):
+            items = market_cache.market_objects(data_dir, symbol, *window, window, stop)
+            source_windows.append([[item.year, item.source_sha256] for item in items])
+            for item in items:
                 objects[item.sha256] = item
+        revisions[symbol] = _revision_from_sources(symbol, windows, source_windows)
+        if revisions[symbol] is None:
+            raise ValueError(f"品種 {symbol} 在工作站預同步區間沒有本機歷史資料")
     if not objects:
         raise ValueError("本機沒有選定品種與分段的歷史資料")
-    return list(objects.values())
+    return list(objects.values()), revisions
+
+
+def _retain_jobs(jobs):
+    """Keep the newest 100 rows plus older per-worker/symbol baselines."""
+    split = max(0, len(jobs) - 100)
+    keep = set(range(split, len(jobs)))
+    seen_attempts, seen_successes = set(), set()
+    for job in reversed(jobs[split:]):
+        for symbol in job.get("symbols", ()):
+            key = (job.get("worker"), symbol)
+            seen_attempts.add(key)
+            if job.get("state") == "done":
+                seen_successes.add(key)
+    for index in range(split - 1, -1, -1):
+        job = jobs[index]
+        retain = job.get("state") in _ACTIVE
+        for symbol in job.get("symbols", ()):
+            key = (job.get("worker"), symbol)
+            retain |= key not in seen_attempts
+            if job.get("state") == "done":
+                retain |= key not in seen_successes
+                seen_successes.add(key)
+            seen_attempts.add(key)
+        if retain:
+            keep.add(index)
+    return [job for index, job in enumerate(jobs) if index in keep]
 
 
 def sync_host(host, objects, stop, *, progress=None):
@@ -106,10 +165,10 @@ class MarketPrewarm:
         try:
             windows = _windows(config.settings())
             for symbol in config.symbols():
-                files = {path for window in windows
-                         for _, path in market_cache.source_files(self.data_dir, symbol, *window)}
-                symbols.append({"symbol": symbol, "files": len(files), "bytes": sum(p.stat().st_size for p in files)})
-        except (OSError, TypeError, ValueError, KeyError) as exc:
+                revision, files = _source_inventory(self.data_dir, symbol, windows, self._stop)
+                symbols.append({"symbol": symbol, "files": len(files), "bytes": sum(files.values()),
+                                **({"revision": revision} if revision else {})})
+        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
             value["config_error"] = f"無法讀取工作站歷史資料設定（{type(exc).__name__}）"
         return value
 
@@ -145,7 +204,7 @@ class MarketPrewarm:
                      "bytes_total": 0, "bytes_completed": 0, "bytes_uploaded": 0,
                      "message": "等待建立行情清單", "created": now, "updated": now} for worker in stations]
             previous = self._jobs
-            self._jobs = [job for job in previous[:-99] if job["state"] in _ACTIVE] + previous[-99:] + jobs
+            self._jobs = _retain_jobs(previous + jobs)
             try:
                 self._save()
             except OSError:
@@ -176,11 +235,16 @@ class MarketPrewarm:
 
         try:
             self._changed(job, state="syncing", message="正在建立行情清單")
-            objects = _objects(self.data_dir, job["symbols"], windows, self._stop)
+            objects, revisions = _objects(self.data_dir, job["symbols"], windows, self._stop)
             self._changed(job, files_total=len(objects), bytes_total=sum(item.size for item in objects),
                           message="正在核對與同步工作站行情")
             sync_host(host, objects, self._stop, progress=count)
-            self._changed(job, state="done", message="工作站歷史資料已同步")
+            for symbol, expected in revisions.items():
+                current, _ = _source_inventory(self.data_dir, symbol, windows, self._stop)
+                if current != expected:
+                    raise RuntimeError("同步期間本機行情來源已變更，請重新同步")
+            self._changed(job, state="done", message="工作站歷史資料已同步",
+                          verified_revisions=revisions)
         except Exception as exc:
             state = "interrupted" if self._stop.is_set() else "error"
             message = "平台停止，同步已中斷，可重新提交" if self._stop.is_set() else (

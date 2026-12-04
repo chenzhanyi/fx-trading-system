@@ -288,6 +288,13 @@ def test_sample_exports_applied_costs_in_manifest_and_markdown(tmp_path, monkeyp
     context = manifest["platform_context"]
     assert context["cost_model"]["commission_usd_per_lot"] == 4.25
     assert context["cost_model"]["trade_through_pips"] == 1.5
+    applied = context["applied_trade_through"]
+    assert applied == {"trade_through_pips": 1.5, "comparison": "trade_through",
+                       "offset_price": spec["pip_size"] * 1.5, "epsilon_price": spec["pip_size"] * 1e-6}
+    assert f"穿價點數 | {applied['trade_through_pips']} 點（pip） |" in markdown
+    assert "platform_context.applied_trade_through.trade_through_pips" in markdown
+    assert f"epsilon = pip_size × 1e-6 = {applied['epsilon_price']!r}" in markdown
+    assert f"offset = pip_size × 穿價點數 = {applied['offset_price']!r}" in markdown
     assert context["trade_through_contract"]["threshold"] == \
         "upper(level) = level + offset − epsilon; lower(level) = level − offset + epsilon"
     assert "往返佣金 | 4.25 USD / 手" in markdown
@@ -314,6 +321,26 @@ def test_sample_exports_applied_costs_in_manifest_and_markdown(tmp_path, monkeyp
     assert "往返佣金 | 4.25 USD / 手" in zero_markdown
     assert "穿價點數 | 1.5 點（pip）" in zero_markdown
     assert not zero_path.with_suffix(".json").exists()
+
+    settings["backtest"]["trade_through_pips"] = 0.0
+    touch_path = sample(strategy_dir, 1, "2024-01-02", "2024-01-05", m1=frame,
+                        segments=segments, spec=spec, lint_report=lint_report,
+                        out_dir=tmp_path / "touch-report")
+    touch_text = touch_path.read_text(encoding="utf-8")
+    touch = json.loads(touch_path.with_suffix(".json").read_text())["platform_context"]["applied_trade_through"]
+    assert touch == {"trade_through_pips": 0.0, "comparison": "touch", "offset_price": 0.0, "epsilon_price": 0.0}
+    assert f"穿價點數 | {touch['trade_through_pips']} 點（pip） |" in touch_text
+    assert "platform_context.applied_trade_through.trade_through_pips" in touch_text
+    assert "觸價比較，價格偏移 offset = 0，價格容差 epsilon = 0" in touch_text
+    assert "止盈 bid_high >= target" in touch_text and "ask_open / ask_low <= limit_price" in touch_text
+    assert "epsilon = pip_size × 1e-6" not in touch_text
+
+    # 取自 8nio 抽查報告第一筆 X2：同一個買高是否達標，確實取決於這個成本值。
+    target, before, hit = 1.06152, 1.06148, 1.06153
+    touch_threshold = target + touch["offset_price"] - touch["epsilon_price"]
+    positive_threshold = target + applied["offset_price"] - applied["epsilon_price"]
+    assert before < touch_threshold <= hit < positive_threshold
+    assert np.nextafter(target, -np.inf) < touch_threshold
 
 
 def test_zero_cost_platform_context_keeps_legacy_cost_shape():

@@ -71,10 +71,12 @@ def terminal_hold_reason(final, batch, screen, global_getter):
     rows = final.get("items", [])
     item_keys = [row.get("key") for row in rows]
     missing_keys = sorted(set(batch["keys"]) - set(item_keys))
+    unexpected_keys = sorted(str(key) for key in set(item_keys) - set(batch["keys"]))
     duplicates = sorted(key for key, count in global_getter("collections").Counter(item_keys).items()
                         if count > 1)
-    if duplicates or missing_keys:
-        return "生成項目清單與鎖定鍵集不一致", {"missing_keys": missing_keys, "duplicate_keys": duplicates}
+    if duplicates or missing_keys or unexpected_keys:
+        return "生成項目清單與鎖定鍵集不一致", {
+            "missing_keys": missing_keys, "duplicate_keys": duplicates, "unexpected_keys": unexpected_keys}
     if final.get("state") not in ("done", "failed", "skipped", "cancelled", "waiting"):
         return "生成計畫終態未知", {"last_error": final.get("last_error")}
     pending = [row.get("key") for row in rows
@@ -82,13 +84,14 @@ def terminal_hold_reason(final, batch, screen, global_getter):
     if pending:
         return "有未執行或狀態未知的生成項目", {"uncompleted_items": pending}
     unverified = {key: row for key, row in screen.items()
-                  if row.get("category") == "source_integrity_mismatch"
-                  or row.get("category") == "freeze_verify_mismatch"
+                  if row.get("category") in ("source_integrity_mismatch", "freeze_verify_mismatch", "cohort_unverified")
                   or row.get("state") in ("held", "queued", "running")}
     if unverified:
         return "派工/來源完整性尚未核實", {"screen_items_requiring_review": sorted(unverified)}
-    unaccounted = [row.get("key") for row in rows
-                   if row.get("status") == "done" and row.get("code") and row.get("key") not in screen]
+    observed_states = {"already_screened", "done", "skipped", "guarded", "screen_rejected",
+                       "error", "cancelled", "interrupted", "legacy_resolved"}
+    unaccounted = [row.get("key") for row in rows if row.get("status") == "done" and
+                   (not row.get("code") or (screen.get(row.get("key")) or {}).get("state") not in observed_states)]
     if unaccounted:
         return "生成完成項目缺少篩查收據", {"screen_items_requiring_review": unaccounted}
     return None, {}

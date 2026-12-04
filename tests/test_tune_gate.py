@@ -72,13 +72,18 @@ def _retune_state(root, code, to_version, manifest="docs/m.json"):
 
 
 def test_retune_product_needs_committed_batch(root):
+    from fx.screen.tune_gate import list_tune_reason_reader
+
     (root.parent / "docs").mkdir()
     (root.parent / "docs" / "m.json").write_text(json.dumps({"strategies": []}))
     _retune_state(root, "b_untuned", 2)
     _git_repo(root.parent, [])
+    display_reason = list_tune_reason_reader()
     assert untuned_b_reason(root / "b_untuned", 2) == REASON       # 清單未提交
+    assert display_reason(root / "b_untuned", 2) == REASON
     _git_repo(root.parent, ["docs/m.json"])
     assert untuned_b_reason(root / "b_untuned", 2) is None         # 批次升版且清單已提交
+    assert display_reason(root / "b_untuned", 2) is None
     assert untuned_b_reason(root / "b_untuned", 3) == REASON       # 別的版本不算
 
 
@@ -116,6 +121,43 @@ def test_list_marks_untuned_b(root, tmp_path):
               registry={}, strategies_dir=root)
     rows = {r["code"]: r for r in api.screen_list(app)[1]["strategies"]}
     assert rows["b_untuned"]["tune_required"] == REASON and rows["a_fixed"]["tune_required"] is None
+
+
+def test_list_reuses_batch_files_per_request_and_job_checks_fresh_evidence(root, tmp_path, monkeypatch):
+    from collections import Counter
+    from pathlib import Path
+    from fx.screen.tune_gate import EXCLUDED_REASON
+
+    _mark_b(make_strategy(root, "b_second"))
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path, segments=SEGS, symbols=config.symbols(),
+              registry={}, strategies_dir=root)
+    manifest = tmp_path / "batch.json"
+    state = tmp_path / ".cache" / "tune-batch" / "first" / "state.json"
+    state.parent.mkdir(parents=True)
+    codes = ["b_untuned", "b_second"]
+    state.write_text(json.dumps({"manifest_path": manifest.name,
+                                "strategies": {c: {"phase": "first_batch_fail"} for c in codes}}))
+    manifest.write_text(json.dumps({"strategies": [{"code": c, "version": 1} for c in codes]}))
+
+    reads = Counter()
+    original = Path.read_text
+    def counted(path, *args, **kwargs):
+        if path in (state, manifest):
+            reads[path] += 1
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", counted)
+
+    def reasons():
+        return {r["code"]: r["tune_required"] for r in api.screen_list(app)[1]["strategies"]}
+
+    assert reasons() == {"a_fixed": None, "b_untuned": EXCLUDED_REASON, "b_second": EXCLUDED_REASON}
+    assert reads == {state: 1, manifest: 1}
+    manifest.write_text(json.dumps({"strategies": [{"code": "b_second", "version": 1}]}))
+    assert reasons() == {"a_fixed": None, "b_untuned": REASON, "b_second": EXCLUDED_REASON}
+    assert reads == {state: 2, manifest: 2}
+    _tune_state(root, "b_untuned", 1)
+    assert REASON not in strategy_snapshot(root, "b_untuned", validation_log=tmp_path / "v.log")[3]
+    assert reasons() == {"a_fixed": None, "b_untuned": None, "b_second": EXCLUDED_REASON}
 
 
 def test_table_filter_excludes_untuned_b(tmp_path):

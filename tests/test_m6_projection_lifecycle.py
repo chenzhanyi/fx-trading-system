@@ -59,6 +59,51 @@ assert.equal(requests, 5);
 ''')
 
 
+def test_frequency_pregate_is_collapsed_and_retains_state_across_refresh():
+    run_dom("common.js", code=r'''
+let requests = 0, fail = false;
+FX.get = async () => {
+  requests++;
+  if (fail) return { panels: { pregate: { error: { message: "預檢來源離線" } } } };
+  return { panels: {
+    screen: { cards: [{ id: "screen", state: "normal" }] },
+    pregate: { cards: [{ id: "pregate", state: "normal" }],
+      summary: { total: 1 }, reports: [{ code: "EURUSD", projected_tune_trades: 4, threshold: 2, current: true }] },
+  } };
+};
+const overviewPregate = FX.projectionPanel("頻率預檢", { cards: [{ id: "pregate", state: "normal" }] }, "#/screen", { compact: true });
+assert.equal(overviewPregate.tagName.toLowerCase(), "section");
+const destroy = FX.mountProjection(main, "screen", null, "#/screen");
+await flush();
+const detail = main.querySelector('details[data-projection-key="pregate"]');
+assert.ok(detail);
+assert.equal(detail.open, false);
+assert.match(text(detail.querySelector("summary")), /頻率預檢 · 1 筆/);
+assert.match(text(detail), /預估 4(?:\.0)? 筆／調參段 · 門檻 2(?:\.0)?/);
+const summary = detail.querySelector("summary");
+detail.open = true;
+summary.focus();
+await advance(15000);
+assert.equal(main.querySelector('details[data-projection-key="pregate"]'), detail);
+assert.equal(detail.querySelector("summary"), summary);
+assert.equal(detail.open, true);
+assert.equal(document.activeElement, summary);
+
+fail = true;
+await advance(15000);
+assert.ok(text(main).includes("頻率預檢讀取失敗，以下為保留內容"));
+assert.equal(main.querySelector('details[data-projection-key="pregate"]'), detail);
+assert.equal(detail.open, true);
+fail = false;
+detail.open = false;
+await advance(15000);
+assert.equal(main.querySelector('details[data-projection-key="pregate"]'), detail);
+assert.equal(detail.open, false);
+assert.equal(requests, 4);
+destroy();
+''')
+
+
 def test_live_timezone_change_reformats_heartbeat_title_without_refetching_chart():
     run_dom("common.js", "live.js", code=r'''
 FX.setTitle = () => {};
