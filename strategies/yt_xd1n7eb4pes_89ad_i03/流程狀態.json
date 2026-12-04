@@ -6,11 +6,83 @@
  "auto_freeze": true,
  "source_file": "yt_xd1n7eb4pes_89ad_i03.md",
  "created": "2026-12-04T12:10:55+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
- "lint": null,
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-04T12:10:55+00:00",
+   "finished": "2026-12-04T12:16:36+00:00",
+   "seconds": 341.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "01-sheet-20261204-121055",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 10100,
+     "staged_sha256": "a66eb28a543a6b1eed90f199378264bd76f3c397653d98ade86af91c61ad66a0",
+     "archive_sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 375540,
+      "cached_input_tokens": 333312,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 16207,
+      "reasoning_output_tokens": 8480
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 340.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 375540,
+    "cached_input_tokens": 333312,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16207,
+    "reasoning_output_tokens": 8480
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 340.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "05e476090f5a54364135dc5130b2d58bbae77757074154d6d0bee2c61418ae00",
+    "code_sha256": null,
+    "params_sha256": "92b5e6035875fb0ac3fb6d08a9ab0dc7ebb61d051f5ac00fb6286f5d1c89871b",
+    "verify_record_sha256": null
+   }
+  }
+ ],
+ "lint": {
+  "ok": true,
+  "errors": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 53 行（S2）：正文直接寫了數字「0.0001」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
+  "open_questions": [],
+  "question_levels": {},
+  "has_code": false,
+  "version": 1
+ },
  "verify": null,
  "blocked_issues": [],
  "review": null,
@@ -63,5 +135,12 @@
   "prepared_sha256": "a66eb28a543a6b1eed90f199378264bd76f3c397653d98ade86af91c61ad66a0",
   "prepared_size_bytes": 10100
  },
- "updated": "2026-12-04T12:10:55+00:00"
+ "updated": "2026-12-04T12:16:36+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261204-113537-359159",
+ "running_step": "impl",
+ "data_gap": null,
+ "gap_reasons": []
 }
