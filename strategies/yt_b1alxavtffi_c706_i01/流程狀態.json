@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_b1alxavtffi_c706_i01.md",
  "created": "2026-12-02T20:21:37+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -456,6 +456,17 @@
     "verify_record_sha256": "dd461e2a3641ee5c4c06492be5bac4d20722fbc61ead08d2d482afc628a23ef4",
     "result_sha256": "c33ccdf84ec662174af03781d07a873a5445c8f7e7f6bf15ddf05126638ebe9c"
    }
+  },
+  {
+   "n": 9,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-04T11:13:41+00:00",
+   "finished": "2026-12-04T11:13:42+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "09-freeze-20261204-111341"
   }
  ],
  "lint": {
@@ -614,12 +625,12 @@
   "prepared_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
   "prepared_size_bytes": 7455
  },
- "updated": "2026-12-04T11:13:41+00:00",
+ "updated": "2026-12-04T11:13:42+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-034833.md",
  "pending_extra": "- X2／S4：「達最小手數便發市價部分平倉指令」是否要求策略在送單前檢查？若要求先檢查，介面須提供品種的手數步長與最小手數。另一種做法是首次達標時送出減半指令，由引擎取整並在不足時拒單，下一根 M1 仍依 S4 管理止損。\n- D5：「依各價格帶與該根中間價高低區間的重疊長度比例分攤」在高低取整後仍有價差時，應使用原始中間價高低，還是取整後的高低計算重疊長度？",
