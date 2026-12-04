@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_8nioongozu8_fe1e_i01.md",
  "created": "2026-12-03T12:03:48+00:00",
- "state": "review_failed",
- "state_note": "2 筆成交算不出來，需完成核實後才能凍結",
- "last_step": "review",
+ "state": "running",
+ "state_note": "2 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -258,6 +258,75 @@
     "verify_record_sha256": "6280d1acd44303064e2b05c79748c5869fda1893d6ff61539803526e532786b6",
     "result_sha256": "7697f4ec335571cef4f0f43fdb868a9b5712861aadb7550b0a29bafa7ce56697"
    }
+  },
+  {
+   "n": 5,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-04T09:23:09+00:00",
+   "finished": "2026-12-04T09:37:35+00:00",
+   "seconds": 866.0,
+   "outcome": "ok",
+   "message": "2 筆抽查均符合規則單",
+   "log": "05-review-20261204-092309",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1290628,
+      "cached_input_tokens": 1214976,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 29897,
+      "reasoning_output_tokens": 8940
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 633.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 756609,
+      "cached_input_tokens": 687104,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8865,
+      "reasoning_output_tokens": 2431
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 198.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2047237,
+    "cached_input_tokens": 1902080,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 38762,
+    "reasoning_output_tokens": 11371
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 832.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a2513556c90910da59bbeae55a4c723031886847679d8dbeb463947064a58212",
+    "code_sha256": "cc40906672cd1380b5dbe6235c1a75daaad3af7849cdc9e60bc96e5153f8c911",
+    "params_sha256": "bb6296eac5c31b7d26d1f1272f13ea783c50a838f3f68c8365f718600d2eb122",
+    "verify_record_sha256": "6280d1acd44303064e2b05c79748c5869fda1893d6ff61539803526e532786b6",
+    "result_sha256": "74d2defb8fced7a485c75fee886d5c6daf0c95cbc86671ba5af13727c172baa8"
+   }
   }
  ],
  "lint": {
@@ -310,27 +379,27 @@
  },
  "blocked_issues": [],
  "review": {
-  "report": "抽查報告-20261203-205415.md",
-  "sample": "抽查-v1-20261203-205409.md",
+  "report": "抽查報告-20261204-092342.md",
+  "sample": "抽查-v1-20261204-092330.md",
   "verdicts": [
    {
     "trade": "1",
-    "verdict": "算不出來",
-    "reason": "E6 回撤成交與 X2 止盈在觸價口徑下皆吻合，但缺少實際穿價設定，無法確認兩次首次觸發。"
+    "verdict": "符合",
+    "reason": "做多訊號、16:07 回撤成交、08:29 首次止盈及 0.30 手均與平台核算一致。"
    },
    {
     "trade": "2",
-    "verdict": "算不出來",
-    "reason": "E6 回撤成交與 X2 止盈在觸價口徑下皆吻合，但缺少實際穿價設定，無法確認兩次首次觸發。"
+    "verdict": "符合",
+    "reason": "做多訊號、11:05 回撤成交、06:47 首次止盈及 0.23 手均與平台核算一致。"
    }
   ],
-  "overall": "兩筆樣本的 H1 形態、掛單參數、固定止損止盈價及手數均與核算相符。須有實際 trade_through_pips 才能核實兩筆的 M1 成交與出場。",
+  "overall": "兩筆樣本均符合所有適用規則，入出場時點、成交價、止損止盈及風險手數均與平台核算一致。抽樣涵蓋做多回撤單入場、止盈出場。",
   "calculation": {
    "state": "ok",
-   "sha256": "7e0de6011862c54c5da5a6c31a4f1fd883cf7e542de481b13de40c67d06f5b1f",
+   "sha256": "15e3eed31c8d87fcb39c0b8828fd3c4a6683c951947e4a4b054706b97e436727",
    "returncode": 0,
-   "duration_s": 0.208,
-   "stdout_sha256": "345b09eec76931e2a5680fdef7de948fd7e5b5d51656af44d2cca022f21a8b1a",
+   "duration_s": 0.368,
+   "stdout_sha256": "82aab0fd0eda8a1e3ab31de72eea9e3913a83953a47fdd14f559dc987020acd4",
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
@@ -383,11 +452,11 @@
   "prepared_sha256": "58c04c11be78a801a074f8b9596a277196b2a3044118b0837e7bc17aba13b774",
   "prepared_size_bytes": 12976
  },
- "updated": "2026-12-03T21:08:03+00:00",
+ "updated": "2026-12-04T09:37:35+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
- "retry_plan_id": "p20261202-235351-886543",
- "running_step": null,
+ "retry_plan_id": null,
+ "running_step": "freeze",
  "rerun_note": null
 }
