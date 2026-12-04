@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_b1alxavtffi_c706_i01.md",
  "created": "2026-12-02T20:21:37+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，513 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -335,6 +335,58 @@
     "verify_record_sha256": "dd461e2a3641ee5c4c06492be5bac4d20722fbc61ead08d2d482afc628a23ef4",
     "result_sha256": "0c3b58d237af5c5753b9a33597e99d6f85e473b9383dc9d18a33f3689412298b"
    }
+  },
+  {
+   "n": 7,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-04T10:21:55+00:00",
+   "finished": "2026-12-04T10:50:44+00:00",
+   "seconds": 1729.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "07-review-20261204-102155",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1838195,
+      "cached_input_tokens": 1763328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 34320,
+      "reasoning_output_tokens": 7464
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1066.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1838195,
+    "cached_input_tokens": 1763328,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 34320,
+    "reasoning_output_tokens": 7464
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1066.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "921db2fd5f6039ef759926ed0723a950a743dccdc81bf8f3ba66719363307da9",
+    "code_sha256": "c9806b49a8c095dd3c5099930bcfd00ce8fabd3f9d5e0d18702b3dd0a8decbc3",
+    "params_sha256": "ab90ea8d83447782fc29ffef6629a96dd3a3bdebd1f313653dd73b51d1c438e1",
+    "verify_record_sha256": "dd461e2a3641ee5c4c06492be5bac4d20722fbc61ead08d2d482afc628a23ef4",
+    "result_sha256": "05a63e728c9d87a8591debfd7eb5154f6c29bf48c273d2042d8d25d3a48df715"
+   }
   }
  ],
  "lint": {
@@ -390,7 +442,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261204-103223.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "b46a5c411957339887311be0998d9c94b6721f3a162b8b92225fabda3851aef8",
+   "returncode": 1,
+   "duration_s": 0.3,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "741b4635b8fbb0ff6a0a20c92269018b450422605fd725530bab8fb5a72e4348"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -440,12 +505,12 @@
   "prepared_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
   "prepared_size_bytes": 7455
  },
- "updated": "2026-12-04T10:21:55+00:00",
+ "updated": "2026-12-04T10:50:44+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2783 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）417.8 秒；選截斷點（cut_points）2.9 秒；第二次完整回測（兼截斷基線）（full_run_2）396.4 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 418 秒，約為上限的 12%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=6 cut_total=17 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=17 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=138.842 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=17 cut_time=2018-04-17T11:54:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=17 cut_time=2018-04-17T11:54:00+00:00 event=end elapsed_seconds=139.754 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=17 cut_time=2018-07-12T15:43:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=17 cut_time=2018-07-12T15:43:00+00:00 event=end elapsed_seconds=166.092 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=17 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=17 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=184.180 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=17 cut_time=2019-01-23T08:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=17 cut_time=2019-01-23T08:11:00+00:00 event=end elapsed_seconds=223.099 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=17 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=17 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=232.977 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=17 cut_time=2019-07-02T02:01:00+00:00 event=start\nIgnoring invalid stop modification for short position: stop=1.136545 reference=1.13655; preserving 1.1371999999999998\nPROGRESS phase=truncation cut_index=12 cut_total=17 cut_time=2019-07-02T02:01:00+00:00 event=end elapsed_seconds=295.953 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=17 cut_time=2019-07-29T01:04:00+00:00 event=start\nIgnoring invalid stop modification for short position: stop=1.136545 reference=1.13655; preserving 1.1371999999999998\nPROGRESS phase=truncation cut_index=13 cut_total=17 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=277.424 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=17 cut_time=2019-08-14T07:57:00+00:00 event=start\nIgnoring invalid stop modification for short position: stop=1.136545 reference=1.13655; preserving 1.1371999999999998\nPROGRESS phase=truncation cut_index=14 cut_total=17 cut_time=2019-08-14T07:57:00+00:00 event=end elapsed_seconds=283.868 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=17 cut_time=2019-12-12T12:54:00+00:00 event=start\nIgnoring invalid stop modification for short position: stop=1.136545 reference=1.13655; preserving 1.1371999999999998\nPROGRESS phase=truncation cut_index=15 cut_total=17 cut_time=2019-12-12T12:54:00+00:00 event=end elapsed_seconds=361.114 passed=true\nPROGRESS phase=truncation cut_index=16 cut_total=17 cut_time=2019-12-12T13:34:00+00:00 event=start",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-034833.md",
  "pending_extra": "- X2／S4：「達最小手數便發市價部分平倉指令」是否要求策略在送單前檢查？若要求先檢查，介面須提供品種的手數步長與最小手數。另一種做法是首次達標時送出減半指令，由引擎取整並在不足時拒單，下一根 M1 仍依 S4 管理止損。\n- D5：「依各價格帶與該根中間價高低區間的重疊長度比例分攤」在高低取整後仍有價差時，應使用原始中間價高低，還是取整後的高低計算重疊長度？",
