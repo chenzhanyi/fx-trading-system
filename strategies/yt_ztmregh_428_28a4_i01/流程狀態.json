@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ztmregh_428_28a4_i01.md",
  "created": "2026-11-15T13:55:20+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -258,6 +258,75 @@
     "verify_record_sha256": "bfd36793e08dced460d58f6739ca7bf4d6f59d155fefd35f577b6ec39e7107e7",
     "result_sha256": "f1ea116f807578ed3f30fe548d457b8fb2f401d947a1f49cb49670e56df6ab17"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-04T11:15:46+00:00",
+   "finished": "2026-12-04T11:35:01+00:00",
+   "seconds": 1155.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "06-review-20261204-111546",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1367751,
+      "cached_input_tokens": 1285248,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 29082,
+      "reasoning_output_tokens": 8515
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 608.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1201281,
+      "cached_input_tokens": 1097344,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13040,
+      "reasoning_output_tokens": 1893
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 285.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2569032,
+    "cached_input_tokens": 2382592,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42122,
+    "reasoning_output_tokens": 10408
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 893.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "368d360e4e79be803b13dd94544448088e85a7182396ff481b6b0130553edc4c",
+    "code_sha256": "e5ab58c4dd3a86a67a3d616b17a2615016b6bfddd3c8433d2199280d0d37f3c4",
+    "params_sha256": "cd35a369128050baf0a57f2b9e0e63cbf4f2de2a85cb7136bc035fe73261d092",
+    "verify_record_sha256": "bfd36793e08dced460d58f6739ca7bf4d6f59d155fefd35f577b6ec39e7107e7",
+    "result_sha256": "2868310db8d79a6a77c9bc397c9868ec904ec4056ffdd8b71909e8c7a8dbfa26"
+   }
   }
  ],
  "lint": {
@@ -324,17 +393,53 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261202-135438.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261204-112006.md",
+  "sample": "抽查-v1-20261204-111946.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空頭首次回踩及五項過濾成立，按 1.039045 止損，0.41 手與樣本一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多頭缺口全在波段下半部並通過首次回踩過濾，按 1.05269 止損，1.17 手與樣本一致。"
+   },
+   {
+    "trade": "19",
+    "verdict": "符合",
+    "reason": "空頭缺口通過首次回踩過濾，固定止盈 1.07209 首次觸發時全平 0.95 手。"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "多頭入場與 0.96 手相符，買價開盤越過 1.063815 止損，依引擎按 1.06373 出場。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "多頭缺口符合 F3 的中點比較及其餘入場條件，按固定止損 1.06044 全平 1.19 手。"
+   },
+   {
+    "trade": "111",
+    "verdict": "符合",
+    "reason": "空頭首次回踩收在缺口內並通過五項過濾，按 1.240785 止損，2.29 手與樣本一致。"
+   },
+   {
+    "trade": "244",
+    "verdict": "符合",
+    "reason": "多頭缺口在失效篩選後排名第一，首次回踩入場 4.80 手並按 1.097945 止盈。"
+   }
+  ],
+  "overall": "7 筆樣本均符合，逐筆的訊號、成交、固定止損止盈及風險手數與紀錄一致。成交 22 的跳空止損及成交 23 的缺口位置另列於觀察。",
   "calculation": {
-   "state": "error",
-   "sha256": "dc8edd6c33d30c70c1b04d6f246063c9a208987c5254c40c44dde7a4fdd65d52",
-   "returncode": 1,
-   "duration_s": 0.439,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "c3b8c9b784e20f6df988a59237213ba395b05cb7c2c22448ac91d262765c174e"
+   "state": "ok",
+   "sha256": "2021b7d283a84c9de3d2dc58281157b7c58d7b352b7672190f925c027cef41d3",
+   "returncode": 0,
+   "duration_s": 1.709,
+   "stdout_sha256": "9fc90d3046b44586208a7e63380083e31e0c56ff467a6d3562734b6560b506be",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -350,10 +455,10 @@
   "plan": "p20261115-133917-184769",
   "title": "六步高胜率公允价值缺口(FVG)综合过滤策略"
  },
- "updated": "2026-12-02T14:04:57+00:00",
+ "updated": "2026-12-04T11:35:01+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
- "resume_note": "5 筆成交算不出來，需完成核實後才能凍結",
- "running_step": null,
+ "resume_note": "平台計算失敗：計算程序失敗；已取消排隊",
+ "running_step": "freeze",
  "rerun_note": null
 }
