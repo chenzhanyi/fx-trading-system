@@ -1,0 +1,67 @@
+{
+ "code": "yt_vbm2r2cm96q_a077_i02",
+ "title": "4小时/日线图主摆动防守位收盘破位（至少3根反色K线回调结构失效）回踩多次测试最佳交易区叠加\"收盘越过前K最高/最低点\"",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_vbm2r2cm96q_a077_i02.md",
+ "created": "2026-12-04T12:46:52+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "vbM2R2CM96Q:I02",
+  "path": "收件/視頻md/待上传/vbM2R2CM96Q_v2.8.md(1).docx",
+  "fingerprint": "2ceefe7a7c5839370d6ca6aae5ece5987f2579ca5c68d6dc1636dcc9bdd44d57",
+  "plan": "p20261204-113537-359159",
+  "title": "4小时/日线图主摆动防守位收盘破位（至少3根反色K线回调结构失效）回踩多次测试最佳交易区叠加\"收盘越过前K最高/最低点\"趋势反转策略",
+  "family_id": "main_vbm2r2cm96q_i02_316e685548dc",
+  "source_archive": {
+   "sha256": "c4f8de4d37adfac3ae428eea405bae46411c3ff014944bf63571b63fa4c7bdde",
+   "size_bytes": 872841,
+   "archive_ref": "c4/c4f8de4d37adfac3ae428eea405bae46411c3ff014944bf63571b63fa4c7bdde.docx",
+   "filename": "vbM2R2CM96Q_v2.8.md(1).docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "vbM2R2CM96Q:I02",
+  "fingerprint": "2ceefe7a7c5839370d6ca6aae5ece5987f2579ca5c68d6dc1636dcc9bdd44d57",
+  "normalized_sha256": "426def1c82d34c27b49fc3f53eef220963408e16045d262c62865bf472bfe490",
+  "version": "2.8",
+  "raw_sha256": "c4f8de4d37adfac3ae428eea405bae46411c3ff014944bf63571b63fa4c7bdde",
+  "archive": {
+   "sha256": "c4f8de4d37adfac3ae428eea405bae46411c3ff014944bf63571b63fa4c7bdde",
+   "size_bytes": 872841,
+   "archive_ref": "c4/c4f8de4d37adfac3ae428eea405bae46411c3ff014944bf63571b63fa4c7bdde.docx",
+   "filename": "vbM2R2CM96Q_v2.8.md(1).docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "1bbf5d253ef73af141a7b145f424883860771eddb766435459feda311404baaa",
+  "prepared_size_bytes": 12669
+ },
+ "updated": "2026-12-04T12:46:52+00:00"
+}
