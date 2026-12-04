@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_r2hzlnh37fq_09a0_i01.md",
  "created": "2026-12-01T14:19:02+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -377,6 +377,17 @@
     "verify_record_sha256": "25223c5ef54f7d7b8a308412d3e30bab890dc27806a1d042b6e095e3c771afc1",
     "result_sha256": "e54ec1ea0a2dc2c8e5d9d92e2d463fb2bde0f5c1c59da27797f3d7ad506eb3e7"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-04T10:30:50+00:00",
+   "finished": "2026-12-04T10:30:50+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261204-103050"
   }
  ],
  "lint": {
@@ -538,10 +549,10 @@
   "prepared_sha256": "6654652916b588c8cc55418fc6ab3187ac5636b16dfc4ff0bea59cc15d002c19",
   "prepared_size_bytes": 5957
  },
- "updated": "2026-12-04T10:30:49+00:00",
+ "updated": "2026-12-04T10:30:50+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "1 筆成交算不出來，需完成核實後才能凍結",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
