@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_8nioongozu8_fe1e_i01.md",
  "created": "2026-12-03T12:03:48+00:00",
- "state": "running",
- "state_note": "2 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -327,6 +327,17 @@
     "verify_record_sha256": "6280d1acd44303064e2b05c79748c5869fda1893d6ff61539803526e532786b6",
     "result_sha256": "74d2defb8fced7a485c75fee886d5c6daf0c95cbc86671ba5af13727c172baa8"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-04T09:37:35+00:00",
+   "finished": "2026-12-04T09:37:35+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261204-093735"
   }
  ],
  "lint": {
@@ -457,6 +468,6 @@
  "resume_state": "review_failed",
  "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null
 }
