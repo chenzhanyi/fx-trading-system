@@ -1,0 +1,67 @@
+{
+ "code": "yt_xmqks9o18lm_e7d2_i01",
+ "title": "首调回撤(First Pullback)与开盘90分钟顺势策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xmqks9o18lm_e7d2_i01.md",
+ "created": "2026-12-05T23:50:01+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "XMQkS9o18LM:I01",
+  "path": "收件/視頻md/XMQkS9o18LM_v2.7.md.docx",
+  "fingerprint": "59a981b4c275aaf905f5d21fb53e2d7fc71276f586127b3f7a7a7fec8d1c7a8d",
+  "plan": "p20261204-113537-359159",
+  "title": "首调回撤(First Pullback)与开盘90分钟顺势策略",
+  "family_id": "main_xmqks9o18lm_i01_9fc5006954bc",
+  "source_archive": {
+   "sha256": "ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9",
+   "size_bytes": 656038,
+   "archive_ref": "ec/ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9.docx",
+   "filename": "XMQkS9o18LM_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "XMQkS9o18LM:I01",
+  "fingerprint": "59a981b4c275aaf905f5d21fb53e2d7fc71276f586127b3f7a7a7fec8d1c7a8d",
+  "normalized_sha256": "bbbe3fb7f26772c89673cc517d7707a90a9a073faa4c0e7d9d0a7910ab882cf7",
+  "version": "2.7",
+  "raw_sha256": "ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9",
+  "archive": {
+   "sha256": "ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9",
+   "size_bytes": 656038,
+   "archive_ref": "ec/ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9.docx",
+   "filename": "XMQkS9o18LM_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e554afe8d755d6384ec641df8826f48c5feaa9d09f06fd7b3482a392792b48fb",
+  "prepared_size_bytes": 6522
+ },
+ "updated": "2026-12-05T23:50:01+00:00"
+}
