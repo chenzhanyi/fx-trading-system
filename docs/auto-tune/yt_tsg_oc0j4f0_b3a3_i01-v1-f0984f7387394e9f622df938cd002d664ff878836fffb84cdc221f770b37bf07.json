@@ -1,0 +1,39 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_tsg_oc0j4f0_b3a3_i01-v1-f0984f7387394e9f622df938cd002d664ff878836fffb84cdc221f770b37bf07",
+  "strategies": [
+    {
+      "code": "yt_tsg_oc0j4f0_b3a3_i01",
+      "version": 1,
+      "sheet_sha256": "06a556c9fec389c2a0d2861fd435141b2e8cfe0ceae904a89b162db80a945aab",
+      "code_sha256": "f6ccb948a2cef77fd89717ebd1efae9e0c49388ed3c17516c129f45f572b25e9",
+      "symbol": "XAUUSD",
+      "core": {
+        "tp_rr": [
+          2.5,
+          3.75,
+          5
+        ]
+      },
+      "non_core_scan": {},
+      "constraints": [],
+      "range_source": {
+        "tp_rr": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數依下限、預設值及上限取點，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "ea1cad8937d5d4d00c493e9cd2d11a4eebae5ce11db40b9de9504c4c403716c4"
+}
