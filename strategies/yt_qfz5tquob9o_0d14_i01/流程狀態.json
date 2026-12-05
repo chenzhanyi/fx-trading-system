@@ -1,0 +1,67 @@
+{
+ "code": "yt_qfz5tquob9o_0d14_i01",
+ "title": "4小时图四要素共振（BOS+0.5溢价/折价+脉冲内必须含诱导流动性+卖前买/买前卖供需区）双阶梯Limit挂单与2%风",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qfz5tquob9o_0d14_i01.md",
+ "created": "2026-12-05T04:49:38+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Qfz5TqUOb9o:I01",
+  "path": "收件/視頻md/待上传/Qfz5TqUOb9o_v2.8.md.docx",
+  "fingerprint": "835dfb91117787c587e9267f9071c3c2dcdfceddd29cd22744cc0c3a5762b1c4",
+  "plan": "p20261204-113537-359159",
+  "title": "4小时图四要素共振（BOS+0.5溢价/折价+脉冲内必须含诱导流动性+卖前买/买前卖供需区）双阶梯Limit挂单与2%风险配1:1.5止盈策略",
+  "family_id": "main_qfz5tquob9o_i01_37b4315a025f",
+  "source_archive": {
+   "sha256": "eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f",
+   "size_bytes": 876592,
+   "archive_ref": "ee/eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f.docx",
+   "filename": "Qfz5TqUOb9o_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Qfz5TqUOb9o:I01",
+  "fingerprint": "835dfb91117787c587e9267f9071c3c2dcdfceddd29cd22744cc0c3a5762b1c4",
+  "normalized_sha256": "4bf21ccab9499b86698816a401cd02cba985fc9ffe208d7b1626205763b9910f",
+  "version": "2.8",
+  "raw_sha256": "eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f",
+  "archive": {
+   "sha256": "eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f",
+   "size_bytes": 876592,
+   "archive_ref": "ee/eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f.docx",
+   "filename": "Qfz5TqUOb9o_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "1028cbf405cef90267c8dfd7bf8b65bd5087567491efe6ee300f6bf7ea7833eb",
+  "prepared_size_bytes": 15992
+ },
+ "updated": "2026-12-05T04:49:38+00:00"
+}
