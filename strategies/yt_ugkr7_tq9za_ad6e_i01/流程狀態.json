@@ -1,0 +1,67 @@
+{
+ "code": "yt_ugkr7_tq9za_ad6e_i01",
+ "title": "XAUUSD 多周期 SMC 流动性清扫与失衡回补策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ugkr7_tq9za_ad6e_i01.md",
+ "created": "2026-12-05T16:57:59+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "UGkR7_tq9ZA:I01",
+  "path": "收件/視頻md/UGkR7_tq9ZA_v2.7.md.docx",
+  "fingerprint": "baefa3cc25c2e9e7d19c60b657edf1069b3b5dedec6cc014217e27e4870a6595",
+  "plan": "p20261204-113537-359159",
+  "title": "XAUUSD 多周期 SMC 流动性清扫与失衡回补策略",
+  "family_id": "main_ugkr7_tq9za_i01_bcc635ae7b2e",
+  "source_archive": {
+   "sha256": "da4db01755f49c55a4a9baf496a708db625bd6162a051f717d6e85451f02ac5f",
+   "size_bytes": 16870,
+   "archive_ref": "da/da4db01755f49c55a4a9baf496a708db625bd6162a051f717d6e85451f02ac5f.docx",
+   "filename": "UGkR7_tq9ZA_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "UGkR7_tq9ZA:I01",
+  "fingerprint": "baefa3cc25c2e9e7d19c60b657edf1069b3b5dedec6cc014217e27e4870a6595",
+  "normalized_sha256": "df491e232b21bb5f6aafcc6eba14f1ab2e4c0c80b9270ece38f56d1fa24fbc1b",
+  "version": "2.7",
+  "raw_sha256": "da4db01755f49c55a4a9baf496a708db625bd6162a051f717d6e85451f02ac5f",
+  "archive": {
+   "sha256": "da4db01755f49c55a4a9baf496a708db625bd6162a051f717d6e85451f02ac5f",
+   "size_bytes": 16870,
+   "archive_ref": "da/da4db01755f49c55a4a9baf496a708db625bd6162a051f717d6e85451f02ac5f.docx",
+   "filename": "UGkR7_tq9ZA_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "bb5407be73d9af24f923a8f862f54d49a577ae2a3f420bb09477f8803501650d",
+  "prepared_size_bytes": 7564
+ },
+ "updated": "2026-12-05T16:57:59+00:00"
+}
