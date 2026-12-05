@@ -1,0 +1,41 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_cswc2wwbhhe_b1b1_i01-v1-d7f1a472e70182fa5feb07ef00152179129ae11d1b84df16973fb4ce26c94a8d",
+  "strategies": [
+    {
+      "code": "yt_cswc2wwbhhe_b1b1_i01",
+      "version": 1,
+      "sheet_sha256": "7af1fa899da79943b8b14f77d06ea49392c1926f88214ee4c9b4cc9d3ea49f64",
+      "code_sha256": "38c3438b06da05c639be357d2c6c01e8c36d6ae437214f3d1e85c3e39fea0d7f",
+      "symbol": "EURUSD",
+      "core": {
+        "trail_period": [
+          20,
+          50,
+          200
+        ]
+      },
+      "non_core_scan": {},
+      "constraints": [
+        "trail_period == 20 or 50 <= trail_period <= 100 or trail_period == 200"
+      ],
+      "range_source": {
+        "trail_period": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數依下限、預設值及上限取點，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "9f00cdea163e9a75184c315b1086d0be12fc8571aeacbcd5aa5af846284b79b9"
+}
