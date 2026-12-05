@@ -1,0 +1,67 @@
+{
+ "code": "yt_en8rmfrqsme_82fa_i01",
+ "title": "XAUUSD 多周期供需流动性清扫（激进）入场策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_en8rmfrqsme_82fa_i01.md",
+ "created": "2026-12-05T19:55:35+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "en8RMFRqSME:I01",
+  "path": "收件/視頻md/en8RMFRqSME_v2.7.md.docx",
+  "fingerprint": "f9d29b2d3868cf61fcd9e03b5ff39ba23291a6c95a84c31e261c1e68e61f196a",
+  "plan": "p20261204-113537-359159",
+  "title": "XAUUSD 多周期供需流动性清扫（激进）入场策略",
+  "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f",
+  "source_archive": {
+   "sha256": "7fb363f544a9ea321b69142d530105633f94c3baf96cec1c2dfb7dd9aaa9c919",
+   "size_bytes": 16543,
+   "archive_ref": "7f/7fb363f544a9ea321b69142d530105633f94c3baf96cec1c2dfb7dd9aaa9c919.docx",
+   "filename": "en8RMFRqSME_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "en8RMFRqSME:I01",
+  "fingerprint": "f9d29b2d3868cf61fcd9e03b5ff39ba23291a6c95a84c31e261c1e68e61f196a",
+  "normalized_sha256": "15666c9eadc87b70edf4b7a6b0c9af740f422ff08ca7af7b5c82c06af4b0ec41",
+  "version": "2.7",
+  "raw_sha256": "7fb363f544a9ea321b69142d530105633f94c3baf96cec1c2dfb7dd9aaa9c919",
+  "archive": {
+   "sha256": "7fb363f544a9ea321b69142d530105633f94c3baf96cec1c2dfb7dd9aaa9c919",
+   "size_bytes": 16543,
+   "archive_ref": "7f/7fb363f544a9ea321b69142d530105633f94c3baf96cec1c2dfb7dd9aaa9c919.docx",
+   "filename": "en8RMFRqSME_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "b8ad0ed51ee31b675f30453618051d1500986955e1c01dae34f16deb23a31179",
+  "prepared_size_bytes": 7308
+ },
+ "updated": "2026-12-05T19:55:35+00:00"
+}
