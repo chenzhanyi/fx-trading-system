@@ -7,8 +7,8 @@
  "source_file": "yt_w8voccefvju_3241_i01.md",
  "created": "2026-12-05T22:06:56+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，6 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -69,6 +69,58 @@
     "params_sha256": "f071fddae1964c928fc383ab92415c0c15bbd52f6b449898fbf7285e4fc1878b",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-05T22:13:21+00:00",
+   "finished": "2026-12-05T22:19:03+00:00",
+   "seconds": 342.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，6 筆成交",
+   "log": "02-impl-20261205-221321",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 396538,
+      "cached_input_tokens": 336384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11768,
+      "reasoning_output_tokens": 6572
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 253.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 396538,
+    "cached_input_tokens": 336384,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11768,
+    "reasoning_output_tokens": 6572
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 253.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "3e26081aa9e0f997ebace0d70af805215b91e75de6e778b2d017b5639470f226",
+    "code_sha256": "4be2ace3fe3aba834b9eb5373874759847563f3168b4005690da6282cd1d1dcd",
+    "params_sha256": "f071fddae1964c928fc383ab92415c0c15bbd52f6b449898fbf7285e4fc1878b",
+    "verify_record_sha256": "1936be635f562eb25558bc961da8341d8757d1d77af4a508ac25f4083a986c35",
+    "result_sha256": "e2d510eacae1b61e7754c162119b67deebd35605d7921f47eb188146eff0ca94"
+   }
   }
  ],
  "lint": {
@@ -78,10 +130,51 @@
   "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 6,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=6 cut_total=13 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=13 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=3.944 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=13 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=13 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=5.262 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=13 cut_time=2018-11-19T18:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=13 cut_time=2018-11-19T18:00:00+00:00 event=end elapsed_seconds=5.752 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=13 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=13 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=6.605 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=13 cut_time=2019-03-04T18:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=13 cut_time=2019-03-04T18:01:00+00:00 event=end elapsed_seconds=6.720 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=13 cut_time=2019-04-12T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=13 cut_time=2019-04-12T05:00:00+00:00 event=end elapsed_seconds=6.950 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=13 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=13 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=7.967 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=13 cut_time=2019-10-07T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=13 cut_time=2019-10-07T21:00:00+00:00 event=end elapsed_seconds=8.516 passed=true\n  通過：截斷測試——13 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時、2 個切在部分平倉之後仍持倉時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=64.882\n  通過：試跑成交數——6 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 6 筆成交（多 2、空 4），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w8voccefvju_3241_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 10 個參數、10 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 6 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "13 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時、2 個切在部分平倉之後仍持倉時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "6 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -133,12 +226,13 @@
   "prepared_sha256": "8c1bd85b566753151cbfe4ab5fa1d3f88c13ceff5c25e2aeedab3281fc37549a",
   "prepared_size_bytes": 11972
  },
- "updated": "2026-12-05T22:13:21+00:00",
+ "updated": "2026-12-05T22:19:03+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": "review",
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": null
 }
