@@ -1,0 +1,67 @@
+{
+ "code": "yt_pf4xugxinkw_e05c_i02",
+ "title": "布林带结合RSI极端反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_pf4xugxinkw_e05c_i02.md",
+ "created": "2026-12-05T21:38:11+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "PF4XUgXInkw:I02",
+  "path": "收件/視頻md/PF4XUgXInkw_v2.7.md.docx",
+  "fingerprint": "de14604b0a7b9b7ec362d45fa2f44ce6a70d0c11b35e1888ad2fda80226ac43b",
+  "plan": "p20261204-113537-359159",
+  "title": "布林带结合RSI极端反转策略",
+  "family_id": "main_pf4xugxinkw_i02_a083a2bea283",
+  "source_archive": {
+   "sha256": "adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3",
+   "size_bytes": 659255,
+   "archive_ref": "ad/adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3.docx",
+   "filename": "PF4XUgXInkw_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "PF4XUgXInkw:I02",
+  "fingerprint": "de14604b0a7b9b7ec362d45fa2f44ce6a70d0c11b35e1888ad2fda80226ac43b",
+  "normalized_sha256": "8235190ad0e424b23b83fb232167e5290890c126c65383237b73c2b2f2d01814",
+  "version": "2.7",
+  "raw_sha256": "adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3",
+  "archive": {
+   "sha256": "adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3",
+   "size_bytes": 659255,
+   "archive_ref": "ad/adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3.docx",
+   "filename": "PF4XUgXInkw_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "6d5bbf15e954dddc46ae2d54fcb2dfd1eb8fc5a5291d8cdc1c26a40f96517bbe",
+  "prepared_size_bytes": 4678
+ },
+ "updated": "2026-12-05T21:38:11+00:00"
+}
