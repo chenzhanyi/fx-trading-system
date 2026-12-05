@@ -7,8 +7,8 @@
  "source_file": "yt_yiaga0uvsiq_6f6a_i01.md",
  "created": "2026-12-05T04:50:00+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -69,6 +69,57 @@
     "params_sha256": "33a1603dc97a5c7a8fe3b303235f110fb1f6f0e3c54d3f9b46914b4e1589d000",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-05T04:57:42+00:00",
+   "finished": "2026-12-05T05:00:14+00:00",
+   "seconds": 152.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261205-045742",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 324746,
+      "cached_input_tokens": 283264,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2713,
+      "reasoning_output_tokens": 2015
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 151.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 324746,
+    "cached_input_tokens": 283264,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2713,
+    "reasoning_output_tokens": 2015
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 151.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b0ea6e8d499974f3c0acc57bb05849d95779e36a3248b75d746fdb53b703c256",
+    "code_sha256": null,
+    "params_sha256": "33a1603dc97a5c7a8fe3b303235f110fb1f6f0e3c54d3f9b46914b4e1589d000",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -85,7 +136,9 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "D1 要求價格排序前取整，S3 要取掃掠根至發單根的最低中間低價或最高中間高價來計算 FVG 止損。應直接取原始中間價的極值，還是先按取整後的價格選出極值？若先取整且多根同值，應採用最早一根、最晚一根，還是原始價格最極端的一根？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -136,12 +189,16 @@
   "prepared_sha256": "c68d3c9f78765f76cca77fae13fd4e9575992831d535b89c42a6aa84c9bc34af",
   "prepared_size_bytes": 7568
  },
- "updated": "2026-12-05T04:57:42+00:00",
+ "updated": "2026-12-05T05:00:14+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": "ruling",
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261205-050014.md",
+ "pending_extra": "- D1 要求價格排序前取整，S3 要取掃掠根至發單根的最低中間低價或最高中間高價來計算 FVG 止損。應直接取原始中間價的極值，還是先按取整後的價格選出極值？若先取整且多根同值，應採用最早一根、最晚一根，還是原始價格最極端的一根？",
+ "impl_fill_used": true
 }
