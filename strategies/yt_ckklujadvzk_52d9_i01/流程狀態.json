@@ -1,0 +1,67 @@
+{
+ "code": "yt_ckklujadvzk_52d9_i01",
+ "title": "顺势回调（Pullback）与三重确认信号交易策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_ckklujadvzk_52d9_i01.md",
+ "created": "2026-12-05T19:18:22+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "cKKLujAdvzk:I01",
+  "path": "收件/視頻md/cKKLujAdvzk_v2.7.md.docx",
+  "fingerprint": "8124b6b6bf644ae11201f31bf0e4af81e013071cebe0d96376393d4e1eac7623",
+  "plan": "p20261204-113537-359159",
+  "title": "顺势回调（Pullback）与三重确认信号交易策略",
+  "family_id": "main_ckklujadvzk_i01_095f46d42b1f",
+  "source_archive": {
+   "sha256": "7a1caa99463612472c49e88d35c9d27ddf9ae725a3b3a6b152efe5483bf77e09",
+   "size_bytes": 14243,
+   "archive_ref": "7a/7a1caa99463612472c49e88d35c9d27ddf9ae725a3b3a6b152efe5483bf77e09.docx",
+   "filename": "cKKLujAdvzk_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "cKKLujAdvzk:I01",
+  "fingerprint": "8124b6b6bf644ae11201f31bf0e4af81e013071cebe0d96376393d4e1eac7623",
+  "normalized_sha256": "f0b6f932de1e00028f1013272cb855f0be5e7e5533ed9dc7498901d5d07ee6cd",
+  "version": "2.7",
+  "raw_sha256": "7a1caa99463612472c49e88d35c9d27ddf9ae725a3b3a6b152efe5483bf77e09",
+  "archive": {
+   "sha256": "7a1caa99463612472c49e88d35c9d27ddf9ae725a3b3a6b152efe5483bf77e09",
+   "size_bytes": 14243,
+   "archive_ref": "7a/7a1caa99463612472c49e88d35c9d27ddf9ae725a3b3a6b152efe5483bf77e09.docx",
+   "filename": "cKKLujAdvzk_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "899bdec8b8b6734398574cde119f63557aee681482e3dfbdbe41a46eb955f09c",
+  "prepared_size_bytes": 7239
+ },
+ "updated": "2026-12-05T19:18:22+00:00"
+}
