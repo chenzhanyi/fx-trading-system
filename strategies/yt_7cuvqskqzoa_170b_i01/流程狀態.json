@@ -1,0 +1,67 @@
+{
+ "code": "yt_7cuvqskqzoa_170b_i01",
+ "title": "CA Crush 1H 波段策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_7cuvqskqzoa_170b_i01.md",
+ "created": "2026-12-05T19:14:08+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "7cUVqSkqzOA:I01",
+  "path": "收件/視頻md/gemini-code-1793815931685.md",
+  "fingerprint": "fbe98ca205886fa4f2a26ff4792ab0a4ececeec49fd087b37a10102b1d3f53c1",
+  "plan": "p20261204-113537-359159",
+  "title": "CA Crush 1H 波段策略",
+  "family_id": "main_7cuvqskqzoa_i01_6f9e70887f3b",
+  "source_archive": {
+   "sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+   "size_bytes": 6028,
+   "archive_ref": "5f/5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362.md",
+   "filename": "gemini-code-1793815931685.md",
+   "suffix": ".md"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "7cUVqSkqzOA:I01",
+  "fingerprint": "fbe98ca205886fa4f2a26ff4792ab0a4ececeec49fd087b37a10102b1d3f53c1",
+  "normalized_sha256": "e31a8a8a6e32d0713a5b92761af569cff86be41ae628f79fe187a5e9d216d100",
+  "version": null,
+  "raw_sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+  "archive": {
+   "sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+   "size_bytes": 6028,
+   "archive_ref": "5f/5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362.md",
+   "filename": "gemini-code-1793815931685.md",
+   "suffix": ".md"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
+  "prepared_size_bytes": 5477
+ },
+ "updated": "2026-12-05T19:14:08+00:00"
+}
