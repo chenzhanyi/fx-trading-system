@@ -1,0 +1,67 @@
+{
+ "code": "yt_yiaga0uvsiq_6f6a_i01",
+ "title": "ICT 亚洲盘（8PM-10PM）流动性清扫与 1m 结构反转策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_yiaga0uvsiq_6f6a_i01.md",
+ "created": "2026-12-05T04:50:00+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "YIaga0UvsiQ:I01",
+  "path": "收件/視頻md/YIaga0UvsiQ_v2.7.md.docx",
+  "fingerprint": "b7cf00c38e6baffa42a353d2d5d0877cadd2a769d3d303869ed68942deb4c197",
+  "plan": "p20261204-113537-359159",
+  "title": "ICT 亚洲盘（8PM-10PM）流动性清扫与 1m 结构反转策略",
+  "family_id": "main_yiaga0uvsiq_i01_93676205037a",
+  "source_archive": {
+   "sha256": "c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e",
+   "size_bytes": 16990,
+   "archive_ref": "c6/c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e.docx",
+   "filename": "YIaga0UvsiQ_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "YIaga0UvsiQ:I01",
+  "fingerprint": "b7cf00c38e6baffa42a353d2d5d0877cadd2a769d3d303869ed68942deb4c197",
+  "normalized_sha256": "30c895745d3b010b747cf926163f54d17935961bcdf433d810a9b46cefd1e3e6",
+  "version": "2.7",
+  "raw_sha256": "c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e",
+  "archive": {
+   "sha256": "c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e",
+   "size_bytes": 16990,
+   "archive_ref": "c6/c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e.docx",
+   "filename": "YIaga0UvsiQ_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "c68d3c9f78765f76cca77fae13fd4e9575992831d535b89c42a6aa84c9bc34af",
+  "prepared_size_bytes": 7568
+ },
+ "updated": "2026-12-05T04:50:00+00:00"
+}
