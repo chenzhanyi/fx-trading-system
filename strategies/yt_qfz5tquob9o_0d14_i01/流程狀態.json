@@ -6,10 +6,59 @@
  "auto_freeze": true,
  "source_file": "yt_qfz5tquob9o_0d14_i01.md",
  "created": "2026-12-05T04:49:38+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery failed",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-05T04:49:39+00:00",
+   "finished": "2026-12-05T04:49:58+00:00",
+   "seconds": 19.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery failed",
+   "log": "01-sheet-20261205-044939",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15992,
+     "staged_sha256": "1028cbf405cef90267c8dfd7bf8b65bd5087567491efe6ee300f6bf7ea7833eb",
+     "archive_sha256": "eed1baed3fe8771ce637195dba991772acd79fdb01ab65e5f53b476c96d48a4f",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 19.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 19.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
+  }
+ ],
  "lint": null,
  "verify": null,
  "blocked_issues": [],
@@ -63,5 +112,10 @@
   "prepared_sha256": "1028cbf405cef90267c8dfd7bf8b65bd5087567491efe6ee300f6bf7ea7833eb",
   "prepared_size_bytes": 15992
  },
- "updated": "2026-12-05T04:49:38+00:00"
+ "updated": "2026-12-05T04:49:58+00:00",
+ "queued_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261204-113537-359159",
+ "running_step": null
 }
