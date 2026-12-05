@@ -1,0 +1,67 @@
+{
+ "code": "yt_qufaaww3ku0_35df_i01",
+ "title": "震荡箱体支撑/阻力拒绝K线次根开盘入场波段策略（Stuck in a Box）",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_qufaaww3ku0_35df_i01.md",
+ "created": "2026-12-05T16:47:34+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "QUFAaWw3kU0:I01",
+  "path": "收件/視頻md/待上传/QUFAaWw3kU0_v2.8.md.docx",
+  "fingerprint": "516cd6441b828bf8db55e01e237c46a75deb8898a793c3c1dfdbd051df471953",
+  "plan": "p20261204-113537-359159",
+  "title": "震荡箱体支撑/阻力拒绝K线次根开盘入场波段策略（Stuck in a Box）",
+  "family_id": "main_qufaaww3ku0_i01_d4c84e9dd571",
+  "source_archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "QUFAaWw3kU0:I01",
+  "fingerprint": "516cd6441b828bf8db55e01e237c46a75deb8898a793c3c1dfdbd051df471953",
+  "normalized_sha256": "d3b0b604be3171b10b5cf9df948a242c35565f11b73e2492bb3b9212e8ef5211",
+  "version": "2.8",
+  "raw_sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+  "archive": {
+   "sha256": "949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d",
+   "size_bytes": 874572,
+   "archive_ref": "94/949bd7c89f9fc8924aa626147dc23694e362fcaedada8cc60e858dbfbb83288d.docx",
+   "filename": "QUFAaWw3kU0_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "f06682744df9164f41387c98d047af21f3dfe2dbbc1102684dc152f43e8c2042",
+  "prepared_size_bytes": 10438
+ },
+ "updated": "2026-12-05T16:47:34+00:00"
+}
