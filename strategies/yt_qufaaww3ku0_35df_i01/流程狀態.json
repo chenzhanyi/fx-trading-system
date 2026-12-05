@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_qufaaww3ku0_35df_i01.md",
  "created": "2026-12-05T16:47:34+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_failed",
+ "state_note": "格式檢查有 8 個錯誤",
  "last_step": "impl",
  "steps": [
   {
@@ -69,11 +69,71 @@
     "params_sha256": "756e0b57196b2bb4b3af68f1ceb391ab761885e7167b08b04a34abbb5cad3592",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-05T16:52:35+00:00",
+   "finished": "2026-12-05T16:57:57+00:00",
+   "seconds": 322.0,
+   "outcome": "ok",
+   "message": "格式檢查有 8 個錯誤",
+   "log": "02-impl-20261205-165235",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 730089,
+      "cached_input_tokens": 676224,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14718,
+      "reasoning_output_tokens": 9225
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 322.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 730089,
+    "cached_input_tokens": 676224,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 14718,
+    "reasoning_output_tokens": 9225
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 322.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "56a8c9b30cbdd1954c7c91ea9ac8004d84015ba478087a2a793f5dc34692793f",
+    "code_sha256": "c8895baf9f05a1fb4bae9543cf829c96f9be0949d0630014c39477ddd50f5c21",
+    "params_sha256": "756e0b57196b2bb4b3af68f1ceb391ab761885e7167b08b04a34abbb5cad3592",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": true,
-  "errors": [],
+  "ok": false,
+  "errors": [
+   "strategy.py 第 22 行：RANGES['atr_period'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['band_fraction'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['box_lookback'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['close_fraction'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['min_visits'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['stop_atr'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['target_atr'] 應寫成 (最小, 最大)",
+   "strategy.py 第 22 行：RANGES['wick_ratio'] 應寫成 (最小, 最大)"
+  ],
   "n_warnings": 7,
   "warnings": [
    "規則單第 35 行（E1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -86,7 +146,7 @@
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
  "verify": null,
@@ -141,12 +201,13 @@
   "prepared_sha256": "f06682744df9164f41387c98d047af21f3dfe2dbbc1102684dc152f43e8c2042",
   "prepared_size_bytes": 10438
  },
- "updated": "2026-12-05T16:52:34+00:00",
+ "updated": "2026-12-05T16:57:57+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": null,
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": "上次交付的 strategy.py 沒通過 lint：\n- strategy.py 第 22 行：RANGES['atr_period'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['band_fraction'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['box_lookback'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['close_fraction'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['min_visits'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['stop_atr'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['target_atr'] 應寫成 (最小, 最大)\n- strategy.py 第 22 行：RANGES['wick_ratio'] 應寫成 (最小, 最大)"
 }
