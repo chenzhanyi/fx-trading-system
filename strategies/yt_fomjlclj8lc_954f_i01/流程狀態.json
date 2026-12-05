@@ -1,0 +1,67 @@
+{
+ "code": "yt_fomjlclj8lc_954f_i01",
+ "title": "200均线与20均线同向排列叠加支阻转换位与吞没/长影线K线回调策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_fomjlclj8lc_954f_i01.md",
+ "created": "2026-12-05T21:11:48+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "FOMJlCLj8Lc:I01",
+  "path": "收件/視頻md/待上传/FOMJlCLj8Lc_v2.8.md.docx",
+  "fingerprint": "2cb8cf9c18d7a0f027f77342c397454d9de0ac0c73939f0938818b01ed43a860",
+  "plan": "p20261204-113537-359159",
+  "title": "200均线与20均线同向排列叠加支阻转换位与吞没/长影线K线回调策略",
+  "family_id": "main_fomjlclj8lc_i01_6eaaf8da5a71",
+  "source_archive": {
+   "sha256": "057894115223739115ef91684b914c890f2fc0b2bb0b34eb075fe5a8030ee23b",
+   "size_bytes": 868304,
+   "archive_ref": "05/057894115223739115ef91684b914c890f2fc0b2bb0b34eb075fe5a8030ee23b.docx",
+   "filename": "FOMJlCLj8Lc_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "FOMJlCLj8Lc:I01",
+  "fingerprint": "2cb8cf9c18d7a0f027f77342c397454d9de0ac0c73939f0938818b01ed43a860",
+  "normalized_sha256": "a04922c6c19da4f8c72f5a9f379a4de6c9e50546eb46e4d480c90b720909a8ab",
+  "version": "2.8",
+  "raw_sha256": "057894115223739115ef91684b914c890f2fc0b2bb0b34eb075fe5a8030ee23b",
+  "archive": {
+   "sha256": "057894115223739115ef91684b914c890f2fc0b2bb0b34eb075fe5a8030ee23b",
+   "size_bytes": 868304,
+   "archive_ref": "05/057894115223739115ef91684b914c890f2fc0b2bb0b34eb075fe5a8030ee23b.docx",
+   "filename": "FOMJlCLj8Lc_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "3ddb7ae876b26aceed762c9f290d9efa1f9576b49fe7a084eb80b5eb977925f4",
+  "prepared_size_bytes": 15139
+ },
+ "updated": "2026-12-05T21:11:48+00:00"
+}
