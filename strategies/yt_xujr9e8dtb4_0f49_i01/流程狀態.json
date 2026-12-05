@@ -1,0 +1,67 @@
+{
+ "code": "yt_xujr9e8dtb4_0f49_i01",
+ "title": "ICT Macro时间窗与流动性清扫策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xujr9e8dtb4_0f49_i01.md",
+ "created": "2026-12-05T20:25:58+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "XUJR9e8dtb4:I01",
+  "path": "收件/視頻md/XUJR9e8dtb4_v2.7.md.docx",
+  "fingerprint": "f5b904eb774cb335eeef1b0518d934d34b80968b5ae405cf7f8947aabff856fc",
+  "plan": "p20261204-113537-359159",
+  "title": "ICT Macro时间窗与流动性清扫策略",
+  "family_id": "main_xujr9e8dtb4_i01_03693744ecd9",
+  "source_archive": {
+   "sha256": "397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5",
+   "size_bytes": 655914,
+   "archive_ref": "39/397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5.docx",
+   "filename": "XUJR9e8dtb4_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "XUJR9e8dtb4:I01",
+  "fingerprint": "f5b904eb774cb335eeef1b0518d934d34b80968b5ae405cf7f8947aabff856fc",
+  "normalized_sha256": "cfc3e7f5b5c972907fbc09063fdeca96cbb0e161434eba285b46fbbbc83a64a4",
+  "version": "2.7",
+  "raw_sha256": "397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5",
+  "archive": {
+   "sha256": "397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5",
+   "size_bytes": 655914,
+   "archive_ref": "39/397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5.docx",
+   "filename": "XUJR9e8dtb4_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "cca16f8c1b70140d1183b02bb4a262e3fcb35e9eba64ed5ee0b2f455f37473e7",
+  "prepared_size_bytes": 6339
+ },
+ "updated": "2026-12-05T20:25:58+00:00"
+}
