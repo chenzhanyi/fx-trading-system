@@ -1,0 +1,67 @@
+{
+ "code": "yt_kp0qo6ytnsu_4393_i01",
+ "title": "周线1-2-3突破回踩与日线多次测试结构位叠加4小时图斐波那契扩展（1.27/1.414）、AB=CD与RSI超卖共振双",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_kp0qo6ytnsu_4393_i01.md",
+ "created": "2026-12-05T18:43:03+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "KP0qO6ytnSU:I01",
+  "path": "收件/視頻md/待上传/KP0qO6ytnSU_v2.8.md.docx",
+  "fingerprint": "008a5c95dabe49af3c54d14a841d409be7d40d9c12c8efcadcf056070e2c9b48",
+  "plan": "p20261204-113537-359159",
+  "title": "周线1-2-3突破回踩与日线多次测试结构位叠加4小时图斐波那契扩展（1.27/1.414）、AB=CD与RSI超卖共振双仓位波段策略",
+  "family_id": "main_kp0qo6ytnsu_i01_e6726590d911",
+  "source_archive": {
+   "sha256": "785ce77a72ab5b81d5a19688726a3d89c9911f833f7b43730d19ca7700275c9b",
+   "size_bytes": 867882,
+   "archive_ref": "78/785ce77a72ab5b81d5a19688726a3d89c9911f833f7b43730d19ca7700275c9b.docx",
+   "filename": "KP0qO6ytnSU_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "KP0qO6ytnSU:I01",
+  "fingerprint": "008a5c95dabe49af3c54d14a841d409be7d40d9c12c8efcadcf056070e2c9b48",
+  "normalized_sha256": "d8b542a74be800ec5f760cd0225244ac0f53853c335a9f58d974d9e6e66ffb5b",
+  "version": "2.8",
+  "raw_sha256": "785ce77a72ab5b81d5a19688726a3d89c9911f833f7b43730d19ca7700275c9b",
+  "archive": {
+   "sha256": "785ce77a72ab5b81d5a19688726a3d89c9911f833f7b43730d19ca7700275c9b",
+   "size_bytes": 867882,
+   "archive_ref": "78/785ce77a72ab5b81d5a19688726a3d89c9911f833f7b43730d19ca7700275c9b.docx",
+   "filename": "KP0qO6ytnSU_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "1d73e16f9a604eddb26b792da5afbac14020ce934b4eecc62e3df29187358c06",
+  "prepared_size_bytes": 13556
+ },
+ "updated": "2026-12-05T18:43:03+00:00"
+}
