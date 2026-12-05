@@ -1,0 +1,67 @@
+{
+ "code": "yt_z6lkupueyjq_c696_i01",
+ "title": "日线/8小时图顺势叠合价值区（支阻转换+50 MA或趋势线互换位）叠加K线收盘位置/相对尺寸双问评估、次根开盘入场、AT",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_z6lkupueyjq_c696_i01.md",
+ "created": "2026-12-05T13:38:00+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Z6lKUPUEYJQ:I01",
+  "path": "收件/視頻md/待上传/Z6lKUPUEYJQ_v2.8.md.docx",
+  "fingerprint": "a4d133dd1d02cbcc375388dcab1397645a7353fa5eeab2c68138e3a05f7e49f8",
+  "plan": "p20261204-113537-359159",
+  "title": "日线/8小时图顺势叠合价值区（支阻转换+50 MA或趋势线互换位）叠加K线收盘位置/相对尺寸双问评估、次根开盘入场、ATR(20, SMA)止损与前极值内侧止盈波段策略",
+  "family_id": "main_z6lkupueyjq_i01_081c7d79eece",
+  "source_archive": {
+   "sha256": "6f0882cc61c5191e3aab73bf9e1a3ce5084f8ec74815e80ae992d4829deef294",
+   "size_bytes": 876743,
+   "archive_ref": "6f/6f0882cc61c5191e3aab73bf9e1a3ce5084f8ec74815e80ae992d4829deef294.docx",
+   "filename": "Z6lKUPUEYJQ_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Z6lKUPUEYJQ:I01",
+  "fingerprint": "a4d133dd1d02cbcc375388dcab1397645a7353fa5eeab2c68138e3a05f7e49f8",
+  "normalized_sha256": "50280465364ccbb687a6bbf987a2b16e4a005d6bce3e6eebfd037c5e604c8358",
+  "version": "2.8",
+  "raw_sha256": "6f0882cc61c5191e3aab73bf9e1a3ce5084f8ec74815e80ae992d4829deef294",
+  "archive": {
+   "sha256": "6f0882cc61c5191e3aab73bf9e1a3ce5084f8ec74815e80ae992d4829deef294",
+   "size_bytes": 876743,
+   "archive_ref": "6f/6f0882cc61c5191e3aab73bf9e1a3ce5084f8ec74815e80ae992d4829deef294.docx",
+   "filename": "Z6lKUPUEYJQ_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "a18914d1100f4ff9bf53082ab1087ec52b7f6e3eb6b94b01e531bc340bf5ed4a",
+  "prepared_size_bytes": 16450
+ },
+ "updated": "2026-12-05T13:38:00+00:00"
+}
