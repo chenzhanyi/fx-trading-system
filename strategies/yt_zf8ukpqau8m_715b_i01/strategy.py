@@ -17,10 +17,11 @@ DEFAULTS = {
     "orb_min_atr": 1.0,
     "orb_max_atr": 3.0,
     "breakout_atr_multiple": 1.0,
-    "target_rr": 2.5,
+    "target_rr": 4.5,
     "target_rr_step": 0.5,
     "size_factor": 1.0,
 }
+RANGES = {'target_rr': (2.5, 4.5)}
 
 TIMEFRAME = "M5"
 NEW_YORK = "America/New_York"
@@ -59,7 +60,7 @@ class Strategy:
                 raise ValueError(f"{name} 固定為 {default}")
 
         # [X1] 倍數由下限二點五起，按固定間距遞增至四點五，包含兩端。
-        rr_min = DEFAULTS["target_rr"]
+        rr_min = RANGES["target_rr"][0]
         rr_max = rr_min + 2
         rr = p["target_rr"]
         if not rr_min <= rr <= rr_max or (rr - rr_min) % DEFAULTS["target_rr_step"] != 0:
