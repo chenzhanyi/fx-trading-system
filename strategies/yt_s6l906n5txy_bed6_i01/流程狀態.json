@@ -7,8 +7,8 @@
  "source_file": "yt_s6l906n5txy_bed6_i01.md",
  "created": "2026-12-05T14:18:12+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，250 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -121,6 +121,75 @@
     "verify_record_sha256": "acbefa40a1ba8e5f05a2a0955a006e4168b2e03aa56ceaf7d0fa63fc2b350eab",
     "result_sha256": "73fe452a89c16bbd693249d98c84ae8e5035efbc58d34489cc2c527f8e89ccbc"
    }
+  },
+  {
+   "n": 3,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-05T14:27:12+00:00",
+   "finished": "2026-12-05T14:43:17+00:00",
+   "seconds": 965.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "03-review-20261205-142712",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 727880,
+      "cached_input_tokens": 626688,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30021,
+      "reasoning_output_tokens": 9149
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 624.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 835767,
+      "cached_input_tokens": 769408,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12682,
+      "reasoning_output_tokens": 2280
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 294.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1563647,
+    "cached_input_tokens": 1396096,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42703,
+    "reasoning_output_tokens": 11429
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 919.6999999999999,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "73511c98abf261a9f3680940b0844983910170ae387c43b3f6ae39425425f8b7",
+    "code_sha256": "f405765b4258961c9b64b23908cc18260a7a700cdfacee2628fc4e77bff0ed68",
+    "params_sha256": "409fc55ab192792830181aa68934e16abf12a12df384a0c387ec97140cba6aec",
+    "verify_record_sha256": "acbefa40a1ba8e5f05a2a0955a006e4168b2e03aa56ceaf7d0fa63fc2b350eab",
+    "result_sha256": "19ff24f661651fbc5a8447e52528de7422bc2bfc42a7d95ad09980543058700c"
+   }
   }
  ],
  "lint": {
@@ -176,7 +245,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261205-142756.md",
+  "sample": "抽查-v1-20261205-142723.md",
+  "verdicts": [
+   {
+    "trade": "5",
+    "verdict": "符合",
+    "reason": "多單信號與首次回撤觸發吻合，掛單截止後依固定止盈價出場，手數一致。"
+   },
+   {
+    "trade": "37",
+    "verdict": "符合",
+    "reason": "多單信號、首次回撤觸發與固定止損出場均吻合，手數一致。"
+   },
+   {
+    "trade": "67",
+    "verdict": "符合",
+    "reason": "多單以未取整的限價首次觸發，固定止損出場與手數均吻合。"
+   },
+   {
+    "trade": "71",
+    "verdict": "符合",
+    "reason": "多單信號、首次回撤觸發與固定止盈出場均吻合，手數一致。"
+   },
+   {
+    "trade": "92",
+    "verdict": "符合",
+    "reason": "空單由買價高點首次觸發，依賣價高點在固定止損價出場，手數一致。"
+   },
+   {
+    "trade": "139",
+    "verdict": "符合",
+    "reason": "空單達到限價即成交，下一根 M1 依賣價低點觸發固定止盈，手數一致。"
+   },
+   {
+    "trade": "242",
+    "verdict": "符合",
+    "reason": "多單入場與手數吻合，同一根 M1 雙觸發按引擎慣例以固定止損價出場。"
+   }
+  ],
+  "overall": "七筆樣本均符合。平台重算的區間與方向、掛單與出場條件及倉位均與成交記錄吻合。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "518db264636e2bf3b2686ec76c0ac59bc1491965723bb2c5bc940fa7b08fc8a9",
+   "returncode": 0,
+   "duration_s": 0.847,
+   "stdout_sha256": "bb26113879a8fdf08e0dd6e25de431d241a437357826b04ff71abf3004e9b54a",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -226,12 +348,12 @@
   "prepared_sha256": "f209dddde7a2d5a33fb5b2501efd3e2ccbb474f18a4552fb2d493d2f862aa5bb",
   "prepared_size_bytes": 7565
  },
- "updated": "2026-12-05T14:27:12+00:00",
+ "updated": "2026-12-05T14:43:17+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "review",
+ "running_step": "freeze",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null
