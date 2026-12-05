@@ -1,0 +1,67 @@
+{
+ "code": "yt_xd1n7eb4pes_89ad_i01",
+ "title": "50周期均线（50 MA）深回调趋势回踩叠加黄昏星/晨星（十字星+大实体K线）拒绝确认与前摆动极值止盈波段策略（Catc",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_xd1n7eb4pes_89ad_i01.md",
+ "created": "2026-12-05T18:19:44+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "xd1N7Eb4PEs:I01",
+  "path": "收件/視頻md/待上传/xd1N7Eb4PEs_v2.8.md.docx",
+  "fingerprint": "b0a1b7197a049d65ef0e304ec8a44ac262fc9c4ec09a5e7f9a59c69fcf1ae042",
+  "plan": "p20261204-113537-359159",
+  "title": "50周期均线（50 MA）深回调趋势回踩叠加黄昏星/晨星（十字星+大实体K线）拒绝确认与前摆动极值止盈波段策略（Catch the Wave）",
+  "family_id": "main_xd1n7eb4pes_i01_fa5fce341b4c",
+  "source_archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "xd1N7Eb4PEs:I01",
+  "fingerprint": "b0a1b7197a049d65ef0e304ec8a44ac262fc9c4ec09a5e7f9a59c69fcf1ae042",
+  "normalized_sha256": "fbaf8a8f9194e03336dbb9c2d15fea8c3f15e53f35ed68eaf00d0a7d93c870ba",
+  "version": "2.8",
+  "raw_sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+  "archive": {
+   "sha256": "4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf",
+   "size_bytes": 874060,
+   "archive_ref": "4b/4b100f520d30d410b9f1d75b9e45935b8f582f892580c5838e59070c222cdfaf.docx",
+   "filename": "xd1N7Eb4PEs_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "590cdf9ae3beccfc96bca5025294e9020eef28272669fd46daec701a63c9f447",
+  "prepared_size_bytes": 10333
+ },
+ "updated": "2026-12-05T18:19:44+00:00"
+}
