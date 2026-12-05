@@ -7,8 +7,8 @@
  "source_file": "yt_kp0qo6ytnsu_4393_i01.md",
  "created": "2026-12-05T18:43:03+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -69,6 +69,57 @@
     "params_sha256": "1873fc2276bdaa0070dadd2a43087702abdad5e5724522efeffcc21106db5136",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-05T18:50:00+00:00",
+   "finished": "2026-12-05T18:51:08+00:00",
+   "seconds": 68.0,
+   "outcome": "ok",
+   "message": "規則單有 2 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "02-impl-20261205-185000",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 166599,
+      "cached_input_tokens": 114432,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2894,
+      "reasoning_output_tokens": 2060
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 67.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 166599,
+    "cached_input_tokens": 114432,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2894,
+    "reasoning_output_tokens": 2060
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 67.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f858490eba4ace74bbce32970a6333128078b3d81a8e22b7ab0bed2f0f23caed",
+    "code_sha256": null,
+    "params_sha256": "1873fc2276bdaa0070dadd2a43087702abdad5e5724522efeffcc21106db5136",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -95,7 +146,10 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "F2「候選週線開盤前已確認」的截止時刻，是 D2 的紐約時間週六 17:00 分組起點，還是該組第一根 D1 的實際開盤時刻？若擺點恰在前一組週線於週六 17:00 完成時確認，前一種口徑會排除它，後一種會納入它。",
+  "D7 正文指定做多以最近確認的分型高為 C，做空以最近確認的分型低為 C。補完記錄則寫「每尺度用最近確認的三個交替擺點」。若該尺度最新擺點是低點，做多時應往前取最近的高點為 C，還是只檢查最新三點、因第三點是低點而判定無做多投射？做空有同樣的鏡射問題。"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -146,12 +200,16 @@
   "prepared_sha256": "1d73e16f9a604eddb26b792da5afbac14020ce934b4eecc62e3df29187358c06",
   "prepared_size_bytes": 13556
  },
- "updated": "2026-12-05T18:50:00+00:00",
+ "updated": "2026-12-05T18:51:08+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": "ruling",
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261205-185108.md",
+ "pending_extra": "- F2「候選週線開盤前已確認」的截止時刻，是 D2 的紐約時間週六 17:00 分組起點，還是該組第一根 D1 的實際開盤時刻？若擺點恰在前一組週線於週六 17:00 完成時確認，前一種口徑會排除它，後一種會納入它。\n- D7 正文指定做多以最近確認的分型高為 C，做空以最近確認的分型低為 C。補完記錄則寫「每尺度用最近確認的三個交替擺點」。若該尺度最新擺點是低點，做多時應往前取最近的高點為 C，還是只檢查最新三點、因第三點是低點而判定無做多投射？做空有同樣的鏡射問題。",
+ "impl_fill_used": true
 }
