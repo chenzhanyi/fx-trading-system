@@ -1,0 +1,100 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_a5f5capdz84_6a85_i01-v1-93986ff38288ffc94bf70c9318405d29ddb71182f504dbaef97b674093f701dd",
+  "strategies": [
+    {
+      "code": "yt_a5f5capdz84_6a85_i01",
+      "version": 1,
+      "sheet_sha256": "47da12a208467091e7a4490178beeead4127bdecd542a49ec487539a8c20e3ca",
+      "code_sha256": "783c205575e331ae72e455a7985d06f8fac440d31e7bb5838c20a27bda7847b4",
+      "symbol": "EURUSD",
+      "core": {
+        "h4_lookback": [
+          24,
+          30,
+          60
+        ],
+        "m15_lookback": [
+          16,
+          30,
+          60
+        ],
+        "swing_side": [
+          1,
+          2,
+          3
+        ]
+      },
+      "non_core_scan": {
+        "fresh_bars": [
+          3,
+          6,
+          12
+        ],
+        "neighbor_pts": [
+          1,
+          5,
+          10
+        ],
+        "pool_match_pts": [
+          0,
+          1,
+          3
+        ],
+        "pool_offset_pts": [
+          1,
+          5,
+          10
+        ],
+        "small_ob_pts": [
+          1,
+          3,
+          6
+        ],
+        "stop_buffer_pts": [
+          0.1,
+          0.55,
+          1
+        ],
+        "small_extra_pts": [
+          1,
+          2,
+          3
+        ],
+        "reward_risk": [
+          1,
+          2,
+          3
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "h4_lookback": "AI補完",
+        "m15_lookback": "AI補完",
+        "swing_side": "AI補完",
+        "fresh_bars": "AI補完",
+        "neighbor_pts": "AI補完",
+        "pool_match_pts": "AI補完",
+        "pool_offset_pts": "AI補完",
+        "small_ob_pts": "AI補完",
+        "stop_buffer_pts": "AI補完",
+        "small_extra_pts": "AI補完",
+        "reward_risk": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數依下限、預設值及上限取點，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "71ba41fb89fdb292957506a3704ee1c6dadddcb0bff234972c2bbd9542350cc5"
+}
