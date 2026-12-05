@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_zrqblplletu_4c2b_i01.md",
  "created": "2026-12-05T13:52:16+00:00",
- "state": "running",
- "state_note": "3 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -190,6 +190,17 @@
     "verify_record_sha256": "89007fd8ca18c1750cadc4007cc46b22d42be4d49c4ab042bb3ae91f8ee83f62",
     "result_sha256": "04b2a922055510adc0576bc937fe081e3e0cff51f61ee48c804c3a3b29fe5a97"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-05T14:18:11+00:00",
+   "finished": "2026-12-05T14:18:11+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261205-141811"
   }
  ],
  "lint": {
@@ -328,12 +339,12 @@
   "prepared_sha256": "737639b2d9c9f7b35b4c6b3a40b9254ecde8e64fcaead59210c40b8b44121544",
   "prepared_size_bytes": 12363
  },
- "updated": "2026-12-05T14:18:10+00:00",
+ "updated": "2026-12-05T14:18:11+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null
