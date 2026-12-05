@@ -7,8 +7,8 @@
  "source_file": "yt_skn0esmryo8_1272_i01.md",
  "created": "2026-12-05T23:06:50+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，12 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -187,12 +187,64 @@
     "params_sha256": "cc068a7f13f3e7b35d16218fc3f5c0701662177e790e6edd496271835e57492a",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-05T23:18:56+00:00",
+   "finished": "2026-12-05T23:30:49+00:00",
+   "seconds": 713.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，12 筆成交",
+   "log": "04-impl-20261205-231856",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 392665,
+      "cached_input_tokens": 336640,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18169,
+      "reasoning_output_tokens": 10932
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 378.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 392665,
+    "cached_input_tokens": 336640,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 18169,
+    "reasoning_output_tokens": 10932
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 378.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "17bd11ae217d8c04177b44f6aa4db71a725fb408a99ddd4ebc07184e00e75ef3",
+    "code_sha256": "cfad98439adb8d64a3bd7a395a58e699701adbbe9c09367f59686457c2a56b5f",
+    "params_sha256": "cc068a7f13f3e7b35d16218fc3f5c0701662177e790e6edd496271835e57492a",
+    "verify_record_sha256": "5002e546f845d67146803df3193ce10cb64068fcc0e85403964be0facf9264a5",
+    "result_sha256": "40b3f25cfb5c81cc3db4bdbbf5b7d4e043879d08fb64d1b35326afa84bd4a006"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 11,
+  "n_warnings": 12,
   "warnings": [
    "規則單第 41 行（E1）：正文直接寫了數字「10」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 41 行（E1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -204,17 +256,57 @@
    "規則單第 61 行（F1）：正文直接寫了數字「09」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 61 行（F1）：正文直接寫了數字「59」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 74 行（X1）：正文直接寫了數字「11」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 74 行（X1）：正文直接寫了數字「34」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 74 行（X1）：正文直接寫了數字「34」；可調的數字應進參數表、正文用反引號引用參數名",
+   "strategy.py 第 11 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "F2 的「當根開始判定時尚無該區的 E5 確認」是否包含已結束候選的確認？例如，某候選已確認 CHoCH，但在 E6 確認入場缺口時因 F3 阻擋而依 E8 結束。若之後空倉且無掛單時價格穿透同一個 H4 關注區，有兩種理解。（一）先前的 CHoCH 仍算該區的 E5 確認，關注區保持有效，仍可等新候選。（二）E5 確認隨候選結束而清除，這次穿透使關注區失效，須等下一次 H4 BOS。"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 12,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-03-30T06:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-03-30T06:01:00+00:00 event=end elapsed_seconds=18.248 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-04-02T02:31:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-04-02T02:31:00+00:00 event=end elapsed_seconds=18.157 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2018-04-02T03:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2018-04-02T03:00:00+00:00 event=end elapsed_seconds=18.173 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2018-04-16T00:29:00+00:00 event=end elapsed_seconds=19.062 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=25.053 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-02-21T23:16:00+00:00 event=end elapsed_seconds=31.230 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-02-25T01:15:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-02-25T01:15:00+00:00 event=end elapsed_seconds=31.146 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=37.345 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=243.293\n  通過：試跑成交數——12 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 12 筆成交（多 5、空 7），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_skn0esmryo8_1272_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 3 個參數、3 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 12 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "12 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -265,12 +357,12 @@
   "prepared_sha256": "440eca3ab5fb9b726005293f0262d30604f08563a49293b29fda94651f53c4df",
   "prepared_size_bytes": 6694
  },
- "updated": "2026-12-05T23:18:56+00:00",
+ "updated": "2026-12-05T23:30:49+00:00",
  "queued_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": "review",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
