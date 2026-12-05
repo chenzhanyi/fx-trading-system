@@ -1,0 +1,76 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_xd1n7eb4pes_89ad_i03-v1-dd3a9df488b9931c42899d8d7774f7b4d05193450ad8401c54b46d472d996e4b",
+  "strategies": [
+    {
+      "code": "yt_xd1n7eb4pes_89ad_i03",
+      "version": 1,
+      "sheet_sha256": "2c6f228a28081057457229ece95b226efc10a71477589e29a0fd7515f81e496b",
+      "code_sha256": "44f0f25f85243ab4d7594c3db7003aa514b20912fd7782f375154a486acfb868",
+      "symbol": "EURUSD",
+      "core": {
+        "box_bars": [
+          30,
+          40,
+          50
+        ],
+        "box_touch_frac": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "confirm_bars": [
+          2,
+          3,
+          5
+        ]
+      },
+      "non_core_scan": {
+        "atr_period": [
+          10,
+          14,
+          28
+        ],
+        "body_atr_mult": [
+          0.5,
+          0.8,
+          1.5
+        ],
+        "doji_body_frac": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "upper_wick_frac": [
+          0.4,
+          0.5,
+          0.75
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "box_bars": "AI補完",
+        "box_touch_frac": "AI補完",
+        "confirm_bars": "AI補完",
+        "atr_period": "AI補完",
+        "body_atr_mult": "AI補完",
+        "doji_body_frac": "AI補完",
+        "upper_wick_frac": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數依下限、預設值及上限取點，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "e0d15e01c06bb57c01649599e49a0cbb91c267248badddca5f25c0dff5f61665"
+}
