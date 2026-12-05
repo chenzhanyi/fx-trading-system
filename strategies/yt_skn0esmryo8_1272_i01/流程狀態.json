@@ -1,0 +1,67 @@
+{
+ "code": "yt_skn0esmryo8_1272_i01",
+ "title": "SMC\"银弹\" (Silver Bullet) 嵌套流动性清扫入场策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_skn0esmryo8_1272_i01.md",
+ "created": "2026-12-05T23:06:50+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "Skn0eSmryO8:I01",
+  "path": "收件/視頻md/Skn0eSmryO8_v2.7.md.docx",
+  "fingerprint": "287472a538162a8cb358fdce132241561d7d49d0b32e594ed1489a463a097bdd",
+  "plan": "p20261204-113537-359159",
+  "title": "SMC\"银弹\" (Silver Bullet) 嵌套流动性清扫入场策略",
+  "family_id": "main_skn0esmryo8_i01_eab9acbea109",
+  "source_archive": {
+   "sha256": "e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e",
+   "size_bytes": 656258,
+   "archive_ref": "e8/e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e.docx",
+   "filename": "Skn0eSmryO8_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "Skn0eSmryO8:I01",
+  "fingerprint": "287472a538162a8cb358fdce132241561d7d49d0b32e594ed1489a463a097bdd",
+  "normalized_sha256": "974037df2aa5758b0c88ae2214137cf43d98ddc0c1d1a9b19e82bbde18770b90",
+  "version": "2.7",
+  "raw_sha256": "e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e",
+  "archive": {
+   "sha256": "e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e",
+   "size_bytes": 656258,
+   "archive_ref": "e8/e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e.docx",
+   "filename": "Skn0eSmryO8_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "440eca3ab5fb9b726005293f0262d30604f08563a49293b29fda94651f53c4df",
+  "prepared_size_bytes": 6694
+ },
+ "updated": "2026-12-05T23:06:50+00:00"
+}
