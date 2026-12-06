@@ -1,0 +1,67 @@
+{
+ "code": "yt_kpcoixl_cae_48c7_i01",
+ "title": "MACD顶底背离固定点数反转策略",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_kpcoixl_cae_48c7_i01.md",
+ "created": "2026-12-06T01:00:06+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "KpcOixL_CaE:I01",
+  "path": "收件/視頻md/KpcOixL_CaE_v2.7.md.docx",
+  "fingerprint": "f70b16954202093a0606a62ec9a763490765df05e09c8ed5d46b06fb880734d8",
+  "plan": "p20261204-113537-359159",
+  "title": "MACD顶底背离固定点数反转策略",
+  "family_id": "main_kpcoixl_cae_i01_d31143187763",
+  "source_archive": {
+   "sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+   "size_bytes": 656216,
+   "archive_ref": "6e/6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed.docx",
+   "filename": "KpcOixL_CaE_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "KpcOixL_CaE:I01",
+  "fingerprint": "f70b16954202093a0606a62ec9a763490765df05e09c8ed5d46b06fb880734d8",
+  "normalized_sha256": "cbe982dab6b4a5de96e503e9a8d86f81984a46c8e5668be4a64693643f1f3b27",
+  "version": "2.7",
+  "raw_sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+  "archive": {
+   "sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+   "size_bytes": 656216,
+   "archive_ref": "6e/6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed.docx",
+   "filename": "KpcOixL_CaE_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
+  "prepared_size_bytes": 5751
+ },
+ "updated": "2026-12-06T01:00:06+00:00"
+}
