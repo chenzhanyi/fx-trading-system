@@ -449,6 +449,8 @@ class Gateway:
             self.reconcile("pending_fill")          # 掛單成交：立刻對賬（同步成交價），重錨不等 30 秒的週期
         elif self._stop_missing(obj):
             self.reconcile("stop_missing")          # 系統票據在券商端沒有止損：立刻對賬，補差馬上補送目標止損
+        elif self._leg_ticket_gone(obj):
+            self.reconcile("ticket_gone")           # 帳本票據已不在券商端（止損止盈觸發、部分平倉換票）：立刻認領，不等週期
         self._watch_stopless(obj, now)
         self._observe_ready(obj, now)
         self._step()
@@ -539,6 +541,13 @@ class Gateway:
         sl = {o["ticket"]: o["sl"] for o in obj["orders"]}
         busy = {c["strategy"] for c in self.commands.values() if c["state"] in ("sent", "unknown")}
         return any(leg["ticket"] in sl and not sl[leg["ticket"]] and leg.get("sl")
+                   for sid, legs in self.legs.items() if sid not in busy for leg in legs.values())
+
+    def _leg_ticket_gone(self, obj) -> bool:
+        """帳本裡的票據在券商端已不在（被止損止盈平掉、部分平倉後 EA 沒回報剩餘票）。有指令在途的策略等週期對賬。"""
+        live = {o["ticket"] for o in obj["orders"]}
+        busy = {c["strategy"] for c in self.commands.values() if c["state"] in ("sent", "unknown")}
+        return any(leg["ticket"] not in live
                    for sid, legs in self.legs.items() if sid not in busy for leg in legs.values())
 
     def _watch_stopless(self, book, now):
@@ -1224,7 +1233,7 @@ class Gateway:
             elif kind == "breaker_trip":
                 rule = data.get("rule")
                 if rule == "daily":
-                    why = "當日已實現虧損達熔斷線（下一個 UTC 日自動解除）"
+                    why = "當日虧損（已實現＋持倉浮虧）達熔斷線（下一個 UTC 日自動解除）"
                 elif rule == "drawdown":
                     why = "策略回撤達上限（需人工恢復：fx live gateway resume --strategy …）"
                 else:

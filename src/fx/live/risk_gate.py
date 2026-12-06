@@ -70,7 +70,7 @@ REASON_TEXT = {
     "sizing_mismatch": "手數與公式重算不符",
     "account_currency": "帳戶幣別不是美元（規則以美元計）",
     "unvalued_holding": "帳戶裡有無法估值的票據（品種未登記或缺換匯報價）",
-    "breaker_daily": "本策略當日已實現虧損達熔斷線（下一個 UTC 日自動解除）",
+    "breaker_daily": "本策略當日虧損（已實現＋持倉浮虧）達熔斷線（下一個 UTC 日自動解除）",
     "breaker_consecutive": "本策略連續虧損筆數達熔斷線（需人工恢復）",
     "breaker_drawdown": "本策略權益從峰值回落達允許最大回撤（需人工恢復）",
     "halted": "全帳戶全停（峰值回撤達上限，需人工恢復）",

@@ -349,3 +349,24 @@ def test_ea_reconnect_resets_readiness(tmp):
         assert kinds(rig, "risk_ready")[-1]["why"] == "ea_reconnect"
     finally:
         rig.close()
+
+
+# ── 12-06 外部審查：帳本票據在券商端消失（止損觸發）⟹ 下一份快照就對賬，不等 30 秒週期 ─────────
+def test_ticket_gone_at_broker_reconciles_on_next_book(tmp):
+    rig = rg.make_rig(tmp)
+    try:
+        rig.run(3)
+        assert rig.wait_ready()
+        rg.put(rig, A, [rg.L("L1", 50)])
+        assert rig.settle()
+        (o,) = rig.mine(A)
+        sym = o["sym"]
+        assert o["sl"] and o["type"] == 0
+        rig.broker.set_price(sym, o["sl"] - 0.001)                      # 多單止損觸發
+        assert not rig.mine(A)
+        rig.run(4)                                                      # 遠少於 reconcile_s
+        assert any(e["data"]["why"] == "ticket_gone" for e in rig.events("reconcile"))
+        assert not rig.gw.legs.get(SA)
+        assert SA not in rig.gw.frozen
+    finally:
+        rig.close()
