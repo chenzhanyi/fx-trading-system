@@ -203,13 +203,14 @@ class Gateway:
         self._book_sig = None
         self._last_status = 0.0
         self.orphans: list[dict] = []
-        self.notes: dict[str, list] = {}
+        self.notes: dict[str, list] = {}               # 策略 → 本輪狀態提示（只供面板顯示，易失，每輪 _step 重算）
         self.probe = None
         self.ready = self._fresh_ready("gateway_start", None)   # 重啟／重連後的新增風險就緒（易失，每次重新等）
         self.identity_block: str | None = None        # 最近一份 EA 快照的帳戶身份不符的原因（易失；不符 ⟹ 不對賬、停送）
         self.contract_issues: dict[str, str] = {}     # 系統品種 → 合約大小核對未過的原因（易失，每份快照重算）
         self.contract_seen: dict[str, dict] = {}      # 系統品種 → EA 回報的 lot_size／tick_size／tick_value（顯示用）
         self._control_seen: dict[str, float] = {}     # 控制檔名 → 第一次看到的時刻（resume 等 EA 淨值的時限）
+        self._control_stuck: set[tuple[str, int]] = set()   # 處理完卻刪不掉的控制檔（檔名, mtime）：不再重複處理（易失）
         self.stopless: dict[int, float] = {}          # 系統票據 → 首次見到「券商端沒有止損」的時刻（易失）
         self._stopless_alerted: set = set()
         self._flatten_gave_up: set = set()
@@ -756,8 +757,10 @@ class Gateway:
         files = []
         for p in d.glob("*.json"):
             try:
-                req = json.loads(p.read_text(encoding="utf-8"))
                 mt = p.stat().st_mtime_ns
+                if (p.name, mt) in self._control_stuck:
+                    continue                            # 已處理過、只是刪不掉：不重複執行與告警
+                req = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 self._quarantine(p, f"讀不出或不是有效 JSON（{type(exc).__name__}）")
                 continue
@@ -765,7 +768,7 @@ class Gateway:
                 self._quarantine(p, f"內容不是 JSON 物件（{type(req).__name__}）")
                 continue
             files.append((mt, self.CONTROL_ORDER.get(req.get("action"), 0), p.name, p, req))
-        for _, _, _, p, req in sorted(files, key=lambda x: x[:3]):     # 寫入先後（同刻：請求先於確認）
+        for mt, _, _, p, req in sorted(files, key=lambda x: x[:3]):    # 寫入先後（同刻：請求先於確認）
             try:
                 act = req.get("action")
                 by = req.get("by") or "control-file"
@@ -796,8 +799,9 @@ class Gateway:
             self._control_seen.pop(p.name, None)
             try:
                 p.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                self._control_stuck.add((p.name, mt))
+                self.alert(f"控制檔 {p.name} 已處理但刪不掉（{type(exc).__name__}）：之後不再重複處理，請手動刪除")
 
     RESUME_WAIT_S = 600.0               # resume 控制檔等 EA 淨值最多這麼久（之後作廢，免得很久以後才突然生效）
 

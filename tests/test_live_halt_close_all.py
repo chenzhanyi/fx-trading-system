@@ -246,6 +246,30 @@ def test_cli_and_menubar_controls_write_requests_for_the_running_gateway(tmp, mo
         rig.close()
 
 
+def test_control_file_that_cannot_be_deleted_is_processed_once(tmp, monkeypatch):
+    """處理完卻刪不掉（權限、被鎖）的控制檔：只處理一次、告警一次，不每輪重跑（第三輪審查 #2）。"""
+    rig = rg.make_rig(tmp)
+    try:
+        calls = []
+        real_halt = rig.gw.halt
+        monkeypatch.setattr(rig.gw, "halt", lambda *a, **k: calls.append(1) or real_halt(*a, **k))
+        path = ctl(rig, action="halt", reason="刪不掉", by="test")
+        import pathlib
+        real_unlink = pathlib.Path.unlink
+
+        def unlink(self, *a, **k):
+            if self.name == pathlib.Path(path).name:
+                raise PermissionError("locked")
+            return real_unlink(self, *a, **k)
+        monkeypatch.setattr(pathlib.Path, "unlink", unlink)
+        for _ in range(3):
+            rig.gw._read_controls()
+        assert len(calls) == 1 and pathlib.Path(path).exists()
+        assert sum("刪不掉" in a["msg"] and "控制檔" in a["msg"] for a in rig.gw.alerts) == 1
+    finally:
+        rig.close()
+
+
 # ── P4 遺留 A：券商端沒有止損的系統票據 ─────────────────────────
 def test_stopless_system_ticket_resends_target_stop_immediately_without_freezing(tmp):
     rig = rg.make_rig(tmp)

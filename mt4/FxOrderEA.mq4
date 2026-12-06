@@ -18,11 +18,11 @@
 //|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.02"
+#property version   "2.03"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.02"
+#define EA_VERSION   "2.03"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
@@ -117,7 +117,7 @@ bool GuardOk()
    return(IsDemo() && InpLogin > 0 && AccountNumber() == InpLogin && AccountServer() == InpServer);
   }
 
-//--- 持久化：MQL4/Files/FxOrderEA_done_<帳號>.csv，每行 cid,status,err,ticket
+//--- 持久化：MQL4/Files/FxOrderEA_done_<帳號>.csv，每行 cid,status,err,ticket,.（結尾的「.」= 整行寫完；2.02 以前的舊行沒有，照收）
 string DoneFile()
   {
    return("FxOrderEA_done_" + IntegerToString(InpLogin) + ".csv");
@@ -142,8 +142,10 @@ void LoadDone()
      {
       string line = FileReadString(h);
       string f[];
-      if(StringSplit(line, ',', f) == 4)
-         RememberDone(f[0], f[1], (int)StringToInteger(f[2]), (int)StringToInteger(f[3]));
+      int nf = StringSplit(line, ',', f);
+      if((nf == 5 && f[4] == ".") || nf == 4)        // 5 欄缺結尾「.」= 寫到一半斷電，丟掉（免得把截斷的票號當真）
+         if(StringLen(f[0]) == 16 && f[1] != "" && f[3] != "")
+            RememberDone(f[0], f[1], (int)StringToInteger(f[2]), (int)StringToInteger(f[3]));
      }
    FileClose(h);
   }
@@ -157,7 +159,7 @@ bool SaveDone(const string cid, const string status, int err, int ticket)
       return(false);
      }
    FileSeek(h, 0, SEEK_END);
-   FileWriteString(h, cid + "," + status + "," + IntegerToString(err) + "," + IntegerToString(ticket) + "\r\n");
+   FileWriteString(h, cid + "," + status + "," + IntegerToString(err) + "," + IntegerToString(ticket) + ",.\r\n");
    FileFlush(h);
    FileClose(h);
    return(true);
@@ -240,8 +242,8 @@ string BuildBook(const string reason)
            + ",\"bid\":" + D(MarketInfo(sym, MODE_BID), dg) + ",\"ask\":" + D(MarketInfo(sym, MODE_ASK), dg)
            + ",\"stop_level\":" + IntegerToString((int)MarketInfo(sym, MODE_STOPLEVEL))
            + ",\"freeze_level\":" + IntegerToString((int)MarketInfo(sym, MODE_FREEZELEVEL))
-           + ",\"lot_step\":" + D(MarketInfo(sym, MODE_LOTSTEP), 2) + ",\"lot_min\":" + D(MarketInfo(sym, MODE_MINLOT), 2)
-           + ",\"lot_max\":" + D(MarketInfo(sym, MODE_MAXLOT), 2)
+           + ",\"lot_step\":" + D(MarketInfo(sym, MODE_LOTSTEP), 8) + ",\"lot_min\":" + D(MarketInfo(sym, MODE_MINLOT), 8)
+           + ",\"lot_max\":" + D(MarketInfo(sym, MODE_MAXLOT), 8)
            + ",\"trade_allowed\":" + B(MarketInfo(sym, MODE_TRADEALLOWED) != 0)
            + ",\"lot_size\":" + D(MarketInfo(sym, MODE_LOTSIZE), 2) + ",\"tick_size\":" + D(MarketInfo(sym, MODE_TICKSIZE), dg)
            + ",\"tick_value\":" + D(MarketInfo(sym, MODE_TICKVALUE), 8) + "}";
