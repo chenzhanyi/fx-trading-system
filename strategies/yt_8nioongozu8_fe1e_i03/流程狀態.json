@@ -7,8 +7,8 @@
  "source_file": "yt_8nioongozu8_fe1e_i03.md",
  "created": "2026-12-05T14:44:33+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "規則單有 3 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -129,6 +129,57 @@
     "params_sha256": "c3374a43a6588c2a2af1d64ee448c4dd2484d0fbb1e369f9c12094dbea8e0d2e",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 3,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-06T02:28:14+00:00",
+   "finished": "2026-12-06T02:29:58+00:00",
+   "seconds": 104.0,
+   "outcome": "ok",
+   "message": "規則單有 3 處需要澄清；AI 補完模式，自動按批量授權補完一次",
+   "log": "03-impl-20261206-022814",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 163866,
+      "cached_input_tokens": 112128,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4735,
+      "reasoning_output_tokens": 3318
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 104.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 163866,
+    "cached_input_tokens": 112128,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4735,
+    "reasoning_output_tokens": 3318
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 104.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "1281d4f6f4fc6e7ffcca79fdf983bb01437e3cab57f318c27ffd82bca40c97fb",
+    "code_sha256": null,
+    "params_sha256": "c3374a43a6588c2a2af1d64ee448c4dd2484d0fbb1e369f9c12094dbea8e0d2e",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -144,7 +195,11 @@
   "version": 1
  },
  "verify": null,
- "blocked_issues": [],
+ "blocked_issues": [
+  "D4：A 之後至 W 若同時有收盤嚴格高於前擺動高點和收盤取整後等於該高點，應視為突破成立，還是因相等而排除構形？",
+  "E6、E7、S2：選最高 H 或最小 L 時，若取整後並列但原價不同，應直接採用原價極值，還是先按取整價選候選？若先取整，並列時應取哪一根的原價？",
+  "D5、E6、E7、E8、S2：回踩分支首次符合價格突破條件時若 ATR 為零，止損會等於掛單價，引擎不接受。應消耗機會並結束構形，還是保留構形，待 ATR 恢復後等下一次符合條件的突破？"
+ ],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -195,12 +250,16 @@
   "prepared_sha256": "1ffe8bd064c590b5e80c2ac1ba497cedc3d3fa2072336053bb161f73bdac607e",
   "prepared_size_bytes": 9606
  },
- "updated": "2026-12-06T02:28:14+00:00",
+ "updated": "2026-12-06T02:29:58+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 4 個錯誤",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "impl",
+ "running_step": "ruling",
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": null,
+ "pending_ruling": "裁定-20261206-022958.md",
+ "pending_extra": "- D4：A 之後至 W 若同時有收盤嚴格高於前擺動高點和收盤取整後等於該高點，應視為突破成立，還是因相等而排除構形？\n- E6、E7、S2：選最高 H 或最小 L 時，若取整後並列但原價不同，應直接採用原價極值，還是先按取整價選候選？若先取整，並列時應取哪一根的原價？\n- D5、E6、E7、E8、S2：回踩分支首次符合價格突破條件時若 ATR 為零，止損會等於掛單價，引擎不接受。應消耗機會並結束構形，還是保留構形，待 ATR 恢復後等下一次符合條件的突破？",
+ "impl_fill_used": true
 }
