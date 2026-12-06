@@ -20,15 +20,17 @@ DEFAULTS = {
 }
 
 RANGES = {
-    "box_lookback": ("16", "48"),
-    "band_fraction": ("0.10", "0.20"),
-    "min_visits": ("4", "8"),
-    "close_fraction": ("0.15", "0.35"),
-    "wick_ratio": ("1.0", "3.0"),
-    "atr_period": ("7", "28"),
-    "stop_atr": ("0.50", "1.50"),
-    "target_atr": ("0.10", "0.40"),
+    "box_lookback": (16, 48),
+    "band_fraction": (0.10, 0.20),
+    "min_visits": (4, 8),
+    "close_fraction": (0.15, 0.35),
+    "wick_ratio": (1.0, 3.0),
+    "atr_period": (7, 28),
+    "stop_atr": (0.50, 1.50),
+    "target_atr": (0.10, 0.40),
 }
+
+INTEGER_PARAMS = ("box_lookback", "min_visits", "atr_period")
 
 OHLC_COLUMNS = {
     "opening": ("bid_open", "ask_open"),
@@ -118,9 +120,9 @@ class Strategy:
             if (isinstance(value, (bool, np.bool_, np.timedelta64))
                     or not isinstance(value, (int, float, np.integer, np.floating))):
                 raise ValueError(f"{name} 必須是數字")
-            if not float(lower) <= value <= float(upper):
+            if not lower <= value <= upper:
                 raise ValueError(f"{name}={value} 不在允許範圍 {lower}–{upper} 內")
-            if isinstance(DEFAULTS[name], int):
+            if name in INTEGER_PARAMS:
                 if value != int(value):
                     raise ValueError(f"{name} 必須是整數")
                 values[name] = int(value)
@@ -169,14 +171,23 @@ class Strategy:
         if len(close) > period:
             prev["atr"] = atr(high, low, close, period)
 
+        previous_visits = None
         lookback = params["box_lookback"]
         if len(close) > lookback:
-            box = box_levels(high[-lookback - 1:-1], low[-lookback - 1:-1],
-                             lookback, params["band_fraction"])
+            window = slice(-lookback - 1, -1)
+            box = box_levels(high[window], low[window], lookback, params["band_fraction"])
             prev.update(box)
+            # [D3] 前一根的交替次數也使用當時的帶緣，供核對。
+            high_r, low_r = (
+                np.fromiter(map(round_price, values[window]), dtype=float, count=lookback)
+                for values in (high, low)
+            )
+            previous_visits = alternating_visits(
+                high_r, low_r, round_price(box["support_upper"]), round_price(box["resistance_lower"])
+            )
             if "atr" in prev:
                 prev.update(order_levels(direction, box, prev, prev["atr"], params))
-        return prev
+        return prev, previous_visits
 
     def on_bar(self, ctx):
         # [D1] 固定在 EURUSD 的 H4 收盤判定。
@@ -266,10 +277,12 @@ class Strategy:
                    "entry_quote": entry_quote, "close_fraction_limit": fraction_limit, "zero": 0}
         current_r = {**box_r, **candle_r, **fractions_r, **order_r, "atr": volatility_r,
                      "entry_quote": entry_quote_r, "close_fraction_limit": fraction_limit_r, "zero": zero_r}
-        prev = self.previous_values(mid, times[-2], prior_head, direction, quote, round_price)
+        prev, previous_visits = self.previous_values(mid, times[-2], prior_head, direction, quote, round_price)
         snapshot = {**current, **{f"{name}_r": value for name, value in current_r.items()}}
         snapshot.update({f"{name}_prev": value for name, value in prev.items()})
         snapshot.update({f"{name}_prev_r": value for name, value in rounded(prev, round_price).items()})
+        if previous_visits is not None:
+            snapshot["visits_prev"] = previous_visits
         snapshot.update({
             "atr_method": "sma",
             "bar_count": len(bars),
