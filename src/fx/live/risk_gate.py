@@ -119,7 +119,7 @@ class RiskConfig:
     daily_loss_pct: float = 3.0
     max_drawdown_pct: float = 15.0
     max_positions: int = 4
-    max_usd_notional_x: float = 3.0
+    max_usd_notional_x: float = 10.0
     stale_market_s: float = 180.0
     colleague_share: float = 0.5
     breaker_daily_loss_pct: float = 1.5
@@ -638,9 +638,14 @@ class RiskBook:
             if self.day != state_day:
                 have.pop("daily", None)                 # 換日：昨天的日虧熔斷已隨 risk_day 解除
             mine = [r for r in trades.values() if r["strategy"] == sid]
-            day_pnl = sum(r["pnl"] or 0.0 for r in mine if r["day"] == state_day)
+            realized_today = sum(r["pnl"] or 0.0 for r in mine if r["day"] == state_day)
+            # 單策略日虧也計浮動虧損（12-06 外部審查）：扛著大浮虧的策略不得繼續開新倉。保守做法：
+            # 現有持倉的浮虧全數計入（不扣回前一日已有的部分）；浮盈不抵銷當日已實現虧損。
+            floating_loss = min(0.0, flo.get(sid, 0.0))
+            day_pnl = realized_today + floating_loss
             if "daily" not in have and day_pnl < 0 and -day_pnl >= day_start * c.breaker_daily_loss_pct / 100.0:
-                out.append(("breaker_trip", sid, {"rule": "daily", "day": state_day, "realized": round(day_pnl, 6),
+                out.append(("breaker_trip", sid, {"rule": "daily", "day": state_day, "realized": round(realized_today, 6),
+                                                  "floating_loss": round(floating_loss, 6),
                                                   "day_start_equity": day_start}))
             streak, last_key = consecutive_losses(mine, self.streak_since.get(sid))
             if "consecutive" not in have and streak >= c.breaker_consecutive_losses:

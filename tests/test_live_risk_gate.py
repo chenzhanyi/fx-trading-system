@@ -572,6 +572,25 @@ def test_strategy_daily_loss_breaker_pauses_only_that_strategy_and_resets_next_d
         rig.close()
 
 
+def test_strategy_daily_breaker_counts_floating_loss(tmp):
+    """單策略日虧熔斷要計浮虧（12-06 外部審查）：扛著浮虧、沒有任何已平倉虧損也要觸發。"""
+    rig = make_rig(tmp, a_lots=0.4, risk={"per_trade_risk_pct": 10.0, "max_usd_notional_x": 100.0})
+    try:
+        rig.run(3)
+        put(rig, A, [L("L1", 80)])                                   # 80 點止損，不讓它止損出場
+        assert rig.settle()
+        rig.broker.set_price("EURUSD", 1.0760)                       # 浮虧 ≈ 0.4 手 × 40 點 ≈ 160 美元 ≥ 1.5%
+        rig.run(10)
+        trips = [e for e in rig.events("breaker_trip") if e["data"]["rule"] == "daily"]
+        assert len(trips) == 1 and trips[0]["data"]["realized"] == 0 and trips[0]["data"]["floating_loss"] < 0
+        assert len(rig.mine(A)) == 1                                 # 熔斷只停新風險，不平倉
+        put(rig, A, [L("L1", 80), L("L2", 80)])
+        rig.run(15)
+        assert "breaker_daily" in refused_reasons(rig, "drill_demo_a:v1", "L2")
+    finally:
+        rig.close()
+
+
 def test_consecutive_loss_breaker_needs_manual_resume_and_survives_restart(tmp):
     rig = make_rig(tmp)
     try:

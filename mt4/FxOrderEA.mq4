@@ -13,15 +13,16 @@
 //| - 只對重報價、伺服器忙、價格變動、交易環境忙重試（RefreshRates 後用新價），        |
 //|   從不擅自改價、改量、改止損；券商錯誤碼原樣回報。                             |
 //| - 開倉／掛單在含糊錯誤後重試前，先重掃訂單與歷史的註釋：已有此 cid ⟹ 當成功，不再下。|
+//| - 2.02：重試迴圈每次送出前再查 not_after，過期即回報 expired（不在過期後成交）。          |
 //| - 2.01：品種回報 lot_size／tick_size／tick_value；已平倉記錄回報 profit／swap／   |
 //|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.01"
+#property version   "2.02"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.01"
+#define EA_VERSION   "2.02"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
@@ -460,6 +461,13 @@ void Execute(const string c)
             Finish(cid, op, "done", 0, "重試前發現訂單註釋已有此 cid", again, 0, OrderOpenPrice(), OrderLots());
             return;
            }
+        }
+      // 每次重試前都要再看一次期限：網關過了 not_after 會判「遺失」並以新 cid 重新規劃，
+      // 舊指令若此時才成交就會重複持倉（2.02 修正；2.01 只在開頭查一次）
+      if(attempt > 0 && (long)TimeGMT() > notAfter)
+        {
+         Finish(cid, op, "expired", -2, "重試期間已過 not_after，不再送出", 0, 0, 0, 0);
+         return;
         }
       RefreshRates();
       ResetLastError();
