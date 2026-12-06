@@ -193,8 +193,9 @@
   };
 
   // ── 取數 ────────────────────────────────────────────
-  FX.get = async function (path, { signal } = {}) {
-    const r = await fetch(path, { headers: { Accept: "application/json" }, signal });
+  FX.get = async function (path, { signal, token = false } = {}) {
+    const headers = token ? { Accept: "application/json", "X-FX-Token": FX.token() } : { Accept: "application/json" };
+    const r = await fetch(path, { headers, signal });
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
     if (!r.ok) {
@@ -277,7 +278,15 @@
           data = await FX.get(path, { signal });
         }
         if (signal.aborted) return;
-        if (preview?.pending(data)) throw new Error(preview.label + "結果尚未完整");
+        if (preview?.pending(data)) {
+          // 個別行讀取中變動：照樣顯示已讀到的內容，該行標「待更新」，稍後自動重取。
+          render(data);
+          partial = { data, at: new Date().toISOString() };
+          phase = "failed";
+          failure = "部分項目正在更新，稍後自動重試";
+          showStatus();
+          return interval || 5000;
+        }
         render(data);
         partial = null;
         saved = { data, at: (path === "/api/overview" && data.now) || new Date().toISOString() };
@@ -588,8 +597,12 @@
       owner?.addEventListener("fx-core-dispose", dismiss, { once: true });
       dlg.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
       const cancel = FX.h("button.btn", { type: "button", onclick: () => finish(false) }, "取消");
+      const lines = Object.entries(obj || {}).filter(([, v]) => v !== null && v !== undefined && v !== "")
+        .map(([k, v]) => FX.h("li", null, k + "：" + (typeof v === "object" ? JSON.stringify(v) : String(v))));
       FX.fill(dlg, FX.h("h2", null, label), FX.h("p", null, "請核對這次操作的目標與參數。"),
-        FX.h("code", null, path), FX.h("pre", null, JSON.stringify(obj, null, 2)),
+        lines.length ? FX.h("ul", null, ...lines) : FX.h("p", null, "（沒有額外參數）"),
+        FX.h("details", null, FX.h("summary", null, "詳情"), FX.h("code", null, path),
+          FX.h("pre", null, JSON.stringify(obj, null, 2))),
         FX.h("div.core-mod-actions", null, cancel,
           FX.h("button.btn.primary", { type: "button", onclick: () => finish(true) }, "確認送出")));
       document.body.appendChild(dlg);
@@ -597,9 +610,29 @@
       cancel.focus();
     });
   };
-  FX.post = async function (path, obj) {
-    if (window.parent && window.parent !== window && new URLSearchParams(window.location.search).get("core-workbench") === "1") {
-      if (!await window.parent.FX.confirmCoreAction("送出管理表單", path, obj)) throw new Error("已取消送出");
+  // 內嵌在系統核心的管理表單（core-workbench）：只讀／預覽請求不彈確認；頁面自己已確認過的操作不再確認第二次。
+  FX.inWorkbench = function () {
+    try {
+      return !!(window.parent && window.parent !== window &&
+        new URLSearchParams(window.location.search).get("core-workbench") === "1");
+    } catch (_) { return false; }
+  };
+  const READ_ONLY_POSTS = [/\/preview$/, /^\/api\/operations\/connectivity$/, /^\/api\/operations\/assistant$/];
+  let pageConfirmedAt = 0;
+  if (FX.inWorkbench() && typeof window.confirm === "function") {
+    const nativeConfirm = window.confirm.bind(window);
+    window.confirm = function (message) {
+      const ok = nativeConfirm(message);
+      pageConfirmedAt = ok ? Date.now() : 0;
+      return ok;
+    };
+  }
+  FX.post = async function (path, obj, { readOnly = false } = {}) {
+    if (FX.inWorkbench()) {
+      const confirmedByPage = pageConfirmedAt && Date.now() - pageConfirmedAt < 10000;
+      pageConfirmedAt = 0;
+      const skip = readOnly || confirmedByPage || READ_ONLY_POSTS.some((re) => re.test(path));
+      if (!skip && !await window.parent.FX.confirmCoreAction("送出管理表單", path, obj)) throw new Error("已取消送出");
     }
     const r = await fetch(path, {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "X-FX-Token": FX.token() },
@@ -1354,6 +1387,7 @@
     }
   }
   FX.refreshStatus = function () {
+    if (FX.inWorkbench()) return Promise.resolve();   // 內嵌表單不重複輪詢頂欄狀態（外層系統核心已在輪詢）
     if (!statusPoll) statusPoll = FX.visiblePoll(readStatus);
     return statusPoll.refresh();
   };

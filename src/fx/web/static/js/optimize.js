@@ -180,6 +180,22 @@
           retry.disabled = false;
         }
       });
+      // 暫時失敗（記憶體不足以外，如遠端中斷）的候選：排回原批次重試；違反契約的不提供。
+      const failedRetryable = !!batch.client_ref && ["done", "failed"].includes(batch.status) &&
+        batch.cases?.some((row) => row.status === "failed") &&
+        !batch.cases?.some((row) => row.status === "failed" && row.error_kind === "contract");
+      const retryFailedMessage = h("span.small.neg", { role: "status" });
+      const retryFailed = h("button.btn", { type: "button" }, "重試失敗的候選");
+      retryFailed.addEventListener("click", async () => {
+        retryFailed.disabled = true;
+        try {
+          await FX.post(API(code) + "/" + encodeURIComponent(batch.id) + "/retry-failed", { client_ref: batch.client_ref });
+          if (alive) await poll(batch.id, resultsTarget);
+        } catch (e) {
+          retryFailedMessage.textContent = e.message;
+          retryFailed.disabled = false;
+        }
+      });
       return h("section.optimize-batch-card", null,
         h("div.optimize-batch-head", null,
           h("div", null, h("div.optimize-batch-title", null, h("b", null, "批次結果"), h("span.badge." + batchStatusClass(batch), null, batchStatusText(batch))),
@@ -191,6 +207,8 @@
         batch.message ? h("p.small.muted.optimize-batch-message", null, batch.message) : null,
         batch.can_retry_memory ? h("div.toolbar.optimize-submit", null, retry,
           h("span.small.muted", null, "暫停的資源不足／工作站忙組合"), retryMessage) : null,
+        failedRetryable ? h("div.toolbar.optimize-submit", null, retryFailed,
+          h("span.small.muted", null, "把暫時失敗的候選排回原批次再算一次"), retryFailedMessage) : null,
         h("div.plate", null, "預設基準與候選方案"),
         caseTable(batch, reviewable));
     }

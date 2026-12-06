@@ -4,7 +4,9 @@
   {"files": {名字: 文本}, "plan": {"sheet": [動作…], "ruling": […], "impl": […], "review": […]}, "log": calls.jsonl}
 每個角色第 k 次被調用時取 plan[角色][k]（超出取最後一個）。動作是字典：
   {"write": {相對工作目錄的路徑: files 裡的名字}, "result": "最後回覆", "rc": 0, "is_error": false,
-   "sleep": 秒, "stderr": "…", "spam": 字節數}
+   "sleep": 秒, "stderr": "…", "spam": 字節數,
+   "read": false（不讀任何材料）, "read_file": 來源/下的文件名, "read_path": 相對策略目錄的路徑（如 "規則單.md"）,
+   "read_error": true（讀取失敗）}
 把收到的參數、工作目錄、環境變量名與部分值記進 log，供測試逐項斷言。
 """
 from __future__ import annotations
@@ -68,7 +70,8 @@ def main(scenario_path: str) -> int:
     m = re.search(r"抽查報告-\d{8}-\d{6}\.md", task)
     report = m.group(0) if m else "抽查報告.md"
     if role in ("sheet", "ruling") and act.get("read", True):
-        source = Path("strategies") / code / "來源" / act.get("read_file", "01-原始說明.md")
+        source = (Path("strategies") / code / act["read_path"] if act.get("read_path")
+                  else Path("strategies") / code / "來源" / act.get("read_file", "01-原始說明.md"))
         emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read",
              "id": "source-read", "input": {"file_path": str(source.resolve())}}]}})
         emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "source-read",

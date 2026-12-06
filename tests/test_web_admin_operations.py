@@ -829,3 +829,96 @@ const main=document.createElement("main"),dispose=FX.views.system(main);
     script.write_text("\n".join(sources), encoding="utf-8")
     result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_assistant_query_holds_no_work_lease_and_answers_during_drain(tmp_path, monkeypatch, closed):
+    """審查 2026-12-06：助手是只讀查詢，模型呼叫不可佔准入工作租約，排空時也不被拒。"""
+    from fx.operations.admission import AdmissionGate
+    from fx.web import core_assistant
+
+    gate = AdmissionGate(tmp_path / "operations")
+    writes = _spy_gate_writes(gate)
+    seen = []
+
+    def reply(handler, request):
+        seen.append(gate.lock_path.exists() or gate.state_path.exists())
+        return {"answer": "ok", "proposal": None}
+
+    monkeypatch.setattr(core_assistant, "reply", reply)
+    server = SimpleNamespace(app=object(), console=object(), jobs=None, token="test-token",
+                             _admission_closed=closed, _admission_lock=RLock(), admission_gate=gate)
+    handler = _handler(server, _post("/api/operations/assistant", json.dumps({"question": "狀態？"}).encode()))
+    handler._json = lambda status, obj: setattr(handler, "response", (status, obj))
+    handler.handle_one_request()
+    assert handler.response == (200, {"answer": "ok", "proposal": None})
+    assert writes == [] and seen == [False]
+
+
+@pytest.mark.skipif(NODE is None, reason="沒有 node")
+def test_embedded_workbench_form_confirms_writes_once_and_skips_read_only(tmp_path):
+    """審查 2026-12-06：內嵌管理表單的預覽／只讀 POST 不彈確認；頁面已確認的操作不再確認第二次；不重複輪詢頂欄。"""
+    from test_console import DOM_SHIM
+
+    prelude = r"""
+globalThis.parent = { FX: { confirmCoreAction: async (...a) => { reviews.push(a[1]); return true; } } };
+const reviews = [];
+globalThis.confirm = () => true;
+"""
+    tail = r"""
+const assert = require("node:assert/strict");
+globalThis.location.search = "?core-workbench=1";
+const posts = [];
+globalThis.fetch = async (path) => { posts.push(path); return { ok: true, json: async () => ({}) }; };
+(async () => {
+  assert.equal(FX.inWorkbench(), true);
+  await FX.post("/api/jobs/preview", {});
+  await FX.post("/api/operations/connectivity", {});
+  assert.deepEqual(reviews, []);
+  assert.equal(window.confirm("取消？"), true);
+  await FX.post("/api/gen/cancel", { codes: ["a"] });
+  assert.deepEqual(reviews, []);
+  await FX.post("/api/gen/start", { codes: ["a"] });
+  assert.deepEqual(reviews, ["/api/gen/start"]);
+  const before = posts.length;
+  await FX.refreshStatus();
+  assert.equal(posts.length, before);
+  console.log("ok");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    script = tmp_path / "workbench.js"
+    # location.search is read when FX.post runs; the confirm wrapper is installed at load, so set it first.
+    script.write_text("\n".join([DOM_SHIM, prelude, 'globalThis.location.search = "?core-workbench=1";',
+                                 (STATIC_DIR / "js" / "common.js").read_text(encoding="utf-8"), tail]),
+                      encoding="utf-8")
+    result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "ok" in result.stdout
+
+
+@pytest.mark.parametrize("result, status", [({"id": "0123456789ab", "status": "queued"}, 202), (None, 409)])
+def test_optimize_retry_failed_cases_route_is_token_checked(tmp_path, result, status):
+    from fx.operations.admission import AdmissionGate
+
+    calls = []
+
+    class Optimizer:
+        def retry_failed_cases(self, code, batch_id, client_ref):
+            calls.append((code, batch_id, client_ref))
+            return result
+
+    gate = AdmissionGate(tmp_path / "operations")
+    server = SimpleNamespace(app=SimpleNamespace(), console=object(), jobs=None, token="test-token",
+                             optimizer=Optimizer(), _admission_closed=False, _admission_lock=RLock(),
+                             admission_gate=gate)
+    path = "/api/optimize/demo_code/0123456789ab/retry-failed"
+    body = json.dumps({"client_ref": "tb-0123456789ab-demo_code-grid"}).encode()
+    denied = _handler(server, _post(path, body, token=False))
+    denied._json = lambda s, obj: setattr(denied, "response", (s, obj))
+    denied.handle_one_request()
+    assert denied.response[0] == 403 and calls == []
+    handler = _handler(server, _post(path, body))
+    handler._json = lambda s, obj: setattr(handler, "response", (s, obj))
+    handler.handle_one_request()
+    assert handler.response[0] == status
+    assert calls == [("demo_code", "0123456789ab", "tb-0123456789ab-demo_code-grid")]

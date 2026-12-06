@@ -289,6 +289,19 @@ def test_strategy_library_distinguishes_v2_cohort_outcomes(site, tmp_path, stage
     assert detail["screen_record"]["gates"][1] == {"id": "A4", "name": None, "status": stage}
 
 
+@pytest.mark.parametrize("raw", [None, True, False])
+def test_strategy_detail_screen_record_keeps_undecided_passed_as_none(site, tmp_path, raw):
+    directory = make_strategy(tmp_path / "strategies", "undecided_example")
+    _screen_record(directory, passed=False)
+    path = directory / "篩選記錄.json"
+    record = json.loads(path.read_bytes())
+    record["passed"] = raw
+    path.write_text(json.dumps(record), encoding="utf-8")
+    detail = site["c"]._read_strategy(directory, {}, detail=True)
+    assert detail["screen_record"]["passed"] is raw
+    assert detail["screen"]["passed"] is bool(raw)
+
+
 def test_strategy_detail_reports_generation_freeze_and_verification_engines_separately(site, tmp_path):
     from fx.stratgen import freeze
     from fx.stratgen.engine_stamp import stamp_generated_source
@@ -504,8 +517,17 @@ def test_http_complete_strategy_read_reports_retry_during_continuous_changes(srv
 
     monkeypatch.setattr(srv.console, "_lint_signature", changing)
     status, body = _req(srv, "GET", path)
-    assert status == 503 and calls == 4
-    assert "重試" in json.loads(body)["error"]
+    # 只有變動中的那一行標記稍後重試；整頁照常回 200（審查 #9）。
+    assert status == 200 and calls == 4
+    out = json.loads(body)
+    row = out if path.endswith("/fresh") else next(r for r in out["strategies"] if r["code"] == "fresh")
+    assert row["unstable"] is True and row["lint_pending"] is True and row["lint"] is None
+    assert "重試" in row["unstable_note"]
+    if path.endswith("/fresh"):
+        assert row["freeze_eligibility"]["eligible"] is False
+    else:
+        assert out["lint_pending"] is True
+        assert all(not r.get("unstable") for r in out["strategies"] if r["code"] != "fresh")
 
 
 @pytest.mark.parametrize("path", ["/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system",

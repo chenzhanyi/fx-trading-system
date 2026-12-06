@@ -509,7 +509,37 @@ class Console:
                     with self._lock:
                         self._lint_cache[str(d)] = (key, deepcopy(report))
                 return row
-        raise ApiError(503, f"策略 {d.name} 的資料正在更新或暫時無法讀取，請稍後重試")
+        # 只標記這一行稍後重試，不拖垮整個策略庫或詳情頁；結果不進快取。
+        return self._unstable_row(d, runs_by, detail=detail)
+
+    def _unstable_row(self, d: Path, runs_by: dict, *, detail: bool = False) -> dict:
+        note = f"策略 {d.name} 的資料正在更新，這一行稍後會自動重試"
+        try:
+            row = self._row(d, runs_by, None)
+        except Exception:                               # noqa: BLE001
+            row = {"code": d.name, "name": None, "symbol": None, "timeframe": None, "version": None,
+                   "has_sheet": (d / "規則單.md").is_file(), "has_code": (d / "strategy.py").is_file(),
+                   "load_error": None,
+                   "freeze": {"status": "unfrozen", "label": "—", "version": None, "deps_changed": []},
+                   "lint": None, "verify": None,
+                   "screen": {"state": "none", "passed": False, "record_passed": None, "stopped_at": None,
+                              "screened_at": None, "version": None},
+                   "gen": None, "lifecycle": "unfrozen", "lifecycle_label": LIFECYCLE["unfrozen"],
+                   "n_runs": len(runs_by.get(d.name) or []), "last_run": None}
+        row = {**row, "lint": None, "lint_pending": True, "unstable": True, "unstable_note": note}
+        if detail:
+            try:
+                row = self._strategy_detail(d, runs_by, row, None)
+            except Exception:                           # noqa: BLE001
+                row = {**row, "freeze_eligibility": {"eligible": False, "reasons": [], "version": None,
+                                                     "sheet_sha256": None, "code_sha256": None},
+                       "sheet": None, "params": [], "freeze_history": [], "engines": None,
+                       "verify_record": None, "screen_record": None, "samples": [],
+                       "runs": runs_by.get(d.name) or [], "lint_detail": None,
+                       "commands": _commands(d.name)}
+            row["freeze_eligibility"] = {**row["freeze_eligibility"], "eligible": False,
+                                         "reasons": [*(row["freeze_eligibility"].get("reasons") or []), note]}
+        return row
 
     def _row(self, d: Path, runs_by: dict, lint: dict | None) -> dict:
         from ..genflow import state as gst
@@ -551,6 +581,8 @@ class Console:
         if rules_revision is None and isinstance(rec, dict):
             rules_revision = rec.get("rules_revision")
         screen = {"state": rstate, "passed": bool(rec and rec.get("passed")),
+                  # 記錄原值：未定論保持 None，詳情頁不可把它說成「不通過」。
+                  "record_passed": rec.get("passed") if rec else None,
                   **history,
                   "cohort_status": ((rec.get("cohort") or rec.get("correlation") or {}).get("status") if rec else None),
                   "stopped_at": rec.get("stopped_at") if rec else None,
@@ -657,7 +689,7 @@ class Console:
         for r in rows:
             counts[r["lifecycle"]] += 1
         result = {"strategies": rows, "lifecycle": [{"key": k, "label": LIFECYCLE[k], "n": counts[k]} for k in LIFECYCLE_ORDER]}
-        if lint_mode == "cached" and any(r.get("lint_pending") for r in rows):
+        if any(r.get("lint_pending") for r in rows):    # 預覽未檢查完，或某行讀取中變動：頁面稍後重取
             result["lint_pending"] = True
         return 200, result
 
@@ -738,7 +770,7 @@ class Console:
                     gate = _safe_gate((rec["gates"] or {}).get(gid), gid)
                     gates.append({"id": int(gid), "name": gate.get("name"), "status": gate.get("status")})
             screen_record = {"version": rec.get("version"), "screened_at": rec.get("screened_at"),
-                             "passed": rec.get("passed"), "stopped_at": rec.get("stopped_at"),
+                             "passed": rec.get("record_passed"), "stopped_at": rec.get("stopped_at"),
                              "gates": gates}
         samples = []
         sd = d / "抽查"

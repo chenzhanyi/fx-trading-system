@@ -79,6 +79,10 @@ window.FX = {
   clear(el) { el.childNodes = []; },
   fill(el, ...kids) { el.childNodes = []; kids.forEach((kid) => el.appendChild(kid)); },
   get(url) { apiRequests.push(url); return new Promise(() => {}); },
+  visiblePoll(read) {
+    let alive = true;
+    return { refresh() { if (alive) read({ aborted: false }); }, destroy() { alive = false; } };
+  },
 };
 let soundPreference = null;
 globalThis.localStorage = { getItem: () => soundPreference, setItem: (_key, value) => { soundPreference = value; } };

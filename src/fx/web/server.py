@@ -457,7 +457,10 @@ class Handler(BaseHTTPRequestHandler):
                     path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
-            elif method == "POST" and (path in (EXTERNAL_VALIDATION_PATH, "/api/operations/assistant")
+            elif method == "POST" and path == "/api/operations/assistant":
+                # 助手只讀快照並提出待確認的動作（動作另經原接口確認與准入）；模型呼叫不佔工作租約，排空時也可查詢。
+                status, obj = self._api(method, path, q)
+            elif method == "POST" and (path == EXTERNAL_VALIDATION_PATH
                                        or BATCH_REVIEW_PATH.fullmatch(path) or LEGACY_REVIEW_PATH.fullmatch(path)
                                        or RESEARCH_PROMOTION_PATH.fullmatch(path)):
                 from ..operations.admission import AdmissionClosed
@@ -1237,6 +1240,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_token()
                 return 202, self.server.formal_tuning.promotions.submit(code, batch_id, self._read_json(2048))
             raise ApiError(405, "不支持的請求")
+        retry_failed = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/retry-failed", path)
+        if retry_failed:
+            if method != "POST":
+                raise ApiError(405, "不支持的請求")
+            self._check_token()
+            body = self._read_json(1024)
+            if not isinstance(body, dict) or set(body) != {"client_ref"} or not isinstance(body["client_ref"], str):
+                raise ApiError(400, "請提供調優批次的收據編號")
+            code, batch_id = retry_failed.groups()
+            # 只重試暫時失敗（記憶體不足、遠端中斷）的候選；違反契約的批次不重試。
+            result = self.server.optimizer.retry_failed_cases(code, batch_id, body["client_ref"])
+            if result is None:
+                raise ApiError(409, "這個批次沒有可重試的暫時失敗候選")
+            return 202, result
         opt = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"(?:/([0-9a-f]{12}))?", path)
         if opt:
             code, batch_id = opt.groups()
@@ -1458,6 +1475,8 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/runs/" + RUN_RE + r"(/trades|/rejects|/orders|/shadow)?", path)
             if m:
                 if m.group(2) == "/shadow":
+                    # 預覽會載入並執行策略程式：只接受本頁帶令牌的請求。
+                    self._check_token()
                     from ..data import config
                     from .run_shadow import preview
                     return 200, preview(app, m.group(1), config.settings(), symbols=config.symbols())

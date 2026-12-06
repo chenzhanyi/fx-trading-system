@@ -545,6 +545,35 @@ def test_sheet_lint_fails_then_rerun_gets_errors(env):
     assert "校驗工具報了下面這些錯誤" in second and "缺段落「## 入場」" in second
 
 
+def test_sheet_fix_rerun_reading_existing_sheet_is_not_tool_blocked(env):
+    """審查 #11：只修格式錯誤的自動重試讀現有規則單即可，不必在本步重讀原文；也不被判成工具受阻。"""
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_bad"}},
+                              {"read_path": "規則單.md", "write": {SHEET: "sheet_ok"}}]})
+    d = env.imp("fix_reads_sheet", auto_retry=True)
+    st = env.run(d.name)
+    assert st["state"] == "freezable", st["state_note"]
+    assert [s["step"] for s in st["steps"]][:2] == ["sheet", "sheet"]
+    assert all(s.get("failure_kind") != "tool_blocked" for s in st["steps"])
+    assert st["auto_retries"] == 1
+
+
+def test_first_sheet_still_requires_reading_the_source(env):
+    env.plan({**OK, "sheet": [{"read_path": "規則單.md", "write": {SHEET: "sheet_ok"}}]})
+    d = env.imp("first_reads_sheet")
+    st = env.run(d.name)
+    assert st["state"] == "error" and st["steps"][-1]["failure_kind"] == "tool_blocked"
+    assert not (d / "規則單.md").exists()
+
+
+def test_sheet_fix_rerun_reading_nothing_is_blocked_without_spending_auto_retry(env):
+    env.plan({**OK, "sheet": [{"write": {SHEET: "sheet_bad"}}, {"read": False, "write": {SHEET: "sheet_ok"}}]})
+    d = env.imp("fix_reads_nothing", auto_retry=True)
+    st = env.run(d.name)
+    assert st["state"] == "error" and st["steps"][-1]["failure_kind"] == "tool_blocked"
+    assert st["steps"][-1]["fix_only"] is True and len(env.calls("sheet")) == 2
+    assert st["auto_retries"] == 0
+
+
 def _superseded(d):
     root = d / ".versions" / "superseded"
     return sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
@@ -2155,7 +2184,7 @@ def test_role1_task_gets_cot_section_only_when_bound(env, monkeypatch, bound):
     class Stop(Exception):
         pass
 
-    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof):
+    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof, **_):
         seen["task"] = task
         seen["file"] = (ws / "strategies" / d.name / "COT_REQUIREMENTS.json")
         seen["exists"] = seen["file"].is_file()
@@ -2184,7 +2213,7 @@ def test_impl_workspace_gets_cot_reference_only_when_bound(env, monkeypatch, bou
     class Stop(Exception):
         pass
 
-    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof):
+    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof, **_):
         wd = ws / "strategies" / d.name
         seen.update(task=task, doc=(ws / "docs" / "策略生成" / "COT接口.md").is_file(),
                     req=(wd / "COT_REQUIREMENTS.json").is_file(), bound=has_cot_binding(wd),

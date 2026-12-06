@@ -152,7 +152,7 @@
   function buildEvents(st, ops, wk, unreachable) {
     const list = [];
     if (unreachable) {
-      list.push({ level: "critical", source: "平台連線", title: "無法讀取控制台 API", detail: "輪詢 /api/operations 失敗，正在重試連線。", tab: "compute", href: "#/system" });
+      list.push({ level: "critical", source: "平台連線", title: "無法讀取控制台 API", detail: "暫時讀不到系統狀態，正在重試連線。", tab: "compute", href: "#/system" });
       return list;
     }
     if (ops?.shadow_portfolio?.error) list.push({ level: "critical", source: "影子組合", title: portfolioFault,
@@ -250,7 +250,7 @@
     let sound = (() => { try { return localStorage.getItem("fx.core.sound") !== "0"; } catch (_) { return true; } })();
     let crt = (() => { try { return localStorage.getItem("fx.core.crt") !== "0"; } catch (_) { return true; } })();
     let audio = null, audioResume = null, audioClose = null, lastMode = null, dead = false;
-    let raf = 0, pollT = 0, msgT = 0, clockT = 0, eqT = 0, wkT = 0, bootT = 0, fsT = 0, pulseT = 0, morphT = 0;
+    let raf = 0, msgT = 0, clockT = 0, eqT = 0, bootT = 0, fsT = 0, pulseT = 0, morphT = 0;
     const details = new Map();
     const closingOverlays = new Map();
     const overlayOpeners = new Map();
@@ -605,13 +605,13 @@
     const modalWindow = h("div.core-window", {
       role: "dialog",
       "aria-modal": "true",
-      "aria-label": "J.A.R.V.I.S. 戰術工作台",
+      "aria-label": "系統核心工作台",
       onclick: (e) => e.stopPropagation?.(),
     },
       h("i.core-cn.tl"), h("i.core-cn.tr"), h("i.core-cn.bl"), h("i.core-cn.br"),
       h("div.core-window-head", null,
         h("div.core-window-brand", null,
-          h("span.core-window-kicker", null, "J.A.R.V.I.S. // TACTICAL WORKBENCH"),
+          h("span.core-window-kicker", null, "系統核心工作台"),
           h("span.core-proto-tag", null, "多層互動介面")),
         modalCloseBtn),
       modalTabsWrap,
@@ -672,7 +672,7 @@
       type: "text",
       maxlength: 2000,
       placeholder: "輸入指令或問題（如 /help、/scan、算力狀況…）",
-      "aria-label": "向 J.A.R.V.I.S. 助手發送訊息",
+      "aria-label": "向系統助手發送訊息",
     });
     const agentSendBtn = h("button.core-agent-send", { type: "submit" }, "發送");
     const agentForm = h("form.core-agent-form", {
@@ -700,14 +700,14 @@
 
     const agentDrawer = h("aside.core-agent", {
       hidden: true,
-      "aria-label": "J.A.R.V.I.S. 系統助手",
+      "aria-label": "系統助手",
     },
       h("i.core-cn.tl"), h("i.core-cn.tr"), h("i.core-cn.bl"), h("i.core-cn.br"),
       h("div.core-agent-head", null,
         h("div.core-agent-id", null,
           h("span.core-agent-orb", null, h("i")),
           h("div", null,
-            h("div.core-agent-name", null, "J.A.R.V.I.S. 戰術助手"),
+            h("div.core-agent-name", null, "系統助手"),
             h("div.core-agent-badge", null, "系統狀態與內部管理"))),
         h("button.core-modal-close", { type: "button", onclick: () => closeAgent() }, "✕")),
       agentChipsWrap,
@@ -729,9 +729,9 @@
     };
     const agentWakeBtn = h("button.core-dock-jarvis", {
       type: "button",
-      title: "喚醒 J.A.R.V.I.S. 戰術助手（快捷鍵 ⌘K / Ctrl+K 或 /）",
+      title: "開啟系統助手（快捷鍵 ⌘K / Ctrl+K 或 /）",
       onclick: launcher(toggleAgent),
-    }, h("i.core-jarvis-dot"), h("span", null, "J.A.R.V.I.S. 助手"), h("kbd", null, "⌘K"));
+    }, h("i.core-jarvis-dot"), h("span", null, "系統助手"), h("kbd", null, "⌘K"));
 
     const commandDock = h("div.core-dock", null,
       h("div.core-dock-group", null,
@@ -797,7 +797,7 @@
     const root = h("div.core-hud", { "data-mode": "normal", "data-crt": crt ? "on" : "off" },
       scanOverlay,
       h("header.core-head", null,
-        h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "J.A.R.V.I.S. 戰術指揮介面・即時遙測"))),
+        h("div.core-head-l", null, statusDot, h("div", null, h("div.core-title", null, "系統核心"), h("div.core-tag", null, "即時遙測"))),
         h("div.core-head-r", null, clockEl, h("div.core-head-row", null, modeEl, crtBtn, fsBtn))),
       h("div.core-grid", null,
         panel("", h("div", null, plate("遙測"),
@@ -819,7 +819,7 @@
           h("div.core-sec.core-sfx", null, h("span", null, "音效"), soundBtn),
           legend)),
       commandDock,
-      h("footer.core-foot", null, h("span", null, "外匯研究系統・J.A.R.V.I.S. 系統核心"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("a", { href: "#/risk" }, "組合帳戶風控 ↗"))),
+      h("footer.core-foot", null, h("span", null, "外匯研究系統・系統核心"), h("span.core-foot-r", null, h("span", null, "影子運行・模擬"), h("a", { href: "#/risk" }, "組合帳戶風控 ↗"))),
       modalBackdrop,
       eventsDrawer,
       svcInspector,
@@ -1011,7 +1011,7 @@
       if (!ui.agentMessages.length) {
         ui.agentMessages.push({
           role: "agent",
-          title: "J.A.R.V.I.S. 系統就緒",
+          title: "系統助手已就緒",
           badge: "待命",
           text: "可以查詢服務和工作站、排查異常，或指定要執行的管理操作。送出前會顯示目標與參數。",
           actions: [
@@ -1067,6 +1067,8 @@
         });
     }
     const guardPath = "/api/operations/shadow-guard", inboxPath = "/api/inbox/summary";
+    const PARAM_LABELS = { code: "策略", codes: "策略", id: "對象", mode: "模式", revision: "目前版本", version: "顯示版本",
+      request_id: "請求編號", worker: "工作站", target: "目標", pipeline: "影子管道", enabled: "開啟", action: "動作" };
     const logPath = (id) => "/api/operations/service-log/" + encodeURIComponent(id);
     function refreshDetails(force) {
       if (ui.svcInspectorId) loadDetail(logPath(ui.svcInspectorId), force);
@@ -1461,7 +1463,7 @@
           h("i", { class: "core-dot " + (ok ? "ok" : "bad") }),
           h("div", null,
             h("strong", null, s.name),
-            h("span", null, `ID: ${s.id}・狀態：${s.state || "未知"}`))),
+            h("span", null, `狀態：${stateLabel(s.state)}`))),
         h("span.core-proto-pill", null, stateLabel(s.state))));
 
       svcInspectorBody.appendChild(h("div.core-mod-panel", null,
@@ -1520,7 +1522,11 @@
       }
       if (proposal.kind !== "confirm") return;
       msg.badge = "待確認";
-      msg.params = proposal.label + "\n" + proposal.path + "\n" + JSON.stringify(proposal.body, null, 2);
+      // 只顯示白話的操作與參數；原始請求內容收在「詳情」。
+      const bodyLines = Object.entries(proposal.body || {}).filter(([, v]) => v !== null && v !== undefined && v !== "")
+        .map(([k, v]) => "・" + (PARAM_LABELS[k] || k) + "：" + (typeof v === "object" ? JSON.stringify(v) : String(v)));
+      msg.params = [proposal.label, ...bodyLines].join("\n");
+      msg.paramsRaw = JSON.stringify(proposal.body ?? {}, null, 2);
       const batch = /^\/api\/batches\/([^/]+)\/(pause|resume|cancel)$/.exec(proposal.path);
       const confirmLabel = proposal.path === "/api/shadow/_auto" ? "確認整庫建立並指派" : "確認執行";
       const systemPage = { label: "查看系統頁批次控制 ↗", href: "#/system" };
@@ -1603,7 +1609,7 @@
       if (!ui.agentOpen) openAgent();
       const history = ui.agentMessages.filter((m) => m.role === "user" || m.history).slice(-6).map((m) =>
         ({ role: m.role, text: m.text.slice(0, 1000) }));
-      const msg = { role: "agent", title: "J.A.R.V.I.S.", text: "正在讀取系統狀態…", history: true };
+      const msg = { role: "agent", title: "系統助手", text: "正在讀取系統狀態…", history: true };
       ui.agentMessages.push({ role: "user", text }, msg);
       if (ui.agentMessages.length > 30) ui.agentMessages = ui.agentMessages.slice(-30);
       ui.agentBusy = true; agentSendBtn.disabled = true; agentInput.disabled = true;
@@ -1655,7 +1661,8 @@
             msg.badge ? h("span.core-proto-pill", null, msg.badge) : null),
           h("p", null, msg.text),
           msg.params ? h("pre.core-agent-params", null, msg.params) : null,
-          msg.receipt ? h("details", null, h("summary", null, "查看控制台回覆"), h("pre.core-agent-params", null, msg.receipt)) : null,
+          msg.paramsRaw ? h("details", null, h("summary", null, "詳情"), h("pre.core-agent-params", null, msg.paramsRaw)) : null,
+          msg.receipt ? h("details", null, h("summary", null, "詳情：控制台回覆"), h("pre.core-agent-params", null, msg.receipt)) : null,
           acts));
       });
       if (typeof agentFeed.scrollTop === "number" && typeof agentFeed.scrollHeight === "number") {
@@ -1814,16 +1821,32 @@
 
     const onStatus = (e) => { if (!dead) { S.st = e.detail; apply(); } };
     document.addEventListener("fx-status", onStatus);
-    const poll = () => {
-      FX.get("/api/operations").then((o) => { if (!dead) { S.ops = o; S.unreachable = false; } }).catch(() => { if (!dead) S.unreachable = true; })
-        .finally(() => { if (!dead) { apply(true); refreshDetails(); pollT = setTimeout(poll, 10000); } });
-    };
-    poll();
-    const pollWk = () => {
-      FX.get("/api/shadow/workers").then((w) => { if (!dead) { S.wk = w; renderWorkers(w); apply(); } }).catch(() => { if (!dead) FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態")); })
-        .finally(() => { if (!dead) wkT = setTimeout(pollWk, 20000); });
-    };
-    pollWk();
+    // 頁面隱藏時暫停輪詢，回到前台立即重取（與其他頁一致）。
+    const opsPoll = FX.visiblePoll(async (signal) => {
+      try {
+        const o = await FX.get("/api/operations", { signal });
+        if (dead || signal.aborted) return 0;
+        S.ops = o; S.unreachable = false;
+      } catch (_) {
+        if (dead || signal.aborted) return 0;
+        S.unreachable = true;
+      }
+      apply(true); refreshDetails();
+      return 10000;
+    });
+    opsPoll.refresh();
+    const wkPoll = FX.visiblePoll(async (signal) => {
+      try {
+        const w = await FX.get("/api/shadow/workers", { signal });
+        if (dead || signal.aborted) return 0;
+        S.wk = w; renderWorkers(w); apply();
+      } catch (_) {
+        if (dead || signal.aborted) return 0;
+        FX.fill(wkBox, h("p.core-legend", null, "讀不到工作站狀態"));
+      }
+      return 20000;
+    });
+    wkPoll.refresh();
     const nextMsg = () => {
       if (dead) return;
       S.msgIdx = (S.msgIdx + 1) % Math.max(1, S.msgs.length);
@@ -1964,7 +1987,7 @@
       if (dead) return audioClose;
       dead = true;
       cancelAnimationFrame(raf);
-      clearTimeout(pollT); clearTimeout(wkT); clearTimeout(msgT);
+      opsPoll.destroy(); wkPoll.destroy(); clearTimeout(msgT);
       clearTimeout(bootT); clearTimeout(fsT); clearTimeout(pulseT);
       clearModalMorph();
       eventHeightAnimation?.cancel();

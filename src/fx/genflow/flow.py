@@ -749,7 +749,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         return base, ws
 
     def _call(self, d: Path, role: str, step: str, task: str, base: Path, ws: Path, log_dir: Path,
-              allow: list[str], profile_text: str | None, isolated: bool = False) -> cl.RunResult:
+              allow: list[str], profile_text: str | None, isolated: bool = False,
+              sheet_material: bool = False) -> cl.RunResult:
         code = d.name
         with self._lock:
             provider, configured, model, effort, agent = self._execution(d, role, self._running.get(code))
@@ -770,8 +771,11 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         source_reads = None
         if role == "sheet":
             src = ws / "strategies" / code / stt.SOURCE_DIR
-            source_reads = data_gap.SourceReads(ws, [p for p in src.glob("*")
-                                                    if p.name == stt.ORIGINAL_NAME or p.name.startswith("裁定-")])
+            materials = [p for p in src.glob("*") if p.name == stt.ORIGINAL_NAME or p.name.startswith("裁定-")]
+            if sheet_material:
+                # 只修格式錯誤的重跑：任務就是在現有規則單上改，讀現有規則單也算讀了本步材料（6261298 之前的口徑）。
+                materials.append(ws / "strategies" / code / "規則單.md")
+            source_reads = data_gap.SourceReads(ws, materials)
         system_prompt = prompts.system_prompt(role)
         if provider == "codex":
             writable = [rule[5:-1].removesuffix("/**") for rule in allow if rule.startswith("Edit(")]
@@ -820,7 +824,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                         max_output_bytes=int(float(self.cfg.max_output_mb) * 1024 * 1024), on_start=on_start,
                         cancelled=cancelled, normalize=observe)
         if source_reads is not None:
-            result.read_sources = source_reads.read
+            # 資料缺口的證據只認原文與裁定；現有規則單只用來判斷修錯重跑有沒有讀材料。
+            result.read_sources = {n for n in source_reads.read if n != "規則單.md"}
             result.material_read = bool(source_reads.read)
         return result
 
@@ -980,7 +985,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         return before, audit_rows
 
     # 角色一：寫規則單、併入裁定
-    def _role1(self, d: Path, step: str, task_fn) -> str | None:
+    def _role1(self, d: Path, step: str, task_fn, *, fix_only: bool = False) -> str | None:
         code = d.name
         rec, log_dir = self._new_step(d, step)
         base, ws = self._prepare(d, step, log_dir)
@@ -1013,7 +1018,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             allow = [f"Edit(strategies/{code}/規則單.md)", f"Edit(strategies/{code}/來源/**)",
                      f"Bash(python -m fx strategy lint {code})", f"Bash(python -m fx strategy lint {code} --json)"]
             prof = sandbox.tool_profile(ws, with_data=False) if self.cfg.os_sandbox else None
-            res = self._call(d, "sheet", step, task, base, ws, log_dir, allow, prof)
+            fix_only = fix_only and (wd / "規則單.md").is_file()
+            res = self._call(d, "sheet", step, task, base, ws, log_dir, allow, prof, sheet_material=fix_only)
             self._usage(rec, res)
             if res.outcome != "ok":
                 return self._fail_provider(d, rec, res, step)
@@ -1022,8 +1028,19 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             status = block.get("status")
             if status == "tool_blocked" or res.material_read is False:
                 rec["failure_kind"] = "tool_blocked"
+                if fix_only:
+                    rec["fix_only"] = True
                 note = "生成工具未成功讀取本步來源或未能完成工具操作，請查看步驟日誌。"
-                self._finish_step(d, rec, state="error", note=note, last_step=step, gap_reasons=[])
+                extra = {}
+                if fix_only and status != "tool_blocked" and st_now.get("resume_state") == "sheet_failed":
+                    # 修錯重跑只是被「沒讀材料」的偵測判成受阻，不算用掉那唯一一次自動重試。
+                    try:
+                        used = int(st_now.get("auto_retries") or 0)
+                    except (TypeError, ValueError):
+                        used = 0
+                    if used > 0:
+                        extra["auto_retries"] = used - 1
+                self._finish_step(d, rec, state="error", note=note, last_step=step, gap_reasons=[], **extra)
                 return None
             if status in ("data_gap", "engine_gap"):
                 self._finish_source_gap(d, step, rec, block, wd / stt.SOURCE_DIR, audit_rows, res, st_now)
@@ -1162,7 +1179,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         ai = st.get("ruling_mode") == "ai"
         return self._role1(d, "sheet", lambda srcs: prompts.task_sheet(d.name, st.get("symbol") or "EURUSD",
                                                                          st.get("tf_hint"), srcs, errs, ai_fill=ai,
-                                                                         today=_today()))
+                                                                         today=_today()),
+                           fix_only=bool(errs))
 
     def _step_ruling(self, d: Path):
         st = stt.read(d) or {}

@@ -117,8 +117,9 @@ def test_settings_risk_block_is_the_ruled_numbers_and_bad_config_fails_closed(tm
     r = cfg.risk
     assert (r.per_trade_risk_pct, r.max_open_risk_pct, r.daily_loss_pct, r.max_drawdown_pct, r.max_positions,
             r.max_usd_notional_x, r.stale_market_s, r.colleague_share, r.breaker_daily_loss_pct,
-            r.breaker_consecutive_losses) == (1.0, 4.0, 3.0, 15.0, 4, 3.0, 180.0, 0.5, 1.5, 6)
-    assert r == parse_risk(None)                                   # 寫進設定的數 = 裁定的預設
+            r.breaker_consecutive_losses) == (1.0, 4.0, 3.0, 15.0, 4, 10.0, 180.0, 0.5, 1.5, 6)  # 美元名義 10 倍：裁定 2026-12-06
+    # 寫進設定的數 = 裁定的預設；只有美元名義上限按 2026-12-06 裁定放寬到 10 倍（代碼預設仍是較緊的 3 倍）
+    assert r == dataclasses.replace(parse_risk(None), max_usd_notional_x=10.0)
     assert cfg.send_enabled is False                               # 倉庫裡總開關保持關
     assert {p: s.sizing for p, s in cfg.live_strategies().items()} == {A: "fixed", B: "fixed"}
     assert {p: (s.sizing, s.mode) for p, s in cfg.paper_strategies().items()} == {
@@ -297,7 +298,8 @@ def test_max_positions_counts_pending_orders(tmp):
 def test_usd_same_direction_notional_cap_without_netting(tmp):
     ov = strategies(a_lots=0.3)
     ov[B] = S("drill_demo_b:v1", B, 20261002, 0.2)
-    rig = Rig(tmp, overrides={"strategies": ov})
+    # 機制測試：釘住 3 倍上限（設定已按裁定放寬到 10 倍）
+    rig = Rig(tmp, overrides={"strategies": ov, "risk": dataclasses.replace(RiskConfig(), max_usd_notional_x=3.0)})
     try:
         rig.run(3)
         put(rig, A, [L("L1", 20)])                                 # 0.3 × 108010 ≈ 32403 > 3 × 10000（美元空頭）
@@ -623,7 +625,7 @@ def test_priority_then_recorded_at_decides_who_gets_the_last_slot(tmp):
 
 
 def test_every_decision_replays_identically_from_the_journal(tmp, capsys):
-    rig = make_rig(tmp, a_sizing="risk")
+    rig = make_rig(tmp, a_sizing="risk", risk={"max_usd_notional_x": 3.0})    # 釘住 3 倍，讓 L2 被名義上限擋下
     try:
         rig.run(3)
         put(rig, A, [L("L1", 50)])
@@ -712,7 +714,7 @@ def test_status_and_menu_bar_show_halt_and_breakers(tmp, monkeypatch):
         rig.run(8)
         rig.gw.write_status(force=True)
         st = json.loads((rig.gw.cfg.directory / "status.json").read_text(encoding="utf-8"))
-        assert st["risk"]["halted"] and st["risk"]["config_hash"] == RiskConfig().config_hash
+        assert st["risk"]["halted"] and st["risk"]["config_hash"] == rig.cfg.risk.config_hash
         assert "consecutive" in st["strategies"]["drill_demo_b:v1"]["breaker"]
         from fx.operations import manager_snapshot as ms
         monkeypatch.setattr("fx.live.routing.gateway_dir", lambda *a, **k: rig.gw.cfg.directory)

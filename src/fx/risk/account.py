@@ -13,11 +13,13 @@ import json
 import os
 import sqlite3
 import fcntl
+import zlib
 import pandas as pd
 from pathlib import Path
 
 from .config import Config, digest, time_ns
-from .store import Store, encode, validate_database_path
+from .store import (Store, encode, has_table, pack_source_event, text_hash, unpack_source_event,
+                    validate_database_path)
 
 
 MANUAL_MODES = ("allow", "reduce_only", "halted")
@@ -40,6 +42,12 @@ def _now_ns(now=None):
 class Account:
     """One simulated portfolio account, serialized by SQLite BEGIN IMMEDIATE."""
 
+    # 每推進這麼多個來源事件存一個重放檢查點（約一天的 60 秒巡檢）；只保留最近幾個。
+    CHECKPOINT_EVERY = 1440
+    CHECKPOINT_KEEP = 3
+    _CHECKPOINT_TABLES = ("state", "cursors", "reservations", "decisions", "fills")
+    _APPEND_ONLY_TABLES = ("signals", "market_bars")
+
     def __init__(self, cfg, database, journals, *, pause=None, capture_pause=None, fault=None, read_only=False,
                  protected_roots=()):
         self.cfg = cfg if isinstance(cfg, Config) else (
@@ -53,20 +61,25 @@ class Account:
         self._capture_pause = capture_pause
         self.fault = fault
         self.read_only = read_only
+        self._pending_cfg = None
         self._guard_shadow_paths()
         if read_only:
             validate_database_path(self.database, self.protected_roots, inspect_schema=True)
             if not self.database.is_file():
                 raise FileNotFoundError(self.database)
             self.store = None
+            with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+                pinned = self._pinned_state(db)
+            self._adopt_pinned_config(pinned)
+            self._source_effective_ns = self._origin_effective_ns(pinned)
             return
         self.store = Store(self.database, protected_roots=self.protected_roots)
         with self.store.transaction() as db:
-            old = db.execute("SELECT value FROM state WHERE key='config_hash'").fetchone()
-            if old and json.loads(old[0]) != self.cfg.config_hash:
-                raise ValueError("account configuration is pinned; create an explicit versioned config migration")
+            pinned = self._pinned_state(db)
+            self._adopt_pinned_config(pinned)
             db.execute("INSERT OR IGNORE INTO state VALUES('config_hash',?)", (encode(self.cfg.config_hash),))
             db.execute("INSERT OR IGNORE INTO state VALUES('config',?)", (encode(self.cfg.normalized()),))
+            self._source_effective_ns = self._origin_effective_ns(self._pinned_state(db))
             db.execute("INSERT OR IGNORE INTO state VALUES('equity',?)", (encode(self.cfg.initial_balance),))
             db.execute("INSERT OR IGNORE INTO state VALUES('realized_equity',?)", (encode(self.cfg.initial_balance),))
             db.execute("INSERT OR IGNORE INTO state VALUES('peak_equity',?)", (encode(self.cfg.initial_balance),))
@@ -82,6 +95,81 @@ class Account:
             db.execute("INSERT OR IGNORE INTO state VALUES('ready','false')")
             db.execute("INSERT OR IGNORE INTO state VALUES('snapshot_complete','false')")
             db.execute("INSERT OR IGNORE INTO state VALUES('last_input_ns','0')")
+
+    @staticmethod
+    def _pinned_state(db):
+        return {k: json.loads(v) for k, v in db.execute(
+            "SELECT key,value FROM state WHERE key IN ('config','config_hash','config_history')")}
+
+    @staticmethod
+    def _history_entry(cfg, applied_ns):
+        return {"version": cfg.version, "config_hash": cfg.config_hash, "effective_from": cfg.effective_from,
+                "applied_ns": applied_ns}
+
+    def _adopt_pinned_config(self, pinned):
+        """Keep the persisted configuration; a newer version waits for its effective time.
+
+        A changed configuration must carry a higher version. It is applied by an explicit
+        config_migration input at the first account input at or after its effective_from,
+        so earlier decisions keep the configuration they were made under (replay included).
+        """
+        stored_hash = pinned.get("config_hash")
+        if stored_hash is None or stored_hash == self.cfg.config_hash:
+            return
+        try:
+            stored = Config.from_dict(pinned.get("config"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("account configuration is pinned; persisted configuration is unreadable") from exc
+        if stored.config_hash != stored_hash:
+            raise ValueError("account configuration is pinned; persisted configuration does not match its hash")
+        if self.cfg.version <= stored.version:
+            raise ValueError("account configuration is pinned; create an explicit versioned config migration "
+                             f"（風控設定已變更，version 須大於帳戶現用的 {stored.version}，並設定 effective_from）")
+        if self.cfg.initial_balance != stored.initial_balance:
+            raise ValueError("account configuration is pinned; initial_balance cannot change after the account started")
+        self._pending_cfg, self.cfg = self.cfg, stored
+
+    def _origin_effective_ns(self, pinned):
+        """Source filtering and default membership stay anchored to the account's first configuration."""
+        history = pinned.get("config_history")
+        if isinstance(history, list) and history and isinstance(history[0], dict):
+            return time_ns(history[0]["effective_from"])
+        stored = pinned.get("config")
+        if isinstance(stored, dict) and stored.get("effective_from"):
+            return time_ns(stored["effective_from"])
+        return self.cfg.effective_ns
+
+    def _migrate_config(self, db, payload, at):
+        """Apply one persisted config_migration input (live and replay share this path)."""
+        current = json.loads(db.execute("SELECT value FROM state WHERE key='config_hash'").fetchone()[0])
+        if payload.get("from_hash") != current:
+            raise ValueError("config migration does not follow the persisted account configuration")
+        new = Config.from_dict(payload["config"])
+        if new.config_hash != payload.get("to_hash"):
+            raise ValueError("config migration payload does not match its configuration hash")
+        # 配置版本史只在第一次遷移時建立（未遷移的帳戶狀態與舊版逐鍵相同）：
+        # 第一項是帳戶開始時的配置，之後每次遷移追加一項（含實際生效的輸入時刻）。
+        row = db.execute("SELECT value FROM state WHERE key='config_history'").fetchone()
+        history = json.loads(row[0]) if row else [self._history_entry(self.cfg, None)]
+        history.append(self._history_entry(new, int(at)))
+        self._set(db, "config_history", history)
+        self._set(db, "config", new.normalized())
+        self._set(db, "config_hash", new.config_hash)
+        self.cfg = new
+        if self._pending_cfg is not None and self._pending_cfg.config_hash == new.config_hash:
+            self._pending_cfg = None
+
+    def _apply_pending_config(self, at):
+        pending = self._pending_cfg
+        if pending is None or getattr(self, "_replaying", False) or int(at) < pending.effective_ns:
+            return
+        payload = {"from_hash": self.cfg.config_hash, "from_version": self.cfg.version,
+                   "from_config": self.cfg.normalized(),
+                   "to_hash": pending.config_hash, "to_version": pending.version, "config": pending.normalized()}
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
+                       (int(at), "config_migration", encode(payload), digest(["config_migration", payload, int(at)])))
+            self._migrate_config(db, payload, int(at))
 
     def _guard_shadow_paths(self):
         """Never let the account database alias or live under a shadow journal directory."""
@@ -118,21 +206,37 @@ class Account:
         with sqlite3.connect(f"file:{self.database}?mode=ro", uri=True) as db:
             return {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM state")}
 
-    def _load_replay_inputs(self, db):
+    def _load_replay_inputs(self, db, *, use_checkpoint=False):
         end_event_id = int(db.execute("SELECT COALESCE(MAX(id),0) FROM account_events").fetchone()[0])
-        inputs = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events WHERE id<=? ORDER BY id",
-                            (end_event_id,)).fetchall()
+        checkpoint = None
+        if use_checkpoint and has_table(db, "replay_checkpoints"):
+            row = db.execute("SELECT event_id,body,body_hash FROM replay_checkpoints WHERE event_id<=? "
+                             "ORDER BY event_id DESC LIMIT 1", (end_event_id,)).fetchone()
+            if row is not None:
+                text = zlib.decompress(row[1]).decode("utf-8")
+                if text_hash(text) != row[2]:
+                    raise ValueError(f"replay checkpoint {row[0]} is corrupt")
+                checkpoint = {"event_id": int(row[0]), "body": json.loads(text), "body_hash": row[2],
+                              "source": self.database}
+        start = checkpoint["event_id"] if checkpoint else 0
+        inputs = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events WHERE id>? AND id<=? "
+                            "ORDER BY id", (start, end_event_id)).fetchall()
+        cutovers = db.execute("SELECT id,at_ns,kind,payload,input_hash FROM account_events "
+                              "WHERE kind='legacy_quote_cutover' AND id<=? ORDER BY id", (end_event_id,)).fetchall()
+        first_migration = db.execute("SELECT payload FROM account_events WHERE kind='config_migration' AND id<=? "
+                                     "ORDER BY id LIMIT 1", (end_event_id,)).fetchone()
         decisions = db.execute("SELECT decision_id,channel,signal_id,event_ns,config_hash,input_hash,pre_risk,post_risk,first_reason,reasons,phase,payload FROM decisions").fetchall()
         reservations = {r[0]: r for r in db.execute(
             "SELECT decision_id,channel,signal_id,state,payload,created_ns FROM reservations")}
-        return {"end_event_id": end_event_id, "inputs": inputs,
+        return {"end_event_id": end_event_id, "inputs": inputs, "cutovers": cutovers, "checkpoint": checkpoint,
+                "initial_config": json.loads(first_migration[0])["from_config"] if first_migration else None,
                 "decisions_for_replay": decisions, "reservations_for_replay": reservations}
 
-    def _read_compare_snapshot(self):
+    def _read_compare_snapshot(self, *, use_checkpoint=True):
         """Capture replay inputs and live checkpoint in one read transaction."""
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
-            snapshot = self._load_replay_inputs(db)
+            snapshot = self._load_replay_inputs(db, use_checkpoint=use_checkpoint)
             snapshot["status"] = Store.read_snapshot(db)
         stored_hash = snapshot["status"]["state"].get("config_hash")
         snapshot["config_hash"] = json.loads(stored_hash) if stored_hash is not None else self.cfg.config_hash
@@ -187,14 +291,17 @@ class Account:
         """
         pending_id = self._state_snapshot().get("pending_source_event_id")
         if pending_id is not None:
-            with sqlite3.connect(self.database) as db:
+            with closing(sqlite3.connect(self.database)) as db:
                 pending = db.execute(
                     "SELECT at_ns,payload,input_hash FROM account_events WHERE id=? AND kind='source_observation'",
                     (int(pending_id),)).fetchone()
-            if pending is None:
-                raise ValueError(f"pending source event {pending_id} is missing or invalid")
+                if pending is None:
+                    raise ValueError(f"pending source event {pending_id} is missing or invalid")
+                try:
+                    payload = unpack_source_event(db, json.loads(pending[1]))
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise ValueError(f"pending source observation {pending_id} is invalid") from exc
             try:
-                payload = json.loads(pending[1])
                 if digest(payload) != pending[2]:
                     raise ValueError("pending source observation hash mismatch")
                 legacy_pending = not (isinstance(payload, dict) and payload.get("quote_validation_version") == 2)
@@ -251,6 +358,7 @@ class Account:
             if at < int(state_now.get("last_input_ns", state_now.get("last_observation_now", 0)) or 0):
                 raise ValueError("account controls must use a monotonic UTC timestamp")
             self._drain_pending_observation()
+            self._apply_pending_config(at)
             if kind in ("include", "exclude") and not getattr(self, "_replaying", False):
                 channel = str(payload["channel"])
                 included_now = self._state_snapshot().get("included", {})
@@ -266,7 +374,7 @@ class Account:
                     if kind == "include" and not included_now.get(channel, False):
                         from .source import read_pipeline
                         pause = self._pause_for_read()
-                        observation = read_pipeline(matching, cursor=None, effective_ns=self.cfg.effective_ns)
+                        observation = read_pipeline(matching, cursor=None, effective_ns=self._source_effective_ns)
                         if observation.get("paused") or (pause and pause(observation, observation.get("config"))):
                             raise ValueError("paused channel cannot be included")
             if kind == "resume":
@@ -344,7 +452,7 @@ class Account:
             cursors = self.store.read()["cursors"]
             cursor = json.loads(cursors[channel_guess]) if channel_guess in cursors else None
             try:
-                obs = read_pipeline(journal, cursor=cursor, effective_ns=self.cfg.effective_ns)
+                obs = read_pipeline(journal, cursor=cursor, effective_ns=self._source_effective_ns)
             except Exception as exc:
                 obs = {"id": channel_guess, "config": {}, "status": {"state": "error", "error": str(exc)},
                        "as_of_ns": None, "cursor": cursor or {}, "signals": [], "bars": [], "skips": [],
@@ -355,13 +463,13 @@ class Account:
             results.append(obs)
         results.sort(key=lambda o: str(o["id"]))
         # Persist the recovery clock with this exact observation for deterministic replay.
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             prior_set_row = db.execute(
                 "SELECT at_ns,payload FROM account_events WHERE kind='source_observation' AND at_ns<=? "
                 "ORDER BY id DESC LIMIT 1", (now,)).fetchone()
+            prior_payload = unpack_source_event(db, json.loads(prior_set_row[1])) if prior_set_row else None
         prior_account_lagged = False
         if prior_set_row:
-            prior_payload = json.loads(prior_set_row[1])
             prior_observations, _, prior_lag_flag, _ = self._decode_observation_event(prior_payload)
             if isinstance(prior_payload, dict):
                 # Current envelopes carry the authoritative flag. Older envelopes
@@ -388,11 +496,14 @@ class Account:
                          "quote_validation_version": 2}
         # Persist the complete sampled set and all cursor advances before making any decision.
         with self.store.transaction() as db:
-            for obs in results:
+            # 完整樣本按內容存一份（未變就不重存）；事件與 observations 只記引用。
+            stored_event = pack_source_event(db, event_payload)
+            for index, obs in enumerate(results):
                 channel = str(obs["id"])
                 body_hash = digest(obs)
                 db.execute("INSERT OR IGNORE INTO observations(at_ns,channel,kind,payload,input_hash) VALUES(?,?,?,?,?)",
-                           (now, channel, "source", encode(obs), body_hash))
+                           (now, channel, "source",
+                            encode({"observations_ref": stored_event["observations_ref"], "index": index}), body_hash))
                 self._set(db, "last_observation_now", now)
                 self._set(db, "observation_hash", body_hash)
                 db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)", (channel, encode(obs.get("cursor", {}))))
@@ -404,7 +515,7 @@ class Account:
                     db.execute("INSERT OR IGNORE INTO market_bars VALUES(?,?,?,?,?)",
                                (channel, close_ns, bar.get("recv_ns"), encode(bar), digest(bar)))
             event = db.execute("INSERT INTO account_events(at_ns,kind,payload,input_hash) VALUES(?,?,?,?)",
-                               (now, "source_observation", encode(event_payload), digest(event_payload)))
+                               (now, "source_observation", encode(stored_event), digest(event_payload)))
             self._set(db, "pending_source_event_id", int(event.lastrowid))
             # Persist the sample time even for an empty observation set. Keep the
             # historical last_observation_now behavior tied to actual observations.
@@ -423,6 +534,7 @@ class Account:
             if at < previous:
                 raise ValueError("advance timestamps must be monotonic UTC")
             self._drain_pending_observation()
+            self._apply_pending_config(at)
             observation_event = self._observe(at)
             observations, recovery_ns, account_lagged, revalue = self._decode_observation_event(observation_event)
             current_pending_id = self._state_snapshot().get("pending_source_event_id")
@@ -447,7 +559,7 @@ class Account:
             for channel, obs in known.items():
                 if channel not in members:
                     members[channel] = not bool(obs.get("paused"))
-                    membership_since[channel] = at if was_started else self.cfg.effective_ns
+                    membership_since[channel] = at if was_started else self._source_effective_ns
                 for signal in obs.get("signals", []):
                     sid = str(signal["id"])
                     db.execute("INSERT OR IGNORE INTO signals VALUES(?,?,?,?)",
@@ -541,6 +653,8 @@ class Account:
             self._set(db, "snapshot_complete", True)
             if event_id is not None and current_state.get("pending_source_event_id") == event_id:
                 db.execute("DELETE FROM state WHERE key='pending_source_event_id'")
+                if not getattr(self, "_replaying", False):
+                    self._maybe_checkpoint(db, int(event_id), int(at))
         return {"state": self._state_snapshot()} if state_only else self.status()
 
     def _process_timestamp(self, event_ns, batch, by_channel, at, account_recovery_ns,
@@ -607,7 +721,7 @@ class Account:
             obs["valuation_ready"] = valuation_ready
             obs["synchronized_decision_ns"] = synchronized_clock
             active = membership.get(channel, False)
-            joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self.cfg.effective_ns))
+            joined = int(self._state_snapshot().get("membership_since", {}).get(channel, self._source_effective_ns))
             if event_ns < joined and signal.get("kind") not in ("partial", "exit", "modify", "order_release"):
                 self._record_excluded(channel, sid, signal, event_ns, at)
                 return
@@ -1120,6 +1234,62 @@ class Account:
                 for key, value in s.items():
                     self._set(db, key, value)
 
+    def _maybe_checkpoint(self, db, event_id, at):
+        """Persist the complete account state after a fully processed source event.
+
+        Mutable tables are copied; append-only tables (signals, market_bars) are pinned by
+        their rowid boundary and row count. compare() replays from the latest checkpoint.
+        """
+        last = int(db.execute("SELECT COALESCE(MAX(event_id),0) FROM replay_checkpoints").fetchone()[0])
+        if event_id - last < int(self.CHECKPOINT_EVERY):
+            return
+        if int(db.execute("SELECT COALESCE(MAX(id),0) FROM account_events").fetchone()[0]) != event_id:
+            return
+        body = {"format": 1, "event_id": event_id,
+                "tables": {t: [list(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY rowid")]
+                           for t in self._CHECKPOINT_TABLES},
+                "append_only": {t: list(db.execute(f"SELECT COALESCE(MAX(rowid),0),COUNT(*) FROM {t}").fetchone())
+                                for t in self._APPEND_ONLY_TABLES}}
+        text = encode(body)
+        db.execute("INSERT OR REPLACE INTO replay_checkpoints(event_id,at_ns,config_hash,body,body_hash) "
+                   "VALUES(?,?,?,?,?)", (event_id, at, self.cfg.config_hash, zlib.compress(text.encode("utf-8"), 6),
+                                         text_hash(text)))
+        db.execute("DELETE FROM replay_checkpoints WHERE event_id NOT IN "
+                   "(SELECT event_id FROM replay_checkpoints ORDER BY event_id DESC LIMIT ?)",
+                   (int(self.CHECKPOINT_KEEP),))
+
+    def _seed_from_checkpoint(self, checkpoint):
+        """Load a checkpoint into this (fresh, replay) database; append-only rows come from the source DB."""
+        body = checkpoint["body"]
+        conn = sqlite3.connect(self.database.as_uri(), uri=True, isolation_level=None)
+        try:
+            conn.execute("ATTACH DATABASE ? AS src", (checkpoint["source"].as_uri() + "?mode=ro",))
+            conn.execute("BEGIN IMMEDIATE")
+            for table in self._CHECKPOINT_TABLES:
+                conn.execute(f"DELETE FROM main.{table}")
+                for row in body["tables"][table]:
+                    conn.execute(f"INSERT INTO main.{table} VALUES({','.join('?' * len(row))})", row)
+            for table in self._APPEND_ONLY_TABLES:
+                max_rowid, count = body["append_only"][table]
+                conn.execute(f"DELETE FROM main.{table}")
+                conn.execute(f"INSERT INTO main.{table} SELECT * FROM src.{table} WHERE rowid<=? ORDER BY rowid",
+                             (int(max_rowid),))
+                copied = conn.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
+                if copied != int(count):
+                    raise ValueError(f"replay checkpoint {checkpoint['event_id']} no longer matches {table}")
+            conn.execute("COMMIT")
+            conn.execute("DETACH DATABASE src")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        with closing(sqlite3.connect(self.database)) as db:
+            pinned = self._pinned_state(db)
+        self.cfg = Config.from_dict(pinned["config"])
+        self._source_effective_ns = self._origin_effective_ns(pinned)
+
     def _fault(self, label, decision_id):
         if self.fault:
             self.fault(label, decision_id)
@@ -1393,27 +1563,40 @@ class Account:
             raise FileExistsError(f"replay target already exists: {temp}")
         if temp == self.database or temp == self.database.with_suffix(self.database.suffix + ".lock"):
             raise ValueError("replay target aliases live account storage")
-        other = Account(self.cfg, temp, self.journals, pause=self.pause, fault=self.fault,
-                        protected_roots=self.protected_roots)
-        other._replaying = True
         if _snapshot is None:
             with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as source_db:
                 source_db.execute("BEGIN")
                 snapshot = self._load_replay_inputs(source_db)
         else:
             snapshot = _snapshot
+        checkpoint = snapshot.get("checkpoint")
+        initial = snapshot.get("initial_config")
+        start_cfg = Config.from_dict(initial) if initial and not checkpoint else self.cfg
+        other = Account(start_cfg, temp, self.journals, pause=self.pause, capture_pause=self._capture_pause,
+                        fault=self.fault, protected_roots=self.protected_roots)
+        other._replaying = True
+        if checkpoint:
+            other._seed_from_checkpoint(checkpoint)
         inputs = snapshot["inputs"]
         decisions = snapshot["decisions_for_replay"]
         reservations = snapshot["reservations_for_replay"]
         other._historical_decisions = {(str(r[1]), str(r[2])): (r, reservations.get(r[0])) for r in decisions}
         cutovers = {}
-        for _event_id, _at, _kind, raw, _hash in inputs:
+        for _event_id, _at, _kind, raw, _hash in snapshot.get("cutovers", inputs):
             if _kind == "legacy_quote_cutover":
                 marker = json.loads(raw)
                 cutovers[int(marker["source_event_id"])] = marker
+        blob_db = closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True))
+        with blob_db as samples:
+            self._replay_inputs(other, inputs, cutovers, samples)
+        return other.status()
+
+    def _replay_inputs(self, other, inputs, cutovers, samples):
         # Replay only persisted inputs; no source read or fresh pause decision is made.
         for source_event_id, at, kind, payload, expected_hash in inputs:
             data = json.loads(payload)
+            if kind == "source_observation":
+                data = unpack_source_event(samples, data)
             actual_hash = digest(data) if kind == "source_observation" else digest([kind, data, int(at)])
             if actual_hash != expected_hash:
                 raise ValueError(f"persisted account input corruption at event {kind}@{at}")
@@ -1441,21 +1624,26 @@ class Account:
                 other._legacy_cutover_seeded = False
             elif kind == "legacy_quote_cutover":
                 continue
+            elif kind == "config_migration":
+                with other.store.transaction() as db:
+                    other._migrate_config(db, data, int(at))
             else:
                 other._control(kind, data, int(at))
-        return other.status()
 
-    def compare(self, path, now=None):
+    def compare(self, path, now=None, *, full=False):
         # Pin both input and checkpoint rows to one SQLite read cut.  In WAL mode
         # this read transaction remains stable while replay runs in its own DB.
-        snapshot = self._read_compare_snapshot()
+        # Default: replay from the latest stored checkpoint; full=True replays from the first event.
+        snapshot = self._read_compare_snapshot(use_checkpoint=not full)
         end_event_id = snapshot["end_event_id"]
-        input_hash = digest([[int(row[0]), int(row[1]), row[2], row[3], row[4]]
-                             for row in snapshot["inputs"]])
+        rows = [[int(row[0]), int(row[1]), row[2], row[3], row[4]] for row in snapshot["inputs"]]
+        checkpoint = snapshot.get("checkpoint")
+        input_hash = digest([checkpoint["body_hash"], rows]) if checkpoint else digest(rows)
         status = snapshot["status"]
         config_hash = snapshot["config_hash"]
         metadata = {"end_event_id": end_event_id, "input_hash": input_hash,
-                    "config_hash": config_hash}
+                    "config_hash": config_hash,
+                    "checkpoint_event_id": checkpoint["event_id"] if checkpoint else None}
         replayed = self.replay(path, now, _snapshot=snapshot)
         # A new event after the pinned cut makes this comparison stale, even if
         # the old checkpoint happens to match.

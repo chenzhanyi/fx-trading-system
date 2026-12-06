@@ -352,12 +352,17 @@ def test_repeated_edits_make_complete_read_retryable_and_do_not_seed_lint(tmp_pa
         return report
 
     monkeypatch.setattr(c, "_lint", edit_during_each_check)
-    with pytest.raises(api.ApiError) as exc:
-        if detail:
-            c.strategy_detail(d.name)
-        else:
-            c.strategies()
-    assert exc.value.status == 503 and "重試" in exc.value.message
+    if detail:
+        status, row = c.strategy_detail(d.name)
+    else:
+        status, out = c.strategies()
+        row = next(r for r in out["strategies"] if r["code"] == d.name)
+        assert out["lint_pending"] is True
+    # 審查 #9：不再 503 整頁，只把這一行標記稍後重試。
+    assert status == 200 and row["unstable"] is True and row["lint_pending"] is True
+    assert row["lint"] is None and "重試" in row["unstable_note"]
+    if detail:
+        assert row["freeze_eligibility"]["eligible"] is False and row["lint_detail"] is None
     assert checks == [d, d]
     preview = c.strategies(lint_mode="cached")[1]
     assert preview["lint_pending"] and preview["strategies"][0]["lint"] is None

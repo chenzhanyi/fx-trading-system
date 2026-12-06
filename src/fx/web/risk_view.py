@@ -359,6 +359,10 @@ def _decision_row(row, reservations, state):
     reservation = reservations.get(did)
     stored_cfg = state.get("config") or {}
     version = stored_cfg.get("version") if state.get("config_hash") == config_hash else payload.get("config_version")
+    if version is None:   # 版本遷移後，舊決策的版本從配置版本史查
+        history = state.get("config_history")
+        version = next((h.get("version") for h in history if isinstance(h, dict) and h.get("config_hash") == config_hash),
+                       None) if isinstance(history, list) else None
     reason_codes = _json(reasons) or []
     return {"decision_id": did, "channel": channel, "signal_id": signal, "event_ns": event_ns,
             "phase": phase, "first_reason": first, "first_reason_label": display_reason(first),

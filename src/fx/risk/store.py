@@ -1,10 +1,12 @@
 """Durable, append-only storage for the independent portfolio simulation account."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
 import shutil
+import zlib
 from tempfile import TemporaryDirectory
 from contextlib import contextmanager
 from pathlib import Path
@@ -43,7 +45,68 @@ CREATE TABLE IF NOT EXISTS fills(
  payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cursors(channel TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sample_blobs(
+ hash TEXT PRIMARY KEY, codec TEXT NOT NULL, body BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS replay_checkpoints(
+ event_id INTEGER PRIMARY KEY, at_ns INTEGER NOT NULL, config_hash TEXT NOT NULL,
+ body BLOB NOT NULL, body_hash TEXT NOT NULL);
 """
+
+# 來源樣本（每次巡檢讀到的各管道完整觀測）按內容定址存一份：相同內容只存一次，
+# account_events 只記引用。input_hash 仍是展開後完整負載的雜湊，舊事件（內嵌完整樣本）照舊可讀。
+SAMPLE_FORMAT = 1
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def has_table(db, name) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def put_blob(db, text: str) -> str:
+    key = text_hash(text)
+    if db.execute("SELECT 1 FROM sample_blobs WHERE hash=?", (key,)).fetchone() is None:
+        db.execute("INSERT INTO sample_blobs(hash,codec,body) VALUES(?,?,?)",
+                   (key, "zlib", zlib.compress(text.encode("utf-8"), 6)))
+    return key
+
+
+def get_blob(db, key: str) -> str:
+    row = db.execute("SELECT codec,body FROM sample_blobs WHERE hash=?", (key,)).fetchone() \
+        if has_table(db, "sample_blobs") else None
+    if row is None:
+        raise ValueError(f"source sample {key} is missing")
+    codec, body = row
+    if codec == "zlib":
+        text = zlib.decompress(body).decode("utf-8")
+    elif codec == "raw":
+        text = body.decode("utf-8") if isinstance(body, bytes) else str(body)
+    else:
+        raise ValueError(f"source sample {key} uses unknown codec {codec}")
+    if text_hash(text) != key:
+        raise ValueError(f"source sample {key} is corrupt")
+    return text
+
+
+def pack_source_event(db, payload: dict) -> dict:
+    """Store the observation list once by content; the event keeps only its reference."""
+    packed = {k: v for k, v in payload.items() if k != "observations"}
+    packed["observations_ref"] = put_blob(db, encode(payload["observations"]))
+    packed["sample_format"] = SAMPLE_FORMAT
+    return packed
+
+
+def unpack_source_event(db, payload):
+    """Inverse of pack_source_event; legacy full payloads pass through unchanged."""
+    if not (isinstance(payload, dict) and "observations_ref" in payload):
+        return payload
+    if payload.get("sample_format") != SAMPLE_FORMAT or not isinstance(payload["observations_ref"], str):
+        raise ValueError("unsupported source sample format")
+    full = {k: v for k, v in payload.items() if k not in ("observations_ref", "sample_format")}
+    full["observations"] = json.loads(get_blob(db, payload["observations_ref"]))
+    return dict(sorted(full.items()))
 
 
 def encode(value):
@@ -160,4 +223,5 @@ class Store:
             return self.read_snapshot(db)
 
 
-__all__ = ["Store", "encode", "validate_database_path"]
+__all__ = ["Store", "encode", "validate_database_path", "pack_source_event", "unpack_source_event",
+           "put_blob", "get_blob", "text_hash", "has_table", "SAMPLE_FORMAT"]

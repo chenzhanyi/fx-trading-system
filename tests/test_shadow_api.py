@@ -92,7 +92,7 @@ def _source_backtest(site):
 
 def test_shadow_from_run_uses_manual_registration_and_recovers_on_repeat(site, tmp_path):
     _source_backtest(site)
-    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     assert status == 200 and choice["eligible"] and choice["version"] == 1
     assert not (tmp_path / "shadow" / choice["name"]).exists()
     payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
@@ -110,7 +110,7 @@ def test_shadow_from_run_uses_manual_registration_and_recovers_on_repeat(site, t
     frozen["current"]["version"] += 1
     freeze_path.write_text(json.dumps(frozen))
     site.console.bridge_view = lambda: {"sources": []}
-    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     assert status == 200 and not choice["eligible"] and choice["existing_pipeline"] == added["id"]
     assert _request(site, "POST", "/api/shadow/add", payload, "test-token")[0] == 200
     for change in ({"source": "other"}, {"version": 2}, {"strategy": "other"}, {"name": "other"}):
@@ -120,7 +120,7 @@ def test_shadow_from_run_uses_manual_registration_and_recovers_on_repeat(site, t
 
 def test_shadow_from_run_rechecks_saved_evidence_at_submission(site, tmp_path):
     path, params = _source_backtest(site)
-    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
     assert _request(site, "POST", "/api/shadow/add", {**payload, "strategy": "another"}, "test-token")[0] == 409
     for change, reason in [
@@ -138,7 +138,7 @@ def test_shadow_from_run_rechecks_saved_evidence_at_submission(site, tmp_path):
         ({"quote_digits": True}, "報價精度"), ({"quote_digits": None}, "報價精度"),
     ]:
         path.write_text(json.dumps({**params, **change}))
-        status, denied = _request(site, "GET", "/api/runs/sample-run/shadow")
+        status, denied = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
         message = denied["reason"] + "、".join(denied.get("differences", []))
         assert status == 200 and not denied["eligible"] and reason in message
         status, err = _request(site, "POST", "/api/shadow/add", payload, "test-token")
@@ -149,7 +149,7 @@ def test_shadow_from_run_rechecks_saved_evidence_at_submission(site, tmp_path):
 def test_shadow_from_run_pins_engine_at_registration(site, tmp_path, monkeypatch):
     from fx.shadow import runner
     _source_backtest(site)
-    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    _, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     monkeypatch.setattr(runner, "deps_sha256", lambda: {"combined": "0" * 64})
     payload = {"run_id": "sample-run", "name": choice["name"], "strategy": "sample", "source": "broker-demo", "version": 1}
     status, result = _request(site, "POST", "/api/shadow/add", payload, "test-token")
@@ -171,7 +171,7 @@ def test_run_shadow_checks_selected_source_precision_and_recovers_existing_pipel
     site.console.bridge_view = lambda: {"sources": [
         {"id": source, "symbols": [{"symbol": "EURUSD", "last_bar": "2026-12-01T00:00:00Z"}]}
         for source in overrides]}
-    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     assert status == 200 and choice["eligible"]
     assert choice["quote_precision"] == {"digits": digits, "default_digits": 5, "recorded": recorded,
                                           "sources": {"matched-feed": digits, "other-feed": 3}}
@@ -250,7 +250,7 @@ def test_shadow_from_run_reports_current_first_round_state(site, record, note):
     evidence = {"code": "sample", "version": 1, "sheet_sha256": current["sheet_sha256"],
                 "code_sha256": current["code_sha256"], "ruleset_id": "two_round_v2", "passed": False, **record}
     (site.app.strategies_dir / "sample" / "篩選記錄.json").write_text(json.dumps(evidence))
-    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow")
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
     assert status == 200 and choice["eligible"] and note in choice["screen_note"]
 
 
@@ -487,3 +487,12 @@ def test_manual_assignment_uses_expected_old_value_cas_409(tmp_path, monkeypatch
         handler._api("POST", "/api/shadow/assign", {})
     assert exc.value.status == 409
     assert (root / "_assignments.json").read_text() == '{"cas-pipe": "w1"}\n'
+
+
+def test_shadow_preview_runs_strategy_code_only_with_the_page_token(site, monkeypatch):
+    from fx.web import run_shadow
+    calls = []
+    monkeypatch.setattr(run_shadow, "preview", lambda *a, **k: calls.append(a) or {})
+    assert _request(site, "GET", "/api/runs/sample-run/shadow")[0] == 403
+    assert _request(site, "GET", "/api/runs/sample-run/shadow", token="wrong")[0] == 403
+    assert calls == []

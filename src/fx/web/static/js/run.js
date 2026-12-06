@@ -173,7 +173,7 @@
     async function buildShadow(pane) {
       FX.fill(pane, FX.loading("正在核對凍結版本和回測條件…"));
       try {
-        const choice = await FX.get(runPath + "/shadow");
+        const choice = await FX.get(runPath + "/shadow", { token: true });
         if (destroyed) return;
         const panel = h("section.panel", null, h("div.plate", null, "手動加入影子運行"));
         FX.fill(pane, panel);

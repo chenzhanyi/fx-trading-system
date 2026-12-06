@@ -78,15 +78,18 @@ validation_log: validation_usage.log   # 驗證段使用記錄（入庫，只追
 # 組合模擬帳戶風控（版本化；初版只服務模擬帳戶，不接真實下單路徑）。
 risk_account:
   enabled: true
-  version: 1
-  effective_from: "2026-12-04T04:36:00Z"
+  # 配置有版本：帳戶記下所用配置的雜湊，改任何數值都要升 version 並給 effective_from；
+  # 帳戶在 effective_from 之後的第一次巡檢記一筆版本遷移，之前的決策保留舊版本（重放亦然）。
+  # v1：2026-12-04T04:36:00Z 起（帳戶開始）。v2：美元名義上限 3 → 10 倍淨值（用戶裁定 2026-12-06，與實盤網關一致）。
+  version: 2
+  effective_from: "2026-12-06T21:00:00Z"
   initial_balance: 10000.0
   max_trade_risk_pct: 1.0
   max_open_risk_pct: 4.0
   daily_loss_pct: 3.0
   max_drawdown_pct: 15.0
   max_positions: 4
-  max_usd_notional_x: 3.0
+  max_usd_notional_x: 10.0
   stale_minutes: 3
   signal_ttl_minutes: 5
   # 固定點差風險緩衝；與 screen.fixed_spread_pips 保持一致。

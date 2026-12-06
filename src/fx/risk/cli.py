@@ -18,7 +18,8 @@ def add_args(parser):
     status = commands.add_parser("status", help="查看組合模擬帳戶；--advance 才讀取並處理新影子事件")
     status.add_argument("--advance", action="store_true")
     replay = commands.add_parser("replay", help="以已保存的輸入重放組合帳戶")
-    compare = commands.add_parser("compare", help="重放並比較組合帳戶結果")
+    compare = commands.add_parser("compare", help="重放並比較組合帳戶結果（預設從最近的重放檢查點開始）")
+    compare.add_argument("--full", action="store_true", help="從第一筆輸入完整重放（較慢）")
     resume = commands.add_parser("resume", help="手動恢復新入場")
     halt = commands.add_parser("halt", help="立即停止新入場")
     include = commands.add_parser("include", help="納入一條影子管道")
@@ -180,11 +181,13 @@ def command(args):
                     _render_status(result)
                     print("重放已完成（結果只保存在臨時目錄）。")
                 else:
-                    result = account.compare(replay_path)
+                    result = account.compare(replay_path, full=bool(getattr(args, "full", False)))
                     if result.get("reason_code") == "SNAPSHOT_ADVANCED":
                         print(result.get("message") or "資料已推進，請對同一快照比較")
                     else:
                         print("組合帳戶 compare：" + ("一致" if result["equal"] else "不一致"))
+                    if result.get("checkpoint_event_id") is not None:
+                        print(f"從重放檢查點 event_id={result['checkpoint_event_id']} 開始重放（完整重放用 --full）")
                     print(f"快照 cutoff：event_id={result.get('end_event_id')}；"
                           f"input_hash={result.get('input_hash')}；config_hash={result.get('config_hash')}")
                     if result.get("mismatch"):

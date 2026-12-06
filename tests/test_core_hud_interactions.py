@@ -868,3 +868,17 @@ def test_optional_chromium_hud_overlay_geometry_and_navigation():
         page.wait_for_function("location.hash === '#/system' && !document.querySelector('dialog.core-review, .core-hud')")
         assert not writes
         browser.close()
+
+
+def test_core_polls_pause_when_hidden_and_copy_avoids_internal_names():
+    """審查 2026-12-06：核心頁輪詢走 FX.visiblePoll（頁面隱藏即暫停）；介面文字不露接口路徑、原始 JSON 或代號字樣。"""
+    source = CORE_JS.read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
+    assert re.search(r"FX\.visiblePoll\(async \(signal\) => \{\s*try \{\s*const o = await FX\.get\(\"/api/operations\"", code)
+    assert re.search(r"FX\.visiblePoll\(async \(signal\) => \{\s*try \{\s*const w = await FX\.get\(\"/api/shadow/workers\"", code)
+    assert "setTimeout(poll" not in code and "setTimeout(pollWk" not in code
+    strings = re.findall(r'"([^"\n]*)"|`([^`\n]*)`', code)
+    visible = [a or b for a, b in strings]
+    assert not [s for s in visible if "J.A.R.V.I.S" in s or s.startswith("ID:") or "ID: " in s]
+    assert not [s for s in visible if re.search(r"[\u4e00-\u9fff].*/api/|/api/.*[\u4e00-\u9fff]", s)]
+    assert "msg.params = proposal.label + \"\\n\" + proposal.path" not in code

@@ -446,6 +446,15 @@ class ConsoleClient:
     def optimize_get(self, code, batch_id):
         return self._request(f"/api/optimize/{code}/{batch_id}")
 
+    def retry_failed_cases(self, code, batch_id, client_ref):
+        """Requeue transient failed candidates through the console; None when nothing is retryable (HTTP 409)."""
+        try:
+            return self._request(f"/api/optimize/{code}/{batch_id}/retry-failed", {"client_ref": client_ref})
+        except TuneBatchError as exc:
+            if not isinstance(exc, ConsoleUnavailable) and " HTTP 409:" in str(exc):
+                return None
+            raise
+
     def screen_submit(self, items, worker="auto"):
         return self._request("/api/screen/jobs", {"items": items, "worker": worker, "only_new": True})
 
