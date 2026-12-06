@@ -52,6 +52,8 @@ MANAGEMENT_DRAIN_DEADLINE_S = 2.0
 BATCH_CONTROL_PATH = re.compile(r"/api/batches/([A-Za-z0-9][A-Za-z0-9_.:-]{0,159})/(pause|resume|cancel)")
 BATCH_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/(ledger-review|first-round-review)")
 LEGACY_REVIEW_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/legacy-review")
+FORMAL_TUNING_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/tuning")
+RESEARCH_PROMOTION_PATH = re.compile(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/promotion")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
                  "/api/regime/status",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
@@ -126,6 +128,8 @@ class Server(ThreadingHTTPServer):
             raise
         self._workstation_stop = Event()
         self._workstation_wake = Event()
+        from .formal_tuning import FormalTuning
+        self.formal_tuning = FormalTuning(self)
         self._auto_screen_status = {"state": "starting", "last_checked": None}
         self._workstation_thread = None
         self._cancel_reconcile_thread = None
@@ -212,6 +216,8 @@ class Server(ThreadingHTTPServer):
     def auto_screen_status(self):
         enabled = self.screen_jobs.auto_enabled
         status = dict(self._auto_screen_status, enabled=enabled)
+        if self.formal_tuning.error:
+            status["formal_tuning_error"] = self.formal_tuning.error
         if not enabled:
             status["state"] = "disabled"
         elif self._admission_closed:
@@ -257,8 +263,10 @@ class Server(ThreadingHTTPServer):
             with self.admission_gate.work_lease("screen-auto-dispatch"):
                 members = BatchOperations.screen_members(self.app.strategies_dir.parent / ".cache")
                 generating = getattr(self.gen, "is_active", None)
-                candidates = (d for d in api._strategy_dirs(self.app) if not (generating and generating(d.name)))
-                jobs = self.screen_jobs.submit_available(candidates, hosts, batch_members=members)
+                candidates = [d for d in api._strategy_dirs(self.app) if not (generating and generating(d.name))]
+                jobs = self.screen_jobs.submit_available(self.formal_tuning.native_candidates(candidates, members), hosts,
+                                                         batch_members=members)
+                self.formal_tuning.schedule(candidates, hosts)
         except AdmissionClosed:
             self._auto_screen_status = {"state": "maintenance", "last_checked": int(time.time())}
             return []
@@ -348,6 +356,7 @@ class Server(ThreadingHTTPServer):
         self._workstation_wake.set()
         if self._workstation_thread is not None:
             self._workstation_thread.join()
+        self.formal_tuning.close()
         if getattr(self, "_cancel_reconcile_thread", None) is not None:
             self._cancel_reconcile_thread.join(timeout=30)
         self.optimizer.stop.set()
@@ -449,7 +458,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
                 status, obj = self._api(method, path, q)
             elif method == "POST" and (path in (EXTERNAL_VALIDATION_PATH, "/api/operations/assistant")
-                                       or BATCH_REVIEW_PATH.fullmatch(path) or LEGACY_REVIEW_PATH.fullmatch(path)):
+                                       or BATCH_REVIEW_PATH.fullmatch(path) or LEGACY_REVIEW_PATH.fullmatch(path)
+                                       or RESEARCH_PROMOTION_PATH.fullmatch(path)):
                 from ..operations.admission import AdmissionClosed
                 try:
                     # Admit under the server lock, then run backtest work without
@@ -1125,6 +1135,14 @@ class Handler(BaseHTTPRequestHandler):
             page = path.removeprefix(PROJECTION_PATH + "/")
             return get_projection(self.server.app, page, server=self.server)
         app, jobs = self.server.app, self.server.jobs
+        tuning = FORMAL_TUNING_PATH.fullmatch(path)
+        if tuning:
+            if method == "GET":
+                return 200, self.server.formal_tuning.detail(tuning.group(1))
+            if method == "POST":
+                self._check_token()
+                return 200, self.server.formal_tuning.review(tuning.group(1), self._read_json(32768))
+            raise ApiError(405, "不支持的請求")
         if path == "/api/screen/cache":
             if method == "GET":
                 return 200, self.server.market_prewarm.listing()
@@ -1209,6 +1227,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "原篩選任務編號格式不符")
                 return 202, self.server.screen_jobs.submit(code, body["version"], body.get("worker", "auto"),
                                                            retry_of=body.get("retry_of"))
+            raise ApiError(405, "不支持的請求")
+        promotion = RESEARCH_PROMOTION_PATH.fullmatch(path)
+        if promotion:
+            code, batch_id = promotion.groups()
+            if method == "GET":
+                return 200, self.server.formal_tuning.promotions.get(code, batch_id)
+            if method == "POST":
+                self._check_token()
+                return 202, self.server.formal_tuning.promotions.submit(code, batch_id, self._read_json(2048))
             raise ApiError(405, "不支持的請求")
         opt = re.fullmatch(r"/api/optimize/" + GEN_CODE_RE + r"(?:/([0-9a-f]{12}))?", path)
         if opt:
@@ -1444,7 +1471,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/jobs":
                 return 200, {"jobs": jobs.list()}
             if path == "/api/screen":
-                return api.screen_list(app)
+                status, data = api.screen_list(app)
+                self.server.formal_tuning.catalog(data["strategies"])
+                return status, data
             m = re.fullmatch(r"/api/screen/([a-z][a-z0-9_]{0,47})/chart", path)
             if m:
                 return api.screen_chart(app, m.group(1))
@@ -1510,7 +1539,7 @@ class Handler(BaseHTTPRequestHandler):
         name, fz, record, reasons = snapshot or strategy_snapshot(
             self.server.app.strategies_dir, code, validation_log=validation_log_path(), rules=submission["rules"])
         version = fz.get("version")
-        job = manager.get(code, version)
+        job = manager.get(code, version, include_identity=True)
         if manager.active_for(code):
             reasons.append("篩選任務已在排隊或運行")
         record_state = api._record_state(record, fz)
@@ -1519,7 +1548,16 @@ class Handler(BaseHTTPRequestHandler):
                    "message": "此凍結版本已有篩選記錄" if record_state == "current" else "",
                    **dict.fromkeys(("progress", "progress_detail", "worker_requested", "worker", "worker_label",
                                     "created", "updated", "started", "finished"))}
-        return {**job, "name": name, "code": code, "eligible": not reasons, "reasons": reasons, "version": version,
+        tuning = {}
+        if snapshot is None:
+            try:
+                formal = self.server.formal_tuning.detail(code, parameters=False)
+                if fz.get("status") == "frozen" or formal.get("retune_in_progress"):
+                    tuning["formal_tuning"] = formal
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
+        return {**job, **tuning, "name": name, "code": code, "eligible": not reasons, "reasons": reasons, "version": version,
                 "auto_retry_pending": snapshot is None and job["state"] in ("error", "interrupted")
                                       and manager.batch_retry_pending(code, fz, record, reasons, submission),
                 "legacy_screen": bool(fz.get("legacy_screen")), "local_screen": bool(fz.get("local_screen")),
@@ -1531,6 +1569,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _screen_jobs(self) -> dict:
         from ..screen.core import submission_snapshot, validation_log_path
+        from ..screen.tune_gate import list_tune_reason_reader
         from .screen_jobs import RECENT, strategy_snapshot
 
         manager = self.server.screen_jobs
@@ -1538,10 +1577,11 @@ class Handler(BaseHTTPRequestHandler):
         strategies, history = [], []
         validation_log = validation_log_path()
         submission = submission_snapshot()
+        tune_reason = list_tune_reason_reader()
         for d in api._strategy_dirs(self.server.app):
             try:
                 snapshot = strategy_snapshot(self.server.app.strategies_dir, d.name, validation_log=validation_log,
-                                             rules=submission["rules"], list_only=True)
+                                             rules=submission["rules"], list_only=True, tune_reason=tune_reason)
                 detail = self._screen_job_detail(d.name, snapshot=snapshot, submission=submission)
             except ApiError as exc:
                 strategies.append({"code": d.name, "name": d.name, "version": None, "eligible": False,

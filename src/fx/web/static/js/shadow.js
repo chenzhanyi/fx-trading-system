@@ -106,7 +106,11 @@
     const parts = [`已用 ${gib(st.used_mib)} / ${gib(st.budget_mib)} GiB`];
     if (st.live_free_mib != null) parts.push(`可用 ${gib(st.live_free_mib)} GiB`);
     parts.push(`影子 ${st.shadow}`);
-    if (st.burst) parts.push(`${BURST_NAMES[st.burst] || st.burst} 1`);
+    const count = st.burst_count ?? (st.burst ? 1 : 0);
+    if (st.screen_slots != null) parts.push(`篩選 ${st.burst === "screen" ? count : 0}/${st.screen_slots}`);
+    if (st.burst && (st.burst !== "screen" || st.screen_slots == null)) {
+      parts.push(`${BURST_NAMES[st.burst] || st.burst} ${count}`);
+    }
     if (st.light) parts.push("單一運算位置");
     return FX.joinText(parts);
   }
@@ -215,7 +219,7 @@
               h("div.small.muted", null, FX.joinText([w.id, w.host && w.host !== w.hostname ? w.host : null])),
               w.client?.accepting === false ? h("div.small.muted", null, "暫停接收研究任務") : null,
               w.resource_profile === "light" || w.resource_profile === "limited" ? h("div.small.muted", null, (w.resource_limits
-                ? `CPU ≤${w.resource_limits.cpu_percent}% · 單項記憶體 ≤${w.resource_limits.memory_mib} MiB · `
+                ? `單項 CPU ≤${w.resource_limits.cpu_percent}% · 單項記憶體 ≤${w.resource_limits.memory_mib} MiB · `
                 : "有資源上限 · ") + (w.resource_profile === "light" ? "單任務" : "影子與研究可並行")) : null),
             h("span.worker-state", null, h("span.dot." + statusClass(w.state), { "aria-hidden": "true" }),
               FX.stateBadge(w.state, { label: stateLabel }))),
@@ -229,7 +233,7 @@
             })) : h("span.small.muted", null, "無")),
           deploy ? h("div.worker-deploy", null, deploy) : null);
       })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
-      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。標有「低用量」的辦公室工作站受 CPU、記憶體與單任務限制；指派是期望執行位置，實際執行器以狀態欄為準。"),
+      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。指派欄顯示期望執行位置，狀態欄顯示實際執行器。"),
       h("div.toolbar", null, FX.connectivityLink("測試全部連線"))),
       h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
       h("div.toolbar", null, auto, mac ? h("span.small.muted", null, "Mac " + usageText(mac)) : null),

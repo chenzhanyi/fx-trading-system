@@ -49,6 +49,8 @@ def test_impl_keeps_base_sizing_in_platform_and_diagnostics_as_data(provider):
     note = "第一行\n第二行"
     instructions, task = delivered(provider, "impl", prompts.task_impl("alpha", "2017-01-01", "2020-01-01", note))
     assert "校驗基礎倉位" in instructions and "`size_factor`" in instructions
+    assert "`RANGES`" in instructions and "相同的合法性與交易行為" in instructions
+    assert "固定上下限寫在頂層 `RANGES`" in task
     assert "略過無樣本的成交抽查" in instructions
     assert json.dumps(note, ensure_ascii=False) in task and note not in task
 

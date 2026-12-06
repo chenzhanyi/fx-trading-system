@@ -174,7 +174,7 @@
     ["all", "全部", () => true],
     ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required && !r.archived && r.eligible !== false],
     ["legacy", "舊版處理", (r) => Boolean(r.legacy_screen || r.legacy_disposition || r.archived)],
-    ["tune", "待調優（B 類，先跑調優批次）", (r) => Boolean(r.tune_required) && !r.tune_excluded],
+    ["tune", "待調優（B 類正式流程）", (r) => Boolean(r.tune_required) && !r.tune_excluded],
     ["excluded", "已排除（調優第一批不合格）", (r) => Boolean(r.tune_excluded)],
     ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
     ["batch_cancelled", "批次已取消", (r) => r.record_state === "current" && r.cohort_status === "batch_cancelled"],
@@ -250,7 +250,7 @@
   const QUEUE_PATH = "/api/screen/jobs";
   const CACHE_PATH = "/api/screen/cache";
   const QUEUE_LINK = "#/screen?view=tasks";
-  const WORKER_HELP = "自動將不同策略分派到空閒工作站並行執行。工作站全忙或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
+  const WORKER_HELP = "自動將不同策略分派到仍有篩選名額的工作站。名額用完或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
   const JOB_STATE = {
     queued: ["排隊中", "idle"], running: ["進行中", "run"], done: ["已完成", "ok"],
     skipped: ["已略過", "warn"],
@@ -262,11 +262,23 @@
     remote_verify: "結果核對", remote_cleanup: "清理", other: "其他（含本機計算）",
   };
   const WORKER_STATE = {
-    local: "可用", ready: "空閒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
+    local: "可用", ready: "就緒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
     incompatible: "待更新", offline: "離線", disabled: "停用", paused: "暫停接收", shadow_only: "只跑影子，不接篩選",
   };
   const activeJob = (job) => job?.state === "queued" || job?.state === "running";
   const strategyLink = (code) => "#/screen/" + encodeURIComponent(code);
+  const tuningLink = (code) => strategyLink(code) + "?view=tuning";
+  const deepResearchLink = (code, batch) => "#/strategies/" + encodeURIComponent(code) +
+    "?view=manual-deep" + (batch ? "&batch=" + encodeURIComponent(batch) : "");
+  const researchLink = (code, batch, selectedCase) => strategyLink(code) + "?view=research&batch=" +
+    encodeURIComponent(batch) + (selectedCase ? "&case=" + encodeURIComponent(selectedCase) : "");
+  const researchBatchId = (id) => typeof id === "string" && /^[a-f0-9]{12}$/.test(id);
+  const researchCaseId = (id) => typeof id === "string" && /^(?:0[1-9]|[1-9]\d{1,2})$/.test(id);
+  FX.researchPromotionAction = (code, batch, row) => {
+    if (batch.strategy !== code || batch.mode !== "manual_deep" || batch.basis !== "usd" ||
+        !researchBatchId(batch.id) || !researchCaseId(row.id) || row.status !== "done") return null;
+    return h("a.nowrap", { href: researchLink(code, batch.id, row.id), "aria-label": "核對候選 " + row.id + " 並送審" }, "核對送審");
+  };
   const legacyLink = (code) => strategyLink(code) + "?view=legacy";
   const LEGACY_STATUS = { pending: "待處理", qualified: "已補辦資格", deferred: "已暫緩",
     review: "待人工複核", closed: "人工複核已結案", preserved: "已保留歷史紀錄" };
@@ -288,8 +300,13 @@
       return disposition || h("span.badge", null, "舊版缺少兩輪制資料");
     }
     if (row.tune_required) {
+      const tuning = !row.tune_excluded && row.formal_tuning;
       return h("div", null, disposition,
-        h("span.badge", { title: row.tune_required }, row.tune_excluded ? "已排除" : "待調優"),
+        tuning ? h("div.screen-tuning-state", null,
+          h("a", { href: tuningLink(row.code), "data-tuning-code": row.code,
+            "aria-label": `${row.code} v${row.freeze.version} 正式調優 · ${tuning.label}` }, tuning.label),
+          h("span.small.muted", null, tuning.message))
+          : h("span.badge", { title: row.tune_required }, row.tune_excluded ? "已排除" : "待調優"),
         reason ? h("span.small", { title: "未經調優、用預設參數跑出的舊篩選數字，僅供參考" }, " ", reason) : null);
     }
     if (!reason) return disposition || "—";
@@ -409,26 +426,37 @@
     return h("span", null, button, msg);
   }
 
+  function workerLimitText(worker) {
+    if (lowMemory(worker) && worker.admission_text) return worker.admission_text;
+    const blocked = worker.blocked;
+    if (blocked?.reason === "shadow") return `影子管道 ${blocked.shadow_count} 條運行中，暫無篩選名額`;
+    if (blocked?.reason !== "memory") return "";
+    const figures = [];
+    if (Number.isFinite(blocked.live_free_mib)) figures.push(`可用實體記憶體 ${FX.num(blocked.live_free_mib / 1024, 1)} GiB`);
+    if (Number.isFinite(blocked.cost_mib)) figures.push(`每項預估 ${FX.num(blocked.cost_mib / 1024, 1)} GiB`);
+    return "新篩選需等待記憶體餘量" + (figures.length ? `（${figures.join("，")}）` : "");
+  }
+
   function workerOccupancy(workers, jobs) {
     const stations = workers.filter((worker) => worker.id !== "auto");
     if (!stations.length) return null;
-    const running = new Map(jobs.filter((job) => job.state === "running" && job.worker)
-      .map((job) => [job.worker, job]));
+    const running = jobs.filter((job) => job.state === "running" && job.worker);
     return h("ul.screen-worker-slots", { "aria-label": "工作站使用狀態" }, stations.map((worker) => {
-      const job = running.get(worker.id);
-      const low = !job && worker.state === "ready" && lowMemory(worker);
-      const label = job ? "篩選中" : worker.occupancy === "optimize" ? "調優中"
+      const stationJobs = running.filter((job) => job.worker === worker.id);
+      const active = worker.active_screens ?? stationJobs.length;
+      const screening = active > 0 || worker.occupancy === "screen";
+      const low = worker.state === "ready" && lowMemory(worker);
+      const label = screening ? "篩選中" : worker.occupancy === "optimize" ? "調優中"
         : worker.occupancy === "shadow" ? "影子運行占滿" : worker.occupancy === "memory" || low ? "記憶體不足" : workerState(worker);
-      const b = worker.blocked;
-      const blockedText = !job && b ? (b.reason === "memory"
-        ? `可用 ${b.live_free_mib == null ? "未回報" : FX.num(b.live_free_mib / 1024, 1) + " GiB"}，扣安全底線 ${FX.num((b.free_floor_mib || 0) / 1024, 1)} GiB 後放不下一項篩選（${FX.num(b.cost_mib / 1024, 1)} GiB）`
-        : b.reason === "shadow" ? `影子管道 ${b.shadow_count} 條佔去預算` : null) : null;
-      const tone = job || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
+      const limitText = workerLimitText(worker);
+      const tone = screening || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
       return h("li", null, h("div.screen-job-line", null, h("strong", null, worker.label),
-        h("span.badge." + tone, null, label), !job && worker.state === "incompatible" ? updateButton(worker) : null), job
-        ? h("a.small", { href: strategyLink(job.code) }, `${job.code} v${job.version}`)
-        : blockedText ? h("span.small.muted", null, blockedText)
-        : low && worker.admission_text ? h("span.small.muted", null, worker.admission_text) : null);
+        h("span.badge." + tone, null, label), !screening && worker.state === "incompatible" ? updateButton(worker) : null),
+        worker.screen_slots != null ? h("span.small.muted", null, `篩選 ${active}/${worker.screen_slots}` +
+          (worker.free_slots == null ? "" : ` · 可再接 ${worker.free_slots} 項`)) : null,
+        stationJobs.map((job) => h("a.small", { href: strategyLink(job.code), "data-focus-key": `screen-worker-job-${job.id}` },
+          `${job.code} v${job.version}`)),
+        limitText ? h("span.small.muted", null, limitText) : null);
     }));
   }
 
@@ -918,6 +946,7 @@
       const scroll = table?.scrollLeft || 0;
       const focus = document.activeElement?.dataset?.screenCode;
       const legacyFocus = document.activeElement?.dataset?.legacyCode;
+      const tuningFocus = document.activeElement?.dataset?.tuningCode;
       checks.clear();
       const rows = filterRows(allRows, filter);
       const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。",
@@ -981,11 +1010,13 @@
       updateSelection();
       if (focus) checks.get(focus)?.input.focus({ preventScroll: true });
       if (legacyFocus) table.querySelector(`a[data-legacy-code="${CSS.escape(legacyFocus)}"]`)?.focus({ preventScroll: true });
+      if (tuningFocus) table.querySelector(`a[data-tuning-code="${CSS.escape(tuningFocus)}"]`)?.focus({ preventScroll: true });
     }
 
-    let strategyReadGeneration = 0, strategyReadAt = null, queueReadAt = null;
+    let strategyReadGeneration = 0, strategyReadAt = null, queueReadAt = null, strategyRequestedAt = 0;
     async function loadStrategies() {
       const generation = ++strategyReadGeneration;
+      strategyRequestedAt = Date.now();
       try {
         const data = await FX.get("/api/screen");
         if (!destroyed && generation === strategyReadGeneration) {
@@ -1010,7 +1041,7 @@
       autoSwitch.disabled = !queueReady || autoEnabled === null;
       autoSwitch.checked = autoEnabled === true;
       if (autoControl.hidden) return;
-      const modes = { enabled: "已開啟，每 30 秒檢查合格策略與可用算力。", maintenance: "維護排空中，恢復接單後繼續。",
+      const modes = { enabled: "已開啟，每 30 秒檢查正式調優、篩選資格與可用算力。", maintenance: "維護排空中，恢復接單後繼續。",
         starting: "已開啟，正在檢查可用算力。", disabled: "已關閉，已排入的任務會繼續執行。", error: auto.message };
       FX.fill(autoStatus, modes[auto.state] || "", auto.last_checked ? FX.timeNode(auto.last_checked, "sec", " 上次檢查 ") : null);
     }
@@ -1131,7 +1162,9 @@
           d.jobs.filter((j) => !activeJob(j)).map((j) => j.id),
           d.strategies.map((s) => [s.code, s.version, s.record_state]),
         ]);
-        if (terminalKey !== null && terminalKey !== finished) loadStrategies();
+        const tuningDue = Date.now() - strategyRequestedAt >= 30000 && data?.strategies.some(
+          (s) => s.formal_tuning && s.tune_required && !s.tune_excluded);
+        if ((terminalKey !== null && terminalKey !== finished) || tuningDue) loadStrategies();
         terminalKey = finished;
       } catch (e) {
         if (signal.aborted) return;
@@ -1523,6 +1556,192 @@
     return panel;
   }
 
+  function tuningReviewForm(value, register) {
+    const rows = [], plan = value.plan || {};
+    const fieldset = h("fieldset.screen-tuning-fields", null, h("legend", null, "複審候選參數"),
+      h("p.small.muted", null, "選 1 至 3 個核心參數一起比較，每個至少兩個數值，含基準最多 32 組。其餘可調參數逐一獨立掃描。請核對候選值與參數關係。"));
+    for (const p of value.parameters) {
+      if (p.adjustable === false) continue;
+      const core = plan.core?.[p.name], scan = plan.non_core_scan?.[p.name];
+      const use = h("select", { "aria-label": p.name + " 的用途" },
+        h("option", { value: "core" }, "核心參數"),
+        h("option", { value: "non_core_scan" }, "獨立掃描"));
+      use.value = core ? "core" : "non_core_scan";
+      let suggested = core || scan || [];
+      if (!suggested.length && Number.isFinite(p.min) && Number.isFinite(p.max) && Number.isFinite(p.default)) {
+        const bounds = p.is_int ? [Math.ceil(p.min), Math.floor(p.max)] : [p.min, p.max];
+        suggested = [...new Set([bounds[0], p.default, bounds[1]])].sort((a, b) => a - b);
+      }
+      const values = h("input", { type: "text", "aria-label": p.name + " 的候選值",
+        value: suggested.join(", "), placeholder: "以逗號分隔數值" });
+      fieldset.appendChild(h("div.screen-tuning-parameter", null,
+        h("div", null, h("code", null, p.name),
+          p.meaning ? h("div.small", null, p.meaning) : null,
+          h("div.small.muted", null, `預設 ${p.default ?? "未載明"} · 允許範圍 ${p.range || "未載明"}`,
+            p.source ? " · " + p.source : "")), use, values));
+      rows.push({ p, use, values });
+    }
+    const constraints = h("textarea", { rows: 2, placeholder: "例如 fast_period < slow_period" },
+      (plan.constraints || []).join("\n"));
+    const feedback = h("p.small.neg", { role: "alert" });
+    const submit = h("button.btn.primary", { type: "button" }, "確認並登記搜尋方案");
+    fieldset.append(h("label.screen-legacy-note", null, "參數關係（每行一條，沒有可留白）", constraints),
+      h("div.toolbar", null, submit, h("span.small.muted", null, "登記後由自動派單安排。")), feedback);
+    submit.addEventListener("click", () => {
+      FX.clear(feedback);
+      const coreCount = rows.filter(({ use }) => use.value === "core").length;
+      if (coreCount < 1 || coreCount > 3) {
+        feedback.textContent = "請選擇 1 至 3 個核心參數，並填入候選值。";
+        rows[0]?.use.focus();
+        return;
+      }
+      const core = Object.create(null), nonCore = Object.create(null);
+      for (const { p, use, values } of rows) {
+        const parts = values.value.trim().split(/[,，、\s]+/);
+        const numbers = parts.map(Number);
+        if (parts.some((s) => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) ||
+            numbers.some((n) => !Number.isFinite(n)) || new Set(numbers).size !== numbers.length ||
+            (use.value === "core" && numbers.length < 2)) {
+          feedback.textContent = p.name + (use.value === "core" ? " 需至少兩個互異的數值。" : " 需填入互異的數值。");
+          values.focus();
+          return;
+        }
+        if (numbers.some((n) => (p.is_int && !Number.isInteger(n)) ||
+            (Number.isFinite(p.min) && n < p.min) || (Number.isFinite(p.max) && n > p.max))) {
+          feedback.textContent = `${p.name} 請填入允許範圍「${p.range}」內的${p.is_int ? "整數" : "數值"}。`;
+          values.focus();
+          return;
+        }
+        (use.value === "core" ? core : nonCore)[p.name] = numbers;
+      }
+      register({ version: value.version, sheet_sha256: value.sheet_sha256, code_sha256: value.code_sha256,
+        core, non_core_scan: nonCore, constraints: constraints.value.split(/\r?\n/)
+          .map((s) => s.trim().replaceAll("≤", "<=").replaceAll("≥", ">=").replaceAll("≠", "!=")).filter(Boolean) });
+    });
+    return { node: fieldset, lock(locked) { fieldset.disabled = submit.disabled = locked; } };
+  }
+
+  function tuningPlanView(plan) {
+    const rows = [];
+    for (const [label, axes] of [["核心參數", plan.core], ["獨立掃描", plan.non_core_scan]]) {
+      for (const [name, values] of Object.entries(axes || {})) {
+        rows.push(h("li", null, label + " ", h("code", null, name), " · " + values.join("、")));
+      }
+    }
+    for (const relation of plan.constraints || []) rows.push(h("li", null, "參數關係 ", h("code", null, relation)));
+    return rows.length ? h("details", null,
+      h("summary", null, plan.version ? `查看 v${plan.version} 登記的搜尋方案` : "查看搜尋方案"), h("ul", null, rows)) : null;
+  }
+
+  function formalTuningPanel(code, refreshJob) {
+    const path = "/api/screen/" + encodeURIComponent(code) + "/tuning";
+    const title = h("h3", { tabIndex: -1 }, "B 類正式調優");
+    const status = h("p", { role: "status" }), reason = h("span"), body = h("div"), result = h("div");
+    const settings = h("a", { href: QUEUE_LINK, hidden: true }, "查看自動派單設定");
+    const message = h("p.small.muted", null, reason, " ", settings);
+    const errors = h("div"), receipt = h("p.small", { role: "status" });
+    const section = h("section.panel.screen-job-panel.screen-tuning", { hidden: true }, title,
+      status, message, h("p.small.muted", null, "調參段選出穩定參數後自動送篩。前四道門通過後，才會使用該凍結版本的一次驗證段。"),
+      errors, result, body, receipt, h("a.btn", { href: deepResearchLink(code) }, "手動深度研究"));
+    let available = false, disposed = false, busy = false, fresh = false;
+    let current = null, contentKey = "", registeredKey = "", editor = null;
+    const identity = (v) => JSON.stringify([v.version, v.sheet_sha256, v.code_sha256]);
+    const lock = () => editor?.lock(busy || !fresh);
+    function show(v) {
+      if (!v || v.code !== code || !v.label) throw new Error("回應缺少此策略的調優狀態。");
+      const handoff = current && (identity(current) !== identity(v) ||
+        (current.state !== v.state && ["screen", "done", "first_batch_fail"].includes(v.state)));
+      current = v;
+      const label = (v.version ? `凍結 v${v.version} · ` : "") + v.label;
+      if (label !== status.textContent) status.textContent = label;
+      reason.textContent = v.message || "";
+      settings.hidden = v.state !== "auto_off";
+      message.hidden = !v.message && settings.hidden;
+      const selected = Object.entries(v.selected_params || {});
+      FX.fill(result,
+        v.worker ? h("p.small", null, "核心網格工作站 · " + (v.worker === "local" ? "本機" : v.worker)) : null,
+        selected.length ? h("p.small", null, "選定參數 · ", selected.map(([k, n]) => `${k}=${n}`).join("、")) : null);
+      const key = JSON.stringify([identity(v), v.reviewable, v.plan, v.parameters, registeredKey]);
+      if (key !== contentKey) {
+        contentKey = key;
+        editor = null;
+        const issues = (v.parameters || []).filter((p) => p.issue);
+        if (issues.length) {
+          FX.fill(body, h("ul", null, issues.map((p) => h("li", null, p.issue,
+            h("div.small.muted", null, `預設 ${p.raw_default ?? p.default ?? "未載明"} · 範圍 ${p.range || "未載明"} · 出處 ${p.source || "未載明"}`)))),
+          h("a", { href: "#/strategies/" + encodeURIComponent(code) }, "查看凍結規則單"));
+        } else if (v.reviewable && registeredKey !== identity(v)) {
+          if (v.version && v.sheet_sha256 && v.code_sha256 && v.parameters?.some((p) => p.adjustable !== false)) {
+            editor = tuningReviewForm(v, register);
+            FX.fill(body, editor.node);
+          } else FX.fill(body, h("p.small.warn", null, "缺少版本指紋或可複審參數。"),
+            h("a", { href: "#/strategies/" + encodeURIComponent(code) }, "查看凍結規則單"));
+        } else FX.fill(body, v.plan ? tuningPlanView(v.plan) : null);
+      }
+      lock();
+      if (handoff) refreshJob();
+    }
+    async function register(payload) {
+      if (!available || busy || !fresh || !current?.reviewable || identity(current) !== identity(payload) ||
+          registeredKey === identity(payload)) return;
+      busy = true;
+      lock();
+      receipt.classList.remove("neg");
+      receipt.setAttribute("role", "status");
+      receipt.textContent = "正在登記搜尋方案…";
+      let verify = true;
+      try {
+        await FX.post(path, payload);
+        if (disposed) return;
+        registeredKey = identity(payload);
+        receipt.textContent = "已登記搜尋方案。";
+      } catch (err) {
+        if (disposed) return;
+        receipt.classList.add("neg");
+        receipt.setAttribute("role", "alert");
+        receipt.textContent = err.message || "未能確認登記結果。";
+        verify = ![400, 413, 422].includes(err.status);
+      } finally {
+        busy = false;
+        if (verify) fresh = false;
+        if (!disposed) lock();
+      }
+      if (verify && !disposed) {
+        await poll.refresh(true);
+        if (!disposed) refreshJob();
+      }
+    }
+    const poll = FX.visiblePoll(async (signal) => {
+      if (!available) return;
+      if (busy) return 15000;
+      try {
+        const v = await FX.get(path, { signal });
+        if (signal.aborted || !available) return;
+        if (busy) return 15000;
+        fresh = true;
+        show(v);
+        FX.clear(errors);
+      } catch (err) {
+        if (signal.aborted || !available) return;
+        if (busy) return 15000;
+        fresh = false;
+        lock();
+        FX.fill(errors, FX.errorBox("正式調優狀態讀取失敗。 " + err.message, () => poll.refresh(true)));
+      }
+      return 15000;
+    }, () => { fresh = false; lock(); });
+    return { section, setAvailable(next, focus = false) {
+      if (next === available) return;
+      available = next;
+      section.hidden = !next;
+      if (next) {
+        status.textContent = "正在讀取正式調優進度…";
+        poll.refresh(true);
+        if (focus) title.focus();
+      } else { fresh = false; lock(); }
+    }, destroy() { disposed = true; available = false; poll.destroy(); } };
+  }
+
   function legacyReviewPanel(code, refreshJob) {
     const path = "/api/screen/" + encodeURIComponent(code) + "/legacy-review";
     const categoryNames = { qualifiable: "可補辦兩輪制資格", unproven: "分類證據不足", manual: "需要人工核對來源",
@@ -1649,7 +1868,138 @@
     }, destroy() { disposed = true; } };
   }
 
+  function researchPromotionView(main, code, query) {
+    const batchId = query.get("batch"), caseId = query.get("case");
+    const validBatch = researchBatchId(batchId) && /^[a-z][a-z0-9_]{0,47}$/.test(code);
+    const back = deepResearchLink(code, validBatch ? batchId : null);
+    const content = h("section.panel", null, FX.loading("讀取送審紀錄…"));
+    const notice = h("div", { "aria-live": "polite" });
+    FX.setTitle(code, "研究參數送審");
+    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "研究參數送審"),
+      h("div.toolbar", null, h("a.btn", { href: back }, "返回手動深度研究"),
+        h("a.btn", { href: strategyLink(code) }, "策略篩選詳情"))), content, notice);
+    if (!validBatch) {
+      FX.fill(content, h("p.neg", { role: "alert" }, "研究批次編號無效。請從手動深度研究的結果選擇候選。"));
+      return;
+    }
+    const path = "/api/optimize/" + encodeURIComponent(code) + "/" + batchId;
+    const endpoint = path + "/promotion";
+    const states = { queued: "已排隊", qualifying: "正在核實正式第一批資格", screening: "正式篩選進行中",
+      approved: "審核已通過", rejected: "審核未通過", blocked: "審核受阻" };
+    const running = new Set(["queued", "qualifying", "screening"]);
+    let disposed = false, busy = false, fresh = false, timer = null, record = null, batch = null, candidate = null;
+    let submitButton = null;
+    const policy = "同一個凍結版本只可提名一組參數。系統會先依正式第一批規則複核這組參數，符合條件後才會使用一次第二批資料。";
+    const pair = (name, value) => [h("dt", null, name), h("dd", null, value)];
+    const paramsList = (params) => h("dl.kv", null, Object.entries(params || {}).map(([name, value]) =>
+      pair(h("code", null, name), String(value))));
+
+    function checked(value) {
+      if (!value || (value.state !== "none" && (!Object.hasOwn(states, value.state) ||
+          value.code !== code || value.batch_id !== batchId || !researchCaseId(value.case_id)))) {
+        throw new Error("送審紀錄與這個研究批次不符，請重新讀取。");
+      }
+      if (record && record.state !== "none" && (value.state === "none" || value.case_id !== record.case_id)) {
+        throw new Error("已取得的提名與最新回應不一致，請重新核對。");
+      }
+      return value;
+    }
+    function mayNominate() {
+      return record?.state === "none" && record.can_submit === true && candidate &&
+        Array.isArray(record.eligible_case_ids) && record.eligible_case_ids.includes(candidate.id);
+    }
+    function display() {
+      submitButton = null;
+      const id = record.state === "none" ? null : record.case_id;
+      if (id) {
+        FX.fill(content, h("h3", null, states[record.state]),
+          h("p", { role: "status" }, record.message || ""),
+          h("dl.kv", null, pair("策略", code), pair("研究批次", batchId), pair("已提名候選", id),
+            pair("來源版本", "v" + record.source_version), pair("判定週期", record.tf),
+            record.target_version ? pair("送審版本", "v" + record.target_version) : null,
+            record.screen_job_id ? pair("正式篩選任務", record.screen_job_id) : null),
+          paramsList(record.params),
+          record.state === "approved" ? (record.formal_usable === true ?
+            h("p.ok", null, record.target_version ? `正式可用版本 v${record.target_version} · ` : "版本已可正式使用 · ",
+              h("a", { href: strategyLink(code) }, "查看正式篩選結果")) :
+            h("p", { role: "status" }, "這是歷史審核結果，目前無法確認此版本仍具正式資格。")) : null,
+          running.has(record.state) ? null : h("button.btn", { type: "button", onclick: read }, "重新核對進度"));
+        return;
+      }
+      if (!candidate) {
+        FX.fill(content, h("h3", null, "尚未提名候選"), h("p", null, record.message || policy),
+          record.can_submit === true ? h("p.small.muted", null, caseId ? "此候選尚未完成或與批次不符。" : "請從這批手動深度研究的結果選擇一個已完成的候選。") : null,
+          h("a.btn", { href: back }, "查看研究批次結果"));
+        return;
+      }
+      const eligible = mayNominate();
+      const reason = record.case_block_reasons?.[candidate.id] ||
+        (record.can_submit === true && !eligible ? "此候選目前不符合正式送審條件。" : record.message);
+      if (eligible) submitButton = h("button.btn.primary", { type: "button", onclick: nominate }, "確認並送審");
+      FX.fill(content, h("h3", null, "核對研究候選"), h("dl.kv", null,
+        pair("策略", code), pair("來源版本", "v" + batch.version), pair("研究批次", batch.id),
+        pair("候選", candidate.id), pair("判定週期", candidate.tf), pair("研究區間", FX.rangeText(batch.start, batch.end))),
+        paramsList(candidate.params),
+        h("details", null, h("summary", null, "核對凍結指紋"), h("dl.kv", null,
+          pair("規則單", h("code", null, batch.sheet_sha256)), pair("策略", h("code", null, batch.code_sha256)))),
+        h("p", null, policy), reason ? h("p.small.muted", null, reason) : null, submitButton);
+    }
+    async function read() {
+      if (disposed || busy) return;
+      busy = true; fresh = false; clearTimeout(timer);
+      if (submitButton) submitButton.disabled = true;
+      try {
+        const result = checked(await FX.get(endpoint));
+        if (disposed) return;
+        if (result.state === "none" && researchCaseId(caseId) && !batch) {
+          const detail = await FX.get(path);
+          if (disposed) return;
+          if (detail.id !== batchId || detail.strategy !== code || detail.mode !== "manual_deep" || detail.basis !== "usd" ||
+              !Number.isInteger(detail.version) || detail.version < 1 || !/^[a-f0-9]{64}$/.test(detail.sheet_sha256) ||
+              !/^[a-f0-9]{64}$/.test(detail.code_sha256) || !Array.isArray(detail.cases)) {
+            throw new Error("研究批次或凍結指紋不符。");
+          }
+          batch = detail;
+          candidate = detail.cases.find((c) => c.id === caseId && c.status === "done" && c.params && c.tf);
+        }
+        record = result; fresh = true;
+        FX.clear(notice); display();
+      } catch (e) {
+        if (!disposed) {
+          if (!record) FX.fill(content, h("h3", null, "未能核對送審紀錄"));
+          FX.fill(notice, FX.errorBox(e.message, read));
+        }
+      } finally {
+        busy = false;
+        if (!disposed && running.has(record?.state)) timer = setTimeout(read, 5000);
+      }
+    }
+    async function nominate() {
+      if (disposed || busy || !fresh || !mayNominate()) return;
+      if (!window.confirm(`送審 ${code} v${batch.version} 的候選 ${candidate.id}？\n${policy}`)) return;
+      busy = true; fresh = false; submitButton.disabled = true;
+      FX.fill(notice, h("p", { role: "status" }, "正在提交所選參數…"));
+      let problem = "";
+      try {
+        const reply = await FX.post(endpoint, { case_id: candidate.id, version: batch.version,
+          sheet_sha256: batch.sheet_sha256, code_sha256: batch.code_sha256 });
+        if (!disposed && reply?.state && reply.state !== "none") { record = checked(reply); display(); }
+      } catch (e) {
+        problem = e.message || "未取得送審回覆。";
+      } finally {
+        busy = false;
+        if (!disposed) {
+          await read();
+          if (!disposed && fresh && record.state === "none" && problem) FX.fill(notice, h("p.neg", { role: "alert" }, problem));
+        }
+      }
+    }
+    read();
+    return { destroy() { disposed = true; clearTimeout(timer); } };
+  }
+
   FX.views.screen = function (main, code, query) {
+    if (query?.get("view") === "research") return researchPromotionView(main, code, query);
     FX.setTitle(code, "策略篩選");
     const box = h("div", null, FX.loading());
     const readNotice = h("div"), detailNotice = h("div"), jobNotice = h("div");
@@ -1659,8 +2009,11 @@
       "aria-label": "篩選任務；只定位至清單，不提交任務或執行調優／重跑，也不消耗保留段或正式資料" }, "篩選任務");
     const legacy = legacyReviewPanel(code, load);
     const directReview = query?.get("view") === "legacy";
-    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, legacy.section, box);
+    const tuning = formalTuningPanel(code, load);
+    const directTuning = query?.get("view") === "tuning";
+    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, legacy.section, tuning.section, box);
     legacy.setAvailable(false, directReview);
+    tuning.setAvailable(directTuning, directTuning);
     box.classList.add("screen-detail-body");
     const jobPath = jobPathFor(code);
     let timer = null, destroyed = false, submitting = false, detailReadGeneration = 0;
@@ -1724,6 +2077,8 @@
       if (key === detailKey) { updateElapsed(box); return; }
       detailKey = key;
       legacy.setAvailable(Boolean(job?.legacy_screen || job?.legacy_disposition || d.archived || d.legacy_disposition), directReview);
+      tuning.setAvailable(Boolean(directTuning || d.formal_tuning || job?.formal_tuning || job?.screen_classification === "B" ||
+        (d.record_state === "current" && d.record?.lineage?.classification === "B")));
       clearHistoryCharts();
       FX.clear(detailNotice); FX.clear(jobNotice);
       const rendered = h("div");
@@ -1875,6 +2230,6 @@
       }
     }
     load();
-    return { destroy() { destroyed = true; legacy.destroy(); detailReadGeneration++; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
+    return { destroy() { destroyed = true; legacy.destroy(); tuning.destroy(); detailReadGeneration++; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
   };
 })();

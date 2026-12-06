@@ -183,6 +183,7 @@ def test_repository_settings_enable_reuse_for_both_workers_with_route_specific_d
     assert loaded["windows-mt4"].estimated_rtt_ms == 350
     assert loaded["windows-mt4"].market_cache_only is True
     assert loaded["windows-mt4"].scp_sftp_options == ("nrequests=4", "buffer=8192")
+    assert loaded["windows-office"].scp_sftp_options == ("nrequests=4", "buffer=8192")
     assert loaded["windows-office"].research_enabled is True   # 2026-11-22 用戶同意辦公室接研究運算
 
 

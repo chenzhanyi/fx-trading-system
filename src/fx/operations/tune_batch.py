@@ -5,7 +5,7 @@
   → 高原中心選參（fx.tuning.plateau）→ 非核心參數逐個單獨掃描 → 「可擴充參數」標記（fx.tuning.expand）
   → 升版凍結（fx.stratgen.retune）→ 經分析平台的篩選任務接口送篩 → 記錄。
 
-- 只用調參段：調優批次的起訖取 settings 的 tune 段，回來的批次再核對一次；本執行器從不讀篩選記錄，
+- 只用調參段：調優批次起訖取兩輪制的 b_tune，回來的批次再核對一次；本執行器從不讀篩選成績，
   送篩只記任務代號與狀態，自己的記錄裡沒有任何驗證段成績。
 - 續跑：檢查點 state.json（原子寫）在狀態目錄；每一步冪等（調優批次帶 client_ref，提交中斷後先認領再重送；
   升版前先看是否已升到目標版本；送篩中斷後先查該版本是否已有任務）。
@@ -37,11 +37,15 @@ import json
 import math
 import os
 import re
+import sqlite3
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+from fractions import Fraction
+from http.client import IncompleteRead
 from pathlib import Path
 
 from .batches import _canonical_sha
@@ -50,15 +54,32 @@ SCHEMA = "tune_batch_manifest_v1"
 DEFAULT_WORKERS = ("windows-office", "windows-mt4")
 DEFAULT_RULES = {"min_trades": 20, "radius": 2, "min_fraction": 0.7, "expand_ratio": 0.2}
 MAX_CASES = 32
-TERMINAL = {"done", "refused", "first_batch_fail", "error"}
+TERMINAL = {"done", "refused", "first_batch_fail", "candidate_not_selected", "error"}
 STATE_NAME = "state.json"
 PAUSE_NAME = "pause.json"
 EVENTS_NAME = "events.jsonl"
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+JOB_ID_RE = re.compile(r"[a-f0-9]{12}")
+HASH_FIELDS = ("sheet_sha256", "code_sha256")
+SCREEN_STATES = {"queued", "running", "done", "skipped"}
 
 
 class TuneBatchError(Exception):
     pass
+
+
+class ConsoleUnavailable(TuneBatchError):
+    """The request may have reached the queue. Keep its receipt until reconciliation."""
+
+
+def _temporary_response(status, message):
+    return (status in (408, 423, 425, 429) or isinstance(status, int) and 500 <= status < 600
+            or status == 409 and any(s in message for s in
+                                     ("隊列已滿", "佇列已滿", "佇列最多可容納", "排空", "暫不接受新作業", "quiesced")))
+
+
+def _hashes(record):
+    return {key: record[key] for key in HASH_FIELDS if record.get(key)}
 
 
 def _now() -> str:
@@ -67,6 +88,26 @@ def _now() -> str:
 
 def _num(x) -> bool:
     return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(float(x))
+
+
+def matches_registered_grid(values, cases, defaults):
+    """Match each registered point once and identify the single frozen baseline."""
+    names = tuple(values)
+    expected = set(itertools.product(*(values[k] for k in names)))
+    baseline = tuple(defaults[k] for k in names)
+    expected.add(baseline)
+    actual, baselines = [], []
+    for case in cases:
+        params = case.get("params") if isinstance(case, dict) else None
+        if not isinstance(params, dict) or any(not _num(params.get(k)) for k in names):
+            return False
+        if any(params.get(k) != v for k, v in defaults.items() if k not in names):
+            return False
+        point = tuple(params[k] for k in names)
+        actual.append(point)
+        if case.get("baseline"):
+            baselines.append(point)
+    return len(actual) == len(expected) and set(actual) == expected and baselines == [baseline]
 
 
 def _atomic_write(path: Path, data) -> None:
@@ -91,11 +132,13 @@ def constraint_names(expr: str) -> set[str]:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError:
         raise TuneBatchError(f"約束寫法不對：{expr!r}") from None
-    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    functions = {call.func for call in ast.walk(tree) if isinstance(call, ast.Call)
+                 and isinstance(call.func, ast.Name) and call.func.id == "on_step"}
+    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n not in functions}
 
 
 def eval_constraint(expr: str, params: dict) -> bool:
-    """只允許比較、四則、數字與參數名、and/or/not；其他語法一律拒絕。"""
+    """Evaluate numeric comparisons, arithmetic, boolean operators and declared decimal steps."""
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError:
@@ -114,6 +157,13 @@ def eval_constraint(expr: str, params: dict) -> bool:
             return -ev(node.operand)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return not ev(node.operand)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "on_step"
+                and len(node.args) == 3 and not node.keywords and isinstance(node.args[0], ast.Name)):
+            values = [ev(arg) for arg in node.args]
+            if not all(_num(v) for v in values) or values[2] <= 0:
+                raise TuneBatchError("刻度檢查需要有限數值及正步長")
+            value, low, step = (Fraction(str(v)) for v in values)
+            return value >= low and (value - low) % step == 0
         if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
             return _BIN[type(node.op)](ev(node.left), ev(node.right))
         if isinstance(node, ast.BoolOp):
@@ -180,8 +230,16 @@ def validate_manifest(data: dict) -> None:
     items = data.get("strategies")
     if not isinstance(items, list) or not items:
         raise TuneBatchError("strategies 不能為空")
+    nomination = data.get("research_candidate")
+    if nomination is not None:
+        if (len(items) != 1 or not isinstance(nomination, dict) or set(nomination) != {"request_sha256", "params"}
+                or not isinstance(nomination["request_sha256"], str)
+                or not re.fullmatch("[a-f0-9]{64}", nomination["request_sha256"])
+                or not isinstance(nomination["params"], dict) or not nomination["params"]):
+            raise TuneBatchError("人工候選的固定參數或提名收據格式不符")
     seen = set()
-    allowed = {"code", "version", "symbol", "core", "non_core_scan", "constraints", "range_source", "reason"}
+    allowed = {"code", "version", "symbol", "core", "non_core_scan", "constraints", "range_source", "reason",
+               *HASH_FIELDS}
     for item in items:
         if not isinstance(item, dict) or set(item) - allowed:
             raise TuneBatchError(f"策略條目只能有 {sorted(allowed)}")
@@ -191,6 +249,9 @@ def validate_manifest(data: dict) -> None:
         seen.add(code)
         if isinstance(item.get("version"), bool) or not isinstance(item.get("version"), int) or item["version"] < 1:
             raise TuneBatchError(f"{code} 的 version 應為正整數")
+        if any(k in item for k in HASH_FIELDS) and not all(
+                isinstance(item.get(k), str) and re.fullmatch("[0-9a-f]{64}", item[k]) for k in HASH_FIELDS):
+            raise TuneBatchError(f"{code} 須同時登記規則單與策略的 SHA-256")
         for key in ("core", "non_core_scan"):
             axes = item.get(key, {} if key == "non_core_scan" else None)
             if not isinstance(axes, dict) or (key == "core" and not axes):
@@ -245,6 +306,8 @@ def preflight(entry: dict, *, strategies_dir, repo_root) -> dict:
         raise TuneBatchError(f"{code}：不是乾淨的凍結狀態（{status.get('label')}）")
     if status["version"] != entry["version"]:
         raise TuneBatchError(f"{code}：目前凍結 v{status['version']}，清單寫的是 v{entry['version']}")
+    if any(status.get(k) != v for k, v in _hashes(entry).items()):
+        raise TuneBatchError(f"{code}：凍結指紋與事前登記清單不符")
     current = (read_freeze(code_dir) or {}).get("current") or {}
     v2 = current.get("screen_v2")
     if not isinstance(v2, dict) or v2.get("classification") != "B":
@@ -297,7 +360,7 @@ def preflight(entry: dict, *, strategies_dir, repo_root) -> dict:
                 shown = {k: pt[k] for k in sorted(constraint_names(expr))}
                 raise TuneBatchError(f"{code}：組合 {shown} 不滿足約束 {expr!r}；請在清單裡剔除無效組合")
     check_frozen_committed(Path(repo_root), code_dir, current)
-    return {"symbol": symbol, "defaults": {k: defaults[k] for k in sorted(set(core) | set(scan))},
+    return {"symbol": symbol, **_hashes(status), "defaults": {k: defaults[k] for k in sorted(set(core) | set(scan))},
             "core": core, "non_core_scan": scan, "family_id": v2.get("family_id")}
 
 
@@ -319,19 +382,24 @@ class ConsoleClient:
         return self._token
 
     def _request(self, route, body=None):
-        headers, data = {}, None
-        if body is not None:
-            headers = {"X-FX-Token": self._get_token(), "Content-Type": "application/json"}
-            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(self.base + route, data=data, headers=headers)
         try:
+            headers, data = {}, None
+            if body is not None:
+                headers = {"X-FX-Token": self._get_token(), "Content-Type": "application/json"}
+                data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            req = urllib.request.Request(self.base + route, data=data, headers=headers)
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:400]
+            if exc.code == 403 and body is not None and "刷新" in detail:
+                self._token = None
+                raise ConsoleUnavailable("分析平台已更新，等待重新取得頁面令牌") from None
+            if _temporary_response(exc.code, detail):
+                raise ConsoleUnavailable(f"{route} HTTP {exc.code}: {detail}") from None
             raise TuneBatchError(f"{route} HTTP {exc.code}: {detail}") from None
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-            raise TuneBatchError(f"{route} 連不上分析平台：{type(exc).__name__}") from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead, json.JSONDecodeError) as exc:
+            raise ConsoleUnavailable(f"{route} 等待分析平台回覆（{type(exc).__name__}）") from None
 
     def optimize_describe(self, code):
         return self._request(f"/api/optimize/{code}")
@@ -343,13 +411,35 @@ class ConsoleClient:
         return self._request(f"/api/optimize/{code}/{batch_id}")
 
     def screen_submit(self, items, worker="auto"):
-        return self._request("/api/screen/jobs", {"items": items, "worker": worker})
+        return self._request("/api/screen/jobs", {"items": items, "worker": worker, "only_new": True})
 
     def screen_job(self, code):
         return self._request(f"/api/screen/{code}/job")
 
 
 # ── 執行器 ──────────────────────────────────────────────
+def commit_retuned(directory, rec):
+    """升版凍結後只提交這份策略的產物，讓之後的升版能核對 Git HEAD；不碰其他檔案。"""
+    import subprocess
+    d = Path(directory)
+    code = d.name
+    paths = [str(d / name) for name in ("規則單.md", "strategy.py", "凍結.json", "校驗記錄.json") if (d / name).is_file()]
+    if not paths:
+        return None
+    root = d.parent.parent
+    run = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True)
+    added = run("add", "--", *paths)
+    if added.returncode:
+        raise RuntimeError(f"登記 {code} 調參產物失敗：{added.stderr.strip()[:300]}")
+    if run("diff", "--cached", "--quiet", "--", *paths).returncode == 0:
+        return None                                  # 已提交過（續跑時）
+    msg = f"策略 {code} 調參升版 v{rec.get('from_version')}→v{rec.get('to_version')}（篩選改進計劃批次）"
+    out = run("commit", "-q", "-m", msg, "--", *paths)
+    if out.returncode != 0:
+        raise RuntimeError(f"提交 {code} 調參產物失敗：{out.stderr.strip()[:300]}")
+    return run("rev-parse", "HEAD").stdout.strip()
+
+
 class TuneBatchRunner:
     def __init__(self, manifest_path, *, repo_root=None, state_dir=None, client=None, strategies_dir=None,
                  preflight_fn=None, retune_fn=None, tune_range=None, progress=print, sleep=time.sleep,
@@ -416,10 +506,9 @@ class TuneBatchRunner:
 
     def tune_range(self):
         if self._tune_range is None:
-            from ..backtest.segments import segment_range
-            from ..data.config import settings
-            start, end = segment_range(settings()["segments"], "tune")
-            self._tune_range = (str(start.date()), str(end.date()))
+            from ..screen.v2_rules import load_rules
+            bounds = load_rules().config["intervals"]["b_tune"]
+            self._tune_range = (bounds["start"].split("T")[0], bounds["end_exclusive"].split("T")[0])
         return self._tune_range
 
     # 暫停
@@ -443,6 +532,10 @@ class TuneBatchRunner:
             if st.get("screen", {}).get("job_id"):
                 row["screen_job"] = st["screen"]["job_id"]
             waiting = [j.get("message") for j in self._jobs(st) if j.get("message")]
+            if st.get("waiting"):
+                waiting.append(st["waiting"])
+            if (st.get("screen") or {}).get("message"):
+                waiting.append(st["screen"]["message"])
             if waiting:
                 row["waiting"] = waiting
             rows[code] = row
@@ -464,37 +557,161 @@ class TuneBatchRunner:
 
     def _inflight(self):
         return sum(j.get("state") in ("submitting", "submitted")
-                   for st in self.state["strategies"].values() for j in self._jobs(st))
+                   for st in self.state["strategies"].values() if st["phase"] not in TERMINAL for j in self._jobs(st))
 
     def _new_job(self, code, kind, values):
         return {"kind": kind, "values": values, "state": "new",
                 "client_ref": f"tb-{self.sha[:12]}-{code}-{kind}"}
 
-    def _body(self, job, worker):
+    def _source_hashes(self, code):
+        st = self.state["strategies"][code]
+        hashes = _hashes(st["preflight"]) or _hashes(self.entries[code])
+        if not hashes and (self.strategies_dir / code).is_dir():
+            # An unfinished pre-upgrade checkpoint may predate the persisted source hashes.
+            hashes = _hashes(self.preflight_fn(self.entries[code]))
+            if hashes:
+                st["preflight"].update(hashes)
+                self._save()
+        return hashes
+
+    def _body(self, code, version, job, worker):
         start, end = self.tune_range()
         return {"mode": "manual", "basis": "screen", "values": job["values"], "start": start, "end": end,
+                "expected_version": version, **{"expected_" + k: v for k, v in self._source_hashes(code).items()},
                 # "local"＝本機：調優接口以不帶工作站表示本機（仍受本機記憶體預算約束）
                 "worker": None if worker == "local" else worker, "client_ref": job["client_ref"]}
 
-    def _drive_job(self, code, version, job) -> bool:
+    def _check_batch(self, code, version, job, batch):
+        start, end = self.tune_range()
+        if batch is None:
+            raise ConsoleUnavailable("等待分析平台提供調優收據")
+        if (not isinstance(batch, dict) or not isinstance(batch.get("id"), str) or not JOB_ID_RE.fullmatch(batch["id"])
+                or batch.get("strategy") != code or type(batch.get("version")) is not int
+                or batch["version"] != version or batch.get("client_ref") != job["client_ref"]
+                or batch.get("basis") != "screen" or (batch.get("start"), batch.get("end")) != (start, end)
+                or any(batch.get(k) != v for k, v in self._source_hashes(code).items())):
+            raise TuneBatchError("調優批次收據與登記的策略、凍結版本、指紋、區間或口徑不符")
+
+    def _complete_cases(self, code, job, cases):
+        defaults = self.state["strategies"][code]["preflight"]["defaults"]
+        return matches_registered_grid(job["values"], cases, defaults) and all(
+            c["status"] == "done" and type(c["n_trades"]) is int and c["n_trades"] >= 0
+            and (_num(c["expectancy_pips"]) or c["n_trades"] == 0 and c["expectancy_pips"] is None)
+            for c in cases)
+
+    def _recovery_receipt(self, code, job, parameter):
+        """Check for existing effects before reopening or dispatching a rejected first grid."""
+        from ..screen.legacy_history import historical_evidence, locations, stamp
+
+        entry = self.entries[code]
+        version = entry["version"]
+        directory = self.strategies_dir / code
+        identity = {"version": version, **_hashes(entry)}
+        history = historical_evidence(directory, identity)
+        upgrade = directory / f"screen_v2_upgrade_{code}_v{version + 1}.json"
+        if (upgrade.exists() or upgrade.is_symlink() or any(history[k] for k in (
+                "issues", "fixed_anchor", "archived_record", "current_record", "validation_uses", "validation_pending",
+                "holdout_uses"))):
+            raise TuneBatchError("已有升版、篩選、驗證或保留段痕跡，或歷史無法核對，不能重新派工")
+        ledger = locations(directory.parent.parent)[3]
+        try:
+            if stamp(ledger):
+                vid = f"{code}:v{version}"
+                with closing(sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)) as db:
+                    reserved = db.execute(
+                        "SELECT 1 FROM first_round_reservations WHERE version_id=? "
+                        "UNION ALL SELECT 1 FROM holdout_reservations WHERE version_id=? "
+                        "UNION ALL SELECT 1 FROM upgrade_intents WHERE version_id=? LIMIT 1",
+                        (vid, vid, f"{code}:v{version + 1}")).fetchone()
+                if reserved:
+                    raise TuneBatchError("家族帳本已有篩選、保留段預約或升版登記，不能重新派工")
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise TuneBatchError("無法核對家族帳本的既有預約") from exc
+        screen = self.client.screen_job(code)
+        if (not isinstance(screen, dict) or screen.get("code") != code or type(screen.get("version")) is not int
+                or screen["version"] != version or screen.get("id") is not None or screen.get("state") != "idle"
+                or screen.get("record_state") != "none"):
+            raise TuneBatchError("篩選收據非空或與凍結版本不符，不能重新派工")
+        summary = self.client.optimize_describe(code)
+        if (not isinstance(summary, dict) or summary.get("strategy") != code or type(summary.get("version")) is not int
+                or summary["version"] != version or not isinstance(summary.get("params"), list)
+                or not isinstance(summary.get("batches"), list)):
+            raise TuneBatchError("無法核對調優接口的凍結版本、參數或完整收據清單")
+        params = {p["name"]: p["default"] for p in summary["params"]
+                  if isinstance(p, dict) and isinstance(p.get("name"), str) and "default" in p}
+        snapshot = self.state["strategies"][code]["preflight"]
+        if (len(params) != len(summary["params"]) or parameter not in params
+                or any(params.get(k) != v for k, v in snapshot["defaults"].items())):
+            raise TuneBatchError("調優接口的參數與原凍結預檢不符")
+        prior = None
+        for batch in summary["batches"]:
+            if not isinstance(batch, dict) or type(batch.get("version")) is not int:
+                raise TuneBatchError("既有調優收據無法核對")
+            if batch.get("client_ref") != job["client_ref"] and batch["version"] != version:
+                continue
+            self._check_batch(code, version, job, batch)
+            if prior:
+                raise TuneBatchError("同一 client_ref 有多筆調優收據，不能重新派工")
+            detail = self.client.optimize_get(code, batch["id"])
+            self._check_batch(code, version, job, detail)
+            cases = detail.get("cases")
+            if (detail["id"] != batch["id"] or detail.get("mode") != "manual"
+                    or detail.get("status") not in ("queued", "running", "paused", "done")
+                    or not isinstance(cases, list) or not matches_registered_grid(job["values"], cases, params)
+                    or any(c.get("tf") != summary.get("tf") or set(c["params"]) != set(params)
+                           or c.get("status") == "failed" for c in cases)):
+                raise TuneBatchError("既有調優收據與完整登記網格不符或已有失敗結果，不能重新派工")
+            prior = detail["id"]
+        return prior
+
+    def _drive_job(self, code, version, job, choose_worker, can_submit) -> bool:
         """推進一個調優批次；返回有沒有變化。job["state"]：new/submitting/submitted/done/failed。"""
+        recovery = self.state["strategies"][code].get("grid_recovery") if job["kind"] == "grid" else None
         if job["state"] == "submitting":
-            found = next((b for b in (self.client.optimize_describe(code).get("batches") or [])
-                          if b.get("client_ref") == job["client_ref"]), None)
-            if found is not None:
-                job.update(state="submitted", batch_id=found["id"])
+            if recovery:
+                prior = self._recovery_receipt(code, job, recovery["parameter"])
+            else:
+                prior = None
+                summary = self.client.optimize_describe(code)
+                listed = summary.get("batches") if isinstance(summary, dict) else None
+                if not isinstance(listed, list):
+                    raise ConsoleUnavailable("等待分析平台確認調優提交收據")
+                matches = [b for b in listed if b.get("client_ref") == job["client_ref"]]
+                if matches:
+                    if len(matches) != 1:
+                        raise TuneBatchError("同一 client_ref 有多筆調優收據，請核對")
+                    self._check_batch(code, version, job, matches[0])
+                    prior = matches[0]["id"]
+            if prior:
+                job.update(state="submitted", batch_id=prior)
             else:
                 job["state"] = "new"
             self._save()
             return True
         if job["state"] == "new":
-            if self._inflight() >= self.cap:
+            if self._inflight() >= self.cap or (can_submit and not can_submit(code, version)):
                 return False
-            worker = self.workers[self.state["worker_cursor"] % len(self.workers)]
+            worker = (choose_worker(code, tuple(self.workers)) if choose_worker else
+                      self.workers[self.state["worker_cursor"] % len(self.workers)])
+            if worker is None:
+                return False
+            if worker not in self.workers:
+                raise TuneBatchError("選定的工作站不在本次調優工作站清單內")
+            if recovery:
+                # Scope or receipts may have changed while the registered runner was waiting for capacity.
+                prior = self._recovery_receipt(code, job, recovery["parameter"])
+                if prior:
+                    job.update(state="submitted", batch_id=prior)
+                    self._save()
+                    return True
+            body = self._body(code, version, job, worker)
             self.state["worker_cursor"] += 1
             job.update(state="submitting", worker=worker, submitted_at=_now())
             self._save()
-            batch = self.client.optimize_submit(code, self._body(job, worker))
+            batch = self.client.optimize_submit(code, body)
+            if not isinstance(batch, dict) or not isinstance(batch.get("id"), str) or not batch["id"].strip():
+                raise ConsoleUnavailable("等待分析平台確認調優提交收據")
+            self._check_batch(code, version, job, batch)
             job.update(state="submitted", batch_id=batch["id"])
             self._save()
             self._event(code, f"{job['kind']}_submitted", batch_id=batch["id"], worker=worker)
@@ -502,6 +719,27 @@ class TuneBatchRunner:
         if job["state"] != "submitted":
             return False
         batch = self.client.optimize_get(code, job["batch_id"])
+        self._check_batch(code, version, job, batch)
+        if batch["id"] != job["batch_id"]:
+            raise TuneBatchError("調優回覆的批次代號與已提交收據不符")
+        retry_uploads = getattr(self.client, "retry_unstarted_uploads", None)
+        if (batch.get("status") == "failed" and batch.get("worker") and "local" in self.workers
+                and retry_uploads is not None):
+            if can_submit and not can_submit(code, version):
+                return False
+            defaults = self.state["strategies"][code]["preflight"]["defaults"]
+            if matches_registered_grid(job["values"], batch.get("cases") or [], defaults):
+                resumed = retry_uploads(code, job["batch_id"], job["client_ref"])
+                if resumed is not None:
+                    self._check_batch(code, version, job, resumed)
+                    if resumed["id"] != job["batch_id"] or resumed.get("worker") is not None:
+                        raise TuneBatchError("本機接續調優的收據與原網格不符")
+                    batch = resumed
+        if batch.get("upload_recovery") and batch.get("worker") is None and job.get("worker") != "local":
+            previous = job["worker"]
+            job["worker"] = "local"
+            self._save()
+            self._event(code, "upload_recovery", batch_id=job["batch_id"], previous_worker=previous)
         status = batch.get("status")
         if status in ("queued", "running", "paused"):
             message = batch.get("message") or ""
@@ -509,19 +747,17 @@ class TuneBatchRunner:
                 job["message"] = message
                 self._save()
             return False
-        start, end = self.tune_range()
-        if (batch.get("strategy") != code or batch.get("version") != version or batch.get("basis") != "screen"
-                or not (start <= str(batch.get("start")) and str(batch.get("end")) <= end)):
-            raise TuneBatchError(f"調優批次 {job['batch_id']} 與派發內容不符（版本、口徑或不在調參段）")
+        if status not in ("done", "failed"):
+            raise TuneBatchError(f"調優批次 {job['batch_id']} 狀態無法核對")
         cases = []
         for case in batch.get("cases") or []:
             pips = case.get("pips") or {}
             cases.append({"id": case.get("id"), "params": case.get("params"), "baseline": bool(case.get("baseline")),
                           "status": case.get("status"), "expectancy_pips": pips.get("expectancy_pips"),
                           "n_trades": pips.get("n_trades"), "message": (case.get("message") or "")[-200:]})
-        done = [c for c in cases if c["status"] == "done"]
-        if status == "failed" or not done or any(c["n_trades"] is None for c in done):
-            job.update(state="failed", cases=cases, message=batch.get("message") or "調優批次失敗")
+        if status == "failed" or not self._complete_cases(code, job, cases):
+            message = next((c["message"] for c in cases if c["status"] != "done" and c["message"]), "")
+            job.update(state="failed", cases=cases, message=message or batch.get("message") or "調優計算或網格成績不完整")
         else:
             job.update(state="done", cases=cases, message="")
         self._save()
@@ -529,11 +765,13 @@ class TuneBatchRunner:
         return True
 
     # 每份策略的步驟
-    def _advance(self, code) -> bool:
+    def _advance(self, code, choose_worker, can_submit) -> bool:
         st = self.state["strategies"][code]
         entry = self.entries[code]
         phase = st["phase"]
         if phase == "pending":
+            if can_submit and not can_submit(code, entry["version"]):
+                return False
             try:
                 info = self.preflight_fn(entry)
             except Exception as exc:  # noqa: BLE001 - 預檢不過就拒絕這一份，批次繼續
@@ -546,7 +784,7 @@ class TuneBatchRunner:
             self._event(code, "preflight_ok")
             return True
         if phase == "grid":
-            changed = self._drive_job(code, entry["version"], st["grid"])
+            changed = self._drive_job(code, entry["version"], st["grid"], choose_worker, can_submit)
             if st["grid"]["state"] == "failed":
                 raise TuneBatchError(f"核心網格調優失敗：{st['grid'].get('message')}")
             if st["grid"]["state"] != "done":
@@ -563,6 +801,12 @@ class TuneBatchRunner:
                 self._save()
                 self._event(code, "first_batch_fail", message="沒有符合高原條件的組合")
                 return True
+            nomination = self.manifest.get("research_candidate")
+            if nomination and any(nomination["params"].get(k) != v for k, v in result["params"].items()):
+                st.update(phase="candidate_not_selected", error="固定手數的正式高原中心與人工提名的參數不同")
+                self._save()
+                self._event(code, "candidate_not_selected", params=result["params"])
+                return True
             st["scans"] = {name: self._new_job(code, f"scan-{name}", {name: values})
                            for name, values in sorted((entry.get("non_core_scan") or {}).items())}
             st["phase"] = "scan"
@@ -572,7 +816,7 @@ class TuneBatchRunner:
         if phase == "scan":
             changed = False
             for job in st["scans"].values():
-                changed |= self._drive_job(code, entry["version"], job)
+                changed |= self._drive_job(code, entry["version"], job, choose_worker, can_submit)
                 if job["state"] == "failed":
                     raise TuneBatchError(f"非核心掃描 {job['kind']} 失敗：{job.get('message')}")
             if all(j["state"] == "done" for j in st["scans"].values()):
@@ -596,36 +840,78 @@ class TuneBatchRunner:
             self._event(code, "expand_marked", params=st["expand"]["params"])
             return True
         if phase == "retune":
+            from ..stratgen.freeze import freeze_status
             centre = st["plateau"]["params"]
             defaults = st["preflight"]["defaults"]
             changes = {k: v for k, v in centre.items() if float(v) != float(defaults[k])}
             target = entry["version"]
+            adopted = changes and self._already_retuned(code, target + 1, changes)
+            if not adopted and can_submit and not can_submit(code, target):
+                return False
+            if not adopted:
+                expected = self._source_hashes(code)
+                if expected:
+                    original = freeze_status(self.strategies_dir / code)
+                    if (original["status"] != "frozen" or original.get("deps_changed")
+                            or original["version"] != target or _hashes(original) != expected):
+                        raise TuneBatchError("調參前的凍結指紋與原始登記不符")
             if not changes:
                 st["retune"] = {"skipped": True, "reason": "高原中心就是凍結預設值，不升版"}
             else:
-                adopted = self._already_retuned(code, entry["version"] + 1, changes)
                 if adopted:
-                    st["retune"] = {"adopted": True, "to_version": entry["version"] + 1, "params": changes}
+                    st["retune"] = {"adopted": True, "from_version": target, "to_version": target + 1, "params": changes}
+                    st["retune"]["artifact_commit"] = self._commit_retuned(code, st["retune"])
                 else:
                     st["retune"] = self._retune(code, entry, changes)
-                target = int(st["retune"]["to_version"])
-            st.update(phase="screen", to_version=target, screen={"state": "new", "version": target})
+                if st["retune"].get("from_version") != target or st["retune"].get("to_version") != target + 1:
+                    raise TuneBatchError("調參升版收據版本不符")
+                target += 1
+            hashes = {}
+            if (self.strategies_dir / code).is_dir():
+                frozen = freeze_status(self.strategies_dir / code)
+                if frozen["status"] != "frozen" or frozen.get("deps_changed") or frozen["version"] != target:
+                    raise TuneBatchError("送篩版本的凍結資料不符")
+                hashes = _hashes(frozen)
+            st.update(phase="screen", to_version=target, screen={"state": "new", "version": target, **hashes})
             self._save()
             self._event(code, "retuned" if changes else "retune_skipped", to_version=target)
             return True
         if phase == "screen":
-            return self._drive_screen(code, st)
+            return self._drive_screen(code, st, can_submit)
         return False
 
     def _already_retuned(self, code, version, changes) -> bool:
-        from ..stratgen.freeze import freeze_status
+        from ..stratgen.freeze import freeze_status, read_freeze, read_verify
         from ..stratgen.retune import read_defaults
         code_dir = self.strategies_dir / code
         status = freeze_status(code_dir)
-        if status["status"] != "frozen" or status["version"] != version:
+        if status["status"] != "frozen" or status.get("deps_changed") or status["version"] != version:
             return False
+        entry = self.entries[code]
+        old = _hashes(self.state["strategies"][code]["preflight"]) or _hashes(entry)
+        reason_path = code_dir / f"screen_v2_upgrade_{code}_v{version}.json"
+        raw = _git_head_blob(self.repo_root, self._rel(reason_path))
+        if not raw or reason_path.is_symlink() or not reason_path.is_file() or reason_path.read_bytes() != raw:
+            raise TuneBatchError("目前已升版，無法核實本批次的升版理由")
+        reason = json.loads(raw)
+        sheet = (code_dir / "規則單.md").read_text(encoding="utf-8")
+        freeze = read_freeze(code_dir) or {}
+        verify = read_verify(code_dir) or {}
+        metadata = (freeze.get("current") or {}).get("screen_v2") or {}
+        original = {k: reason.get("from_" + k) for k in HASH_FIELDS}
+        if (reason.get("rationale") != (entry.get("reason") or self.default_reason(entry)).strip()
+                or reason.get("from_strategy_code") != code or reason.get("from_version") != version - 1
+                or reason.get("target_version_id") != f"{code}:v{version}"
+                or f"升版理由文件 {self._rel(reason_path)}。" not in sheet
+                or any(original[k] != v for k, v in old.items())
+                or not any(v.get("version") == version - 1 and _hashes(v) == original for v in freeze.get("history", []))
+                or metadata.get("classification") != "B" or metadata.get("family_id") != reason.get("family_id")
+                or verify.get("passed") is not True or _hashes(verify) != _hashes(status)):
+            raise TuneBatchError("已升版策略的來源、理由或目標與本批次不同")
         defaults = read_defaults((code_dir / "strategy.py").read_text(encoding="utf-8"))
-        return all(float(defaults.get(k, math.nan)) == float(v) for k, v in changes.items())
+        if not all(defaults.get(k) == v for k, v in changes.items()):
+            raise TuneBatchError("已升版策略的參數與本批次選出的高原中心不同")
+        return True
 
     def default_reason(self, entry) -> str:
         r = self.rules
@@ -648,63 +934,80 @@ class TuneBatchRunner:
         return rec
 
     def _commit_retuned(self, code, rec):
-        """升版凍結後只提交這份策略的產物，讓之後的升版能核對 Git HEAD；不碰其他檔案。"""
-        import subprocess
-        d = self.strategies_dir / code
-        paths = [str(d / name) for name in ("規則單.md", "strategy.py", "凍結.json", "校驗記錄.json") if (d / name).is_file()]
-        if not paths:
-            return None
-        root = d.parent.parent
-        run = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True)
-        run("add", "--", *paths)
-        if run("diff", "--cached", "--quiet", "--", *paths).returncode == 0:
-            return None                                  # 已提交過（續跑時）
-        msg = (f"策略 {code} 調參升版 v{rec.get('from_version')}→v{rec.get('to_version')}（篩選改進計劃批次）\n\n"
-               "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
-        out = run("commit", "-q", "-m", msg, "--", *paths)
-        if out.returncode != 0:
-            raise RuntimeError(f"提交 {code} 調參產物失敗：{out.stderr.strip()[:300]}")
-        return run("rev-parse", "HEAD").stdout.strip()
+        return commit_retuned(self.strategies_dir / code, rec)
 
-    def _drive_screen(self, code, st) -> bool:
+    def _accept_screen_receipt(self, code, st, job):
         sc = st["screen"]
-        if sc["state"] == "submitting":
-            job = self.client.screen_job(code)
-            if job.get("version") == sc["version"] and (job.get("id") or job.get("record_state") == "current"):
-                # 該版本已有篩選任務（或已有當前版本的篩選記錄）：認領，不重送
-                sc.update(state="submitted", job_id=job.get("id"), job_state=job.get("state"))
-                st["phase"] = "done"
-                self._event(code, "screen_adopted", job_id=job.get("id"))
-            else:
-                sc["state"] = "new"
-            self._save()
+        if (not isinstance(job, dict) or job.get("code") != code
+                or type(job.get("version")) is not int or job["version"] != sc["version"]):
+            raise TuneBatchError("篩選收據的策略或凍結版本不符")
+        expected = _hashes(sc)
+        job_id, state = job.get("id"), job.get("state")
+        if job_id is not None:
+            if (not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id) or state not in SCREEN_STATES
+                    or any(job.get(k) != v for k, v in expected.items())):
+                raise TuneBatchError(f"篩選收據的任務、凍結指紋或狀態不符（{state}）")
+            sc.update(state="submitted", job_id=job_id, job_state=state)
+        elif job.get("record_state") == "current":
+            if (state != "done" or type(job.get("record_version")) is not int or job["record_version"] != sc["version"]
+                    or not all(isinstance(job.get("record_" + k), str)
+                               and re.fullmatch("[0-9a-f]{64}", job["record_" + k]) for k in HASH_FIELDS)
+                    or any(job.get("record_" + k) != v for k, v in expected.items())):
+                raise TuneBatchError("既有篩選記錄與目標凍結指紋不符")
+            sc.update(state="recorded", job_state="done")
+        elif state == "idle":
+            return False
+        else:
+            raise TuneBatchError("篩選回覆缺少有效任務或相符的既有記錄")
+        sc.pop("message", None)
+        st["phase"] = "done"
+        self._save()
+        self._event(code, "screen_recorded" if sc["state"] == "recorded" else "screen_submitted",
+                    **({"job_id": job_id} if job_id else {"version": sc["version"]}))
+        return True
+
+    def _drive_screen(self, code, st, can_submit) -> bool:
+        sc = st["screen"]
+        if sc["state"] not in ("new", "submitting"):
+            return False
+        if self._accept_screen_receipt(code, st, self.client.screen_job(code)):
             return True
-        if sc["state"] != "new":
+        if can_submit and not can_submit(code, sc["version"]):
             return False
         sc.update(state="submitting", submitted_at=_now())
         self._save()
-        out = self.client.screen_submit([{"code": code, "version": sc["version"]}], worker=self.screen_worker)
+        item = {"code": code, "version": sc["version"], **_hashes(sc)}
+        out = self.client.screen_submit([item], worker=self.screen_worker)
+        if not isinstance(out, dict):
+            raise ConsoleUnavailable("等待分析平台確認篩選提交收據")
         jobs = out.get("jobs") or []
         if jobs:
-            # 只記任務代號與狀態；篩選成績（含驗證段）不進本執行器的記錄
-            sc.update(state="submitted", job_id=jobs[0].get("id"), job_state=jobs[0].get("state"))
-            st["phase"] = "done"
-            self._save()
-            self._event(code, "screen_submitted", job_id=sc["job_id"])
+            if len(jobs) != 1 or not isinstance(jobs[0], dict):
+                raise TuneBatchError("送篩回覆缺少目標版本的任務收據")
+            receipt = jobs[0]
+            if receipt.get("id") and any(k not in receipt for k in _hashes(sc)):
+                # The public batch POST may return a compact row. Its detailed receipt must identify that same job.
+                detail = self.client.screen_job(code)
+                if not isinstance(detail, dict) or any(detail.get(k) != receipt.get(k) for k in ("id", "code", "version")):
+                    raise TuneBatchError("送篩回覆與後續查得的任務身份不符")
+                receipt = {**_hashes(detail), **receipt}
+            if not self._accept_screen_receipt(code, st, receipt):
+                raise TuneBatchError("送篩回覆缺少目標版本的任務收據")
             return True
-        rejected = (out.get("rejected") or [{}])[0]
-        if rejected.get("http_status") == 429 or rejected.get("status") == "skipped":
-            # 佇列滿或已有任務：佇列滿就稍後再送；已有任務就認領
-            if rejected.get("status") == "skipped":
-                sc["state"] = "submitting"
-            else:
-                sc.update(state="new", message=rejected.get("reason"))
+        rejected = (out.get("rejected") or [None])[0]
+        if not isinstance(rejected, dict):
+            raise ConsoleUnavailable("等待分析平台確認篩選提交收據")
+        reason = str(rejected.get("reason") or "")
+        if rejected.get("status") in ("skipped", "deferred") or _temporary_response(
+                rejected.get("http_status", 409), reason):
+            # Public batch responses omit HTTP status. Reconcile the receipt before trying again.
+            sc["message"] = reason
             self._save()
             return False
-        raise TuneBatchError(f"送篩被拒：{rejected.get('reason') or out}")
+        raise TuneBatchError(f"送篩被拒：{reason or out}")
 
     # 主循環
-    def step(self) -> bool:
+    def step(self, *, choose_worker=None, can_submit=None) -> bool:
         progressed = False
         for code in self.entries:
             if self.pause_requested():
@@ -712,10 +1015,21 @@ class TuneBatchRunner:
             st = self.state["strategies"][code]
             while st["phase"] not in TERMINAL and not self.pause_requested():
                 try:
-                    if not self._advance(code):
+                    advanced = self._advance(code, choose_worker, can_submit)
+                    if st.pop("waiting", None):
+                        self._save()
+                    if not advanced:
                         break
                     progressed = True
                 except Exception as exc:  # noqa: BLE001 - 單份失敗記錄後續跑下一份
+                    if (isinstance(exc, (ConsoleUnavailable, TimeoutError, ConnectionError, urllib.error.URLError,
+                                         IncompleteRead)) or _temporary_response(getattr(exc, "status", None), str(exc))):
+                        message = str(exc)[:400] or "等待分析平台回覆"
+                        if st.get("waiting") != message:
+                            st["waiting"] = message
+                            self._save()
+                        break
+                    st.pop("waiting", None)
                     st.update(phase="error", error=f"{type(exc).__name__}: {exc}"[:800])
                     self._save()
                     self._event(code, "error", message=st["error"])
@@ -726,28 +1040,106 @@ class TuneBatchRunner:
     def finished(self) -> bool:
         return all(st["phase"] in TERMINAL for st in self.state["strategies"].values())
 
-    def run(self, *, poll_seconds=30.0, once=False) -> dict:
+    @contextmanager
+    def _runner_lock(self):
         import fcntl
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        lock = (self.state_dir / "runner.lock").open("a+")
-        try:
+        with (self.state_dir / "runner.lock").open("a+") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                yield False
+                return
+            self.state = self._load_state()
+            yield True
+
+    def recover_rejected_grid(self, code, *, manifest_sha256, reason, apply=False):
+        """Preview or authorize one recovery of the original, pre-receipt parameter rejection.
+
+        The checkpoint is the durable audit record. Only the normal runner can submit work.
+        """
+        if manifest_sha256 != self.sha or code not in self.entries:
+            raise TuneBatchError("請指定原策略代號及完整清單 SHA-256")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+            raise TuneBatchError("請提供 1 至 500 字的故障修正／恢復理由")
+        if type(apply) is not bool:
+            raise TuneBatchError("apply 須為布林值")
+        if not self.state_path.is_file() or not (self.state_dir / "runner.lock").is_file():
+            raise TuneBatchError("原始執行器檢查點或鎖檔不存在")
+        with self._runner_lock() as acquired:
+            if not acquired:
+                raise TuneBatchError("另一個執行器正在跑這份清單")
+            sealed, digest = load_manifest(self.manifest_path, self.repo_root)
+            if (digest != self.sha or sealed != self.manifest
+                    or self.state["manifest_path"] != self._rel(self.manifest_path)):
+                raise TuneBatchError("原始清單或登記路徑已改變")
+            st = self.state["strategies"][code]
+            try:
+                with (self.state_dir / EVENTS_NAME).open(encoding="utf-8") as stream:
+                    events = [e for line in stream if (e := json.loads(line)).get("code") == code]
+            except (OSError, ValueError, AttributeError) as exc:
+                raise TuneBatchError("無法核對原始執行事件") from exc
+            event_name = "rejected_grid_recovered"
+            if marked := st.get("grid_recovery"):
+                # A crash can leave the atomic checkpoint written just before the append-only event.
+                if apply and not any(e.get("event") == event_name for e in events):
+                    self._event(code, event_name, **marked)
+                return {**marked, "applied": True}
+            rejection = re.fullmatch(r"ApiError: 這個策略沒有參數 ([A-Za-z_][A-Za-z0-9_]*)", str(st.get("error")))
+            if (set(st) != {"phase", "error", "preflight", "grid"} or st["phase"] != "error" or not rejection
+                    or [e.get("event") for e in events] != ["preflight_ok", "error"]
+                    or events[-1].get("message") != st["error"]):
+                raise TuneBatchError("只有首次核心網格送出時的參數解析拒絕可恢復，或已有後續紀錄")
+            entry = self.entries[code]
+            job = st["grid"]
+            expected = {**self._new_job(code, "grid", entry["core"]), "state": "submitting"}
+            if (not isinstance(job, dict) or set(job) != set(expected) | {"worker", "submitted_at"}
+                    or any(job[k] != v for k, v in expected.items()) or not job.get("submitted_at")):
+                raise TuneBatchError("原始網格、client_ref 或提交階段不符，或已有調優收據")
+            hashes = _hashes(entry)
+            current = self.preflight_fn(entry)
+            if (len(hashes) != len(HASH_FIELDS) or hashes != _hashes(current) or current != st["preflight"]):
+                raise TuneBatchError("原始清單、檢查點與目前凍結預檢的參數或兩個指紋不符")
+            parameter = rejection[1]
+            prior = self._recovery_receipt(code, job, parameter)
+            audit = {"manifest_sha256": digest, "version": entry["version"], **hashes, "client_ref": job["client_ref"],
+                     "parameter": parameter, "original_error": st["error"], "original_worker": job["worker"],
+                     "original_submitted_at": job["submitted_at"], "reason": reason.strip(), "adopted_batch_id": prior}
+            if apply:
+                audit["authorized_at"] = _now()
+                if prior:
+                    job.update(state="submitted", batch_id=prior)
+                st.pop("error")
+                st.update(phase="grid", grid_recovery=audit)
+                self._save()
+                self._event(code, event_name, **audit)
+            return {**audit, "applied": apply}
+
+    def tick(self, *, choose_worker=None, can_submit=None) -> dict:
+        """Advance available work once, without waiting for capacity or resuming an operator pause."""
+        with self._runner_lock() as acquired:
+            if acquired and not self.pause_requested() and not self.finished():
+                if not self.state_path.is_file():
+                    self._save()
+                self.step(choose_worker=choose_worker, can_submit=can_submit)
+            return {**self.status(), "runner_busy": not acquired}
+
+    def run(self, *, poll_seconds=30.0, once=False) -> dict:
+        with self._runner_lock() as acquired:
+            if not acquired:
                 raise TuneBatchError("另一個執行器正在跑這份清單") from None
             try:
                 (self.state_dir / PAUSE_NAME).unlink()
             except FileNotFoundError:
                 pass
-            self._save()
+            if not self.state_path.is_file():
+                self._save()
             while True:
                 self.step()
                 if self.finished() or self.pause_requested() or once:
                     break
                 self.sleep(poll_seconds)
             return self.status()
-        finally:
-            lock.close()
 
 
 def cli_main(args) -> None:

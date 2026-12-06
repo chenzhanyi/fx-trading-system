@@ -433,6 +433,14 @@
       h("div.core-bar-top", null, h("span", null, label), h("span.core-val", null, text)),
       h("div.core-track", null, h("i" + (tone ? "." + tone : ""), { style: { width: Math.round(clamp(frac, 0, 1) * 100) + "%" } })));
 
+    function stationResearch(p) {
+      const count = p.burst_count ?? (p.burst || p.burst_mib ? 1 : 0);
+      if (count && !["screen", "optimize"].includes(p.burst)) return `研究 ${count}`;
+      const limit = p.screen_slots == null ? "" : `/${p.screen_slots}`;
+      return `篩選 ${p.burst === "screen" ? count : 0}${limit}` +
+        (p.burst === "optimize" ? `・調優 ${count}` : "");
+    }
+
     function renderWorkers(data) {
       if (!data) return;
       const pool = data.pool || [], workers = Object.fromEntries((data.workers || []).map((w) => [w.id, w]));
@@ -447,17 +455,20 @@
           h("b", null, WK_NAME[p.id] || p.id), h("span", null, stateTxt + " ▸"))];
         if (p.live_free_mib !== null && p.live_free_mib !== undefined && p.total_mib) {
           const used = p.total_mib - p.live_free_mib;
+          const floor = gib(p.free_floor_mib || 0) + " GiB";
+          const floorText = p.screen_free_floor_mib != null && p.screen_free_floor_mib !== p.free_floor_mib
+            ? `一般保留 ${floor}，篩選保留 ${p.screen_free_floor_mib} MiB` : `安全下限 ${floor}`;
           kids.push(wkBar("記憶體", used / p.total_mib, `${gib(used)}／${gib(p.total_mib)} GiB`,
-            `即時可用 ${gib(p.live_free_mib)} GiB；安全下限 ${gib(p.free_floor_mib || 0)} GiB`,
+            `即時可用 ${gib(p.live_free_mib)} GiB，${floorText}`,
             p.live_free_mib < (p.free_floor_mib || 0) ? "hot" : "cyan"));
         }
         const usedB = p.used_mib || 0, budget = p.budget_mib || 0;
         kids.push(wkBar("算力預算", budget ? usedB / budget : 0, `${gib(usedB)}／${gib(budget)} GiB`,
           `影子管道 ${p.shadow || 0} 條（${gib(p.shadow_mib || 0)} GiB）` + (p.burst_mib ? `；研究運算 ${gib(p.burst_mib)} GiB` : "；目前沒有研究運算") +
           `；總記憶體 ${gib(p.total_mib || 0)} GiB，保留 ${gib(p.reserve_mib || 0)} GiB` +
-          (w.resource_limits ? `；工作站上限 CPU ${w.resource_limits.cpu_percent}%、單項 ${gib(w.resource_limits.memory_mib)} GiB` : ""), ""));
-        kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・研究 ${p.burst_mib ? 1 : 0}` +
-          (w.resource_limits ? `・CPU 上限 ${w.resource_limits.cpu_percent}%` : "")));
+          (w.resource_limits ? `，每項工作上限為 CPU ${w.resource_limits.cpu_percent}%、記憶體 ${gib(w.resource_limits.memory_mib)} GiB` : ""), ""));
+        kids.push(h("div.core-wk-foot", null, `影子 ${p.shadow || 0}・${stationResearch(p)}` +
+          (w.resource_limits ? `・單項 CPU ≤${w.resource_limits.cpu_percent}%` : "")));
         wkBox.appendChild(h("button.core-wk.core-wk-btn", {
           type: "button", "data-focus-key": "worker:" + p.id,
           title: "點擊進入算力與診斷工作台",
@@ -1256,7 +1267,7 @@
               return h("div.core-card" + (selected ? ".is-selected" : ""), null,
                 h("span.core-card-k", null, WK_NAME[p.id] || p.id),
                 h("b.core-card-v.sm", null, p.id === "local" ? "本機運行" : (w.state || "未知")),
-                h("span.core-card-sub", null, `算力 ${gib(p.used_mib)}/${gib(p.budget_mib)} GiB・影子 ${p.shadow || 0}` +
+                h("span.core-card-sub", null, `算力 ${gib(p.used_mib)}/${gib(p.budget_mib)} GiB・影子 ${p.shadow || 0}・${stationResearch(p)}` +
                   (p.live_free_mib != null ? `・可用記憶體 ${gib(p.live_free_mib)} GiB` : "")));
             }))
             : h("p.core-mod-empty", null, "尚無工作站資料")));

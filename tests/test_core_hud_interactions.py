@@ -781,6 +781,8 @@ def test_optional_chromium_hud_overlay_geometry_and_navigation():
     playwright = pytest.importorskip("playwright.sync_api")
     static = CORE_JS.parents[1]
     services = [{"id": str(n), "name": f"服務 {n}", "state": "ready"} for n in range(10)]
+    shadow_detail = "進程存活，正在等待工作站回報最新行情與影子帳本的同步狀態。"
+    services.append({"id": "shadow", "name": "影子帳本", "state": "ready", "detail": shadow_detail})
     responses = {
         "/api/operations": {"services": services},
         "/api/shadow/workers": {"pool": [], "workers": []},
@@ -832,6 +834,21 @@ def test_optional_chromium_hud_overlay_geometry_and_navigation():
         assert page.locator(".core-agent").is_hidden()
         assert page.locator(".core-modal .core-modal-close").evaluate("el => el === document.activeElement")
         page.keyboard.press("Escape")
+
+        shadow_summary = page.locator(".core-shadow").filter(has_text=shadow_detail)
+        shadow_summary.wait_for()
+        summaries = page.locator("button.core-tactical-sec")
+        assert summaries.count() == 2
+        for width, height in [(390, 844), (1280, 600)]:
+            page.set_viewport_size({"width": width, "height": height})
+            for button in summaries.all():
+                button.hover()
+                assert button.evaluate("""el => {
+                    const box = el.getBoundingClientRect();
+                    const bottom = el.lastElementChild.getBoundingClientRect().bottom;
+                    return bottom <= box.bottom - parseFloat(getComputedStyle(el).paddingBottom);
+                }"""), button.inner_text()
+        assert shadow_summary.evaluate("el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)")
 
         page.set_viewport_size({"width": 1440, "height": 900})
         page.locator(".core-fs").click()

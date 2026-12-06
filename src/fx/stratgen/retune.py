@@ -2,6 +2,7 @@
 
 只改參數預設值，不改規則文字與邏輯：
 - 規則單「參數表」的預設值一格、strategy.py 的 DEFAULTS 字面值（兩處必須一致，lint C02 守著）；
+- 對已核對的舊凍結檔，將借用預設值的參數界限固定在原值，保留原允許範圍。
 - 基本信息的版本 +1、狀態改「草稿」，裁定記錄追加一條說明；
 - 每個值必須落在規則單宣告的允許範圍內、型別與原預設值相同（整數仍是整數）；
   開關／類別型參數、範圍寫「固定」的參數不調。
@@ -27,7 +28,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .sheet import (CODE_NAME, SHEET_NAME, normalized_text, param_default, param_range, parse,
+from .sheet import (CODE_NAME, SHEET_NAME, Sheet, normalized_text, param_default, param_range, parse,
                     parse_number)
 
 FREEZE_NAME = "凍結.json"
@@ -39,6 +40,10 @@ CO_AUTHOR = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 class RetuneRefused(Exception):
     pass
+
+
+class RetuneStorageError(RetuneRefused):
+    """The Git operation failed before its receipt could be confirmed."""
 
 
 # ── 參數值 ───────────────────────────────────────────────
@@ -167,6 +172,59 @@ def edit_defaults_source(source: str, changes: dict) -> str:
     return out
 
 
+# 以完整的 v1 程式指紋登記對應的規則單指紋、需寫入 RANGES 的參數，以及已核對的界限讀取位置。
+# 同名變數也可能用於交易計算，此處只處理這些凍結原件。升版後界限已有自己的值，無需再次轉換。
+_FROZEN_RANGE_UPGRADES = {
+    # yt_zf8ukpqau8m_715b_i01 [X1]。rr_min 同時決定上限和步距起點。
+    "9cee6cdf440862445e08ddc19dd5b95bc892d85e8713a8a897b73739f3c1f16c": (
+        "4098bad456ac28fa1f93404c2090fb87cf06fe0661b2e0a8ac6867bb33beff59",
+        ("target_rr",),
+        (('rr_min = DEFAULTS["target_rr"]', 'rr_min = RANGES["target_rr"][0]'),),
+    ),
+    # yt_tsg_oc0j4f0_b3a3_i01 [X1]。建構式的判斷和錯誤訊息共用下限，params.get 仍讀新版預設。
+    "f6ccb948a2cef77fd89717ebd1efae9e0c49388ed3c17516c129f45f572b25e9": (
+        "06a556c9fec389c2a0d2861fd435141b2e8cfe0ceae904a89b162db80a945aab",
+        ("tp_rr",),
+        (('if not DEFAULTS["tp_rr"] <= tp_rr', 'if not RANGES["tp_rr"][0] <= tp_rr'),
+         ("{DEFAULTS['tp_rr']} 和 {tp_rr_max}", "{RANGES['tp_rr'][0]} 和 {tp_rr_max}")),
+    ),
+    # yt_xd1n7eb4pes_89ad_i02。BAR_RANGES 的兩個整數上限，在首次升版時一同與預設值分開。
+    "91971fd15628d007615be308ae82c1bdd3c2f311cc645994923623afa8f08630": (
+        "12d91b01888ca996b91df24946e3e2bb061cf6560694555160e853204ad971c5",
+        ("momentum_bars", "reclaim_bars"),
+        (('(2 + 1, DEFAULTS["momentum_bars"])', '(2 + 1, RANGES["momentum_bars"][1])'),
+         ('(1, DEFAULTS["reclaim_bars"])', '(1, RANGES["reclaim_bars"][1])')),
+    ),
+    # yt_cswc2wwbhhe_b1b1_i01 [X2]。規則單明列 20、50–100、200，50 是中段下限。
+    "38c3438b06da05c639be357d2c6c01e8c36d6ae437214f3d1e85c3e39fea0d7f": (
+        "7af1fa899da79943b8b14f77d06ea49392c1926f88214ee4c9b4cc9d3ea49f64",
+        (),
+        (('TRAIL_MEDIUM_MIN = DEFAULTS["trail_period"]', 'TRAIL_MEDIUM_MIN = 50'),),
+    ),
+}
+
+
+def prepare_retune_source(source: str, sheet: Sheet, values: dict) -> tuple[dict, str]:
+    """以原規則單驗證選參，在記憶體準備新版程式，供升版前檢查及正式寫檔共用。"""
+    changes = check_values(sheet, read_defaults(source), values)
+    upgrade = _FROZEN_RANGE_UPGRADES.get(hashlib.sha256(source.encode("utf-8")).hexdigest())
+    if upgrade is not None:
+        sheet_hash, range_names, replacements = upgrade
+        if hashlib.sha256(normalized_text(sheet.text).encode("utf-8")).hexdigest() != sheet_hash:
+            raise RetuneRefused("這份舊策略借用 DEFAULTS 作為參數界限，規則單與核對過的凍結版本不同，須人工複審")
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise RetuneRefused("無法核實舊策略的參數界限讀取位置，須人工複審")
+            source = source.replace(old, new, 1)
+        if range_names:
+            params = sheet.param_map()
+            ranges = {name: param_range(params[name]) for name in range_names}
+            lines = source.splitlines(keepends=True)
+            lines.insert(find_defaults_node(source).end_lineno, f"RANGES = {ranges!r}\n")
+            source = "".join(lines)
+    return changes, edit_defaults_source(source, changes)
+
+
 def _cells(line: str) -> list[str]:
     return line.strip().strip("|").split("|")
 
@@ -241,7 +299,7 @@ def edit_sheet_text(text: str, changes: dict, new_version: int, ruling_line: str
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     r = subprocess.run(["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and r.returncode:
-        raise RetuneRefused(f"git {' '.join(args[:2])} 失敗：{r.stderr.decode(errors='replace')[-300:]}")
+        raise RetuneStorageError(f"git {' '.join(args[:2])} 失敗：{r.stderr.decode(errors='replace')[-300:]}")
     return r
 
 
@@ -307,7 +365,7 @@ def tested_variant_text(changes: dict) -> str:
 def retune(code_dir, params: dict, *, reason: str, symbol: str | None = None,
            expected_version: int | None = None, repo_root=None, ledger_path=None,
            verify_range: tuple[str, str] | None = None, backup_root=None, today: str | None = None,
-           progress=print, lint_fn=None, verify_fn=None, freeze_fn=None, declare_fn=None) -> dict:
+           progress=print, lint_fn=None, verify_fn=None, freeze_fn=None, declare_fn=None, before_write=None) -> dict:
     """見模組說明。成功返回升版摘要；任何前置條件不滿足拋 RetuneRefused（文件未改或已還原）。"""
     from ..data import config
     from .freeze import FreezeRefused, freeze_status, read_freeze
@@ -331,8 +389,9 @@ def retune(code_dir, params: dict, *, reason: str, symbol: str | None = None,
         raise RetuneRefused(f"目前凍結版本是 v{old_version}，不是預期的 v{expected_version}")
     sheet = parse(code_dir / SHEET_NAME)
     symbol = symbol or sheet.info_value("品種")
-    source = (code_dir / CODE_NAME).read_text(encoding="utf-8")
-    changes = check_values(sheet, read_defaults(source), dict(params))
+    # 程式指紋以原始字節計算，保留來源換行以便核對。
+    source = (code_dir / CODE_NAME).read_bytes().decode("utf-8")
+    changes, new_source = prepare_retune_source(source, sheet, dict(params))
     new_version = old_version + 1
     check_frozen_committed(root, code_dir, current)
 
@@ -373,10 +432,11 @@ def retune(code_dir, params: dict, *, reason: str, symbol: str | None = None,
               f"第一批只用調參段選參後改預設值 {news}（原 {olds}）；規則文字與實現邏輯不變。"
               f"理由：{reason.strip()}。升版理由文件 {reason_doc}。")
     try:
-        (code_dir / SHEET_NAME).write_text(
-            edit_sheet_text((code_dir / SHEET_NAME).read_text(encoding="utf-8"), changes, new_version, ruling),
-            encoding="utf-8")
-        (code_dir / CODE_NAME).write_text(edit_defaults_source(source, changes), encoding="utf-8")
+        draft = edit_sheet_text((code_dir / SHEET_NAME).read_text(encoding="utf-8"), changes, new_version, ruling)
+        if before_write is not None:
+            before_write(draft, new_source)
+        (code_dir / SHEET_NAME).write_text(draft, encoding="utf-8")
+        (code_dir / CODE_NAME).write_bytes(new_source.encode("utf-8"))
         if lint_fn is None:
             from .lint import lint as lint_fn
         rep = lint_fn(code_dir)

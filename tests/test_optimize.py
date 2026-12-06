@@ -1,5 +1,7 @@
 """Optimization queue persistence, scope and candidate generation."""
 import json
+import multiprocessing
+import queue as queues
 import threading
 import time
 from types import SimpleNamespace
@@ -357,6 +359,66 @@ def test_optimizer_shutdown_requeues_interrupted_cases_and_preserves_results(tmp
         assert saved["cases"][2]["status"] == "failed"
     finally:
         jobs.shutdown()
+
+
+def _isolated_optimizer(root, calls, release):
+    """Use the normal executors up to the local launch/remote transport boundary."""
+    from unittest.mock import patch
+    from fx.web import optimize_manager, optimize_remote
+
+    app = App(root / "runs", root / "data", SYNTH_TUNE, config.symbols(), {}, strategies_dir=root / "strategies")
+    def launch(tag):
+        calls.put(tag)
+        release.wait(15)
+        raise RuntimeError("isolated worker stopped")
+
+    jobs = SimpleNamespace(app=app, _find_run=lambda *_: None, submit_validated=lambda _, *, tag, **kw: launch(tag))
+    manager = Optimizer(jobs)
+    host = SimpleNamespace(enabled=True)
+    with (patch.object(optimize_manager, "load_hosts", return_value={"test-win": host}),
+          patch.object(optimize_manager, "probe", return_value={"status": "worker_ready"}),
+          patch.object(optimize_remote, "run_remote", side_effect=lambda h, r, s, a, tag, **kw: launch(tag))):
+        manager.start()
+        manager.thread.join()
+
+
+def test_dispatcher_overlap_and_crash_takeover_preserve_worker_parallelism(tmp_path, monkeypatch):
+    from screen_util import make_strategy
+    from fx.web import optimize_manager
+
+    strategy = make_strategy(tmp_path / "strategies", "takeover")
+    app = App(tmp_path / "runs", tmp_path / "data", SYNTH_TUNE, config.symbols(), {}, strategies_dir=strategy.parent)
+    inspect_queue = Optimizer(SimpleNamespace(app=app))
+    monkeypatch.setattr(inspect_queue, "_ensure_thread", lambda: None)
+    monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"test-win": SimpleNamespace(enabled=True)})
+    body = {"start": "2024-01-01", "end": "2025-01-01", "values": {"entry_hour": [7, 8]}}
+    batches = [inspect_queue.submit(strategy.name, {**body, "worker": worker}) for worker in (None, "test-win")]
+    for batch in list(inspect_queue._batches()):
+        batch["cases"][0].update(status="done", message="historical baseline")
+        inspect_queue._write(batch)
+    expected = {f"opt-{b['id']}-02" for b in batches}
+    ctx = multiprocessing.get_context("spawn")
+    calls, release = ctx.Queue(), ctx.Event()
+    first, replacement = [ctx.Process(target=_isolated_optimizer, args=(tmp_path, calls, release)) for _ in range(2)]
+    try:
+        first.start()
+        assert {calls.get(timeout=8) for _ in batches} == expected
+        replacement.start()
+        inspect_queue.close()
+        assert all(b["status"] == "running" for b in inspect_queue._batches())
+        with pytest.raises(queues.Empty):
+            calls.get(timeout=1.5)
+        first.kill()
+        first.join(5)
+        assert not first.is_alive()
+        assert {calls.get(timeout=8) for _ in batches} == expected
+        assert all(b["cases"][0]["message"] == "historical baseline" for b in inspect_queue._batches())
+    finally:
+        for process in (first, replacement):
+            if process.is_alive():
+                process.kill()
+                process.join(5)
+        calls.close()
 
 
 def test_queue_resumes_on_assigned_worker_without_local_fallback(tmp_path, monkeypatch):

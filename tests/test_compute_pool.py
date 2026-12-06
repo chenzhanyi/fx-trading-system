@@ -581,3 +581,282 @@ def test_mac_live_check_is_off_by_default():
     assert cp.station(LOCAL, None, ps, local_free=10)["live_free_mib"] is None
     mac = ComputePool(settings=lambda: _cfg(), local_free=lambda: 10)
     assert mac.acquire(LOCAL, "screen")
+
+
+# ── concurrent Windows screening ───────────────────────────────────────────────
+def _dual_cfg(**mt4):
+    return _live_cfg(mt4={"memory_mib": 16000, "screen_slots": 2, **mt4})
+
+
+def test_screen_free_floor_applies_only_to_screening_on_the_configured_station():
+    cfg = _dual_cfg(screen_free_floor_mib=384)
+    cfg["compute_pool"]["cost_mib"].update(screen_process=1024, optimize_job=1024)
+    home = _mt4(free=2432 * cp.MIB)
+    other = {**home, "id": "other"}
+    pool, state = _pool(cfg, rows=[home, other], ids=["p"], assignments={"p": "mt4"})
+
+    assert pool.available_slots("mt4", "screen") == 2
+    assert pool.available_slots("other", "screen") == 0
+    assert pool.blocked_reason("mt4", "optimize")["free_floor_mib"] == 1536
+    assert pool.acquire("mt4", "screen", "first") and pool.acquire("mt4", "screen", "second")
+    assert not pool.acquire("mt4", "screen", "third")
+    pool.release("mt4", "screen", "first")
+    pool.release("mt4", "screen", "second")
+
+    state["rows"][0] = _mt4(free=2432 * cp.MIB - 1)
+    assert pool.available_slots("mt4", "screen") == 1
+    state["rows"][0] = _mt4(free=1408 * cp.MIB - 1)
+    assert pool.blocked_reason("mt4", "screen")["free_floor_mib"] == 384
+    station = next(row for row in pool.snapshot() if row["id"] == "mt4")
+    assert (station["screen_free_floor_mib"], station["free_floor_mib"]) == (384, 1536)
+    assert not cp.fits_shadow(station, 1, pool.settings())
+
+    home["admission"]["ok"] = False
+    state["rows"][0] = home
+    assert pool.available_slots("mt4", "screen") == 0
+    with pytest.raises(ValueError, match="screen_free_floor_mib"):
+        pool_settings(_dual_cfg(screen_free_floor_mib=-1))
+
+
+def test_screen_slots_validation_and_exclusive_profiles():
+    for value in (True, 0, -1, 1.5, "2"):
+        with pytest.raises(ValueError, match="screen_slots"):
+            pool_settings(_dual_cfg(screen_slots=value))
+    cfg = _dual_cfg()
+    cfg["compute_pool"]["hosts"][LOCAL] = {"screen_slots": 8, "memory_mib": 16000}
+    ps = pool_settings(cfg)
+    assert cp.station(LOCAL, None, ps)["screen_slots"] == 1
+    assert cp.station("other", None, ps)["screen_slots"] == 1
+    assert cp.station("mt4", None, ps)["screen_slots"] == 2
+    assert cp.station("mt4", _mt4(resource_profile="light"), ps)["screen_slots"] == 1
+    pool, state = _pool(cfg, rows=[_mt4(free=16 * GIB, resource_profile="light")])
+    assert pool.available_slots("mt4", "screen") == 1
+    assert pool.acquire("mt4", "screen", "a")
+    assert not pool.acquire("mt4", "screen", "b")
+    pool.release("mt4", "screen", "a")
+    state["ids"].append("shadow")
+    state["assignments"]["shadow"] = "mt4"
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "shadow"
+    assert not pool.acquire("mt4", "screen", "b")
+
+
+def test_two_screen_winners_release_by_id_and_rebalance_counts():
+    row = _mt4(free=12 * GIB)
+    pool, _ = _pool(_dual_cfg(), rows=[row])
+    assert pool.available_slots("mt4", "screen") == 2
+    barrier = threading.Barrier(3)
+    winners = []
+
+    def reserve(job):
+        barrier.wait()
+        if pool.acquire("mt4", "screen", job):
+            winners.append(job)
+
+    threads = [threading.Thread(target=reserve, args=(job,)) for job in ("a", "b", "c")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(winners) == 2
+    first, second = winners
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "busy"
+    assert not pool.acquire("mt4", "optimize") and not pool.can_start("mt4", "optimize")
+    assert pool.owners() == {"mt4": "screen"} and pool.bursts() == {"mt4": ("screen", 2000)}
+    preview = pool.plan([], {}, {"mt4": _host("mt4")}, [row])
+    for stations in (pool.snapshot(), preview["stations"]):
+        station = next(s for s in stations if s["id"] == "mt4")
+        assert (station["screen_slots"], station["burst_count"], station["used_mib"]) == (2, 2, 2000)
+    pool.release("mt4", "screen", first)
+    assert pool.available_slots("mt4", "screen") == 1
+    assert not pool.acquire("mt4", "screen", second) and not pool.acquire("other", "screen", second)
+    assert pool.acquire("mt4", "screen", "new")
+    pool.release("mt4", "screen", first)       # late duplicate, anonymous and wrong-owner releases
+    pool.release("mt4", "screen")
+    pool.release("mt4", "optimize", second)
+    assert pool.bursts()["mt4"] == ("screen", 2000)
+    pool.release("mt4", "screen", second)
+    assert pool.bursts()["mt4"] == ("screen", 1000)
+    assert not pool.acquire("mt4", "optimize")
+    pool.release("mt4", "screen", "new")
+    assert pool.acquire("mt4", "optimize")
+    assert not pool.acquire("mt4", "screen", first)
+    assert not pool.acquire("mt4", "optimize")
+    pool.release("mt4", "optimize")
+    assert pool.available_slots("mt4", "screen") == 2
+
+
+def test_cached_or_same_probe_cannot_grant_the_same_live_headroom_twice(monkeypatch):
+    older = "2026-12-01T08:58:00+00:00"
+    first = "2026-12-01T09:00:00+00:00"
+    newer = "2026-12-01T09:00:01+00:00"
+    ample = _mt4(free=12 * GIB, last_checked=older)
+    one = _mt4(free=2567 * cp.MIB, last_checked=first)
+    monkeypatch.setattr(cp.time, "time", lambda: cp.datetime.fromisoformat(first).timestamp() + 0.5)
+    cfg = _dual_cfg()
+    cfg["compute_pool"]["cost_mib"]["screen_process"] = 1024
+    pool, state = _pool(cfg, rows=[ample])
+    assert pool.available_slots("mt4", "screen", probe=one) == 1
+    assert pool.acquire("mt4", "screen", "a", probe=one)
+    for row in (one, ample, {**ample, "last_checked": first}, {**one, "last_checked": newer}):
+        state["rows"][:] = [row]
+        assert pool.available_slots("mt4", "screen") == 0
+        assert pool.blocked_reason("mt4", "screen")["reason"] == "memory"
+        assert not pool.acquire("mt4", "screen", "b", probe=row)
+    # An increase to exactly the floor plus two costs allows a second job even if a is still staging.
+    state["rows"][:] = [_mt4(free=(1536 + 2 * 1024) * cp.MIB, last_checked="2026-12-01T09:00:02+00:00")]
+    assert pool.can_start("mt4", "screen") and pool.blocked_reason("mt4", "screen") is None
+    assert pool.acquire("mt4", "screen", "b", probe=ample)
+    assert pool.bursts()["mt4"] == ("screen", 2048)
+
+
+def _timed_memory(second, physical, commit):
+    row = _mt4(free=physical * cp.MIB, last_checked=f"2026-12-01T09:00:{second:02d}+00:00")
+    row["admission"].update(commit_available_bytes=commit * cp.MIB, required_commit_bytes=4096 * cp.MIB)
+    return row
+
+
+@pytest.mark.parametrize(("physical", "commit", "later_physical", "later_commit", "expected"), [
+    (3536, 5096, 2536, 4096, True),     # both full estimates reflected, both floors met
+    (3536, 5096, 2936, 4696, True),     # 600/400 MiB reflected, reserve only the respective remainder
+    (3536, 4596, 2536, 4596, False),    # physical drop cannot count as a commit drop
+    (3036, 5096, 3036, 4096, False),    # commit drop cannot count as a physical drop
+])
+def test_newer_probe_charges_only_unobserved_bytes_per_metric(
+        monkeypatch, physical, commit, later_physical, later_commit, expected):
+    first = _timed_memory(0, physical, commit)
+    monkeypatch.setattr(cp.time, "time", lambda: cp.datetime.fromisoformat(first["last_checked"]).timestamp())
+    pool, state = _pool(_dual_cfg(), rows=[first])
+    assert pool.acquire("mt4", "screen", "a")
+    state["rows"][:] = [_timed_memory(1, later_physical, later_commit)]
+    assert pool.can_start("mt4", "screen") is expected
+    assert (pool.blocked_reason("mt4", "screen") is None) is expected
+    assert pool.acquire("mt4", "screen", "b") is expected
+
+
+@pytest.mark.parametrize("resource", ["physical", "commit"])
+@pytest.mark.parametrize("drop_before_second", [0, 500])
+def test_live_drop_is_shared_once_across_multiple_reservations_and_release(monkeypatch, resource, drop_before_second):
+    start = {"physical": 16000, "commit": 16000}
+    start[resource] = 4036 if resource == "physical" else 5596
+    first = _timed_memory(0, **start)
+    monkeypatch.setattr(cp.time, "time", lambda: cp.datetime.fromisoformat(first["last_checked"]).timestamp())
+    pool, state = _pool(_dual_cfg(screen_slots=3), rows=[first])
+    assert pool.acquire("mt4", "screen", "a")
+    state["rows"][:] = [_timed_memory(1, **{**start, resource: start[resource] - drop_before_second})]
+    assert pool.acquire("mt4", "screen", "b")
+    # Both jobs reserved 1000 MiB and only 1000 MiB of total decline is visible. Charging the
+    # remaining 1000 MiB leaves the third job 500 MiB short of the station or worker floor.
+    state["rows"][:] = [_timed_memory(2, **{**start, resource: start[resource] - 1000})]
+    assert not pool.can_start("mt4", "screen") and not pool.acquire("mt4", "screen", "c")
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "memory"
+    pool.release("mt4", "screen", "b")
+    assert pool.available_slots("mt4", "screen") == 1
+    assert pool.acquire("mt4", "screen", "c")
+    assert pool.bursts() == {"mt4": ("screen", 2000)}
+
+
+def test_unknown_or_simultaneous_baselines_cannot_exaggerate_an_observed_drop(monkeypatch):
+    dispatch = _timed_memory(0, 3536, 4096)
+    cached = _timed_memory(0, 2536, 5096)
+    monkeypatch.setattr(cp.time, "time", lambda: cp.datetime.fromisoformat(dispatch["last_checked"]).timestamp())
+    for baseline in (cached, {**cached, "admission": {"ok": True}}):
+        pool, state = _pool(_dual_cfg(), rows=[baseline])
+        assert pool.acquire("mt4", "screen", "a", probe=dispatch)
+        # The commit margin has increased, but physical may have been at 2536 MiB all along.
+        state["rows"][:] = [_timed_memory(1, 2536, 5096)]
+        assert not pool.acquire("mt4", "screen", "b")
+
+
+@pytest.mark.parametrize("report", [{"ok": True, "physical_available_bytes": 2536 * cp.MIB},
+                                    {"ok": False, "reason": "commit_low", "physical_available_bytes": 12 * GIB}])
+def test_simultaneous_dispatch_and_cached_probe_apply_the_tighter_admission(report):
+    stamp = "2026-12-01T09:00:00+00:00"
+    healthy = _mt4(free=12 * GIB, last_checked=stamp)
+    pool, state = _pool(_dual_cfg(), rows=[_row("mt4", state="checking")])
+    assert pool.available_slots("mt4", "screen", probe=healthy) == 2
+    assert pool.acquire("mt4", "screen", "a", probe=healthy)
+    state["rows"][:] = [{**healthy, "admission": report}]
+    assert pool.available_slots("mt4", "screen", probe=healthy) == 0
+    assert not pool.acquire("mt4", "screen", "b", probe=healthy)
+
+
+def test_undated_refusal_keeps_newer_dispatch_ahead_of_old_cache():
+    previous = _mt4(free=12 * GIB, last_checked="2026-12-01T08:59:00+00:00")
+    healthy = {**previous, "last_checked": "2026-12-01T09:00:00+00:00"}
+    pool, state = _pool(_dual_cfg(), rows=[previous])
+    assert pool.acquire("mt4", "screen", "a", probe=healthy)
+    refused = _row("mt4", admission={"ok": False, "reason": "commit_low"})
+    assert not pool.can_start("mt4", "screen", probe=refused)
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "memory"
+    state["rows"][:] = [{**healthy, "last_checked": "2026-12-01T09:00:01+00:00"}]
+    assert pool.can_start("mt4", "screen")
+
+
+@pytest.mark.parametrize("disabled", [{"state": "disabled", "enabled": False},
+                                     {"state": "checking", "research_enabled": False}])
+def test_config_change_blocks_second_screen_during_an_inflight_probe(disabled):
+    dispatch = _mt4(free=12 * GIB, last_checked="2026-12-01T09:00:00+00:00")
+    pool, state = _pool(_dual_cfg(), rows=[dispatch])
+    assert pool.acquire("mt4", "screen", "first", probe=dispatch)
+    state["rows"][:] = [{"id": "mt4", **disabled}]
+    assert not pool.acquire("mt4", "screen", "second", probe=dispatch)
+    assert pool.screen_capacity("mt4", probe=dispatch)["blocked"]["reason"] == "unavailable"
+
+
+def test_idle_inventory_station_reports_configured_slots_without_shadow_provider():
+    pool = ComputePool(settings=_dual_cfg, inventory=lambda: [_mt4(free=12 * GIB)])
+    station = next(s for s in pool.snapshot() if s["id"] == "mt4")
+    assert station["burst_count"] == 0 and station["screen_slots"] == 2
+
+
+def test_two_screens_obey_static_shadow_budget_and_aggregate_reserved_costs():
+    cfg = _dual_cfg(memory_mib=3500)   # 2500 MiB budget, two shadows take 800 MiB
+    pool, state = _pool(cfg, rows=[_mt4(free=12 * GIB)], ids=["s", "t"], assignments={"s": "mt4", "t": "mt4"})
+    assert pool.available_slots("mt4", "screen") == 1
+    assert pool.acquire("mt4", "screen", "a")
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "shadow"
+    assert not pool.acquire("mt4", "screen", "b")
+    state["ids"].clear()
+    cfg["compute_pool"]["cost_mib"]["screen_process"] = 1200
+    assert pool.acquire("mt4", "screen", "b")
+    assert pool.bursts()["mt4"] == ("screen", 2200)
+    station = next(s for s in pool.snapshot() if s["id"] == "mt4")
+    assert station["used_mib"] == 2200 and station["burst_count"] == 2
+
+
+@pytest.mark.parametrize("resource", ["physical", "commit"])
+def test_second_slot_checks_worker_minimums_on_the_projected_reading(resource):
+    row = _mt4(free=16 * GIB)
+    row["admission"].update(required_physical_bytes=8 * GIB, required_commit_bytes=4 * GIB,
+                            commit_available_bytes=10 * GIB)
+    row["admission"][f"{resource}_available_bytes"] = row["admission"][f"required_{resource}_bytes"] + 999 * cp.MIB
+    pool, _ = _pool(_dual_cfg(), rows=[row])
+    assert pool.available_slots("mt4", "screen") == 1
+    assert pool.acquire("mt4", "screen", "a")
+    assert not pool.can_start("mt4", "screen") and not pool.acquire("mt4", "screen", "b")
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "memory"
+
+
+@pytest.mark.parametrize("row", [None, _row("mt4"), _mt4(free=None),
+                                 _row("mt4", admission={"physical_available_bytes": 16 * GIB}),
+                                 _row("mt4", admission={"ok": True, "physical_available_bytes": 16 * GIB,
+                                                        "required_commit_bytes": 4 * GIB})])
+def test_older_workers_without_live_admission_use_only_one_slot(row):
+    pool, _ = _pool(_dual_cfg(), rows=[row] if row else [])
+    assert pool.available_slots("mt4", "screen") == 1
+    assert pool.acquire("mt4", "screen")
+    assert not pool.acquire("mt4", "screen") and not pool.acquire("mt4", "screen", "b")
+    assert pool.bursts()["mt4"] == ("screen", 1000)
+
+
+@pytest.mark.parametrize(("change", "reason"), [({"state": "offline"}, "unavailable"),
+                                                ({"client": {"accepting": False}}, "unavailable"),
+                                                ({"research_enabled": False}, "unavailable"),
+                                                ({"admission": {"ok": False, "reason": "commit_low"}}, "memory")])
+def test_worker_refusal_blocks_additional_screen(change, reason):
+    row = _mt4(free=16 * GIB)
+    pool, state = _pool(_dual_cfg(), rows=[row])
+    assert pool.acquire("mt4", "screen", "a")
+    state["rows"][:] = [{**row, **change}]
+    assert pool.blocked_reason("mt4", "screen")["reason"] == reason
+    assert not pool.acquire("mt4", "screen", "b")

@@ -1,15 +1,17 @@
 """retune：只改參數預設值升版凍結；先登記並只提交理由文件，失敗從備份還原。"""
+import hashlib
 import json
 import subprocess
 
 import pytest
 
+import fx.stratgen.retune as retune_module
 from fx.data import config
 from fx.stratgen.freeze import freeze, freeze_status
 from fx.stratgen.lint import lint
 from fx.stratgen.retune import (RetuneRefused, check_values, edit_defaults_source, edit_sheet_text,
-                                parse_assignments, read_defaults, retune)
-from fx.stratgen.sheet import parse
+                                parse_assignments, prepare_retune_source, read_defaults, retune)
+from fx.stratgen.sheet import normalized_text, parse
 from fx.stratgen.verify import verify
 from conftest import random_walk_m1
 from stratgen_util import SYNTH_TUNE, copy_demo
@@ -76,6 +78,104 @@ def test_edit_defaults_keeps_other_bytes():
     assert read_defaults(out) == {"fast": 12, "rr": 2.5, "k": -1}
     out = edit_defaults_source(src, {"rr": {"to": 3.0, "is_int": False}})
     assert '"rr": 3.0' in out and isinstance(read_defaults(out)["rr"], float)
+
+
+# 精簡重現四份已審 v1 的界限讀取及錯誤訊息，使回歸測試獨立於生產環境的策略包。
+LEGACY_SOURCE = '''DEFAULTS = {"target_rr": 2.5, "tp_rr": 2.5, "momentum_bars": 5, "reclaim_bars": 2, "trail_period": 50}
+BAR_RANGES = {
+    "momentum_bars": (2 + 1, DEFAULTS["momentum_bars"]),
+    "reclaim_bars": (1, DEFAULTS["reclaim_bars"]),
+}
+TRAIL_MEDIUM_MIN = DEFAULTS["trail_period"]
+TRAIL_MEDIUM_MAX = 2 * TRAIL_MEDIUM_MIN
+
+class Strategy:
+    def __init__(self, **params):
+        self.params = p = {**DEFAULTS, **params}
+        rr_min = DEFAULTS["target_rr"]
+        rr_max = rr_min + 2
+        rr = p["target_rr"]
+        if not rr_min <= rr <= rr_max or (rr - rr_min) % 0.5 != 0:
+            raise ValueError(f"{rr_min}–{rr_max}")
+        tp_rr_max = 5
+        tp_rr = float(params.get("tp_rr", DEFAULTS["tp_rr"]))
+        if not DEFAULTS["tp_rr"] <= tp_rr <= tp_rr_max:
+            raise ValueError(f"tp_rr 必須介於 {DEFAULTS['tp_rr']} 和 {tp_rr_max} 之間")
+        for name, (lo, hi) in BAR_RANGES.items():
+            if not lo <= p[name] <= hi or p[name] != int(p[name]):
+                raise ValueError(f"{name} 必須是 {lo}–{hi} 的整數")
+        trail = p["trail_period"]
+        if trail != int(trail):
+            raise ValueError("trail_period 必須是整數")
+        if not (trail in (20, 200) or TRAIL_MEDIUM_MIN <= trail <= TRAIL_MEDIUM_MAX):
+            raise ValueError("trail_period 只接受整數 20、50 至 100 或 200")
+
+    def on_bar(self, close):
+        return close * self.params["target_rr"] + self.params["tp_rr"] / self.params["trail_period"]
+'''
+
+
+@pytest.mark.parametrize(("code_hash", "v2", "v3", "candidates"), [
+    ("9cee6cdf440862445e08ddc19dd5b95bc892d85e8713a8a897b73739f3c1f16c",
+     {"target_rr": 3.5}, {"target_rr": 4.0},
+     [{"target_rr": x / 4} for x in range(8, 22)]),
+    ("f6ccb948a2cef77fd89717ebd1efae9e0c49388ed3c17516c129f45f572b25e9",
+     {"tp_rr": 3.75}, {"tp_rr": 5.0}, [{"tp_rr": x / 4} for x in range(8, 22)]),
+    ("91971fd15628d007615be308ae82c1bdd3c2f311cc645994923623afa8f08630",
+     {"momentum_bars": 4}, {"reclaim_bars": 1},
+     [{"momentum_bars": x / 2, "reclaim_bars": y / 2} for x in range(4, 14) for y in range(7)]),
+    ("38c3438b06da05c639be357d2c6c01e8c36d6ae437214f3d1e85c3e39fea0d7f",
+     {"trail_period": 75}, {"trail_period": 200}, [{"trail_period": x} for x in range(402)]),
+], ids=["lower_and_step", "direct_lower", "two_upper_bounds", "disjoint_intervals"])
+def test_prepare_retune_preserves_explicit_candidates_across_versions(tmp_path, monkeypatch, code_hash,
+                                                                     v2, v3, candidates):
+    ranges = {"target_rr": "2.5–4.5", "tp_rr": "2.5–5", "momentum_bars": "3–5",
+              "reclaim_bars": "1–2", "trail_period": "20–200"}
+
+    def sheet_for(source, title="舊策略"):
+        path = tmp_path / "規則單.md"
+        rows = [f"| {k} | {v} | {ranges[k]} | 根數或倍數 | 〔原文〕 |" for k, v in read_defaults(source).items()]
+        path.write_text(f"# {title}\n## 參數表\n| 名稱 | 預設值 | 允許範圍 | 含義 | 出處 |\n"
+                        "|---|---|---|---|---|\n" + "\n".join(rows) + "\n", encoding="utf-8")
+        return parse(path)
+
+    def strategy(source):
+        namespace = {}
+        exec(source, namespace)
+        return namespace["Strategy"]
+
+    def result(cls, params):
+        try:
+            instance = cls(**params)
+            return instance.params, instance.on_bar(7)
+        except ValueError as exc:
+            return str(exc)
+
+    sheet = sheet_for(LEGACY_SOURCE)
+    _, names, replacements = retune_module._FROZEN_RANGE_UPGRADES[code_hash]
+    fixture_hash = hashlib.sha256(LEGACY_SOURCE.encode()).hexdigest()
+    sheet_hash = hashlib.sha256(normalized_text(sheet.text).encode()).hexdigest()
+    monkeypatch.setitem(retune_module._FROZEN_RANGE_UPGRADES, fixture_hash, (sheet_hash, names, replacements))
+    with pytest.raises(RetuneRefused, match="須人工複審"):
+        prepare_retune_source(LEGACY_SOURCE, sheet_for(LEGACY_SOURCE, "另一份規則"), v2)
+    changes, second = prepare_retune_source(LEGACY_SOURCE, sheet, v2)
+    _, third = prepare_retune_source(second, sheet_for(second), v3)
+    first_cls = strategy(LEGACY_SOURCE)
+    original = read_defaults(LEGACY_SOURCE)
+    assert read_defaults(second) == {**original, **v2}
+    assert read_defaults(third) == {**original, **v2, **v3}
+    for source in (second, third):
+        upgraded = strategy(source)
+        assert upgraded().params == read_defaults(source)
+        assert result(upgraded, {}) == result(first_cls, read_defaults(source))
+        for candidate in candidates:
+            explicit = {**original, **candidate}
+            assert result(upgraded, explicit) == result(first_cls, explicit)
+        assert 'params.get("tp_rr", DEFAULTS["tp_rr"])' in source
+        assert source.partition("    def on_bar")[2] == LEGACY_SOURCE.partition("    def on_bar")[2]
+    # 相似的未知程式沿用既有路徑，不按字串、參數名或策略代號猜測用途。
+    for other in ("# 不同版本\n" + LEGACY_SOURCE, LEGACY_SOURCE.replace("\n", "\r\n")):
+        assert prepare_retune_source(other, sheet, v2)[1] == edit_defaults_source(other, changes)
 
 
 def test_edit_sheet_text_touches_only_declared_cells(repo):

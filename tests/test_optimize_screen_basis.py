@@ -1,17 +1,22 @@
 """優化器的篩選口徑：固定 screen.lots 手、數據點差、滑點 0；每組另記篩選同一函數算的點數成績。"""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
+from fx.backtest import run_backtest
 from fx.data import config
 from fx.screen.core import metrics as screen_metrics
-from fx.stratgen.freeze import freeze
+from fx.strategies.loader import load_class
+from fx.stratgen.freeze import freeze, freeze_status
 from fx.stratgen.lint import lint
 from fx.stratgen.verify import verify
 from fx.web.api import ApiError, App
 from fx.web.jobs import JobManager
 from fx.web.optimize_manager import Optimizer
 from conftest import random_walk_m1
+from screen_util import freeze_now, make_strategy
 from stratgen_util import SYNTH_TUNE, copy_demo
 
 BODY = {"mode": "manual", "basis": "screen", "values": {"fast": [8, 12]},
@@ -55,6 +60,76 @@ def test_screen_basis_requests_fixed_lots_and_records_client_ref(queue):
     legacy = queue.submit("ma_cross_demo", {**BODY, "basis": "usd", "client_ref": None})
     legacy_batch = json.loads((queue.root / legacy["id"] / "batch.json").read_text(encoding="utf-8"))
     assert legacy_batch["cases"][0]["request"]["sizing"] == config.settings()["backtest"]["sizing"]
+
+
+def test_frozen_strategy_with_internal_fields_keeps_parameters_through_execution(queue):
+    directory = make_strategy(queue.app.strategies_dir, "internal_fields", frozen=False)
+    source = directory / "strategy.py"
+    code = source.read_text(encoding="utf-8").replace("self.params", "self.execution_settings")
+    code = code.replace("        self.execution_settings = p", """        if p["entry_hour"] == 11 and p["stop_pips"] > 30:
+            raise ValueError("incompatible parameters")
+        self.execution_settings = p""")
+    source.write_text(code, encoding="utf-8")
+    freeze_now(directory)
+    defaults = {"entry_hour": 8, "stop_pips": 20.0, "hold": 1}
+    body = {**BODY, "values": {"entry_hour": [8, 11], "stop_pips": [12.5, 40]}, "client_ref": None}
+    submitted = queue.submit(directory.name, body)
+    batch = queue.app.load_json(queue.root / submitted["id"] / "batch.json")
+    assert batch["cases"][0]["baseline"] and batch["cases"][0]["params"] == defaults
+    assert len(batch["cases"]) == 5
+    snapshot = queue.root / submitted["id"] / "strategies" / directory.name
+    factory = load_class(snapshot)
+    for case in batch["cases"]:
+        if case["params"]["entry_hour"] == 11 and case["params"]["stop_pips"] == 40:
+            assert case["status"] == "failed" and "incompatible parameters" in case["message"]
+            continue
+        params = case["request"]["params"]
+        assert case["status"] == "queued" and params == case["params"]
+        assert all(type(params[k]) is type(v) for k, v in defaults.items())
+        assert factory(**params).params == params  # Same check as the remote artifact verifier.
+    strategy = factory(stop_pips=12.5)
+    result = run_backtest(random_walk_m1(start="2024-03-01", days=5, seed=21), strategy,
+                          symbol="EURUSD", spec=config.symbol("EURUSD"), timeframe="H1",
+                          start="2024-03-04", end="2024-03-06", segments=SYNTH_TUNE)
+    assert result.params["strategy_params"] == {**defaults, "stop_pips": 12.5}
+    assert factory().params == defaults
+    # Local CLI parses integral float spellings as an int; the remote request retains the float.
+    assert type(factory(stop_pips=40).params["stop_pips"]) is float
+    assert type(factory(entry_hour=8.0).params["entry_hour"]) is int
+
+    for invalid in ({"hold": [2]}, {"entry_hour": [23]}, {"entry_hour": [2.5]},
+                    {"entry_hour": [True]}, {"made_up": [2]}):
+        with pytest.raises(ApiError):
+            queue.submit(directory.name, {**body, "values": invalid})
+    usd = queue.submit(directory.name, {"mode": "auto", "start": BODY["start"], "end": BODY["end"]})
+    assert usd["basis"] == "usd" and usd["cases"][0]["params"] == defaults
+    assert any(c["status"] == "queued" and not c["baseline"] for c in usd["cases"])
+
+
+@pytest.mark.parametrize("separate_manager", [False, True])
+def test_concurrent_retry_adopts_same_frozen_optimizer_batch(queue, monkeypatch, separate_manager):
+    code = "ma_cross_demo"
+    frozen = freeze_status(queue.app.strategies_dir / code)
+    identity = {k: frozen[k] for k in ("version", "sheet_sha256", "code_sha256")}
+    body = {**BODY, **{"expected_" + k: v for k, v in identity.items()}}
+    start = Barrier(2)
+    second = Optimizer(queue.jobs) if separate_manager else queue
+    monkeypatch.setattr(second, "_ensure_thread", lambda: None)
+    def submit(manager):
+        start.wait(timeout=5)
+        return manager.submit(code, body)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(submit, (queue, second))
+    assert a["id"] == b["id"] and len(list(queue._batches())) == 1
+    assert all(a[k] == v for k, v in identity.items())
+    assert queue.occupied_workers() == {"local"}
+    with pytest.raises(ApiError, match="client_ref"):
+        queue.submit(code, {**body, "values": {"fast": [6, 8, 12]}})
+    with pytest.raises(ApiError, match="凍結版本"):
+        queue.submit(code, {**body, "expected_version": frozen["version"] + 1})
+    with pytest.raises(ApiError, match="凍結指紋"):
+        queue.submit(code, {**body, "expected_sheet_sha256": "0" * 64})
+    assert len(list(queue._batches())) == 1
 
 
 @pytest.mark.parametrize(("patch", "msg"), [

@@ -140,13 +140,48 @@ def edit_file(p: Path, old: str, new: str) -> None:
     Path(p).write_text(s.replace(old, new, 1), encoding="utf-8")
 
 
-def mark_tuned(d: Path, version: int = 1) -> None:
-    """把這個 B 類版本登記成調優批次的產物（調優批次的執行記錄裡它是選出高原後要送篩的版本）。"""
-    state = Path(d).parent.parent / ".cache" / "tune-batch" / "t" / "state.json"
-    state.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        cur = json.loads(state.read_text(encoding="utf-8"))
-    except OSError:
-        cur = {"strategies": {}}
-    cur["strategies"][Path(d).name] = {"plateau": {"status": "selected"}, "screen": {"version": version}}
-    state.write_text(json.dumps(cur), encoding="utf-8")
+def mark_tuned(d: Path, version: int = 1, *, failed=False, legacy=False) -> Path:
+    """Create a committed screening-basis plan and its scored grid in the fixture's own repo."""
+    import subprocess
+    from fx.screen.v2_rules import canonical_hash
+    from fx.tuning.plateau import select_plateau_centre
+
+    d = Path(d)
+    root = d.parent.parent
+    if not (root / ".git").is_dir():
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=fixture@example.invalid",
+           "-c", "commit.gpgSign=false"]
+    freeze_path = d / "凍結.json"
+    current = json.loads(freeze_path.read_bytes())["current"]
+    hashes = {} if legacy else {k: current[k] for k in ("sheet_sha256", "code_sha256")}
+    axes = {"entry_hour": [7, 8, 9]}
+    manifest_id = f"{d.name}-v{version}"
+    entry = {"code": d.name, "version": version, "core": axes, **hashes}
+    manifest = {"schema": "tune_batch_manifest_v1", "manifest_id": manifest_id, "strategies": [entry]}
+    digest = canonical_hash(manifest)
+    manifest["manifest_sha256"] = digest
+    rel = Path("docs") / "fixture-plans" / (manifest_id + ".json")
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text(json.dumps(manifest), encoding="utf-8")
+    paths = [str(rel), str(freeze_path.relative_to(root))]
+    subprocess.run([*git, "add", "--", *paths], check=True)
+    if subprocess.run([*git, "diff", "--cached", "--quiet", "--", *paths]).returncode:
+        subprocess.run([*git, "commit", "-qm", "Fixture plan and freeze", "--", *paths], check=True)
+
+    default = {"entry_hour": 8}
+    cases = [{"status": "done", "params": {"entry_hour": v}, "baseline": v == default["entry_hour"],
+              "expectancy_pips": -1 if failed else 1,
+              "n_trades": 24} for v in axes["entry_hour"]]
+    stage = {"phase": "first_batch_fail" if failed else "screen",
+             "preflight": {"defaults": default, "core": axes, **hashes},
+             "grid": {"batch_id": "012345abcdef", "state": "done", "values": axes, "cases": cases,
+                      "client_ref": f"tb-{digest[:12]}-{d.name}-grid"},
+             "plateau": select_plateau_centre(axes, cases, default=default)}
+    if not failed:
+        stage.update(to_version=version, retune={"skipped": True}, screen={"version": version, "state": "new", **hashes})
+    path = root / ".cache" / "tune-batch" / digest[:12] / "state.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"manifest_id": manifest_id, "manifest_sha256": digest,
+                                "manifest_path": rel.as_posix(), "strategies": {d.name: stage}}), encoding="utf-8")
+    return path

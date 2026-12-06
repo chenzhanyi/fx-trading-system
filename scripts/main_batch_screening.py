@@ -43,21 +43,77 @@ def legacy_job_observed(detail, version):
                  or (detail.get("state") == "done" and detail.get("record_state") == "current")))
 
 
+def owns_retuning_freeze(tuning, frozen, family):
+    """Match the running retune's registered original, including the window just after its upgrade."""
+    from fx.screen.batch_state import valid_digest
+
+    source = tuning.get("source_freeze")
+    current = frozen.get("current") or {}
+    if not isinstance(source, dict) or tuning.get("state") != "retune":
+        return False
+    version = source.get("version")
+    hashes = ("sheet_sha256", "code_sha256")
+    if (type(version) is not int or version < 1 or type(current.get("version")) is not int
+            or current["version"] not in (version, version + 1) or not all(valid_digest(source.get(k)) for k in hashes)):
+        return False
+    metadata = current.get("screen_v2") or {}
+    if metadata.get("classification") != "B" or metadata.get("family_id") != family:
+        return False
+    originals = (current,) if current["version"] == version else frozen.get("history", [])
+    return any(isinstance(old, dict) and old.get("version") == version
+               and all(old.get(k) == source[k] for k in hashes)
+               and (old.get("screen_v2") or {}).get("classification") == "B"
+               and (old.get("screen_v2") or {}).get("family_id") == family
+               for old in originals)
+
+
+def formal_tuning_outcome(detail, code, version, classification, paused):
+    """Return a pending flag or a terminal disposition for this freeze's formal tuning."""
+    if classification != "B" or "formal_tuning" not in detail:
+        return False, None
+    tuning = detail["formal_tuning"] or {}
+    state = tuning.get("state") if isinstance(tuning, dict) else None
+    if state == "done":
+        if detail.get("auto_retry_pending"):
+            return True, None
+        if detail.get("state") not in ("error", "interrupted", "cancelled"):
+            return False, None
+        return False, {"code": code, "version": version, "classification": "B",
+                       "state": "held", "category": "screen_error", "job_id": detail.get("id"),
+                       "reason": detail.get("message") or "已選參版本的正式篩選作業未完成"}
+    if state in ("waiting", "pending", "grid", "scan", "mark", "retune", "screen",
+                 "paused", "manual", "auto_off", "review"):
+        return True, None
+    if state == "held" and detail.get("record_state") != "current" and paused():
+        # Older consoles use 'held' for a paused batch as well as for evidence requiring review.
+        return True, None
+    row = {"code": code, "version": version, "classification": "B",
+           "reason": (tuning.get("message") if isinstance(tuning, dict) else None) or "無法核對正式調優狀態"}
+    if state == "first_batch_fail":
+        return False, {**row, "state": "guarded", "category": "tuning_first_batch_fail", "first_round_passed": False}
+    return False, {**row, "state": "held", "category": "tuning_requires_attention"}
+
+
 def screen_and_wait(
     manifest, batch, items, poll_seconds, *, one_tick=False, plan_id=None, global_getter,
 ):
     dispositions, receipts, qualifications = {}, [], {}
+    waiting = {}
+    items_by_key = {}
     groups = global_getter("collections").defaultdict(list)
     family_ids = batch.get("family_ids", {})
     controls = global_getter("cohort_control_dir")(batch)
     def cancelled():
         return (controls / "CANCEL").exists()
+    def paused():
+        return global_getter("PAUSE_FILE").exists() or (controls / "PAUSE").exists()
     def stopped():
         return (dispositions, receipts, False) if one_tick else (dispositions, receipts)
     for item in items:
         if cancelled():
             return stopped()
         key, code = item.get("key"), item.get("code")
+        items_by_key[key] = item
         if not code or item.get("status") != "done":
             if code:
                 try:
@@ -82,20 +138,28 @@ def screen_and_wait(
             origin = flow.get("origin") or {}
             current = frozen.get("current") or {}
             v2 = current.get("screen_v2") or {}
-            strategy = global_getter("json_request")(
-                "/api/strategies/" + global_getter("urllib").parse.quote(code))
             detail = global_getter("json_request")(
                 "/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
-            freeze_evidence = global_getter("verified_freeze")(code)
-            if not global_getter("strategy_verified_for_screen")(strategy, freeze_evidence):
-                dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
-                                     "reason": "current freeze hash/verification evidence does not match"}
-                continue
             fingerprint = batch["idea_snapshots"][key]["fingerprint"]
             if (not source_matches(origin, key, family_ids.get(key), fingerprint, plan_id)
                     or (v2.get("family_id") and v2["family_id"] != family_ids.get(key))):
                 dispositions[key] = {"code": code, "state": "held", "category": "source_integrity_mismatch",
                                       "reason": "origin/family/fingerprint mismatch"}
+                continue
+            tuning = detail.get("formal_tuning")
+            if isinstance(tuning, dict) and tuning.get("retune_in_progress") is True:
+                if detail.get("code") == code and owns_retuning_freeze(tuning, frozen, family_ids[key]):
+                    waiting[key] = item
+                else:
+                    dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
+                                         "reason": "調優執行中的來源凍結與本批次版本、指紋或家族不符"}
+                continue
+            strategy = global_getter("json_request")(
+                "/api/strategies/" + global_getter("urllib").parse.quote(code))
+            freeze_evidence = global_getter("verified_freeze")(code)
+            if not global_getter("strategy_verified_for_screen")(strategy, freeze_evidence):
+                dispositions[key] = {"code": code, "state": "held", "category": "freeze_verify_mismatch",
+                                     "reason": "current freeze hash/verification evidence does not match"}
                 continue
             if current.get("screen_v2") is None:
                 v2, legacy = legacy_batch_outcome(directory, current, key, family_ids[key], fingerprint)
@@ -111,13 +175,13 @@ def screen_and_wait(
                 dispositions[key] = {"code": code, "state": "held", "category": "classification_missing",
                                      "reason": "frozen family/classification/timeframe missing"}
                 continue
-            while detail.get("auto_retry_pending"):
-                if cancelled():
-                    return stopped()
-                if one_tick:
-                    return dispositions, receipts, True
-                global_getter("time").sleep(max(5, poll_seconds))
-                detail = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
+            pending, decision = formal_tuning_outcome(detail, code, strategy.get("version"), classification, paused)
+            if decision:
+                dispositions[key] = decision
+                continue
+            if pending or detail.get("auto_retry_pending"):
+                waiting[key] = item
+                continue
             if detail.get("state") in ("queued", "running"):
                 if detail.get("version") is not None and detail.get("version") != strategy.get("version"):
                     dispositions[key] = {"code": code, "state": "held", "category": "active_job_version_mismatch",
@@ -183,7 +247,7 @@ def screen_and_wait(
                                    "symbol": strategy.get("symbol"),
                                    "classification": classification, "timeframe": timeframe,
                                    "family_id": family_ids[key]})
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError) as exc:
             dispositions[key or code] = {"code": code, "state": "held", "reason": str(exc)[:400]}
 
     submitted = {}
@@ -193,59 +257,46 @@ def screen_and_wait(
             continue
         for offset in range(0, len(rows), 50):
             subset = rows[offset:offset + 50]
-            while subset:
-                while (global_getter("PAUSE_FILE").exists() or (controls / "PAUSE").exists()
-                       or global_getter("active_development_work")()):
-                    if cancelled():
-                        return stopped()
-                    if one_tick:
-                        return dispositions, receipts, True
-                    global_getter("time").sleep(max(5, poll_seconds))
+            while paused() or global_getter("active_development_work")():
                 if cancelled():
                     return stopped()
-                receipt = global_getter("json_request")("/api/screen/jobs", {
-                    "worker": worker, "only_new": True,
-                    "items": [{"code": row["code"], "version": row["version"]} for row in subset],
-                })
-                delayed = []
-                if receipt.get("jobs") or any(r.get("status") != "deferred" for r in receipt.get("rejected", [])):
-                    receipts.append({"worker": worker, "keys": [row["key"] for row in subset],
-                                     "jobs": receipt.get("jobs", []), "rejected": receipt.get("rejected", [])})
-                accepted_codes = {job.get("code") for job in receipt.get("jobs", [])}
-                rejected_codes = {item.get("code") for item in receipt.get("rejected", [])}
-                for row in subset:
-                    if row["code"] in accepted_codes:
-                        submitted[row["code"]] = row
-                    elif row["code"] in rejected_codes:
-                        rejection = next(x for x in receipt.get("rejected", []) if x.get("code") == row["code"])
-                        if rejection.get("status") == "deferred":
-                            delayed.append(row)
-                            continue
-                        if rejection.get("status") == "skipped":
-                            latest = global_getter("json_request")(
-                                "/api/screen/" + global_getter("urllib").parse.quote(row["code"]) + "/job")
-                            if latest.get("version") == row["version"] and (latest.get("id") or
-                                    (latest.get("record_state") == "current" and latest.get("record_version") == row["version"])):
-                                submitted[row["code"]] = row
-                                continue
-                            dispositions[row["key"]] = {"code": row["code"], "state": "held",
-                                "reason": "existing first-round receipt does not match the requested version"}
-                            continue
-                        dispositions[row["key"]] = {"code": row["code"], "state": "screen_rejected",
-                                                     "category": "screen_guard_refused",
-                                                     "reason": rejection.get("reason"),
-                                                     "classification": row["classification"],
-                                                     "timeframe": row["timeframe"], "family_id": row["family_id"]}
-                if delayed and one_tick:
+                if one_tick:
                     return dispositions, receipts, True
-                subset = delayed
-                if subset:
-                    global_getter("time").sleep(max(5, poll_seconds))
-    if one_tick and submitted:
-        for code in list(submitted):
-            detail = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
-            if detail.get("state") in ("queued", "running") or detail.get("auto_retry_pending"):
-                return dispositions, receipts, True
+                global_getter("time").sleep(max(5, poll_seconds))
+            if cancelled():
+                return stopped()
+            receipt = global_getter("json_request")("/api/screen/jobs", {
+                "worker": worker, "only_new": True,
+                "items": [{"code": row["code"], "version": row["version"]} for row in subset],
+            })
+            if receipt.get("jobs") or any(r.get("status") != "deferred" for r in receipt.get("rejected", [])):
+                receipts.append({"worker": worker, "keys": [row["key"] for row in subset],
+                                 "jobs": receipt.get("jobs", []), "rejected": receipt.get("rejected", [])})
+            accepted_codes = {job.get("code") for job in receipt.get("jobs", [])}
+            rejected_codes = {item.get("code") for item in receipt.get("rejected", [])}
+            for row in subset:
+                if row["code"] in accepted_codes:
+                    submitted[row["code"]] = row
+                elif row["code"] in rejected_codes:
+                    rejection = next(x for x in receipt.get("rejected", []) if x.get("code") == row["code"])
+                    if rejection.get("status") == "deferred":
+                        waiting[row["key"]] = items_by_key[row["key"]]
+                        continue
+                    if rejection.get("status") == "skipped":
+                        latest = global_getter("json_request")(
+                            "/api/screen/" + global_getter("urllib").parse.quote(row["code"]) + "/job")
+                        if latest.get("version") == row["version"] and (latest.get("id") or
+                                (latest.get("record_state") == "current" and latest.get("record_version") == row["version"])):
+                            submitted[row["code"]] = row
+                            continue
+                        dispositions[row["key"]] = {"code": row["code"], "state": "held",
+                            "reason": "existing first-round receipt does not match the requested version"}
+                        continue
+                    dispositions[row["key"]] = {"code": row["code"], "state": "screen_rejected",
+                                                 "category": "screen_guard_refused",
+                                                 "reason": rejection.get("reason"),
+                                                 "classification": row["classification"],
+                                                 "timeframe": row["timeframe"], "family_id": row["family_id"]}
     while submitted:
         if cancelled():
             return stopped()
@@ -254,6 +305,14 @@ def screen_and_wait(
             detail = global_getter("json_request")("/api/screen/" + global_getter("urllib").parse.quote(code) + "/job")
             if detail.get("version") is not None and detail["version"] != row["version"]:
                 dispositions[row["key"]] = {"code": code, "state": "held", "reason": "first-round version changed"}
+                finished.append(code)
+                continue
+            pending, decision = formal_tuning_outcome(detail, code, row["version"], row["classification"], paused)
+            if pending or decision:
+                if pending:
+                    waiting[row["key"]] = items_by_key[row["key"]]
+                else:
+                    dispositions[row["key"]] = decision
                 finished.append(code)
                 continue
             if detail.get("state") in ("queued", "running") or detail.get("auto_retry_pending"):
@@ -308,7 +367,22 @@ def screen_and_wait(
     for key, qualification in qualifications.items():
         if key in dispositions:
             dispositions[key]["legacy_disposition"] = qualification
-    return (dispositions, receipts, False) if one_tick else (dispositions, receipts)
+    if one_tick:
+        return dispositions, receipts, bool(waiting)
+    # Leave other frozen members free to start. Re-read sources and freeze identity on every
+    # pass, since plateau selection can have committed the next version in the meantime.
+    while waiting and not cancelled():
+        global_getter("time").sleep(max(5, poll_seconds))
+        resolved, new_receipts, pending = screen_and_wait(
+            manifest, batch, list(waiting.values()), poll_seconds, one_tick=True,
+            plan_id=plan_id, global_getter=global_getter)
+        dispositions.update(resolved)
+        receipts.extend(new_receipts)
+        if not pending:
+            break
+        for key in resolved:
+            waiting.pop(key, None)
+    return dispositions, receipts
 
 
 def cancelled_batch_results(strategies_dir, digest, items, *, plan_id=None):

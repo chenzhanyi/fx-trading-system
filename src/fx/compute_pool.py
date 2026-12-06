@@ -10,14 +10,17 @@ One model decides where work may run:
   ``admission.physical_available_bytes``; the Mac reads ``vm_stat`` free + inactive + speculative
   pages only when ``hosts.local.live_check`` is true — off by default), NEW work must also fit in ``free − free_floor_mib``. Work already running is inside that
   free figure, so only new placements count against it; within one planning pass each newly
-  planned item is subtracted as it is planned. Without the metric only the static budget applies.
+  planned item is subtracted as it is planned. A screening process may still be staging on a later
+  probe. Its estimated physical and commit costs stay reserved until the corresponding available
+  bytes decline or the job releases its reservation. Without a live figure only one burst can start.
 * A "light" station (probe ``resource_profile == "light"`` or ``compute_pool.hosts.<id>.light``) is
   exactly ONE exclusive slot for any work, matching the worker-side compute mutex: one shadow
   pipeline holds it for its whole session, so a burst job cannot start there and vice versa.
 * Shadow pipelines are long-lived and real-time, so they are reserved first: shadow placement
   ignores burst jobs on normal stations (bursts are short and the next one sees less leftover).
   Burst jobs (screening, optimisation) only use what shadow pipelines leave and never preempt them;
-  when nothing fits they stay queued. At most one burst job per station, as before.
+  when nothing fits they stay queued. A normal Windows station can opt into concurrent screening;
+  optimisation, light stations and the Mac keep one exclusive burst slot.
 
 Shadow load is derived on every call from the journal list and ``_assignments.json``; a pipeline
 assigned to a disabled, removed or down station is counted on the Mac, because that is where the
@@ -32,7 +35,10 @@ import os
 import re
 import subprocess
 import time
+from copy import deepcopy
+from datetime import datetime
 from threading import Lock
+from typing import NamedTuple
 
 LOCAL = "local"
 MIB = 1024 ** 2
@@ -73,7 +79,7 @@ def pool_settings(cfg: dict) -> dict:
         if not isinstance(wid, str) or not isinstance(entry, dict):
             raise ValueError("compute_pool.hosts 須為工作站代號 → 設定映射")
         item = {}
-        for key in ("memory_mib", "reserve_mib", "free_floor_mib"):
+        for key in ("memory_mib", "reserve_mib", "free_floor_mib", "screen_free_floor_mib"):
             if key in entry:
                 item[key] = _mib(entry[key], f"hosts.{wid}.{key}", 1 if key == "memory_mib" else 0)
         for key in ("light", "live_check"):
@@ -81,7 +87,12 @@ def pool_settings(cfg: dict) -> dict:
                 if not isinstance(entry[key], bool):
                     raise ValueError(f"compute_pool.hosts.{wid}.{key} 須為布林值")
                 item[key] = entry[key]
-        unknown = set(entry) - {"memory_mib", "reserve_mib", "free_floor_mib", "light", "live_check"}
+        if "screen_slots" in entry:
+            slots = entry["screen_slots"]
+            if type(slots) is not int or slots < 1:
+                raise ValueError(f"compute_pool.hosts.{wid}.screen_slots 須為正整數")
+            item["screen_slots"] = slots
+        unknown = set(entry) - item.keys()
         if unknown:
             raise ValueError(f"compute_pool.hosts.{wid} 不認識 {', '.join(sorted(unknown))}")
         hosts[wid] = item
@@ -147,11 +158,15 @@ def local_available_mib() -> int | None:
     return value
 
 
+def _available_bytes(admission, resource):
+    value = admission.get(f"{resource}_available_bytes") if isinstance(admission, dict) else None
+    return value if type(value) is int and value >= 0 else None
+
+
 def probe_available_mib(row: dict | None) -> int | None:
     """Free physical memory reported by a workstation probe, in MiB."""
-    admission = row.get("admission") if isinstance(row, dict) else None
-    value = admission.get("physical_available_bytes") if isinstance(admission, dict) else None
-    return value // MIB if type(value) is int and value >= 0 else None
+    value = _available_bytes(row.get("admission") if isinstance(row, dict) else None, "physical")
+    return value // MIB if value is not None else None
 
 
 def probe_total_bytes(row: dict | None) -> int | None:
@@ -184,6 +199,7 @@ def station(wid: str, row: dict | None, ps: dict, *, local_total: int | None = N
     ``local_free``: the Mac's free memory in MiB (None = unknown); read live when omitted."""
     entry = ps["hosts"].get(wid, {})
     reserve = entry.get("reserve_mib", ps["reserve_mib"])
+    free_floor = entry.get("free_floor_mib", ps["free_floor_mib"])
     probed = probe_total_bytes(row)
     if wid == LOCAL and "memory_mib" not in entry and local_total is None:
         local_total = local_memory_mib()
@@ -207,7 +223,8 @@ def station(wid: str, row: dict | None, ps: dict, *, local_total: int | None = N
         live = probe_available_mib(row)
     return {"id": wid, "total_mib": total, "reserve_mib": reserve, "budget_mib": max(0, total - reserve),
             "memory_source": source, "light": light, "live_free_mib": live,
-            "free_floor_mib": entry.get("free_floor_mib", ps["free_floor_mib"])}
+            "screen_slots": 1 if light or wid == LOCAL else entry.get("screen_slots", 1),
+            "free_floor_mib": free_floor, "screen_free_floor_mib": entry.get("screen_free_floor_mib", free_floor)}
 
 
 def live_fits(st: dict, cost: int, new_mib: int = 0) -> bool:
@@ -266,18 +283,130 @@ def within_budget(st: dict, count: int, ps: dict, *, cap: int | None = None) -> 
     return count * ps["cost_mib"]["shadow_pipeline"] <= st["budget_mib"]
 
 
-def fits_burst(st: dict, shadow_count: int, cost: int, ps: dict, *, busy: bool) -> bool:
-    if busy or not live_fits(st, cost):
-        return False
+class _Reservation(NamedTuple):
+    owner: str
+    cost_mib: int
+    reserved_at: float
+    available_bytes: dict[str, int]
+
+
+def _checked_at(row):
+    stamp = (row or {}).get("last_checked")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        checked = datetime.fromisoformat(stamp)
+        return checked.timestamp() if checked.tzinfo is not None else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _probe_samples(cached, dispatch, previous):
+    """Use the newest controller timestamp. Within the same second either check can be tighter."""
+    current = dispatch if dispatch is not None else cached
+    observed = [(_checked_at(dispatch), dispatch), (_checked_at(cached), cached)]
+    if previous is not None:
+        observed.insert(0, previous)
+    latest = max((checked for checked, _ in observed if checked is not None), default=None)
+    if latest is not None:
+        candidates = [row for checked, row in observed if checked == latest]
+        if (current is not None and _checked_at(current) is None
+                and (dispatch is not None or current.get("state") != "checking")):
+            candidates.append(current)
+    else:
+        candidates = [previous[1] if previous is not None else None, current]
+    # These flags come from the current host configuration, even when an older SSH probe
+    # completed successfully. A disabled host can have no last_checked timestamp.
+    if cached and (cached.get("enabled") is False or cached.get("research_enabled") is False):
+        candidates.append(cached)
+    samples = []
+    for row in candidates:
+        if row is not None and row not in samples:
+            samples.append(row)
+    return latest, samples or [None]
+
+
+def _pending_bytes(held, checked, resource, available):
+    """Estimated memory still to be consumed, including jobs that are staging on a newer probe."""
+    reflected = pending = 0
+    for job in reversed(held):
+        cost = job.cost_mib * MIB
+        used = 0
+        if checked is not None and checked > job.reserved_at:
+            # A newer job can only account for a drop since its own admission. Remove that
+            # portion before looking at the longer interval of each earlier job.
+            drop = job.available_bytes[resource] - available - reflected
+            used = min(cost, max(0, drop))
+        reflected += used
+        pending += cost - used
+    return pending
+
+
+def _memory_slots(st, shadow_count, cost, ps, slots, *, held=(), checked=None, admission=None):
+    report = admission or {}
+    live_mib = st.get("live_free_mib")
+    cost_bytes = cost * MIB
+    for resource in ("physical", "commit"):
+        available = _available_bytes(report, resource)
+        if resource == "physical" and available is None and live_mib is not None:
+            available = live_mib * MIB
+        if available is None:
+            continue
+        remaining = available - _pending_bytes(held, checked, resource, available)
+        if resource == "physical" and live_mib is not None:
+            slots = min(slots, (remaining - st.get("free_floor_mib", 0) * MIB) // cost_bytes)
+        # The Windows worker checks each required_* floor before starting the next process.
+        required = report.get(f"required_{resource}_bytes")
+        if type(required) is int and required > 0:
+            slots = min(slots, 1 + (remaining - required) // cost_bytes)
+    if slots <= 0:
+        return 0, "memory"
     if st["light"]:
-        return shadow_count == 0
-    return shadow_count * ps["cost_mib"]["shadow_pipeline"] + cost <= st["budget_mib"]
+        return (0, "shadow") if shadow_count else (slots, None)
+    held_mib = sum(job.cost_mib for job in held)
+    budget = st["budget_mib"] - held_mib - shadow_count * ps["cost_mib"]["shadow_pipeline"]
+    if budget < cost:
+        return 0, "shadow" if shadow_count and held_mib + cost <= st["budget_mib"] else "memory"
+    return min(slots, budget // cost), None
 
 
-def _usage(st: dict, count: int, ps: dict, burst: tuple[str, int] | None) -> dict:
+def fits_burst(st: dict, shadow_count: int, cost: int, ps: dict, *, busy: bool) -> bool:
+    return not busy and _memory_slots(st, shadow_count, cost, ps, 1)[0] > 0
+
+
+def _burst_slots(st, shadow_count, ps, row, owner, reservations):
+    cost = burst_cost(owner, st["id"], ps)
+    limit = st["screen_slots"] if owner == "screen" else 1
+    active = len(reservations)
+    if active >= limit or (active and next(iter(reservations.values())).owner != owner):
+        return 0, "busy"
+    row = row or {}
+    admission = row["admission"] if isinstance(row.get("admission"), dict) else {}
+    if owner == "screen" and st["id"] != LOCAL:
+        if (row.get("state") not in (None, "ready") or row.get("enabled") is False
+                or row.get("research_enabled") is False or (row.get("client") or {}).get("accepting") is False):
+            return 0, "unavailable"
+        if admission.get("ok") is False:
+            return 0, "memory"
+        # Older workers can still use one slot. Additional starts need an explicit positive report.
+        if (row.get("state") != "ready" or admission.get("ok") is not True or st["live_free_mib"] is None
+                or (admission.get("required_commit_bytes") and type(admission.get("commit_available_bytes")) is not int)):
+            limit = 1
+            if active:
+                return 0, "memory"
+    return _memory_slots(st, shadow_count, cost, ps, limit - active, held=reservations.values(),
+                         checked=_checked_at(row), admission=admission if limit > 1 else None)
+
+
+def _burst_summary(reservations):
+    return next(iter(reservations.values())).owner, sum(job.cost_mib for job in reservations.values())
+
+
+def _usage(st: dict, count: int, ps: dict, burst: tuple[str, int] | None, burst_count: int | None = None) -> dict:
     shadow_mib = count * ps["cost_mib"]["shadow_pipeline"]
     burst_mib = burst[1] if burst else 0
     return {**st, "shadow": count, "shadow_mib": shadow_mib, "burst": burst[0] if burst else None,
+            "burst_count": int(bool(burst)) if burst_count is None else burst_count,
             "burst_mib": burst_mib, "used_mib": shadow_mib + burst_mib}
 
 
@@ -316,7 +445,8 @@ def choose_shadow_station(rows, hosts: dict, load: dict, ps: dict, *, caps: dict
 
 # ── rebalance planner ──────────────────────────────────────────────────────────
 def plan_rebalance(ids, assignments: dict, hosts: dict, rows, ps: dict, *, caps: dict | None = None,
-                   bursts: dict | None = None, local_total: int | None = None, local_free=_READ) -> dict:
+                   bursts: dict | None = None, burst_counts: dict | None = None,
+                   local_total: int | None = None, local_free=_READ) -> dict:
     """Plan pipeline moves. Sticky and greedy: a pipeline only moves when its station is removed,
     disabled or down, the station is over budget, or spreading pipelines over usable stations
     reduces a gap of two or more. Never moves onto an unusable station, never onto the Mac for
@@ -431,8 +561,8 @@ def plan_rebalance(ids, assignments: dict, hosts: dict, rows, ps: dict, *, caps:
     out_stations = []
     for w in sorted(set(station_ids) | set(count), key=lambda w: (w != LOCAL, w)):
         st = stations.get(w) or station(w, rows_by_id.get(w), ps)
-        out_stations.append({**_usage(st, count.get(w, 0), ps, bursts.get(w)), "before": before.get(w, 0),
-                             "usable": w in receivable})
+        usage = _usage(st, count.get(w, 0), ps, bursts.get(w), (burst_counts or {}).get(w))
+        out_stations.append({**usage, "before": before.get(w, 0), "usable": w in receivable})
     digest = hashlib.sha256(json.dumps({"moves": moves, "assignments": {p: origin[p] for p in sorted(origin)}},
                                        sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     return {"plan_id": digest, "moves": moves, "unplaced": unplaced, "stations": out_stations}
@@ -445,7 +575,7 @@ class ComputePool:
     ``settings``  -> the application settings dict (default: ``fx.data.config.settings``)
     ``inventory`` -> cached workstation probe rows (must not block on SSH)
     ``shadow``    -> ``(pipeline ids, assignments, hosts)`` for the current shadow pipelines
-    Without ``shadow`` the pool behaves like the old one-burst-per-station slots.
+    Without a positive Windows admission report each station has at most one burst slot.
     """
 
     def __init__(self, *, settings=None, inventory=None, shadow=None, local_total=None, local_free=None):
@@ -455,7 +585,10 @@ class ComputePool:
         self._shadow = shadow
         self._local_total = local_total
         self._lock = Lock()
-        self._owners: dict[str, tuple[str, int]] = {}
+        self._reservations: dict[str, dict[str | None, _Reservation]] = {}
+        # A tighter undated report keeps the latest known timestamp for ordering incoming samples.
+        # Its own last_checked stays absent, so it still charges every unobserved reservation.
+        self._last_probe: dict[str, tuple[float | None, dict]] = {}
         self.config_error = None
 
     # inputs
@@ -484,7 +617,9 @@ class ComputePool:
 
     def _station(self, wid, row, ps):
         if wid == LOCAL:
-            return station(wid, row, ps, local_total=self.local_total(), local_free=self.local_free())
+            local = ps["hosts"].get(LOCAL, {})
+            return station(wid, row, ps, local_total=None if "memory_mib" in local else self.local_total(),
+                           local_free=self.local_free() if local.get("live_check") else None)
         return station(wid, row, ps)
 
     def _rows(self):
@@ -503,93 +638,134 @@ class ComputePool:
         return list(ids), dict(assignments or {}), dict(hosts or {})
 
     def _inputs(self):
-        ps, rows = self.settings(), self._rows()
-        ids, assignments, hosts = self._shadow_state()
-        return ps, rows, hosts, shadow_load(ids, assignments, hosts, rows)
+        return self.settings(), {r.get("id"): r for r in self._rows()}, self._shadow_state()
+
+    def _burst_status(self, worker, owner, probe, inputs):
+        """Resolve the dispatch and cached probes under the same lock as the reservations."""
+        ps, rows, (ids, assignments, hosts) = inputs
+        previous = self._last_probe.get(worker)
+        held = self._reservations.get(worker, {})
+        active_owner = next(iter(held.values())).owner if held else None
+        statuses = []
+        latest, samples = _probe_samples(rows.get(worker), probe, previous)
+        for sample in samples:
+            st = self._station(worker, sample, ps)
+            if owner == "screen":
+                st["free_floor_mib"] = st["screen_free_floor_mib"]
+            observed = {**rows, worker: sample}
+            count = sum(effective_station(pid, assignments, hosts, observed) == worker for pid in ids)
+            free, reason = _burst_slots(st, count, ps, sample, owner, held)
+            blocked = None if reason is None else {
+                "reason": reason, "shadow_count": count, "cost_mib": burst_cost(owner, worker, ps),
+                "live_free_mib": st["live_free_mib"], "free_floor_mib": st["free_floor_mib"],
+                "budget_mib": st["budget_mib"]}
+            statuses.append(({"screen_slots": st["screen_slots"], "owner": active_owner, "free_slots": free,
+                              "active_screens": len(held) if active_owner == "screen" else 0, "blocked": blocked}, sample))
+        status, sample = min(statuses, key=lambda item: item[0]["free_slots"])
+        observation = (latest, sample) if sample is not None else None
+        if held and observation is not None and observation != previous:
+            self._last_probe[worker] = deepcopy(observation)
+        return status, observation, samples
 
     # WorkerSlots surface
-    def acquire(self, worker: str, owner: str) -> bool:
-        """Reserve ``worker`` for one burst job when it fits next to the shadow pipelines there."""
-        ps, rows, _, load = self._inputs()
-        row = next((r for r in rows if r.get("id") == worker), None)
-        st = self._station(worker, row, ps)
-        cost = burst_cost(owner, worker, ps)
+    def acquire(self, worker: str, owner: str, job_id: str | None = None, *, probe=None) -> bool:
+        """Reserve one job. An anonymous caller can hold at most one reservation per station."""
+        inputs = self._inputs()
         with self._lock:
-            if not fits_burst(st, len(load.get(worker, ())), cost, ps, busy=worker in self._owners):
+            if job_id in self._reservations.get(worker, {}):
                 return False
-            self._owners[worker] = (owner, cost)
+            if job_id is not None and any(job_id in held for held in self._reservations.values()):
+                return False
+            status, observation, samples = self._burst_status(worker, owner, probe, inputs)
+            if not status["free_slots"]:
+                return False
+            cost = burst_cost(owner, worker, inputs[0])
+            reserved_at = max(time.time(), (observation[0] or 0) if observation else 0)
+            # For coincident probes credit only a drop from the lower baseline for each metric.
+            # With no baseline there is no evidence that this job's estimate has been consumed.
+            reports = [(sample or {}).get("admission") for sample in samples]
+            available = {resource: min(_available_bytes(report, resource) or 0 for report in reports)
+                         for resource in ("physical", "commit")}
+            self._reservations.setdefault(worker, {})[job_id] = _Reservation(owner, cost, reserved_at, available)
+            if observation is not None and observation != self._last_probe.get(worker):
+                self._last_probe[worker] = deepcopy(observation)
             return True
 
-    def release(self, worker: str, owner: str):
+    def release(self, worker: str, owner: str, job_id: str | None = None):
         with self._lock:
-            if self._owners.get(worker, (None,))[0] == owner:
-                del self._owners[worker]
+            held = self._reservations.get(worker, {})
+            job = held.get(job_id)
+            if job is not None and job.owner == owner:
+                del held[job_id]
+                if not held:
+                    del self._reservations[worker]
+                    self._last_probe.pop(worker, None)
 
     def owners(self) -> dict[str, str]:
         with self._lock:
-            return {w: o for w, (o, _) in self._owners.items()}
+            return {w: next(iter(held.values())).owner for w, held in self._reservations.items()}
 
     def bursts(self) -> dict[str, tuple[str, int]]:
         with self._lock:
-            return dict(self._owners)
+            return {w: _burst_summary(held) for w, held in self._reservations.items()}
 
-    def can_start(self, worker: str, owner: str) -> bool:
-        """Whether ``acquire(worker, owner)`` would succeed now (does not reserve)."""
-        ps, rows, _, load = self._inputs()
-        row = next((r for r in rows if r.get("id") == worker), None)
-        st = self._station(worker, row, ps)
+    def _burst_usage(self):
+        """The caller holds the lock so the aggregate and its job count describe the same jobs."""
+        return ({w: _burst_summary(held) for w, held in self._reservations.items()},
+                {w: len(held) for w, held in self._reservations.items()})
+
+    def _capacity(self, worker, owner, probe=None):
+        inputs = self._inputs()
         with self._lock:
-            return fits_burst(st, len(load.get(worker, ())), burst_cost(owner, worker, ps), ps,
-                              busy=worker in self._owners)
+            return self._burst_status(worker, owner, probe, inputs)[0]
 
-    def blocked_reason(self, worker: str, owner: str) -> dict | None:
-        """``can_start`` 為假時說明原因（控制台計劃 P0-6）：
+    def screen_capacity(self, worker: str, *, probe=None) -> dict:
+        """One consistent view of configured, held and currently admissible screening slots."""
+        return self._capacity(worker, "screen", probe)
 
-        - ``memory``：工作站回報的即時可用記憶體扣掉安全底線後放不下（與影子無關）；
-        - ``shadow``：影子管道佔去預算（輕量站有任何一條影子即滿）；
-        - ``busy``：已有一項篩選／調優。
-        判斷順序與 ``fits_burst`` 相同，不改任何門檻。
-        """
-        ps, rows, _, load = self._inputs()
-        row = next((r for r in rows if r.get("id") == worker), None)
-        st = self._station(worker, row, ps)
-        count, cost = len(load.get(worker, ())), burst_cost(owner, worker, ps)
-        with self._lock:
-            busy = worker in self._owners
-        base = {"shadow_count": count, "cost_mib": cost, "live_free_mib": st.get("live_free_mib"),
-                "free_floor_mib": st.get("free_floor_mib"), "budget_mib": st.get("budget_mib")}
-        if busy:
-            return {**base, "reason": "busy"}
-        if not live_fits(st, cost):
-            return {**base, "reason": "memory"}
-        if st["light"]:
-            return {**base, "reason": "shadow"} if count else None
-        if count * ps["cost_mib"]["shadow_pipeline"] + cost > st["budget_mib"]:
-            return {**base, "reason": "shadow" if count else "memory"}
-        return None
+    def available_slots(self, worker: str, owner: str, *, probe=None) -> int:
+        """Number of additional jobs that this station can accept on the current reading."""
+        return self._capacity(worker, owner, probe)["free_slots"]
+
+    def can_start(self, worker: str, owner: str, *, probe=None) -> bool:
+        return self.available_slots(worker, owner, probe=probe) > 0
+
+    def blocked_reason(self, worker: str, owner: str, *, probe=None) -> dict | None:
+        """Explain the same resource or occupancy decision used by acquire."""
+        return self._capacity(worker, owner, probe)["blocked"]
 
     def shadow_full(self, worker: str) -> bool:
         """The station is idle of burst jobs but its shadow pipelines leave no room for one."""
-        with self._lock:
-            if worker in self._owners:
-                return False
-        return not self.can_start(worker, "optimize")
+        status = self._capacity(worker, "optimize")
+        return status["owner"] is None and not status["free_slots"]
 
     def snapshot(self) -> list[dict]:
         """Per-station usage now: budget, shadow pipelines actually running there, burst job held."""
-        ps, rows, hosts, load = self._inputs()
-        rows_by_id = {r.get("id"): r for r in rows}
-        ids = [LOCAL] + sorted(w for w, h in hosts.items() if getattr(h, "enabled", False))
-        ids += sorted(w for w in set(load) | set(self.bursts()) if w not in ids)
-        bursts = self.bursts()
+        ps, rows_by_id, (pipelines, assignments, hosts) = self._inputs()
+        with self._lock:
+            bursts, counts = self._burst_usage()
+            for w, (observed, current) in self._last_probe.items():
+                cached = rows_by_id.get(w)
+                if cached is None or (observed or 0) >= (_checked_at(cached) or 0):
+                    rows_by_id[w] = current
+        load = shadow_load(pipelines, assignments, hosts, rows_by_id.values())
+        listed = {w for w, h in hosts.items() if getattr(h, "enabled", False)}
+        listed.update(w for w, row in rows_by_id.items()
+                      if w not in hosts and isinstance(w, str) and row.get("enabled", True))
+        ids = [LOCAL] + sorted((listed | set(load) | set(bursts)) - {LOCAL})
         out = []
         for w in ids:
             st = self._station(w, rows_by_id.get(w), ps)
-            out.append({**_usage(st, len(load.get(w, ())), ps, bursts.get(w)),
+            out.append({**_usage(st, len(load.get(w, ())), ps, bursts.get(w), counts.get(w, 0)),
                         "pipelines": sorted(load.get(w, ())),
                         "usable": w == LOCAL or usable(rows_by_id.get(w))})
         return out
 
     def plan(self, ids, assignments, hosts, rows, *, caps=None) -> dict:
-        return plan_rebalance(ids, assignments, hosts, rows, self.settings(), caps=caps, bursts=self.bursts(),
-                              local_total=self.local_total(), local_free=self.local_free())
+        ps = self.settings()
+        local = ps["hosts"].get(LOCAL, {})
+        with self._lock:
+            bursts, counts = self._burst_usage()
+        return plan_rebalance(ids, assignments, hosts, rows, ps, caps=caps, bursts=bursts, burst_counts=counts,
+                              local_total=None if "memory_mib" in local else self.local_total(),
+                              local_free=self.local_free() if local.get("live_check") else None)
