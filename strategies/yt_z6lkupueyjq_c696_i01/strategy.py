@@ -1,7 +1,6 @@
 """EURUSD 日線順勢價值區與雙問入場。"""
 from dataclasses import dataclass
 from math import isfinite
-from typing import NamedTuple
 
 import numpy as np
 
@@ -23,462 +22,637 @@ DEFAULTS = {
     "stop_atr": 1.0,
     "target_atr": 0.15,
 }
+
 RANGES = {
-    "close_tail": (DEFAULTS["close_tail"] * 0.5, DEFAULTS["close_tail"]),
-    "size_bars": (2, DEFAULTS["size_bars"]),
+    "close_tail": (0.10, 0.20),
+    "size_bars": (2, 3),
 }
 
+INTEGER_PARAMS = {
+    "structure_bars", "swing_span", "ma_period", "atr_period",
+    "ma_prior_tests", "flip_tests", "size_bars",
+}
+ZONE_RANK = {"horizontal": 0, "ma": 1, "trendline": 2}
 
-class Price(NamedTuple):
+
+@dataclass(frozen=True)
+class Price:
     raw: float
     rounded: float
 
 
+def price(ctx, value):
+    raw = float(value)
+    return Price(raw, ctx.round_price(raw))
+
+
 @dataclass(frozen=True)
-class Day:
+class Band:
+    line: Price
+    lower: Price
+    upper: Price
+
+
+def band_for(ctx, line, tolerance):
+    # [D1] [D5] 先用原值算兩條界線，再各自取整。
+    return Band(
+        line,
+        price(ctx, line.raw - tolerance.raw),
+        price(ctx, line.raw + tolerance.raw),
+    )
+
+
+@dataclass(frozen=True)
+class Bar:
     index: int
     high: Price
     low: Price
     close: Price
-    bid_close: Price
-    ask_close: Price
+    previous_close: Price
     atr: Price
     tolerance: Price
-    ma: Price
-    ma_lower: Price
-    ma_upper: Price
-    ma_tests: tuple[bool, bool]
-    span: Price
+    ma: Band
+    previous_ma: Price
 
 
 @dataclass(frozen=True)
 class Swing:
-    center: Day
-    confirmation: int
+    center: Bar
+    confirmed: Bar
     price: Price
-    initial_role: str
 
 
 @dataclass
-class Flip:
-    lows: tuple[Swing, ...]
-    slope: float
-    break_day: Day | None = None
-    break_line: Price | None = None
+class Level:
+    swing: Swing
+    support: bool
+    role_bar: Bar
 
-    def value_at(self, index):
-        first = self.lows[0]
+
+@dataclass
+class Trendline:
+    swings: tuple[Swing, ...]
+    slope: float
+    break_index: int | None
+
+    def at(self, index):
+        # [D9] 以 D1 根數外推，不按日曆時間。
+        first = self.swings[0]
         return first.price.raw + (index - first.center.index) * self.slope
 
 
-class Candidate(NamedTuple):
-    kind: int
-    lines: tuple[Price, ...]
+@dataclass(frozen=True)
+class Zone:
+    kind: str
+    band: Band
     centers: tuple[int, ...]
-    distance: Price
-    overlap: Price | None = None
+    trendline: Trendline | None = None
 
 
-def price(value, rounding):
-    raw = float(value)
-    return Price(raw, rounding(raw))
+def tests_band(bar, band, bullish):
+    # [D5]
+    return (
+        bar.high.rounded >= band.lower.rounded
+        and bar.low.rounded <= band.upper.rounded
+        and (bar.close.rounded >= band.line.rounded if bullish
+             else bar.close.rounded <= band.line.rounded)
+    )
 
 
-def record(snapshot, **prices):
-    for name, value in prices.items():
+def ma_tests(bar):
+    # [D8] 當根測試、前收與前均線、反側穿越深度。
+    ma = bar.ma
+    return (
+        tests_band(bar, ma, True)
+        and bar.previous_close.rounded >= bar.previous_ma.rounded
+        and bar.low.rounded >= ma.lower.rounded,
+        tests_band(bar, ma, False)
+        and bar.previous_close.rounded <= bar.previous_ma.rounded
+        and bar.high.rounded <= ma.upper.rounded,
+    )
+
+
+def add_prices(snapshot, **values):
+    for name, value in values.items():
         snapshot[name] = value.raw
         snapshot[f"{name}_r"] = value.rounded
 
 
-# [D5] 當根價位測試，所有邊界均包含等號。
-def touches(is_long, high, low, close, level, lower, upper):
-    on_side = close.rounded >= level.rounded if is_long else close.rounded <= level.rounded
-    return high.rounded >= lower.rounded and low.rounded <= upper.rounded and on_side
+def add_band(snapshot, name, band, suffix=""):
+    add_prices(snapshot, **{
+        f"{name}{suffix}": band.line,
+        f"{name}_lower{suffix}": band.lower,
+        f"{name}_upper{suffix}": band.upper,
+    })
 
 
 class Strategy:
+    title = "EURUSD 日線順勢價值區與雙問入場"
+
     def __init__(self, **params):
-        unknown = params.keys() - DEFAULTS.keys()
+        unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, default in DEFAULTS.items():
-            value = values[name]
-            lower, upper = RANGES.get(name, (default, default))
-            if (not isinstance(value, (int, float, np.integer, np.floating))
-                    or isinstance(value, (bool, np.timedelta64)) or not lower <= value <= upper):
-                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
-            if isinstance(default, int) and value != int(value):
+        for name, value in values.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值")
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間")
+            elif value != DEFAULTS[name]:
+                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name in INTEGER_PARAMS and value != int(value):
                 raise ValueError(f"{name} 必須是整數")
-            values[name] = type(default)(value)
+            values[name] = int(value) if name in INTEGER_PARAMS else float(value)
+
         self.params = values
+        self.lookback = max(
+            values["structure_bars"] + max(values["ma_period"], values["atr_period"]),
+            values["size_bars"],
+        ) + 1  # [D2] [F4]
         self.last_close_time = None
-        self.signal = None
-        self.days = {}
-        self.swing_highs = []
-        self.swing_lows = []
+        self.history = []
+        self.ma_hits = []
+        self.ma_runs = [0, 0]
+        self.high_swings = []
+        self.low_swings = []
         self.levels = {}
-        self.different_close = None
-        self.ma_starts = ([], [])
-        self.flips = []
+        self.trendlines = []
 
-    def reset_history(self):
+    def clear_history(self):
         self.last_close_time = None
-        self.signal = None
-        self.days.clear()
-        self.swing_highs.clear()
-        self.swing_lows.clear()
+        self.history.clear()
+        self.ma_hits.clear()
+        self.ma_runs = [0, 0]
+        self.high_swings.clear()
+        self.low_swings.clear()
         self.levels.clear()
-        self.different_close = None
-        for starts in self.ma_starts:
-            starts.clear()
-        self.flips.clear()
+        self.trendlines.clear()
 
-    def add_day(self, rounding, high, low, close, bid, ask, ma, previous_ma, previous_close, atr):
-        # [D1] [D5] [D6] 公式以原值求值，比大小用各自的取整值。
-        tolerance = price(atr * self.params["touch_atr"], rounding)
-        high, low, close = (price(value, rounding) for value in (high, low, close))
-        average = price(ma, rounding)
-        lower = price(ma - tolerance.raw, rounding)
-        upper = price(ma + tolerance.raw, rounding)
-        previous = self.signal
-        if previous is None:
-            prev_ma_r = rounding(float(previous_ma))
-            prev_close_r = rounding(float(previous_close))
-        else:
-            prev_ma_r = previous.ma.rounded
-            prev_close_r = previous.close.rounded
-        # [D8] 均線多空測試及前一根收盤位置。
-        long_test = (touches(True, high, low, close, average, lower, upper)
-                     and prev_close_r >= prev_ma_r and low.rounded >= lower.rounded)
-        short_test = (touches(False, high, low, close, average, lower, upper)
-                      and prev_close_r <= prev_ma_r and high.rounded <= upper.rounded)
-        index = 0 if previous is None else previous.index + 1
-        if previous is not None:
-            self.advance_history(index - self.params["structure_bars"], rounding)
-        self.signal = Day(index, high, low, close, price(bid, rounding), price(ask, rounding),
-                          price(atr, rounding), tolerance, average, lower, upper,
-                          (long_test, short_test), price(high.raw - low.raw, rounding))
-        self.days[index] = self.signal
+    def record_tests(self, bar, hits):
+        # [D2] [D8] 只增減窗口兩端的測試段，窗首的連續測試也算一段。
+        for side, passed in enumerate(hits):
+            if passed and (not self.ma_hits or not self.ma_hits[-1][side]):
+                self.ma_runs[side] += 1
+        self.history.append(bar)
+        self.ma_hits.append(hits)
+        if len(self.history) > self.params["structure_bars"]:
+            expired = self.ma_hits.pop(0)
+            self.history.pop(0)
+            for side, passed in enumerate(expired):
+                if passed and not self.ma_hits[0][side]:
+                    self.ma_runs[side] -= 1
 
-    def advance_history(self, floor, rounding):
-        # [D2] 當根信號進入歷史窗時才更新歷史結構。
-        day = self.signal
-        previous = self.days.get(day.index - 1)
-        self.days.pop(floor - 1, None)
-        # [D7] 相等時可用最近一次不同的收盤判定角色。
-        if previous is not None and previous.close.rounded != day.close.rounded:
-            self.different_close = previous
-        # [D8] 記錄測試段的起點。窗首的那段在入場判定時計數。
-        for side, starts in enumerate(self.ma_starts):
-            if day.ma_tests[side] and (previous is None or not previous.ma_tests[side]):
-                starts.append(day.index)
-            if starts and starts[0] <= floor:
-                starts.pop(0)
-
-        # [D3] 左右兩側須全部在歷史窗內，過期擺點按中心根移除。
-        span = self.params["swing_span"]
-        earliest_center = floor + span
-        for swings in (self.swing_highs, self.swing_lows):
-            if swings and swings[0].center.index < earliest_center:
-                expired = swings.pop(0)
-                key = expired.price.rounded
-                if self.levels.get(key) is expired:
-                    self.levels.pop(key)  # [D7]
-
-        # [D9] 已確認的組合只以本次進窗的收盤推進跌破或失效。
-        self.flips = [flip for flip in self.flips
-                      if flip.lows[0].center.index >= earliest_center
-                      and self.advance_flip(flip, day, rounding)]
-
-        left_edge = day.index - 2 * span
-        if left_edge < max(0, floor):
-            return
-        center = self.days[day.index - span]
-        neighbors = [self.days[index] for index in range(left_edge, day.index + 1)
-                     if index != center.index]
-        # [D3] [D7] 先登記高點，讓同根同取整價的低點覆蓋它。
-        if all(center.high.rounded > other.high.rounded for other in neighbors):
-            swing = Swing(center, day.index, center.high, "resistance")
-            self.swing_highs.append(swing)
-            self.levels[swing.price.rounded] = swing
-        if all(center.low.rounded < other.low.rounded for other in neighbors):
-            swing = Swing(center, day.index, center.low, "support")
-            self.swing_lows.append(swing)
-            self.levels[swing.price.rounded] = swing
-            self.confirm_flip(day.index, rounding)
-
-    def advance_flip(self, flip, day, rounding):
-        # [D9] 首次向下穿越後，只在嚴格向上穿越時失效。
-        line = price(flip.value_at(day.index), rounding)
-        if flip.break_day is not None:
-            return day.close.rounded <= line.rounded
-        if day.close.rounded < line.rounded:
-            flip.break_day = day
-            flip.break_line = line
-        return True
-
-    def confirm_flip(self, confirmation, rounding):
-        # [D9] 每組連續低點僅在末點確認時核對一次既有歷史。
+    def register_trendline(self, ctx):
+        # [D9] 新低點確認時，只檢查新形成的連續低點組。
         count = self.params["flip_tests"]
-        if len(self.swing_lows) < count:
+        if len(self.low_swings) < count:
             return
-        lows = tuple(self.swing_lows[-count:])
-        first, second, last = lows[0], lows[1], lows[-1]
+        swings = tuple(self.low_swings[-count:])
+        first, second = swings[0], swings[1]
+        last = swings[-1]
         if second.price.rounded <= first.price.rounded:
             return
-        start, end = first.center.index, last.center.index
-        slope = (second.price.raw - first.price.raw) / (second.center.index - start)
-        flip = Flip(lows, slope)
-        error = abs(last.price.raw - flip.value_at(end))
-        if rounding(error) > last.center.tolerance.rounded:
+        slope = ((second.price.raw - first.price.raw)
+                 / (second.center.index - first.center.index))
+        line = Trendline(swings, slope, None)
+        error = price(ctx, abs(last.price.raw - line.at(last.center.index)))
+        if error.rounded > last.center.tolerance.rounded:
             return
-        for index in range(start, end + 1):
-            if self.days[index].close.rounded < rounding(flip.value_at(index)):
-                return
-        for index in range(end + 1, confirmation + 1):
-            if not self.advance_flip(flip, self.days[index], rounding):
-                return
-        self.flips.append(flip)
 
-    def level_role(self, swing, previous):
-        # [D7] 確認根先登記初始角色，之後取最近一次不等於位價的收盤。
-        reference = previous if previous.close.rounded != swing.price.rounded else self.different_close
-        if reference is None or reference.index <= swing.confirmation:
-            return swing.initial_role
-        return "support" if reference.close.rounded > swing.price.rounded else "resistance"
+        start = first.center.index - self.history[0].index
+        observed = self.history[start:]
+        indices = np.arange(first.center.index, self.history[-1].index + 1)
+        closes = np.fromiter((bar.close.rounded for bar in observed), dtype=float)
+        projected = np.fromiter(
+            (ctx.round_price(value) for value in line.at(indices)), dtype=float,
+        )
+        through_last = indices <= last.center.index
+        below = closes < projected
+        if np.any(below & through_last):
+            return
+        breaks = np.flatnonzero(below & ~through_last)
+        if len(breaks):
+            first_break = int(breaks[0])
+            after = slice(first_break + 1, None)
+            if np.any(closes[after] > projected[after]):
+                return
+            line.break_index = int(indices[first_break])
+        self.trendlines.append(line)
 
-    def trend(self, rounding, snapshot):
-        # [D4] [F1] 最近的高、低點嚴格遞移，另允許指定的空方上刺。
-        if min(len(self.swing_highs), len(self.swing_lows)) < 2:
+    def advance_structures(self, ctx, bar, hits):
+        self.record_tests(bar, hits)
+        span = self.params["swing_span"]
+        first_center = self.history[0].index + span
+
+        # [D2] [D3] 保留兩側仍完整落在窗口內的擺點。
+        for swings in (self.high_swings, self.low_swings):
+            while swings and swings[0].center.index < first_center:
+                swings.pop(0)
+
+        # [D7] 只用新收盤推進既有水平位，再登記該根剛確認的擺點。
+        for key, level in tuple(self.levels.items()):
+            if level.swing.center.index < first_center:
+                del self.levels[key]
+            elif bar.close.rounded != key:
+                level.support = bar.close.rounded > key
+                level.role_bar = bar
+
+        # [D9] 每條既有線只與新收盤比較一次。
+        remaining = []
+        for line in self.trendlines:
+            if line.swings[0].center.index < first_center:
+                continue
+            projected = ctx.round_price(line.at(bar.index))
+            if line.break_index is None:
+                if bar.close.rounded < projected:
+                    line.break_index = bar.index
+            elif bar.close.rounded > projected:
+                continue
+            remaining.append(line)
+        self.trendlines = remaining
+
+        width = span * 2 + 1
+        if len(self.history) < width:
+            return
+        window = self.history[-width:]
+        center = window[span]
+        neighbours = window[:span] + window[span + 1:]
+        # [D3] [D7] 同根同價時，後登記的擺動低點保留。
+        if all(center.high.rounded > other.high.rounded for other in neighbours):
+            swing = Swing(center, bar, center.high)
+            self.high_swings.append(swing)
+            self.levels[swing.price.rounded] = Level(swing, False, bar)
+        if all(center.low.rounded < other.low.rounded for other in neighbours):
+            swing = Swing(center, bar, center.low)
+            self.low_swings.append(swing)
+            self.levels[swing.price.rounded] = Level(swing, True, bar)
+            self.register_trendline(ctx)
+
+    def direction(self, ctx):
+        # [D4] [F1]
+        highs, lows = self.high_swings, self.low_swings
+        if len(highs) < 2 or len(lows) < 2:
             return None
-        old_high, new_high = self.swing_highs[-2:]
-        old_low, new_low = self.swing_lows[-2:]
-        record(snapshot, swing_high=new_high.price, swing_high_prev=old_high.price,
-               swing_low=new_low.price, swing_low_prev=old_low.price)
-        if new_high.price.rounded > old_high.price.rounded and new_low.price.rounded > old_low.price.rounded:
+        low_before, low_latest = (swing.price.rounded for swing in lows[-2:])
+        high_before, high_latest = (swing.price.rounded for swing in highs[-2:])
+        if low_latest > low_before and high_latest > high_before:
             return "long"
-        if new_low.price.rounded >= old_low.price.rounded:
+        if low_latest >= low_before:
             return None
-        if new_high.price.rounded < old_high.price.rounded:
+        if high_latest < high_before:
             return "short"
-        if new_high.price.rounded == old_high.price.rounded or len(self.swing_highs) <= 2:
+        if len(highs) <= 2 or high_latest <= high_before:
             return None
-        first_high = self.swing_highs[-2 - 1]
-        rise = price(new_high.price.raw - old_high.price.raw, rounding)
-        center = new_high.center
-        confirmed = self.days[new_high.confirmation]
-        record(snapshot, swing_high_first=first_high.price, upthrust=rise, upthrust_limit=center.tolerance,
-               upthrust_close=center.close, upthrust_confirmation_close=confirmed.close)
-        if (first_high.price.rounded > old_high.price.rounded and rise.rounded <= center.tolerance.rounded
-                and center.close.rounded < old_high.price.rounded
-                and confirmed.close.rounded < old_high.price.rounded):
+        old, prior, latest = highs[-(2 + 1):]
+        excess = price(ctx, latest.price.raw - prior.price.raw)
+        if (
+            old.price.rounded > high_before
+            and excess.rounded <= latest.center.tolerance.rounded
+            and latest.center.close.rounded < high_before
+            and latest.confirmed.close.rounded < high_before
+        ):
             return "short"
         return None
 
-    def level_test(self, day, is_long, level, rounding, snapshot, label):
-        # [D5] 使用各線原值與當根容差形成測試邊界。
-        lower = price(level.raw - day.tolerance.raw, rounding)
-        upper = price(level.raw + day.tolerance.raw, rounding)
-        record(snapshot, **{label: level, f"{label}_lower": lower, f"{label}_upper": upper})
-        return touches(is_long, day.high, day.low, day.close, level, lower, upper)
+    def value_zone(self, ctx, bar, bullish, ma_passed):
+        # [E3] [E4] 用上一根確定的水平位角色和趨勢線狀態。
+        end = bar.low if bullish else bar.high
+        horizontal_tests = [
+            Zone("horizontal", band_for(ctx, level.swing.price, bar.tolerance),
+                 (level.swing.center.index,))
+            for level in self.levels.values() if level.support == bullish
+        ]
+        horizontal = [
+            zone for zone in horizontal_tests if tests_band(bar, zone.band, bullish)
+        ]
+        overlaps = []
+        if ma_passed:
+            overlaps = [
+                (zone, price(ctx, abs(zone.band.line.raw - bar.ma.line.raw)))
+                for zone in horizontal
+            ]
+            groups = [
+                zone for zone, gap in overlaps if gap.rounded <= bar.tolerance.rounded
+            ]
+            if groups:
+                selected = min(groups, key=lambda zone: (
+                    ctx.round_price(abs(zone.band.line.raw - end.raw)), -zone.centers[0],
+                ))
+                return (selected, Zone("ma", bar.ma, ())), horizontal_tests, overlaps
 
-    def select_zone(self, day, previous, is_long, roles, rounding, snapshot):
-        # [E3] [E4] 先比疊合，再比距離、類型及中心根次序。
-        side = 0 if is_long else 1
-        edge = day.low if is_long else day.high
-        role = "support" if is_long else "resistance"
-        ma_test = day.ma_tests[side]
-        candidates = []
-        for key, swing in self.levels.items():
-            label = f"horizontal_{swing.center.index}_{swing.initial_role}"
-            record(snapshot, **{label: swing.price})
-            if roles[key] != role or not self.level_test(day, is_long, swing.price, rounding, snapshot, label):
-                continue
-            distance = price(abs(swing.price.raw - edge.raw), rounding)
-            record(snapshot, **{f"{label}_distance": distance})
-            lines, overlap = (swing.price,), None
-            if ma_test:
-                gap = price(abs(swing.price.raw - day.ma.raw), rounding)
-                record(snapshot, **{f"{label}_ma_gap": gap})
-                if gap.rounded <= day.tolerance.rounded:
-                    lines, overlap = (swing.price, day.ma), gap
-            candidates.append(Candidate(0, lines, (swing.center.index,), distance, overlap))
+        # [D8] 歷史測試段數只限制獨立均線候選。
+        candidates = list(horizontal)
+        tested = list(horizontal_tests)
+        side = 0 if bullish else 1
+        if ma_passed and self.ma_runs[side] >= self.params["ma_prior_tests"]:
+            zone = Zone("ma", bar.ma, ())
+            candidates.append(zone)
+            tested.append(zone)
 
-        # [D8] 歷史窗邊界截斷的測試段仍算一段，信號根獨立核對。
-        first = self.days[day.index - self.params["structure_bars"]]
-        prior_tests = len(self.ma_starts[side]) + int(first.ma_tests[side])
-        snapshot["ma_prior_tests"] = prior_tests
-        snapshot["ma_prior_tests_required"] = self.params["ma_prior_tests"]
-        if ma_test and prior_tests >= self.params["ma_prior_tests"]:
-            distance = price(abs(day.ma.raw - edge.raw), rounding)
-            record(snapshot, ma_distance=distance)
-            candidates.append(Candidate(1, (day.ma,), (), distance))
-
-        # [D9] 跌破發生於歷史窗時，信號根才可作空方回測。
-        if not is_long:
-            for flip in self.flips:
-                if flip.break_day is None:
+        # [D9] 空方才檢查跌破後的互換位。
+        if not bullish:
+            for line in self.trendlines:
+                if line.break_index is None:
                     continue
-                line = price(flip.value_at(day.index), rounding)
-                centers = tuple(swing.center.index for swing in reversed(flip.lows))
-                label = f"flip_{centers[0]}"
-                prev_line = price(flip.value_at(previous.index), rounding)
-                last = flip.lows[-1]
-                last_line = price(flip.value_at(last.center.index), rounding)
-                record(snapshot, **{f"{label}_prev": prev_line, f"{label}_break_line": flip.break_line,
-                                    f"{label}_break_close": flip.break_day.close,
-                                    f"{label}_last_line": last_line,
-                                    f"{label}_last_tolerance": last.center.tolerance,
-                                    f"{label}_last_error": price(abs(last.price.raw - last_line.raw), rounding)})
-                for swing in flip.lows:
-                    record(snapshot, **{f"{label}_low_{swing.center.index}": swing.price})
-                if self.level_test(day, False, line, rounding, snapshot, label):
-                    distance = price(abs(line.raw - edge.raw), rounding)
-                    record(snapshot, **{f"{label}_distance": distance})
-                    candidates.append(Candidate(2, (line,), centers, distance))
+                band = band_for(ctx, price(ctx, line.at(bar.index)), bar.tolerance)
+                centers = tuple(swing.center.index for swing in line.swings)
+                zone = Zone("trendline", band, centers, line)
+                tested.append(zone)
+                if tests_band(bar, band, False):
+                    candidates.append(zone)
 
-        return min(candidates, default=None,
-                   key=lambda item: (item.overlap is None, item.distance.rounded, item.kind,
-                                     tuple(-index for index in item.centers)))
+        if not candidates:
+            return (), tested, overlaps
 
-    def target_reference(self, day, is_long, roles, snapshot):
-        # [X1] [X2] 同時考慮反向擺點與角色相符的水平位。
-        swings = self.swing_highs if is_long else self.swing_lows
-        role = "resistance" if is_long else "support"
-        levels = [swing for key, swing in self.levels.items() if roles[key] == role]
-        sign = 1 if is_long else -1
-        references = []
-        for label, group in (("swing", swings), ("level", levels)):
-            for swing in group:
-                record(snapshot, **{f"target_{label}_{swing.center.index}_{swing.initial_role}": swing.price})
-                if (swing.price.rounded - day.close.rounded) * sign > 0:
-                    references.append(swing)
-        return min(references, default=None,
-                   key=lambda swing: (swing.price.rounded * sign, -swing.center.index, swing.price.raw * sign))
+        # [E4] 同距離先按種類，之後逐一比較由近到遠的中心根。
+        def priority(zone):
+            distance = price(ctx, abs(zone.band.line.raw - end.raw))
+            return (distance.rounded, ZONE_RANK[zone.kind],
+                    tuple(-index for index in reversed(zone.centers)))
 
-    def size_threshold(self, index, rounding):
-        # [F2] [F3] 判定根之前的振幅算術平均。
-        count = self.params["size_bars"]
-        average = sum(self.days[prior].span.raw for prior in range(index - count, index)) / count
-        return price(average * self.params["size_ratio"], rounding)
+        return (min(candidates, key=priority),), tested, overlaps
 
-    def on_bar(self, ctx):
-        if ctx.symbol != "EURUSD" or ctx.timeframe != "D1":
-            return None
-        p = self.params
-        # [D2] [F4] 僅讀規則表要求的已收盤日線。
-        need = max(p["structure_bars"] + max(p["ma_period"], p["atr_period"]), p["size_bars"]) + 1
-        bars = ctx.bars("D1", need)
-        if len(bars) < need:
-            return None
-        times = bars["close_time"].to_numpy(dtype="datetime64[ns]")
-        floor = len(times) - p["structure_bars"] - 1
-        first = floor
-        if self.last_close_time is not None:
-            after_last = int(times.searchsorted(self.last_close_time, side="right"))
-            if after_last >= floor and after_last > 0 and times[after_last - 1] == self.last_close_time:
-                first = after_last
+    def target_reference(self, bar, bullish):
+        # [X1] [X2] 反向擺點及反向角色的水平位都可作為參考。
+        swings = list(self.high_swings if bullish else self.low_swings)
+        swings.extend(
+            level.swing for level in self.levels.values() if level.support != bullish
+        )
+        sign = 1 if bullish else -1
+        ahead = [
+            swing for swing in swings
+            if sign * swing.price.rounded > sign * bar.close.rounded
+        ]
+        return min(ahead, key=lambda swing: (
+            sign * swing.price.rounded, -swing.center.index, sign * swing.price.raw,
+        ), default=None)
+
+    def snapshot(self, ctx, bar, previous, quote, quote_prev,
+                 size_floor, size_floor_prev, size_now, size_prev, tail, tail_prev,
+                 stop, target, extreme, reference, zones, tested, overlaps, bullish):
+        snap = {
+            "bar_index": bar.index,
+            "direction": "long" if bullish else "short",
+            "atr_method": "sma",
+            "ma_method": "sma",
+            "ma_prior_runs": self.ma_runs[0 if bullish else 1],
+            "ma_required_runs": self.params["ma_prior_tests"],
+            "target_center": reference.center.index,
+        }
+        add_prices(
+            snap,
+            high=bar.high, high_prev=previous.high,
+            low=bar.low, low_prev=previous.low,
+            close=bar.close, close_prev=previous.close,
+            quote_close=quote, quote_close_prev=quote_prev,
+            atr=bar.atr, atr_prev=previous.atr,
+            touch=bar.tolerance, touch_prev=previous.tolerance,
+            candle_range=size_now, candle_range_prev=size_prev,
+            size_floor=size_floor, size_floor_prev=size_floor_prev,
+            tail=tail, tail_prev=tail_prev,
+            stop=stop, target=target, stop_extreme=extreme,
+            target_reference=reference.price,
+        )
+        add_band(snap, "ma", bar.ma)
+        add_band(snap, "ma", previous.ma, "_prev")
+
+        end = bar.low if bullish else bar.high
+        prev_end = previous.low if bullish else previous.high
+        snap["zone_kinds"] = [zone.kind for zone in zones]
+        for zone in zones:
+            line = zone.band.line
+            if zone.kind == "ma":
+                prior_line = previous.ma.line
+            elif zone.trendline is not None:
+                prior_line = price(ctx, zone.trendline.at(previous.index))
             else:
-                self.reset_history()
-        if first == len(times):
+                prior_line = line
+            add_band(snap, f"zone_{zone.kind}", zone.band)
+            add_band(snap, f"zone_{zone.kind}",
+                     band_for(ctx, prior_line, previous.tolerance), "_prev")
+            add_prices(snap, **{
+                f"zone_{zone.kind}_distance": price(ctx, abs(line.raw - end.raw)),
+                f"zone_{zone.kind}_distance_prev": price(
+                    ctx, abs(prior_line.raw - prev_end.raw),
+                ),
+            })
+        for zone, gap in overlaps:
+            if zone in zones:
+                add_prices(snap, overlap_gap=gap, overlap_gap_prev=price(
+                    ctx, abs(zone.band.line.raw - previous.ma.line.raw),
+                ))
+
+        # 歷史核對值以根序和中心根索引連接，保留參與比較的原值與取整值。
+        oldest = self.history[0]
+        add_prices(snap, first_history_close_prev=oldest.previous_close,
+                   first_history_ma_prev=oldest.previous_ma)
+        history = []
+        for sample, hits in zip(self.history, self.ma_hits):
+            item = {"index": sample.index, "ma_long": hits[0], "ma_short": hits[1]}
+            add_prices(item, high=sample.high, low=sample.low, close=sample.close,
+                       atr=sample.atr, touch=sample.tolerance)
+            add_band(item, "ma", sample.ma)
+            history.append(item)
+        snap["history"] = history
+        snap["high_swings"] = [swing.center.index for swing in self.high_swings]
+        snap["low_swings"] = [swing.center.index for swing in self.low_swings]
+        prior, latest = self.high_swings[-2:]
+        add_prices(snap, swing_high=latest.price, swing_high_prev=prior.price,
+                   swing_low=self.low_swings[-1].price, swing_low_prev=self.low_swings[-2].price)
+        if not bullish and latest.price.rounded > prior.price.rounded:
+            snap["upper_spike_center"] = latest.center.index
+            snap["upper_spike_confirmed"] = latest.confirmed.index
+            add_prices(
+                snap, upper_spike=price(ctx, latest.price.raw - prior.price.raw),
+                upper_spike_cap=latest.center.tolerance,
+                upper_spike_close=latest.center.close,
+                upper_spike_confirm_close=latest.confirmed.close,
+            )
+        levels = []
+        for level in self.levels.values():
+            item = {"center": level.swing.center.index, "support": level.support,
+                    "confirmed": level.swing.confirmed.index, "role_bar": level.role_bar.index}
+            add_prices(item, line=level.swing.price, role_close=level.role_bar.close)
+            levels.append(item)
+        snap["levels"] = levels
+
+        gaps = {zone.centers[0]: gap for zone, gap in overlaps}
+        zone_tests = []
+        for zone in tested:
+            item = {"kind": zone.kind, "centers": list(zone.centers)}
+            add_band(item, "line", zone.band)
+            add_prices(item, distance=price(ctx, abs(zone.band.line.raw - end.raw)))
+            if zone.kind == "horizontal" and zone.centers[0] in gaps:
+                add_prices(item, overlap_gap=gaps[zone.centers[0]])
+            if zone.trendline is not None:
+                line = zone.trendline
+                item["break_index"] = line.break_index
+                last = line.swings[-1]
+                add_prices(item, last_error=price(
+                    ctx, abs(last.price.raw - line.at(last.center.index)),
+                ), last_tolerance=last.center.tolerance)
+                start = zone.centers[0] - oldest.index
+                path = []
+                for sample in self.history[start:]:
+                    step = {"index": sample.index}
+                    add_prices(step, line=price(ctx, line.at(sample.index)))
+                    path.append(step)
+                item["path"] = path
+            zone_tests.append(item)
+        snap["zone_tests"] = zone_tests
+        return snap
+
+    def signal(self, ctx, now, previous, hits, high, low, quote_bid, quote_ask):
+        # [F4] ATR 為正才可送出帶保護價的開倉指令。
+        if now.atr.rounded <= 0:
             return None
 
-        # [D1] [F4] 均線預熱只使用收盤，ATR 預熱的高低價由首個 TR 開始。
-        bid_close = bars["bid_close"].to_numpy(dtype=float)
-        ask_close = bars["ask_close"].to_numpy(dtype=float)
-        close = (bid_close + ask_close) * 0.5
-        high, low = ((bars[f"bid_{field}"].to_numpy(dtype=float)
-                      + bars[f"ask_{field}"].to_numpy(dtype=float)) * 0.5 for field in ("high", "low"))
-        first_tr = floor - p["atr_period"] + 1
-        if not (np.isfinite(close).all() and np.isfinite(high[first_tr:]).all()
-                and np.isfinite(low[first_tr:]).all()):
-            self.reset_history()
+        # [E1] [E2] 第一問看信號根收盤是否位於趨勢所需的一端。
+        size = price(ctx, now.high.raw - now.low.raw)
+        if size.rounded <= 0:
             return None
-
-        # [D5] [D6] 首次建立窗口，以後只算新收盤根及其所需的指標預熱。
-        ma_start = first - p["ma_period"]
-        atr_start = first - p["atr_period"]
-        averages = sma(close[ma_start:], p["ma_period"])
-        atrs = atr_series(high[atr_start:], low[atr_start:], close[atr_start:], p["atr_period"], method="sma")
-        if not (np.isfinite(averages[p["ma_period"] - 1:]).all()
-                and np.isfinite(atrs[p["atr_period"]:]).all()):  # [F4]
-            self.reset_history()
-            return None
-        rounding = ctx.round_price
-        for index in range(first, len(times)):
-            ma_index, atr_index = index - ma_start, index - atr_start
-            self.add_day(rounding, high[index], low[index], close[index], bid_close[index], ask_close[index],
-                         averages[ma_index], averages[ma_index - 1], close[index - 1], atrs[atr_index])
-        self.last_close_time = times[-1]
-
-        # [F4] [S3] [X3] 只在空倉且無掛單時開倉，保護價格交由引擎執行。
-        day = self.signal
-        if ctx.position is not None or ctx.order is not None or day.atr.rounded <= 0:
-            return None
-
-        threshold = self.size_threshold(day.index, rounding)  # [F2] [F3]
-        if day.span.rounded <= 0 or day.span.rounded < threshold.rounded:  # [E2]
-            return None
-        snapshot = {}
-        direction = self.trend(rounding, snapshot)
+        direction = self.direction(ctx)  # [D4] [F1]
         if direction is None:
             return None
-
-        # [E1] [E2] 第一問只比較收盤位置，不看 K 線顏色。
-        is_long = direction == "long"
-        sign = 1 if is_long else -1
-        edge = day.high if is_long else day.low
-        tail = price(edge.raw - sign * p["close_tail"] * day.span.raw, rounding)
-        if (day.close.rounded - tail.rounded) * sign < 0:
+        bullish = direction == "long"
+        fraction = self.params["close_tail"]
+        edge = (now.high.raw - fraction * size.raw if bullish
+                else now.low.raw + fraction * size.raw)
+        tail = price(ctx, edge)
+        if (bullish and now.close.rounded < tail.rounded
+                or not bullish and now.close.rounded > tail.rounded):
             return None
 
-        previous = self.days[day.index - 1]
-        roles = {key: self.level_role(swing, previous) for key, swing in self.levels.items()}
-        chosen = self.select_zone(day, previous, is_long, roles, rounding, snapshot)
-        if chosen is None:
+        # [F2] [F3] 第二問只用信號根之前的連續 K 線。
+        count = self.params["size_bars"]
+        sizes = high[-count - 2:] - low[-count - 2:]
+        scale = self.params["size_ratio"]
+        floor = price(ctx, sizes[1:-1].mean() * scale)
+        if size.rounded < floor.rounded:
             return None
 
-        # [S1] [S2] 同一取整價位選原值中更外側的極值。
-        extreme = day.low if is_long else day.high
-        base = min((extreme, *chosen.lines), key=lambda value: (sign * value.rounded, sign * value.raw))
-        stop_raw = base.raw - sign * day.atr.raw * p["stop_atr"]
-        reference = self.target_reference(day, is_long, roles, snapshot)
-        if reference is None:
-            return None  # [F4] [X2]
-        target_raw = reference.price.raw - sign * day.atr.raw * p["target_atr"]  # [X2]
-
-        # [F4] 多單按賣價收盤核對，空單按買價收盤核對。
-        quote = day.ask_close if is_long else day.bid_close
-        if not (isfinite(stop_raw) and isfinite(target_raw)):
+        zones, tested, overlaps = self.value_zone(ctx, now, bullish, hits[0 if bullish else 1])
+        if not zones:  # [E3] [E4]
             return None
-        stop, target = price(stop_raw, rounding), price(target_raw, rounding)
-        if (quote.rounded - stop.rounded) * sign <= 0 or (target.rounded - quote.rounded) * sign <= 0:
+        reference = self.target_reference(now, bullish)
+        if reference is None:  # [F4] [X2]
             return None
 
-        for suffix, candle in (("", day), ("_prev", previous)):
-            record(snapshot, **{f"{name}{suffix}": value for name, value in (
-                ("high", candle.high), ("low", candle.low), ("close", candle.close),
-                ("bid_close", candle.bid_close), ("ask_close", candle.ask_close),
-                ("span", candle.span), ("atr", candle.atr), ("tolerance", candle.tolerance),
-                ("ma", candle.ma), ("ma_lower", candle.ma_lower), ("ma_upper", candle.ma_upper),
-            )})
-        if self.different_close is not None:
-            record(snapshot, level_last_distinct_close=self.different_close.close)
-        prev_edge = previous.high if is_long else previous.low
-        prev_tail = price(prev_edge.raw - sign * p["close_tail"] * previous.span.raw, rounding)
-        record(snapshot, size_threshold=threshold, close_tail=tail, zone_distance=chosen.distance,
-               size_threshold_prev=self.size_threshold(previous.index, rounding), close_tail_prev=prev_tail,
-               stop_base=base, target_reference=reference.price, stop=stop, target=target, protection_quote=quote,
-               protection_quote_prev=previous.ask_close if is_long else previous.bid_close)
-        if chosen.overlap is not None:
-            record(snapshot, zone_overlap=chosen.overlap)
-        for index, line in enumerate(chosen.lines, start=1):
-            record(snapshot, **{f"zone_line_{index}": line})
-        snapshot["atr_method"] = "sma"
-        snapshot["signal_time"] = str(ctx.now)
-        snapshot["signal_open_time"] = str(bars["open_time"].to_numpy()[-1])
+        # [S1] [S2] [X1] [X2] 在取整相等時以原值決定外側極值。
+        sign = 1 if bullish else -1
+        end = now.low if bullish else now.high
+        extreme = min((end, *(zone.band.line for zone in zones)), key=lambda value: (
+            sign * value.rounded, sign * value.raw,
+        ))
+        stop_raw = extreme.raw - sign * now.atr.raw * self.params["stop_atr"]
+        target_raw = reference.price.raw - sign * now.atr.raw * self.params["target_atr"]
+        quotes = quote_ask if bullish else quote_bid
+        if not all(isfinite(value) for value in (stop_raw, target_raw, quotes[-1])):
+            return None  # [F4]
+        stop, target = price(ctx, stop_raw), price(ctx, target_raw)
+        quote = price(ctx, quotes[-1])
+        if not sign * stop.rounded < sign * quote.rounded < sign * target.rounded:
+            return None  # [F4]
 
-        # [E5] [E6] [P1] 次根可用行情市價成交，保護價保留原值，全額使用基礎倉位。
-        return Open(direction, stop=stop.raw, target=target.raw, size_factor=1, indicators=snapshot)
+        size_prev = price(ctx, sizes[-2])
+        edge_prev = (previous.high.raw - fraction * size_prev.raw if bullish
+                     else previous.low.raw + fraction * size_prev.raw)
+        snap = self.snapshot(
+            ctx, now, previous, quote, price(ctx, quotes[-2]),
+            floor, price(ctx, sizes[:-2].mean() * scale), size, size_prev,
+            tail, price(ctx, edge_prev), stop, target, extreme, reference,
+            zones, tested, overlaps, bullish,
+        )
+        # [D1] [E5] [E6] [S3] [X3] [P1] 由引擎開倉並執行固定保護價。
+        return Open(direction, stop=stop_raw, target=target_raw, size_factor=1,
+                    indicators=snap)
+
+    def on_bar(self, ctx):
+        # [D2] 只在指定品種的 D1 收盤判定。
+        if ctx.symbol != "EURUSD" or ctx.timeframe != "D1":
+            return None
+        if ctx.position is not None or ctx.order is not None:  # [F4] [S3] [X3]
+            return None
+        bars = ctx.bars("D1", self.lookback)
+        if len(bars) < self.lookback:  # [F4]
+            return None
+
+        columns = {
+            f"{side}_{field}": bars[f"{side}_{field}"].to_numpy(dtype=float)
+            for side in ("bid", "ask") for field in ("high", "low", "close")
+        }
+        # [D1]
+        high, low, close = (
+            (columns[f"bid_{field}"] + columns[f"ask_{field}"]) / 2
+            for field in ("high", "low", "close")
+        )
+        close_times = bars["close_time"].to_numpy()
+        last = len(bars) - 1
+        window_start = last - self.params["structure_bars"]
+        ma_period, atr_period = self.params["ma_period"], self.params["atr_period"]
+        range_start = min(window_start - atr_period + 1, last - self.params["size_bars"])
+        close_start = window_start - max(ma_period, atr_period)
+        if not (
+            np.isfinite(high[range_start:]).all()
+            and np.isfinite(low[range_start:]).all()
+            and np.isfinite(close[close_start:]).all()
+        ):
+            return None  # [F4]
+
+        # [D2] 只處理尚未入庫的已收盤歷史根。無重疊時從當前窗口重建。
+        start = window_start
+        if self.last_close_time is not None:
+            after = int(close_times.searchsorted(self.last_close_time, side="right"))
+            if after >= window_start and after and close_times[after - 1] == self.last_close_time:
+                start = after
+            else:
+                self.clear_history()
+
+        # [D5] [D6] 每批只計算新根與提供其種子所需的前置窗口。
+        ma_start, atr_start = start - ma_period, start - atr_period
+        moving = sma(close[ma_start:], ma_period)
+        atr_values = atr_series(
+            high[atr_start:], low[atr_start:], close[atr_start:], atr_period, method="sma",
+        )
+        if not (np.isfinite(moving[ma_period - 1:]).all()
+                and np.isfinite(atr_values[atr_period:]).all()):
+            return None  # [F4]
+
+        for offset in range(start, last + 1):
+            index = self.history[-1].index + 1 if self.history else offset
+            average = price(ctx, moving[offset - ma_start])
+            atr = price(ctx, atr_values[offset - atr_start])
+            tolerance = price(ctx, atr.raw * self.params["touch_atr"])
+            # [D8] 窗首也用前一根的收盤與均線。
+            if self.history:
+                prior = self.history[-1]
+                prev_close, prev_ma = prior.close, prior.ma.line
+            else:
+                prev_close = price(ctx, close[offset - 1])
+                prev_ma = price(ctx, moving[offset - ma_start - 1])
+            bar = Bar(
+                index, price(ctx, high[offset]), price(ctx, low[offset]),
+                price(ctx, close[offset]), prev_close, atr, tolerance,
+                band_for(ctx, average, tolerance), prev_ma,
+            )
+            hits = ma_tests(bar)
+            if offset != last:
+                self.advance_structures(ctx, bar, hits)
+                self.last_close_time = close_times[offset]
+                continue
+            # [D2] 信號根留在歷史狀態之外，下一次判定才登記。
+            result = self.signal(
+                ctx, bar, self.history[-1], hits, high, low,
+                columns["bid_close"], columns["ask_close"],
+            )
+            if result is not None:
+                open_times = bars["open_time"].to_numpy()
+                result.indicators.update(
+                    bar_open_time=str(open_times[-1]), bar_open_time_prev=str(open_times[-2]),
+                    bar_close_time=str(close_times[-1]), bar_close_time_prev=str(close_times[-2]),
+                )
+            return result
 # fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
