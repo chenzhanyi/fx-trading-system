@@ -280,6 +280,32 @@ def frozen_identity(spec: RunSpec) -> dict:
     return identity
 
 
+def pinned_identity_unchanged(spec: RunSpec, pinned: dict, *, attempts: int = 3) -> bool:
+    """Post-result recheck against the identity pinned at submission (review 2026-12-06 #7).
+
+    Compares only immutable facts (frozen version, rule-sheet/code fingerprints, dependency
+    fingerprint). It never reruns the environment-dependent qualification/source evidence of
+    :func:`frozen_identity`; the result itself is already bound to the pinned manifest. Returns
+    False only for a genuine change. A file that is momentarily unreadable is retried and, if it
+    stays unreadable, does not reject a result whose validation segment is already spent.
+    """
+    import time
+    frozen = None
+    for attempt in range(max(1, attempts)):
+        try:
+            frozen = freeze_status(Path(spec.code_dir))
+            break
+        except (OSError, ValueError):
+            if attempt + 1 < attempts:
+                time.sleep(0.2)
+    if frozen is None:
+        return True
+    return (frozen.get("status") == "frozen" and not frozen.get("deps_changed")
+            and frozen.get("version") == pinned.get("version")
+            and frozen.get("sheet_sha256") == pinned.get("sheet_sha256") == spec.sheet_sha256
+            and frozen.get("code_sha256") == pinned.get("code_sha256") == spec.code_sha256)
+
+
 def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     from .runs import execute
 

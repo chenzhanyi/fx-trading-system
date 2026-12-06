@@ -255,29 +255,71 @@ class BatchOperations:
         return members
 
     @classmethod
+    def _halted_report_codes(cls, state_root):
+        """Best-effort codes of a halted main batch whose stop could not be verified."""
+        cp = cls._read(state_root / "main-batch-coordinator" / "checkpoint.json", {})
+        halt = cp.get("halted") if isinstance(cp, dict) else None
+        if not isinstance(halt, dict) or type(halt.get("batch")) is not int:
+            return set()
+        path = state_root.parent / "reports/main-batches-20261120" / f"batch-{halt['batch']:02d}.json"
+        report = cls._read(path, {})
+        items = report.get("items") if isinstance(report, dict) else None
+        return {item["code"] for item in items or [] if isinstance(item, dict) and isinstance(item.get("code"), str)}
+
+    @classmethod
     def screen_members(cls, state_root: Path) -> dict:
-        """Bind native plan items to the registered batch that will adjudicate their results."""
+        """Bind native plan items to the registered batch that will adjudicate their results.
+
+        A batch whose checkpoint, stop report or plan binding cannot be verified only
+        reserves its own (or, when unknown, all plan-generated) codes as unconfirmed
+        members; it does not halt screening for unrelated strategies.
+        """
         from ..screen import batch_state
         archived = batch_state.archived_cancelled_members(state_root)
         members = {code: {"cancelled_versions": versions, "archived": True}
                    for code, versions in archived.items()}
-        for code, member in cls._halted_screen_members(state_root).items():
+        unverified, reserved = [], set()
+        try:
+            halted = cls._halted_screen_members(state_root)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+            halted = {}
+            unverified.append(f"main-halt: {exc}")
+            try:
+                reserved |= cls._halted_report_codes(state_root)
+            except (ValueError, OSError, KeyError, TypeError, AttributeError):
+                pass
+        for code, member in halted.items():
             members[code] = {**members.get(code, {}), **member}
             members[code].pop("archived", None)
-        plans, keys = {}, set()
-        for directory, cp, active in cls.active_screen_batches(state_root):
+        plans, keys, ambiguous = {}, set(), set()
+        for path in sorted(state_root.glob("*-coordinator/checkpoint.json")):
+            cp, fault = cls._read_checked(path, {})
+            active = cp.get("active_batch") if isinstance(cp, dict) and not fault else None
+            if fault or not isinstance(cp, dict) or not isinstance(active or {}, dict):
+                unverified.append(f"{path.parent.name}: checkpoint unreadable")
+                continue
+            if not active:
+                continue
             keys.update(active.get("keys") or [])
             plan_id = active.get("plan_id")
             if not plan_id:
                 continue
-            if plan_id in plans:
-                raise ValueError("同一生成計劃對應多個篩選批次")
-            cancelled = batch_state.cancellation_requested(state_root, active.get("batch_sha256"))
-            number = active.get("number")
-            paused = (directory / "PAUSE").exists() or (type(number) is int and
-                (directory / "cohorts" / f"batch-{number:03d}" / "first-round" / "PAUSE").exists())
-            plans[plan_id] = active, cls._batch_allows_idle_screen(directory, cp, active), cancelled, paused
-        if not plans and not keys:
+            if plan_id in plans or plan_id in ambiguous:
+                # Two batches claim one plan: neither may adjudicate its items.
+                plans.pop(plan_id, None)
+                ambiguous.add(plan_id)
+                continue
+            directory = path.parent
+            try:
+                cancelled = batch_state.cancellation_requested(state_root, active.get("batch_sha256"))
+                number = active.get("number")
+                paused = (directory / "PAUSE").exists() or (type(number) is int and
+                    (directory / "cohorts" / f"batch-{number:03d}" / "first-round" / "PAUSE").exists())
+                plans[plan_id] = active, cls._batch_allows_idle_screen(directory, cp, active), cancelled, paused
+            except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+                unverified.append(f"{directory.name}: {exc}")
+                ambiguous.add(plan_id)
+        if not plans and not keys and not unverified and not ambiguous:
             return members
         book, fault = cls._read_checked(state_root / "inbox" / "轉換計劃.json", {})
         if fault or not isinstance(book, dict):
@@ -288,9 +330,13 @@ class BatchOperations:
             owner = plans.get(plan.get("id"))
             for item in plan.get("items", []):
                 code, key = item.get("code"), item.get("key")
-                if not code or (not owner and key not in keys):
+                if not code:
                     continue
-                members.setdefault(code, None)  # Unconfirmed ownership reserves the code.
+                # Unconfirmed ownership reserves the code: a batch whose state could not be
+                # verified keeps its own items (or, unknowable, every generated item) waiting.
+                if owner is None and not (key in keys or plan.get("id") in ambiguous or unverified):
+                    continue
+                members.setdefault(code, None)
                 if owner is None:
                     continue
                 active, can_start, cancelled, paused = owner
@@ -301,6 +347,9 @@ class BatchOperations:
                     **({"paused": True} if paused else {}),
                     "ready": not cancelled and can_start and item.get("status") == "done"
                              and plan.get("state") in ("running", "done", "failed", "waiting", "skipped")}
+        for code in reserved:
+            if code not in halted:
+                members.setdefault(code, None)
         return members
 
     @classmethod
@@ -1217,8 +1266,14 @@ class ConsoleBatchScheduler:
         return None
 
     def tick_once(self):
-        row = self._next_namespace()
         result = {"batch": None, "coordinator": {"state": "no_pending_batches"}}
+        try:
+            settled = self.settle_quiesce_resume()
+        except Exception as exc:  # retried on the next tick
+            settled = {"state": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
+        if settled is not None:
+            result["quiesce_resume"] = settled
+        row = self._next_namespace()
         if row is not None:
             result["batch"] = row["id"]
             with self.admission_gate.work_lease(f"batch-tick:{row['id']}"):
@@ -1279,21 +1334,111 @@ class ConsoleBatchScheduler:
         resumed = False
         if record.get("paused_by_quiesce") and record.get("plan_id"):
             plan = self.manager.native_plan()
-            state_dir = self.manager.state_root / "main-batch-coordinator"
-            global_pause = (state_dir / "PAUSE").exists()
-            if (plan and plan.get("id") == record["plan_id"] and plan.get("state") == "paused"
-                    and not global_pause):
-                quota = self.manager.quota_reader()
-                guards = self.manager.guard_reader()
-                if (quota and float(quota.get("remaining_percent", -1)) >= 25
-                        and guards.get("model_ok") is True and not guards.get("development_busy")):
+            if plan and plan.get("id") == record["plan_id"] and plan.get("state") == "paused":
+                reason = self._quiesce_resume_block(record["plan_id"])
+                if reason is None:
                     self.manager.native_action("resume", record["plan_id"])
                     resumed = True
+                else:
+                    # A stop/restart must never leave its own pause behind forever: keep a
+                    # recoverable reason that the coordinator (batch plans) or the next
+                    # scheduler tick (ad-hoc plans) resumes once the guard clears.
+                    record["resume_pending"] = {"reason": reason, "since": time.time()}
         record["released_at"] = time.time()
         record["release_resumed_plan"] = resumed
         self._write_quiesce(record)
+        if record.get("resume_pending"):
+            try:
+                self.settle_quiesce_resume()
+            except Exception:  # the next tick retries; release itself already succeeded
+                pass
         return {"released": True, "resumed_owned_plan": resumed,
-                "plan_id": record.get("plan_id")}
+                "plan_id": record.get("plan_id"),
+                "resume_pending": (record.get("resume_pending") or {}).get("reason")}
+
+    def _quiesce_batch_owner(self, plan_id):
+        """Return (state_dir, checkpoint_path, batch_number, batch_sha256) for a batch-owned plan."""
+        for path in sorted(self.manager.state_root.glob("*-coordinator/checkpoint.json")):
+            cp = self.manager._read(path, {})
+            active = (cp or {}).get("active_batch") if isinstance(cp, dict) else None
+            if isinstance(active, dict) and plan_id and active.get("plan_id") == plan_id:
+                return path.parent, path, active.get("number"), active.get("batch_sha256")
+        return None
+
+    def _quiesce_resume_block(self, plan_id):
+        """Same guards as the coordinator, including the operator-managed quota exception."""
+        owner = self._quiesce_batch_owner(plan_id)
+        state_dir = owner[0] if owner else self.manager.state_root / "main-batch-coordinator"
+        controls = None
+        if owner and type(owner[2]) is int:
+            controls = state_dir / "cohorts" / f"batch-{owner[2]:03d}" / "first-round"
+        if (self.manager.state_root / "main-batch-coordinator" / "PAUSE").exists() or (state_dir / "PAUSE").exists() \
+                or (controls is not None and (controls / "PAUSE").exists()):
+            return "manual_pause"
+        guards = self.manager.guard_reader() or {}
+        if guards.get("development_busy"):
+            return "development_work"
+        if guards.get("model_ok") is not True:
+            return "model_policy_changed"
+        manual_quota = bool(controls is not None and operator_manages_batch_quota(controls, owner[3]))
+        if not manual_quota:
+            quota = self.manager.quota_reader()
+            if not quota or float(quota.get("remaining_percent", -1)) < 25:
+                return "quota_unknown_or_below_25_percent_reserve"
+        return None
+
+    def settle_quiesce_resume(self):
+        """Hand a pause left by a released quiesce back to its owner, or resume it when guards clear."""
+        record = self.manager._read(self._quiesce_path, {})
+        pending = (record or {}).get("resume_pending")
+        if not pending or not record.get("released_at"):
+            return None
+        plan_id = record.get("plan_id")
+        plan = self.manager.native_plan()
+        outcome = None
+        if not plan or plan.get("id") != plan_id or plan.get("state") != "paused":
+            outcome = "plan_no_longer_paused"
+        else:
+            owner = self._quiesce_batch_owner(plan_id)
+            reason = self._quiesce_resume_block(plan_id)
+            if reason is None:
+                self.manager.native_action("resume", plan_id)
+                outcome = "resumed"
+            elif owner is not None:
+                outcome = self._hand_pause_to_coordinator(owner, plan_id, reason)
+                if outcome is None:
+                    return {"state": "waiting_namespace_lock", "reason": reason}
+            else:
+                if reason != pending.get("reason"):
+                    record["resume_pending"] = {**pending, "reason": reason}
+                    self._write_quiesce(record)
+                return {"state": "resume_pending", "reason": reason}
+        record.pop("resume_pending", None)
+        record["resume_settled"] = {"outcome": outcome, "at": time.time()}
+        self._write_quiesce(record)
+        return {"state": outcome}
+
+    def _hand_pause_to_coordinator(self, owner, plan_id, reason):
+        import fcntl
+        state_dir, path = owner[0], owner[1]
+        with (state_dir / "coordinator.lock").open("a+") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return None
+            cp = self.manager._read(path, {})
+            active = (cp or {}).get("active_batch") if isinstance(cp, dict) else None
+            if not isinstance(active, dict) or active.get("plan_id") != plan_id:
+                return "plan_no_longer_owned"
+            if active.get("paused_reason") is None:
+                # The coordinator auto-resumes only pauses it recognises as its own.
+                active["paused_reason"] = reason
+                active["pause_owner"] = "operator" if reason == "manual_pause" else "coordinator"
+                active["paused_by_quiesce_release"] = time.time()
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(cp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                os.replace(tmp, path)
+            return "handed_to_coordinator"
 
     def _write_quiesce(self, record):
         self._quiesce_path.parent.mkdir(parents=True, exist_ok=True)

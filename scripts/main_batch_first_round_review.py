@@ -211,7 +211,8 @@ def run(co, batch_number, review_id=None):
                 require(canonical_hash(read(backup)) == original, "停批報告的既有備份不同")
             else:
                 _atomic_json(backup, report)
-        screening.finalize_batch_results(co.FORMAL_ROOT / "strategies", batch["sha256"], screen)
+        busy = screening.finalize_batch_results(co.FORMAL_ROOT / "strategies", batch["sha256"], screen)
+        require(busy != "cohort_busy", "同組另一批次的首輪裁定待完成，請稍後重試")
         problem, details = co.terminal_hold_reason({"state": report["generation_state"], "items": report["items"]}, batch, screen)
         require(not problem, f"{problem}：{', '.join(details.get('screen_items_requiring_review', []))}")
         shadow = co.wait_for_shadow_evidence(screen, ledger_baseline=baseline)
@@ -238,3 +239,80 @@ def run(co, batch_number, review_id=None):
             cp.pop("halted")
             co.save_checkpoint(cp)
         return {**receipt, "state": "reconciled", "applied": True}
+
+
+SETTLE_REQUEUE_REASON = "停批後未能同批裁定，已改待同組下次裁定"
+
+
+def settle_pending_scores(co, batch_number, review_id=None):
+    """Exit for a stopped batch whose first-round scores are still pending (review 2026-12-06 #8).
+
+    Covers stops other than the documented legacy stop (missing screening receipt, key-set
+    mismatch, cohort_unverified, ...). Intact scores are adjudicated with their batch; scores
+    that cannot be (changed freeze, refusal naming them) are re-queued for the next cohort
+    decision of their symbol/class. A cancelled batch settles through the cancellation path.
+    Preview first; apply with the returned review id.
+    """
+    from fx.screen import batch_state
+    from fx.screen.core import (ScreenRefused, cancel_batch_scores, finalize_batch_cohorts,
+                                pending_batch_scores, release_pending_scores)
+    from fx.screen.v2_correlation import CorrelationCohortError
+
+    require(type(batch_number) is int and batch_number > 0, "請指定登記的批次")
+    with (co.STATE_DIR / "coordinator.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("批次協調器忙碌，請稍後再核對") from None
+        cp = co.load_checkpoint()
+        halt = cp.get("halted") or {}
+        require(halt.get("batch") == batch_number and not cp.get("active_batch"), "這一批目前不是停批狀態")
+        require(halt.get("reason") != FIRST_ROUND_HOLD, "舊版停點請改用 --first-round-review 覆核")
+        manifest = co.load_manifest()
+        batch = next((b for b in manifest["batches"] if b["number"] == batch_number), None)
+        require(batch and cp.get("manifest_sha256") == manifest["manifest_sha256"], "登記清單與停點不符")
+        digest = batch["sha256"]
+        strategies = co.FORMAL_ROOT / "strategies"
+        pending = pending_batch_scores(strategies, digest)
+        cancelled = batch_state.cancellation_requested(strategies.parent / ".cache", digest)
+        intact, stale = {}, {}
+        for code, record in pending.items():
+            current = co.verified_freeze(code)
+            same = current and all(current.get(k) == record.get(k) for k in IDENTITY)
+            (intact if same else stale)[code] = record
+        identities = {code: {k: record.get(k) for k in (*IDENTITY, "screened_at")} for code, record in pending.items()}
+        digest_id = canonical_hash([digest, halt.get("reason"), cancelled, identities, sorted(stale)])
+        preview = {"batch": batch_number, "batch_sha256": digest, "halt_reason": halt.get("reason"),
+                   "pending": sorted(pending), "adjudicate": sorted(intact), "requeue": sorted(stale),
+                   "cancelled": cancelled, "review_id": digest_id, "applied": False}
+        if review_id is None:
+            return {**preview, "state": "ready" if pending else "nothing_pending"}
+        require(review_id == digest_id, "待裁定的首輪成績已變更，請重新預覽")
+        settled, requeued = {}, {code: "凍結版本已改變" for code in stale}
+        if cancelled:
+            settled = cancel_batch_scores(strategies, digest, sorted(pending))
+            outcome = "cancelled"
+        else:
+            remaining = dict(intact)
+            while remaining:
+                try:
+                    settled = finalize_batch_cohorts(strategies, digest,
+                                                     {code: rec["version"] for code, rec in remaining.items()})
+                    break
+                except BlockingIOError:
+                    return {**preview, "state": "busy", "reason": "同組另一批次的首輪裁定待完成，請稍後重試"}
+                except (ScreenRefused, CorrelationCohortError) as exc:
+                    named = [code for code in remaining if str(exc).startswith(f"{code}：")]
+                    for code in named or list(remaining):
+                        requeued[code] = str(exc)[:500]
+                        remaining.pop(code)
+            if requeued:
+                release_pending_scores(strategies, digest, sorted(requeued), reason=SETTLE_REQUEUE_REASON)
+            outcome = "adjudicated"
+        receipt = {"review_id": digest_id, "outcome": outcome, "settled_at": co.now(),
+                   "adjudicated": {code: bool((rec or {}).get("first_round_passed")) for code, rec in settled.items()},
+                   "requeued": requeued}
+        cp = co.load_checkpoint()
+        cp.setdefault("halted", {}).setdefault("pending_scores_settlements", []).append(receipt)
+        co.save_checkpoint(cp)
+        return {**preview, **receipt, "state": "settled", "applied": True}

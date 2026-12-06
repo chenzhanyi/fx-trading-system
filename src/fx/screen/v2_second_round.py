@@ -6,6 +6,8 @@ import hashlib
 import math
 import os
 import re
+import sqlite3
+import subprocess
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -27,6 +29,16 @@ REVIEWED_SECOND_ROUND_COT_EXTENSIONS = frozenset({
 
 class SecondRoundError(RuntimeError):
     pass
+
+
+class TransientSecondRoundError(SecondRoundError):
+    """Environmental failure (I/O, git/subprocess timeout, cohort publication in progress,
+    evidence temporarily unreadable). Before the holdout was read it never closes a family."""
+
+
+def _is_transient(exc: BaseException) -> bool:
+    return isinstance(exc, (TransientSecondRoundError, OSError, subprocess.SubprocessError,
+                            sqlite3.OperationalError))
 
 
 def _utc_now() -> datetime:
@@ -326,19 +338,29 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
 
 
 def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
+    """Genuine identity changes raise SecondRoundError; unreadable evidence is transient."""
     from .legacy_review import screen_metadata
-    status = freeze_status(code_dir)
-    payload = read_freeze(code_dir)
+    try:
+        status = freeze_status(code_dir)
+        payload = read_freeze(code_dir)
+    except (OSError, ValueError) as exc:
+        raise TransientSecondRoundError(f"凍結記錄暫時無法讀取：{exc}") from exc
     current = (payload or {}).get("current") if isinstance(payload, dict) else None
     if (status.get("status") != "frozen" or status.get("deps_changed") or not isinstance(current, dict)
             or current.get("version") != qualification["strategy_version"]
             or current.get("sheet_sha256") != qualification["sheet_sha256"]
             or current.get("code_sha256") != qualification["code_sha256"]
-            or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]
-            or (screen_metadata(code_dir, current) or {}).get("family_id") != qualification.get("family_id")):
+            or (current.get("deps") or {}).get("combined") != qualification["deps_sha256"]):
         raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
     if current.get("cot_binding") != qualification.get("cot_binding"):
         raise SecondRoundError("COT 來源授權在第二輪期間改變，家族已封閉")
+    try:
+        metadata = screen_metadata(code_dir, current)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise TransientSecondRoundError(f"凍結版本的家族證據暫時無法核對：{exc}") from exc
+    # Legacy qualification is pinned at approval, so a missing one is a genuine fact, not noise.
+    if not isinstance(metadata, dict) or metadata.get("family_id") != qualification.get("family_id"):
+        raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變（家族證據不符），家族已封閉")
 
 
 def _cohort_dir(settings: dict) -> Path:
@@ -349,18 +371,30 @@ def _cohort_dir(settings: dict) -> Path:
 
 def _assert_current_candidate(qualification: dict, settings: dict) -> None:
     from .v2_correlation import is_current_candidate
-    ok, reason = is_current_candidate(
-        qualification["strategy_code"], qualification["symbol"], qualification["family_id"],
-        qualification["version_id"], qualification["rules_hash"],
-        strategies_dir=data_config.ROOT / "strategies", cohort_dir=_cohort_dir(settings))
+    try:
+        ok, reason = is_current_candidate(
+            qualification["strategy_code"], qualification["symbol"], qualification["family_id"],
+            qualification["version_id"], qualification["rules_hash"],
+            strategies_dir=data_config.ROOT / "strategies", cohort_dir=_cohort_dir(settings))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise TransientSecondRoundError(f"候選名單暫時無法核對：{exc}") from exc
     if not ok:
-        raise SecondRoundError(f"策略已不在目前v2 cohort候選中：{reason}")
+        # Candidate state can be mid-publication; before the holdout is read this never closes a family.
+        raise TransientSecondRoundError(f"策略已不在目前v2 cohort候選中：{reason}")
+
+
+def _production_preflight(qualification: dict, settings: dict) -> None:
+    """Identity and environment checks that must pass before the sole holdout is reserved."""
+    code_dir = data_config.ROOT / "strategies" / qualification["strategy_code"]
+    _assert_frozen_version(code_dir, qualification)
+    _assert_current_candidate(qualification, settings)
 
 
 def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: RulesSnapshot,
                     ledger: LineageLedger, ledger_path: Path, audit_path: Path,
                     qualification_provider: Callable, holdout_provider: Callable,
-                    now: datetime | None = None, cot_pin: dict | None = None) -> dict:
+                    now: datetime | None = None, cot_pin: dict | None = None,
+                    preflight: Callable | None = None) -> dict:
     if not rules.enabled or rules.mode != "v2":
         raise SecondRoundError("screen_v2.enabled is false; second round is inactive")
     now = (now or _utc_now()).astimezone(timezone.utc)
@@ -466,6 +500,10 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
             "screen_system_sha256": screen_system_sha,
             "coverage_index": cot_coverage.get("coverage_index"),
             "moving_reports_proof": cot_coverage.get("moving_reports_proof")}
+    if preflight is not None:
+        # Verify candidate identity and every environment-dependent check before reserving;
+        # a failure here leaves the family's sole holdout untouched.
+        preflight(qualification, settings)
     request_id = uuid.uuid4().hex
     reservation = ledger.reserve_holdout(symbol, family_id, qualification["version_id"], request_id,
                                          start, end, rules.as_dict())
@@ -519,6 +557,21 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
         _append_audit(audit_path, report)
         return report
     except Exception as exc:
+        released = False
+        if _is_transient(exc):
+            try:
+                # Not yet consumed by the backtest guard ⟹ no holdout result exists; release it.
+                released = ledger.release_holdout(reservation.reservation_id, f"{type(exc).__name__}: {exc}")
+            except Exception:
+                released = False
+        if released:
+            try:
+                _append_audit(audit_path, {"event": "released_transient", **base_audit,
+                                           "released_at": _iso(_utc_now()), "reason": str(exc)[:2000]})
+            except Exception:
+                pass  # the release itself is durable in the family ledger
+            raise TransientSecondRoundError(
+                f"第二輪暫時失敗，保留段未被讀取，預約已釋放並記入家族帳本，可重試：{exc}") from exc
         try:
             ledger.fail_holdout(reservation.reservation_id, str(exc))
             _append_audit(audit_path, {"event": "failed_closed", **base_audit,
@@ -557,4 +610,5 @@ def run_family(family_id: str, *, symbol: str) -> dict:
         return _execute_family(family_id, symbol, settings=settings, rules=rules, ledger=ledger,
                                ledger_path=ledger_path, audit_path=audit_path,
                                qualification_provider=_production_qualification,
-                               holdout_provider=_production_holdout_provider)
+                               holdout_provider=_production_holdout_provider,
+                               preflight=_production_preflight)

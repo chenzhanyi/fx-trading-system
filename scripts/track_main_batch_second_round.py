@@ -154,6 +154,11 @@ def _audit_events(audit_path, candidate):
 
 
 def _audit_state(events, family_state):
+    # A transient failure before the holdout was read releases the reservation (recorded in
+    # the family ledger); only the attempt after the last release decides the state.
+    releases = [i for i, x in enumerate(events) if x.get("event") == "released_transient"]
+    if releases:
+        events = events[releases[-1] + 1:]
     terminal = [x for x in events if x.get("event") in ("complete", "failed_closed")]
     reservation = family_state.get("holdout_reservation") or {}
     if terminal:

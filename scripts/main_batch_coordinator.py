@@ -995,7 +995,14 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
         elif batch.get("sha256") and not terminal_hold_reason(final, batch, screen)[0]:
             if PAUSE_FILE.exists() or (controls / "PAUSE").exists():
                 continue
-            _screening.finalize_batch_results(FORMAL_ROOT / "strategies", batch["sha256"], screen)
+            if _screening.finalize_batch_results(FORMAL_ROOT / "strategies", batch["sha256"], screen) == "cohort_busy":
+                # Another batch is still publishing this cohort: retry next round, never crash the tick.
+                active["screen_wait_reason"] = "cohort_publication_busy"
+                save_checkpoint(checkpoint)
+                if one_tick:
+                    return {"state": "screen_waiting", "plan_id": plan_id, "reason": "cohort_publication_busy"}
+                time.sleep(poll_seconds)
+                continue
             if (controls / "CANCEL").exists():
                 continue
         else:
@@ -1426,7 +1433,23 @@ def main():
     parser.add_argument("--review-id", help="confirm the exact replacement evidence shown in the preview")
     parser.add_argument("--first-round-review", type=int,
                         help="preview one main batch's legacy first-round dispositions; confirm with --review-id")
+    parser.add_argument("--settle-pending-scores", type=int,
+                        help="preview adjudicating/re-queueing a stopped batch's pending first-round scores; "
+                             "confirm with --review-id")
     args = parser.parse_args()
+    if args.settle_pending_scores is not None:
+        if args.reconcile_halt or args.apply or args.first_round_review is not None:
+            parser.error("停批首輪成績處置只接受批次號及預覽的覆核編號。")
+        if args.namespace != "main" or args.manifest_path:
+            configure_namespace(args.namespace, args.manifest_path)
+        import main_batch_first_round_review as first_round
+        try:
+            result = first_round.settle_pending_scores(sys.modules[__name__], args.settle_pending_scores,
+                                                       args.review_id)
+        except (RuntimeError, ValueError, TypeError, OSError, KeyError) as exc:
+            result = {"state": "refused", "reason": str(exc), "applied": False}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return int(result["state"] in ("refused", "busy"))
     if args.first_round_review is not None:
         if ROOT != FORMAL_ROOT or args.namespace != "main" or args.manifest_path or args.reconcile_halt or args.apply:
             parser.error("舊版首輪停點覆核只接受正式主批及預覽的覆核編號。")

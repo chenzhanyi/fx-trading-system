@@ -532,3 +532,23 @@ def test_failure_after_launch_is_never_proof(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="通訊失敗") as raised:
         remote.run_remote(host, spec, cancel_event=threading.Event())
     assert remote.not_started_identity(raised.value) is None
+
+
+def test_post_result_recheck_compares_only_the_pinned_identity(tmp_path, monkeypatch):
+    """Review 2026-12-06 #7: a validation result is never rejected because environment-dependent
+    qualification evidence (git, flow state, tuning dirs) is momentarily unverifiable."""
+    import inspect
+    from fx.screen import remote_worker
+
+    spec = synthetic_spec(tmp_path)
+    pinned = remote_worker.frozen_identity(spec)
+    assert inspect.getsource(remote._run_remote).count("frozen_identity(") == 1
+
+    def unavailable(*_args, **_kwargs):
+        raise OSError("git subprocess timed out")
+
+    monkeypatch.setattr(remote_worker, "frozen_snapshot_bytes", unavailable)
+    monkeypatch.setattr(remote_worker, "system_sha256", unavailable)
+    assert remote_worker.pinned_identity_unchanged(spec, pinned)
+    (Path(spec.code_dir) / "strategy.py").write_text("DEFAULTS = {}\n", encoding="utf-8")
+    assert not remote_worker.pinned_identity_unchanged(spec, pinned)

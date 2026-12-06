@@ -36,7 +36,9 @@ def test_archive_verdict_is_visible_without_a_review_or_current_screen_record(sc
         status, detail = _request(server, "GET", "/api/screen/" + row["code"])
         assert status == 200 and detail["record"] is None and detail["archived"] == row["archived"]
         status, refusal = _request(server, "POST", f"/api/screen/{row['code']}/job", {"version": 1}, "screen-token")
-        assert status == 409 and "封存" in refusal["error"]
+        # Ruling 2026-12-06: the archived verdict stays visible as history but no longer
+        # refuses re-judgement under the two-round flow.
+        assert status == 202, refusal
 
 
 def test_single_strategy_review_http_guards_and_stale_evidence(screen_site, monkeypatch):

@@ -16,7 +16,7 @@ from ..genflow import state as flow
 from ..shadow.transfer import sha256_file
 from ..stratgen import freeze as freezing
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME, param_default, param_range, parse
-from .legacy_history import (IDENTITY, SHA, EvidenceError, _archived_match, document, historical_evidence, locations,
+from .legacy_history import (IDENTITY, SHA, EvidenceError, document, historical_evidence, locations,
                              safe_child, stamp)
 from .v2_lineage import LineageError, default_family_id, frozen_metadata
 from .v2_rules import canonical_hash
@@ -360,13 +360,14 @@ def _derive(directory, state, freeze, sheet, record, evidence, family):
 
 
 def _history_reason(history):
+    """Sample-usage facts that a new judgement cannot undo.
+
+    Ruling 2026-12-06 (per the 2026-11-23 plan): an archived old-system screening verdict for the
+    same version and fingerprint is kept as history only; it no longer preserves the old verdict
+    or refuses a new two-round judgement. Validation/holdout usage stays binding.
+    """
     if history["fixed_anchor"]:
         return "固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判"
-    rec = history["archived_record"] or history["current_record"]
-    if rec:
-        result = {True: "通過", False: "未通過", None: "原結論未能核實"}[rec["passed"]]
-        step = f"（止於第 {rec['stopped_at']} 門）" if rec["stopped_at"] is not None else ""
-        return f"此凍結版本已有{'封存' if history['archived_record'] else '既有'}篩選紀錄：{result}{step}，保留原判"
     if uses := history["validation_uses"]:
         return f"此凍結版本已使用驗證段 {uses[0]['start'][:10]} 至 {uses[0]['end'][:10]}（不含終點），保留原紀錄"
     if history["holdout_uses"]:
@@ -416,9 +417,8 @@ def _assess(directory, authorization):
         if historical["issues"]:
             raise EvidenceError("舊篩選或樣本使用證據無法核實：" + "、".join(historical["issues"]))
         historical_reason = _history_reason(historical)
-        if historical_reason and (not authorization or historical["fixed_anchor"] or historical["archived_record"]):
-            version_proven = any(historical[k] for k in
-                                 ("fixed_anchor", "archived_record", "current_record", "validation_uses", "validation_pending"))
+        if historical_reason and (not authorization or historical["fixed_anchor"]):
+            version_proven = any(historical[k] for k in ("fixed_anchor", "validation_uses", "validation_pending"))
             result.update(category="historical" if version_proven else "unproven", reason=historical_reason)
         elif state is None:
             if directory.name.startswith(("yt_", "doc_")):
@@ -524,8 +524,63 @@ def _needs_note(action, category):
     return action in ("close_review", "reopen") or (action == "defer" and category != "zero_trades")
 
 
+PINNED_FILES = (SHEET_NAME, CODE_NAME, ORIGINAL)
+
+
+def _pinned_snapshot(directory, events):
+    """A qualification pinned at approval time is re-checked only against immutable facts.
+
+    Sibling tuning, re-verification, flow-state rewrites, archive or inbox changes cannot
+    retroactively revoke it; a changed freeze identity, rule sheet, code or original source can.
+    """
+    last = events[-1]
+    current = (document(directory / freezing.FREEZE_NAME) or {}).get("current")
+    if not _same(last, current) or "screen_v2" in current:
+        return None
+    metadata = last["metadata"]
+    files = (last.get("evidence") or {}).get("files") or {}
+    reason = None
+    try:
+        if freezing.current_hashes(directory) != tuple(current[k] for k in IDENTITY[1:]):
+            reason = "現有規則單或代碼與核准時的凍結指紋不符"
+        elif any(not files.get(name) or digest(safe_child(directory, name)) != files[name] for name in PINNED_FILES):
+            reason = "規則單、代碼或原始來源與核准時釘住的指紋不符"
+        elif (last.get("metadata_sha256") != canonical_hash(metadata) or metadata.get("classification") != "A"
+              or metadata.get("family_id") != last.get("family_id")):
+            reason = "核准時釘住的分類證據不一致"
+        else:
+            frozen_metadata(directory.name, {"screen_v2": metadata}, check_sources=True)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        reason = f"核准時釘住的證據無法核對：{exc}"
+    evidence = dict(last.get("evidence") or {})
+    evidence.setdefault("trade_count", None)
+    result = {"code": directory.name, **{k: last[k] for k in IDENTITY}, "category": last["category"],
+              "classification": None, "reason": last["reason"], "evidence": evidence}
+    if reason:
+        result.update(category="invalid", reason=reason, status="pending", actions=[])
+        basis = canonical_hash({"code": directory.name, **{k: last[k] for k in IDENTITY},
+                                "category": "invalid", "reason": reason, "pinned": last["sha256"]})
+        valid = None
+    else:
+        basis, valid = last["basis"], last
+        result.update(status="qualified", actions=_actions(last["category"], "qualified"))
+    result.update(trade_count=evidence.get("trade_count"), family_id=last.get("family_id"),
+                  classification="A" if valid else None, source_key=last.get("source_key"),
+                  source_fingerprint=last.get("source_fingerprint"), revision=_revision(basis, last["sha256"]),
+                  history=[_public(x) for x in events], note=valid["note"] if valid else "",
+                  at=valid["at"] if valid else None, action=valid["action"] if valid else None,
+                  pinned=True)
+    return result, basis, metadata if valid else None
+
+
 def _snapshot(directory, events):
+    """Return (view, basis, metadata); metadata is the qualified metadata, or the assessed
+    metadata of a still-pending qualifiable version (pinned into a qualify receipt)."""
     last = events[-1] if events else None
+    if last and last["action"] == "qualify" and isinstance(last.get("metadata"), dict):
+        pinned = _pinned_snapshot(directory, events)
+        if pinned is not None:
+            return pinned
     authorized = last if last and last["action"] == "qualify" else None
     result, metadata = _assess(directory, authorized)
     evidence = result["evidence"]
@@ -548,7 +603,7 @@ def _snapshot(directory, events):
                   source_fingerprint=evidence["source_fingerprint"], revision=_revision(basis, last["sha256"] if last else None),
                   history=[_public(x) for x in events], note=valid["note"] if valid else "",
                   at=valid["at"] if valid else None, action=valid["action"] if valid else None)
-    return result, basis, metadata if status == "qualified" else None
+    return result, basis, metadata if status == "qualified" or result["category"] == "qualifiable" else None
 
 
 def inspect_legacy(code_dir):
@@ -575,7 +630,7 @@ def apply_legacy(code_dir, action, revision, note=""):
     try:
         with disposition_lock(directory):
             events = _events(directory)
-            view, basis, _ = _snapshot(directory, events)
+            view, basis, assessed = _snapshot(directory, events)
             last = events[-1] if events else None
             if (last and last["basis"] == basis and last["revision"] == revision
                     and last["action"] == action and last["note"] == note):
@@ -592,6 +647,11 @@ def apply_legacy(code_dir, action, revision, note=""):
                        classification="A" if action == "qualify" else None,
                        at=datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                        basis=basis, previous=last["sha256"] if last else None)
+            if action == "qualify":
+                if not isinstance(assessed, dict):
+                    raise LegacyReviewError("處置所依據的證據已變更，請重新核對")
+                # Pin the assessed classification evidence; later checks only compare immutable facts.
+                row.update(metadata=assessed, metadata_sha256=canonical_hash(assessed))
             row["sha256"] = canonical_hash(row)
             extended = [*events, row]
             # The decision does not write original artifacts, register a family or reserve market data.
@@ -629,7 +689,7 @@ def _validated(code_dir, current=None):
     result, _, metadata = _snapshot(directory, events)
     if result["status"] == "pending":
         return None, None
-    return _public(events[-1]), metadata
+    return _public(events[-1]), metadata if result["status"] == "qualified" else None
 
 
 def validated_disposition(code_dir, current=None):
@@ -717,9 +777,7 @@ def legacy_formal_screen_blocker(code_dir, current, *, list_only=False):
                 if not _same(on_disk, current):
                     return "舊版處置所對應的原凍結身分已改變"
             return "此版本已有舊版處置紀錄，請按原處置與兩輪制門檻辦理"
-        old, _ = _archived_match(directory, current)
-        if old:
-            return "此凍結版本已有相同版本與指紋的封存篩選紀錄，禁止舊制重判"
+        # Ruling 2026-12-06: a matching archived old-system verdict is history, not a refusal.
         if directory.name == LEGACY_ANCHOR:
             return "固定黃金舊制錨點須保留原判"
         return None

@@ -339,3 +339,58 @@ def test_other_batch_control_stays_available_during_review_observations(halted, 
     monkeypatch.setattr(co, "wait_for_shadow_evidence", pause_later)
     assert recovery.run(co, 4, token)["state"] == "reconciled"
     assert ops.detail("main:005")["state"] == "paused"
+
+
+def _stop_for(halted, reason):
+    checkpoint = co.load_checkpoint()
+    checkpoint["halted"]["reason"] = reason
+    co.save_checkpoint(checkpoint)
+
+
+def test_stopped_batch_pending_scores_have_a_settle_exit(halted):
+    """Review 2026-12-06 #8: a non-legacy stop must not leave first-round scores pending forever."""
+    _stop_for(halted, "生成項目清單與鎖定鍵集不一致")
+    assert core.read_record(halted.scored)["pending_batch_sha256"] == BATCH
+    preview = recovery.settle_pending_scores(co, 4)
+    assert preview["state"] == "ready" and preview["pending"] == ["scored"] and preview["adjudicate"] == ["scored"]
+    with pytest.raises(ValueError, match="重新預覽"):
+        recovery.settle_pending_scores(co, 4, "0" * 64)
+    result = recovery.settle_pending_scores(co, 4, preview["review_id"])
+    assert result["state"] == "settled" and result["outcome"] == "adjudicated" and result["requeued"] == {}
+    record = core.read_record(halted.scored)
+    assert "pending_batch_sha256" not in record and record["published_batch_sha256"] == BATCH
+    assert co.load_checkpoint()["halted"]["pending_scores_settlements"][0]["review_id"] == preview["review_id"]
+    assert recovery.settle_pending_scores(co, 4)["state"] == "nothing_pending"
+
+
+def test_unadjudicable_pending_scores_are_requeued_not_left_pending(halted, monkeypatch):
+    _stop_for(halted, "cohort_unverified")
+
+    def refuse(*_args, **_kwargs):
+        raise core.ScreenRefused("既有首輪結果與目前同品種、同類候選使用的規則不同")
+
+    monkeypatch.setattr(core, "finalize_batch_cohorts", refuse)
+    preview = recovery.settle_pending_scores(co, 4)
+    result = recovery.settle_pending_scores(co, 4, preview["review_id"])
+    assert result["state"] == "settled" and list(result["requeued"]) == ["scored"]
+    record = core.read_record(halted.scored)
+    assert "pending_batch_sha256" not in record and record["released_batch_sha256"] == BATCH
+    assert record["first_round_passed"] is False and record["cohort"]["candidate"] is False
+
+
+def test_settle_exit_leaves_the_legacy_stop_to_its_own_review(halted):
+    with pytest.raises(ValueError, match="first-round-review"):
+        recovery.settle_pending_scores(co, 4)
+
+
+def test_finalize_batch_results_defers_when_another_batch_owns_the_cohort(monkeypatch, tmp_path):
+    from fx.screen import core as screen_core
+
+    def busy(*_args, **_kwargs):
+        raise BlockingIOError("同組已有首輪裁定待完成，請稍後按原批次重試")
+
+    monkeypatch.setattr(screen_core, "finalize_batch_cohorts", busy)
+    rows = {"k": {"code": "scored", "version": 1, "state": "done", "first_round_passed": True}}
+    before = copy.deepcopy(rows)
+    assert recovery.screening.finalize_batch_results(tmp_path, BATCH, rows) == "cohort_busy"
+    assert rows == before

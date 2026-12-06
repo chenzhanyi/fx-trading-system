@@ -1140,6 +1140,54 @@ def cancel_batch_scores(strategies_dir, digest, codes, *, plan_id=None):
         return results
 
 
+def pending_batch_scores(strategies_dir: Path, digest: str) -> dict:
+    """Stored first-round scores still waiting for this batch's adjudication."""
+    from .v2_correlation import CODE_RE
+    result = {}
+    if not batch_state.valid_digest(digest):
+        return result
+    for directory in sorted(p for p in Path(strategies_dir).iterdir() if p.is_dir() and CODE_RE.fullmatch(p.name)):
+        if directory.is_symlink() or (directory / RECORD_NAME).is_symlink():
+            continue
+        record = _stored_record(directory)
+        if isinstance(record, dict) and record.get("pending_batch_sha256") == digest:
+            result[directory.name] = record
+    return result
+
+
+def release_pending_scores(strategies_dir: Path, digest: str, codes, *, reason: str) -> dict:
+    """Re-queue pending scores of a stopped batch (review 2026-12-06 #8).
+
+    The statistical result, lineage and validation evidence are kept; only the binding to the
+    stopped batch is removed, so the score is adjudicated by the next cohort decision for its
+    symbol/class instead of staying pending forever. Never marks a score as passed.
+    """
+    state_root = Path(strategies_dir).parent / ".cache"
+    released = {}
+    with batch_state.batch_lock(state_root, digest):
+        if batch_state.publication(state_root, digest).get("state") == "publishing":
+            raise ScreenRefused("此批次的首輪裁定正在發布，請先完成或取消原批次")
+        for code in codes:
+            directory = Path(strategies_dir) / code
+            record = _stored_record(directory)
+            if not isinstance(record, dict) or record.get("pending_batch_sha256") != digest:
+                continue
+            record.pop("pending_batch_sha256", None)
+            record["released_batch_sha256"] = digest
+            record["passed"] = record["first_round_passed"] = record["candidate_passed"] = False
+            outcome = {"status": "pending_cohort" if record.get("statistical_passed") else "not_reached",
+                       "candidate": False, "reason": reason}
+            record["cohort"] = outcome
+            kind = (record.get("lineage") or {}).get("classification")
+            if kind in ("A", "B") and isinstance(record.get("gates"), dict):
+                record["gates"]["A4" if kind == "A" else "correlation"] = dict(outcome)
+                if kind == "B":
+                    record["correlation"] = dict(outcome)
+            write_record(directory, record)
+            released[code] = record
+    return released
+
+
 def _published_batch_decisions(groups, artifacts, configs):
     """A committed retry observes current pointers under the cohort locks."""
     from .legacy_review import record_qualification_matches

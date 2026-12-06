@@ -207,7 +207,6 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
                       tune_reason=None) -> tuple[str, dict, dict | None, list[str]]:
     """Read the freeze and record without importing or executing strategy code."""
     from ..screen.core import RECORD_NAME, read_record, validation_pending_path, validation_use_count
-    from ..screen.legacy_history import archived_record
     from ..screen.legacy_review import effective_metadata, last_disposition, legacy_formal_screen_blocker
     from ..screen.v2_lineage import LineageError, frozen_metadata
     from ..screen.v2_rules import a_validation_gate, snapshot_for_submission
@@ -249,8 +248,8 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
     has_record = _record_state(record, fz) == "current"
     if has_record:
         reasons.append("目前凍結版本已有篩選記錄")
-    elif fz["status"] == "frozen" and rules["mode"] == "v2" and archived_record(d, fz):
-        reasons.append("此凍結版本已有封存的舊制篩選結果，請查看原判")
+    # Ruling 2026-12-06: an archived old-system verdict of the same freeze is history only and
+    # no longer refuses new two-round screening (the archive itself is never deleted).
     if fz["status"] == "frozen" and rules["mode"] == "v2":
         document = read_freeze(d)
         current = document.get("current") if isinstance(document, dict) else None

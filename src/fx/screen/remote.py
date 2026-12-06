@@ -26,7 +26,8 @@ from ..stratgen.freeze import FREEZE_NAME
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
 from .. import remote_timeout as timeout_policy
-from .remote_worker import frozen_identity, frozen_snapshot_bytes, json_bytes, validate_spec
+from .remote_worker import (frozen_identity, frozen_snapshot_bytes, json_bytes, pinned_identity_unchanged,
+                            validate_spec)
 from .runs import RunSpec
 
 
@@ -577,7 +578,9 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             telemetry["details"].update({"estimated_rtt_ms": estimated_rtt_ms,
                                          "launch_rtt_subtracted": estimated_rtt_ms > 0,
                                          "measured_launch_seconds": gross_launch})
-            if spec.data_fingerprint() != initial_data or frozen_identity(spec) != freeze:
+            # Compare with the identity pinned at submission; never rerun the environment-
+            # dependent qualification evidence after the (single-use) segment was computed.
+            if spec.data_fingerprint() != initial_data or not pinned_identity_unchanged(spec, freeze):
                 raise ValueError("篩選期間本機行情資料或凍結版本已變更")
             _check_cancelled(cancel_event)
             if spec.audit_artifact_path is not None:

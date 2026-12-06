@@ -161,7 +161,7 @@ def test_proven_first_freeze_requires_explicit_receipt_and_preserves_originals(o
     assert not locations(d.parent.parent)[3].exists()
 
 
-@pytest.mark.parametrize("mutated", ["source", "state", "packet", "verification", "strategy", "family", "optimizer", "unreadable_batch"])
+@pytest.mark.parametrize("mutated", ["source", "strategy"])
 def test_changed_or_unverifiable_evidence_cannot_replay_approval(original, mutated):
     d = original
     assert adjudicate(d, "qualify")["status"] == "qualified"
@@ -193,6 +193,44 @@ def test_changed_or_unverifiable_evidence_cannot_replay_approval(original, mutat
         review.effective_metadata(d, cur)
 
 
+@pytest.mark.parametrize("mutated", ["state", "packet", "verification", "family", "optimizer", "unreadable_batch",
+                                     "archive", "validation_use"])
+def test_qualification_is_pinned_at_approval_and_survives_later_mutable_changes(original, mutated):
+    """Review 2026-12-06 #6: sibling tuning, re-verification, flow-state rewrites or environment
+    hiccups after approval must not retroactively disqualify (and silently drop) the version."""
+    d = original
+    assert adjudicate(d, "qualify")["status"] == "qualified"
+    cur = current(d)
+    meta = review.effective_metadata(d, cur, check_sources=True)
+    if mutated in ("state", "family"):
+        st = read(d / flow.STATE_NAME)
+        if mutated == "state":
+            st["steps"][0]["outcome"] = "error"
+        else:
+            st["origin"]["family_id"] = "another-family"
+        write(d / flow.STATE_NAME, st)
+    elif mutated == "packet":
+        (d.parent.parent / "收件/packet.md").write_text("改動", encoding="utf-8")
+    elif mutated == "verification":
+        v = read(d / freeze.VERIFY_NAME)
+        v["trades_sha256"] = "2" * 64
+        write(d / freeze.VERIFY_NAME, v)
+    elif mutated == "archive":
+        (d.parent.parent / f".cache/archive/{ARCHIVE}.tar.gz").write_bytes(b"corrupt")
+    elif mutated == "validation_use":
+        validation = locations(d.parent.parent)[0]
+        validation.write_text("\t".join(["2026-12-01T00:00:00+00:00", d.name, "v1", cur["sheet_sha256"],
+                                         cur["code_sha256"], "EURUSD", "H1", "2021-01-01", "2024-01-01", "通過"]) + "\n")
+    else:
+        path = d.parent.parent / "runs/_optimization/20261118/batch.json"
+        write(path, {"strategy": d.name} if mutated == "optimizer" else {})
+    assert review.validated_disposition(d, cur)["status"] == "qualified"
+    assert review.qualification_metadata(d, cur) == meta
+    assert review.effective_metadata(d, cur) == meta
+    view = review.inspect_legacy(d)
+    assert view["status"] == "qualified" and view["classification"] == "A"
+
+
 def test_originally_different_generation_history_is_never_rehabilitated_by_an_edit(original):
     d = original
     st = read(d / flow.STATE_NAME)
@@ -221,19 +259,20 @@ def test_review_close_reopen_and_conflicting_retry(original):
     assert len(review.inspect_legacy(d)["history"]) == 4
 
 
-def test_matching_archived_legacy_result_is_historical_not_v2(original):
+def test_matching_archived_legacy_result_is_history_not_a_refusal(original):
+    """Ruling 2026-12-06: old-system screened freezes are re-run under the two-round flow."""
     d = original
     rec = {"code": d.name, **{k: current(d)[k] for k in review.IDENTITY}, "passed": False, "stopped_at": 2}
     archive(d.parent.parent, {d.name: rec})
     view = review.inspect_legacy(d)
-    assert view["category"] == "historical" and view["actions"] == ["preserve", "review"]
+    assert view["category"] == "qualifiable" and "qualify" in view["actions"], view["reason"]
+    assert view["evidence"]["historical"]["archived_record"]["stopped_at"] == 2   # still visible as history
     assert archived_record(d, current(d))["stopped_at"] == 2
     assert archived_record(d, {**current(d), "code_sha256": "2" * 64}) is None
-    with pytest.raises(review.LegacyReviewError):
-        review.apply_legacy(d, "qualify", view["revision"])
-    assert adjudicate(d, "preserve")["status"] == "preserved"
-    assert review.validated_disposition(d)["status"] == "preserved"
-    assert review.screen_metadata(d, current(d)) is None
+    assert review.legacy_formal_screen_blocker(d, current(d)) is None
+    assert adjudicate(d, "qualify")["status"] == "qualified"
+    assert review.screen_metadata(d, current(d))["classification"] == "A"
+    assert (d.parent.parent / f".cache/archive/{ARCHIVE}.tar.gz").exists()   # archive never deleted
     assert not (d / "篩選記錄.json").exists()
 
 
@@ -293,7 +332,8 @@ def test_broken_archive_symlink_legacy_null_and_altered_journal_all_fail_closed(
         review.effective_metadata(d, {**cur, "screen_v2": None})
     tar = d.parent.parent / f".cache/archive/{ARCHIVE}.tar.gz"
     tar.write_bytes(b"corrupt")
-    assert review.qualification_metadata(d, cur) is None
+    # A pinned qualification does not depend on the (environmental) archive after approval.
+    assert review.qualification_metadata(d, cur) is not None
     book = read(d / review.RECEIPT_NAME)
     book["history"][0]["note"] += "changed"
     write(d / review.RECEIPT_NAME, book)
@@ -330,8 +370,13 @@ def test_check_stops_successor_relabeling_and_does_not_allocate_ledger(original)
     meta = {"classification": "A", "family_id": "another", "family_source_evidence": {}}
     archive(d.parent.parent, {d.name: {"code": d.name, **{k: current(d)[k] for k in review.IDENTITY},
                                       "passed": False, "stopped_at": 2}})
-    with pytest.raises(LineageError, match="保留原判"):
+    assert review.successor_metadata(d, fz, meta, "EURUSD") == meta   # archived verdict is history only
+    validation = locations(d.parent.parent)[0]
+    validation.write_text("\t".join(["2026-11-20T00:00:00+00:00", d.name, "v1", current(d)["sheet_sha256"],
+                                     current(d)["code_sha256"], "EURUSD", "H1", "2021-01-01", "2024-01-01", "通過"]) + "\n")
+    with pytest.raises(LineageError, match="驗證段"):
         review.successor_metadata(d, fz, meta, "EURUSD")
+    validation.write_text("")
     archive(d.parent.parent, {})
     adjudicate(d, "qualify")
     assert review.has_qualification(d, None)
@@ -348,7 +393,7 @@ def test_incomplete_archived_verdict_is_explicitly_unknown(original):
     rec = {"code": d.name, **{k: current(d)[k] for k in review.IDENTITY}, "passed": "false"}
     archive(d.parent.parent, {d.name: rec})
     view = review.inspect_legacy(d)
-    assert "結論未能核實" in view["reason"]
+    assert view["category"] == "qualifiable"
     assert view["evidence"]["historical"]["archived_record"]["passed"] is None
     assert archived_record(d, current(d)) is None
 
@@ -377,7 +422,7 @@ def test_formal_legacy_guard_leaves_unrelated_freezes_available(original):
     cur = current(d)
     assert review.legacy_formal_screen_blocker(d, cur) is None
     archive(d.parent.parent, {d.name: {"code": d.name, **{k: cur[k] for k in review.IDENTITY}, "passed": False}})
-    assert "封存" in review.legacy_formal_screen_blocker(d, cur)
+    assert review.legacy_formal_screen_blocker(d, cur) is None   # ruling 2026-12-06: no re-judgement refusal
     assert review.legacy_formal_screen_blocker(d, {**cur, "version": 2}) is None
     assert review.legacy_formal_screen_blocker(d, {**cur, "screen_v2": {"family_id": "native"}}) is None
     archive(d.parent.parent, {})

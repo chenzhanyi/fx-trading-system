@@ -418,6 +418,8 @@ def withhold_batch_passes(dispositions):
 
 
 def finalize_batch_results(strategies_dir, batch_sha256, dispositions):
+    """Adjudicate the batch; return "cohort_busy" (rows untouched) when another batch is
+    still publishing the same cohort, so the caller retries on a later round."""
     from fx.screen.core import ScreenRefused, finalize_batch_cohorts
     from fx.screen.v2_correlation import CorrelationCohortError
 
@@ -428,6 +430,8 @@ def finalize_batch_results(strategies_dir, batch_sha256, dispositions):
         if any(not (record := records.get(row["code"])) or row["version"] != record.get("version")
                for row in scored):
             raise ScreenRefused("同批裁定缺少與凍結版本一致的結果")
+    except BlockingIOError:
+        return "cohort_busy"
     except (ScreenRefused, CorrelationCohortError) as exc:
         for row in scored:
             row.update(state="held", category="cohort_unverified", first_round_passed=False, reason=str(exc))

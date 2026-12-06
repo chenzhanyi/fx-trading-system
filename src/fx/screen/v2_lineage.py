@@ -149,6 +149,14 @@ class LineageLedger:
                     PRIMARY KEY(symbol, family_id),
                     FOREIGN KEY(symbol, family_id, version_id) REFERENCES versions(symbol, family_id, version_id)
                 );
+                CREATE TABLE IF NOT EXISTS holdout_releases (
+                    reservation_id TEXT NOT NULL UNIQUE, symbol TEXT NOT NULL, family_id TEXT NOT NULL,
+                    version_id TEXT NOT NULL, request_id TEXT NOT NULL,
+                    start_utc TEXT NOT NULL, end_exclusive_utc TEXT NOT NULL,
+                    ruleset_id TEXT NOT NULL, rules_hash TEXT NOT NULL,
+                    reserved_at TEXT NOT NULL, reason TEXT NOT NULL,
+                    released_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                );
             """)
 
     def _connect(self) -> sqlite3.Connection:
@@ -451,6 +459,34 @@ class LineageLedger:
             if row["status"] in ("reserved", "consumed"):
                 db.execute("UPDATE holdout_reservations SET status='failed_closed',detail=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE reservation_id=?",
                            (str(detail)[:2000], reservation_id))
+
+    def release_holdout(self, reservation_id: str, reason: str) -> bool:
+        """Release a reservation whose holdout was never read (still 'reserved', not consumed).
+
+        Only for transient/environmental failures before the backtest guard consumed the
+        receipt. The release is recorded permanently in ``holdout_releases``; a consumed or
+        fail-closed reservation can never be released.
+        """
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM holdout_reservations WHERE reservation_id=?", (reservation_id,)).fetchone()
+            if row is None or row["status"] != "reserved":
+                return False
+            db.execute("""INSERT INTO holdout_releases(reservation_id,symbol,family_id,version_id,request_id,
+                          start_utc,end_exclusive_utc,ruleset_id,rules_hash,reserved_at,reason)
+                          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                       (row["reservation_id"], row["symbol"], row["family_id"], row["version_id"], row["request_id"],
+                        row["start_utc"], row["end_exclusive_utc"], row["ruleset_id"], row["rules_hash"],
+                        row["created_at"], str(reason)[:2000]))
+            db.execute("DELETE FROM holdout_reservations WHERE reservation_id=? AND status='reserved'",
+                       (reservation_id,))
+            return True
+
+    def holdout_releases(self, symbol: str, family_id: str) -> list[dict]:
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM holdout_releases WHERE symbol=? AND family_id=? ORDER BY released_at",
+                (symbol, family_id)).fetchall()]
 
     def holdout_reservation(self, reservation_id: str) -> dict | None:
         with closing(self._connect()) as db:

@@ -206,7 +206,7 @@ def test_execute_family_exception_leaves_irrevocable_reservation(tmp_path):
     def qualify(*args, **kwargs):
         return qualification
     def fail(*args, **kwargs):
-        raise OSError("synthetic provider failure")
+        raise RuntimeError("synthetic provider failure")
     with pytest.raises(RuntimeError, match="封閉家族"):
         _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
                         ledger_path=ledger_path, audit_path=audit_path,
@@ -218,6 +218,93 @@ def test_execute_family_exception_leaves_irrevocable_reservation(tmp_path):
     with pytest.raises(LineageError, match="already reserved"):
         db.reserve_holdout("EURUSD", "alpha", "alpha_i01:v1", "retry", "2024-01-01T00:00:00Z",
                            "2026-11-19T00:00:00Z", rules.as_dict())
+
+
+def _alpha_qualification():
+    return {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+            "strategy_code": "alpha_i01", "strategy_version": 1,
+            "first_round_floor_pips": 0.1, "shadow": {}}
+
+
+def test_transient_failure_before_holdout_read_releases_reservation_and_allows_retry(tmp_path):
+    """Review 2026-12-06 #5: environment hiccups after reservation must not burn the holdout."""
+    from fx.screen.v2_second_round import TransientSecondRoundError
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+
+    def git_timeout(*args, **kwargs):
+        raise TimeoutError("git cat-file timed out after 8s")
+
+    with pytest.raises(TransientSecondRoundError, match="已釋放"):
+        _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=lambda *a, **k: _alpha_qualification(), holdout_provider=git_timeout,
+                        now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0] == 0
+    released = db.holdout_releases("EURUSD", "alpha")
+    assert len(released) == 1 and "TimeoutError" in released[0]["reason"]
+    assert [json.loads(x)["event"] for x in audit_path.read_text().splitlines()] == ["reserved", "released_transient"]
+
+    def provider(q, reservation, **kwargs):
+        db.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                           version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        return {"n_trades": 30, "expectancy_pips": 0.2}
+
+    report = _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
+                             ledger_path=ledger_path, audit_path=audit_path,
+                             qualification_provider=lambda *a, **k: _alpha_qualification(), holdout_provider=provider,
+                             now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    assert report["event"] == "complete"
+
+
+def test_failure_after_holdout_consumption_still_closes_the_family(tmp_path):
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+
+    def consumed_then_io_error(q, reservation, **kwargs):
+        db.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                           version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        raise OSError("disk hiccup after the holdout result exists")
+
+    with pytest.raises(RuntimeError, match="封閉家族"):
+        _execute_family("alpha", "EURUSD", settings={}, rules=_rules(True), ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=lambda *a, **k: _alpha_qualification(),
+                        holdout_provider=consumed_then_io_error, now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    with db._connect() as conn:
+        assert conn.execute("SELECT status FROM holdout_reservations").fetchone()["status"] == "failed_closed"
+    assert db.holdout_releases("EURUSD", "alpha") == []
+
+
+def test_identity_and_environment_preflight_runs_before_reservation(tmp_path):
+    from fx.screen.v2_second_round import SecondRoundError
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    seen = []
+
+    def preflight(q, settings):
+        with db._connect() as conn:
+            seen.append(conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0])
+        raise SecondRoundError("策略凍結或依賴指紋在第二輪期間改變，家族已封閉")
+
+    with pytest.raises(SecondRoundError):
+        _execute_family("alpha", "EURUSD", settings={}, rules=_rules(True), ledger=db,
+                        ledger_path=ledger_path, audit_path=audit_path,
+                        qualification_provider=lambda *a, **k: _alpha_qualification(),
+                        holdout_provider=lambda *a, **k: pytest.fail("must not run"),
+                        now=datetime(2026, 11, 19, tzinfo=timezone.utc), preflight=preflight)
+    assert seen == [0]
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM holdout_reservations").fetchone()[0] == 0
+    assert not audit_path.exists()
+
+
+def test_production_run_family_wires_the_preflight():
+    import inspect
+    from fx.screen import v2_second_round
+    assert "preflight=_production_preflight" in inspect.getsource(v2_second_round.run_family)
 
 
 def test_cot_coverage_gap_is_rejected_before_holdout_reservation(tmp_path, monkeypatch):
@@ -462,3 +549,16 @@ def test_production_provider_runs_real_engine_on_synthetic_disk_data(tmp_path, m
     assert result["n_trades"] >= 1
     assert result["expectancy_pips"] is not None
     assert db.holdout_reservation(reservation.reservation_id)["status"] == "consumed"
+
+
+def test_tracker_treats_a_released_reservation_as_retriable():
+    import importlib.util
+    script = Path(__file__).parents[1] / "scripts/track_main_batch_second_round.py"
+    spec = importlib.util.spec_from_file_location("second_round_tracker_release", script)
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    events = [{"event": "reserved"}, {"event": "released_transient"}]
+    assert tracker._audit_state(events, {"holdout_reservation": None}) == (None, None)
+    events.append({"event": "reserved"})
+    assert tracker._audit_state(events, {"holdout_reservation": {"status": "reserved"}})[0] == \
+        "reserved_no_terminal_audit"
