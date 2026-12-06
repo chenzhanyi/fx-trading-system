@@ -470,6 +470,12 @@ def cmd_bridge(args):
         run_sim(args)
 
 
+def cmd_selector(args):
+    from .selector.stability import render, report
+    rep = report(config.ROOT, include_failed=args.all, k=args.k)
+    print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else render(rep))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="fx")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -595,6 +601,13 @@ def main(argv=None):
     add_risk_args(sub.add_parser("risk", help="組合模擬帳戶：限額、狀態與重放對照"))
     from .live.cli import add_args as add_live_args
     add_live_args(sub.add_parser("live", help="實盤並軌（只記不送）：fx live fxnext run|status"))
+    se = sub.add_parser("selector", help="選策略研究（唯讀）：穩定度優先排序與前向檢驗")
+    ssel = se.add_subparsers(dest="selector_cmd", required=True)
+    x = ssel.add_parser("stability", help="多年穩定度 + 低相關排序，附 walk-forward 檢驗")
+    x.add_argument("--all", action="store_true", help="研究模式：含未通過第一輪的策略（僅供檢驗方法）")
+    x.add_argument("--k", type=int, default=3, help="選幾個（默認 3）")
+    x.add_argument("--json", action="store_true", help="輸出 JSON")
+    x.set_defaults(func=cmd_selector)
     args = p.parse_args(argv)
     args.func(args)
 

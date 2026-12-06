@@ -41,6 +41,7 @@
     { label: "策略生成", href: "#/gen", desc: "生成佇列與裁定" },
     { label: "策略篩選", href: "#/screen", desc: "篩選與任務佇列" },
     { label: "市況標記", href: "#/regime", desc: "市場環境分段標記" },
+    { label: "策略排序", href: "#/selector", desc: "按多年穩定度與互相關排序" },
     { label: "實時接收", href: "#/live", desc: "MT4 橋接與實時報價" },
     { label: "歷史數據", href: "#/data", desc: "品種數據與質量統計" },
     { label: "影子運行", href: "#/shadow", desc: "多管道影子模擬狀態" },

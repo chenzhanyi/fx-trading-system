@@ -55,7 +55,7 @@ LEGACY_REVIEW_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/legacy-review
 FORMAL_TUNING_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/tuning")
 RESEARCH_PROMOTION_PATH = re.compile(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/promotion")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
-                 "/api/regime/status",
+                 "/api/regime/status", "/api/selector/stability",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
 
 
@@ -620,12 +620,35 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(tok.encode(), self.server.token.encode()):
             raise ApiError(403, "頁面已過期或請求不是從本頁面發出的，請刷新頁面後再試")
 
+    def _selector_stability(self, q: dict) -> dict:
+        """策略穩定度排序（只讀）；all=1 含未通過第一輪者；k 為 1..10；結果快取 60 秒。"""
+        raw_k = q.get("k", "3")
+        try:
+            k = int(raw_k)
+        except (TypeError, ValueError):
+            raise ApiError(400, "k 必須是 1 到 10 的整數") from None
+        if not 1 <= k <= 10:
+            raise ApiError(400, "k 必須是 1 到 10 的整數")
+        include_failed = str(q.get("all", "")).lower() in ("1", "true", "yes")
+        key = (include_failed, k)
+        cache = self.server.__dict__.setdefault("_stability_cache", {})
+        hit = cache.get(key)
+        now = time.monotonic()
+        if hit and now - hit[0] < 60:
+            return hit[1]
+        from ..selector.stability import report
+        data = report(self.server.app.strategies_dir, include_failed=include_failed, k=k)
+        cache[key] = (now, data)
+        return data
+
     def _console(self, method: str, path: str, q: dict | None = None):
         """後台控制台：全部只讀，只有「重新計算數據質量統計」是 POST（要令牌、只讀數據、結果寫不入庫的緩存）。"""
         if path == "/api/regime/status" and method == "GET":
             from .regime_api_versions import status as regime_status
             return regime_status(strategies_dir=self.server.app.strategies_dir,
                                  version=(q or {}).get("version", "default"))
+        if path == "/api/selector/stability" and method == "GET":
+            return 200, self._selector_stability(q or {})
         con = self.server.console
         if con is None:
             raise ApiError(404, "沒有這個接口")
