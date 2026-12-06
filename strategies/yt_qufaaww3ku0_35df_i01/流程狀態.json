@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_qufaaww3ku0_35df_i01.md",
  "created": "2026-12-05T16:47:34+00:00",
- "state": "running",
- "state_note": "2 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -241,6 +241,17 @@
     "verify_record_sha256": "80079bf552cc6858bc4a2b8ddf9064344424cfae5918b2bba4512857eff7d2a7",
     "result_sha256": "d3b9ae3ec315d974f2040832dfb32f31b4369c3c76302f70bab1b964ec004468"
    }
+  },
+  {
+   "n": 5,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-06T03:20:49+00:00",
+   "finished": "2026-12-06T03:20:49+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "05-freeze-20261206-032049"
   }
  ],
  "lint": {
@@ -382,12 +393,12 @@
   "prepared_sha256": "f06682744df9164f41387c98d047af21f3dfe2dbbc1102684dc152f43e8c2042",
   "prepared_size_bytes": 10438
  },
- "updated": "2026-12-06T03:20:48+00:00",
+ "updated": "2026-12-06T03:20:49+00:00",
  "queued_step": null,
  "resume_state": "impl_failed",
  "resume_note": "格式檢查有 8 個錯誤",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null
