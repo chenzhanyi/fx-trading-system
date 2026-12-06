@@ -321,7 +321,7 @@ live_gateway:
     daily_loss_pct: 3.0          # 系統單（已登記策略）當日（UTC）虧損達當日起點淨值此比例 ⟹ 今天不再新增風險
     max_drawdown_pct: 15.0       # 系統單盈虧從峰值回撤達淨值此比例 ⟹ 全停，需 fx live gateway resume --reason …
     max_positions: 4             # 系統單持倉 + 掛單 + 在途指令合計
-    max_usd_notional_x: 3.0      # 美元多、空名義各自不超過淨值的倍數（不互相抵銷）
+    max_usd_notional_x: 10.0     # 美元多、空名義各自不超過淨值的倍數（不互相抵銷）；12-06 裁定由 3 放寬到 10
     stale_market_s: 180          # 報價超過這麼久沒跳 ⟹ 不開新倉
     colleague_share: 0.5         # 同事（fx_next）策略合計風險上限 = 總止損風險額度 × 此比例
     breaker:                     # 單策略熔斷：只停該策略的新增風險
