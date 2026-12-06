@@ -7,8 +7,8 @@
  "source_file": "yt_8nioongozu8_fe1e_i03.md",
  "created": "2026-12-05T14:44:33+00:00",
  "state": "running",
- "state_note": "規則單有 3 處需要澄清；AI 補完模式，自動按批量授權補完一次",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -180,6 +180,73 @@
     "params_sha256": "c3374a43a6588c2a2af1d64ee448c4dd2484d0fbb1e369f9c12094dbea8e0d2e",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 4,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-06T02:29:59+00:00",
+   "finished": "2026-12-06T02:33:21+00:00",
+   "seconds": 202.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "04-ruling-20261206-022959",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 9606,
+     "staged_sha256": "1ffe8bd064c590b5e80c2ac1ba497cedc3d3fa2072336053bb161f73bdac607e",
+     "archive_sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261206-022958.md",
+     "staged_size_bytes": 1038,
+     "staged_sha256": "9e31c740d1221d19f887f1661fa04fe4e6056723d2554e558d7995b1bbb35340",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 287304,
+      "cached_input_tokens": 218112,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9361,
+      "reasoning_output_tokens": 3876
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 201.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 287304,
+    "cached_input_tokens": 218112,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 9361,
+    "reasoning_output_tokens": 3876
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 201.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "1d9013f2b18dd8f348f1da8b8347856a0caebcca58a598f32751a7caee8fe765",
+    "code_sha256": null,
+    "params_sha256": "c3374a43a6588c2a2af1d64ee448c4dd2484d0fbb1e369f9c12094dbea8e0d2e",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -187,7 +254,7 @@
   "errors": [],
   "n_warnings": 1,
   "warnings": [
-   "規則單第 25 行：思路概述超過 200 字"
+   "規則單第 26 行：思路概述超過 200 字"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -250,12 +317,12 @@
   "prepared_sha256": "1ffe8bd064c590b5e80c2ac1ba497cedc3d3fa2072336053bb161f73bdac607e",
   "prepared_size_bytes": 9606
  },
- "updated": "2026-12-06T02:29:58+00:00",
+ "updated": "2026-12-06T02:33:21+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 4 個錯誤",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": "ruling",
+ "running_step": "impl",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
