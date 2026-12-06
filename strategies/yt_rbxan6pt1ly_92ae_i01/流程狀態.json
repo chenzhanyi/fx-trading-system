@@ -1,0 +1,67 @@
+{
+ "code": "yt_rbxan6pt1ly_92ae_i01",
+ "title": "高/低点多K线流动性清扫(Liquidity Sweep)逆向过滤策略",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rbxan6pt1ly_92ae_i01.md",
+ "created": "2026-12-06T01:05:23+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "RBXaN6pt1lY:I01",
+  "path": "收件/視頻md/RBXaN6pt1lY_v2.7.md.docx",
+  "fingerprint": "11ccaf7563564bffe1fd813a3d1be1e968d0b3d84c1812dca820c29581538dc3",
+  "plan": "p20261204-113537-359159",
+  "title": "高/低点多K线流动性清扫(Liquidity Sweep)逆向过滤策略",
+  "family_id": "main_rbxan6pt1ly_i01_2efd7f8aa8aa",
+  "source_archive": {
+   "sha256": "98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196",
+   "size_bytes": 656284,
+   "archive_ref": "98/98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196.docx",
+   "filename": "RBXaN6pt1lY_v2.7.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "RBXaN6pt1lY:I01",
+  "fingerprint": "11ccaf7563564bffe1fd813a3d1be1e968d0b3d84c1812dca820c29581538dc3",
+  "normalized_sha256": "409aded2064e5b0ac6761e4acbdcf6a61bb14cb18c5630d543f2bd1e1b4485e2",
+  "version": "2.7",
+  "raw_sha256": "98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196",
+  "archive": {
+   "sha256": "98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196",
+   "size_bytes": 656284,
+   "archive_ref": "98/98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196.docx",
+   "filename": "RBXaN6pt1lY_v2.7.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "9d2352cbf5fc3c1bfe61d4c93d7f1a2079677d60d92276d80d900f132943fd0b",
+  "prepared_size_bytes": 6991
+ },
+ "updated": "2026-12-06T01:05:23+00:00"
+}
