@@ -263,6 +263,8 @@ def rehash(b):
                                    "risk_basis": {"size_factor": 1.0, "stop_distance_pips": 10.0}}),
     lambda b: b["risk_basis"]["sizing"].update(mode="martingale"),
     lambda b: b["shadow"].update(n_decisions=-1),
+    lambda b: b["positions"][0].update(side="short", stop=1.2, target=-1.0),   # 空單負止盈（12-06 外部審查）
+    lambda b: b["positions"][0].update(leg_id=["t1"]),                         # 不可雜湊的 leg_id 不得拋 TypeError
 ])
 def test_validator_rejects_malformed_books(mutate):
     b = good_book()

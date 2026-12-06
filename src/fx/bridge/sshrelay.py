@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import http.client
 import json
-import os
 from pathlib import Path
 import select
 import signal
@@ -153,7 +152,7 @@ def run_once(host_id: str = "windows-mt4") -> int:
         stopping.set()
         if child.poll() is None:
             try:
-                os.killpg(os.getpgid(child.pid), signal.SIGTERM)
+                child.terminate()                 # 只停 ssh；本行程收到信號後由 finally 收尾（12-06 外部審查）
             except ProcessLookupError:
                 pass
 
@@ -210,15 +209,16 @@ def run_once(host_id: str = "windows-mt4") -> int:
         except OSError:
             pass
         if child.poll() is None:
+            # ssh 與本行程同一行程組，child.pid 不是組號：killpg(child.pid) 找不到組而靜默略過，ssh 會殘留
             try:
-                os.killpg(child.pid, signal.SIGTERM)
+                child.terminate()
             except ProcessLookupError:
                 pass
             try:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(child.pid, signal.SIGKILL)
+                    child.kill()
                 except ProcessLookupError:
                     pass
                 child.wait(timeout=2)

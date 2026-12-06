@@ -189,8 +189,8 @@ def _check_leg_common(leg, where, problems):
         problems.append(f"{where}.lots 必須是正數或 null（待定手數）")
     if not _pos_num(leg["stop"]):
         problems.append(f"{where}.stop 必須是正的有限數（每個部位與掛單都必須有止損；0 = 撤掉止損，不許）")
-    if leg["target"] is not None and not _num(leg["target"]):
-        problems.append(f"{where}.target 必須是有限數或 null")
+    if leg["target"] is not None and not _pos_num(leg["target"]):
+        problems.append(f"{where}.target 必須是正的有限數或 null")
 
 
 def _size_factor_ok(value, engine) -> bool:
@@ -312,7 +312,8 @@ def validate(book) -> None:
                 _check_position(leg, f"positions[{i}]", problems, engine)
             for i, leg in enumerate(book["pending"]):
                 _check_pending(leg, f"pending[{i}]", problems, engine)
-            ids = [leg.get("leg_id") for leg in (*book["positions"], *book["pending"]) if isinstance(leg, dict)]
+            ids = [leg.get("leg_id") for leg in (*book["positions"], *book["pending"])
+                   if isinstance(leg, dict) and isinstance(leg.get("leg_id"), str)]   # 非字串的已在上面記為不合法
             if len(ids) != len(set(ids)):
                 problems.append("leg_id 在同一份目標內必須唯一")
     elif status == "invalid":

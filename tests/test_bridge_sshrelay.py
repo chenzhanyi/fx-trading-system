@@ -235,3 +235,25 @@ def test_remote_reader_discards_a_late_response_id_and_tolerates_empty_wait(monk
                              "status": 200, "body": ""}])
     channel.receive = lambda _timeout: next(responses)
     assert channel.request("heartbeat", None, b"{}", 3) == (200, b"")
+
+
+def test_run_once_reaps_an_ssh_child_that_ignores_stdin_close(tmp_path, monkeypatch):
+    """12-06 外部審查：ssh 與中繼同一行程組，舊的 killpg(child.pid) 找不到組而靜默略過，ssh 殘留。"""
+    import os
+    import sys
+    from types import SimpleNamespace
+    pidfile = tmp_path / "child.pid"
+    script = ("import json,os,signal,sys,time\n"
+              f"open({str(pidfile)!r},'w').write(str(os.getpid()))\n"
+              "sys.stdout.write(json.dumps({'v':%d,'type':'hello','phase':'handshake','protocol':%d})+'\\n')\n"
+              "sys.stdout.flush()\n"
+              "sys.stdin.readline()\n"
+              "sys.stdout.write('[]\\n'); sys.stdout.flush()\n"          # 非 dict 幀 ⟹ 中繼 return 1
+              "time.sleep(60)\n") % (sshrelay.VERSION, sshrelay.VERSION)
+    host = SimpleNamespace(enabled=True, connect_timeout_s=1)
+    monkeypatch.setattr(sshrelay, "load_hosts", lambda _s: {"windows-mt4": host})
+    monkeypatch.setattr(sshrelay, "build_ssh_command", lambda _h: [sys.executable, "-c", script])
+    assert sshrelay.run_once("windows-mt4") == 1
+    pid = int(pidfile.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
