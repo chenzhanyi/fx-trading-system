@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 from functools import lru_cache
+from pathlib import Path
 from threading import Lock, RLock, Thread
 
 from ..operations.admission import AdmissionClosed
 from ..operations.batches import BatchOperations, _canonical_sha
+from ..operations import tune_batch
 from ..operations.tune_batch import JOB_ID_RE, TERMINAL, TuneBatchError, TuneBatchRunner
 from ..screen import batch_state, tune_gate
 from ..screen.core import submission_snapshot, validation_log_path, validation_pending_path, validation_use_count
@@ -27,6 +31,12 @@ LABELS = {
     "manual": "已登記調優批次", "auto_off": "自動篩選已關閉", "candidate_not_selected": "人工候選未通過正式高原",
 }
 REGISTRY_ERRORS = (OSError, TypeError, ValueError, KeyError, AttributeError, TuneBatchError, subprocess.SubprocessError)
+# 用戶 2026-12-06 裁定：人工 `fx strategy retune` 升出的版本不經自動登記接回正式送篩；
+# 第一批已排除的家族只能經研究提名改參數重試。
+MANUAL_UPGRADE = "人工升版的版本不能自動調優送篩；如需改參數重試，請經研究提名。"
+LATER_VERSION = "此家族較早的版本已登記正式調優，新版本只能沿用原調優收據或經研究提名，不自動重新調優。"
+UNVERIFIED_UPGRADE = "升版紀錄無法與 Git 已提交原件核對，暫緩自動調優。"
+_RESEARCH_RATIONALE = re.compile(r"人工提名調參段研究 \S+ 案例 \S+，收據 (docs/research-promotions/[^；\s]+\.json)；")
 
 
 def _status(state, message=""):
@@ -116,6 +126,11 @@ class _Registry:
         self.missing_sources = set()
         self.unavailable_paths = set()
         self.retune_locks = {}
+        self.digests = {}
+        self.research = set()
+        self.manifests = ()
+        self._provenance = {}
+        self._provenance_lock = Lock()
         states = root / ".cache" / "tune-batch"
         sources = {}
         for path in states.glob("*/state.json"):
@@ -129,6 +144,7 @@ class _Registry:
                 continue
             sources.setdefault(candidate, set()).update(raw["strategies"])
         tracked = _committed_plans(root, sources)
+        self.manifests = tuple(sorted(tracked))
         for missing in sources.keys() - tracked.keys():
             self.missing_sources.update(sources[missing])
         for path, oid in tracked.items():
@@ -142,6 +158,9 @@ class _Registry:
                 self.unavailable_paths.add(path)
             if plan is None:
                 continue
+            self.digests[path] = digest
+            if plan.get("research_candidate"):
+                self.research.add(path)
             state_dir = states / digest[:12]
             saved = _document(state_dir / "state.json") if (state_dir / "state.json").exists() else {}
             if saved and saved.get("manifest_sha256") != digest:
@@ -199,20 +218,186 @@ class _Registry:
             return None, "此版本與既有搜尋方案的凍結指紋不同。"
         return match, None
 
+    @classmethod
+    def load(cls, root):
+        """Reuse the index while Git HEAD, every runner checkpoint and the read plans are unchanged."""
+        root = Path(root)
+        key = _registry_key(root)
+        if key is not None:
+            with _REGISTRY_LOCK:
+                hit = _REGISTRY_CACHE.get(root)
+            if hit and hit[0] == key and hit[1] == _manifest_key(hit[2].manifests):
+                return hit[2]
+        registry = cls(root)
+        if key is not None:
+            with _REGISTRY_LOCK:
+                _REGISTRY_CACHE[root] = (key, _manifest_key(registry.manifests), registry)
+        return registry
+
     def retuning(self, path):
-        import fcntl
+        """Read the runner's owner note. Never touch the lock: a probe must not block a CLI run."""
         lock_path = self.retune_locks.get(path)
-        if not lock_path or lock_path.is_symlink():
+        if not lock_path:
+            return False
+        owner = lock_path.with_name(tune_batch.OWNER_NAME)
+        try:
+            if owner.is_symlink():
+                return False
+            pid = json.loads(owner.read_bytes()).get("pid")
+        except (OSError, ValueError, AttributeError):
+            return False
+        if type(pid) is not int or pid <= 0:
             return False
         try:
-            with lock_path.open("rb") as handle:
-                try:
-                    fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return True
-        except FileNotFoundError:
-            pass
+            os.kill(pid, 0)
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        return True
+
+    def earlier_plans(self, code, version):
+        return [item for (c, v), items in self.plans.items() if c == code and type(v) is int and v < version
+                for item in items]
+
+    def provenance(self, directory, current):
+        """None when a version without its own plan may be registered automatically; otherwise a hold notice."""
+        code, version = directory.name, current["version"]
+        record = directory / f"screen_v2_upgrade_{code}_v{version}.json"
+        status = self.root / ".cache" / "research-promotions" / f"{code}-v{version - 1}.json"
+        key = (code, version, _signature(record), _signature(status))
+        with self._provenance_lock:
+            if key in self._provenance:
+                return self._provenance[key]
+        result = self._check_provenance(directory, current, record, status)
+        with self._provenance_lock:
+            self._provenance[key] = result
+        return result
+
+    def _check_provenance(self, directory, current, record_path, status_path):
+        code, version = directory.name, current["version"]
+        if not record_path.exists() and not record_path.is_symlink():
+            # The original frozen version. A later version without its own upgrade record
+            # cannot inherit a family that already went through formal tuning.
+            return LATER_VERSION if self.earlier_plans(code, version) else None
+        try:
+            rel = f"strategies/{code}/{record_path.name}"
+            raw = record_path.read_bytes()
+            if record_path.is_symlink() or tune_batch._git_head_blob(self.root, rel) != raw:
+                return UNVERIFIED_UPGRADE
+            record = json.loads(raw)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return UNVERIFIED_UPGRADE
+        if (not isinstance(record, dict) or record.get("change_category") != "rule_parameter_adjustment"
+                or record.get("from_strategy_code") != code or record.get("from_version") != version - 1
+                or record.get("target_version_id") != f"{code}:v{version}"
+                or not isinstance(record.get("rationale"), str)):
+            return MANUAL_UPGRADE
+        rationale = record["rationale"].strip()
+        source = {k: record.get("from_" + k) for k in FINGERPRINT}
+        if self._formal_runner(code, version, rationale, source) or self._research(code, version, rationale, status_path):
+            return None
+        return MANUAL_UPGRADE
+
+    def _formal_runner(self, code, version, rationale, source):
+        """The registered runner's deterministic reason names its committed plan and digest."""
+        for path, entry, stage, _ in self.plans.get((code, version - 1), ()):
+            if entry.get("version") != version - 1 or any(entry.get(k) and entry[k] != source[k] for k in FINGERPRINT):
+                continue
+            if stage.get("phase") in ("first_batch_fail", "candidate_not_selected", "refused", "pending", "grid"):
+                continue
+            digest = self.digests.get(path)
+            if path in self.research or not digest:
+                continue
+            rel = path.relative_to(self.root).as_posix()
+            explicit = entry.get("reason")
+            if (isinstance(explicit, str) and explicit.strip() == rationale or not explicit
+                    and f"批次清單 {rel}（sha256 {digest[:16]}）" in rationale
+                    and rationale.startswith("B 類第一批：只在調參段")):
+                return True
         return False
+
+    def _research(self, code, version, rationale, status_path):
+        """An approved, committed research nomination produced this exact upgrade."""
+        match = _RESEARCH_RATIONALE.match(rationale)
+        if not match or match[1] != f"docs/research-promotions/{code}-v{version - 1}.json":
+            return False
+        try:
+            path = self.root / match[1]
+            raw = path.read_bytes()
+            if path.is_symlink() or tune_batch._git_head_blob(self.root, match[1]) != raw:
+                return False
+            nomination = json.loads(raw)
+            progress = json.loads(status_path.read_bytes()) if not status_path.is_symlink() else {}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+        return (isinstance(nomination, dict) and nomination.get("schema") == "manual_research_nomination_v1"
+                and nomination.get("code") == code and nomination.get("target_version") == version
+                and (nomination.get("source") or {}).get("version") == version - 1
+                and nomination.get("rationale") == rationale and isinstance(progress, dict)
+                and progress.get("request_sha256") == nomination.get("request_sha256")
+                and progress.get("state") == "approved")
+
+
+_REGISTRY_CACHE = {}
+_REGISTRY_LOCK = Lock()
+
+
+def _signature(path):
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _git_dir(root):
+    dot = root / ".git"
+    if dot.is_dir():
+        return dot
+    if dot.is_file():
+        text = dot.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            found = Path(text[7:].strip())
+            return found if found.is_absolute() else (root / found).resolve()
+    return None
+
+
+def _head_key(root):
+    """The commit HEAD names, read from the ref files without starting Git."""
+    try:
+        git_dir = _git_dir(root)
+        if git_dir is None:
+            return None
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref:"):
+            return (head,)
+        ref = head[4:].strip()
+        common = git_dir
+        if (git_dir / "commondir").is_file():
+            common = (git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        for base in dict.fromkeys((git_dir, common)):
+            if (base / ref).is_file():
+                return head, (base / ref).read_text(encoding="utf-8").strip()
+        # A packed ref changes the packed-refs file whenever it moves.
+        return head, _signature(common / "packed-refs")
+    except (OSError, UnicodeError):
+        return None
+
+
+def _registry_key(root):
+    head = _head_key(root)
+    if head is None:
+        return None
+    states = root / ".cache" / "tune-batch"
+    rows = []
+    for path in sorted(states.glob("*/state.json")):
+        rows.append((path.parent.name, _signature(path), _signature(path.parent / "pause.json")))
+    return head, tuple(rows)
+
+
+def _manifest_key(paths):
+    return tuple((path, _signature(path)) for path in paths)
 
 
 class _ConsoleClient:
@@ -230,6 +415,9 @@ class _ConsoleClient:
 
     def retry_unstarted_uploads(self, code, batch_id, client_ref):
         return self.server.optimizer.retry_unstarted_uploads(code, batch_id, client_ref)
+
+    def retry_failed_cases(self, code, batch_id, client_ref):
+        return self.server.optimizer.retry_failed_cases(code, batch_id, client_ref)
 
     def screen_submit(self, items, worker="auto"):
         result = self.server.screen_jobs.submit_batch(items, worker, only_new=True)
@@ -300,7 +488,7 @@ class FormalTuning:
         if not auto_dir.exists() and not claimed:
             return directories
         try:
-            registry = _Registry(self.root)
+            registry = _Registry.load(self.root)
         except REGISTRY_ERRORS:
             registry = None
         available = []
@@ -318,6 +506,9 @@ class FormalTuning:
                     if (not match or match[3] or match[2].get("phase") not in ("screen", "done")
                             or tune_gate.untuned_b_reason(directory, current["version"]) is not None):
                         continue
+                elif match and match[0] in registry.research and match[2].get("phase") != "done":
+                    # A research manifest advances only under its own nomination.
+                    continue
                 elif match and match[0].is_relative_to(auto_dir) and match[2].get("phase") != "done":
                     member = batch_members.get(directory.name)
                     if (match[3] or match[2].get("phase") != "screen" or not member or member.get("archived")
@@ -373,7 +564,8 @@ class FormalTuning:
             return "此版本已有篩選派工收據，請核對原流程。"
         return None
 
-    def _view(self, directory, current, registry, members, *, detailed=False, record_state=None, tune_reason=UNREAD):
+    def _view(self, directory, current, registry, members, *, detailed=False, record_state=None, tune_reason=UNREAD,
+              claimed=None):
         code = directory.name
         match, fault = registry.find(code, current)
         if fault:
@@ -386,6 +578,11 @@ class FormalTuning:
                     and all(batch_state.valid_digest(entry.get(k)) for k in FINGERPRINT) and registry.retuning(path)):
                 return {**_status("retune", "正在鎖定選定參數並校驗新版本。"), "retune_in_progress": True,
                         "source_freeze": {k: entry[k] for k in IDENTITY}}, entry
+            if path in registry.research and phase not in ("done", "first_batch_fail", "candidate_not_selected"):
+                if claimed is None:
+                    claimed = self.promotions.claimed_codes()
+                if code not in claimed:
+                    return _status("held", "研究提名已暫停或結束，此正式調優同步暫停，不會自動送篩。"), entry
             if phase not in TERMINAL:
                 blocked = self._scope(directory, current, members)
                 if paused or blocked:
@@ -403,6 +600,9 @@ class FormalTuning:
                 if tune_reason != expected:
                     return _status("error", "原始調優收據與此凍結版本的首輪成績無法相互核對。"), entry
             out = _status(phase if phase in LABELS else "error", reason)
+            if phase == "error" and stage.get("resume"):
+                out["message"] = (f"{reason} 部分候選暫時失敗，自動重試已用完；失敗候選重新排隊後"
+                                  "（例如調優頁的「重試記憶體不足」），會從原批次接續，不需重新登記。")
             if phase == "first_batch_fail":
                 out["message"] = "第一批資料未找到符合條件的參數高原。"
             if phase == "screen" or phase == "done":
@@ -418,6 +618,8 @@ class FormalTuning:
                     if not isinstance(record, dict) or _identity(record) != _identity(current):
                         return _status("error", "送篩收據找不到相符的原始篩選記錄。"), entry
                 out["message"] = f"選定 v{screen['version']} 的參數，沿用正式篩選與驗證門檻。"
+                if phase == "screen" and (stuck := tune_batch.screen_stuck(screen)):
+                    return {**_status("held", stuck), "selected_params": plateau["params"]}, entry
             grid = stage.get("grid") or {}
             if phase == "grid" and not grid.get("batch_id"):
                 out.update(label="等待調優空位", message=reason or "搜尋方案已登記，等待可接調優的工作站或本機。")
@@ -458,6 +660,8 @@ class FormalTuning:
             record_state = api._record_state(rec, dict(current, status="frozen"))
         if record_state == "current":
             return _status("held", "同一凍結版本已有篩選紀錄，保留原判並等待人工處置。"), None
+        if held := registry.provenance(directory, current):
+            return _status("held", held), None
         blocked = self._scope(directory, current, members)
         if blocked:
             return _status("paused" if (members.get(code) or {}).get("paused") else "held", blocked), None
@@ -471,10 +675,11 @@ class FormalTuning:
     def catalog(self, rows):
         registry = members = None
         try:
-            registry = _Registry(self.root)
+            registry = _Registry.load(self.root)
             members = BatchOperations.screen_members(self.root / ".cache")
         except REGISTRY_ERRORS:
             pass
+        claimed = self.promotions.claimed_codes() if registry is not None and registry.research else None
         for row in rows:
             directory = self.server.app.strategies_dir / row["code"]
             current = _class_b(directory)
@@ -483,7 +688,7 @@ class FormalTuning:
                 if members is not None:
                     try:
                         out, _ = self._view(directory, current, registry, members, record_state=row["record_state"],
-                                            tune_reason=row.get("tune_required", UNREAD))
+                                            tune_reason=row.get("tune_required", UNREAD), claimed=claimed)
                     except REGISTRY_ERRORS:
                         pass
                 row["formal_tuning"] = out
@@ -495,7 +700,7 @@ class FormalTuning:
         if not current:
             raise api.ApiError(404, "此策略沒有 B 類凍結版本")
         try:
-            out, entry = self._view(directory, current, _Registry(self.root),
+            out, entry = self._view(directory, current, _Registry.load(self.root),
                                     BatchOperations.screen_members(self.root / ".cache"), detailed=parameters)
         except REGISTRY_ERRORS:
             out, entry = _status("error", "無法核對已登記的調優清單或批次紀錄。"), None
@@ -522,11 +727,13 @@ class FormalTuning:
                 raise api.ApiError(409, "凍結版本已變更，請重新載入搜尋方案")
             try:
                 members = BatchOperations.screen_members(self.root / ".cache")
-                view, _ = self._view(directory, current, _Registry(self.root), members)
+                view, _ = self._view(directory, current, _Registry.load(self.root), members)
             except REGISTRY_ERRORS as exc:
                 raise api.ApiError(409, "無法核對調優清單或所屬批次") from exc
             if not view["reviewable"] or (reason := self._admission(directory, current, members)):
                 raise api.ApiError(409, view["message"] if not view["reviewable"] else reason)
+            if reason := _Registry.load(self.root).provenance(directory, current):
+                raise api.ApiError(409, reason)
             try:
                 if not any(p.get("adjustable") for p in sheet_parameters(directory)):
                     raise api.ApiError(409, "此凍結版本沒有可登記的數值參數。")
@@ -541,7 +748,7 @@ class FormalTuning:
 
     def scan(self, directories, hosts, members):
         from ..operations.tune_registration import TuneRegistrationError, TuneRegistrationStorageError, register, sheet_parameters
-        registry = _Registry(self.root)
+        registry = _Registry.load(self.root)
         claimed = self.promotions.claimed_codes()
         paths = set()
         auto_dir = self.root / "docs" / "auto-tune"
@@ -562,14 +769,16 @@ class FormalTuning:
                     continue
                 if match:
                     path, _, stage, paused = match
-                    if path.is_relative_to(auto_dir) and not paused and stage.get("phase") not in TERMINAL:
+                    # A paused or finished research nomination also stops its formal manifest.
+                    if (path.is_relative_to(auto_dir) and not paused and path not in registry.research
+                            and (stage.get("phase") not in TERMINAL or stage.get("resume"))):
                         paths.add(path)
                     continue
                 try:
                     # Batch readiness is checked live by detail and may change before the next scan.
                     if self._scope(directory, current, members):
                         continue
-                    blocked = self._screen_evidence(directory, current)
+                    blocked = registry.provenance(directory, current) or self._screen_evidence(directory, current)
                 except (api.ApiError, OSError, ValueError) as exc:
                     self.notices[key] = _status("error", str(exc))
                     continue

@@ -753,3 +753,129 @@ def test_recovery_does_not_reauthorize_the_same_failed_submission(rejected_grid,
     assert runner.tick()["counts"] == {"error": 1}
     assert recover_grid(runner, apply=True) == audit
     assert runner.tick()["counts"] == {"error": 1} and attempts == [audit["client_ref"]]
+
+
+# ── 2026-12-06 審查 #4：單一候選暫時失敗不讓整份調優永久終止 ────────────────────────────
+def _fail_first_case(client, code_kind, kind=None, times=1):
+    """Fail the first non-baseline case of the matching batch on its first `times` completions."""
+    original = client.optimize_get
+    left = {"n": times}
+
+    def get(code, batch_id):
+        batch = original(code, batch_id)
+        if batch["client_ref"].endswith(code_kind) and batch["status"] == "done" and left["n"] > 0:
+            stored = client.batches[batch_id]
+            if not stored.get("_failed_once"):
+                stored["_failed_once"] = True
+                left["n"] -= 1
+                case = next(c for c in stored["cases"] if not c["baseline"])
+                case.update(status="failed", message="MemoryError: Windows 記憶體不足", pips=None)
+                if kind:
+                    case["error_kind"] = kind
+                batch = copy.deepcopy(stored)
+        return batch
+    client.optimize_get = get
+    return client
+
+
+def _requeue(client):
+    calls = []
+
+    def retry(code, batch_id, ref):
+        calls.append((code, batch_id, ref))
+        batch = client.batches[batch_id]
+        failed = [c for c in batch["cases"] if c["status"] == "failed"]
+        if not failed or any(c.get("error_kind") == "contract" for c in failed):
+            return None
+        for case in failed:
+            case.update(status="queued", message="")
+            case.pop("error_kind", None)
+        batch.update(status="queued", left=0)
+        batch.pop("_failed_once", None)
+        return copy.deepcopy(batch)
+    client.retry_failed_cases = retry
+    return calls
+
+
+def test_transient_grid_case_failure_is_retried_on_the_same_batch(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = _fail_first_case(FakeClient({"b": losing}, polls=0), "grid")
+    calls = _requeue(client)
+    status = runner_for(root, path, client, []).run(poll_seconds=0)
+    assert status["strategies"]["b"]["phase"] == "first_batch_fail"
+    assert len(calls) == 1 and len(client.submits) == 1
+    grid = json.loads((root / ".cache" / "tb" / "state.json").read_text())["strategies"]["b"]["grid"]
+    assert grid["case_retries"] == 1 and grid["state"] == "done"
+
+
+def test_exhausted_retries_stop_resumably_and_adopt_the_manual_memory_retry(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = FakeClient({"b": losing}, polls=0)
+    runner = runner_for(root, path, client, [])
+    original = client.optimize_get
+
+    def always_fail(code, batch_id):
+        batch = original(code, batch_id)
+        if batch["status"] == "done" and not client.batches[batch_id].get("retried_by_user"):
+            stored = client.batches[batch_id]
+            stored["cases"][1].update(status="failed", message="MemoryError: Windows 記憶體不足", pips=None)
+            batch = copy.deepcopy(stored)
+        return batch
+    client.optimize_get = always_fail
+    assert runner.tick()["counts"] == {"error": 1}
+    st = runner.state["strategies"]["b"]
+    assert st["resume"] == {"phase": "grid", "job": "grid"}
+    # The operator's "retry memory" button requeues the same optimizer batch.
+    batch = client.batches[st["grid"]["batch_id"]]
+    batch["retried_by_user"] = True
+    batch["cases"][1].update(status="queued")
+    batch["status"] = "queued"
+    result = runner_for(root, path, client, []).tick()
+    assert result["counts"] == {"first_batch_fail": 1} and len(client.submits) == 1
+
+
+def test_contract_violation_is_not_retried_or_resumed(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = _fail_first_case(FakeClient({"b": losing}, polls=0), "grid", kind="contract")
+    calls = _requeue(client)
+    runner = runner_for(root, path, client, [])
+    assert runner.tick()["counts"] == {"error": 1}
+    assert not calls and "resume" not in runner.state["strategies"]["b"]
+
+
+def test_failed_non_core_scan_marks_parameter_unknown_and_still_screens(tmp_path):
+    root, path = make_repo(tmp_path, [entry("a")])
+    client = _fail_first_case(FakeClient({"a": plateau_score}, polls=0), "scan-rr")
+    status = runner_for(root, path, client, []).run(poll_seconds=0)
+    row = status["strategies"]["a"]
+    assert row["phase"] == "done" and row["expandable_unknown"] == ["rr"]
+    assert client.screens == [[{"code": "a", "version": 2}]]
+
+
+def test_repeatedly_skipped_screen_submission_is_surfaced_as_held(tmp_path):
+    from fx.operations import tune_batch
+
+    root, path = make_repo(tmp_path, [entry("c", non_core_scan={})])
+    client = FakeClient({"c": lambda _: (2.0, 50)}, polls=0)
+    client.screen_rejections.extend({"status": "skipped", "reason": "同版本已在隊列"}
+                                    for _ in range(tune_batch.SCREEN_STUCK_ATTEMPTS))
+    runner = runner_for(root, path, client, [])
+    for _ in range(tune_batch.SCREEN_STUCK_ATTEMPTS):
+        runner.tick()
+    screen = runner.state["strategies"]["c"]["screen"]
+    assert screen["skipped"] == tune_batch.SCREEN_STUCK_ATTEMPTS and "held" not in runner.status()["strategies"]["c"]
+    screen["skipped_since"] = "2026-01-01T00:00:00+00:00"
+    held = runner.status()["strategies"]["c"]["held"]
+    assert "同版本已在隊列" in held and "略過" in held
+    runner._save()
+    assert runner.tick()["counts"] == {"done": 1}
+    assert "skipped" not in runner.state["strategies"]["c"]["screen"]
+
+
+def test_runner_publishes_owner_note_only_while_holding_the_lock(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    runner = runner_for(root, path, FakeClient({"b": losing}), [])
+    owner = runner.state_dir / "runner.owner"
+    with runner._runner_lock() as acquired:
+        assert acquired and json.loads(owner.read_text())["pid"] > 0
+    assert not owner.exists()

@@ -38,6 +38,11 @@ BASES = ("usd", "screen")
 STRATEGY_FILES = ("規則單.md", "strategy.py", "凍結.json")
 METRICS = ("n_trades", "net_pnl_usd", "max_drawdown_pct", "expectancy_usd", "win_rate")
 WAITING_FOR_WORKER = "等待 Windows 工作站就緒"
+CONTRACT_KIND = "contract"
+
+
+class CaseContractError(RuntimeError):
+    """The case no longer matches its registered freeze, window, market data or cost basis."""
 WAITING_FOR_ACCEPTANCE = "Windows 工作站暫停接收研究任務"
 WAITING_FOR_CAPACITY = "等待工作站空出運算位置（影子運行優先）"
 
@@ -260,6 +265,44 @@ class Optimizer:
                     case.pop("error_kind", None)
             batch.update(status="queued", message="")
             self._write(batch)
+            self.wake.set()
+            return self._public(batch)
+
+    def retry_failed_cases(self, code, batch_id, client_ref):
+        """Requeue transient failed candidates of one finished formal grid (memory, remote crash).
+
+        Contract violations are never requeued. Returns None when nothing can be retried.
+        """
+        if (not isinstance(code, str) or not CODE_RE.fullmatch(code)
+                or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)
+                or not isinstance(client_ref, str) or not re.fullmatch(
+                    rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-(?:grid|scan-[A-Za-z_][A-Za-z0-9_]*)", client_ref)):
+            return None
+        with self.lock:
+            path = self.root / batch_id / "batch.json"
+            try:
+                if path.is_symlink() or path.parent.is_symlink():
+                    return None
+                batch = json.loads(path.read_text(encoding="utf-8"))
+                if (batch["id"] != batch_id or batch["strategy"] != code or batch.get("client_ref") != client_ref
+                        or batch.get("basis") != "screen" or batch.get("mode") != "manual"
+                        or batch["status"] not in ("done", "failed")):
+                    return None
+                failed = [c for c in batch["cases"] if c["status"] == "failed"]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return None
+            if not failed or any(c.get("error_kind") == CONTRACT_KIND for c in failed):
+                return None
+            if self.stop.is_set() or sum(
+                    b.get("status") in ("queued", "running", "paused") for b in self._batches()) >= 16:
+                raise ApiError(409, "調優隊列已滿，稍後重試暫時失敗的候選")
+            for case in failed:
+                case.update(status="queued", message="")
+                case.pop("error_kind", None)
+            batch["case_retries"] = int(batch.get("case_retries") or 0) + 1
+            batch.update(status="queued", message="暫時失敗的候選已排回隊列重試")
+            self._write(batch)
+            self._ensure_thread()
             self.wake.set()
             return self._public(batch)
 
@@ -662,7 +705,7 @@ class Optimizer:
                     root = self.root / batch["id"] / "strategies"
                     snapshot = freeze_status(root / batch["strategy"])
                     if snapshot["status"] != "frozen" or snapshot.get("deps_changed"):
-                        raise RuntimeError("凍結快照或引擎版本已變更，請重新校驗策略後再送出")
+                        raise CaseContractError("凍結快照或引擎版本已變更，請重新校驗策略後再送出")
                     request = case["request"]
                     # Older persisted optimize batches predate these fields;
                     # their historical effective cost was zero.
@@ -676,10 +719,10 @@ class Optimizer:
                         request.setdefault("trade_through_pips", 0.0)
                     start, end = segment_range(self.app.segments, "tune")
                     if not start <= pd.Timestamp(request["start"], tz="UTC") < pd.Timestamp(request["end"], tz="UTC") <= end:
-                        raise RuntimeError("調參段設定已變更，請在目前調參段內重新送出")
+                        raise CaseContractError("調參段設定已變更，請在目前調參段內重新送出")
                     market_files = batch.get("market_files")
                     if market_files is not None and self._market_files(request) != market_files:
-                        raise RuntimeError("調參行情已更新，請用同一份行情重新送出整批調優")
+                        raise CaseContractError("調參行情已更新，請用同一份行情重新送出整批調優")
                     tag = f"opt-{batch['id']}-{case['id']}"
                     run_id = self.jobs._find_run("", tag)
                     if run_id and not (self.app.run_dir(run_id) / "summary.json").is_file():
@@ -721,12 +764,12 @@ class Optimizer:
                     params = json.loads((self.app.run_dir(run_id) / "params.json").read_text(encoding="utf-8"))
                     mismatch = backtest_overrides_mismatch(params, request)
                     if mismatch:
-                        raise RuntimeError(f"結果成本與請求不符（{mismatch}），未接受此案例")
+                        raise CaseContractError(f"結果成本與請求不符（{mismatch}），未接受此案例")
                     summary = self.app.load_json(self.app.run_dir(run_id) / "summary.json")
                     if not isinstance(summary, dict):
-                        raise RuntimeError("結果 summary 格式不正確，未接受此案例")
+                        raise CaseContractError("結果 summary 格式不正確，未接受此案例")
                     if market_files is not None and self._market_files(request) != market_files:
-                        raise RuntimeError("調參行情已更新，請用同一份行情重新送出整批調優")
+                        raise CaseContractError("調參行情已更新，請用同一份行情重新送出整批調優")
                     metrics = {k: summary.get(k) for k in METRICS}
                     if metrics["n_trades"] == 0:
                         metrics.update(net_pnl_usd=0, max_drawdown_pct=0)
@@ -756,6 +799,8 @@ class Optimizer:
                         self._wait_for_worker(batch)
                         return
                     case.update(status="failed", message=str(exc)[-500:])
+                    if isinstance(exc, CaseContractError):
+                        case["error_kind"] = CONTRACT_KIND
                 with self.lock:
                     self._write(batch)
             if not self.stop.is_set():

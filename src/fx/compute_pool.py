@@ -288,6 +288,8 @@ class _Reservation(NamedTuple):
     cost_mib: int
     reserved_at: float
     available_bytes: dict[str, int]
+    # Shadow pipelines on the station at admission; later starts explain part of a drop.
+    shadow: int = 0
 
 
 def _checked_at(row):
@@ -326,16 +328,23 @@ def _probe_samples(cached, dispatch, previous):
     return latest, samples or [None]
 
 
-def _pending_bytes(held, checked, resource, available):
-    """Estimated memory still to be consumed, including jobs that are staging on a newer probe."""
+def _pending_bytes(held, checked, resource, available, *, shadow_count=0, shadow_cost_mib=0):
+    """Estimated memory still to be consumed, including jobs that are staging on a newer probe.
+
+    A drop is credited to a job only up to its own reserved bytes and only for the part the
+    probes actually measured. Memory taken by shadow pipelines started after the admission is
+    not the job's consumption, so that share of the drop stays charged to the job.
+    """
     reflected = pending = 0
     for job in reversed(held):
         cost = job.cost_mib * MIB
         used = 0
-        if checked is not None and checked > job.reserved_at:
+        baseline = job.available_bytes.get(resource) if isinstance(job.available_bytes, dict) else None
+        if checked is not None and checked > job.reserved_at and type(baseline) is int and baseline > 0:
             # A newer job can only account for a drop since its own admission. Remove that
             # portion before looking at the longer interval of each earlier job.
-            drop = job.available_bytes[resource] - available - reflected
+            explained = max(0, shadow_count - job.shadow) * shadow_cost_mib * MIB
+            drop = baseline - available - reflected - explained
             used = min(cost, max(0, drop))
         reflected += used
         pending += cost - used
@@ -352,7 +361,8 @@ def _memory_slots(st, shadow_count, cost, ps, slots, *, held=(), checked=None, a
             available = live_mib * MIB
         if available is None:
             continue
-        remaining = available - _pending_bytes(held, checked, resource, available)
+        remaining = available - _pending_bytes(held, checked, resource, available, shadow_count=shadow_count,
+                                               shadow_cost_mib=ps["cost_mib"]["shadow_pipeline"])
         if resource == "physical" and live_mib is not None:
             slots = min(slots, (remaining - st.get("free_floor_mib", 0) * MIB) // cost_bytes)
         # The Windows worker checks each required_* floor before starting the next process.
@@ -393,7 +403,8 @@ def _burst_slots(st, shadow_count, ps, row, owner, reservations):
                 or (admission.get("required_commit_bytes") and type(admission.get("commit_available_bytes")) is not int)):
             limit = 1
             if active:
-                return 0, "memory"
+                # The one slot without a positive admission report is occupied, not short of memory.
+                return 0, "busy"
     return _memory_slots(st, shadow_count, cost, ps, limit - active, held=reservations.values(),
                          checked=_checked_at(row), admission=admission if limit > 1 else None)
 
@@ -660,6 +671,7 @@ class ComputePool:
                 "live_free_mib": st["live_free_mib"], "free_floor_mib": st["free_floor_mib"],
                 "budget_mib": st["budget_mib"]}
             statuses.append(({"screen_slots": st["screen_slots"], "owner": active_owner, "free_slots": free,
+                              "shadow_count": count,
                               "active_screens": len(held) if active_owner == "screen" else 0, "blocked": blocked}, sample))
         status, sample = min(statuses, key=lambda item: item[0]["free_slots"])
         observation = (latest, sample) if sample is not None else None
@@ -686,7 +698,8 @@ class ComputePool:
             reports = [(sample or {}).get("admission") for sample in samples]
             available = {resource: min(_available_bytes(report, resource) or 0 for report in reports)
                          for resource in ("physical", "commit")}
-            self._reservations.setdefault(worker, {})[job_id] = _Reservation(owner, cost, reserved_at, available)
+            self._reservations.setdefault(worker, {})[job_id] = _Reservation(owner, cost, reserved_at, available,
+                                                                             status["shadow_count"])
             if observation is not None and observation != self._last_probe.get(worker):
                 self._last_probe[worker] = deepcopy(observation)
             return True

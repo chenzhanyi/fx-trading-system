@@ -1,5 +1,6 @@
 """Regressions at the boundaries of automatic tuning, formal screening and the dashboard."""
 import json
+import os
 from threading import Event
 from types import SimpleNamespace
 
@@ -275,11 +276,14 @@ def test_only_active_registered_retune_can_explain_a_transient_change(screen_sit
     original = code.read_text()
     code.write_text(original + '\n# new parameters in verification\n')
     endpoint = '/api/screen/upgrading/job'
+    owner = checkpoint.parent/'runner.owner'
     with (checkpoint.parent/'runner.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        owner.write_text(json.dumps({'pid': os.getpid()}))
         advertised = _request(server, 'GET', endpoint)[1]['formal_tuning']
         assert advertised['retune_in_progress'] is True
         assert advertised['source_freeze'] == {k: current[k] for k in formal.IDENTITY}
+        owner.unlink()
     assert 'formal_tuning' not in _request(server, 'GET', endpoint)[1]
     code.write_text(original)
     state['strategies'][directory.name] = {'phase': 'done'}
@@ -290,3 +294,168 @@ def test_only_active_registered_retune_can_explain_a_transient_change(screen_sit
     checkpoint.write_text(json.dumps(state))
     detail = server.formal_tuning.detail(directory.name)
     assert detail['state'] == 'error' and '原始登記清單' in detail['message']
+
+
+# ── 2026-12-06 審查 #1：人工升版不經自動登記接回正式送篩 ────────────────────────────
+def bump_version(directory, rationale=None):
+    """Freeze v2 of a class-B fixture, optionally with the upgrade record `retune` writes."""
+    from fx.stratgen.sheet import file_sha256, sheet_sha256
+
+    sheet = directory / '規則單.md'
+    sheet.write_text(sheet.read_text().replace('| 版本 | 1 |', '| 版本 | 2 |')
+                     .replace('| entry_hour | 8 |', '| entry_hour | 9 |'))
+    code = directory / 'strategy.py'
+    code.write_text(code.read_text().replace('"entry_hour": 8', '"entry_hour": 9'))
+    f = directory / '凍結.json'
+    doc = json.loads(f.read_text())
+    old = doc['current']
+    new = dict(old, version=2, sheet_sha256=sheet_sha256(sheet), code_sha256=file_sha256(code))
+    doc['current'] = new
+    doc['history'] = [{k: old[k] for k in ('version', 'date', 'sheet_sha256', 'code_sha256')},
+                      {k: new[k] for k in ('version', 'date', 'sheet_sha256', 'code_sha256')}]
+    f.write_text(json.dumps(doc, ensure_ascii=False))
+    (directory / '校驗記錄.json').write_text(json.dumps({'passed': True, **{k: new[k] for k in formal.FINGERPRINT}}))
+    if rationale is not None:
+        (directory / f'screen_v2_upgrade_{directory.name}_v2.json').write_text(json.dumps({
+            'schema': 'screen_v2_upgrade_reason_v1', 'change_category': 'rule_parameter_adjustment',
+            'from_strategy_code': directory.name, 'from_version': 1, 'target_version_id': f'{directory.name}:v2',
+            'from_sheet_sha256': old['sheet_sha256'], 'from_code_sha256': old['code_sha256'],
+            'rationale': rationale}, ensure_ascii=False))
+    root = directory.parent.parent
+    git(root, 'add', '--', 'strategies')
+    git(root, 'commit', '-qm', f'{directory.name} v2')
+    return new
+
+
+def _plans(root, code):
+    return sorted(p.name for p in (root / 'docs/auto-tune').glob(f'{code}-v*.json'))
+
+
+def _ready(server, monkeypatch):
+    enable_two_rounds()
+    server.screen_jobs.set_auto_enabled(True)
+    monkeypatch.setattr(server.compute_pool, 'can_start', lambda *a, **k: False)
+
+
+def test_manual_retune_version_is_held_instead_of_auto_registered(screen_site, monkeypatch):
+    server, _, _ = screen_site
+    root = server.app.strategies_dir.parent
+    manual = add_frozen(server.app.strategies_dir, 'manual_up')
+    fresh = add_frozen(server.app.strategies_dir, 'plain_v2')
+    commit_strategies(root)
+    _ready(server, monkeypatch)
+    bump_version(manual, rationale='在一般回測頁試過 entry_hour=9 比較好')
+    bump_version(fresh)            # A re-frozen version that never had an upgrade or a plan.
+    server.formal_tuning.scan([manual, fresh], [], {})
+    assert _plans(root, 'manual_up') == []
+    detail = server.formal_tuning.detail('manual_up')
+    assert detail['state'] == 'held' and detail['message'] == formal.MANUAL_UPGRADE
+    assert _plans(root, 'plain_v2') == [p for p in _plans(root, 'plain_v2') if p.startswith('plain_v2-v2-')] != []
+
+
+def test_new_version_after_formal_tuning_is_not_auto_registered_again(screen_site, monkeypatch):
+    from fx.operations.tune_registration import register
+
+    server, _, _ = screen_site
+    root = server.app.strategies_dir.parent
+    failed = add_frozen(server.app.strategies_dir, 'failed_fam')
+    tuned = add_frozen(server.app.strategies_dir, 'tuned_fam')
+    commit_strategies(root)
+    _ready(server, monkeypatch)
+    plans = {d.name: register(root, d, freeze_status(d)) for d in (failed, tuned)}
+    state_dir = root / '.cache/tune-batch'
+    path = plans['failed_fam']
+    digest = formal._canonical_sha(json.loads(path.read_text()))
+    (state_dir / digest[:12]).mkdir(parents=True)
+    (state_dir / digest[:12] / 'state.json').write_text(json.dumps({
+        'manifest_path': path.relative_to(root).as_posix(), 'manifest_sha256': digest,
+        'strategies': {'failed_fam': {'phase': 'first_batch_fail'}}}))
+    # First-batch-failed family: a re-freeze without an upgrade record is not auto-tuned again.
+    bump_version(failed)
+    # The registered runner's own upgrade whose checkpoint was lost.
+    rel = plans['tuned_fam'].relative_to(root).as_posix()
+    sha = formal._canonical_sha(json.loads(plans['tuned_fam'].read_text()))
+    bump_version(tuned, rationale=f'B 類第一批：只在調參段 2015-01-01～2021-01-01 跑事前登記的網格，取高原中心；'
+                                  f'批次清單 {rel}（sha256 {sha[:16]}）')
+    server.formal_tuning.scan([failed, tuned], [], {})
+    assert [p for p in _plans(root, 'failed_fam') if '-v2-' in p] == []
+    assert server.formal_tuning.detail('failed_fam')['message'] == formal.LATER_VERSION
+    # The runner's upgrade is recognised (not a manual retune) and keeps pointing at the original receipt.
+    assert [p for p in _plans(root, 'tuned_fam') if '-v2-' in p] == []
+    assert '原調優清單升版' in server.formal_tuning.detail('tuned_fam')['message']
+
+
+def test_registry_is_reused_while_head_and_checkpoints_are_unchanged(screen_site, monkeypatch):
+    server, _, _ = screen_site
+    root = server.app.strategies_dir.parent
+    directory = add_frozen(server.app.strategies_dir, 'cached')
+    commit_strategies(root)
+    _ready(server, monkeypatch)
+    server.formal_tuning.scan([directory], [], {})
+    first = formal._Registry.load(root)
+    calls = []
+    run = formal.subprocess.run
+    monkeypatch.setattr(formal.subprocess, 'run', lambda *a, **k: calls.append(a) or run(*a, **k))
+    for _ in range(3):
+        server.formal_tuning.detail('cached')
+        assert formal._Registry.load(root) is first
+    assert calls == []
+    checkpoint, = (root / '.cache/tune-batch').glob('*/state.json')
+    checkpoint.write_text(checkpoint.read_text() + '\n')
+    assert formal._Registry.load(root) is not first and calls
+
+
+def test_retuning_probe_never_takes_the_runner_lock(screen_site, monkeypatch):
+    import fcntl
+
+    server, _, _ = screen_site
+    root = server.app.strategies_dir.parent
+    registry = formal._Registry(root)
+    lock = root / '.cache/tune-batch/abc/runner.lock'
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    path = root / 'docs/auto-tune/x.json'
+    registry.retune_locks[path] = lock
+    monkeypatch.setattr(fcntl, 'flock', lambda *a: (_ for _ in ()).throw(AssertionError('probe locked')))
+    assert registry.retuning(path) is False
+    (lock.parent / 'runner.owner').write_text(json.dumps({'pid': os.getpid()}))
+    assert registry.retuning(path) is True
+
+
+def test_unclaimed_research_manifest_is_not_advanced_by_the_background_scan(screen_site, monkeypatch):
+    from fx.operations.tune_registration import register
+
+    server, _, _ = screen_site
+    root = server.app.strategies_dir.parent
+    directory = add_frozen(server.app.strategies_dir, 'nominated')
+    commit_strategies(root)
+    _ready(server, monkeypatch)
+    register(root, directory, freeze_status(directory),
+             research_candidate={'request_sha256': 'c' * 64, 'params': {'entry_hour': 8, 'stop_pips': 20.0, 'hold': 1}})
+    server.formal_tuning.scan([directory], [], {})
+    assert not (root / '.cache/tune-batch').exists()
+    detail = server.formal_tuning.detail('nominated')
+    assert detail['state'] == 'held' and '研究提名' in detail['message']
+
+
+def test_only_an_approved_research_nomination_vouches_for_its_upgrade(tmp_path):
+    root = tmp_path
+    directory = add_frozen(root / 'strategies', 'research_up')
+    commit_strategies(root)
+    receipt = 'docs/research-promotions/research_up-v1.json'
+    rationale = f'人工提名調參段研究 abcdef012345 案例 03，收據 {receipt}；固定本組參數，再由事前登記的固定手數正式高原與 B 類門檻獨立複核。'
+    nomination = {'schema': 'manual_research_nomination_v1', 'code': 'research_up', 'target_version': 2,
+                  'source': {'version': 1}, 'rationale': rationale, 'request_sha256': 'd' * 64}
+    (root / receipt).parent.mkdir(parents=True)
+    (root / receipt).write_text(json.dumps(nomination, ensure_ascii=False))
+    git(root, 'add', '--', receipt)
+    current = bump_version(directory, rationale=rationale)
+    status = root / '.cache/research-promotions/research_up-v1.json'
+    status.parent.mkdir(parents=True)
+    for state, expected in (('blocked', formal.MANUAL_UPGRADE), ('approved', None)):
+        status.write_text(json.dumps({'state': state, 'request_sha256': 'd' * 64}))
+        assert formal._Registry(root).provenance(directory, current) == expected
+    other = add_frozen(root / 'strategies', 'copied_reason')
+    git(root, 'add', '--', 'strategies')
+    git(root, 'commit', '-qm', 'other')
+    assert formal._Registry(root).provenance(other, bump_version(other, rationale=rationale)) == formal.MANUAL_UPGRADE

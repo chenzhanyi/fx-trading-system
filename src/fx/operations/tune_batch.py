@@ -62,6 +62,14 @@ CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 JOB_ID_RE = re.compile(r"[a-f0-9]{12}")
 HASH_FIELDS = ("sheet_sha256", "code_sha256")
 SCREEN_STATES = {"queued", "running", "done", "skipped"}
+# 單一候選暫時失敗（記憶體不足、遠端中斷）時自動重排的次數上限；用完才停在可接續的異常。
+CASE_RETRY_LIMIT = 2
+# 合約違反（凍結、區間、行情或成本與登記不符）不重試，照舊失敗關閉。
+CONTRACT_KIND = "contract"
+# 送篩連續被略過達這個次數且超過這段時間，就在頁面標成暫緩並寫明原因。
+SCREEN_STUCK_ATTEMPTS = 10
+SCREEN_STUCK_SECONDS = 2 * 3600
+OWNER_NAME = "runner.owner"
 
 
 class TuneBatchError(Exception):
@@ -70,6 +78,34 @@ class TuneBatchError(Exception):
 
 class ConsoleUnavailable(TuneBatchError):
     """The request may have reached the queue. Keep its receipt until reconciliation."""
+
+
+class CaseFailure(TuneBatchError):
+    """Transient candidate failures. The strategy stops at an error that a retried batch can resume."""
+
+    def __init__(self, message, resume):
+        super().__init__(message)
+        self.resume = resume
+
+
+def screen_stuck(screen, now=None):
+    """Reason text when screen submission has kept coming back skipped; None otherwise."""
+    if not isinstance(screen, dict):
+        return None
+    count, since = screen.get("skipped"), screen.get("skipped_since")
+    if type(count) is not int or count < SCREEN_STUCK_ATTEMPTS or not isinstance(since, str):
+        return None
+    try:
+        started = datetime.fromisoformat(since)
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    if (now - started).total_seconds() < SCREEN_STUCK_SECONDS:
+        return None
+    reason = str(screen.get("message") or "未說明原因")[:200]
+    return f"送篩已連續 {count} 次被略過（{reason}），請核對篩選隊列及此版本的送篩資格。"
 
 
 def _temporary_response(status, message):
@@ -529,6 +565,8 @@ class TuneBatchRunner:
                 row["plateau"] = {"status": st["plateau"]["status"], "params": st["plateau"].get("params")}
             if st.get("expand"):
                 row["expandable_params"] = st["expand"].get("params")
+                if st["expand"].get("unknown"):
+                    row["expandable_unknown"] = st["expand"]["unknown"]
             if st.get("screen", {}).get("job_id"):
                 row["screen_job"] = st["screen"]["job_id"]
             waiting = [j.get("message") for j in self._jobs(st) if j.get("message")]
@@ -536,6 +574,8 @@ class TuneBatchRunner:
                 waiting.append(st["waiting"])
             if (st.get("screen") or {}).get("message"):
                 waiting.append(st["screen"]["message"])
+            if stuck := screen_stuck(st.get("screen")):
+                row["held"] = stuck
             if waiting:
                 row["waiting"] = waiting
             rows[code] = row
@@ -610,7 +650,7 @@ class TuneBatchRunner:
         history = historical_evidence(directory, identity)
         upgrade = directory / f"screen_v2_upgrade_{code}_v{version + 1}.json"
         if (upgrade.exists() or upgrade.is_symlink() or any(history[k] for k in (
-                "issues", "fixed_anchor", "archived_record", "current_record", "validation_uses", "validation_pending",
+                "issues", "fixed_anchor", "current_record", "validation_uses", "validation_pending",
                 "holdout_uses"))):
             raise TuneBatchError("已有升版、篩選、驗證或保留段痕跡，或歷史無法核對，不能重新派工")
         ledger = locations(directory.parent.parent)[3]
@@ -749,20 +789,87 @@ class TuneBatchRunner:
             return False
         if status not in ("done", "failed"):
             raise TuneBatchError(f"調優批次 {job['batch_id']} 狀態無法核對")
-        cases = []
-        for case in batch.get("cases") or []:
-            pips = case.get("pips") or {}
-            cases.append({"id": case.get("id"), "params": case.get("params"), "baseline": bool(case.get("baseline")),
-                          "status": case.get("status"), "expectancy_pips": pips.get("expectancy_pips"),
-                          "n_trades": pips.get("n_trades"), "message": (case.get("message") or "")[-200:]})
+        cases = self._cases(batch)
         if status == "failed" or not self._complete_cases(code, job, cases):
+            failed = [c for c in cases if c["status"] == "failed"]
+            contract = any(c.get("error_kind") == CONTRACT_KIND for c in failed)
+            retry = getattr(self.client, "retry_failed_cases", None)
+            defaults = self.state["strategies"][code]["preflight"]["defaults"]
+            if (failed and not contract and retry is not None and job.get("case_retries", 0) < CASE_RETRY_LIMIT
+                    and matches_registered_grid(job["values"], cases, defaults)
+                    and all(c["status"] in ("done", "failed") for c in cases)):
+                if can_submit and not can_submit(code, version):
+                    return False
+                resumed = retry(code, job["batch_id"], job["client_ref"])
+                if resumed is not None:
+                    self._check_batch(code, version, job, resumed)
+                    if resumed["id"] != job["batch_id"]:
+                        raise TuneBatchError("重試候選的調優收據與原網格不符")
+                    job["case_retries"] = job.get("case_retries", 0) + 1
+                    job["message"] = f"{len(failed)} 組候選暫時失敗，已排回原批次重試（第 {job['case_retries']} 次）"
+                    self._save()
+                    self._event(code, f"{job['kind']}_cases_retried", batch_id=job["batch_id"],
+                                attempt=job["case_retries"], failed=len(failed))
+                    return True
             message = next((c["message"] for c in cases if c["status"] != "done" and c["message"]), "")
             job.update(state="failed", cases=cases, message=message or batch.get("message") or "調優計算或網格成績不完整")
+            job["contract"] = contract or not failed
         else:
             job.update(state="done", cases=cases, message="")
         self._save()
         self._event(code, f"{job['kind']}_{job['state']}", batch_id=job["batch_id"])
         return True
+
+    @staticmethod
+    def _cases(batch):
+        cases = []
+        for case in batch.get("cases") or []:
+            pips = case.get("pips") or {}
+            row = {"id": case.get("id"), "params": case.get("params"), "baseline": bool(case.get("baseline")),
+                   "status": case.get("status"), "expectancy_pips": pips.get("expectancy_pips"),
+                   "n_trades": pips.get("n_trades"), "message": (case.get("message") or "")[-200:]}
+            if case.get("status") == "failed" and case.get("error_kind"):
+                row["error_kind"] = str(case["error_kind"])[:40]
+            cases.append(row)
+        return cases
+
+    def _failed_job(self, job, label, resume):
+        message = f"{label}失敗：{job.get('message')}"
+        if job.get("contract"):
+            raise TuneBatchError(message)
+        raise CaseFailure(message, resume)
+
+    def _resume_retried(self) -> bool:
+        """Adopt a batch whose failed candidates were requeued after the strategy stopped on them."""
+        changed = False
+        for code, st in self.state["strategies"].items():
+            resume = st.get("resume")
+            if st.get("phase") != "error" or not isinstance(resume, dict) or code not in self.entries:
+                continue
+            job = st.get("grid") if resume.get("job") == "grid" else None
+            if not isinstance(job, dict) or not isinstance(job.get("batch_id"), str):
+                continue
+            try:
+                batch = self.client.optimize_get(code, job["batch_id"])
+                self._check_batch(code, self.entries[code]["version"], job, batch)
+            except Exception:  # noqa: BLE001 - 查不到就維持原異常，下一輪再看
+                continue
+            if batch.get("id") != job["batch_id"]:
+                continue
+            status = batch.get("status")
+            if not (status in ("queued", "running", "paused")
+                    or status == "done" and self._complete_cases(code, job, self._cases(batch))):
+                continue
+            previous = st.pop("error", None)
+            st.pop("resume")
+            st["phase"] = resume.get("phase", "grid")
+            job.update(state="submitted", message="")
+            job.pop("contract", None)
+            st.setdefault("resumed", []).append({"at": _now(), "error": previous})
+            self._save()
+            self._event(code, "resumed", batch_id=job["batch_id"], message=previous)
+            changed = True
+        return changed
 
     # 每份策略的步驟
     def _advance(self, code, choose_worker, can_submit) -> bool:
@@ -786,7 +893,7 @@ class TuneBatchRunner:
         if phase == "grid":
             changed = self._drive_job(code, entry["version"], st["grid"], choose_worker, can_submit)
             if st["grid"]["state"] == "failed":
-                raise TuneBatchError(f"核心網格調優失敗：{st['grid'].get('message')}")
+                self._failed_job(st["grid"], "核心網格調優", {"phase": "grid", "job": "grid"})
             if st["grid"]["state"] != "done":
                 return changed
             from ..tuning.plateau import select_plateau_centre
@@ -817,9 +924,10 @@ class TuneBatchRunner:
             changed = False
             for job in st["scans"].values():
                 changed |= self._drive_job(code, entry["version"], job, choose_worker, can_submit)
-                if job["state"] == "failed":
+                if job["state"] == "failed" and job.get("contract"):
                     raise TuneBatchError(f"非核心掃描 {job['kind']} 失敗：{job.get('message')}")
-            if all(j["state"] == "done" for j in st["scans"].values()):
+            # 非核心掃描暫時失敗、重試用完時不擋核心高原送篩；該參數標成「未知」。
+            if all(j["state"] in ("done", "failed") for j in st["scans"].values()):
                 st["phase"] = "mark"
                 self._save()
                 return True
@@ -828,13 +936,20 @@ class TuneBatchRunner:
             from ..tuning.expand import expand_mark
             defaults = st["preflight"]["defaults"]
             baseline = next((c for c in st["grid"]["cases"] if c["baseline"] and c["status"] == "done"), None)
-            scans = {}
+            scans, unknown = {}, {}
             for name, job in st["scans"].items():
+                if job["state"] != "done":
+                    unknown[name] = job.get("message") or "掃描未完成"
+                    continue
                 scans[name] = [{"value": c["params"][name], "expectancy_pips": c["expectancy_pips"],
                                 "n_trades": c["n_trades"]}
                                for c in job["cases"] if c["status"] == "done" and not c["baseline"]]
             st["expand"] = expand_mark(baseline, scans, defaults=defaults, ratio=self.rules["expand_ratio"],
                                        min_trades=self.rules["min_trades"])
+            if unknown:
+                st["expand"]["unknown"] = sorted(unknown)
+                for name, message in unknown.items():
+                    st["expand"]["detail"][name] = {"status": "unknown", "message": str(message)[:200]}
             st["phase"] = "retune"
             self._save()
             self._event(code, "expand_marked", params=st["expand"]["params"])
@@ -959,7 +1074,8 @@ class TuneBatchRunner:
             return False
         else:
             raise TuneBatchError("篩選回覆缺少有效任務或相符的既有記錄")
-        sc.pop("message", None)
+        for key in ("message", "skipped", "skipped_since"):
+            sc.pop(key, None)
         st["phase"] = "done"
         self._save()
         self._event(code, "screen_recorded" if sc["state"] == "recorded" else "screen_submitted",
@@ -1002,6 +1118,9 @@ class TuneBatchRunner:
                 rejected.get("http_status", 409), reason):
             # Public batch responses omit HTTP status. Reconcile the receipt before trying again.
             sc["message"] = reason
+            if rejected.get("status") == "skipped":
+                sc["skipped"] = sc.get("skipped", 0) + 1 if type(sc.get("skipped")) is int else 1
+                sc.setdefault("skipped_since", _now())
             self._save()
             return False
         raise TuneBatchError(f"送篩被拒：{reason or out}")
@@ -1031,6 +1150,8 @@ class TuneBatchRunner:
                         break
                     st.pop("waiting", None)
                     st.update(phase="error", error=f"{type(exc).__name__}: {exc}"[:800])
+                    if isinstance(exc, CaseFailure):
+                        st["resume"] = exc.resume
                     self._save()
                     self._event(code, "error", message=st["error"])
                     progressed = True
@@ -1050,8 +1171,18 @@ class TuneBatchRunner:
             except BlockingIOError:
                 yield False
                 return
-            self.state = self._load_state()
-            yield True
+            # Observers read this owner note instead of probing the lock, so they can never
+            # make a concurrent CLI run report the batch as busy.
+            owner = self.state_dir / OWNER_NAME
+            _atomic_write(owner, {"pid": os.getpid(), "since": _now()})
+            try:
+                self.state = self._load_state()
+                yield True
+            finally:
+                try:
+                    owner.unlink()
+                except FileNotFoundError:
+                    pass
 
     def recover_rejected_grid(self, code, *, manifest_sha256, reason, apply=False):
         """Preview or authorize one recovery of the original, pre-receipt parameter rejection.
@@ -1118,6 +1249,8 @@ class TuneBatchRunner:
     def tick(self, *, choose_worker=None, can_submit=None) -> dict:
         """Advance available work once, without waiting for capacity or resuming an operator pause."""
         with self._runner_lock() as acquired:
+            if acquired and not self.pause_requested() and self.state_path.is_file():
+                self._resume_retried()
             if acquired and not self.pause_requested() and not self.finished():
                 if not self.state_path.is_file():
                     self._save()
@@ -1134,6 +1267,7 @@ class TuneBatchRunner:
                 pass
             if not self.state_path.is_file():
                 self._save()
+            self._resume_retried()
             while True:
                 self.step()
                 if self.finished() or self.pause_requested() or once:

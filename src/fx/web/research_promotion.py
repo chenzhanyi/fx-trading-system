@@ -355,7 +355,7 @@ def _family_guard(directory, frozen, symbol, *, changes, own_reason=None, previe
     """Check the same family versions and historical uses for preview, submission and recovery."""
     history_keys = (
         "issues",
-        "archived_record",
+        # 用戶 2026-12-06 裁定：舊系統的封存判決只是歷史，按新兩輪流程重跑，不擋提名。
         "current_record",
         "validation_pending",
         "validation_uses",
@@ -1277,6 +1277,9 @@ class ResearchPromotions:
             nomination["params"].get(k) != v for k, v in chosen.items()
         ):
             progress.update(state="rejected", message="提名參數未由獨立的固定手數正式高原複核選中")
+        elif phase == "error" and stage.get("resume"):
+            # Transient candidate failures keep the nomination open; a retried batch resumes it.
+            progress.update(state="qualifying", message="部分候選暫時失敗，等待重試後接續正式調參")
         elif phase in ("error", "refused"):
             progress.update(state="blocked", message=stage.get("error") or "正式調優程序無法完成")
         elif phase == "done":

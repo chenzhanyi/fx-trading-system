@@ -183,3 +183,23 @@ def test_upgrade_recovers_original_batch_without_duplicated_freeze_hashes(failed
     assert resumed and resumed["status"] == "queued" and resumed["worker"] is None
     assert resumed["upload_recovery"]["identity"] == {"version": batch["version"], **hashes}
     assert q.retry_unstarted_uploads(CODE, batch["id"], REF) == resumed
+
+
+def test_formal_grid_requeues_transient_failures_but_never_contract_violations(failed):
+    q, original, _ = failed
+    path = q.root / original["id"] / "batch.json"
+    batch = json.loads(path.read_text())
+    batch["status"] = "done"
+    batch["cases"][0].update(status="done", message="")
+    batch["cases"][1].update(status="failed", message="MemoryError: 記憶體不足", error_kind="out_of_memory")
+    q._write(batch)
+    assert q.retry_failed_cases(CODE, original["id"], "tb-012345fedcba-other-grid") is None
+    retried = q.retry_failed_cases(CODE, original["id"], REF)
+    assert retried["status"] == "queued" and retried["case_retries"] == 1
+    assert [c["status"] for c in retried["cases"]][1:] == ["queued"] * (len(batch["cases"]) - 1)
+    assert q.retry_failed_cases(CODE, original["id"], REF) is None       # still queued
+    batch = json.loads(path.read_text())
+    batch["status"] = "done"
+    batch["cases"][1].update(status="failed", message="調參行情已更新", error_kind="contract")
+    q._write(batch)
+    assert q.retry_failed_cases(CODE, original["id"], REF) is None

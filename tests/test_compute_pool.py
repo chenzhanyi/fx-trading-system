@@ -860,3 +860,25 @@ def test_worker_refusal_blocks_additional_screen(change, reason):
     state["rows"][:] = [{**row, **change}]
     assert pool.blocked_reason("mt4", "screen")["reason"] == reason
     assert not pool.acquire("mt4", "screen", "b")
+
+
+def test_second_screen_on_an_older_worker_is_reported_busy_not_memory():
+    pool, _ = _pool(_dual_cfg(), rows=[_row("mt4")])
+    assert pool.acquire("mt4", "screen", "a")
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "busy"
+
+
+def test_drop_from_a_newly_started_shadow_pipeline_is_not_credited_to_screening(monkeypatch):
+    start = _timed_memory(0, 3736, 16000)
+    monkeypatch.setattr(cp.time, "time", lambda: cp.datetime.fromisoformat(start["last_checked"]).timestamp())
+    pool, state = _pool(_dual_cfg(screen_slots=3), rows=[start])
+    assert pool.acquire("mt4", "screen", "a")
+    # A shadow pipeline (400 MiB) starts on the station; the probe shows exactly its drop.
+    state["ids"][:] = ["p"]
+    state["assignments"]["p"] = "mt4"
+    state["rows"][:] = [_timed_memory(1, 3336, 16000)]
+    assert not pool.can_start("mt4", "screen")
+    assert pool.blocked_reason("mt4", "screen")["reason"] == "memory"
+    # The same drop without a new shadow pipeline is the screening job's own consumption.
+    state["ids"][:] = []
+    assert pool.can_start("mt4", "screen")
