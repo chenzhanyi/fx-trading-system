@@ -549,6 +549,192 @@ def test_coordinator_reconciles_race_with_idle_dispatch(monkeypatch, tmp_path, r
             assert result[key]["job_id"] == "native-receipt"
 
 
+@pytest.fixture
+def formal_cohort(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    codes = ("tunable", "fixed")
+    batch = {"number": 1, "sha256": "e" * 64, "keys": list(codes),
+             "family_ids": {c: f"family-{c}" for c in codes},
+             "idea_snapshots": {c: {"fingerprint": f"source-{c}"} for c in codes}}
+    items = [{"key": c, "code": c, "status": "done"} for c in codes]
+    site = SimpleNamespace(batch=batch, items=items, jobs={}, records={}, posts=[], scored_reads=[], freezes={})
+    for code in codes:
+        directory = tmp_path / "strategies" / code
+        directory.mkdir(parents=True)
+        (directory / "流程狀態.json").write_text(json.dumps({"origin": {
+            "key": code, "family_id": batch["family_ids"][code], "fingerprint": f"source-{code}", "plan": "p1"}}))
+        current = {"version": 1, "sheet_sha256": "a" * 64, "code_sha256": "b" * 64, "screen_v2": {
+            "family_id": batch["family_ids"][code], "classification": "B" if code == "tunable" else "A"}}
+        site.freezes[code] = current
+        (directory / "凍結.json").write_text(json.dumps({"current": current, "history": [current]}))
+        site.jobs[code] = {"code": code, "version": 1, "state": "idle", "record_state": "none", "eligible": True}
+        site.records[code] = {"first_round_passed": True, "statistical_passed": True, "gates": {}}
+    site.jobs["tunable"]["formal_tuning"] = {"state": "grid"}
+    def request(route, body=None):
+        if route == "/api/inbox/plan":
+            return {"plan": None, "last": {"id": "p1", "state": "done", "items": items}}
+        if route == "/api/screen/jobs":
+            assert body["only_new"]
+            site.posts.extend(body["items"])
+            for row in body["items"]:
+                site.jobs[row["code"]].update(state="queued", id="job-" + row["code"])
+            return {"jobs": [site.jobs[row["code"]].copy() for row in body["items"]], "rejected": []}
+        code = route.split("/")[3]
+        if route == f"/api/strategies/{code}":
+            version = site.freezes[code]["version"]
+            return {"version": version, "timeframe": "H1", "symbol": "EURUSD", "freeze": {"status": "frozen", "version": version},
+                    "verify": {"passed": True, "current": True, "n_trades": 40}}
+        if route == f"/api/screen/{code}/job":
+            return site.jobs[code].copy()
+        if route == f"/api/screen/{code}":
+            site.scored_reads.append(code)
+            return {"symbol": "EURUSD", "record": site.records[code]}
+        raise AssertionError(route)
+    monkeypatch.setattr(coordinator, "json_request", request)
+    monkeypatch.setattr(coordinator, "active_development_work", lambda: [])
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda code: site.freezes[code])
+    return site
+
+
+@pytest.mark.parametrize("initial", ["grid", "review"])
+def test_waiting_for_formal_tuning_dispatches_peer_and_resumes_without_republishing(
+        formal_cohort, monkeypatch, tmp_path, initial):
+    site = formal_cohort
+    site.jobs["tunable"]["formal_tuning"] = {"state": initial}
+    cp = {"active_batch": {"plan_id": "p1"}}
+    monkeypatch.setattr(coordinator, "load_checkpoint", lambda: cp)
+    monkeypatch.setattr(coordinator, "save_checkpoint", lambda _: None)
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers", lambda: {})
+    published = []
+    monkeypatch.setattr(coordinator._screening, "finalize_batch_results",
+                        lambda _, digest, rows: published.append({key: row["version"] for key, row in rows.items()}))
+    class Checked(Exception):
+        pass
+    def completed(rows, **_kw):
+        assert set(rows) == {"fixed", "tunable"} and all(r["state"] == "already_screened" for r in rows.values())
+        raise Checked
+    monkeypatch.setattr(coordinator, "wait_for_shadow_evidence", completed)
+    def tick():
+        return coordinator.wait_for_batch({}, site.batch, cp, 1, one_tick=True)
+    assert tick()["state"] == "screen_waiting"
+    assert site.posts == [{"code": "fixed", "version": 1}] and not published
+    site.jobs["fixed"].update(state="done", record_state="current", record_version=1)
+    site.jobs["tunable"].update(formal_tuning={"state": "paused"})
+    assert tick()["state"] == "screen_waiting" and not published
+    selected_version = 2 if initial == "grid" else 1
+    source = site.freezes["tunable"]
+    selected = {**source, "version": selected_version}
+    if selected_version == 2:
+        selected.update(sheet_sha256="c" * 64, code_sha256="d" * 64)
+        (tmp_path / "strategies/tunable/凍結.json").write_text(json.dumps({"current": selected, "history": [source, selected]}))
+    site.freezes["tunable"] = selected
+    site.jobs["tunable"].update(formal_tuning={"state": "screen"}, state="queued", version=selected_version, id="from-tuning")
+    assert tick()["state"] == "screen_waiting" and not published
+    site.jobs["tunable"].update(formal_tuning={"state": "done"}, state="running")
+    assert tick()["state"] == "screen_waiting" and not published
+    site.jobs["tunable"].update(state="done", record_state="current", record_version=selected_version)
+    with pytest.raises(Checked):
+        tick()
+    assert published == [{"tunable": selected_version, "fixed": 1}]
+    assert site.posts == [{"code": "fixed", "version": 1}]
+
+
+def test_blocking_coordinator_waits_for_review_without_repeating_peer_dispatch(formal_cohort, monkeypatch):
+    site = formal_cohort
+    site.jobs["tunable"]["formal_tuning"] = {"state": "review"}
+    ticks = []
+    def advance(_seconds):
+        assert len(ticks) < 2, "coordinator did not observe the finished job"
+        if not ticks:
+            site.jobs["fixed"].update(state="done", record_state="current")
+        else:
+            site.jobs["tunable"].update(formal_tuning={"state": "done"}, state="done", record_state="current")
+        ticks.append(1)
+    monkeypatch.setattr(coordinator.time, "sleep", advance)
+    rows, receipts = coordinator.screen_and_wait({}, site.batch, site.items, 1, plan_id="p1")
+    assert rows["tunable"]["state"] == "already_screened" and rows["fixed"]["state"] == "done"
+    assert site.posts == [{"code": "fixed", "version": 1}] and len(receipts) == 1
+
+
+def test_deferred_workstation_group_does_not_block_other_worker_group(formal_cohort, monkeypatch):
+    site = formal_cohort
+    site.jobs["tunable"]["formal_tuning"] = {"state": "done"}
+    original = coordinator.json_request
+    deferred = []
+    def dispatch(route, body=None):
+        if route == "/api/strategies/tunable":
+            return {**original(route), "timeframe": "M1"}
+        if route == "/api/screen/jobs" and body["worker"] == "local":
+            deferred.extend(body["items"])
+            return {"jobs": [], "rejected": [{"code": "tunable", "status": "deferred"}]}
+        return original(route, body)
+    monkeypatch.setattr(coordinator, "json_request", dispatch)
+    _, receipts, waiting = coordinator.screen_and_wait({}, site.batch, site.items, 1, one_tick=True, plan_id="p1")
+    assert waiting and deferred == [{"code": "tunable", "version": 1}]
+    assert site.posts == [{"code": "fixed", "version": 1}] and len(receipts) == 1
+
+
+@pytest.mark.parametrize(("tuning", "native", "record", "marker", "outcome"), [
+    ("held", "idle", "none", True, "waiting"),
+    ("paused", "idle", "none", False, "waiting"),
+    ("review", "running", "current", False, "waiting"),
+    ("held", "done", "current", False, "tuning_requires_attention"),
+    ("held", "running", "current", True, "tuning_requires_attention"),
+    ("held", "idle", "none", False, "tuning_requires_attention"),
+    ("refused", "idle", "none", True, "tuning_requires_attention"),
+    ("error", "done", "current", False, "tuning_requires_attention"),
+    ("done", "error", "current", False, "screen_error"),
+    ("first_batch_fail", "idle", "none", False, "tuning_first_batch_fail"),
+])
+def test_formal_tuning_holds_are_not_frozen_version_scores(formal_cohort, tuning, native, record, marker, outcome):
+    site = formal_cohort
+    if marker:
+        pause = coordinator.cohort_control_dir(site.batch) / "PAUSE"
+        pause.parent.mkdir(parents=True)
+        pause.touch()
+    site.jobs["tunable"].update(formal_tuning={"state": tuning, "message": "批次收據"}, state=native, record_state=record)
+    batch = dict(site.batch, keys=["tunable"])
+    items = site.items[:1]
+    rows, receipts, pending = coordinator.screen_and_wait({}, batch, items, 1, one_tick=True, plan_id="p1")
+    assert not site.posts and not site.scored_reads and not receipts
+    if outcome == "waiting":
+        assert pending and not rows
+    elif outcome == "tuning_first_batch_fail":
+        assert not pending and rows["tunable"]["first_round_passed"] is False
+        assert rows["tunable"]["category"] == outcome
+    else:
+        row = rows["tunable"]
+        assert not pending and row["state"] == "held" and row["category"] == outcome
+        assert "first_round_passed" not in row and "statistical_passed" not in row
+        assert coordinator.terminal_hold_reason({"state": "done", "items": items}, batch, rows)[0]
+
+
+@pytest.mark.parametrize(("upgrade", "wrong_sha", "wrong_family", "running", "pending"), [
+    (False, False, False, True, True), (True, False, False, True, True),
+    (False, True, False, True, False), (False, False, True, True, False), (False, False, False, False, False),
+])
+def test_temporary_freeze_mismatch_needs_matching_live_retune(
+        formal_cohort, tmp_path, monkeypatch, upgrade, wrong_sha, wrong_family, running, pending):
+    site = formal_cohort
+    original = site.freezes["tunable"]
+    source = {k: original[k] for k in ("version", "sheet_sha256", "code_sha256")}
+    if wrong_sha:
+        source["code_sha256"] = "e" * 64
+    if upgrade or wrong_family:
+        new = {**original, "version": 2 if upgrade else 1, "code_sha256": "f" * 64,
+               "screen_v2": {**original["screen_v2"], "family_id": "other" if wrong_family else "family-tunable"}}
+        site.freezes["tunable"] = new
+        (tmp_path / "strategies/tunable/凍結.json").write_text(json.dumps({"current": new, "history": [original, new]}))
+    site.jobs["tunable"].update(formal_tuning={"state": "retune", "retune_in_progress": running, "source_freeze": source})
+    monkeypatch.setattr(coordinator, "verified_freeze", lambda _: None)
+    rows, _, waiting = coordinator.screen_and_wait({}, site.batch, site.items[:1], 1, one_tick=True, plan_id="p1")
+    assert waiting is pending and not site.posts and not site.scored_reads
+    if not pending:
+        assert rows["tunable"]["state"] == "held"
+        assert rows["tunable"]["category"] == ("source_integrity_mismatch" if wrong_family else "freeze_verify_mismatch")
+
+
 def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(monkeypatch):
     batch = {"keys": ["k1"], "family_ids": {"k1": "f1"},
              "idea_snapshots": {"k1": {"fingerprint": "fp1"}}}

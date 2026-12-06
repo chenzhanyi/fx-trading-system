@@ -1,5 +1,6 @@
 """B 類調優批次執行器：清單不可變、預檢、輪流分派與併發上限、高原→掃描→標記→升版→送篩、續跑與暫停。"""
 import copy
+import fcntl
 import hashlib
 import itertools
 import json
@@ -75,13 +76,14 @@ class FakeClient:
         self.batches[bid] = {"id": bid, "strategy": code, "version": self.versions.get(code, 1),
                              "basis": body["basis"], "start": body["start"], "end": body["end"], "status": "queued",
                              "client_ref": body["client_ref"], "worker": body["worker"], "cases": cases,
+                             **{k: body["expected_" + k] for k in ("sheet_sha256", "code_sha256") if "expected_" + k in body},
                              "left": self.polls}
         self.submits.append((code, copy.deepcopy(body)))
         self.inflight_max = max(self.inflight_max, self._inflight())
-        return {"id": bid}
+        return copy.deepcopy(self.batches[bid])
 
     def optimize_describe(self, code):
-        return {"batches": [{"id": b["id"], "client_ref": b["client_ref"]} for b in self.batches.values()
+        return {"batches": [{k: v for k, v in b.items() if k != "cases"} for b in self.batches.values()
                             if b["strategy"] == code]}
 
     def optimize_get(self, code, bid):
@@ -102,11 +104,11 @@ class FakeClient:
         if self.screen_rejections:
             return {"jobs": [], "rejected": [self.screen_rejections.pop(0)]}
         self.screens.append(items)
-        return {"jobs": [{"id": f"s{len(self.screens):011d}", "state": "queued", "version": items[0]["version"]}],
+        return {"jobs": [{"id": f"{len(self.screens):012x}", "state": "queued", **items[0]}],
                 "rejected": []}
 
     def screen_job(self, code):
-        return {"id": None, "version": None}
+        return {"code": code, "id": None, "version": self.versions.get(code, 1), "state": "idle", "record_state": "none"}
 
 
 def plateau_score(params):          # 高原在 fast=12 附近；rr=3.0 明顯更好
@@ -349,6 +351,38 @@ def test_screen_worker_option_routes_screening(tmp_path):
     assert client.screen_workers == ["local"]
 
 
+def test_verified_prelaunch_retry_tracks_original_grid_and_respects_admission(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")], workers=["windows-office", "local"])
+    client = FakeClient({"b": losing})
+    runner = runner_for(root, path, client, [])
+    runner.tick()
+    grid = runner.state["strategies"]["b"]["grid"]
+    batch_id = grid["batch_id"]
+    batch = client.batches[batch_id]
+    batch.update(status="failed")
+    for case in batch["cases"]:
+        case["status"] = "failed"
+    calls = []
+
+    def requeue(code, same_id, ref):
+        calls.append((code, same_id, ref))
+        batch.update(status="queued", worker=None, upload_recovery={"previous_worker": "windows-office"})
+        for case in batch["cases"]:
+            case["status"] = "queued"
+        return copy.deepcopy(batch)
+
+    client.retry_unstarted_uploads = requeue
+    runner.tick(can_submit=lambda *_: False)
+    assert not calls
+    runner.tick(can_submit=lambda *_: True)
+    resumed = runner_for(root, path, client, [])
+    resumed.run(poll_seconds=0)
+    assert calls == [("b", batch_id, grid["client_ref"])]
+    saved = resumed.state["strategies"]["b"]
+    assert saved["grid"]["worker"] == "local" and saved["grid"]["batch_id"] == batch_id
+    assert saved["phase"] == "first_batch_fail" and len(client.submits) == 1 and not client.screens
+
+
 def test_workers_override_changes_only_where_jobs_run(tmp_path):
     root, path = make_repo(tmp_path, [entry("a"), entry("b")], max_concurrent=1)
     client = FakeClient({"a": losing, "b": losing})
@@ -356,3 +390,366 @@ def test_workers_override_changes_only_where_jobs_run(tmp_path):
     r.workers = ["local"]
     r.run(poll_seconds=0)
     assert {body["worker"] for _, body in client.submits} == {None}
+
+
+def test_tick_respects_pause_contention_capacity_and_refreshes_checkpoint(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")], workers=["local", "windows-office"])
+    client = FakeClient({"b": losing}, polls=0)
+    runner = runner_for(root, path, client, [])
+    stale = runner_for(root, path, client, [])
+    runner.request_pause()
+    assert stale.tick()["paused"] and not stale.state_path.exists()
+    (runner.state_dir / "pause.json").unlink()
+    with (runner.state_dir / "runner.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert stale.tick()["runner_busy"] and not stale.state_path.exists()
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"pending": 1}
+    assert runner.tick(choose_worker=lambda *_: None)["counts"] == {"grid": 1}
+    assert not client.submits
+
+    def choose(code, allowed):
+        assert (code, allowed) == ("b", ("local", "windows-office"))
+        return "local"
+    assert runner.tick(choose_worker=choose)["counts"] == {"first_batch_fail": 1}
+    before = runner.state_path.read_bytes()
+    assert stale.tick(choose_worker=lambda *_: pytest.fail("terminal worker selection"))["counts"] == {"first_batch_fail": 1}
+    assert stale.state_path.read_bytes() == before
+    assert len(client.submits) == 1 and client.submits[0][1]["worker"] is None
+
+
+@pytest.mark.parametrize("lost_response", [True, False])
+def test_tick_reconciles_lost_optimizer_response_and_queue_capacity(tmp_path, monkeypatch, lost_response):
+    from fx.web.api import ApiError
+
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = FakeClient({"b": losing}, polls=0)
+    runner = runner_for(root, path, client, [])
+    submit = client.optimize_submit
+    def uncertain(code, body):
+        if lost_response:
+            submit(code, body)
+            raise ConnectionResetError("回覆中斷")
+        raise ApiError(409, "調優隊列已滿")
+    monkeypatch.setattr(client, "optimize_submit", uncertain)
+    assert runner.tick()["counts"] == {"grid": 1}
+    assert runner.state["strategies"]["b"]["grid"]["state"] == "submitting"
+    monkeypatch.setattr(client, "optimize_submit", submit)
+    assert runner.tick()["counts"] == {"first_batch_fail": 1}
+    assert len(client.submits) == 1 and client.submits[0][1]["expected_version"] == 1
+
+
+def test_rejected_submission_does_not_reserve_remaining_batch_capacity(tmp_path, monkeypatch):
+    from fx.web.api import ApiError
+
+    root, path = make_repo(tmp_path, [entry("a"), entry("b")], max_concurrent=1)
+    client = FakeClient({"b": losing}, polls=0)
+    submit = client.optimize_submit
+    def reject_first(code, body):
+        if code == "a":
+            raise ApiError(409, "凍結版本與調優登記不符")
+        return submit(code, body)
+    monkeypatch.setattr(client, "optimize_submit", reject_first)
+    runner = runner_for(root, path, client, [])
+    assert runner.tick()["counts"] == {"error": 1, "first_batch_fail": 1}
+    assert [code for code, _ in client.submits] == ["b"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "failed", "wrong_version", "short_window"])
+def test_incomplete_or_wrong_optimizer_batch_never_rules_out_strategy(tmp_path, monkeypatch, fault):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = FakeClient({"b": losing}, polls=0)
+    original = client.optimize_get
+    def incomplete(code, batch_id):
+        batch = original(code, batch_id)
+        if fault == "wrong_version":
+            batch["version"] = 2
+        elif fault == "short_window":
+            batch["start"] = "2015-01-02"
+        elif fault == "failed":
+            batch["cases"][0].update(status="failed", message="工作站運行出錯")
+        elif fault == "duplicate":
+            batch["cases"][-1] = batch["cases"][0]
+        else:
+            batch["cases"].pop()
+        return batch
+    monkeypatch.setattr(client, "optimize_get", incomplete)
+    result = runner_for(root, path, client, []).tick()
+    assert result["counts"] == {"error": 1} and not client.screens
+
+
+@pytest.mark.parametrize("reason", [("rejected", "篩選佇列最多可容納 100 個進行中的任務"),
+                                    ("deferred", "等待空閒自動篩選派工")])
+def test_public_screen_rejection_without_http_status_waits(tmp_path, reason):
+    root, path = make_repo(tmp_path, [entry("c", non_core_scan={})])
+    client = FakeClient({"c": lambda _: (2.0, 50)}, polls=0)
+    client.screen_rejections.append({"status": reason[0], "reason": reason[1]})
+    runner = runner_for(root, path, client, [])
+    assert runner.tick()["counts"] == {"screen": 1}
+    assert runner.tick()["counts"] == {"done": 1} and len(client.screens) == 1
+
+
+@pytest.mark.parametrize("bad", [{"id": None}, {"state": "cancelled"}, {"version": 2}, {"code": "other"}])
+def test_invalid_screen_post_receipt_is_never_accepted(tmp_path, monkeypatch, bad):
+    root, path = make_repo(tmp_path, [entry("c", non_core_scan={})])
+    client = FakeClient({"c": lambda _: (2.0, 50)}, polls=0)
+    monkeypatch.setattr(client, "screen_submit", lambda *_, **kw: {
+        "jobs": [{"id": "123abc000123", "code": "c", "version": 1, "state": "queued", **bad}]})
+    assert runner_for(root, path, client, []).tick()["counts"] == {"error": 1}
+
+
+def test_lost_screen_post_adopts_matching_job_without_resubmission(tmp_path, monkeypatch):
+    root, path = make_repo(tmp_path, [entry("c", non_core_scan={})])
+    client = FakeClient({"c": lambda _: (2.0, 50)}, polls=0)
+    runner = runner_for(root, path, client, [])
+    def lost(items, **kw):
+        client.screens.append(items)
+        raise TimeoutError("lost response")
+    monkeypatch.setattr(client, "screen_submit", lost)
+    assert runner.tick()["counts"] == {"screen": 1}
+    monkeypatch.setattr(client, "screen_job", lambda code: {"code": code, "id": "a15b6ee924e0", "state": "running", "version": 1})
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"done": 1}
+    assert len(client.screens) == 1
+
+
+def test_screen_current_record_without_job_id_needs_its_own_proof(tmp_path, monkeypatch):
+    root, path = make_repo(tmp_path, [entry("c", non_core_scan={})])
+    client = FakeClient({"c": lambda _: (2.0, 50)}, polls=0)
+    runner = runner_for(root, path, client, [])
+    hashes = {"sheet_sha256": "a" * 64, "code_sha256": "b" * 64}
+    st = runner.state["strategies"]["c"]
+    st.update(phase="screen", screen={"state": "submitting", "version": 1, **hashes})
+    runner._save()
+    record = {"code": "c", "version": 1, "state": "done", "id": None, "record_state": "current", "record_version": 1,
+              **{"record_" + k: v for k, v in hashes.items()}}
+    monkeypatch.setattr(client, "screen_job", lambda _: record)
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"done": 1}
+    assert runner.state["strategies"]["c"]["screen"]["state"] == "recorded" and not client.screens
+
+
+def test_compact_screen_submission_receipt_uses_same_jobs_detailed_freeze(tmp_path, monkeypatch):
+    root, path = make_repo(tmp_path, [entry("c")])
+    client = FakeClient({}, polls=0)
+    runner = runner_for(root, path, client, [])
+    hashes = {"sheet_sha256": "3" * 64, "code_sha256": "4" * 64}
+    runner.state["strategies"]["c"].update(phase="screen", screen={"state": "new", "version": 1, **hashes})
+    runner._save()
+    compact = {"id": "befe00000001", "code": "c", "version": 1, "state": "queued"}
+    def submit(items, **kw):
+        assert items == [{"code": "c", "version": 1, **hashes}]
+        return {"jobs": [compact]}
+    details = iter([client.screen_job("c"), {**compact, **hashes}])
+    monkeypatch.setattr(client, "screen_job", lambda code: next(details))
+    monkeypatch.setattr(client, "screen_submit", submit)
+    assert runner.tick()["counts"] == {"done": 1}
+
+
+def test_real_preflight_binds_original_freeze_and_version(demo_repo):
+    directory = demo_repo / "strategies" / "ma_cross_demo"
+    current = json.loads((directory / "凍結.json").read_text())["current"]
+    hashes = {k: current[k] for k in ("sheet_sha256", "code_sha256")}
+    clean = preflight(demo_entry(**hashes), strategies_dir=directory.parent, repo_root=demo_repo)
+    assert {k: clean[k] for k in hashes} == hashes
+    with pytest.raises(TuneBatchError, match="凍結指紋"):
+        preflight(demo_entry(**{**hashes, "code_sha256": "0" * 64}),
+                  strategies_dir=directory.parent, repo_root=demo_repo)
+
+
+def test_initial_retune_checks_scope_but_recovers_completed_freeze_before_new_dispatch(tmp_path, monkeypatch):
+    root, path = make_repo(tmp_path, [entry("a")])
+    client = FakeClient({"a": plateau_score}, polls=0)
+    retunes = []
+    runner = runner_for(root, path, client, retunes)
+    def held(code, version):
+        return runner.state["strategies"][code]["phase"] != "retune"
+    assert runner.tick(can_submit=held)["counts"] == {"retune": 1} and not retunes
+    # The same registered upgrade completed between the old runner's file commit and its checkpoint.
+    monkeypatch.setattr(runner, "_already_retuned", lambda *args: True)
+    client.versions["a"] = 2
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"screen": 1}
+    assert runner.state["strategies"]["a"]["retune"]["adopted"] and not retunes and not client.screens
+    assert runner.tick(can_submit=lambda code, version: version == 2)["counts"] == {"done": 1}
+
+
+@pytest.fixture
+def rejected_grid(tmp_path, monkeypatch):
+    from fx.web.api import ApiError
+
+    hashes = {"sheet_sha256": "a" * 64, "code_sha256": "b" * 64}
+    plan = entry("b", core={"fast": [8, 10]}, non_core_scan={}, **hashes)
+    root, path = make_repo(tmp_path, [plan])
+    client = FakeClient({"b": losing}, polls=0)
+    runner = runner_for(root, path, client, [], preflight_fn=lambda e: {
+        **hashes, "symbol": "EURUSD", "defaults": {"fast": 10}, "core": e["core"], "non_core_scan": {}})
+    def reject(code, body):
+        raise ApiError(400, "這個策略沒有參數 slow")
+    original_submit = client.optimize_submit
+    def fixed_submit(code, body):
+        batch_id = original_submit(code, body)["id"]
+        batch = client.batches[batch_id]
+        batch["mode"] = body["mode"]
+        for case in batch["cases"]:
+            case["tf"] = "H1"
+        return copy.deepcopy(batch)
+    original_describe = client.optimize_describe
+    monkeypatch.setattr(client, "optimize_describe", lambda code: {
+        **original_describe(code), "strategy": code, "version": 1, "tf": "H1",
+        "params": [{"name": name, "default": v} for name, v in DEFAULTS[code].items()]})
+    monkeypatch.setattr(client, "optimize_submit", reject)
+    assert runner.tick()["counts"] == {"error": 1}
+    monkeypatch.setattr(client, "optimize_submit", fixed_submit)
+    return runner
+
+
+def recover_grid(runner, **kw):
+    return runner.recover_rejected_grid("b", manifest_sha256=runner.sha, reason="修正基準組合的參數解析", **kw)
+
+
+def test_recovery_preview_and_apply_same_immutable_registration_once(rejected_grid):
+    runner = rejected_grid
+    client = runner.client
+    event_file = runner.state_dir / "events.jsonl"
+    original = runner.state_path.read_bytes(), event_file.read_bytes()
+    first = copy.deepcopy(runner.state["strategies"]["b"]["grid"])
+    assert runner.tick()["counts"] == {"error": 1} and not client.submits
+    preview = recover_grid(runner)
+    assert not preview["applied"] and preview["adopted_batch_id"] is None
+    assert preview["client_ref"] == first["client_ref"] and preview["parameter"] == "slow"
+    assert original == (runner.state_path.read_bytes(), event_file.read_bytes())
+    with pytest.raises(TuneBatchError, match="完整清單"):
+        runner.recover_rejected_grid("b", manifest_sha256=runner.sha[:12], reason="fix", apply=True)
+    with (runner.state_dir / "runner.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(TuneBatchError, match="另一個執行器"):
+            recover_grid(runner, apply=True)
+    audit = recover_grid(runner, apply=True)
+    assert audit["applied"] and audit["original_submitted_at"] == first["submitted_at"] and not client.submits
+    assert runner.state["strategies"]["b"]["grid"] == first
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"grid": 1} and not client.submits
+    assert runner.tick()["counts"] == {"first_batch_fail": 1}
+    assert len(client.submits) == 1 and not client.screens
+    payload = client.submits[0][1]
+    assert payload["client_ref"] == first["client_ref"] and payload["values"] == first["values"]
+    assert (payload["expected_version"], payload["expected_sheet_sha256"], payload["expected_code_sha256"]) == (
+        1, audit["sheet_sha256"], audit["code_sha256"])
+    assert recover_grid(runner, apply=True) == audit
+    assert event_file.read_text().count('"event": "rejected_grid_recovered"') == 1
+
+
+def test_recovery_adopts_existing_exact_receipt_without_new_post(rejected_grid):
+    runner = rejected_grid
+    job = runner.state["strategies"]["b"]["grid"]
+    prior = runner.client.optimize_submit("b", runner._body("b", 1, job, "local"))
+    assert recover_grid(runner)["adopted_batch_id"] == prior["id"]
+    assert recover_grid(runner, apply=True)["adopted_batch_id"] == prior["id"]
+    assert runner.state["strategies"]["b"]["grid"]["batch_id"] == prior["id"]
+    assert runner.tick()["counts"] == {"first_batch_fail": 1}
+    assert len(runner.client.submits) == 1 and not runner.client.screens
+
+
+@pytest.mark.parametrize("fault", ["ref", "values", "phase", "batch_id", "code_hash", "generic_error", "event",
+                                   "validation", "holdout", "pending", "screen", "protocol", "second_receipt",
+                                   "other_plan", "other_freeze", "other_cases", "first_round_reservations",
+                                   "holdout_reservations", "upgrade_intents"])
+def test_recovery_refuses_existing_effects_or_changed_registration(rejected_grid, monkeypatch, fault):
+    from fx.screen.core import validation_pending_path
+    from fx.screen.legacy_history import locations
+
+    runner = rejected_grid
+    st = runner.state["strategies"]["b"]
+    grid = st["grid"]
+    if fault == "ref":
+        grid["client_ref"] += "-new"
+    elif fault == "values":
+        grid["values"] = {"fast": [2, 10]}
+    elif fault == "phase":
+        st["phase"] = "first_batch_fail"
+    elif fault == "batch_id":
+        grid["batch_id"] = "123456789012"
+    elif fault == "code_hash":
+        st["preflight"]["code_sha256"] = "c" * 64
+    elif fault == "generic_error":
+        st["error"] = "ApiError: 其他故障"
+    elif fault == "event":
+        runner._event("b", "grid_submitted", batch_id="987654321098")
+    elif fault in ("validation", "holdout", "pending"):
+        val, hold, *_ = locations(runner.repo_root)
+        row = ["date", "b", "v1", "a" * 64, "b" * 64, "EURUSD", "H1", "start", "end", "used"]
+        if fault == "pending":
+            mark = validation_pending_path(val, "b", row[3], row[4])
+            mark.parent.mkdir(parents=True)
+            mark.touch()
+        else:
+            (val if fault == "validation" else hold).write_text("\t".join(row) + "\n")
+    elif fault == "screen":
+        monkeypatch.setattr(runner.client, "screen_job", lambda c: {
+            "code": c, "version": 1, "id": "001122334455", "state": "done", "record_state": "current"})
+    elif fault == "protocol":
+        monkeypatch.setattr(runner.client, "optimize_describe", lambda c: {"batches": []})
+    elif fault in ("first_round_reservations", "holdout_reservations", "upgrade_intents"):
+        import sqlite3
+        from contextlib import closing
+        ledger = locations(runner.repo_root)[3]
+        ledger.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(ledger)) as db:
+            for table in ("first_round_reservations", "holdout_reservations", "upgrade_intents"):
+                db.execute(f"CREATE TABLE {table} (version_id TEXT)")
+            db.execute(f"INSERT INTO {fault} VALUES (?)", ("b:v2" if fault == "upgrade_intents" else "b:v1",))
+            db.commit()
+    else:
+        body = copy.deepcopy(runner._body("b", 1, grid, "local"))
+        if fault == "other_plan":
+            body["client_ref"] += "-else"
+        if fault == "other_freeze":
+            body["expected_sheet_sha256"] = "e" * 64
+        if fault == "other_cases":
+            body["values"]["fast"] = [10, 11]
+        runner.client.optimize_submit("b", body)
+        if fault == "second_receipt":
+            runner.client.optimize_submit("b", body)
+    runner._save()
+    event_file = runner.state_dir / "events.jsonl"
+    old = runner.state_path.read_bytes(), event_file.read_bytes(), len(runner.client.submits)
+    with pytest.raises(TuneBatchError):
+        recover_grid(runner, apply=True)
+    assert old == (runner.state_path.read_bytes(), event_file.read_bytes(), len(runner.client.submits))
+    assert not runner.client.screens
+
+
+def test_recovery_rechecks_screen_at_capacity_before_dispatch(rejected_grid, monkeypatch):
+    runner = rejected_grid
+    recover_grid(runner, apply=True)
+    assert runner.tick(can_submit=lambda *_: False)["counts"] == {"grid": 1}
+    monkeypatch.setattr(runner.client, "screen_job", lambda c: {
+        "code": c, "version": 1, "id": "123456789abc", "state": "running", "record_state": "none"})
+    assert runner.tick()["counts"] == {"error": 1} and not runner.client.submits
+    assert recover_grid(runner, apply=True)["applied"]
+    assert runner.tick()["counts"] == {"error": 1}
+
+
+def test_recovery_replays_only_missing_audit_event_after_checkpoint_save(rejected_grid, monkeypatch):
+    runner = rejected_grid
+    original_event = runner._event
+    def interrupted(*args, **kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(runner, "_event", interrupted)
+    with pytest.raises(OSError):
+        recover_grid(runner, apply=True)
+    monkeypatch.setattr(runner, "_event", original_event)
+    assert recover_grid(runner, apply=True)["applied"]
+    assert runner.tick()["counts"] == {"first_batch_fail": 1}
+    assert len(runner.client.submits) == 1 and (runner.state_dir / "events.jsonl").read_text().count(
+        '"event": "rejected_grid_recovered"') == 1
+
+
+def test_recovery_does_not_reauthorize_the_same_failed_submission(rejected_grid, monkeypatch):
+    from fx.web.api import ApiError
+    runner = rejected_grid
+    attempts = []
+    def same_rejection(code, body):
+        attempts.append(body["client_ref"])
+        raise ApiError(400, "這個策略沒有參數 slow")
+    monkeypatch.setattr(runner.client, "optimize_submit", same_rejection)
+    audit = recover_grid(runner, apply=True)
+    assert runner.tick()["counts"] == {"error": 1}
+    assert recover_grid(runner, apply=True) == audit
+    assert runner.tick()["counts"] == {"error": 1} and attempts == [audit["client_ref"]]

@@ -7,6 +7,9 @@ import random
 
 from .api import ApiError
 
+MAX_CASES = 32
+MANUAL_DEEP_MAX_CASES = 256
+
 
 def _number(value, param):
     name = param["name"]
@@ -23,7 +26,7 @@ def _number(value, param):
     return int(value) if param.get("is_int") else float(value)
 
 
-def make_cases(params, timeframes, base_tf, body, max_cases=32):
+def make_cases(params, timeframes, base_tf, body, max_cases=None):
     """Build unique candidate cases, always including the frozen default baseline.
 
     `params` contains target parameter metadata (name/default/lo/hi/fixed/is_int
@@ -33,11 +36,16 @@ def make_cases(params, timeframes, base_tf, body, max_cases=32):
     """
     if not isinstance(body, dict):
         raise ApiError(400, "請求格式不對")
-    if not isinstance(max_cases, int) or max_cases < 1:
-        raise ValueError("max_cases must be positive")
     mode = body.get("mode", "manual")
-    if mode not in ("manual", "auto"):
-        raise ApiError(400, "mode 只能是 manual 或 auto")
+    if mode not in ("manual", "manual_deep", "auto"):
+        raise ApiError(400, "mode 只能是 manual、manual_deep 或 auto")
+    if mode == "manual_deep" and body.get("basis", "usd") != "usd":
+        raise ApiError(400, "手動深度只適用於探索回測")
+    limit = MANUAL_DEEP_MAX_CASES if mode == "manual_deep" else MAX_CASES
+    if max_cases is not None:
+        if type(max_cases) is not int or max_cases < 1:
+            raise ValueError("max_cases must be positive")
+        limit = min(limit, max_cases)
     allowed_tfs = list(dict.fromkeys(timeframes or [base_tf]))
     if base_tf not in allowed_tfs:
         allowed_tfs.insert(0, base_tf)
@@ -50,7 +58,7 @@ def make_cases(params, timeframes, base_tf, body, max_cases=32):
     defaults = {p["name"]: _number(p["default"], p) for p in params}
     by_name = {p["name"]: p for p in params}
 
-    if mode == "manual":
+    if mode != "auto":
         values = body.get("values", {})
         if not isinstance(values, dict):
             raise ApiError(400, "values 應為參數清單")
@@ -64,14 +72,14 @@ def make_cases(params, timeframes, base_tf, body, max_cases=32):
             if not isinstance(vals, list) or not vals:
                 raise ApiError(400, f"策略參數 {name} 應提供非空數值清單")
             clean = list(dict.fromkeys(_number(v, p) for v in vals))
-            if len(clean) > max_cases:
-                raise ApiError(400, "候選組合超過上限")
+            if len(clean) > limit:
+                raise ApiError(400, f"候選組合加基準最多 {limit} 組")
             axes[name] = clean
         names = list(axes)
         count = math.prod(len(axes[n]) for n in names) * len(requested_tfs)
         baseline_in_grid = base_tf in requested_tfs and all(defaults[name] in axes[name] for name in names)
-        if count + int(not baseline_in_grid) > max_cases:
-            raise ApiError(400, f"候選組合加基準最多 {max_cases} 組")
+        if count + int(not baseline_in_grid) > limit:
+            raise ApiError(400, f"候選組合加基準最多 {limit} 組")
         combos = [dict(zip(names, v)) for v in itertools.product(*(axes[n] for n in names))] if names else [{}]
     else:
         axes = {}
@@ -88,7 +96,7 @@ def make_cases(params, timeframes, base_tf, body, max_cases=32):
                 vals = list(dict.fromkeys([p["lo"], p["default"], midpoint, p["hi"]]))
             axes[name] = [_number(v, p) for v in vals]
         names = list(axes)
-        return _auto_cases(defaults, axes, requested_tfs, base_tf, max_cases)
+        return _auto_cases(defaults, axes, requested_tfs, base_tf, limit)
 
     baseline = dict(defaults)
     result, seen = [], set()
@@ -101,10 +109,6 @@ def make_cases(params, timeframes, base_tf, body, max_cases=32):
             key = (tf, tuple(sorted(merged.items())))
             if key in seen:
                 continue
-            if len(result) >= max_cases:
-                if mode == "manual":
-                    raise ApiError(400, f"候選組合加基準最多 {max_cases} 組")
-                break
             result.append({"params": merged, "tf": tf, "baseline": False})
             seen.add(key)
     return result

@@ -8,6 +8,7 @@ import os
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -72,17 +73,18 @@ def test_a9_auto_falls_back_to_local_only_after_home_pool_refusal(tmp_path, monk
         def __init__(self):
             self.calls = []
 
-        def acquire(self, worker, owner):
+        def acquire(self, worker, owner, *, job_id, probe):
+            assert job_id and (probe is None if worker == "local" else probe["id"] == worker)
             self.calls.append((worker, owner))
             return worker == "local"
 
         def owners(self):
             return {}
 
-        def can_start(self, worker, _owner):
-            return worker == "local"
+        def screen_capacity(self, worker, *, probe):
+            return {"free_slots": int(worker == "local"), "owner": None, "blocked": {"reason": "shadow"}}
 
-        def release(self, *_):
+        def release(self, *_, job_id):
             pass
 
     slots = Slots()
@@ -487,7 +489,8 @@ def test_auto_prioritizes_new_work_and_bounds_retry_across_restart_and_pruning(i
         restored.shutdown()
 
 
-def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch):
+@pytest.mark.parametrize("screen_slots", [1, 2])
+def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch, screen_slots):
     import yaml
     from fx.screen import v2_rules
     from test_screen_v2_core_cohort import _freeze_v2
@@ -495,22 +498,25 @@ def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch
     manager, hosts = idle_queue
     cfg = config.settings()
     cfg["screen_v2"]["remote_a9_enabled"] = True
+    home, office = "windows-mt4", "windows-office"
+    for wid in (home, office):
+        cfg["compute_pool"]["hosts"][wid]["screen_slots"] = screen_slots
     monkeypatch.setattr(config, "settings", lambda: cfg)
     rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
     rules["enabled"] = True
     v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules))
-    home, office = "windows-mt4", "windows-office"
-    hosts[:] = [{"id": wid, "state": "ready"} for wid in ("unregistered", office, home)]
+    hosts[:] = [_ready_research_host(wid) for wid in ("unregistered", office, home)]
     # An unregistered probe cannot grant itself cache-only research permissions.
     hosts[0]["screen_a_cache_only"] = True
-    dirs = [make_strategy(manager.strategies_dir, f"eligible{i}") for i in range(4)]
+    dirs = [make_strategy(manager.strategies_dir, f"eligible{i}") for i in range(2 * screen_slots + 2)]
     for directory in dirs:
         _freeze_v2(directory, directory.name, "A")
     monkeypatch.setattr(manager, "_run_job", lambda *_: None)
     assert manager.worker_slots.acquire(home, "optimize")
     assert manager.worker_slots.acquire("local", "optimize")
-    first, = manager.submit_available(dirs, hosts)
-    job = manager._jobs[first["id"]]
+    first = manager.submit_available(dirs, hosts)
+    assert len(first) == screen_slots
+    job = manager._jobs[first[0]["id"]]
     assert [w for w, _ in manager._dispatch_options(job, hosts)[0]] == [home, office]
     assert manager.submit_available(dirs, hosts) == []
     with manager._condition:
@@ -520,15 +526,16 @@ def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch
         hosts[1]["state"] = "ready"
         assert manager._probe_needed()
         manager._dispatch_jobs(hosts)
-    assert job["worker"] == office
+    assert all(manager._jobs[j["id"]]["worker"] == office for j in first)
     manager.worker_slots.release(home, "optimize")
     manager.worker_slots.release("local", "optimize")
     others = manager.submit_available(dirs, hosts)
-    assert len(others) == 2 and not manager.submit_available(dirs, hosts)
+    assert len(others) == screen_slots + 1 and not manager.submit_available(dirs, hosts)
     with manager._condition:
         manager._dispatch_jobs(hosts)
-    assert {j["worker"] for j in manager.listing()["jobs"]} == {home, office, "local"}
-    assert len({j["code"] for j in manager.listing()["jobs"]}) == 3
+    jobs = manager.listing()["jobs"]
+    assert sorted(j["worker"] for j in jobs) == sorted([home] * screen_slots + [office] * screen_slots + ["local"])
+    assert len({j["code"] for j in jobs}) == 2 * screen_slots + 1
     cfg["shadow"]["workers"][office]["research_enabled"] = False
     assert manager._a9_auto_workers(job) == (home,)
     cfg["shadow"]["workers"][office]["research_enabled"] = True
@@ -560,10 +567,7 @@ def test_auto_respects_v2_evidence_tuning_validation_and_worker_constraints(idle
         payload = json.loads(path.read_text())
         payload["current"]["screen_v2"]["source_evidence"]["tunable_parameters"] = True
         path.write_text(json.dumps(payload))
-    tuning = manager.strategies_dir.parent / ".cache/tune-batch/t/state.json"
-    state = json.loads(tuning.read_text())
-    state["strategies"].pop("untuned")
-    tuning.write_text(json.dumps(state))
+    mark_tuned(dirs["untuned"]).unlink()
     broken = dirs["unverified"] / "凍結.json"
     metadata = json.loads(broken.read_text())
     metadata["current"]["screen_v2"]["source_evidence"] = {}
@@ -924,6 +928,104 @@ def test_screen_queue_runs_two_workers_and_waits_when_both_are_busy(tmp_path):
         manager.shutdown()
 
 
+def test_two_screens_share_one_station_across_manual_batch_and_auto_admission(tmp_path):
+    root = tmp_path / "strategies"
+    codes = ("manual", "batched", "third")
+    directories = [make_strategy(root, code) for code in codes]
+    entered = {code: threading.Event() for code in codes}
+    finish = {code: threading.Event() for code in codes}
+    host = _ready_research_host("office")
+    hosts = [host]
+    settings = {"compute_pool": {"hosts": {"office": {"screen_slots": 2}}}}
+    slots = WorkerSlots(settings=lambda: settings)
+    probes = []
+
+    def dispatch_inventory():
+        probes.append(time.monotonic())
+        return list(hosts)
+
+    def runner(argv, env, cwd, *, on_start, on_progress):
+        assert env["FX_SCREEN_WORKER"] == "office"
+        entered[argv[-1]].set()
+        finish[argv[-1]].wait(10)
+        return 1, "test finished"
+
+    manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: hosts, dispatch_inventory=dispatch_inventory,
+                               probe_interval=0.05, worker_slots=slots, runner=runner, auto_enabled=True)
+    try:
+        assert slots.acquire("local", "optimize")
+        manager.submit("manual", 1, "office")
+        assert entered["manual"].wait(3)
+        worker = manager.workers()[2]
+        assert (worker["screen_slots"], worker["active_screens"], worker["free_slots"]) == (2, 1, 1)
+        assert worker["state"] == "ready" and worker["occupancy"] == "screen" and worker["available"]
+        assert not slots.acquire("office", "optimize")
+        hosts[0] = {**_ready_research_host("office"), "admission": _admission(False)}
+        worker = manager.workers()[2]
+        assert worker["active_screens"] == 1 and worker["free_slots"] == 0 and not worker["available"]
+        assert worker["admission"]["reason"] == "commit_low"
+        hosts[0] = _ready_research_host("office")
+
+        with manager._condition:
+            batch = manager.submit_batch([{"code": code, "version": 1} for code in codes[:2]], "office")
+            assert [row["code"] for row in batch["jobs"]] == ["batched"]
+            assert batch["rejected"][0]["status"] == "skipped"
+            # The already queued batch owns the one remaining place in automatic planning.
+            assert manager.submit_available(directories, hosts) == []
+        assert entered["batched"].wait(3)
+        assert len(probes) >= 2     # the second job arrived on a later tick, with no shared pool cache
+        manager.submit("third", 1, "office")
+        assert manager.get("third")["state"] == "queued" and not entered["third"].is_set()
+        worker = manager.workers()[2]
+        assert (worker["state"], worker["active_screens"], worker["free_slots"]) == ("busy", 2, 0)
+        assert not worker["available"] and not manager.workers()[0]["available"]
+
+        finish["batched"].set()
+        assert entered["third"].wait(3) and manager.get("manual")["state"] == "running"
+        assert manager.workers()[2]["active_screens"] == 2
+    finally:
+        for event in finish.values():
+            event.set()
+        manager.shutdown()
+        slots.release("local", "optimize")
+    assert slots.owners() == {}
+
+
+def test_second_screen_uses_dispatch_probe_headroom(idle_queue, monkeypatch):
+    manager, _ = idle_queue
+    cfg = config.settings()
+    cfg["compute_pool"]["hosts"]["research"] = {"screen_slots": 2}
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    for code in ("first", "second"):
+        make_strategy(manager.strategies_dir, code)
+    finish = threading.Event()
+
+    def runner(*args, **kwargs):
+        finish.wait(10)
+        return 1, "test finished"
+
+    manager.runner = runner
+    # The cached inventory has no memory figures. This live sample only has room for one screen.
+    live = _ready_research_host("research")
+    live["admission"].update(physical_available_bytes=int(2.75 * GIB), required_physical_bytes=0)
+    try:
+        manager.submit_batch([{"code": code, "version": 1} for code in ("first", "second")], "research")
+        with manager._condition:
+            manager._dispatch_jobs([live])
+        assert manager.get("first")["state"] == "running" and manager.get("second")["state"] == "queued"
+        legacy = {"id": "research", "state": "ready"}
+        with manager._condition:
+            manager._hosts = [legacy]
+            assert manager._probe_needed()
+            manager._dispatch_jobs([legacy])
+        assert manager.get("second")["state"] == "queued"
+        with manager._condition:
+            manager._dispatch_jobs([_ready_research_host("research")])
+        assert manager.listing()["summary"]["running"] == 2
+    finally:
+        finish.set()
+
+
 def test_screen_admission_checks_live_pause_instead_of_cached_ready(tmp_path):
     root = tmp_path / "strategies"
     make_strategy(root, "paused")
@@ -1062,6 +1164,12 @@ def _admission(ok, *, commit=1.1, physical=16.0, reason="commit_low"):
             "required_physical_bytes": 8 * GIB, "required_commit_bytes": 4 * GIB}
 
 
+def _ready_research_host(wid):
+    return {"id": wid, "state": "ready", "client": {"accepting": True}, "total_physical_bytes": 16 * GIB,
+            "admission": _admission(True, physical=12, commit=12),
+            "last_checked": datetime.now(timezone.utc).isoformat()}
+
+
 @pytest.mark.parametrize("requested", ["auto", "office"])
 def test_low_memory_ready_worker_keeps_job_queued_until_admission_recovers(tmp_path, requested):
     root = tmp_path / "strategies"
@@ -1173,20 +1281,28 @@ def test_admission_refusal_requeue_message_and_success_after_recovery(tmp_path, 
         release.wait(5)
         return 1, "second attempt finished"
 
-    host = {"id": "office", "state": "ready", "enabled": True}
+    host = _ready_research_host("office")
+    settings = {"compute_pool": {"hosts": {"office": {"screen_slots": 2}}}}
+    slots = WorkerSlots(settings=lambda: settings, inventory=lambda: [host])
+    companion = "0123456789ab"
+    assert slots.acquire("office", "screen", job_id=companion)
     manager = ScreenJobManager(root, tmp_path / "data", worker_inventory=lambda: [host],
-                               dispatch_inventory=lambda: [host], runner=runner, probe_interval=0.3)
+                               dispatch_inventory=lambda: [host], worker_slots=slots, runner=runner, probe_interval=0.3)
     try:
         manager.submit("sample", 1, "office")
         assert _wait(lambda: manager.get("sample")["admission_requeues"] == 1)
         job = manager.get("sample")
         assert job["state"] == "queued" and job["worker"] is None
+        assert slots.screen_capacity("office")["active_screens"] == 1
         assert "已重新排隊（第 1/3 次）" in job["message"]
         assert _wait(lambda: len(calls) == 2)
         assert manager.get("sample")["state"] == "running" and calls == ["office", "office"]
+        assert slots.screen_capacity("office")["active_screens"] == 2
     finally:
         release.set()
         manager.shutdown()
+        slots.release("office", "screen", job_id=companion)
+    assert slots.owners() == {}
 
 
 def test_admission_refusal_after_validation_marker_is_not_requeued(tmp_path, monkeypatch):

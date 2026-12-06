@@ -109,7 +109,7 @@ strategy.py 的靜態檢查（lint）只看名字、逐字比對，不看用途�
   - 以方法調用的形式寫 {j(cc.CLOCK_CALL_ATTRS)}（`.名字(…)`）算用了系統時間；當前時刻只用 `ctx.now`（是屬性，不加括號）。
 - `ctx.` 後面只能是：{j(cc.CTX_ATTRS)}。另有 `ctx.{cc.COT_CTX_ATTR}`：只在任務附有已核准 COT 契約、且 `Strategy` 類宣告了完全相同的 `{cc.COT_DECLARATION}` 時可用，其他情況照樣報錯。
 - import 白名單：{j(cc.ALLOWED_IMPORTS)}；另外 `numpy.` 之下的子模塊可以（`numpy.random` 除外）。不許 import `time`、`datetime`、`random`，不許 `from … import *`。
-- 字面數字只許 {nums}；其他數字要進 `DEFAULTS`（否則報警告）。
+- 靜態檢查允許的結構性字面數字有 {nums}。策略參數預設值寫在頂層 `DEFAULTS`，參數表明訂的固定上下限寫在頂層 `RANGES`，格式為參數名稱對應 (下限, 上限)。對分段界限的 C08 提醒，以規則單明訂的分界核對。
 
 跨 K 線的增量狀態怎麼寫：策略類沒有基類（`src/fx/backtest/strategy.py` 裡的 `Strategy` 只是協議，只要求 `on_bar`），唯一的初始化鉤子就是你自己寫的構造函數 `__init__(self, **params)`。
 每一個狀態屬性都在 `__init__` 裡、檢查完參數之後逐個顯式賦初值（例如 `self.last_close_time = None`、`self.swings = []`、`self.n_seen = 0`），`on_bar` 裡直接讀寫。

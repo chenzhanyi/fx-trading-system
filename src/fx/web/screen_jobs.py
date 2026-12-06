@@ -203,7 +203,8 @@ class _Requeue(Exception):
 
 
 def strategy_snapshot(strategies_dir: Path, code: str, *,
-                      validation_log: Path, rules=None, list_only=False) -> tuple[str, dict, dict | None, list[str]]:
+                      validation_log: Path, rules=None, list_only=False,
+                      tune_reason=None) -> tuple[str, dict, dict | None, list[str]]:
     """Read the freeze and record without importing or executing strategy code."""
     from ..screen.core import RECORD_NAME, read_record, validation_pending_path, validation_use_count
     from ..screen.legacy_history import archived_record
@@ -242,7 +243,7 @@ def strategy_snapshot(strategies_dir: Path, code: str, *,
         reasons.append("凍結後系統代碼改過，請先 verify 確認成交一致")
     if not reasons and fz.get("version"):
         from ..screen.tune_gate import untuned_b_reason
-        if (why := untuned_b_reason(d, fz["version"])):
+        if (why := (tune_reason or untuned_b_reason)(d, fz["version"])):
             reasons.append(why)
     rules = rules if rules is not None else snapshot_for_submission().as_dict()
     has_record = _record_state(record, fz) == "current"
@@ -662,48 +663,33 @@ class ScreenJobManager:
 
     def workers(self):
         hosts = self._inventory()
-        pool = self.worker_slots
-        owners = pool.owners()
         candidates, _ = self._worker_options("auto", hosts)
-
-        def occupancy(wid):
-            # A station held by a burst job reports its owner. Otherwise report the actual reason
-            # screening cannot start: live free memory ("memory") vs shadow pipelines ("shadow").
-            # 舊版一律報 "shadow"，把記憶體底線擋住也顯示成「影子運行占滿」（控制台計劃 P0-6）。
-            if owners.get(wid):
-                return owners[wid]
-            if pool.can_start(wid, "screen"):
-                return None
-            why = pool.blocked_reason(wid, "screen") if hasattr(pool, "blocked_reason") else None
-            return (why or {}).get("reason") if (why or {}).get("reason") in ("memory", "shadow") else "shadow"
-
-        def blocked_detail(wid):
-            if not hasattr(pool, "blocked_reason") or pool.can_start(wid, "screen"):
-                return None
-            return pool.blocked_reason(wid, "screen")
-        local_occupancy = occupancy("local")
-        rows = [{"id": "auto", "label": "自動選擇", "state": "auto", "enabled": True, "occupancy": None,
-                 "available": any(pool.can_start(wid, "screen") for wid, _ in candidates)},
-                {"id": "local", "label": "本機", "state": "busy" if "local" in owners else "local",
-                 "enabled": True, "available": local_occupancy is None, "occupancy": local_occupancy}]
-        for host in hosts:
+        candidate_ids = {wid for wid, _ in candidates}
+        rows = []
+        local = {"id": "local", "hostname": "本機", "state": "local"}
+        for host in [local, *(h for h in hosts if h["id"] not in ("auto", "local"))]:
             worker = host["id"]
-            if worker in ("auto", "local"):
-                continue
+            capacity = self.worker_slots.screen_capacity(worker, probe=None if worker == "local" else host)
             enabled = host.get("enabled", True) and host.get("research_enabled", True)
-            state = "busy" if worker in owners and enabled else host["state"]
+            state = host["state"] if host.get("research_enabled", True) else "shadow_only"
+            ready = worker == "local" or state == "ready"
+            free = capacity["free_slots"] if enabled and ready and admissible(host) else 0
+            owner = capacity["owner"] if enabled else None
+            blocked = capacity["blocked"] if enabled else None
+            if (blocked or {}).get("reason") not in ("memory", "shadow"):
+                blocked = None
+            if owner and ready and not free:
+                state = "busy"
             admission = host.get("admission") if isinstance(host.get("admission"), dict) else None
-            held = occupancy(worker) if enabled else None
-            label = host.get("hostname") or worker
-            if not host.get("research_enabled", True):
-                state = "shadow_only"      # 設定為不接研究運算（辦公室低用量機）；前端顯示「只跑影子，不接篩選」
-            rows.append({"id": worker, "label": label, "state": state,
-                         "enabled": enabled,
-                         "available": enabled and state == "ready" and admissible(host) and held is None,
-                         "occupancy": held, "blocked": blocked_detail(worker) if held in ("memory", "shadow") else None,
+            rows.append({"id": worker, "label": host.get("hostname") or worker, "state": state,
+                         "enabled": enabled, "available": free > 0, "free_slots": free,
+                         "screen_slots": capacity["screen_slots"], "active_screens": capacity["active_screens"],
+                         "occupancy": owner or (blocked or {}).get("reason"), "blocked": blocked,
                          "admission": copy.deepcopy(admission),
                          "admission_text": admission_text(admission)})
-        return rows
+        auto = {"id": "auto", "label": "自動選擇", "state": "auto", "enabled": True, "occupancy": None,
+                "available": any(row["available"] and row["id"] in candidate_ids for row in rows)}
+        return [auto, *rows]
 
     def submit(self, code: str, version: int, worker="auto", *, retry_of=None) -> dict:
         jobs, rejected = self._submit([{"code": code, "version": version}], worker, retry_of=retry_of)
@@ -736,7 +722,9 @@ class ScreenJobManager:
         """Leave capacity for previously queued jobs before considering new work."""
         candidates, _ = self._worker_options("auto", hosts)
         stations = {"local", *(wid for wid, _ in candidates)}
-        idle = {wid for wid in stations if self.worker_slots.can_start(wid, "screen")}
+        probes = {host["id"]: host for host in hosts}
+        idle = {wid: free for wid in stations
+                if (free := self.worker_slots.available_slots(wid, "screen", probe=probes.get(wid)))}
         occupied = set(self.worker_slots.owners())
         for job in self._jobs.values():
             if not idle:
@@ -748,9 +736,15 @@ class ScreenJobManager:
             if slot is None and any(wid in a9_workers and wid not in occupied for wid, _ in choices):
                 slot = "local"
             if slot in idle:
-                idle.remove(slot)
+                self._take_idle_slot(idle, slot)
                 occupied.add(slot)
         return idle
+
+    @staticmethod
+    def _take_idle_slot(idle, wid):
+        idle[wid] -= 1
+        if idle[wid] == 0:
+            del idle[wid]
 
     def _auto_attempt(self, code, frozen, record, submission):
         """Return (eligible, original job ID). An operational failure gets one automatic retry."""
@@ -789,6 +783,7 @@ class ScreenJobManager:
     def submit_available(self, directories, hosts, *, batch_members=None):
         """Fill currently idle research slots. Normal submission and live worker admission stay authoritative."""
         from ..screen.core import submission_snapshot, validation_log_path
+        from ..screen.tune_gate import list_tune_reason_reader
 
         with self._condition:
             if not self.auto_enabled or self._stopping or not self._idle_slots(hosts):
@@ -796,6 +791,7 @@ class ScreenJobManager:
         submission = submission_snapshot()
         log = validation_log_path()
         candidates = []
+        tune_reason = list_tune_reason_reader()
         batch_members = batch_members or {}
         for directory in directories:
             member = batch_members.get(directory.name)
@@ -803,7 +799,7 @@ class ScreenJobManager:
                 continue
             try:
                 _, frozen, record, reasons = strategy_snapshot(self.strategies_dir, directory.name,
-                    validation_log=log, rules=submission["rules"])
+                    validation_log=log, rules=submission["rules"], tune_reason=tune_reason)
             except (ApiError, OSError, ValueError):
                 continue
             if not reasons and type(frozen.get("version")) is int and frozen["version"] > 0:
@@ -846,7 +842,7 @@ class ScreenJobManager:
                 jobs, _ = self._submit([{"code": code, "version": version}], "local" if slot == "local" else "auto",
                                        retry_of=retry_of, auto_snapshot=job)
                 if jobs:
-                    idle.remove(slot)
+                    self._take_idle_slot(idle, slot)
                     accepted.extend(jobs)
             return accepted
 
@@ -886,8 +882,12 @@ class ScreenJobManager:
                 version = item.get("version") if isinstance(item, dict) else None
                 status = "rejected"
                 try:
-                    if not isinstance(item, dict) or set(item) != {"code", "version"}:
+                    if (not isinstance(item, dict) or set(item) not in
+                            ({"code", "version"}, {"code", "version", *FINGERPRINT})):
                         raise ApiError(400, "請提供策略代號和當前凍結版本")
+                    pinned = FINGERPRINT[0] in item
+                    if pinned and not all(batch_state.valid_digest(item[k]) for k in FINGERPRINT):
+                        raise ApiError(400, "請提供完整的規則單與實現指紋")
                     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                         raise ApiError(400, "凍結版本須為正整數")
                     name, fz, record, reasons = strategy_snapshot(
@@ -899,6 +899,13 @@ class ScreenJobManager:
                         raise ApiError(409, "批次已取消，此凍結版本不再派發首輪")
                     if version != fz.get("version"):
                         raise ApiError(409, "策略凍結版本已改變，請刷新後重試")
+                    if pinned:
+                        if any(item[k] != fz.get(k) for k in FINGERPRINT):
+                            raise ApiError(409, "送篩目標的凍結指紋已變更")
+                        if code in members and not (member and member.get("archived")) and not (
+                                member and _batch_screen_timeframe(self.strategies_dir / code, member, fz)):
+                            status = "deferred"
+                            raise ApiError(409, "等待所屬批次恢復及核對來源")
                     if member and "review_freeze" in member:
                         latest = BatchOperations.screen_members(state_root).get(code)
                         if (latest != member or rules_submission["rules"]["mode"] != "v2"
@@ -1004,11 +1011,16 @@ class ScreenJobManager:
             self._condition.notify_all()
             return self._view(job)
 
-    def get(self, code: str, version: int | None = None) -> dict | None:
+    def get(self, code: str, version: int | None = None, *, include_identity=False) -> dict | None:
         with self._condition:
             jobs = (self._jobs[jid] for jid in reversed(self._latest.get(code, ())))
             job = next((job for job in jobs if version is None or job["version"] == version), None)
-            return self._view(job) if job else None
+            if not job:
+                return None
+            out = self._view(job)
+            if include_identity:
+                out.update({k: job.get(k) for k in FINGERPRINT})
+            return out
 
     def active_for(self, code: str) -> bool:
         with self._condition:
@@ -1215,13 +1227,14 @@ class ScreenJobManager:
 
     def _dispatch_jobs(self, hosts, *, include_remote=True):
         waiting_changed = False
+        probes = {host["id"]: host for host in hosts}
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
                 continue
             candidates, waiting, a9_workers = self._dispatch_options(job, hosts)
             a9_pool_refused = False
             for wid, label in candidates:
-                if not self.worker_slots.acquire(wid, "screen"):
+                if not self.worker_slots.acquire(wid, "screen", job_id=job["id"], probe=probes.get(wid)):
                     if wid in a9_workers and wid not in self.worker_slots.owners():
                         a9_pool_refused = True
                         if not any(candidate_id == "local" for candidate_id, _ in candidates):
@@ -1247,7 +1260,7 @@ class ScreenJobManager:
                     job.update(previous)
                     if clock is not None:
                         self._clock[job["id"]] = clock
-                    self.worker_slots.release(wid, "screen")
+                    self.worker_slots.release(wid, "screen", job_id=job["id"])
                     raise
                 break
             else:
@@ -1281,22 +1294,35 @@ class ScreenJobManager:
         """Whether a live inventory could change any queued job's dispatch (caller holds the lock)."""
         if self._hosts is None:
             return True
+        # A dedicated dispatch probe does not update the pool's heartbeat cache. Keep its
+        # result until a newer heartbeat arrives, including for a second submission on this host.
+        latest = {host["id"]: host for host in self._hosts}
+        for host in self._inventory():
+            previous = latest.get(host["id"])
+            if previous is None or (host.get("last_checked") or "") > (previous.get("last_checked") or ""):
+                latest[host["id"]] = host
+        hosts = list(latest.values())
+        capacities = {}
+
+        def capacity(wid):
+            if wid not in capacities:
+                capacities[wid] = self.worker_slots.screen_capacity(wid, probe=latest.get(wid))
+            return capacities[wid]
+
         for job in self._jobs.values():
             if job["state"] != "queued" or job["worker_requested"] == "local":
                 continue
-            candidates, _, a9_workers = self._dispatch_options(job, self._hosts)
-            # Probe again only when some candidate could take the job now (not held by another
-            # burst job and not filled by shadow pipelines).
-            if not candidates or any(self.worker_slots.can_start(wid, "screen") for wid, _ in candidates):
+            candidates, _, a9_workers = self._dispatch_options(job, hosts)
+            if not candidates:
                 return True
-            if any(wid in a9_workers for wid, _ in candidates) and self.worker_slots.can_start("local", "screen"):
-                return True
-            missing = set(a9_workers).difference(wid for wid, _ in candidates)
-            if missing:
-                # A heartbeat can bring a second A worker online while all previously seen slots are busy.
-                # Refresh the live probe before granting it a job.
-                recent, _ = self._worker_options("auto", self._inventory())
-                if any(wid in missing and self.worker_slots.can_start(wid, "screen") for wid, _ in recent):
+            for wid, _ in candidates:
+                current = capacity(wid)
+                if current["free_slots"]:
+                    return True
+                # Memory or worker admission can recover before the running job finishes.
+                if wid != "local" and (current["blocked"] or {}).get("reason") in ("memory", "unavailable"):
+                    return True
+                if wid in a9_workers and current["owner"] is None and capacity("local")["free_slots"]:
                     return True
         return False
 
@@ -1354,7 +1380,7 @@ class ScreenJobManager:
                 self._procs.pop(job["id"], None)
                 self._workers.pop(job["id"], None)
                 self._runinfo.pop(job["id"], None)
-                self.worker_slots.release(wid, "screen")
+                self.worker_slots.release(wid, "screen", job_id=job["id"])
                 # Requeue only after the slot is released, so the job cannot be dispatched
                 # again while this thread still owns its worker slot.
                 if requeue is not None and job["state"] == "running" and not self._stopping:

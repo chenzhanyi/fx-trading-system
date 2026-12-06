@@ -728,6 +728,31 @@ def _req(srv, method, path, body=None, headers=None):
     return r.status, data
 
 
+def test_deep_research_promotion_get_and_confirmed_post(srv, monkeypatch):
+    from types import SimpleNamespace
+
+    code, batch_id = "example", "0123456789ab"
+    path = f"/api/optimize/{code}/{batch_id}/promotion"
+    calls = []
+
+    def submit(strategy, batch, candidate):
+        calls.append((strategy, batch, candidate))
+        return {"state": "queued", "formal_usable": False}
+
+    monkeypatch.setattr(srv.formal_tuning, "promotions", SimpleNamespace(
+        get=lambda strategy, batch: {"state": "none", "code": strategy, "batch_id": batch}, submit=submit),
+        raising=False)
+    status, response = _req(srv, "GET", path)
+    assert status == 200 and json.loads(response) == {"state": "none", "code": code, "batch_id": batch_id}
+    payload = {"case_id": "129", "version": 2, "sheet_sha256": "1" * 64, "code_sha256": "2" * 64}
+    headers = {"Content-Type": "application/json"}
+    assert _req(srv, "POST", path, json.dumps(payload), headers)[0] == 403
+    assert not calls
+    status, response = _req(srv, "POST", path, json.dumps(payload), {**headers, "X-FX-Token": srv.token})
+    assert status == 202 and json.loads(response) == {"state": "queued", "formal_usable": False}
+    assert calls == [(code, batch_id, payload)]
+
+
 def test_http_routes(srv):
     st, b = _req(srv, "GET", "/api/runs")
     assert st == 200 and len(json.loads(b)["runs"]) == 2

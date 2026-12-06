@@ -194,13 +194,20 @@ div.warn { background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(
 dl.kv.screen-detail-meta { margin-bottom: 16px; }
 .screen-detail-meta > dd { min-width: 0; overflow-wrap: anywhere; }
 .screen-code-links { display: grid; justify-items: start; gap: 4px; }
+.screen-tuning-state { display: grid; gap: 2px; min-width: 9em; max-width: 24em; white-space: normal; overflow-wrap: anywhere; }
+.screen-tuning-fields { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
+.screen-tuning-fields legend { padding: 0 4px; font-weight: 650; }
+.screen-tuning-parameter { display: grid; grid-template-columns: minmax(12em, 1fr) 8em minmax(9em, 1fr); align-items: center; gap: 8px; padding-block: 5px; border-bottom: 1px solid var(--line); }
+.screen-tuning-parameter input, .screen-tuning-parameter select { width: 100%; min-width: 0; }
 .screen-legacy-note { display: grid; gap: 4px; }
 .screen-legacy-note textarea { width: 100%; min-width: 0; max-width: 48em; resize: vertical; }
 .screen-legacy [hidden] { display: none; }
 .screen-legacy details { margin: 6px 0; }
 @media (max-width: 640px) {
-  .screen-code-links a, .screen-legacy .btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .screen-code-links a, .screen-legacy .btn, .screen-tuning-state a { min-height: 44px; display: inline-flex; align-items: center; }
   .screen-legacy dl.kv { grid-template-columns: minmax(0, 7em) minmax(0, 1fr); }
+  .screen-tuning-parameter { grid-template-columns: 8em minmax(0, 1fr); }
+  .screen-tuning-parameter > div { grid-column: 1 / -1; }
 }
 .screen-job-panel > * { min-width: 0; }
 .screen-job-panel > :empty { display: none; }
@@ -1006,7 +1013,7 @@ main:has(> .core-hud) { padding: 0; max-width: none; }
 .core-tactical-lbl { display: inline-flex; align-items: center; gap: 4px; }
 .core-tactical-cue { font-style: normal; font-size: 10px; color: #22d3ee; opacity: .7; }
 .core-tactical:hover .core-tactical-cue { opacity: 1; }
-.core-tactical-sec { display: block; width: 100%; min-width: 44px; min-height: 44px; padding: 8px; border-left: 1px solid transparent; border-right: 1px solid transparent; border-bottom: 1px solid transparent; background: rgba(10,24,36,.32); color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 4px; transition: border-color .2s, background .2s; }
+.core-tactical-sec { display: block; flex-shrink: 0; width: 100%; min-width: 44px; min-height: 44px; padding: 8px; border-left: 1px solid transparent; border-right: 1px solid transparent; border-bottom: 1px solid transparent; background: rgba(10,24,36,.32); color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 4px; transition: border-color .2s, background .2s; }
 .core-tactical-sec:hover { border-color: rgba(34,211,238,.55); background: rgba(8,47,73,.38); }
 
 .core-arena { position: relative; width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; }

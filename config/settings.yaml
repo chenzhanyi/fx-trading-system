@@ -193,7 +193,7 @@ shadow:
     vpn_host: 100.83.90.53    # 已由 Tailscale peer 狀態核實；只作可達性顯示
   workers:
     windows-office:
-      enabled: true          # 辦公室工作站：worker CPU 上限 50%（最低優先級）、單項 8 GiB、單進程 6 GiB、同時一項（遠端 workstation.json，2026-11-22 用戶同意開放研究）
+      enabled: true          # 辦公室每項工作 CPU 上限 50%（最低優先級）、Job 記憶體上限 8 GiB；並行篩選依 compute_pool 與遠端准入
       research_enabled: true  # 2026-11-22 起接研究回測／調優；影子行情工作照舊
       screen_a_cache_only: true # A 類首輪只可重用 SHA 相符的工作站行情，缺檔由歷史資料同步補齊。
       host: 100.86.44.110
@@ -210,6 +210,7 @@ shadow:
       # 研究路徑的短控制呼叫與傳檔共用 SSH 連線（每次新連線約 3.5 秒）；閒置 30 秒自動關閉。
       # 長時間的遠端計算與影子 worker 不共用。0 = 關閉；範圍 0–120 秒。
       multiplex_persist_s: 30
+      scp_sftp_options: [nrequests=4, buffer=8192] # 辦公室中繼傳送 1.25 MiB 研究檔已核對 SHA-256
     windows-mt4:
       host: 100.83.90.53
       host_key_alias: 192.168.1.75 # Tailscale 位址沿用既有 pinned key 身分
@@ -249,7 +250,7 @@ shadow:
 # 算力池：Mac 與各 Windows 工作站的統一記憶體賬本。影子管道自動加入／「自動委派」與篩選、調優派發都經它判斷。
 # 每台預算（MiB）= 總記憶體 − 保留量。總記憶體：Windows 優先用工作站回報的實體記憶體，沒有回報時用 hosts.<id>.memory_mib，
 # 再沒有用 default_memory_mib；Mac 讀本機（hosts.local.memory_mib 可覆蓋）。
-# 影子管道優先（長期、實時）；篩選／調優只用剩餘額度，放不下就排隊等候，不搶佔影子、不中止運行中的任務。每台同時最多一項篩選或調優。
+# 影子管道優先（長期、實時），篩選／調優只用剩餘額度。調優獨佔該站研究位置，Windows 可用 screen_slots 設定同時篩選數（預設 1）。
 # light: true（或工作站回報低用量模式）= 整台只有一個運算位置：一條影子管道或一項篩選／調優，二擇一（與工作站端的互斥鎖一致）。
 cot_sync:
   # 已用 scripts/cot_seed_worker.py 裝好 COT 種子、cot-sync 服務會順帶同步的次要工作站（主目標固定為 windows-mt4）
@@ -268,10 +269,13 @@ compute_pool:
       reserve_mib: 5120      # Mac 另跑控制台、接收端、影子運行程序與日常程式
       live_check: false      # Mac 的「可用記憶體」低估可回收快取，且記憶體不足時是換頁而非崩潰：只按靜態預算判斷
     windows-mt4:
+      screen_slots: 2
+      screen_free_floor_mib: 384  # 每筆篩選預估 1024 MiB，兩筆同時派工需有 2432 MiB 可用
       memory_mib: 8192       # 估計值；實際以工作站回報為準
       reserve_mib: 4096      # MT4 終端常駐
     windows-office:
-      memory_mib: 16384      # 未回報時的估計值（實際約 27 GiB，以工作站回報為準）
+      screen_slots: 2
+      memory_mib: 16384      # 未回報時的估計值，以工作站探測為準
       reserve_mib: 8192      # 保留給 Windows、MT4 終端（Real03）與辦公室日常程式
       free_floor_mib: 3072   # 新工作放上去後，實際可用記憶體至少還剩 3 GiB
       light: false           # 遠端 exclusive=false：影子與研究可並行，按記憶體預算排（2026-11-22）

@@ -250,7 +250,8 @@ class BatchOperations:
                 continue
             members[code] = {"batch": batch["sha256"], "plan": report.get("plan_id"), "key": key,
                              "family": batch["family_ids"][key], "fingerprint": batch["idea_snapshots"][key]["fingerprint"],
-                             "ready": ready, "review_freeze": identity}
+                             "ready": ready, "review_freeze": identity,
+                             **({"paused": True} if any((p / "PAUSE").exists() for p in (directory, controls)) else {})}
         return members
 
     @classmethod
@@ -272,7 +273,10 @@ class BatchOperations:
             if plan_id in plans:
                 raise ValueError("同一生成計劃對應多個篩選批次")
             cancelled = batch_state.cancellation_requested(state_root, active.get("batch_sha256"))
-            plans[plan_id] = active, cls._batch_allows_idle_screen(directory, cp, active), cancelled
+            number = active.get("number")
+            paused = (directory / "PAUSE").exists() or (type(number) is int and
+                (directory / "cohorts" / f"batch-{number:03d}" / "first-round" / "PAUSE").exists())
+            plans[plan_id] = active, cls._batch_allows_idle_screen(directory, cp, active), cancelled, paused
         if not plans and not keys:
             return members
         book, fault = cls._read_checked(state_root / "inbox" / "轉換計劃.json", {})
@@ -289,11 +293,12 @@ class BatchOperations:
                 members.setdefault(code, None)  # Unconfirmed ownership reserves the code.
                 if owner is None:
                     continue
-                active, can_start, cancelled = owner
+                active, can_start, cancelled, paused = owner
                 members[code] = {"batch": active.get("batch_sha256"), "plan": plan["id"], "key": key,
                     "family": (active.get("origin_family_ids") or {}).get(key),
                     "fingerprint": (active.get("fingerprints") or {}).get(key),
                     **({"cancelled": True} if cancelled or plan.get("state") == "cancelled" else {}),
+                    **({"paused": True} if paused else {}),
                     "ready": not cancelled and can_start and item.get("status") == "done"
                              and plan.get("state") in ("running", "done", "failed", "waiting", "skipped")}
         return members

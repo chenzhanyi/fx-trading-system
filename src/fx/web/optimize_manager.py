@@ -1,6 +1,7 @@
 """Persistent queue for comparing a frozen strategy on the tuning segment."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -9,11 +10,13 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
+from .. import remote_timeout
 from ..backtest.segments import segment_range
 from ..backtest.costs import backtest_overrides_mismatch
 from ..data.config import settings
@@ -24,10 +27,9 @@ from ..stratgen.sheet import param_range, parse
 from ..strategies.loader import CODE_RE, StrategyLoadError, load_module
 from .api import ApiError, clean
 from .jobs import OPTIMIZE_TFS, validate
-from .optimize import make_cases
-from .optimize_remote import WorkerMemoryError
+from .optimize import MANUAL_DEEP_MAX_CASES, MAX_CASES, make_cases
+from .optimize_remote import RemoteUploadError, WorkerMemoryError
 
-MAX_CASES = 32
 BATCH_RE = re.compile(r"[a-f0-9]{12}")
 CLIENT_REF_RE = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
 # 篩選口徑（2026-11-23 篩選改進計劃）：固定 screen.lots 手、數據點差、滑點 0，與篩選門 1–2 的基準回測同一口徑；
@@ -71,17 +73,22 @@ class Optimizer:
                 thread.join(timeout=max(0, deadline - time.monotonic()))
         # Batch files are the durable queue. Requeue only interrupted work;
         # completed and failed cases are historical results and stay intact.
+        if self.root.is_dir():
+            with self._dispatch_lease() as owned:
+                if owned:
+                    self._requeue_interrupted()
+
+    def _requeue_interrupted(self):
         with self.lock:
-            if self.root.is_dir():
-                for batch in self._batches():
-                    changed = False
-                    for case in batch.get("cases", []):
-                        if case.get("status") == "running":
-                            case.update(status="queued", message="平台已停止，任務中斷；重啟後會繼續")
-                            changed = True
-                    if changed or batch.get("status") == "running":
-                        batch.update(status="queued", message="平台已停止，未完成項目已排回隊列")
-                        self._write(batch)
+            for batch in self._batches():
+                changed = False
+                for case in batch.get("cases", []):
+                    if case.get("status") == "running":
+                        case.update(status="queued", message="平台已停止，任務中斷；重啟後會繼續")
+                        changed = True
+                if changed or batch.get("status") == "running":
+                    batch.update(status="queued", message="平台已停止，未完成項目已排回隊列")
+                    self._write(batch)
 
     def start(self):
         with self.lock:
@@ -137,6 +144,12 @@ class Optimizer:
                     except (OSError, ValueError):
                         continue
 
+    def occupied_workers(self) -> set[str]:
+        """Stations already assigned a queued, running, or paused optimization."""
+        with self.lock:
+            return {b.get("worker") or "local" for b in self._batches()
+                    if b.get("status") in ("queued", "running", "paused")}
+
     def summary(self):
         """HUD 用的輕量摘要：執行中與排隊中的調優批次。讀檔失敗時回零，不拋錯。"""
         empty = {"running": 0, "queued": 0, "active": []}
@@ -169,8 +182,9 @@ class Optimizer:
             self._ensure_thread()
             batches = sorted((b for b in self._batches() if b["strategy"] == code),
                              key=lambda b: b["created"], reverse=True)
-        return {**info, "version": frozen["version"], "start": str(start.date()), "end": str(end.date()),
-                "max_cases": MAX_CASES, "workers": list(workers),
+        return {**info, "version": frozen["version"], "sheet_sha256": frozen["sheet_sha256"],
+                "code_sha256": frozen["code_sha256"], "start": str(start.date()), "end": str(end.date()),
+                "max_cases": MAX_CASES, "manual_deep_max_cases": MANUAL_DEEP_MAX_CASES, "workers": list(workers),
                 "batches": [self._public(b, include_cases=False) for b in batches]}
 
     def _write(self, batch):
@@ -192,9 +206,23 @@ class Optimizer:
             files[str(year)] = [stat.st_size, stat.st_mtime_ns]
         return files
 
-    @staticmethod
-    def _public(batch, *, include_cases=True):
+    def _batch_hashes(self, batch):
+        keys = ("sheet_sha256", "code_sha256")
+        if any(k in batch for k in keys):
+            return {k: batch.get(k) for k in keys}
+        # Earlier batches kept the immutable strategy copy without duplicating its hashes in batch.json.
+        directory = self.root / batch["id"] / "strategies" / batch["strategy"]
+        if not directory.is_dir():
+            return {}
+        frozen = freeze_status(directory)
+        if frozen["status"] == "frozen" and frozen["version"] == batch.get("version"):
+            return {k: frozen[k] for k in keys}
+        return {}
+
+    def _public(self, batch, *, include_cases=True):
         out = {k: v for k, v in batch.items() if k not in {"cases", "market_files"}}
+        if batch.get("client_ref"):
+            out.update(self._batch_hashes(batch))
         out["total"] = len(batch["cases"])
         out["completed"] = sum(c["status"] in ("done", "failed") for c in batch["cases"])
         out["failed"] = sum(c["status"] == "failed" for c in batch["cases"])
@@ -235,6 +263,161 @@ class Optimizer:
             self.wake.set()
             return self._public(batch)
 
+    def _unstarted_upload_evidence(self, batch):
+        """Prove that every original case failed before any remote worker was launched."""
+        code, worker = batch["strategy"], batch["worker"]
+        prefix = f"opt-{batch['id']}-"
+        cases = batch["cases"]
+        if not isinstance(cases, list) or not 2 <= len(cases) <= MAX_CASES:
+            return None
+        first = cases[0]["request"]
+        shared = {k: v for k, v in first.items() if k != "params"}
+        created = datetime.fromisoformat(batch["created"])
+        if created.tzinfo is None:
+            return None
+        earliest, latest = int(created.timestamp()), int(time.time())
+        tune_start, tune_end = (str(t.date()) for t in segment_range(self.app.segments, "tune"))
+        market = batch.get("market_files")
+        sheet = parse(self.app.strategies_dir / code / STRATEGY_FILES[0])
+        if ((batch["start"], batch["end"]) != (tune_start, tune_end)
+                or (first["start"], first["end"]) != (tune_start, tune_end)
+                or first["symbol"] not in self.app.symbols or first["symbol"] != sheet.info_value("品種")
+                or first["tf"] != sheet.info_value("判定週期") or first["tf"] not in OPTIMIZE_TFS
+                or type(first["warmup_days"]) is not int or first["warmup_days"] < 0
+                or not isinstance(market, dict) or not market or self._market_files(first) != market
+                or first["strategy"] != code or first["cost"] != "data" or first["slippage"] != 0
+                or first["sizing"] != "fixed" or first["size"] != batch["lots"]
+                or first["spread"] is not None or first.get("base_run") is not None
+                or any(first[k] != 0 for k in ("commission_usd_per_lot", "trade_through_pips"))):
+            return None
+        expected_message = str(RemoteUploadError(255, "connection_timeout"))
+        expected = {}
+        for index, case in enumerate(cases, 1):
+            request = case["request"]
+            if (case["id"] != f"{index:02}" or case["baseline"] is not (index == 1)
+                    or case["status"] != "failed" or case["message"] != expected_message or case.get("error_kind")
+                    or case["run_id"] is not None or case["summary"] is not None
+                    or case.get("pips") is not None or case.get("costs") is not None
+                    or case["tf"] != first["tf"] or not isinstance(case["params"], dict)
+                    or json.dumps(case["params"], sort_keys=True) != json.dumps(request["params"], sort_keys=True)
+                    or {k: v for k, v in request.items() if k != "params"} != shared):
+                return None
+            expected[prefix + case["id"]] = case
+        # Even a partial result directory or an unsettled cancellation contradicts a safe retry.
+        if any(self.app.runs_dir.glob(f"*_{prefix}*")):
+            return None
+        cache = self.app.strategies_dir.parent / ".cache"
+        diagnostic = cache / "service-manager" / "remote-cancel-uncertain.json"
+        if diagnostic.exists():
+            pending = json.loads(diagnostic.read_text(encoding="utf-8"))["pending"]
+            if not isinstance(pending, list) or any(p["tag"].startswith(prefix) for p in pending):
+                return None
+
+        path = remote_timeout.telemetry_path(self.app.strategies_dir.parent)
+        found = {}
+        tag_bytes = prefix.encode()
+        # The estimator's bounded tail drops malformed rows. Recovery needs the entire history
+        # so a second dispatch or an unreadable record bearing this tag cannot be overlooked.
+        with path.open("rb") as stream, remote_timeout._file_lock(path.with_suffix(path.suffix + ".lock")):
+            for line in stream:
+                if tag_bytes not in line:
+                    continue
+                row = json.loads(line)
+                tag = row["run_id"]
+                if not tag.startswith(prefix):
+                    continue
+                details = row["details"]
+                if (tag not in expected or tag in found or type(row["schema"]) is not int
+                        or row["schema"] != remote_timeout.SCHEMA or row["reason"] != "preflight_failed"
+                        or row["status"] != "scp_upload_failure" or row["stage"] != "preflight"
+                        or row["identity_match"] is not False or row.get("error_kind") not in (None, "scp_upload_failure")
+                        or details["worker_id"] != worker or details["strategy_key"] != code
+                        or details["artifact_upload_failure"] != "connection_timeout"
+                        or type(details["artifact_upload_returncode"]) is not int or details["artifact_upload_returncode"] != 255
+                        or type(details["artifact_bytes_uploaded"]) is not int or details["artifact_bytes_uploaded"] != 0
+                        or details["result_download_state"] != "not_started"
+                        or any(details.get(k, 0) != 0 for k in ("result_bytes_downloaded", "result_download_attempts"))
+                        or any(row[k] is not None for k in ("compute_seconds", "launch_seconds", "n_decisions",
+                                                           "identity", "workload"))
+                        or type(row["at"]) is not int or not earliest <= row["at"] <= latest):
+                    return None
+                found[tag] = {"id": expected[tag]["id"], "tag": tag, "message": expected[tag]["message"],
+                              "at": row["at"], "status": row["status"], "stage": row["stage"],
+                              "cleanup_failed": row.get("cleanup_failed"),
+                              "details": {k: details[k] for k in (
+                                  "worker_id", "strategy_key", "artifact_upload_failure", "artifact_upload_returncode",
+                                  "artifact_bytes_uploaded", "result_download_state")}}
+        return [found[tag] for tag in expected] if found.keys() == expected.keys() else None
+
+    def retry_unstarted_uploads(self, code, batch_id, client_ref):
+        """Resume the grid whose registered manifest and local permission the formal runner just verified."""
+        if (not isinstance(code, str) or not CODE_RE.fullmatch(code)
+                or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)
+                or not isinstance(client_ref, str) or not re.fullmatch(
+                    rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-(?:grid|scan-[A-Za-z_][A-Za-z0-9_]*)", client_ref)):
+            return None
+        with self.lock, ExitStack() as held:
+            path = self.root / batch_id / "batch.json"
+            try:
+                # The frozen copy has a stable inode across atomic replacements of batch.json.
+                # A second manager adopting the same receipt must see the first manager's write.
+                snapshot = path.parent / "strategies" / code / "凍結.json"
+                if path.is_symlink() or path.parent.is_symlink() or snapshot.is_symlink():
+                    return None
+                lock = held.enter_context(snapshot.open("rb"))
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                batch = json.loads(path.read_text(encoding="utf-8"))
+                if (batch["id"] != batch_id or batch["strategy"] != code or batch.get("client_ref") != client_ref
+                        or batch.get("basis") != "screen" or batch.get("mode") != "manual"):
+                    return None
+                identity = {"version": batch["version"], **self._batch_hashes(batch)}
+                if (type(identity["version"]) is not int or identity["version"] < 1
+                        or any(not re.fullmatch("[a-f0-9]{64}", identity[k]) for k in ("sheet_sha256", "code_sha256"))):
+                    return None
+                receipt = batch.get("upload_recovery")
+                if receipt is not None:
+                    if (batch["worker"] is None and receipt["kind"] == "unstarted_scp_uploads"
+                            and receipt["batch_id"] == batch_id and receipt["client_ref"] == client_ref
+                            and receipt["identity"] == identity and receipt["to_worker"] == "local"
+                            and isinstance(receipt["from_worker"], str) and receipt["from_worker"] not in ("", "local")
+                            and [e["id"] for e in receipt["cases"]] == [c["id"] for c in batch["cases"]]):
+                        return self._public(batch)
+                    return None
+                if (batch["status"] != "failed" or not isinstance(batch["worker"], str)
+                        or batch["worker"] in ("", "local")):
+                    return None
+                for directory in (self.app.strategies_dir / code, path.parent / "strategies" / code):
+                    if directory.is_symlink() or any((directory / name).is_symlink() for name in STRATEGY_FILES):
+                        return None
+                    frozen = freeze_status(directory)
+                    if (frozen["status"] != "frozen" or frozen.get("deps_changed")
+                            or any(frozen.get(k) != v for k, v in identity.items())):
+                        return None
+                evidence = self._unstarted_upload_evidence(batch)
+                if not evidence:
+                    return None
+                batches = list(self._batches())
+                if [b["id"] for b in batches if b.get("client_ref") == client_ref] != [batch_id]:
+                    return None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                return None
+            busy = [b for b in batches if b.get("status") in ("queued", "running", "paused")]
+            if (self.stop.is_set() or None in self.active or len(busy) >= 16 or any(not b.get("worker") for b in busy)
+                    or not self.worker_slots.can_start("local", "optimize")):
+                raise ApiError(409, "調優隊列已滿，等待本機安全接續原網格")
+            batch["upload_recovery"] = {
+                "kind": "unstarted_scp_uploads", "at": datetime.now(timezone.utc).isoformat(),
+                "batch_id": batch_id, "client_ref": client_ref, "identity": identity,
+                "from_worker": batch["worker"], "to_worker": "local", "cases": evidence,
+            }
+            for case in batch["cases"]:
+                case.update(status="queued", message="")
+            batch.update(identity, worker=None, status="queued", message="遠端傳檔逾時，原網格已轉入本機隊列")
+            self._write(batch)
+            self._ensure_thread()
+            self.wake.set()
+            return self._public(batch)
+
     def get(self, code, batch_id):
         if not BATCH_RE.fullmatch(batch_id):
             raise ApiError(404, "找不到調優批次")
@@ -248,6 +431,32 @@ class Optimizer:
             self._ensure_thread()
             return self._public(batch)
 
+    @staticmethod
+    def _check_expected_freeze(body, frozen):
+        if "expected_version" in body:
+            version = body["expected_version"]
+            if type(version) is not int or version < 1:
+                raise ApiError(400, "預期凍結版本須為正整數")
+            if version != frozen["version"]:
+                raise ApiError(409, "凍結版本與調優登記不符")
+        keys = ("sheet_sha256", "code_sha256")
+        if any("expected_" + k in body for k in keys):
+            if not all(isinstance(body.get("expected_" + k), str)
+                       and re.fullmatch("[0-9a-f]{64}", body["expected_" + k]) for k in keys):
+                raise ApiError(400, "預期凍結指紋須包含規則單與策略的 SHA-256")
+            if any(body["expected_" + k] != frozen[k] for k in keys):
+                raise ApiError(409, "凍結指紋與調優登記不符")
+
+    def _same_submission(self, prior, new):
+        fields = ("strategy", "version", "basis", "mode", "start", "end")
+        if new["mode"] == "manual_deep":
+            fields += ("worker",)
+        def grid(batch):
+            return {(case["tf"], tuple(sorted(case["params"].items())), bool(case.get("baseline")))
+                    for case in batch["cases"]}
+        return (all(prior.get(k) == new[k] for k in fields)
+                and self._batch_hashes(prior) == self._batch_hashes(new) and grid(prior) == grid(new))
+
     def submit(self, code, body):
         if not isinstance(body, dict):
             raise ApiError(400, "請求格式不對")
@@ -258,6 +467,7 @@ class Optimizer:
         if worker is not None and not getattr(hosts[worker], "research_enabled", True):
             raise ApiError(400, "此工作站僅供影子行情運行，不接收研究回測或調優")
         directory, factory, frozen, info = self._strategy(code)
+        self._check_expected_freeze(body, frozen)
         start, end = segment_range(self.app.segments, "tune")
         for key in ("start", "end"):
             if not isinstance(body.get(key), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body[key]):
@@ -274,6 +484,14 @@ class Optimizer:
         client_ref = body.get("client_ref")
         if client_ref is not None and (not isinstance(client_ref, str) or not CLIENT_REF_RE.fullmatch(client_ref)):
             raise ApiError(400, "client_ref 格式不對")
+        deep = body.get("mode") == "manual_deep"
+        if deep:
+            if basis != "usd":
+                raise ApiError(400, "手動深度只適用於探索回測")
+            if not client_ref or client_ref.startswith("tb-"):
+                raise ApiError(400, "手動深度需要獨立的研究 client_ref")
+            if not all("expected_" + k in body for k in ("version", "sheet_sha256", "code_sha256")):
+                raise ApiError(400, "手動深度需要目前的凍結版本、規則單與策略指紋")
         lots = None
         if basis == "screen":
             if body.get("mode", "manual") != "manual":
@@ -285,7 +503,7 @@ class Optimizer:
             if isinstance(values, dict) and categorical & set(values):
                 raise ApiError(400, "類別型參數（開關、出場方式切換等）不調")
             lots = self._screen_lots()
-        cases = make_cases(info["params"], info["timeframes"], info["tf"], body, MAX_CASES)
+        cases = make_cases(info["params"], info["timeframes"], info["tf"], body)
         if len(cases) < 2:
             raise ApiError(400, "至少選一個與基準不同的可調組合")
         bt = settings()["backtest"]
@@ -305,19 +523,34 @@ class Optimizer:
                 case["request"] = validate(self.app, form, strategy_factory=factory, allowed_timeframes=OPTIMIZE_TFS)
                 case["request"]["warmup_days"] = bt["warmup_days"]
             except ApiError as exc:
+                if deep:
+                    raise ApiError(400, f"第 {idx} 組未通過策略參數檢查：{exc.message}") from None
                 if case["baseline"]:
                     raise
                 case.update(status="failed", message=exc.message)
         if not any(case["status"] == "queued" and not case["baseline"] for case in cases):
             raise ApiError(400, "候選組合均未通過策略參數檢查")
         batch = {"id": batch_id, "strategy": code, "version": frozen["version"], "worker": worker,
+                 "sheet_sha256": frozen["sheet_sha256"], "code_sha256": frozen["code_sha256"],
                  "mode": body.get("mode", "manual"), "status": "queued",
                  "created": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                  "start": body["start"], "end": body["end"], "cases": cases, "message": "",
                  "basis": basis, "lots": lots, "client_ref": client_ref,
                  "market_files": self._market_files(cases[0]["request"])}
-        with self.lock:
-            if sum(b["status"] in ("queued", "running", "paused") for b in self._batches()) >= 16:
+        with self.lock, ExitStack() as held:
+            if client_ref is not None:
+                # Deep research and registered grids both adopt an earlier submit after a lost reply.
+                self.root.mkdir(parents=True, exist_ok=True)
+                lock = held.enter_context((self.root / ".manual-deep-submit.lock").open("a+b"))
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            batches = list(self._batches())
+            if client_ref is not None:
+                matching = [b for b in batches if b.get("client_ref") == client_ref and b.get("strategy") == code]
+                if matching:
+                    if len(matching) != 1 or not self._same_submission(matching[0], batch):
+                        raise ApiError(409, "client_ref 已用於不同或重複的調優批次")
+                    return self._public(matching[0])
+            if sum(b["status"] in ("queued", "running", "paused") for b in batches) >= 16:
                 raise ApiError(409, "調優隊列已滿")
             target = self.root / batch_id / "strategies" / code
             target.mkdir(parents=True)
@@ -335,7 +568,36 @@ class Optimizer:
             self.wake.set()
             return self._public(batch)
 
+    @contextmanager
+    def _dispatch_lease(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".dispatch.lock").open("a+b") as lease:
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+            else:
+                yield True
+
     def _dispatch(self):
+        while not self.stop.is_set():
+            if next(iter(self._batches()), None) is not None:
+                with self._dispatch_lease() as owned:
+                    if owned:
+                        try:
+                            self._dispatch_batches()
+                        finally:
+                            # Keep the lease until every station has stopped writing its case.
+                            with self.lock:
+                                active = list(self.batch_threads)
+                            for thread in active:
+                                thread.join()
+                            self._requeue_interrupted()
+                        return
+            self.wake.wait(5)
+            self.wake.clear()
+
+    def _dispatch_batches(self):
         while not self.stop.is_set():
             with self.lock:
                 batches = sorted(self._batches(), key=lambda b: b["created"])

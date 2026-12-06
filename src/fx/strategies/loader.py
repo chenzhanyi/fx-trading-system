@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import os
 import re
 import sys
 import traceback
+from functools import wraps
 from pathlib import Path
 import json
 
@@ -225,7 +227,34 @@ def load_module(code_dir: Path):
     if not callable(getattr(cls, "on_bar", None)):
         _restore(name, old)
         raise StrategyLoadError(f"{code}：Strategy 類沒有 on_bar 方法")
+    mod.Strategy = _with_declared_params(cls, defaults)
     return mod
+
+
+def _with_declared_params(cls, defaults):
+    """Expose accepted frozen parameters to the registry, backtest ledger and optimizer."""
+    @wraps(cls, updated=())
+    class Strategy(cls):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            # Some implementations keep only execution fields such as self.span.
+            # Keep a strategy's own normalized params whenever it exposes them.
+            if not hasattr(self, "params"):
+                supplied = kwargs
+                if args:
+                    supplied = {**inspect.signature(cls).bind_partial(*args).arguments, **kwargs}
+                values = dict(defaults)
+                for name in defaults.keys() & supplied.keys():
+                    value = supplied[name]
+                    # The CLI parses an integral spelling such as 5.0 written as '5' as int.
+                    if type(defaults[name]) is float and type(value) is int:
+                        value = float(value)
+                    elif type(defaults[name]) is int and type(value) is float and value.is_integer():
+                        value = int(value)
+                    values[name] = value
+                object.__setattr__(self, "params", values)
+
+    return Strategy
 
 
 def _restore(name, old):
