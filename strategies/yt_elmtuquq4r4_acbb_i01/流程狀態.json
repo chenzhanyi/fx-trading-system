@@ -1,0 +1,67 @@
+{
+ "code": "yt_elmtuquq4r4_acbb_i01",
+ "title": "日线1-2-3突破回踩前高/前低（支阻转换区）叠加4小时图多空博弈吞没反击或双底/长影线波段策略（顺势延续主策略）",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_elmtuquq4r4_acbb_i01.md",
+ "created": "2026-12-06T00:24:20+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {
+  "sheet": {
+   "model": "gpt-6.2-sol"
+  },
+  "impl": {
+   "model": "gpt-6.2-sol"
+  },
+  "review": {
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "ELMtUQuQ4R4:I01",
+  "path": "收件/視頻md/待上传/ELMtUQuQ4R4_v2.8.md.docx",
+  "fingerprint": "f668630b88e6a7e8b7f0e7dd39e5f198593ae36687df88bb152a6f0c4178181a",
+  "plan": "p20261204-113537-359159",
+  "title": "日线1-2-3突破回踩前高/前低（支阻转换区）叠加4小时图多空博弈吞没反击或双底/长影线波段策略（顺势延续主策略）",
+  "family_id": "main_elmtuquq4r4_i01_00f5f9f3cb10",
+  "source_archive": {
+   "sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+   "size_bytes": 876916,
+   "archive_ref": "80/8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269.docx",
+   "filename": "ELMtUQuQ4R4_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "ELMtUQuQ4R4:I01",
+  "fingerprint": "f668630b88e6a7e8b7f0e7dd39e5f198593ae36687df88bb152a6f0c4178181a",
+  "normalized_sha256": "08e45c6c52c17571646bd72ff3e3df5841cfc5b5a4c90d613a1c5b92e971488f",
+  "version": "2.8",
+  "raw_sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+  "archive": {
+   "sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+   "size_bytes": 876916,
+   "archive_ref": "80/8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269.docx",
+   "filename": "ELMtUQuQ4R4_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "e72fbd0f178fd2494ab4d748c4587801708226c3b125baf0027b019a7ed9724b",
+  "prepared_size_bytes": 15669
+ },
+ "updated": "2026-12-06T00:24:20+00:00"
+}
