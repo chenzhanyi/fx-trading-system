@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 2 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -69,35 +69,87 @@
     "params_sha256": "359e8130687998deb3580c27d5e8cb4af78ede12e63bcdcc0c48a26b043ab02c",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-06T05:04:45+00:00",
+   "finished": "2026-12-06T05:05:40+00:00",
+   "seconds": 55.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261206-050445",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5751,
+     "staged_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
+     "archive_sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 236386,
+      "cached_input_tokens": 190208,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2073,
+      "reasoning_output_tokens": 793
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 236386,
+    "cached_input_tokens": 190208,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2073,
+    "reasoning_output_tokens": 793
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 55.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b0f7cded3a9985c60e0c448d0c6fc4834a4761c155adc2f1fa7e727960c33038",
+    "code_sha256": null,
+    "params_sha256": "359e8130687998deb3580c27d5e8cb4af78ede12e63bcdcc0c48a26b043ab02c",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 42 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做多須 E1 與 E3 成立，且 F2 允許，F1 的同向禁止與 F3 的雙",
-   "規則單第 43 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做空須 E2 與 E3 成立，且 F2 允許，F1 的同向禁止與 F3 的雙"
-  ],
-  "n_warnings": 19,
+  "ok": true,
+  "errors": [],
+  "n_warnings": 14,
   "warnings": [
-   "規則單第 36 行（E1）：E1 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
-   "規則單第 37 行（E2）：E2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
-   "規則單第 47 行（F1）：F1 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
-   "規則單第 48 行（F2）：F2 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
-   "規則單第 49 行（F3）：F3 既沒有出現在做多／做空的組合說明裡，也沒有被別的規則引用",
    "規則單第 36 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 36 行（E1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 37 行（E2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 37 行（E2）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 47 行（F1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 47 行（F1）：正文直接寫了數字「22」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 53 行（S1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 53 行（S1）：正文直接寫了數字「46」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 59 行（X1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 59 行（X1）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 60 行（X2）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 60 行（X2）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 60 行（X2）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 60 行（X2）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 48 行（F1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 48 行（F1）：正文直接寫了數字「22」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 54 行（S1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 54 行（S1）：正文直接寫了數字「46」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 60 行（X1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 60 行（X1）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X2）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X2）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X2）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 61 行（X2）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -120,7 +172,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -156,10 +208,12 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-06T01:05:23+00:00",
+ "updated": "2026-12-06T05:05:40+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 2 個錯誤",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": null
+ "running_step": "impl",
+ "data_gap": null,
+ "gap_reasons": []
 }
