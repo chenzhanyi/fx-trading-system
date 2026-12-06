@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7cuvqskqzoa_170b_i01.md",
  "created": "2026-12-05T19:14:08+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -69,13 +69,71 @@
     "params_sha256": "c4999bd98d8013a0c38536a532ae02435c68ddb1aed7f1422e5a2b7c67422e9b",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-06T04:07:33+00:00",
+   "finished": "2026-12-06T04:08:55+00:00",
+   "seconds": 82.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "02-sheet-20261206-040733",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5477,
+     "staged_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
+     "archive_sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 243089,
+      "cached_input_tokens": 192896,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3470,
+      "reasoning_output_tokens": 1085
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 82.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 243089,
+    "cached_input_tokens": 192896,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3470,
+    "reasoning_output_tokens": 1085
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 82.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d60ccf6521535599c2f84bec10826d72870895836447fdf53c38f3b5725d18ef",
+    "code_sha256": null,
+    "params_sha256": "c4999bd98d8013a0c38536a532ae02435c68ddb1aed7f1422e5a2b7c67422e9b",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 31 行（D4）：規則正文有含糊詞「基本上」；請給出數字或參數名"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 19,
   "warnings": [
    "規則單第 36 行（D6）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -119,7 +177,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -155,10 +213,12 @@
   "prepared_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
   "prepared_size_bytes": 5477
  },
- "updated": "2026-12-05T19:18:21+00:00",
+ "updated": "2026-12-06T04:08:55+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤",
  "retry_plan_id": "p20261204-113537-359159",
- "running_step": null
+ "running_step": "impl",
+ "data_gap": null,
+ "gap_reasons": []
 }
