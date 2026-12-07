@@ -477,7 +477,7 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-07T12:05:44+00:00",
+ "updated": "2026-12-07T14:08:21+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
@@ -485,5 +485,7 @@
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 5 筆：D3 核算的中心與前高擺點 MACD 原值均與樣本快照不同，D5 取整後仍確認頂背離。\n- 第 8 筆：D3 核算的中心與前低擺點 MACD 原值均與樣本快照不同，D5 取整後仍確認底背離。"
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 5 筆：D3 核算的中心與前高擺點 MACD 原值均與樣本快照不同，D5 取整後仍確認頂背離。\n- 第 8 筆：D3 核算的中心與前低擺點 MACD 原值均與樣本快照不同，D5 取整後仍確認底背離。",
+ "pending_ruling": "裁定-20261207-140821.md",
+ "pending_extra": null
 }
